@@ -3,7 +3,7 @@ import { MapContainer, TileLayer, Marker, Popup, Circle, useMap } from "react-le
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useDFContext } from "../context/DFContext";
-import { triangulate, systemColor, type Station } from "../utils/triangulation";
+import { triangulate, getBearingLine, systemColor, type Station } from "../utils/triangulation";
 
 delete (L.Icon.Default.prototype as any)._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -55,15 +55,13 @@ function DFLines({ stations, systemIds }: { stations: Station[]; systemIds: stri
     const group = L.layerGroup().addTo(map);
     groupRef.current = group;
 
-    // Bearing lines per station
+    // ── 1. Geodesic bearing lines per station ─────────────────────────────
     stations.forEach((st) => {
+      if (isNaN(st.bearing)) return;
       const color = systemColor(st.system_id, systemIds);
-      const rad = (st.bearing * Math.PI) / 180;
-      const len = 2.0;
-      const endLat = st.lat + len * Math.cos(rad);
-      const endLng = st.lon + len * Math.sin(rad);
+      const coords = getBearingLine(st.lat, st.lon, st.bearing, 150);
 
-      const line = L.polyline([[st.lat, st.lon], [endLat, endLng]], {
+      const line = L.polyline(coords, {
         color, weight: 2.5, opacity: 0.9, dashArray: "8 5",
       });
       line.on("add", () => {
@@ -73,24 +71,34 @@ function DFLines({ stations, systemIds }: { stations: Station[]; systemIds: stri
       line.addTo(group);
     });
 
-    // Triangulation
-    if (stations.length >= 2) {
-      const { intersections, centroid } = triangulate(stations);
+    // ── 2. Triangulation ──────────────────────────────────────────────────
+    const validStations = stations.filter((st) => !isNaN(st.bearing));
+    if (validStations.length >= 2) {
+      const { intersections, centroid } = triangulate(validStations);
 
-      // Lines from each station to centroid
+      // Yellow circle markers at each pairwise intersection
+      intersections.forEach((pt) => {
+        L.circleMarker([pt.lat, pt.lng], {
+          radius: 6, color: "#facc15", fillColor: "#facc15",
+          fillOpacity: 0.85, weight: 2,
+        }).bindTooltip("Intersection", { className: "df-tooltip" }).addTo(group);
+      });
+
       if (centroid) {
-        stations.forEach((st) => {
+        // Dashed lines from each station to centroid
+        validStations.forEach((st) => {
           L.polyline([[st.lat, st.lon], [centroid.lat, centroid.lng]], {
-            color: "#ef444455", weight: 1, dashArray: "4 6",
+            color: "#ef444466", weight: 1.5, dashArray: "4 6",
           }).addTo(group);
         });
-      }
 
-      // Triangle polygon for 3 stations
-      if (stations.length === 3 && intersections.length >= 3) {
-        L.polygon(intersections.map((p) => [p.lat, p.lng] as [number, number]), {
-          color: "#ef4444", weight: 1, fillColor: "#ef4444", fillOpacity: 0.06,
-        }).addTo(group);
+        // Triangle polygon when 3 stations
+        if (validStations.length >= 3 && intersections.length >= 3) {
+          L.polygon(
+            intersections.map((p) => [p.lat, p.lng] as [number, number]),
+            { color: "#ef4444", weight: 1.5, fillColor: "#ef4444", fillOpacity: 0.07 },
+          ).addTo(group);
+        }
       }
     }
 
@@ -107,18 +115,27 @@ export default function MapView() {
   const stations: Station[] = activeIds
     .map((sid) => {
       const r = latestBySystem[sid];
-      if (!r || !r.lat || !r.lon) return null;
-      return { system_id: sid, lat: r.lat, lon: r.lon, bearing: r.doa };
+      if (!r) return null;
+      const lat = Number(r.lat);
+      const lon = Number(r.lon);
+      // Reject NaN or (0,0) — backend uses 0 as default when position unknown
+      if (isNaN(lat) || isNaN(lon) || (lat === 0 && lon === 0)) return null;
+      return { system_id: sid, lat, lon, bearing: r.doa }; // bearing may be NaN — handled in DFLines
     })
     .filter(Boolean) as Station[];
 
-  const { centroid } = stations.length >= 2 ? triangulate(stations) : { centroid: null };
+  // Only triangulate stations that have a valid DOA bearing
+  const triangulationStations = stations.filter((st) => !isNaN(st.bearing));
+  const { intersections, centroid } = triangulationStations.length >= 2
+    ? triangulate(triangulationStations)
+    : { intersections: [] as import("../utils/triangulation").LatLng[], centroid: null };
 
-  // Map center: average of station positions or default
-  const center: [number, number] = stations.length
+  // Map center: average of station positions or default India center
+  const validStations = stations.filter((st) => !isNaN(st.lat) && !isNaN(st.lon));
+  const center: [number, number] = validStations.length
     ? [
-        stations.reduce((s, st) => s + st.lat, 0) / stations.length,
-        stations.reduce((s, st) => s + st.lon, 0) / stations.length,
+        validStations.reduce((s, st) => s + st.lat, 0) / validStations.length,
+        validStations.reduce((s, st) => s + st.lon, 0) / validStations.length,
       ]
     : [20.5937, 78.9629];
 
@@ -131,7 +148,7 @@ export default function MapView() {
         </span>
         <span style={{ marginLeft: "auto", fontSize: 10, fontFamily: "'Inter', system-ui, sans-serif", color: C.muted }}>
           {stations.length} STATIONS
-          {stations.length >= 2 && centroid ? " · TRIANGULATED" : ""}
+          {triangulationStations.length >= 2 && centroid ? " · TRIANGULATED" : ""}
         </span>
       </div>
       <div style={{ flex: 1, position: "relative" }}>
@@ -152,7 +169,7 @@ export default function MapView() {
                   <Popup>
                     <div style={{ fontSize: 12, lineHeight: 1.8, minWidth: 150, background: "#0b1a2e", color: "#c8dff0", padding: 8, borderRadius: 6 }}>
                       <b style={{ color }}>{st.system_id}</b><br />
-                      {r && <>Freq: <b>{r.freq.toFixed(1)} MHz</b><br />Power: <b>{r.power.toFixed(0)} dBm</b><br />DOA: <b>{r.doa.toFixed(0)}°</b></>}
+                      {r && <>Freq: <b>{r.freq.toFixed(1)} MHz</b><br />Power: <b>{r.power.toFixed(0)} dBm</b><br />DOA: <b>{isNaN(r.doa) ? "—" : `${r.doa.toFixed(0)}°`}</b></>}
                     </div>
                   </Popup>
                 </Marker>
@@ -166,7 +183,10 @@ export default function MapView() {
               <Popup>
                 <div style={{ fontSize: 12, background: "#0b1a2e", color: "#c8dff0", padding: 8, borderRadius: 6 }}>
                   <b style={{ color: "#ef4444" }}>⚠ TRIANGULATED TARGET</b><br />
-                  From {stations.length} stations
+                  Stations: {triangulationStations.length}<br />
+                  Intersections: {intersections.length}<br />
+                  Lat: {centroid.lat.toFixed(5)}<br />
+                  Lon: {centroid.lng.toFixed(5)}
                 </div>
               </Popup>
             </Marker>
@@ -181,6 +201,12 @@ export default function MapView() {
               <span style={{ color: C.muted }}>{sid}</span>
             </div>
           ))}
+          {intersections.length > 0 && (
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#facc15" }} />
+              <span style={{ color: C.muted }}>Intersections ({intersections.length})</span>
+            </div>
+          )}
           {centroid && (
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#ef4444" }} />

@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useRef } from "react";
 import { useDFContext } from "../context/DFContext";
 
-const C = { bg: "#060d1a", border: "#0e2a45", cyan: "#00e5ff", muted: "#7a9ab8" };
+const C = { bg: "#060d1a", border: "#0e2a45", muted: "#7a9ab8" };
 const BUCKETS = 100;
-const MIN_F = 400, MAX_F = 500;
+const MAX_ROWS = 60;
 
 function intensityToRgb(v: number): [number, number, number] {
   const t = Math.min(1, Math.max(0, v));
@@ -15,77 +15,120 @@ function intensityToRgb(v: number): [number, number, number] {
 
 export default function WaterfallChart() {
   const { rfData, systemIds, selectedSystems } = useDFContext();
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const wrapRef   = useRef<HTMLDivElement>(null);
-  // Rolling history: array of rows (newest first)
-  const historyRef = useRef<{ row: number[]; time: string }[]>([]);
+  const canvasRef  = useRef<HTMLCanvasElement>(null);
+  const wrapRef    = useRef<HTMLDivElement>(null);
+  const historyRef = useRef<{ row: number[]; time: string; minF: number; maxF: number }[]>([]);
+
+  // Keep a stable ref to activeIds so interval always sees latest value
+  const activeIdsRef = useRef<string[]>([]);
+  const rfDataRef    = useRef(rfData);
 
   const activeIds = selectedSystems.length > 0 ? selectedSystems : systemIds;
+  activeIdsRef.current = activeIds;
+  rfDataRef.current    = rfData;
 
-  // Build a new row from current filtered records
-  const buildRow = useCallback((): { row: number[]; time: string } => {
-    const bins = new Array(BUCKETS).fill(0);
+  // ── Sync canvas size from wrapper ────────────────────────────────────────
+  const syncSize = useCallback(() => {
+    const canvas = canvasRef.current;
+    const wrap   = wrapRef.current;
+    if (!canvas || !wrap) return false;
+    const w = wrap.clientWidth;
+    const h = wrap.clientHeight;
+    if (w < 10 || h < 10) return false;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width  = w;
+      canvas.height = h;
+    }
+    return true;
+  }, []);
+
+  // ── Build one waterfall row from current rfData ───────────────────────────
+  const buildRow = useCallback((): { row: number[]; time: string; minF: number; maxF: number } | null => {
+    const ids  = activeIdsRef.current;
+    const data = rfDataRef.current;
+
+    // Collect all freqs to compute dynamic range
+    const allFreqs: number[] = [];
+    ids.forEach((sid) => (data[sid] ?? []).slice(0, 50).forEach((r) => allFreqs.push(r.freq)));
+
+    if (!allFreqs.length) return null; // no data yet — skip row
+
+    const rawMin = Math.min(...allFreqs);
+    const rawMax = Math.max(...allFreqs);
+    const freqPad = Math.max((rawMax - rawMin) * 0.05, 2);
+    const minF = rawMin - freqPad;
+    const maxF = rawMax + freqPad;
+
+    const bins   = new Array(BUCKETS).fill(0);
     const counts = new Array(BUCKETS).fill(0);
 
-    activeIds.forEach((sid) => {
-      (rfData[sid] ?? []).slice(0, 50).forEach((r) => {
-        const idx = Math.floor(((r.freq - MIN_F) / (MAX_F - MIN_F)) * BUCKETS);
+    ids.forEach((sid) => {
+      (data[sid] ?? []).slice(0, 50).forEach((r) => {
+        const idx = Math.floor(((r.freq - minF) / (maxF - minF)) * BUCKETS);
         if (idx >= 0 && idx < BUCKETS) {
-          // Normalize power -115...-50 → 0...1
-          bins[idx] += (r.power + 115) / 65;
-          counts[idx]++;
+          // Normalise power -115…-50 dBm → 0…1
+          bins[idx]   += (r.power + 115) / 65;
+          counts[idx] += 1;
         }
       });
     });
 
-    const row = bins.map((v, i) => counts[i] > 0 ? Math.min(1, v / counts[i]) : 0);
-    return { row, time: new Date().toLocaleTimeString() };
-  }, [rfData, activeIds]);
+    const row = bins.map((v, i) => (counts[i] > 0 ? Math.min(1, v / counts[i]) : 0));
+    console.log("WATERFALL ROW built — non-zero buckets:", row.filter((v) => v > 0).length, "minF:", minF, "maxF:", maxF);
+    return { row, time: new Date().toLocaleTimeString(), minF, maxF };
+  }, []);
 
-  // Push new row every 800ms
-  useEffect(() => {
-    const id = setInterval(() => {
-      historyRef.current = [buildRow(), ...historyRef.current].slice(0, 60);
-      draw();
-    }, 800);
-    return () => clearInterval(id);
-  }, [buildRow]);
-
+  // ── Draw the full waterfall from history ─────────────────────────────────
   const draw = useCallback(() => {
-    const canvas = canvasRef.current;
+    if (!syncSize()) return;
+    const canvas  = canvasRef.current!;
     const history = historyRef.current;
-    if (!canvas || !history.length) return;
+    if (!history.length) return;
+
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const W = canvas.width, H = canvas.height;
-    const PAD = { top: 4, right: 8, bottom: 22, left: 44 };
-    const pW = W - PAD.left - PAD.right;
-    const pH = H - PAD.top - PAD.bottom;
+    // Force canvas reset to clear stale pixels
+    const W = canvas.width;
+    const H = canvas.height;
+    // eslint-disable-next-line no-self-assign
+    canvas.width = W; // resets pixel buffer
 
-    ctx.clearRect(0, 0, W, H);
+    const PAD = { top: 4, right: 8, bottom: 22, left: 44 };
+    const pW  = W - PAD.left - PAD.right;
+    const pH  = H - PAD.top  - PAD.bottom;
+    if (pW <= 0 || pH <= 0) return;
+
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, W, H);
 
-    const rows = Math.min(history.length, 40);
+    const rows  = Math.min(history.length, 40);
     const cellW = pW / BUCKETS;
     const cellH = pH / rows;
 
+    // Draw heatmap rows (newest at top)
     for (let r = 0; r < rows; r++) {
       const { row } = history[r];
       for (let c = 0; c < BUCKETS; c++) {
         const [red, g, b] = intensityToRgb(row[c]);
         ctx.fillStyle = `rgb(${red},${g},${b})`;
-        ctx.fillRect(PAD.left + Math.round(c * cellW), PAD.top + Math.round(r * cellH), Math.ceil(cellW) + 1, Math.ceil(cellH) + 1);
+        ctx.fillRect(
+          PAD.left + Math.round(c * cellW),
+          PAD.top  + Math.round(r * cellH),
+          Math.ceil(cellW) + 1,
+          Math.ceil(cellH) + 1,
+        );
       }
     }
 
-    // Scan-line
-    const scanGrad = ctx.createLinearGradient(0, PAD.top, 0, PAD.top + cellH * 2.5);
-    scanGrad.addColorStop(0, "rgba(0,229,255,0.3)");
-    scanGrad.addColorStop(1, "rgba(0,229,255,0)");
-    ctx.fillStyle = scanGrad;
-    ctx.fillRect(PAD.left, PAD.top, pW, cellH * 2.5);
+    // Scan-line glow at top
+    if (cellH > 0) {
+      const scanGrad = ctx.createLinearGradient(0, PAD.top, 0, PAD.top + cellH * 2.5);
+      scanGrad.addColorStop(0, "rgba(0,229,255,0.3)");
+      scanGrad.addColorStop(1, "rgba(0,229,255,0)");
+      ctx.fillStyle = scanGrad;
+      ctx.fillRect(PAD.left, PAD.top, pW, cellH * 2.5);
+    }
 
     // Y-axis time labels
     ctx.fillStyle = C.muted; ctx.font = "8px monospace"; ctx.textAlign = "right";
@@ -94,10 +137,14 @@ export default function WaterfallChart() {
       ctx.fillText(label, PAD.left - 4, PAD.top + r * cellH + cellH / 2 + 3);
     }
 
-    // X-axis freq labels
+    // X-axis freq labels from latest row's range
+    const { minF, maxF } = history[0];
+    const freqSpan  = maxF - minF;
+    const freqStep  = freqSpan > 200 ? 50 : freqSpan > 80 ? 20 : freqSpan > 30 ? 10 : 5;
+    const freqStart = Math.ceil(minF / freqStep) * freqStep;
     ctx.textAlign = "center";
-    for (let f = MIN_F; f <= MAX_F; f += 20) {
-      const x = PAD.left + ((f - MIN_F) / (MAX_F - MIN_F)) * pW;
+    for (let f = freqStart; f <= maxF; f += freqStep) {
+      const x = PAD.left + ((f - minF) / (maxF - minF)) * pW;
       ctx.fillStyle = C.muted; ctx.font = "9px monospace";
       ctx.fillText(`${f}`, x, PAD.top + pH + 15);
       ctx.strokeStyle = "rgba(0,229,255,0.12)"; ctx.lineWidth = 1;
@@ -106,23 +153,43 @@ export default function WaterfallChart() {
 
     ctx.fillStyle = C.muted; ctx.font = "9px monospace"; ctx.textAlign = "center";
     ctx.fillText("FREQUENCY (MHz)", PAD.left + pW / 2, H - 2);
-    ctx.save(); ctx.translate(10, PAD.top + pH / 2); ctx.rotate(-Math.PI / 2);
-    ctx.fillText("TIME", 0, 0); ctx.restore();
-  }, []);
+    ctx.save();
+    ctx.translate(10, PAD.top + pH / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText("TIME", 0, 0);
+    ctx.restore();
+  }, [syncSize]);
 
+  // ── Interval: push new row every 800ms ───────────────────────────────────
+  useEffect(() => {
+    const id = setInterval(() => {
+      const newRow = buildRow();
+      if (newRow) {
+        historyRef.current = [newRow, ...historyRef.current].slice(0, MAX_ROWS);
+      }
+      draw();
+    }, 800);
+    return () => clearInterval(id);
+  }, [buildRow, draw]);
+
+  // ── ResizeObserver: sync canvas size and redraw ───────────────────────────
   useEffect(() => {
     const wrap = wrapRef.current;
     if (!wrap) return;
     const ro = new ResizeObserver(() => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      canvas.width  = wrap.clientWidth;
-      canvas.height = wrap.clientHeight;
+      syncSize();
       draw();
     });
     ro.observe(wrap);
+    // Initial size sync
+    syncSize();
     return () => ro.disconnect();
-  }, [draw]);
+  }, [syncSize, draw]);
+
+  // ── Redraw whenever rfData changes (new WS data arrived) ─────────────────
+  useEffect(() => {
+    draw();
+  }, [rfData, draw]);
 
   return (
     <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden", height: "100%", display: "flex", flexDirection: "column" }}>

@@ -115,7 +115,7 @@ export default function DFDevicePanel() {
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between" }}>
                     <span>DOA</span>
-                    <span style={{ color: isSelected ? "#d0e8f8" : C.muted, fontWeight: 600 }}>{latest.doa.toFixed(0)}°</span>
+                    <span style={{ color: isSelected ? "#d0e8f8" : C.muted, fontWeight: 600 }}>{isNaN(latest.doa) ? "—" : `${latest.doa.toFixed(0)}°`}</span>
                   </div>
                   {/* Signal bar */}
                   <div style={{ height: 3, borderRadius: 2, background: "rgba(255,255,255,0.08)", marginTop: 3 }}>

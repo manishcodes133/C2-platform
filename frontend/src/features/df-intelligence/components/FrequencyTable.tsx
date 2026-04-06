@@ -70,7 +70,7 @@ export default function FrequencyTable() {
                     {r.power.toFixed(0)} dBm
                   </td>
                   <td style={{ ...TD, color: r.snr > 15 ? "#4ade80" : "#d0e8f8" }}>{r.snr.toFixed(0)} dB</td>
-                  <td style={{ ...TD, color: "#d0e8f8", fontWeight: 600 }}>{r.doa.toFixed(0)}°</td>
+                  <td style={{ ...TD, color: "#d0e8f8", fontWeight: 600 }}>{isNaN(r.doa) ? "—" : `${r.doa.toFixed(0)}°`}</td>
                   <td style={{ ...TD, color: "#8ba3c0" }}>{r.lat.toFixed(4)}</td>
                   <td style={{ ...TD, color: "#8ba3c0" }}>{r.lon.toFixed(4)}</td>
                   <td style={{ ...TD, color: "#8ba3c0" }}>

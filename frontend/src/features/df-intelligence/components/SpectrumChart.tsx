@@ -26,19 +26,48 @@ export default function SpectrumChart() {
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, W, H);
 
-    const minF = 400, maxF = 500, minD = -115, maxD = -50;
+    const minD = -115, maxD = -50;
+    const fy = (d: number, localMinF: number, localMaxF: number, offsetX: number, plotW: number) =>
+      PAD.top + ((maxD - d) / (maxD - minD)) * pH;
+    const fyGlobal = (d: number) => PAD.top + ((maxD - d) / (maxD - minD)) * pH;
+
+    // Collect all points per system first (for dynamic range)
+    type SysPts = { freq: number; dbm: number }[];
+    const systemPts: Record<string, SysPts> = {};
+    activeIds.forEach((sid) => {
+      const records = rfData[sid] ?? [];
+      if (!records.length) return;
+      const buckets: Record<number, number> = {};
+      records.forEach((r) => {
+        const bucket = Math.round(r.freq * 2) / 2;
+        buckets[bucket] = Math.max(buckets[bucket] ?? -115, r.power);
+      });
+      systemPts[sid] = Object.entries(buckets)
+        .map(([f, p]) => ({ freq: parseFloat(f), dbm: p }))
+        .sort((a, b) => a.freq - b.freq);
+    });
+
+    // Compute global freq range across all active systems
+    const allFreqs = Object.values(systemPts).flat().map((p) => p.freq);
+    const rawMin = allFreqs.length ? Math.min(...allFreqs) : 400;
+    const rawMax = allFreqs.length ? Math.max(...allFreqs) : 500;
+    const freqPad = Math.max((rawMax - rawMin) * 0.05, 2);
+    const minF = rawMin - freqPad;
+    const maxF = rawMax + freqPad;
     const fx = (f: number) => PAD.left + ((f - minF) / (maxF - minF)) * pW;
-    const fy = (d: number) => PAD.top  + ((maxD - d) / (maxD - minD)) * pH;
 
     // Grid
     ctx.strokeStyle = "rgba(0,229,255,0.07)"; ctx.lineWidth = 1;
     for (let db = -110; db <= -55; db += 10) {
-      const y = fy(db);
+      const y = fyGlobal(db);
       ctx.beginPath(); ctx.moveTo(PAD.left, y); ctx.lineTo(PAD.left + pW, y); ctx.stroke();
       ctx.fillStyle = C.muted; ctx.font = "9px monospace"; ctx.textAlign = "right";
       ctx.fillText(`${db}`, PAD.left - 5, y + 3);
     }
-    for (let f = 410; f <= maxF; f += 10) {
+    const freqSpan = maxF - minF;
+    const freqStep = freqSpan > 200 ? 50 : freqSpan > 80 ? 20 : freqSpan > 30 ? 10 : 5;
+    const freqStart = Math.ceil(minF / freqStep) * freqStep;
+    for (let f = freqStart; f <= maxF; f += freqStep) {
       const x = fx(f);
       ctx.beginPath(); ctx.moveTo(x, PAD.top); ctx.lineTo(x, PAD.top + pH); ctx.stroke();
       ctx.fillStyle = C.muted; ctx.font = "9px monospace"; ctx.textAlign = "center";
@@ -49,33 +78,19 @@ export default function SpectrumChart() {
     ctx.save(); ctx.translate(12, PAD.top + pH / 2); ctx.rotate(-Math.PI / 2);
     ctx.fillText("SIGNAL (dBm)", 0, 0); ctx.restore();
 
-    // Plot each system
+    // Plot each system independently
     activeIds.forEach((sid) => {
-      const records = rfData[sid] ?? [];
-      if (!records.length) return;
+      const pts = systemPts[sid];
+      if (!pts || pts.length < 1) return;
       const color = systemColor(sid, systemIds);
-
-      // Build sparse spectrum: bucket by 0.5 MHz, take max power
-      const buckets: Record<number, number> = {};
-      records.forEach((r) => {
-        const bucket = Math.round(r.freq * 2) / 2;
-        if (bucket < minF || bucket > maxF) return;
-        buckets[bucket] = Math.max(buckets[bucket] ?? -115, r.power);
-      });
-
-      const pts = Object.entries(buckets)
-        .map(([f, p]) => ({ freq: parseFloat(f), dbm: p }))
-        .sort((a, b) => a.freq - b.freq);
-
-      if (pts.length < 2) return;
 
       // Gradient fill
       const grad = ctx.createLinearGradient(0, PAD.top, 0, PAD.top + pH);
       grad.addColorStop(0, color + "30");
       grad.addColorStop(1, color + "00");
       ctx.beginPath();
-      ctx.moveTo(fx(pts[0].freq), fy(pts[0].dbm));
-      pts.forEach((p) => ctx.lineTo(fx(p.freq), fy(p.dbm)));
+      ctx.moveTo(fx(pts[0].freq), fyGlobal(pts[0].dbm));
+      pts.forEach((p) => ctx.lineTo(fx(p.freq), fyGlobal(p.dbm)));
       ctx.lineTo(fx(pts[pts.length - 1].freq), PAD.top + pH);
       ctx.lineTo(fx(pts[0].freq), PAD.top + pH);
       ctx.closePath();
@@ -85,7 +100,7 @@ export default function SpectrumChart() {
       ctx.shadowColor = color; ctx.shadowBlur = 5;
       ctx.strokeStyle = color; ctx.lineWidth = 1.8;
       ctx.beginPath();
-      pts.forEach((p, i) => i === 0 ? ctx.moveTo(fx(p.freq), fy(p.dbm)) : ctx.lineTo(fx(p.freq), fy(p.dbm)));
+      pts.forEach((p, i) => i === 0 ? ctx.moveTo(fx(p.freq), fyGlobal(p.dbm)) : ctx.lineTo(fx(p.freq), fyGlobal(p.dbm)));
       ctx.stroke();
       ctx.shadowBlur = 0;
     });

@@ -105,28 +105,62 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
 
     ws.onmessage = (event) => {
       try {
-        const lines: string[] = event.data.split("\n").filter(Boolean);
+        // Handle both NDJSON (multiple lines) and single JSON object
+        const raw: string = event.data;
+        const lines: string[] = raw.includes("\n")
+          ? raw.split("\n").filter(Boolean)
+          : [raw.trim()].filter(Boolean);
+
         lines.forEach((line) => {
-          const det = JSON.parse(line);
+          let parsed: any;
+          try { parsed = JSON.parse(line); } catch { return; }
+
+          // Support wrapped format: { data: {...} } or flat format
+          const det = parsed.data ?? parsed;
+
+          // Skip non-RF messages (e.g. tcp_alert type)
+          if (det.type && det.type !== "rf" && !det.system_id && !det.source_node) return;
+
+          // ── Safe extraction ──────────────────────────────────────────
+          const sid: string = String(det.system_id ?? det.source_node ?? "UNKNOWN");
+          const freq  = Number(det.freq  ?? det.frequency_hz  ?? NaN);
+          const power = Number(det.power ?? det.power_dbm     ?? NaN);
+          const snr   = Number(det.snr   ?? 0);
+          const lat   = Number(det.lat   ?? det.latitude      ?? 0);
+          const lon   = Number(det.lon   ?? det.longitude     ?? 0);
+          // doa: backend sends "DOA" (uppercase) OR "doa" (lowercase) — check both
+          const doaRaw = det.DOA ?? det.doa ?? det.doa_azimuth_deg ?? det.doa_deg;
+          const doa = (doaRaw !== undefined && doaRaw !== null) ? Number(doaRaw) : NaN;
+
+          console.log("RAW RF:", det);
+          console.log("PARSED:", { sid, freq, power, snr, doa, lat, lon });
+
+          // ── Validation — skip records missing signal data ──────────
+          // Note: lat/lon may be 0 (backend default) — treat as valid,
+          // MapView will filter stations with no real position separately
+          if (isNaN(freq) || isNaN(power)) {
+            console.warn("Invalid RF data skipped (missing freq/power):", det);
+            return;
+          }
+
           const rec: RFRecord = {
-            id:        det.id        ?? Date.now(),
-            system_id: det.system_id ?? det.source_node ?? "UNKNOWN",
-            freq:      det.freq      ?? det.frequency_hz ?? 0,
-            power:     det.power     ?? det.power_dbm    ?? 0,
-            snr:       det.snr       ?? 0,
-            doa:       det.doa       ?? det.doa_azimuth_deg ?? 0,
-            lat:       det.lat       ?? det.latitude  ?? 0,
-            lon:       det.lon       ?? det.longitude ?? 0,
+            id:        Number(det.id) || Date.now() + Math.random(),
+            system_id: sid,
+            freq,
+            power,
+            snr,
+            doa,       // may be NaN — handled safely in all consumers
+            lat,
+            lon,
             status:    det.status,
             timestamp: det.timestamp ?? new Date().toISOString(),
           };
           pendingRef.current.push(rec);
         });
 
-        // Debounce flush
         if (flushRef.current) clearTimeout(flushRef.current);
         flushRef.current = setTimeout(flush, 150);
-      } catch { /* ignore parse errors */ }
+      } catch { /* ignore top-level parse errors */ }
     };
 
     ws.onerror = () => setWsStatus("offline");
