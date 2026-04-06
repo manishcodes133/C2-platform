@@ -1,0 +1,143 @@
+import React, { useCallback, useEffect, useRef } from "react";
+import { useDFContext } from "../context/DFContext";
+
+const C = { bg: "#060d1a", border: "#0e2a45", cyan: "#00e5ff", muted: "#7a9ab8" };
+const BUCKETS = 100;
+const MIN_F = 400, MAX_F = 500;
+
+function intensityToRgb(v: number): [number, number, number] {
+  const t = Math.min(1, Math.max(0, v));
+  if (t < 0.18) return [2, 8, 30];
+  if (t < 0.42) return [0, Math.round(t * 210), Math.round(70 + t * 210)];
+  if (t < 0.72) return [0, Math.round(185 + t * 70), 255];
+  return [Math.round((t - 0.72) * 3.6 * 255), 255, 255];
+}
+
+export default function WaterfallChart() {
+  const { rfData, systemIds, selectedSystems } = useDFContext();
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const wrapRef   = useRef<HTMLDivElement>(null);
+  // Rolling history: array of rows (newest first)
+  const historyRef = useRef<{ row: number[]; time: string }[]>([]);
+
+  const activeIds = selectedSystems.length > 0 ? selectedSystems : systemIds;
+
+  // Build a new row from current filtered records
+  const buildRow = useCallback((): { row: number[]; time: string } => {
+    const bins = new Array(BUCKETS).fill(0);
+    const counts = new Array(BUCKETS).fill(0);
+
+    activeIds.forEach((sid) => {
+      (rfData[sid] ?? []).slice(0, 50).forEach((r) => {
+        const idx = Math.floor(((r.freq - MIN_F) / (MAX_F - MIN_F)) * BUCKETS);
+        if (idx >= 0 && idx < BUCKETS) {
+          // Normalize power -115...-50 → 0...1
+          bins[idx] += (r.power + 115) / 65;
+          counts[idx]++;
+        }
+      });
+    });
+
+    const row = bins.map((v, i) => counts[i] > 0 ? Math.min(1, v / counts[i]) : 0);
+    return { row, time: new Date().toLocaleTimeString() };
+  }, [rfData, activeIds]);
+
+  // Push new row every 800ms
+  useEffect(() => {
+    const id = setInterval(() => {
+      historyRef.current = [buildRow(), ...historyRef.current].slice(0, 60);
+      draw();
+    }, 800);
+    return () => clearInterval(id);
+  }, [buildRow]);
+
+  const draw = useCallback(() => {
+    const canvas = canvasRef.current;
+    const history = historyRef.current;
+    if (!canvas || !history.length) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const W = canvas.width, H = canvas.height;
+    const PAD = { top: 4, right: 8, bottom: 22, left: 44 };
+    const pW = W - PAD.left - PAD.right;
+    const pH = H - PAD.top - PAD.bottom;
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const rows = Math.min(history.length, 40);
+    const cellW = pW / BUCKETS;
+    const cellH = pH / rows;
+
+    for (let r = 0; r < rows; r++) {
+      const { row } = history[r];
+      for (let c = 0; c < BUCKETS; c++) {
+        const [red, g, b] = intensityToRgb(row[c]);
+        ctx.fillStyle = `rgb(${red},${g},${b})`;
+        ctx.fillRect(PAD.left + Math.round(c * cellW), PAD.top + Math.round(r * cellH), Math.ceil(cellW) + 1, Math.ceil(cellH) + 1);
+      }
+    }
+
+    // Scan-line
+    const scanGrad = ctx.createLinearGradient(0, PAD.top, 0, PAD.top + cellH * 2.5);
+    scanGrad.addColorStop(0, "rgba(0,229,255,0.3)");
+    scanGrad.addColorStop(1, "rgba(0,229,255,0)");
+    ctx.fillStyle = scanGrad;
+    ctx.fillRect(PAD.left, PAD.top, pW, cellH * 2.5);
+
+    // Y-axis time labels
+    ctx.fillStyle = C.muted; ctx.font = "8px monospace"; ctx.textAlign = "right";
+    for (let r = 0; r < rows; r += 8) {
+      const label = history[r]?.time ?? "";
+      ctx.fillText(label, PAD.left - 4, PAD.top + r * cellH + cellH / 2 + 3);
+    }
+
+    // X-axis freq labels
+    ctx.textAlign = "center";
+    for (let f = MIN_F; f <= MAX_F; f += 20) {
+      const x = PAD.left + ((f - MIN_F) / (MAX_F - MIN_F)) * pW;
+      ctx.fillStyle = C.muted; ctx.font = "9px monospace";
+      ctx.fillText(`${f}`, x, PAD.top + pH + 15);
+      ctx.strokeStyle = "rgba(0,229,255,0.12)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, PAD.top); ctx.lineTo(x, PAD.top + pH); ctx.stroke();
+    }
+
+    ctx.fillStyle = C.muted; ctx.font = "9px monospace"; ctx.textAlign = "center";
+    ctx.fillText("FREQUENCY (MHz)", PAD.left + pW / 2, H - 2);
+    ctx.save(); ctx.translate(10, PAD.top + pH / 2); ctx.rotate(-Math.PI / 2);
+    ctx.fillText("TIME", 0, 0); ctx.restore();
+  }, []);
+
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const ro = new ResizeObserver(() => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      canvas.width  = wrap.clientWidth;
+      canvas.height = wrap.clientHeight;
+      draw();
+    });
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  }, [draw]);
+
+  return (
+    <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden", height: "100%", display: "flex", flexDirection: "column" }}>
+      <div style={{ padding: "8px 14px", borderBottom: `1px solid ${C.border}`, background: "rgba(0,229,255,0.04)", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+        <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#22c55e", boxShadow: "0 0 6px #22c55e" }} />
+        <span style={{ fontSize: 11, fontWeight: 600, color: "#e0f7ff", letterSpacing: "0.8px", fontFamily: "'Inter', system-ui, sans-serif" }}>WATERFALL DISPLAY</span>
+        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 5, fontSize: 10, fontFamily: "'Inter', system-ui, sans-serif", color: C.muted }}>
+          <span>LOW</span>
+          <div style={{ width: 52, height: 7, borderRadius: 2, background: "linear-gradient(90deg,#02081e,#003060,#00c8e0,#00e5ff,#ffffff)", border: "1px solid rgba(0,229,255,0.2)" }} />
+          <span>HIGH</span>
+        </div>
+      </div>
+      <div ref={wrapRef} style={{ flex: 1, position: "relative", minHeight: 0 }}>
+        <canvas ref={canvasRef} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
+      </div>
+    </div>
+  );
+}

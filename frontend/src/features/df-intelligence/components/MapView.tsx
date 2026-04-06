@@ -1,0 +1,194 @@
+import React, { useEffect, useRef } from "react";
+import { MapContainer, TileLayer, Marker, Popup, Circle, useMap } from "react-leaflet";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import { useDFContext } from "../context/DFContext";
+import { triangulate, systemColor, type Station } from "../utils/triangulation";
+
+delete (L.Icon.Default.prototype as any)._getIconUrl;
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
+  iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
+  shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
+});
+
+const C = { bg: "#060d1a", border: "#0e2a45", cyan: "#00e5ff", muted: "#7a9ab8" };
+
+function makeStationIcon(color: string, isSelected: boolean) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+    <circle cx="16" cy="16" r="14" fill="${color}22" stroke="${color}" stroke-width="${isSelected ? 2.5 : 1.5}"/>
+    <circle cx="16" cy="16" r="6" fill="${color}" stroke="white" stroke-width="1.5"/>
+    ${isSelected ? `<circle cx="16" cy="16" r="14" fill="none" stroke="${color}" stroke-width="1" stroke-dasharray="4 3" opacity="0.6"/>` : ""}
+  </svg>`;
+  return L.divIcon({ html: svg, className: "", iconSize: [32, 32], iconAnchor: [16, 16], popupAnchor: [0, -16] });
+}
+
+function makeCentroidIcon() {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+    <circle cx="18" cy="18" r="16" fill="rgba(239,68,68,0.15)" stroke="#ef4444" stroke-width="2"/>
+    <circle cx="18" cy="18" r="8" fill="rgba(239,68,68,0.3)" stroke="#ef4444" stroke-width="1.5"/>
+    <circle cx="18" cy="18" r="3" fill="#ef4444"/>
+    <line x1="18" y1="2" x2="18" y2="10" stroke="#ef4444" stroke-width="1.5"/>
+    <line x1="18" y1="26" x2="18" y2="34" stroke="#ef4444" stroke-width="1.5"/>
+    <line x1="2" y1="18" x2="10" y2="18" stroke="#ef4444" stroke-width="1.5"/>
+    <line x1="26" y1="18" x2="34" y2="18" stroke="#ef4444" stroke-width="1.5"/>
+  </svg>`;
+  return L.divIcon({ html: svg, className: "", iconSize: [36, 36], iconAnchor: [18, 18], popupAnchor: [0, -18] });
+}
+
+let _animInjected = false;
+function injectAnim() {
+  if (_animInjected || typeof document === "undefined") return;
+  _animInjected = true;
+  const s = document.createElement("style");
+  s.textContent = `@keyframes dfDash { to { stroke-dashoffset: -20; } } .df-line { animation: dfDash 1.2s linear infinite; }`;
+  document.head.appendChild(s);
+}
+
+function DFLines({ stations, systemIds }: { stations: Station[]; systemIds: string[] }) {
+  const map = useMap();
+  const groupRef = useRef<L.LayerGroup | null>(null);
+
+  useEffect(() => {
+    injectAnim();
+    if (groupRef.current) map.removeLayer(groupRef.current);
+    const group = L.layerGroup().addTo(map);
+    groupRef.current = group;
+
+    // Bearing lines per station
+    stations.forEach((st) => {
+      const color = systemColor(st.system_id, systemIds);
+      const rad = (st.bearing * Math.PI) / 180;
+      const len = 2.0;
+      const endLat = st.lat + len * Math.cos(rad);
+      const endLng = st.lon + len * Math.sin(rad);
+
+      const line = L.polyline([[st.lat, st.lon], [endLat, endLng]], {
+        color, weight: 2.5, opacity: 0.9, dashArray: "8 5",
+      });
+      line.on("add", () => {
+        const el = (line as any)._path as SVGPathElement | undefined;
+        if (el) el.classList.add("df-line");
+      });
+      line.addTo(group);
+    });
+
+    // Triangulation
+    if (stations.length >= 2) {
+      const { intersections, centroid } = triangulate(stations);
+
+      // Lines from each station to centroid
+      if (centroid) {
+        stations.forEach((st) => {
+          L.polyline([[st.lat, st.lon], [centroid.lat, centroid.lng]], {
+            color: "#ef444455", weight: 1, dashArray: "4 6",
+          }).addTo(group);
+        });
+      }
+
+      // Triangle polygon for 3 stations
+      if (stations.length === 3 && intersections.length >= 3) {
+        L.polygon(intersections.map((p) => [p.lat, p.lng] as [number, number]), {
+          color: "#ef4444", weight: 1, fillColor: "#ef4444", fillOpacity: 0.06,
+        }).addTo(group);
+      }
+    }
+
+    return () => { map.removeLayer(group); };
+  }, [stations, systemIds, map]);
+
+  return null;
+}
+
+export default function MapView() {
+  const { latestBySystem, systemIds, selectedSystems } = useDFContext();
+  const activeIds = selectedSystems.length > 0 ? selectedSystems : systemIds;
+
+  const stations: Station[] = activeIds
+    .map((sid) => {
+      const r = latestBySystem[sid];
+      if (!r || !r.lat || !r.lon) return null;
+      return { system_id: sid, lat: r.lat, lon: r.lon, bearing: r.doa };
+    })
+    .filter(Boolean) as Station[];
+
+  const { centroid } = stations.length >= 2 ? triangulate(stations) : { centroid: null };
+
+  // Map center: average of station positions or default
+  const center: [number, number] = stations.length
+    ? [
+        stations.reduce((s, st) => s + st.lat, 0) / stations.length,
+        stations.reduce((s, st) => s + st.lon, 0) / stations.length,
+      ]
+    : [20.5937, 78.9629];
+
+  return (
+    <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden", height: "100%", display: "flex", flexDirection: "column" }}>
+      <div style={{ padding: "8px 14px", borderBottom: `1px solid ${C.border}`, background: "rgba(0,229,255,0.04)", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+        <div style={{ width: 6, height: 6, borderRadius: "50%", background: C.cyan, boxShadow: `0 0 6px ${C.cyan}` }} />
+        <span style={{ fontSize: 11, fontWeight: 600, color: "#e0f7ff", letterSpacing: "0.8px", fontFamily: "'Inter', system-ui, sans-serif" }}>
+          TACTICAL MAP · DF TRIANGULATION
+        </span>
+        <span style={{ marginLeft: "auto", fontSize: 10, fontFamily: "'Inter', system-ui, sans-serif", color: C.muted }}>
+          {stations.length} STATIONS
+          {stations.length >= 2 && centroid ? " · TRIANGULATED" : ""}
+        </span>
+      </div>
+      <div style={{ flex: 1, position: "relative" }}>
+        <MapContainer center={center} zoom={6} style={{ width: "100%", height: "100%" }} zoomControl>
+          <TileLayer url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" attribution="" />
+          <DFLines stations={stations} systemIds={systemIds} />
+
+          {/* Station markers */}
+          {stations.map((st) => {
+            const color = systemColor(st.system_id, systemIds);
+            const isSelected = selectedSystems.length === 0 || selectedSystems.includes(st.system_id);
+            const r = latestBySystem[st.system_id];
+            return (
+              <React.Fragment key={st.system_id}>
+                <Circle center={[st.lat, st.lon]} radius={50000}
+                  pathOptions={{ color, weight: 1, fillOpacity: 0.04, opacity: 0.35 }} />
+                <Marker position={[st.lat, st.lon]} icon={makeStationIcon(color, isSelected)}>
+                  <Popup>
+                    <div style={{ fontSize: 12, lineHeight: 1.8, minWidth: 150, background: "#0b1a2e", color: "#c8dff0", padding: 8, borderRadius: 6 }}>
+                      <b style={{ color }}>{st.system_id}</b><br />
+                      {r && <>Freq: <b>{r.freq.toFixed(1)} MHz</b><br />Power: <b>{r.power.toFixed(0)} dBm</b><br />DOA: <b>{r.doa.toFixed(0)}°</b></>}
+                    </div>
+                  </Popup>
+                </Marker>
+              </React.Fragment>
+            );
+          })}
+
+          {/* Triangulated centroid */}
+          {centroid && (
+            <Marker position={[centroid.lat, centroid.lng]} icon={makeCentroidIcon()}>
+              <Popup>
+                <div style={{ fontSize: 12, background: "#0b1a2e", color: "#c8dff0", padding: 8, borderRadius: 6 }}>
+                  <b style={{ color: "#ef4444" }}>⚠ TRIANGULATED TARGET</b><br />
+                  From {stations.length} stations
+                </div>
+              </Popup>
+            </Marker>
+          )}
+        </MapContainer>
+
+        {/* Legend */}
+        <div style={{ position: "absolute", bottom: 12, right: 12, zIndex: 1000, background: "rgba(6,13,26,0.92)", border: `1px solid ${C.border}`, borderRadius: 8, padding: "8px 12px", fontSize: 10, fontFamily: "'Inter', system-ui, sans-serif", display: "flex", flexDirection: "column", gap: 5 }}>
+          {activeIds.map((sid) => (
+            <div key={sid} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <div style={{ width: 8, height: 8, borderRadius: "50%", background: systemColor(sid, systemIds) }} />
+              <span style={{ color: C.muted }}>{sid}</span>
+            </div>
+          ))}
+          {centroid && (
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#ef4444" }} />
+              <span style={{ color: C.muted }}>Target</span>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

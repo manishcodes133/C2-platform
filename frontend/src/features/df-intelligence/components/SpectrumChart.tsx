@@ -1,0 +1,135 @@
+import React, { useCallback, useEffect, useRef } from "react";
+import { useDFContext } from "../context/DFContext";
+import { systemColor } from "../utils/triangulation";
+
+const C = { bg: "#060d1a", border: "#0e2a45", muted: "#7a9ab8" };
+
+export default function SpectrumChart() {
+  const { rfData, systemIds, selectedSystems } = useDFContext();
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const wrapRef   = useRef<HTMLDivElement>(null);
+
+  const activeIds = selectedSystems.length > 0 ? selectedSystems : systemIds;
+
+  const draw = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const W = canvas.width, H = canvas.height;
+    const PAD = { top: 22, right: 18, bottom: 32, left: 48 };
+    const pW = W - PAD.left - PAD.right;
+    const pH = H - PAD.top - PAD.bottom;
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const minF = 400, maxF = 500, minD = -115, maxD = -50;
+    const fx = (f: number) => PAD.left + ((f - minF) / (maxF - minF)) * pW;
+    const fy = (d: number) => PAD.top  + ((maxD - d) / (maxD - minD)) * pH;
+
+    // Grid
+    ctx.strokeStyle = "rgba(0,229,255,0.07)"; ctx.lineWidth = 1;
+    for (let db = -110; db <= -55; db += 10) {
+      const y = fy(db);
+      ctx.beginPath(); ctx.moveTo(PAD.left, y); ctx.lineTo(PAD.left + pW, y); ctx.stroke();
+      ctx.fillStyle = C.muted; ctx.font = "9px monospace"; ctx.textAlign = "right";
+      ctx.fillText(`${db}`, PAD.left - 5, y + 3);
+    }
+    for (let f = 410; f <= maxF; f += 10) {
+      const x = fx(f);
+      ctx.beginPath(); ctx.moveTo(x, PAD.top); ctx.lineTo(x, PAD.top + pH); ctx.stroke();
+      ctx.fillStyle = C.muted; ctx.font = "9px monospace"; ctx.textAlign = "center";
+      ctx.fillText(`${f}`, x, PAD.top + pH + 16);
+    }
+    ctx.fillStyle = C.muted; ctx.font = "9px monospace"; ctx.textAlign = "center";
+    ctx.fillText("FREQUENCY (MHz)", PAD.left + pW / 2, H - 3);
+    ctx.save(); ctx.translate(12, PAD.top + pH / 2); ctx.rotate(-Math.PI / 2);
+    ctx.fillText("SIGNAL (dBm)", 0, 0); ctx.restore();
+
+    // Plot each system
+    activeIds.forEach((sid) => {
+      const records = rfData[sid] ?? [];
+      if (!records.length) return;
+      const color = systemColor(sid, systemIds);
+
+      // Build sparse spectrum: bucket by 0.5 MHz, take max power
+      const buckets: Record<number, number> = {};
+      records.forEach((r) => {
+        const bucket = Math.round(r.freq * 2) / 2;
+        if (bucket < minF || bucket > maxF) return;
+        buckets[bucket] = Math.max(buckets[bucket] ?? -115, r.power);
+      });
+
+      const pts = Object.entries(buckets)
+        .map(([f, p]) => ({ freq: parseFloat(f), dbm: p }))
+        .sort((a, b) => a.freq - b.freq);
+
+      if (pts.length < 2) return;
+
+      // Gradient fill
+      const grad = ctx.createLinearGradient(0, PAD.top, 0, PAD.top + pH);
+      grad.addColorStop(0, color + "30");
+      grad.addColorStop(1, color + "00");
+      ctx.beginPath();
+      ctx.moveTo(fx(pts[0].freq), fy(pts[0].dbm));
+      pts.forEach((p) => ctx.lineTo(fx(p.freq), fy(p.dbm)));
+      ctx.lineTo(fx(pts[pts.length - 1].freq), PAD.top + pH);
+      ctx.lineTo(fx(pts[0].freq), PAD.top + pH);
+      ctx.closePath();
+      ctx.fillStyle = grad; ctx.fill();
+
+      // Line
+      ctx.shadowColor = color; ctx.shadowBlur = 5;
+      ctx.strokeStyle = color; ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      pts.forEach((p, i) => i === 0 ? ctx.moveTo(fx(p.freq), fy(p.dbm)) : ctx.lineTo(fx(p.freq), fy(p.dbm)));
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    });
+
+    // Legend
+    if (activeIds.length > 1) {
+      activeIds.forEach((sid, i) => {
+        const color = systemColor(sid, systemIds);
+        const x = PAD.left + 8 + i * 70;
+        ctx.fillStyle = color; ctx.fillRect(x, PAD.top + 4, 14, 3);
+        ctx.fillStyle = "#d0e8f8"; ctx.font = "9px monospace"; ctx.textAlign = "left";
+        ctx.fillText(sid, x + 18, PAD.top + 8);
+      });
+    }
+  }, [rfData, activeIds, systemIds]);
+
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const ro = new ResizeObserver(() => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      canvas.width  = wrap.clientWidth;
+      canvas.height = wrap.clientHeight;
+      draw();
+    });
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  }, [draw]);
+
+  useEffect(() => { draw(); }, [draw]);
+
+  return (
+    <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden", height: "100%", display: "flex", flexDirection: "column" }}>
+      <div style={{ padding: "8px 14px", borderBottom: `1px solid ${C.border}`, background: "rgba(0,229,255,0.04)", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+        <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#00e5ff", boxShadow: "0 0 6px #00e5ff" }} />
+        <span style={{ fontSize: 11, fontWeight: 600, color: "#e0f7ff", letterSpacing: "0.8px", fontFamily: "'Inter', system-ui, sans-serif" }}>RF SPECTRUM ANALYZER</span>
+        <span style={{ marginLeft: "auto", fontSize: 10, fontFamily: "'Inter', system-ui, sans-serif", color: C.muted }}>
+          {activeIds.length} SYSTEM{activeIds.length !== 1 ? "S" : ""} · LIVE
+        </span>
+      </div>
+      <div ref={wrapRef} style={{ flex: 1, position: "relative", minHeight: 0 }}>
+        <canvas ref={canvasRef} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
+      </div>
+    </div>
+  );
+}

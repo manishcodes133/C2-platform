@@ -1,4 +1,4 @@
-// import { useTheme } from "../../context/ThemeContext";
+﻿// import { useTheme } from "../../context/ThemeContext";
 // import { useLocation, useNavigate } from "react-router-dom";
 // import { useState } from "react";
 // import { useAuth } from "../../context/AuthContext";
@@ -376,7 +376,8 @@ export default function Topbar({}: TopbarProps) {
     if (pathname === "/reports") return "Reporting Center";
     if (pathname === "/crfs/live") return "CRFS Live";
     if (pathname === "/jammer/control") return "Jammer Control";
-    if (pathname === "/telecom/intelligence") return "Telecom Intelligence";
+    if (pathname === "/telecom/intelligence") return "Cellular Interception";
+    if (pathname === "/operator/df-intelligence") return "DF Intelligence";
     return "";
   })();
 
