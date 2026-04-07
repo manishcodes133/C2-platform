@@ -252,6 +252,15 @@ export default function App() {
             />
 
             <Route
+              path="/operator/df-intelligence"
+              element={
+                <ProtectedRoute requiredPermission="crfs:read">
+                  <DFIntelligencePage />
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
               path="/operator/decodio/device-selector"
               element={
                 <ProtectedRoute requiredRole="OPERATOR">
