@@ -378,7 +378,7 @@ export default function Topbar({}: TopbarProps) {
     if (pathname === "/reports") return "Reporting Center";
     if (pathname === "/crfs/live") return "CRFS Live";
     if (pathname === "/jammer/control") return "Jammer Control";
-    if (pathname === "/telecom/intelligence") return "Cellular Interception";
+    if (pathname === "/telecom/intelligence" || pathname === "/cellular/interception") return "Cellular Interception";
     if (pathname === "/operator/df-intelligence") return "DF Intelligence";
     return "";
   })();

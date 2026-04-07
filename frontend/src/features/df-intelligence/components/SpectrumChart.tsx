@@ -1,15 +1,16 @@
 import React, { useCallback, useEffect, useRef } from "react";
 import { useDFContext } from "../context/DFContext";
 import { systemColor } from "../utils/triangulation";
-
-const C = { bg: "#060d1a", border: "#0e2a45", muted: "#7a9ab8" };
+import { useTheme } from "../../../context/ThemeContext";
 
 export default function SpectrumChart() {
   const { rfData, systemIds, selectedSystems } = useDFContext();
+  const { theme, mode } = useTheme();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef   = useRef<HTMLDivElement>(null);
 
   const activeIds = selectedSystems.length > 0 ? selectedSystems : systemIds;
+  const accentColor = theme.colors.primary;
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -23,7 +24,7 @@ export default function SpectrumChart() {
     const pH = H - PAD.top - PAD.bottom;
 
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = C.bg;
+    ctx.fillStyle = theme.colors.surface;
     ctx.fillRect(0, 0, W, H);
 
     const minD = -115, maxD = -50;
@@ -57,11 +58,11 @@ export default function SpectrumChart() {
     const fx = (f: number) => PAD.left + ((f - minF) / (maxF - minF)) * pW;
 
     // Grid
-    ctx.strokeStyle = "rgba(0,229,255,0.07)"; ctx.lineWidth = 1;
+    ctx.strokeStyle = mode === "dark" ? "rgba(0,229,255,0.07)" : "rgba(37,99,235,0.10)"; ctx.lineWidth = 1;
     for (let db = -110; db <= -55; db += 10) {
       const y = fyGlobal(db);
       ctx.beginPath(); ctx.moveTo(PAD.left, y); ctx.lineTo(PAD.left + pW, y); ctx.stroke();
-      ctx.fillStyle = C.muted; ctx.font = "9px monospace"; ctx.textAlign = "right";
+      ctx.fillStyle = theme.colors.textSecondary; ctx.font = "9px monospace"; ctx.textAlign = "right";
       ctx.fillText(`${db}`, PAD.left - 5, y + 3);
     }
     const freqSpan = maxF - minF;
@@ -70,10 +71,10 @@ export default function SpectrumChart() {
     for (let f = freqStart; f <= maxF; f += freqStep) {
       const x = fx(f);
       ctx.beginPath(); ctx.moveTo(x, PAD.top); ctx.lineTo(x, PAD.top + pH); ctx.stroke();
-      ctx.fillStyle = C.muted; ctx.font = "9px monospace"; ctx.textAlign = "center";
+      ctx.fillStyle = theme.colors.textSecondary; ctx.font = "9px monospace"; ctx.textAlign = "center";
       ctx.fillText(`${f}`, x, PAD.top + pH + 16);
     }
-    ctx.fillStyle = C.muted; ctx.font = "9px monospace"; ctx.textAlign = "center";
+    ctx.fillStyle = theme.colors.textSecondary; ctx.font = "9px monospace"; ctx.textAlign = "center";
     ctx.fillText("FREQUENCY (MHz)", PAD.left + pW / 2, H - 3);
     ctx.save(); ctx.translate(12, PAD.top + pH / 2); ctx.rotate(-Math.PI / 2);
     ctx.fillText("SIGNAL (dBm)", 0, 0); ctx.restore();
@@ -111,11 +112,11 @@ export default function SpectrumChart() {
         const color = systemColor(sid, systemIds);
         const x = PAD.left + 8 + i * 70;
         ctx.fillStyle = color; ctx.fillRect(x, PAD.top + 4, 14, 3);
-        ctx.fillStyle = "#d0e8f8"; ctx.font = "9px monospace"; ctx.textAlign = "left";
+        ctx.fillStyle = theme.colors.textPrimary; ctx.font = "9px monospace"; ctx.textAlign = "left";
         ctx.fillText(sid, x + 18, PAD.top + 8);
       });
     }
-  }, [rfData, activeIds, systemIds]);
+  }, [rfData, activeIds, systemIds, theme, mode]);
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -134,11 +135,11 @@ export default function SpectrumChart() {
   useEffect(() => { draw(); }, [draw]);
 
   return (
-    <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden", height: "100%", display: "flex", flexDirection: "column" }}>
-      <div style={{ padding: "8px 14px", borderBottom: `1px solid ${C.border}`, background: "rgba(0,229,255,0.04)", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-        <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#00e5ff", boxShadow: "0 0 6px #00e5ff" }} />
-        <span style={{ fontSize: 11, fontWeight: 600, color: "#e0f7ff", letterSpacing: "0.8px", fontFamily: "'Inter', system-ui, sans-serif" }}>RF SPECTRUM ANALYZER</span>
-        <span style={{ marginLeft: "auto", fontSize: 10, fontFamily: "'Inter', system-ui, sans-serif", color: C.muted }}>
+    <div style={{ background: theme.colors.surface, border: `1px solid ${theme.colors.border}`, borderRadius: 10, overflow: "hidden", height: "100%", display: "flex", flexDirection: "column", boxShadow: theme.shadows.sm }}>
+      <div style={{ padding: "8px 14px", borderBottom: `1px solid ${theme.colors.border}`, background: mode === "dark" ? "rgba(0,229,255,0.04)" : "rgba(37,99,235,0.08)", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+        <div style={{ width: 6, height: 6, borderRadius: "50%", background: accentColor, boxShadow: `0 0 6px ${accentColor}` }} />
+        <span style={{ fontSize: 11, fontWeight: 600, color: theme.colors.textPrimary, letterSpacing: "0.8px", fontFamily: theme.typography.fontFamily }}>RF SPECTRUM ANALYZER</span>
+        <span style={{ marginLeft: "auto", fontSize: 10, fontFamily: theme.typography.fontFamily, color: theme.colors.textSecondary }}>
           {activeIds.length} SYSTEM{activeIds.length !== 1 ? "S" : ""} · LIVE
         </span>
       </div>

@@ -35,7 +35,7 @@ function FallbackRedirect() {
     return <Navigate to="/login" replace />;
   }
 
-  return <Navigate to={user.role === "ADMIN" ? "/admin" : "/operator/command-center"} replace />;
+  return <Navigate to={user.role === "ADMIN" ? "/admin" : "/operator/df-intelligence"} replace />;
 }
 
 export default function App() {
@@ -104,7 +104,7 @@ export default function App() {
               path="/operator"
               element={
                 <ProtectedRoute requiredRole="OPERATOR">
-                  <Navigate to="/operator/command-center" replace />
+                  <Navigate to="/operator/df-intelligence" replace />
                 </ProtectedRoute>
               }
             />
@@ -238,6 +238,15 @@ export default function App() {
               element={
                 <ProtectedRoute requiredPermission="jammer:write">
                   <JammerControlPage />
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/cellular/interception"
+              element={
+                <ProtectedRoute requiredPermission="crfs:read">
+                  <TelecomIntelligencePage />
                 </ProtectedRoute>
               }
             />

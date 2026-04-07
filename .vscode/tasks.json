@@ -4,56 +4,56 @@
 		{
 			"label": "Run SMS Smoke Test",
 			"type": "shell",
-			"command": "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User'); Set-Location 'c:\\Users\\AshishKumarJain\\c2-platform'; Get-Content '.\\scripts\\sms_smoke_test.py' | docker compose exec -T backend python -",
+			"command": "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User'); Set-Location '${workspaceFolder}'; Get-Content '.\\scripts\\sms_smoke_test.py' | docker compose exec -T backend python -",
 			"isBackground": false,
 			"group": "test"
 		},
 		{
 			"label": "Check Compose Health",
 			"type": "shell",
-			"command": "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User'); Set-Location 'c:\\Users\\AshishKumarJain\\c2-platform'; docker compose ps; Write-Output '-----'; docker compose logs --no-color --tail=40 backend frontend",
+			"command": "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User'); Set-Location '${workspaceFolder}'; docker compose ps; Write-Output '-----'; docker compose logs --no-color --tail=40 backend frontend",
 			"isBackground": false,
 			"group": "test"
 		},
 		{
 			"label": "Install Frontend Deps (Windows)",
 			"type": "shell",
-			"command": "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User'); Set-Location 'c:\\Users\\AshishKumarJain\\c2-platform\\frontend'; npm install",
+			"command": "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User'); Set-Location '${workspaceFolder}\\frontend'; npm install",
 			"isBackground": false,
 			"group": "test"
 		},
 		{
 			"label": "Build Frontend (Windows)",
 			"type": "shell",
-			"command": "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User'); Set-Location 'c:\\Users\\AshishKumarJain\\c2-platform\\frontend'; npm run build",
+			"command": "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User'); Set-Location '${workspaceFolder}\\frontend'; npm run build",
 			"isBackground": false,
 			"group": "test"
 		},
 		{
 			"label": "Install + Build Frontend (Windows)",
 			"type": "shell",
-			"command": "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User'); Set-Location 'c:\\Users\\AshishKumarJain\\c2-platform\\frontend'; npm install; npm run build",
+			"command": "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User'); Set-Location '${workspaceFolder}\\frontend'; npm install; npm run build",
 			"isBackground": false,
 			"group": "test"
 		},
 		{
 			"label": "Run Security Regression Smoke Test",
 			"type": "shell",
-			"command": "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User'); Set-Location 'c:\\Users\\AshishKumarJain\\c2-platform'; Get-Content '.\\scripts\\security_regression_smoke_test.py' | docker compose exec -T backend python -",
+			"command": "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User'); Set-Location '${workspaceFolder}'; Get-Content '.\\scripts\\security_regression_smoke_test.py' | docker compose exec -T backend python -",
 			"isBackground": false,
 			"group": "test"
 		},
 		{
 			"label": "Run Platform Regression Test",
 			"type": "shell",
-			"command": "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User'); Set-Location 'c:\\Users\\AshishKumarJain\\c2-platform'; Get-Content '.\\scripts\\platform_regression_test.py' | docker compose exec -T backend python -",
+			"command": "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User'); Set-Location '${workspaceFolder}'; Get-Content '.\\scripts\\platform_regression_test.py' | docker compose exec -T backend python -",
 			"isBackground": false,
 			"group": "test"
 		},
 		{
 			"label": "Build Frontend Once",
 			"type": "shell",
-			"command": "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User'); Set-Location 'c:\\Users\\AshishKumarJain\\c2-platform\\frontend'; npm run build",
+			"command": "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User'); Set-Location '${workspaceFolder}\\frontend'; npm run build",
 			"isBackground": false,
 			"group": "test"
 		}

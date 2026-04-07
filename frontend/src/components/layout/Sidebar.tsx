@@ -3,8 +3,8 @@ import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
 import { branding } from "../../theme/branding";
 import {
-  LayoutDashboard, Users, Database, Map, AlertTriangle,
-  Terminal, FileText, Radio, Zap, Signal, Antenna,
+  LayoutDashboard, Users, Database, Map,
+  Radio, Zap, Signal, Antenna,
 } from "lucide-react";
 
 type SidebarProps = { onNavigate?: () => void };
@@ -62,7 +62,6 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
             {navItem("/admin/users", "Identity and Access", Users)}
             {navItem("/admin/assets", "Assets and Systems", Database)}
             {navItem("/admin/geospatial", "Geospatial Sources", Map)}
-            {navItem("/planning", "Reporting Center", FileText)}
           </>
         )}
 
@@ -72,18 +71,12 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
             {navItem("/operator/command-center", "Command Center", LayoutDashboard)}
             {navItem("/operator/dashboard", "Operator Dashboard", Radio)}
             {navItem("/operator/map", "Tactical Map", Map)}
-            {navItem("/operator/sms", "SMS", AlertTriangle)}
-            {navItem("/operator/tcp-client", "Decodio RED", Terminal)}
             {navItem("/operator/signal-analyzer", "ESM Signal Analyzer", Signal)}
-            {navItem("/reports", "Reporting Center", FileText)}
           </>
         )}
 
         {hasPermission("crfs:read") &&
-          navItem("/crfs/live", "CRFS Live", Radio)}
-
-        {hasPermission("crfs:read") &&
-          navItem("/telecom/intelligence", "Telecom Intelligence", Signal)}
+          navItem("/cellular/interception", "Cellular Interception", Signal)}
 
         {hasPermission("crfs:read") &&
           navItem("/operator/df-intelligence", "DF Intelligence", Antenna)}
