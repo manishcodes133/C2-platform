@@ -7,7 +7,26 @@ const C = {
   text: "#e2f0ff", muted: "#8ba3c0",
 };
 
-export default function DFDevicePanel() {
+export interface DFRemote {
+  id: string;
+  label: string;
+  location: string;
+  clientId: string;
+  online: boolean;
+}
+
+export const DF_REMOTES: DFRemote[] = [
+  { id: "df1", label: "DF1", location: "Bangalore", clientId: "MQBjAHBvc3RncmVzcWw=", online: true  },
+  { id: "df2", label: "DF2", location: "Delhi",     clientId: "MQBjAHBvc3RncmVzcWw=", online: true  },
+  { id: "df3", label: "DF3", location: "Border",    clientId: "MQBjAHBvc3RncmVzcWw=", online: false },
+];
+
+interface Props {
+  activeDFs: string[];
+  onToggleDF: (id: string) => void;
+}
+
+export default function DFDevicePanel({ activeDFs, onToggleDF }: Props) {
   const { systemIds, selectedSystems, toggleSystem, selectAll, rfData, wsStatus, latestBySystem } = useDFContext();
 
   const wsColor = wsStatus === "live" ? "#4ade80" : wsStatus === "connecting" ? "#fbbf24" : "#f87171";
@@ -131,6 +150,53 @@ export default function DFDevicePanel() {
             </div>
           );
         })}
+      </div>
+
+      {/* ── DF Systems card ─────────────────────────────────────────────── */}
+      <div style={{ flexShrink: 0, borderTop: `1px solid ${C.border}`, padding: 8 }}>
+        <div style={{ fontSize: 9, fontWeight: 700, color: C.muted, letterSpacing: "0.8px", marginBottom: 6, paddingLeft: 2, fontFamily: "'Inter', system-ui, sans-serif" }}>
+          DF SYSTEMS
+        </div>
+        {DF_REMOTES.map((sys) => {
+          const isActive = activeDFs.includes(sys.id);
+          const statusColor = sys.online ? "#4ade80" : "#f87171";
+          return (
+            <button
+              key={sys.id}
+              onClick={() => sys.online && onToggleDF(sys.id)}
+              title={sys.online ? undefined : "System offline"}
+              style={{
+                width: "100%", padding: "7px 10px", borderRadius: 6, marginBottom: 4,
+                border: `1px solid ${isActive ? "#00e5ff66" : C.border}`,
+                background: isActive ? "rgba(0,229,255,0.12)" : C.card,
+                color: sys.online ? (isActive ? "#00e5ff" : "#d0e8f8") : C.muted,
+                fontSize: 11, fontWeight: 600, cursor: sys.online ? "pointer" : "not-allowed",
+                textAlign: "left", fontFamily: "'Inter', system-ui, sans-serif",
+                display: "flex", alignItems: "center", gap: 7,
+                opacity: sys.online ? 1 : 0.5,
+                transition: "all 0.15s ease",
+              }}
+            >
+              {/* Status dot */}
+              <div style={{ width: 7, height: 7, borderRadius: "50%", background: statusColor, boxShadow: sys.online ? `0 0 5px ${statusColor}` : "none", flexShrink: 0 }} />
+              <span style={{ flex: 1 }}>{sys.label} {sys.location}</span>
+              {isActive && (
+                <span style={{ fontSize: 8, fontWeight: 700, color: "#00e5ff", background: "rgba(0,229,255,0.15)", border: "1px solid rgba(0,229,255,0.3)", padding: "1px 5px", borderRadius: 4 }}>
+                  OPEN
+                </span>
+              )}
+              {!sys.online && (
+                <span style={{ fontSize: 8, fontWeight: 700, color: "#f87171" }}>OFFLINE</span>
+              )}
+            </button>
+          );
+        })}
+        {/* View mode hint */}
+        {activeDFs.length > 1 && (
+          <div style={{ fontSize: 9, color: C.muted, textAlign: "center", marginTop: 4, fontFamily: "'Inter', system-ui, sans-serif" }}>
+            {activeDFs.length} systems · grid view
+          </div>
+        )}
       </div>
     </div>
   );
