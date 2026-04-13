@@ -13,6 +13,7 @@ const OperatorMapPage = lazy(() => import("./pages/operator/OperatorMapPage"));
 const OperatorAlertsPage = lazy(() => import("./pages/operator/OperatorAlertsPage"));
 const OperatorSMSPage = lazy(() => import("./pages/operator/OperatorSMSPage"));
 const OperatorTcpClientPage = lazy(() => import("./pages/operator/OperatorTcpClientPage"));
+const OperatorSignalAnalyzerPage = lazy(() => import("./pages/operator/OperatorSignalAnalyzer"));
 const ReportingCenterPage = lazy(() => import("./pages/ReportingCenterPage"));
 const CrfsLivePage = lazy(() => import("./pages/CrfsLivePage"));
 const JammerControlPage = lazy(() => import("./pages/JammerControlPage"));
@@ -34,7 +35,7 @@ function FallbackRedirect() {
     return <Navigate to="/login" replace />;
   }
 
-  return <Navigate to={user.role === "ADMIN" ? "/admin" : "/operator/command-center"} replace />;
+  return <Navigate to={user.role === "ADMIN" ? "/admin" : "/operator/df-intelligence"} replace />;
 }
 
 export default function App() {
@@ -103,7 +104,7 @@ export default function App() {
               path="/operator"
               element={
                 <ProtectedRoute requiredRole="OPERATOR">
-                  <Navigate to="/operator/command-center" replace />
+                  <Navigate to="/operator/df-intelligence" replace />
                 </ProtectedRoute>
               }
             />
@@ -179,6 +180,15 @@ export default function App() {
             />
 
             <Route
+              path="/operator/signal-analyzer"
+              element={
+                <ProtectedRoute requiredRole="OPERATOR">
+                  <OperatorSignalAnalyzerPage />
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
               path="/operator/simulation-testing"
               element={
                 <ProtectedRoute requiredRole="OPERATOR">
@@ -233,10 +243,28 @@ export default function App() {
             />
 
             <Route
+              path="/cellular/interception"
+              element={
+                <ProtectedRoute requiredPermission="crfs:read">
+                  <TelecomIntelligencePage />
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
               path="/telecom/intelligence"
               element={
                 <ProtectedRoute requiredPermission="crfs:read">
                   <TelecomIntelligencePage />
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/operator/df-intelligence"
+              element={
+                <ProtectedRoute requiredPermission="crfs:read">
+                  <DFIntelligencePage />
                 </ProtectedRoute>
               }
             />

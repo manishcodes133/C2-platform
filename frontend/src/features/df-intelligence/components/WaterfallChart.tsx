@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef } from "react";
 import { useDFContext } from "../context/DFContext";
-
-const C = { bg: "#060d1a", border: "#0e2a45", muted: "#7a9ab8" };
+import { useTheme } from "../../../context/ThemeContext";
 const BUCKETS = 100;
 const MAX_ROWS = 60;
 
@@ -15,9 +14,11 @@ function intensityToRgb(v: number): [number, number, number] {
 
 export default function WaterfallChart() {
   const { rfData, systemIds, selectedSystems } = useDFContext();
+  const { theme, mode } = useTheme();
   const canvasRef  = useRef<HTMLCanvasElement>(null);
   const wrapRef    = useRef<HTMLDivElement>(null);
   const historyRef = useRef<{ row: number[]; time: string; minF: number; maxF: number }[]>([]);
+  const accentColor = theme.colors.success;
 
   // Keep a stable ref to activeIds so interval always sees latest value
   const activeIdsRef = useRef<string[]>([]);
@@ -99,7 +100,7 @@ export default function WaterfallChart() {
     const pH  = H - PAD.top  - PAD.bottom;
     if (pW <= 0 || pH <= 0) return;
 
-    ctx.fillStyle = C.bg;
+    ctx.fillStyle = theme.colors.surface;
     ctx.fillRect(0, 0, W, H);
 
     const rows  = Math.min(history.length, 40);
@@ -131,7 +132,7 @@ export default function WaterfallChart() {
     }
 
     // Y-axis time labels
-    ctx.fillStyle = C.muted; ctx.font = "8px monospace"; ctx.textAlign = "right";
+    ctx.fillStyle = theme.colors.textSecondary; ctx.font = "8px monospace"; ctx.textAlign = "right";
     for (let r = 0; r < rows; r += 8) {
       const label = history[r]?.time ?? "";
       ctx.fillText(label, PAD.left - 4, PAD.top + r * cellH + cellH / 2 + 3);
@@ -145,20 +146,20 @@ export default function WaterfallChart() {
     ctx.textAlign = "center";
     for (let f = freqStart; f <= maxF; f += freqStep) {
       const x = PAD.left + ((f - minF) / (maxF - minF)) * pW;
-      ctx.fillStyle = C.muted; ctx.font = "9px monospace";
+      ctx.fillStyle = theme.colors.textSecondary; ctx.font = "9px monospace";
       ctx.fillText(`${f}`, x, PAD.top + pH + 15);
-      ctx.strokeStyle = "rgba(0,229,255,0.12)"; ctx.lineWidth = 1;
+      ctx.strokeStyle = mode === "dark" ? "rgba(0,229,255,0.12)" : "rgba(37,99,235,0.12)"; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x, PAD.top); ctx.lineTo(x, PAD.top + pH); ctx.stroke();
     }
 
-    ctx.fillStyle = C.muted; ctx.font = "9px monospace"; ctx.textAlign = "center";
+    ctx.fillStyle = theme.colors.textSecondary; ctx.font = "9px monospace"; ctx.textAlign = "center";
     ctx.fillText("FREQUENCY (MHz)", PAD.left + pW / 2, H - 2);
     ctx.save();
     ctx.translate(10, PAD.top + pH / 2);
     ctx.rotate(-Math.PI / 2);
     ctx.fillText("TIME", 0, 0);
     ctx.restore();
-  }, [syncSize]);
+  }, [syncSize, theme, mode]);
 
   // ── Interval: push new row every 800ms ───────────────────────────────────
   useEffect(() => {
@@ -192,13 +193,13 @@ export default function WaterfallChart() {
   }, [rfData, draw]);
 
   return (
-    <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden", height: "100%", display: "flex", flexDirection: "column" }}>
-      <div style={{ padding: "8px 14px", borderBottom: `1px solid ${C.border}`, background: "rgba(0,229,255,0.04)", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-        <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#22c55e", boxShadow: "0 0 6px #22c55e" }} />
-        <span style={{ fontSize: 11, fontWeight: 600, color: "#e0f7ff", letterSpacing: "0.8px", fontFamily: "'Inter', system-ui, sans-serif" }}>WATERFALL DISPLAY</span>
-        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 5, fontSize: 10, fontFamily: "'Inter', system-ui, sans-serif", color: C.muted }}>
+    <div style={{ background: theme.colors.surface, border: `1px solid ${theme.colors.border}`, borderRadius: 10, overflow: "hidden", height: "100%", display: "flex", flexDirection: "column", boxShadow: theme.shadows.sm }}>
+      <div style={{ padding: "8px 14px", borderBottom: `1px solid ${theme.colors.border}`, background: mode === "dark" ? "rgba(0,229,255,0.04)" : "rgba(37,99,235,0.08)", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+        <div style={{ width: 6, height: 6, borderRadius: "50%", background: accentColor, boxShadow: `0 0 6px ${accentColor}` }} />
+        <span style={{ fontSize: 11, fontWeight: 600, color: theme.colors.textPrimary, letterSpacing: "0.8px", fontFamily: theme.typography.fontFamily }}>WATERFALL DISPLAY</span>
+        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 5, fontSize: 10, fontFamily: theme.typography.fontFamily, color: theme.colors.textSecondary }}>
           <span>LOW</span>
-          <div style={{ width: 52, height: 7, borderRadius: 2, background: "linear-gradient(90deg,#02081e,#003060,#00c8e0,#00e5ff,#ffffff)", border: "1px solid rgba(0,229,255,0.2)" }} />
+          <div style={{ width: 52, height: 7, borderRadius: 2, background: mode === "dark" ? "linear-gradient(90deg,#02081e,#003060,#00c8e0,#00e5ff,#ffffff)" : "linear-gradient(90deg,#dbeafe,#93c5fd,#60a5fa,#2563eb,#0f172a)", border: `1px solid ${theme.colors.border}` }} />
           <span>HIGH</span>
         </div>
       </div>

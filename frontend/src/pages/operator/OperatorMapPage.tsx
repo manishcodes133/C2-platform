@@ -275,22 +275,16 @@ export default function OperatorMapPage() {
   // DF WEBSOCKET SETUP (IMPROVED - SEPARATE FROM ALERTS)
   // =========================================================================
   useEffect(() => {
-    // Prevent duplicate connections
     if (rfWsRef.current?.readyState === WebSocket.OPEN) {
-      console.log("🔵 RF WebSocket already connected");
       return;
     }
 
     const connectRfWebSocket = () => {
       const wsUrl = resolveDfWsUrl();
-      console.log("🔌 Connecting to RF WebSocket:", wsUrl);
-      
       const ws = new WebSocket(wsUrl);
       rfWsRef.current = ws;
 
       ws.onopen = () => {
-        console.log("✅ RF WebSocket connected successfully");
-        // Clear any pending reconnection attempts
         if (reconnectTimeoutRef.current) {
           clearTimeout(reconnectTimeoutRef.current);
           reconnectTimeoutRef.current = null;
@@ -302,9 +296,7 @@ export default function OperatorMapPage() {
           const msg = JSON.parse(event.data);
           const rf = msg.data ?? msg;
 
-          // Validate required fields
           if (!rf || rf.DOA == null || !rf.system_id) {
-            console.debug("⚠️ Invalid RF message (missing DOA or system_id):", rf);
             return;
           }
 
@@ -318,38 +310,23 @@ export default function OperatorMapPage() {
             timestamp_utc: rf.timestamp ?? new Date().toISOString(),
           };
 
-          console.log("📡 RF Detection received:", {
-            system: detection.source_node,
-            bearing: detection.doa_azimuth_deg,
-            power: detection.power_dbm,
-          });
-
-          // Store latest detection per system_id
           setDfDetections((prev) => ({
             ...prev,
             [rf.system_id]: detection,
           }));
-        } catch (err) {
-          console.error("❌ RF WebSocket parse error:", err);
+        } catch {
+          // Ignore malformed RF websocket frames.
         }
       };
 
-      ws.onerror = (error) => {
-        console.error("❌ RF WebSocket error:", error);
+      ws.onerror = () => {
+        // Connection errors are handled by the close/reconnect flow.
       };
 
-      ws.onclose = (event) => {
-        console.warn("⚠️ RF WebSocket closed:", {
-          code: event.code,
-          reason: event.reason,
-          wasClean: event.wasClean,
-        });
-        
+      ws.onclose = () => {
         rfWsRef.current = null;
 
-        // Auto-reconnect after 3 seconds
         if (!reconnectTimeoutRef.current) {
-          console.log("🔄 Scheduling RF WebSocket reconnection in 3s...");
           reconnectTimeoutRef.current = setTimeout(() => {
             reconnectTimeoutRef.current = null;
             connectRfWebSocket();
@@ -358,24 +335,20 @@ export default function OperatorMapPage() {
       };
     };
 
-    // Initial connection
     connectRfWebSocket();
 
-    // Cleanup function
     return () => {
-      console.log("🧹 Cleaning up RF WebSocket");
-      
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
         reconnectTimeoutRef.current = null;
       }
-      
+
       if (rfWsRef.current) {
         rfWsRef.current.close();
         rfWsRef.current = null;
       }
     };
-  }, []); // ✅ EMPTY DEPENDENCY ARRAY - runs once on mount
+  }, []);
 
   // =========================================================================
   // PERSIST DF VISIBILITY SETTINGS

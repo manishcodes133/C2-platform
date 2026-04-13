@@ -3,8 +3,8 @@ import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
 import { branding } from "../../theme/branding";
 import {
-  LayoutDashboard, Users, Database, Map, AlertTriangle,
-  Terminal, FileText, Radio, Zap, Signal, Antenna,
+  LayoutDashboard, Users, Database, Map,
+  Radio, Zap, Signal, Antenna,
 } from "lucide-react";
 
 type SidebarProps = { onNavigate?: () => void };
@@ -49,26 +49,40 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
         <img src={branding.sidebarLogoSrc} alt={branding.logoAlt} style={{ height: 40 }} />
         <span style={{ fontSize: 11, color: theme.colors.textSecondary, letterSpacing: 1 }}>NAVIGATION</span>
       </div>
-      <div style={{ flex: 1, padding: theme.spacing.md }}>
-        {user?.role === "ADMIN" && (<>
-          {navItem("/admin/command-center", "Command Center", LayoutDashboard)}
-          {navItem("/admin/users", "Identity and Access", Users)}
-          {navItem("/admin/assets", "Assets and Systems", Database)}
-          {navItem("/admin/geospatial", "Geospatial Sources", Map)}
-          {navItem("/planning", "Reporting Center", FileText)}
-        </>)}
-        {user?.role === "OPERATOR" && (<>
-          {navItem("/operator/command-center", "Command Center", LayoutDashboard)}
-          {navItem("/operator/dashboard", "Operator Dashboard", Radio)}
-          {navItem("/operator/map", "Tactical Map", Map)}
-          {navItem("/operator/sms", "SMS", AlertTriangle)}
-          {navItem("/operator/tcp-client", "Decodio RED", Terminal)}
-          {navItem("/reports", "Reporting Center", FileText)}
-        </>)}
-        {hasPermission("crfs:read") && navItem("/crfs/live", "CRFS Live", Radio)}
-        {hasPermission("crfs:read") && navItem("/telecom/intelligence", "Cellular Interception", Signal)}
-        {hasPermission("crfs:read") && navItem("/operator/df-intelligence", "DF Intelligence", Antenna)}
-        {hasPermission("jammer:write") && navItem("/jammer/control", "Jammer Control", Zap)}
+      <div
+        style={{
+          flex: 1,
+          padding: theme.spacing.md,
+        }}
+      >
+        {/* ADMIN */}
+        {user?.role === "ADMIN" && (
+          <>
+            {navItem("/admin/command-center", "Command Center", LayoutDashboard)}
+            {navItem("/admin/users", "Identity and Access", Users)}
+            {navItem("/admin/assets", "Assets and Systems", Database)}
+            {navItem("/admin/geospatial", "Geospatial Sources", Map)}
+          </>
+        )}
+
+        {/* OPERATOR */}
+        {user?.role === "OPERATOR" && (
+          <>
+            {navItem("/operator/command-center", "Command Center", LayoutDashboard)}
+            {navItem("/operator/dashboard", "Operator Dashboard", Radio)}
+            {navItem("/operator/map", "Tactical Map", Map)}
+            {navItem("/operator/signal-analyzer", "ESM Signal Analyzer", Signal)}
+          </>
+        )}
+
+        {hasPermission("crfs:read") &&
+          navItem("/cellular/interception", "Cellular Interception", Signal)}
+
+        {hasPermission("crfs:read") &&
+          navItem("/operator/df-intelligence", "DF Intelligence", Antenna)}
+
+        {hasPermission("jammer:write") &&
+          navItem("/jammer/control", "Jammer Control", Zap)}
       </div>
     </div>
   );
