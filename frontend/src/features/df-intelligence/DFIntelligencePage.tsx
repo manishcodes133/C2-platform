@@ -323,7 +323,7 @@ function Dashboard() {
         </div>
 
         {/* FULLSCREEN BUTTON */}
-        <button
+        {/* <button
           onClick={() => setIsFullScreen((prev) => !prev)}
           style={{
             padding: "6px 14px",
@@ -336,7 +336,7 @@ function Dashboard() {
           }}
         >
           {isFullScreen ? "Exit Fullscreen" : "Fullscreen"}
-        </button>
+        </button> */}
 
         <div
           style={{
