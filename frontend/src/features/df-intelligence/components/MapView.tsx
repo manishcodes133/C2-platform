@@ -111,6 +111,7 @@ function DFLines({ stations, systemIds }: { stations: Station[]; systemIds: stri
 export default function MapView() {
   const { latestBySystem, systemIds, selectedSystems } = useDFContext();
   const activeIds = selectedSystems.length > 0 ? selectedSystems : systemIds;
+const [isFullScreen, setIsFullScreen] = React.useState(false);
 
   const stations: Station[] = activeIds
     .map((sid) => {
@@ -139,37 +140,169 @@ export default function MapView() {
       ]
     : [20.5937, 78.9629];
 
-  return (
-    <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden", height: "100%", display: "flex", flexDirection: "column" }}>
-      <div style={{ padding: "8px 14px", borderBottom: `1px solid ${C.border}`, background: "rgba(0,229,255,0.04)", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-        <div style={{ width: 6, height: 6, borderRadius: "50%", background: C.cyan, boxShadow: `0 0 6px ${C.cyan}` }} />
-        <span style={{ fontSize: 11, fontWeight: 600, color: "#e0f7ff", letterSpacing: "0.8px", fontFamily: "'Inter', system-ui, sans-serif" }}>
+return (
+  <>
+    {/* FULLSCREEN OVERLAY BACKDROP */}
+    {isFullScreen && (
+      <div
+        style={{
+          position: "fixed",
+          inset: 0,
+          background: "rgba(0,0,0,0.65)",
+          backdropFilter: "blur(4px)",
+          zIndex: 9998,
+        }}
+      />
+    )}
+
+    <div
+      style={{
+        position: isFullScreen ? "fixed" : "relative",
+        inset: isFullScreen ? 0 : undefined,
+        width: isFullScreen ? "100vw" : "100%",
+        height: isFullScreen ? "100vh" : "100%",
+        zIndex: isFullScreen ? 9999 : "auto",
+        background: C.bg,
+        border: isFullScreen ? "none" : `1px solid ${C.border}`,
+        borderRadius: isFullScreen ? 0 : 10,
+        overflow: "hidden",
+        display: "flex",
+        flexDirection: "column",
+        boxShadow: isFullScreen ? "0 0 40px rgba(0,0,0,0.6)" : undefined,
+      }}
+    >
+      {/* HEADER */}
+      <div
+        style={{
+          padding: "8px 14px",
+          borderBottom: `1px solid ${C.border}`,
+          background: "rgba(0,229,255,0.04)",
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          flexShrink: 0,
+        }}
+      >
+        <div
+          style={{
+            width: 6,
+            height: 6,
+            borderRadius: "50%",
+            background: C.cyan,
+            boxShadow: `0 0 6px ${C.cyan}`,
+          }}
+        />
+
+        <span
+          style={{
+            fontSize: 11,
+            fontWeight: 600,
+            color: "#e0f7ff",
+            letterSpacing: "0.8px",
+            fontFamily: "'Inter', system-ui, sans-serif",
+          }}
+        >
           TACTICAL MAP · DF TRIANGULATION
         </span>
-        <span style={{ marginLeft: "auto", fontSize: 10, fontFamily: "'Inter', system-ui, sans-serif", color: C.muted }}>
+
+        <span
+          style={{
+            marginLeft: "auto",
+            fontSize: 10,
+            fontFamily: "'Inter', system-ui, sans-serif",
+            color: C.muted,
+          }}
+        >
           {stations.length} STATIONS
-          {triangulationStations.length >= 2 && centroid ? " · TRIANGULATED" : ""}
+          {triangulationStations.length >= 2 && centroid
+            ? " · TRIANGULATED"
+            : ""}
         </span>
+
+        {/* FULLSCREEN BUTTON */}
+        <button
+          onClick={() => setIsFullScreen((prev) => !prev)}
+          style={{
+            marginLeft: 10,
+            padding: "4px 10px",
+            fontSize: 10,
+            borderRadius: 6,
+            border: `1px solid ${C.border}`,
+            background: "rgba(0,229,255,0.08)",
+            color: "#e0f7ff",
+            cursor: "pointer",
+          }}
+        >
+          {isFullScreen ? "Exit Fullscreen" : "Fullscreen"}
+        </button>
       </div>
+
+      {/* MAP */}
       <div style={{ flex: 1, position: "relative" }}>
-        <MapContainer center={center} zoom={6} style={{ width: "100%", height: "100%" }} zoomControl>
-          <TileLayer url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" attribution="" />
+        <MapContainer
+          center={center}
+          zoom={6}
+          style={{ width: "100%", height: "100%" }}
+          zoomControl
+        >
+          <TileLayer
+            url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+            attribution=""
+          />
           <DFLines stations={stations} systemIds={systemIds} />
 
-          {/* Station markers */}
           {stations.map((st) => {
             const color = systemColor(st.system_id, systemIds);
-            const isSelected = selectedSystems.length === 0 || selectedSystems.includes(st.system_id);
+            const isSelected =
+              selectedSystems.length === 0 ||
+              selectedSystems.includes(st.system_id);
             const r = latestBySystem[st.system_id];
+
             return (
               <React.Fragment key={st.system_id}>
-                <Circle center={[st.lat, st.lon]} radius={50000}
-                  pathOptions={{ color, weight: 1, fillOpacity: 0.04, opacity: 0.35 }} />
-                <Marker position={[st.lat, st.lon]} icon={makeStationIcon(color, isSelected)}>
+                <Circle
+                  center={[st.lat, st.lon]}
+                  radius={50000}
+                  pathOptions={{
+                    color,
+                    weight: 1,
+                    fillOpacity: 0.04,
+                    opacity: 0.35,
+                  }}
+                />
+
+                <Marker
+                  position={[st.lat, st.lon]}
+                  icon={makeStationIcon(color, isSelected)}
+                >
                   <Popup>
-                    <div style={{ fontSize: 12, lineHeight: 1.8, minWidth: 150, background: "#0b1a2e", color: "#c8dff0", padding: 8, borderRadius: 6 }}>
-                      <b style={{ color }}>{st.system_id}</b><br />
-                      {r && <>Freq: <b>{r.freq.toFixed(1)} MHz</b><br />Power: <b>{r.power.toFixed(0)} dBm</b><br />DOA: <b>{isNaN(r.doa) ? "—" : `${r.doa.toFixed(0)}°`}</b></>}
+                    <div
+                      style={{
+                        fontSize: 12,
+                        lineHeight: 1.8,
+                        minWidth: 150,
+                        background: "#0b1a2e",
+                        color: "#c8dff0",
+                        padding: 8,
+                        borderRadius: 6,
+                      }}
+                    >
+                      <b style={{ color }}>{st.system_id}</b>
+                      <br />
+                      {r && (
+                        <>
+                          Freq: <b>{r.freq.toFixed(1)} MHz</b>
+                          <br />
+                          Power: <b>{r.power.toFixed(0)} dBm</b>
+                          <br />
+                          DOA:{" "}
+                          <b>
+                            {isNaN(r.doa)
+                              ? "—"
+                              : `${r.doa.toFixed(0)}°`}
+                          </b>
+                        </>
+                      )}
                     </div>
                   </Popup>
                 </Marker>
@@ -177,15 +310,31 @@ export default function MapView() {
             );
           })}
 
-          {/* Triangulated centroid */}
           {centroid && (
-            <Marker position={[centroid.lat, centroid.lng]} icon={makeCentroidIcon()}>
+            <Marker
+              position={[centroid.lat, centroid.lng]}
+              icon={makeCentroidIcon()}
+            >
               <Popup>
-                <div style={{ fontSize: 12, background: "#0b1a2e", color: "#c8dff0", padding: 8, borderRadius: 6 }}>
-                  <b style={{ color: "#ef4444" }}>⚠ TRIANGULATED TARGET</b><br />
-                  Stations: {triangulationStations.length}<br />
-                  Intersections: {intersections.length}<br />
-                  Lat: {centroid.lat.toFixed(5)}<br />
+                <div
+                  style={{
+                    fontSize: 12,
+                    background: "#0b1a2e",
+                    color: "#c8dff0",
+                    padding: 8,
+                    borderRadius: 6,
+                  }}
+                >
+                  <b style={{ color: "#ef4444" }}>
+                    ⚠ TRIANGULATED TARGET
+                  </b>
+                  <br />
+                  Stations: {triangulationStations.length}
+                  <br />
+                  Intersections: {intersections.length}
+                  <br />
+                  Lat: {centroid.lat.toFixed(5)}
+                  <br />
                   Lon: {centroid.lng.toFixed(5)}
                 </div>
               </Popup>
@@ -193,28 +342,40 @@ export default function MapView() {
           )}
         </MapContainer>
 
-        {/* Legend */}
-        <div style={{ position: "absolute", bottom: 12, right: 12, zIndex: 1000, background: "rgba(6,13,26,0.92)", border: `1px solid ${C.border}`, borderRadius: 8, padding: "8px 12px", fontSize: 10, fontFamily: "'Inter', system-ui, sans-serif", display: "flex", flexDirection: "column", gap: 5 }}>
+        {/* LEGEND */}
+        <div
+          style={{
+            position: "absolute",
+            bottom: 12,
+            right: 12,
+            zIndex: 1000,
+            background: "rgba(6,13,26,0.92)",
+            border: `1px solid ${C.border}`,
+            borderRadius: 8,
+            padding: "8px 12px",
+            fontSize: 10,
+            fontFamily: "'Inter', system-ui, sans-serif",
+            display: "flex",
+            flexDirection: "column",
+            gap: 5,
+          }}
+        >
           {activeIds.map((sid) => (
-            <div key={sid} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <div style={{ width: 8, height: 8, borderRadius: "50%", background: systemColor(sid, systemIds) }} />
+            <div key={sid} style={{ display: "flex", gap: 6 }}>
+              <div
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: "50%",
+                  background: systemColor(sid, systemIds),
+                }}
+              />
               <span style={{ color: C.muted }}>{sid}</span>
             </div>
           ))}
-          {intersections.length > 0 && (
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#facc15" }} />
-              <span style={{ color: C.muted }}>Intersections ({intersections.length})</span>
-            </div>
-          )}
-          {centroid && (
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#ef4444" }} />
-              <span style={{ color: C.muted }}>Target</span>
-            </div>
-          )}
         </div>
       </div>
     </div>
-  );
+  </>
+);
 }
