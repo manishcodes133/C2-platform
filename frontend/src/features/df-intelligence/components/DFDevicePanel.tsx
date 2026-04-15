@@ -13,7 +13,10 @@ const C = {
   muted: "#8ba3c0",
 };
 
-const role = localStorage.getItem("user.role") || "guest";
+// const role = localStorage.getItem("user.role") || "guest";
+
+const userData = localStorage.getItem("user");
+const role = userData ? JSON.parse(userData).role : null;
 
 export interface DFRemote {
   id: string;
@@ -332,7 +335,14 @@ export default function DFDevicePanel({ activeDFs, onToggleDF }: Props) {
     <button
       key={sys.id}
       // onClick={() => onToggleDF(sys.id)}
-       onClick={() => sys.online && sys.role == 'OPERATOR2' && onToggleDF(sys.id) }
+      //  onClick={() => sys.online && userRole == 'OPERATOR2' && onToggleDF(sys.id) }
+      onClick={() => {
+  console.log("CLICKED", { role, online: sys.online });
+
+  if (sys.online ) {
+    onToggleDF(sys.id);
+  }
+}}
       style={{
         width: "100%",
         padding: "7px 10px",

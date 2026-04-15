@@ -142,8 +142,19 @@ export default function LoginPage() {
 
     try {
       const user = await login(username, password);
-      if (user.role === "ADMIN") navigate("/admin");
-        else if (user.role === "OPERATOR") navigate("/operator/df-intelligence");
+      // if (user.role === "ADMIN") navigate("/admin");
+      //   else if (user.role === "OPERATOR") navigate("/operator/df-intelligence");
+      //   else if (user.role === "OPERATOR2") navigate("/operator/df-intelligence");
+
+      if (user.role === "ADMIN") {
+      navigate("/admin");
+    } else if (user.role === "OPERATOR") {
+      navigate("/operator/df-intelligence");
+    } else if (user.role === "OPERATOR2") {
+      navigate("/operator/df-intelligence"); // 👈 change if needed
+    } else {
+      navigate("/login"); // fallback safety
+    }
     } catch (error) {
       if (axios.isAxiosError(error)) {
         if (error.response?.status === 401) { setLoginError("Invalid credentials"); return; }
