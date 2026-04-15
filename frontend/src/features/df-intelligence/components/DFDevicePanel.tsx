@@ -4,18 +4,58 @@ import { useDFContext } from "../context/DFContext";
 import { systemColor } from "../utils/triangulation";
 import { useTheme } from "../../../context/ThemeContext";
 
+
+const C = {
+  bg: "#060d1a",
+  card: "#0b1a2e",
+  border: "#0e2a45",
+  text: "#e2f0ff",
+  muted: "#8ba3c0",
+};
+
+const role = localStorage.getItem("user.role") || "guest";
+
 export interface DFRemote {
   id: string;
   label: string;
   location: string;
   clientId: string;
   online: boolean;
+  role: string;
 }
 
+// export const DF_REMOTES: DFRemote[] = [
+//   { id: "df1", label: "DF1", location: "Bangalore", clientId: "MQBjAHBvc3RncmVzcWw=", online: true },
+//   { id: "df2", label: "DF2", location: "Delhi", clientId: "MQBjAHBvc3RncmVzcWw=", online: true },
+//   { id: "df3", label: "DF3", location: "Border", clientId: "MQBjAHBvc3RncmVzcWw=", online: false },
+// ];
+
+
 export const DF_REMOTES: DFRemote[] = [
-  { id: "df1", label: "DF1", location: "Bangalore", clientId: "MQBjAHBvc3RncmVzcWw=", online: true },
-  { id: "df2", label: "DF2", location: "Delhi", clientId: "MQBjAHBvc3RncmVzcWw=", online: true },
-  { id: "df3", label: "DF3", location: "Border", clientId: "MQBjAHBvc3RncmVzcWw=", online: false },
+  {
+    id: "df1",
+    label: "DF1",
+    location: "Bangalore",
+    clientId: "MQBjAHBvc3RncmVzcWw=",
+    online: true,
+    role,
+  },
+  {
+    id: "df2",
+    label: "DF2",
+    location: "Delhi",
+    clientId: "MQBjAHBvc3RncmVzcWw=",
+    online: role === "OPERATOR2" ? false : true,
+    role,
+  },
+  {
+    id: "df3",
+    label: "DF3",
+    location: "Border",
+    clientId: "MQBjAHBvc3RncmVzcWw=",
+    online: false,
+    role,
+  },
 ];
 
 interface Props {
@@ -291,7 +331,8 @@ export default function DFDevicePanel({ activeDFs, onToggleDF }: Props) {
   return (
     <button
       key={sys.id}
-      onClick={() => onToggleDF(sys.id)}
+      // onClick={() => onToggleDF(sys.id)}
+       onClick={() => sys.online && sys.role == 'OPERATOR2' && onToggleDF(sys.id) }
       style={{
         width: "100%",
         padding: "7px 10px",

@@ -31,11 +31,25 @@ function RouteFallback() {
 function FallbackRedirect() {
   const { user } = useAuth();
 
-  if (!user) {
-    return <Navigate to="/login" replace />;
-  }
+//   if (!user) {
+//     return <Navigate to="/login" replace />;
+//   }
 
-  return <Navigate to={user.role === "ADMIN" ? "/admin" : "/operator/df-intelligence"} replace />;
+//   return <Navigate to={user.role === "ADMIN" ? "/admin" : "/operator/df-intelligence"} replace />;
+// }
+if (!user) {
+  return <Navigate to="/login" replace />;
+}
+
+if (user.role === "ADMIN") {
+  return <Navigate to="/admin" replace />;
+}
+
+if (user.role === "OPERATOR2") {
+  return <Navigate to="/operator/dashboard" replace />;
+}
+
+return <Navigate to="/operator/df-intelligence" replace />;
 }
 
 export default function App() {
