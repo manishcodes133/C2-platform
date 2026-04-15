@@ -429,22 +429,40 @@ export default function Topbar({}: TopbarProps) {
         )}
 
         {/* Theme Toggle (Icon Style) */}
-        <button
-          onClick={() =>
-            setThemeMode(setting === "dark" ? "light" : "dark")
-          }
-          style={{
-            background: theme.colors.surfaceAlt,
-            border: `1px solid ${theme.colors.border}`,
-            padding: 6,
-            borderRadius: theme.radius.md,
-            cursor: "pointer",
-            display: "flex",
-            alignItems: "center",
-          }}
-        >
-          {setting === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-        </button>
+      <button
+  onClick={() =>
+    setThemeMode(setting === "dark" ? "light" : "dark")
+  }
+  style={{
+    background:
+      setting === "dark"
+        ? "#facc15"   // yellow when in dark mode (so it's visible!)
+        : "#0ea5e9",  // blue when in light mode (nice contrast)
+
+    border: "none",
+
+    padding: 6,
+    borderRadius: theme.radius.md,
+    cursor: "pointer",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+
+    transition: "all 0.25s ease",
+
+    // glow for visibility
+    boxShadow:
+      setting === "dark"
+        ? "0 0 10px rgba(250,204,21,0.7)"
+        : "0 0 8px rgba(14,165,233,0.5)",
+  }}
+>
+  {setting === "dark" ? (
+    <Sun size={16} color="#78350f" />   // dark icon on yellow
+  ) : (
+    <Moon size={16} color="#ffffff" /> // white icon on blue
+  )}
+</button>
 
         {/* User Box */}
         <div
