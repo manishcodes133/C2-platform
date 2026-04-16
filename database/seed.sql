@@ -1,6 +1,9 @@
 INSERT INTO roles (name) VALUES
 ('ADMIN'),
-('OPERATOR');
+('OPERATOR'),
+('OPERATOR2'),
+('SUPERVISOR')
+ON CONFLICT (name) DO NOTHING;
 
 INSERT INTO permissions (resource, action, scope) VALUES
 ('decodio', 'read', 'GLOBAL'),
@@ -84,6 +87,30 @@ JOIN permissions p
             ('sms', 'write'),
             ('direction_finder', 'read')
         ))
+        OR
+        (r.name = 'SUPERVISOR' AND (p.resource, p.action) IN (
+            ('assets', 'read'),
+            ('rf', 'read'),
+            ('telecom', 'read'),
+            ('crfs', 'read'),
+            ('tcp_listener', 'read'),
+            ('tcp_listener', 'write'),
+            ('sms', 'read'),
+            ('sms', 'write'),
+            ('direction_finder', 'read')
+        ))
+        OR
+        (r.name = 'OPERATOR2' AND (p.resource, p.action) IN (
+            ('assets', 'read'),
+            ('rf', 'read'),
+            ('telecom', 'read'),
+            ('crfs', 'read'),
+            ('tcp_listener', 'read'),
+            ('tcp_listener', 'write'),
+            ('sms', 'read'),
+            ('sms', 'write'),
+            ('direction_finder', 'read')
+        ))
     )
 ON CONFLICT (role_id, permission_id) DO NOTHING;
 
@@ -91,10 +118,10 @@ INSERT INTO users (username, email, hashed_password, role_id)
 VALUES (
    'admin',
    'admin@c2.local',
-    '$2b$12$C6UzMDM.H6dfI/f/IKcEeO7nZ9YjRzCQXDpUe1koRaSPo6e7iT730', -- password: password
-   '$2b$12$3DOLmptNUulIYVMN7F50Ju5hQGEDuqy0mKXNhHLC3Pp5ED0kk0SEG',
+    '$2b$12$C6UzMDM.H6dfI/f/IKcEeO7nZ9YjRzCQXDpUe1koRaSPo6e7iT730', -- password: password  
    1
-);
+)
+ON CONFLICT (username) DO NOTHING;
 
 -- Admin bootstrap is now handled by backend startup using
 -- ADMIN_BOOTSTRAP_USERNAME / ADMIN_BOOTSTRAP_PASSWORD / ADMIN_BOOTSTRAP_EMAIL.
@@ -104,7 +131,9 @@ VALUES (
     'operator@c2.local',
     '$2a$12$ZTlEKvENEiDs4iBTqGXfjOenwuYAk.XiOMvVh3pEVMvFSeOPDrCOC',
     2
-);
+)
+ON CONFLICT (username) DO NOTHING;
+
 INSERT INTO assets (name, type, status, location)
 VALUES
     (
@@ -148,7 +177,8 @@ VALUES
         'DIRECTION_FINDER',
         'ACTIVE',
         ST_GeogFromText('SRID=4326;POINT(77.5720 12.9750)')
-    );
+    )
+ON CONFLICT (name) DO NOTHING;
 
 INSERT INTO jammer_profiles (
     asset_id,
@@ -284,7 +314,8 @@ SELECT
     true,
     'SECBASE-2026-Q1'
 FROM assets a
-WHERE a.name = 'Vector Jammer Unit 1';
+WHERE a.name = 'Vector Jammer Unit 1'
+ON CONFLICT (serial_number) DO NOTHING;
 
 INSERT INTO direction_finder_profiles (
     asset_id,
@@ -402,7 +433,8 @@ SELECT
     4200.0,
     'O_I_LEVEL'
 FROM assets a
-WHERE a.name = 'DF North Node 1';
+WHERE a.name = 'DF North Node 1'
+ON CONFLICT (serial_number) DO NOTHING;
 
 INSERT INTO geospatial_ingestion_sources (
         id,
@@ -464,7 +496,8 @@ VALUES
                         "abstract": "Batch synthetic aperture radar archive for retrospective analysis and change detection."
                     }
                 }'::jsonb
-        );
+        )
+        ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO rf_signals (frequency, power_level, modulation, bandwidth_hz, confidence, doa_deg, location, detected_at)
 VALUES
@@ -498,6 +531,7 @@ VALUES
         ST_GeogFromText('SRID=4326;POINT(77.6200 12.9600)'),
         '2026-01-15T10:00:10Z'
     );
+    -- ON CONFLICT (frequency) DO NOTHING;
 
 INSERT INTO sms_node_health (source_node, last_heartbeat, online, metrics)
 VALUES
@@ -506,7 +540,8 @@ VALUES
         '2026-02-27T10:05:12Z',
         TRUE,
         '{"cpu": 34.8, "temperature_c": 51.9, "heartbeat_seq": 1042}'::jsonb
-    );
+    )
+    ON CONFLICT (source_node) DO NOTHING;
 
 INSERT INTO sms_detections (
     source_node,
@@ -577,6 +612,7 @@ VALUES
         9.0,
         '{"timestamp_utc": "2026-02-27T10:05:12Z", "frequency_hz": 2462000000, "bandwidth_hz": 1000000, "power_dbm": -57.9, "snr_db": 15.1, "modulation": "FH", "confidence": 0.79, "latitude": 28.5678, "longitude": 77.3203, "altitude_m": 209, "doa_azimuth_deg": 149, "doa_elevation_deg": 0, "doa_rmse_deg": 9}'::jsonb
     );
+    -- ON CONFLICT (source_node) DO NOTHING;
 
 INSERT INTO sms_tracks (
     id,
@@ -608,7 +644,8 @@ VALUES
         28.5671,
         77.3211,
         '{"source_node": "SMS_01", "associated_detection_count": 3}'::jsonb
-    );
+    )
+ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO sms_threats (
     id,
@@ -630,4 +667,5 @@ VALUES
         'Deploy Jammer Sector 2',
         'OPEN',
         '{"rule": "Rule-UAV-CTRL", "source_node": "SMS_01"}'::jsonb
-    );
+    )
+ON CONFLICT (id) DO NOTHING;

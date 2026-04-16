@@ -152,6 +152,8 @@ export default function LoginPage() {
       navigate("/operator/df-intelligence");
     } else if (user.role === "OPERATOR2") {
       navigate("/operator/df-intelligence"); // 👈 change if needed
+    } else if (user.role === "SUPERVISOR") {
+      navigate("/operator/df-intelligence");
     } else {
       navigate("/login"); // fallback safety
     }

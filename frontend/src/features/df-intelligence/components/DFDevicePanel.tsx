@@ -40,7 +40,7 @@ export const DF_REMOTES: DFRemote[] = [
     label: "DF1",
     location: "Bangalore",
     clientId: "MQBjAHBvc3RncmVzcWw=",
-    online: true,
+    online:  role === "SUPERVISOR" || role === "OPERATOR" ? true : false,
     role,
   },
   {
@@ -48,7 +48,7 @@ export const DF_REMOTES: DFRemote[] = [
     label: "DF2",
     location: "Delhi",
     clientId: "MQBjAHBvc3RncmVzcWw=",
-    online: role === "OPERATOR2" ? false : true,
+    online: role === "OPERATOR2" || role=== "SUPERVISOR" ? true : false,
     role,
   },
   {
@@ -56,7 +56,7 @@ export const DF_REMOTES: DFRemote[] = [
     label: "DF3",
     location: "Border",
     clientId: "MQBjAHBvc3RncmVzcWw=",
-    online: false,
+    online: role === "SUPERVISOR"  ? true : false,
     role,
   },
 ];

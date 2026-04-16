@@ -364,6 +364,10 @@ if (user.role === "OPERATOR2") {
   return <Navigate to="/operator2/dashboard" replace />;
 }
 
+if (user.role === "SUPERVISOR") {
+  return <Navigate to="/operator/df-intelligence" replace />;
+}
+
 return <Navigate to="/operator/df-intelligence" replace />;
 }
 
@@ -484,7 +488,7 @@ export default function App() {
             <Route
               path="/operator/map"
               element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                   <OperatorMapPage />
                 </ProtectedRoute>
               }
@@ -493,7 +497,7 @@ export default function App() {
             <Route
               path="/operator/alerts"
               element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                   <Navigate to="/operator/command-center?section=alerts" replace />
                 </ProtectedRoute>
               }
@@ -502,7 +506,7 @@ export default function App() {
             <Route
               path="/operator/tcp-client"
               element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                   <OperatorTcpClientPage />
                 </ProtectedRoute>
               }
@@ -511,7 +515,7 @@ export default function App() {
             <Route
               path="/operator/signal-analyzer"
               element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                   <OperatorSignalAnalyzerPage />
                 </ProtectedRoute>
               }
@@ -520,7 +524,7 @@ export default function App() {
             <Route
               path="/operator/simulation-testing"
               element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                   <Navigate to="/operator/command-center?section=validation" replace />
                 </ProtectedRoute>
               }
@@ -529,7 +533,7 @@ export default function App() {
             <Route
               path="/operator/tcpclient"
               element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                   <Navigate to="/operator/tcp-client" replace />
                 </ProtectedRoute>
               }
@@ -538,7 +542,7 @@ export default function App() {
             <Route
               path="/reports"
               element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                   <ReportingCenterPage initialSection="reports" allowPlanning={false} />
                 </ProtectedRoute>
               }
@@ -547,7 +551,7 @@ export default function App() {
             <Route
               path="/planning"
               element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                   <ReportingCenterPage initialSection="planning" allowPlanning={true} />
                 </ProtectedRoute>
               }
@@ -601,7 +605,7 @@ export default function App() {
             <Route
               path="/operator/decodio/device-selector"
               element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                   <DeviceSelectorPage />
                 </ProtectedRoute>
               }
