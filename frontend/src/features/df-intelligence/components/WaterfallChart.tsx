@@ -221,16 +221,36 @@ import { useTheme  } from "../../../context/ThemeContext";
 const BUCKETS = 100;
 const MAX_ROWS = 60;
 
-function intensityToRgb(v: number): [number, number, number] {
+// function intensityToRgb(v: number): [number, number, number] {
+//   const t = Math.min(1, Math.max(0, v));
+//   if (t < 0.18) return [2, 8, 30];
+//   if (t < 0.42) return [0, Math.round(t * 210), Math.round(70 + t * 210)];
+//   if (t < 0.72) return [0, Math.round(185 + t * 70), 255];
+//   return [
+//     Math.round((t - 0.72) * 3.6 * 255),
+//     255,
+//     255,
+//   ];
+// }
+
+
+
+function intensityToRgb(v: number, isDark: boolean): [number, number, number] {
   const t = Math.min(1, Math.max(0, v));
-  if (t < 0.18) return [2, 8, 30];
-  if (t < 0.42) return [0, Math.round(t * 210), Math.round(70 + t * 210)];
-  if (t < 0.72) return [0, Math.round(185 + t * 70), 255];
-  return [
-    Math.round((t - 0.72) * 3.6 * 255),
-    255,
-    255,
-  ];
+ 
+  if (isDark) {
+    // DARK MODE 
+    if (t < 0.18) return [2, 8, 30];
+    if (t < 0.42) return [0, Math.round(t * 210), Math.round(70 + t * 210)];
+    if (t < 0.72) return [0, Math.round(185 + t * 70), 255];
+    return [Math.round((t - 0.72) * 3.6 * 255), 255, 255];
+  }
+ 
+  // LIGHT MODE 
+  if (t < 0.18) return [240, 245, 255]; 
+  if (t < 0.42) return [180, 220, 255];
+  if (t < 0.72) return [80, 180, 255];
+  return [0, 120, 255]; // strong signal = deep blue
 }
 
 export default function WaterfallChart() {
@@ -253,22 +273,23 @@ export default function WaterfallChart() {
   rfDataRef.current = rfData;
 
   /* ---------------- THEME (FIXED CONTRAST) ---------------- */
-  const colors = useMemo(() => {
 const isDark = theme.mode === "dark";
-    return {
-      bg: isDark ? "#060d1a" : "#f7fafc",
-
-      // border slightly stronger in light mode
-      border: isDark ? "#0e2a45" : "#cbd5e1",
-
-      // 🔥 FIXED TEXT (this is what made your UI unreadable before)
-      muted: isDark ? "#94a3b8" : "#1f2937",
-
-      text: isDark ? "#e2f0ff" : "#0b1220",
-
-      accent: "#00e5ff",
-    };
-  }, [theme]);
+ 
+const colors = useMemo(() => {
+  return {
+    bg: isDark ? "#060d1a" : "#f7fafc",
+ 
+    // border slightly stronger in light mode
+    border: isDark ? "#0e2a45" : "#cbd5e1",
+ 
+    // readable text in both themes
+    muted: isDark ? "#94a3b8" : "#1f2937",
+ 
+    text: isDark ? "#e2f0ff" : "#0b1220",
+ 
+    accent: "#00e5ff",
+  };
+}, [isDark])
 
   const syncSize = useCallback(() => {
     const canvas = canvasRef.current;
@@ -374,7 +395,7 @@ const isDark = theme.mode === "dark";
       const { row } = history[r];
 
       for (let c = 0; c < BUCKETS; c++) {
-        const [red, g, b] = intensityToRgb(row[c]);
+        const [red, g, b] = intensityToRgb(row[c], isDark);
 
         ctx.fillStyle = `rgb(${red},${g},${b})`;
 
