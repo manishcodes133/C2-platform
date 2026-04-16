@@ -903,8 +903,6 @@
 
 
 
-
- 
 import React, { useState, useEffect } from "react";
 import { DFProvider, useDFContext } from "./context/DFContext";
 // import DFDevicePanel, { DF_REMOTES } from "./components/DFDevicePanel";
@@ -1009,57 +1007,55 @@ function RemotePanel({
       }}
     >
       {/* HEADER */}
-     {!isFullScreen && (
-  <div
-    style={{
-      padding: "8px 14px",
-      borderBottom: `1px solid ${BORDER}`,
-      background: "rgba(0,229,255,0.04)",
-      display: "flex",
-      alignItems: "center",
-      gap: 8,
-    }}
-  >
-    <span style={{ fontSize: 11, fontWeight: 600, color: CYAN }}>
-      DF REMOTE VIEW
-    </span>
- 
-    <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-      {systems.map((sys) => (
-        <button
-          key={sys.id}
-          onClick={() => onClose(sys.id)}
-          style={{
-            padding: "2px 9px",
-            borderRadius: 4,
-            border: `1px solid ${BORDER}`,
-            background: CARD,
-            color: CYAN,
-            fontSize: 10,
-            cursor: "pointer",
-          }}
-        >
-          {sys.label} ×
-        </button>
-      ))}
- 
-      <button
-        onClick={() => setIsFullScreen((p) => !p)}
+      <div
         style={{
-          padding: "3px 10px",
-          borderRadius: 6,
-          border: `1px solid ${BORDER}`,
-          background: CARD,
-          color: CYAN,
-          fontSize: 10,
-          cursor: "pointer",
+          padding: "8px 14px",
+          borderBottom: `1px solid ${BORDER}`,
+          background: "rgba(0,229,255,0.04)",
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
         }}
       >
-        {isFullScreen ? "Exit" : "Fullscreen"}
-      </button>
-    </div>
-  </div>
-)}
+        <span style={{ fontSize: 11, fontWeight: 600, color: CYAN }}>
+          DF REMOTE VIEW
+        </span>
+ 
+        <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+          {systems.map((sys) => (
+            <button
+              key={sys.id}
+              onClick={() => onClose(sys.id)}
+              style={{
+                padding: "2px 9px",
+                borderRadius: 4,
+                border: `1px solid ${BORDER}`,
+                background: CARD,
+                color: CYAN,
+                fontSize: 10,
+                cursor: "pointer",
+              }}
+            >
+              {sys.label} ×
+            </button>
+          ))}
+ 
+          <button
+            onClick={() => setIsFullScreen((p) => !p)}
+            style={{
+              padding: "3px 10px",
+              borderRadius: 6,
+              border: `1px solid ${BORDER}`,
+              background: CARD,
+              color: CYAN,
+              fontSize: 10,
+              cursor: "pointer",
+            }}
+          >
+            {isFullScreen ? "Exit" : "Fullscreen"}
+          </button>
+        </div>
+      </div>
  
       {/* GRID */}
       <div
@@ -1115,40 +1111,62 @@ function Dashboard() {
     }
   }, [isFullScreen]);
  
-  useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsFullScreen(false);
-    };
-    window.addEventListener("keydown", handleEsc);
-    return () => window.removeEventListener("keydown", handleEsc);
-  }, []);
+useEffect(() => {
+  const handleEsc = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      setIsFullScreen(false);
+      setActiveDFs([]); //
+    }
+  };
+ 
+  window.addEventListener("keydown", handleEsc, true); //
+ 
+  return () => {
+    window.removeEventListener("keydown", handleEsc, true);
+  };
+}, []);
+ 
  
   useEffect(() => {
+  const handleClick = () => {
+    window.focus();
+  };
+ 
+  document.addEventListener("click", handleClick);
+  return () => document.removeEventListener("click", handleClick);
+}, []);
+ 
+useEffect(() => {
   if (activeDFs.length === 0) {
     setIsFullScreen(false);
   }
 }, [activeDFs]);
+
+
+
  
-  // const toggleDF = (id: string) =>
-  //   setActiveDFs((p) =>
-  //     p.includes(id) ? p.filter((x) => x !== id) : [...p, id]
-  //   );
+//  const toggleDF = (id: string) =>
+//   setActiveDFs((prev) => {
+//     const isAdding = !prev.includes(id);
  
- const toggleDF = (id: string) =>
-  setActiveDFs((prev) => {
-    const isAdding = !prev.includes(id);
+//     if (isAdding) {
+//       setIsFullScreen(true); // AUTO fullscreen
+//       return [...prev, id];
+//     } else {
+//       const updated = prev.filter((x) => x !== id);
+//       if (updated.length === 0) setIsFullScreen(false);
+//       return updated;
+//     }
+//   });
  
-    if (isAdding) {
-      setIsFullScreen(true); // AUTO fullscreen
-      return [...prev, id];
-    } else {
-      const updated = prev.filter((x) => x !== id);
-      if (updated.length === 0) setIsFullScreen(false);
-      return updated;
-    }
-  });
- 
-  const closeDF = (id: string) =>
+  
+   const toggleDF = (id: string) =>
+    setActiveDFs((p) =>
+      p.includes(id) ? p.filter((x) => x !== id) : [...p, id]
+    );
+
+
+const closeDF = (id: string) =>
     setActiveDFs((p) => p.filter((x) => x !== id));
  
   const activeIds =
