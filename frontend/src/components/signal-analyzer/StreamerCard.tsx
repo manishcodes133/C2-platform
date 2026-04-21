@@ -1,573 +1,8 @@
-// import { useState, useCallback, useRef, useMemo } from "react";
-// import { fft } from "fft-js";
-// import Card from "../ui/Card";
-// import MetricCard from "../ui/MetricCard";
-// import WaterfallCard from "./WaterfallCard";
-// import { useTheme } from "../../context/ThemeContext";
-// import { formatBytes } from "./utils";
-// import type { StreamPacket, StreamStats, SignalData } from "../../types/signalAnalyzer";
-
-// // -----------------------------------------------------------------------------
-// // Constants
-// // -----------------------------------------------------------------------------
-// const STREAM_BUFFER_LIMIT = 100;
-// const STREAM_TABLE_ROWS = 20;
-// const DEFAULT_POWER_MIN = -120;
-// const DEFAULT_POWER_MAX = -20;
-// const SPECTROGRAM_BAND_BINS = 32;
-
-// // -----------------------------------------------------------------------------
-// // Signal helpers
-// // -----------------------------------------------------------------------------
-// const getNumber = (value: unknown, fallback: number) =>
-//   typeof value === "number" && Number.isFinite(value) ? value : fallback;
-
-// const computeSpectrum = (samples: Float32Array, sampleRateHz: number): SignalData => {
-//   const complex = fft(Array.from(samples)) as Array<[number, number]>;
-//   const n = complex.length;
-//   const half = Math.floor(n / 2);
-//   const frequencies: number[] = [];
-//   const power: number[] = [];
-//   for (let i = 0; i < half; i++) {
-//     const [re, im] = complex[i] ?? [0, 0];
-//     const mag2 = re * re + im * im;
-//     const db = 10 * Math.log10(mag2 + 1e-12);
-//     const f = (i * sampleRateHz) / n;
-//     frequencies.push(f);
-//     power.push(db);
-//   }
-//   return { frequencies, power };
-// };
-
-// const buildPlaceholderSpectrogramBand = (binCount = SPECTROGRAM_BAND_BINS): number[] => {
-//   const mid = (binCount - 1) / 2;
-//   return Array.from({ length: binCount }, (_, i) => {
-//     const d = (i - mid) / (mid || 1);
-//     const noise = -88 + Math.random() * 4;
-//     const peak = 28 * Math.exp(-d * d * 6);
-//     return noise + peak;
-//   });
-// };
-
-// // -----------------------------------------------------------------------------
-// // StreamerCard
-// // -----------------------------------------------------------------------------
-// export default function StreamerCard({
-//   onSpectrumUpdate,
-//   onWaterfallUpdate,
-// }: {
-//   onSpectrumUpdate: (spectrum: SignalData) => void;
-//   onWaterfallUpdate: (rows: number[][]) => void;
-// }) {
-//   const { theme } = useTheme();
-
-//   const [isStreamerActive, setIsStreamerActive] = useState(false);
-//   const [streamData, setStreamData] = useState<StreamPacket[]>([]);
-//   const [streamStats, setStreamStats] = useState<StreamStats>({
-//     packetsReceived: 0,
-//     totalBytes: 0,
-//     lastPacketTime: 0,
-//     averageFrequency: 0,
-//     averageAmplitude: 0,
-//   });
-//   const [streamError, setStreamError] = useState<string | null>(null);
-//   const [selectedPacket, setSelectedPacket] = useState<StreamPacket | null>(null);
-//   const [selectedSpectrogramHz, setSelectedSpectrogramHz] = useState<number | null>(null);
-//   const [spectrogramRows, setSpectrogramRows] = useState<number[][]>([]);
-
-//   const streamSocketRef = useRef<WebSocket | null>(null);
-//   const mockTimerRef = useRef<number | null>(null);
-//   const selectedSpectrogramHzRef = useRef<number | null>(null);
-//   const mockTimeRef = useRef(0);
-
-//   // Local waterfall rows for this card's spectrogram
-//   const [localWaterfallRows, setLocalWaterfallRows] = useState<number[][]>([]);
-
-//   const powerRange = useMemo(() => {
-//     return { min: DEFAULT_POWER_MIN, max: DEFAULT_POWER_MAX };
-//   }, []);
-
-//   const extractSpectrogramBand = useCallback(
-//     (spectrum: SignalData, targetHz: number, halfWidthBins = 16) => {
-//       if (spectrum.frequencies.length === 0 || spectrum.power.length === 0) return [];
-//       const idx = spectrum.frequencies.reduce((bestIdx, f, i) => {
-//         const bestF = spectrum.frequencies[bestIdx] ?? 0;
-//         return Math.abs(f - targetHz) < Math.abs(bestF - targetHz) ? i : bestIdx;
-//       }, 0);
-//       const start = Math.max(0, idx - halfWidthBins);
-//       const end = Math.min(spectrum.power.length, idx + halfWidthBins);
-//       return spectrum.power.slice(start, end);
-//     },
-//     [],
-//   );
-
-//   const processPacket = useCallback(
-//     (packet: StreamPacket) => {
-//       setStreamData((prev) => [...prev, packet].slice(-STREAM_BUFFER_LIMIT));
-
-//       const sampleRateHz = getNumber(packet.metadata.sample_rate, 1024);
-//       const spectrum = computeSpectrum(packet.signalData, sampleRateHz);
-
-//       // Notify parent
-//       onSpectrumUpdate(spectrum);
-//       setLocalWaterfallRows((prev) => {
-//         const updated = [spectrum.power, ...prev].slice(0, 200);
-//         onWaterfallUpdate(updated);
-//         return updated;
-//       });
-
-//       const specHz = selectedSpectrogramHzRef.current;
-//       if (specHz !== null) {
-//         const band = extractSpectrogramBand(spectrum, specHz);
-//         if (band.length > 0) {
-//           setSpectrogramRows((prev) => [band, ...prev].slice(0, 200));
-//         }
-//       }
-//     },
-//     [extractSpectrogramBand, onSpectrumUpdate, onWaterfallUpdate],
-//   );
-
-//   const stopMockTimer = useCallback(() => {
-//     if (mockTimerRef.current) {
-//       window.clearInterval(mockTimerRef.current);
-//       mockTimerRef.current = null;
-//     }
-//   }, []);
-
-//   const selectSpectrogram = useCallback(
-//     (hz: number, latestSpectrum?: SignalData) => {
-//       setSelectedSpectrogramHz(hz);
-//       selectedSpectrogramHzRef.current = hz;
-//       if (latestSpectrum) {
-//         const band = extractSpectrogramBand(latestSpectrum, hz);
-//         setSpectrogramRows(band.length > 0 ? [band] : [buildPlaceholderSpectrogramBand()]);
-//       } else {
-//         setSpectrogramRows([buildPlaceholderSpectrogramBand()]);
-//       }
-//     },
-//     [extractSpectrogramBand],
-//   );
-
-//   const handleStartStreamer = useCallback(() => {
-//     setIsStreamerActive(true);
-//     setStreamError(null);
-//     setStreamData([]);
-//     setSelectedPacket(null);
-//     setStreamStats({
-//       packetsReceived: 0,
-//       totalBytes: 0,
-//       lastPacketTime: 0,
-//       averageFrequency: 0,
-//       averageAmplitude: 0,
-//     });
-
-//     // Try WebSocket
-//     try {
-//       const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
-//       const ws = new WebSocket(`${wsProto}://${window.location.hostname}:8000/ws/signal-analyzer`);
-//       streamSocketRef.current = ws;
-
-//       ws.onmessage = (event) => {
-//         try {
-//           const data = JSON.parse(event.data as string) as any;
-//           if (data?.type !== "stream_data") return;
-//           const floatData = Array.isArray(data.signalData)
-//             ? new Float32Array(data.signalData)
-//             : new Float32Array();
-//           const packet: StreamPacket = {
-//             metadata: (data.metadata ?? {}) as Record<string, unknown>,
-//             signalData: floatData,
-//             receivedAt: Date.now(),
-//           };
-//           setStreamStats((prev) => {
-//             const amps = Array.isArray(packet.metadata.amplitudes) ? (packet.metadata.amplitudes as number[]) : [];
-//             const avgAmp = amps.length > 0 ? amps.reduce((a, b) => a + b, 0) / amps.length : 0;
-//             const freq = typeof packet.metadata.center_frequency === "number" ? packet.metadata.center_frequency : 0;
-//             return {
-//               packetsReceived: prev.packetsReceived + 1,
-//               totalBytes: prev.totalBytes + floatData.length * 4,
-//               lastPacketTime: packet.receivedAt,
-//               averageFrequency: freq,
-//               averageAmplitude: avgAmp,
-//             };
-//           });
-//           processPacket(packet);
-//         } catch { /* ignore */ }
-//       };
-//       ws.onerror = () => setStreamError("WebSocket connection failed - using mock data instead");
-//     } catch {
-//       setStreamError("WebSocket connection failed - using mock data instead");
-//     }
-
-//     // Mock timer
-//     stopMockTimer();
-//     mockTimerRef.current = window.setInterval(() => {
-//       const sampleRateHz = 1024;
-//       const chunkSize = 1024;
-//       const dt = 1 / sampleRateHz;
-//       const baseFreqs = [50, 120, 300];
-//       const baseAmps = [1.0, 0.5, 0.2];
-//       const targetHz = selectedSpectrogramHzRef.current;
-//       const freqs = baseFreqs.map((f) => f + (Math.random() - 0.5) * 2.0);
-//       const amps = baseAmps.map((a) => Math.max(0.1, Math.min(2.0, a + (Math.random() - 0.5) * 0.15)));
-
-//       if (typeof targetHz === "number") {
-//         const already = freqs.some((f) => Math.abs(f - targetHz) < 1);
-//         if (!already) { freqs.unshift(targetHz); amps.unshift(1.6); }
-//         else {
-//           const idx = freqs.findIndex((f) => Math.abs(f - targetHz) < 1);
-//           if (idx >= 0) amps[idx] = Math.max(amps[idx] ?? 0, 1.6);
-//         }
-//       }
-
-//       const noiseLevel = Math.max(0.05, Math.min(0.5, 0.2 + (Math.random() - 0.5) * 0.12));
-//       const modulations = ["FM", "AM", "None"] as const;
-//       const modulation = modulations[Math.floor(Math.random() * modulations.length)] ?? "None";
-//       const signalData = new Float32Array(chunkSize);
-//       const tStart = mockTimeRef.current;
-
-//       for (let i = 0; i < chunkSize; i++) {
-//         const t = tStart + i * dt;
-//         let v = 0;
-//         for (let k = 0; k < freqs.length; k++) {
-//           const f = freqs[k] ?? 0;
-//           const a = amps[k] ?? 0;
-//           if (modulation === "FM") {
-//             const carrier = Math.sin(2 * Math.PI * f * t);
-//             v += a * Math.sin(2 * Math.PI * f * 10 * t + carrier);
-//           } else if (modulation === "AM") {
-//             v += a * (1 + 0.5 * Math.sin(2 * Math.PI * f * t)) * Math.sin(2 * Math.PI * f * t);
-//           } else {
-//             v += a * Math.sin(2 * Math.PI * f * t);
-//           }
-//         }
-//         const n = (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 0.5 * noiseLevel;
-//         signalData[i] = v + n;
-//       }
-//       mockTimeRef.current += chunkSize / sampleRateHz;
-
-//       const centerFrequency = 2.4e9 + (Math.random() - 0.5) * 2e6;
-//       const packet: StreamPacket = {
-//         metadata: {
-//           timestamp: Date.now() / 1000,
-//           sample_rate: sampleRateHz,
-//           center_frequency: centerFrequency,
-//           frequencies: freqs.map((f) => Math.round(f * 100) / 100),
-//           amplitudes: amps.map((a) => Math.round(a * 100) / 100),
-//           noise_level: Math.round(noiseLevel * 1000) / 1000,
-//           modulation,
-//           chunk_size: chunkSize,
-//           source: "mock_simulator",
-//         },
-//         signalData,
-//         receivedAt: Date.now(),
-//       };
-
-//       setStreamStats((prev) => {
-//         const a = packet.metadata.amplitudes as number[];
-//         const avgAmp = a.reduce((x, y) => x + y, 0) / a.length;
-//         return {
-//           packetsReceived: prev.packetsReceived + 1,
-//           totalBytes: prev.totalBytes + signalData.length * 4,
-//           lastPacketTime: packet.receivedAt,
-//           averageFrequency: packet.metadata.center_frequency as number,
-//           averageAmplitude: avgAmp,
-//         };
-//       });
-
-//       processPacket(packet);
-//     }, 1000);
-//   }, [stopMockTimer, processPacket]);
-
-//   const handleStopStreamer = useCallback(() => {
-//     setIsStreamerActive(false);
-//     if (streamSocketRef.current) {
-//       try { streamSocketRef.current.close(); } catch { /* ignore */ }
-//       streamSocketRef.current = null;
-//     }
-//     stopMockTimer();
-//   }, [stopMockTimer]);
-
-//   const streamTableColumns = useMemo(() => {
-//     const first = streamData[streamData.length - 1]?.metadata;
-//     const freqs = Array.isArray(first?.frequencies) ? (first?.frequencies as number[]) : [];
-//     return freqs.slice(0, 8);
-//   }, [streamData]);
-
-//   return (
-//     <Card>
-//       <div style={{ display: "grid", gap: theme.spacing.lg, padding: theme.spacing.md }}>
-//         {/* Header */}
-//         <div
-//           style={{
-//             display: "flex",
-//             justifyContent: "space-between",
-//             alignItems: "center",
-//             borderBottom: `1px solid ${theme.colors.border}`,
-//             paddingBottom: theme.spacing.sm,
-//           }}
-//         >
-//           <h4 style={{ margin: 0, color: theme.colors.primary, fontSize: "1.1em", fontWeight: 800 }}>
-//             Signal Streamer (Port 9999)
-//           </h4>
-//           <div style={{ display: "flex", gap: theme.spacing.sm }}>
-//             {[
-//               {
-//                 label: isStreamerActive ? "⏸ Streamer Active" : "▶ Start Streamer",
-//                 disabled: isStreamerActive,
-//                 onClick: handleStartStreamer,
-//                 activeColor: theme.colors.primary,
-//               },
-//               {
-//                 label: isStreamerActive ? "⏹ Stop Streamer" : "⏹ Inactive",
-//                 disabled: !isStreamerActive,
-//                 onClick: handleStopStreamer,
-//                 activeColor: theme.colors.danger,
-//               },
-//             ].map(({ label, disabled, onClick, activeColor }) => (
-//               <button
-//                 key={label}
-//                 type="button"
-//                 onClick={onClick}
-//                 disabled={disabled}
-//                 style={{
-//                   padding: `${theme.spacing.sm} ${theme.spacing.lg}`,
-//                   backgroundColor: disabled ? theme.colors.surfaceAlt : activeColor,
-//                   color: disabled ? theme.colors.textSecondary : theme.colors.surface,
-//                   border: `1px solid ${disabled ? theme.colors.border : activeColor}`,
-//                   borderRadius: theme.radius.sm,
-//                   cursor: disabled ? "not-allowed" : "pointer",
-//                   fontSize: "0.9em",
-//                   fontWeight: 800,
-//                   transition: "all 0.2s ease",
-//                 }}
-//               >
-//                 {label}
-//               </button>
-//             ))}
-//           </div>
-//         </div>
-
-//         {/* Stats */}
-//         <div
-//           style={{
-//             display: "grid",
-//             gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-//             gap: theme.spacing.sm,
-//             padding: theme.spacing.sm,
-//             backgroundColor: isStreamerActive ? `${theme.colors.primary}10` : theme.colors.surfaceAlt,
-//             borderRadius: theme.radius.sm,
-//             border: `1px solid ${isStreamerActive ? theme.colors.primary : theme.colors.border}`,
-//           }}
-//         >
-//           <MetricCard label="Status" value={isStreamerActive ? "Active" : "Inactive"} />
-//           <MetricCard label="Packets" value={streamStats.packetsReceived} />
-//           <MetricCard label="Data Size" value={formatBytes(streamStats.totalBytes)} />
-//           <MetricCard label="Avg Frequency" value={`${(streamStats.averageFrequency / 1e9).toFixed(3)} GHz`} />
-//         </div>
-
-//         {/* Error */}
-//         {streamError && (
-//           <div
-//             style={{
-//               padding: theme.spacing.sm,
-//               backgroundColor: `${theme.colors.danger}10`,
-//               border: `1px solid ${theme.colors.danger}`,
-//               borderRadius: theme.radius.sm,
-//               color: theme.colors.danger,
-//               fontSize: "0.9em",
-//             }}
-//           >
-//             Error: {streamError}
-//           </div>
-//         )}
-
-//         {/* Packets Table */}
-//         {streamData.length > 0 && (
-//           <>
-//             <div
-//               style={{
-//                 padding: theme.spacing.sm,
-//                 backgroundColor: theme.colors.background,
-//                 border: `1px solid ${theme.colors.border}`,
-//                 borderRadius: theme.radius.sm,
-//                 maxHeight: 360,
-//                 overflow: "auto",
-//               }}
-//             >
-//               <h5 style={{ margin: `0 0 ${theme.spacing.sm} 0`, color: theme.colors.primary }}>
-//                 Stream Packets (latest {Math.min(streamData.length, STREAM_TABLE_ROWS)})
-//               </h5>
-//               <div style={{ overflowX: "auto" }}>
-//                 <table style={{ width: "100%", borderCollapse: "collapse" }}>
-//                   <thead>
-//                     <tr>
-//                       {["Time", "Center Freq", "Modulation", "Noise"].map((col) => (
-//                         <th
-//                           key={col}
-//                           style={{
-//                             textAlign: "left",
-//                             padding: 10,
-//                             borderBottom: `1px solid ${theme.colors.border}`,
-//                           }}
-//                         >
-//                           {col}
-//                         </th>
-//                       ))}
-//                       {streamTableColumns.map((hz) => (
-//                         <th
-//                           key={hz}
-//                           style={{ textAlign: "left", padding: 10, borderBottom: `1px solid ${theme.colors.border}` }}
-//                         >
-//                           <button
-//                             type="button"
-//                             onClick={() => selectSpectrogram(hz)}
-//                             style={{
-//                               border: "none",
-//                               background: "transparent",
-//                               cursor: "pointer",
-//                               color: theme.colors.primary,
-//                               fontWeight: 900,
-//                             }}
-//                             title="Click to plot spectrogram for this frequency"
-//                           >
-//                             {hz} Hz
-//                           </button>
-//                         </th>
-//                       ))}
-//                     </tr>
-//                   </thead>
-//                   <tbody>
-//                     {streamData
-//                       .slice(-STREAM_TABLE_ROWS)
-//                       .slice()
-//                       .reverse()
-//                       .map((packet) => {
-//                         const meta = packet.metadata;
-//                         const ts = getNumber(meta.timestamp, packet.receivedAt);
-//                         const center = getNumber(meta.center_frequency, 0);
-//                         const modulation = typeof meta.modulation === "string" ? meta.modulation : "-";
-//                         const noise = getNumber(meta.noise_level, NaN);
-//                         const isSelected = selectedPacket?.receivedAt === packet.receivedAt;
-//                         const displayTimeMs = ts > 1e12 ? ts : ts * 1000;
-
-//                         return (
-//                           <tr
-//                             key={packet.receivedAt}
-//                             onClick={() => setSelectedPacket(packet)}
-//                             style={{
-//                               background: isSelected ? `${theme.colors.primary}15` : "transparent",
-//                               cursor: "pointer",
-//                             }}
-//                           >
-//                             <td style={{ padding: 10, borderBottom: `1px solid ${theme.colors.border}` }}>
-//                               {new Date(displayTimeMs).toLocaleTimeString()}
-//                               {isSelected && (
-//                                 <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 900, color: theme.colors.primary }}>
-//                                   ✓ SELECTED
-//                                 </span>
-//                               )}
-//                             </td>
-//                             <td style={{ padding: 10, borderBottom: `1px solid ${theme.colors.border}` }}>
-//                               {center ? `${(center / 1e9).toFixed(6)} GHz` : "-"}
-//                             </td>
-//                             <td style={{ padding: 10, borderBottom: `1px solid ${theme.colors.border}` }}>
-//                               {modulation}
-//                             </td>
-//                             <td style={{ padding: 10, borderBottom: `1px solid ${theme.colors.border}` }}>
-//                               {Number.isFinite(noise) ? noise.toFixed(3) : "-"}
-//                             </td>
-//                             {streamTableColumns.map((hz) => (
-//                               <td
-//                                 key={`${packet.receivedAt}-${hz}`}
-//                                 style={{ padding: 10, borderBottom: `1px solid ${theme.colors.border}` }}
-//                               >
-//                                 <button
-//                                   type="button"
-//                                   onClick={(e) => { e.stopPropagation(); selectSpectrogram(hz); }}
-//                                   style={{
-//                                     border: `1px solid ${theme.colors.border}`,
-//                                     background: theme.colors.surfaceAlt,
-//                                     color: theme.colors.textPrimary,
-//                                     borderRadius: 999,
-//                                     padding: "2px 8px",
-//                                     cursor: "pointer",
-//                                     fontWeight: 800,
-//                                   }}
-//                                 >
-//                                   Plot
-//                                 </button>
-//                               </td>
-//                             ))}
-//                           </tr>
-//                         );
-//                       })}
-//                   </tbody>
-//                 </table>
-//               </div>
-//             </div>
-
-//             {/* Spectrogram */}
-//             {selectedSpectrogramHz !== null && (
-//               <div
-//                 style={{
-//                   marginTop: theme.spacing.md,
-//                   padding: theme.spacing.sm,
-//                   backgroundColor: theme.colors.background,
-//                   border: `1px solid ${theme.colors.border}`,
-//                   borderRadius: theme.radius.sm,
-//                   display: "grid",
-//                   gap: theme.spacing.md,
-//                 }}
-//               >
-//                 <div
-//                   style={{
-//                     display: "flex",
-//                     justifyContent: "space-between",
-//                     gap: 10,
-//                     alignItems: "center",
-//                     flexWrap: "wrap",
-//                   }}
-//                 >
-//                   <div style={{ fontWeight: 800, color: theme.colors.primary }}>
-//                     Spectrogram (band around {selectedSpectrogramHz} Hz)
-//                   </div>
-//                   <button
-//                     type="button"
-//                     onClick={() => {
-//                       setSelectedSpectrogramHz(null);
-//                       selectedSpectrogramHzRef.current = null;
-//                       setSpectrogramRows([]);
-//                     }}
-//                     style={{
-//                       border: `1px solid ${theme.colors.border}`,
-//                       borderRadius: theme.radius.md,
-//                       background: theme.colors.surfaceAlt,
-//                       color: theme.colors.textPrimary,
-//                       padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-//                       cursor: "pointer",
-//                       fontWeight: 700,
-//                     }}
-//                   >
-//                     Clear
-//                   </button>
-//                 </div>
-//                 <WaterfallCard rows={spectrogramRows} powerRange={powerRange} />
-//               </div>
-//             )}
-//           </>
-//         )}
-//       </div>
-//     </Card>
-//   );
-// }
-
-
-
 import { useState, useCallback, useRef, useMemo, useEffect } from "react";
 import Card from "../ui/Card";
 import MetricCard from "../ui/MetricCard";
 import WaterfallCard from "./WaterfallCard";
+import SpectrogramCard from "./SpectrogramCard";
 import { useTheme } from "../../context/ThemeContext";
 import { formatBytes } from "./utils";
 import {
@@ -619,7 +54,7 @@ function Banner({
     warning: theme.colors.warning,
     success: theme.colors.success,
     info: theme.colors.info,
-  };
+  };  
   const iconMap = { error: "✕", warning: "⚠", success: "✓", info: "ℹ" };
   const color = colorMap[type];
   return (
@@ -641,6 +76,148 @@ function Banner({
     </div>
   );
 }
+
+// -----------------------------------------------------------------------------
+// Modulation Detection Helper
+// -----------------------------------------------------------------------------
+const detectModulation = (samples: Float32Array, sampleRate: number): string => {
+  // Enhanced modulation detection with more realistic thresholds
+  const N = samples.length;
+  
+  // Calculate signal statistics
+  let mean = 0;
+  let variance = 0;
+  let maxAbs = 0;
+  for (let i = 0; i < N; i++) {
+    const val = samples[i];
+    mean += val;
+    variance += val * val;
+    maxAbs = Math.max(maxAbs, Math.abs(val));
+  }
+  mean /= N;
+  variance /= N;
+  
+  // Enhanced heuristics for modulation detection
+  const stdDev = Math.sqrt(variance);
+  const zeroCrossings = countZeroCrossings(samples);
+  const peakToRms = calculatePeakToRMS(samples);
+  const zeroCrossingRate = zeroCrossings / N;
+  
+  // Normalize values for better detection
+  const normalizedStdDev = stdDev / (maxAbs || 1);
+  const normalizedMean = Math.abs(mean) / (maxAbs || 1);
+  
+  // FSK: Multiple frequency levels, moderate zero-crossing rate
+  const amplitudeLevels = countAmplitudeLevels(samples);
+  const hasDiscreteLevels = amplitudeLevels >= 3 && amplitudeLevels <= 10;
+  
+  if (hasDiscreteLevels && zeroCrossingRate >= 0.01 && zeroCrossingRate <= 0.3) {
+    return "FSK";
+  }
+  
+  // PSK: Phase discontinuities, relatively constant amplitude
+  const phaseChanges = detectPhaseChanges(samples);
+  const hasPhaseShifts = phaseChanges >= N * 0.02 && phaseChanges <= N * 0.3;
+  
+  if (hasPhaseShifts && peakToRms <= 4 && normalizedStdDev >= 0.1) {
+    return "PSK";
+  }
+  
+  // FM: High zero-crossing rate, high peak-to-RMS ratio
+  if (zeroCrossingRate >= 0.08 && peakToRms >= 2.5) {
+    return "FM";
+  }
+  
+  // AM: Moderate zero-crossing rate, clear envelope variation
+  if (zeroCrossingRate >= 0.03 && zeroCrossingRate <= 0.25 && normalizedStdDev >= 0.15) {
+    return "AM";
+  }
+  
+  // Fallback: Use a simple heuristic based on signal characteristics
+  // This ensures we get some modulation types for testing
+  if (normalizedStdDev > 0.2) {
+    return "AM"; // Signals with high variation are likely AM
+  } else if (zeroCrossingRate > 0.1) {
+    return "FM"; // High frequency signals are likely FM
+  } else if (amplitudeLevels > 2) {
+    return "FSK"; // Multiple levels suggest FSK
+  } else if (phaseChanges > 0) {
+    return "PSK"; // Any phase changes suggest PSK
+  }
+  
+  // Default to None for unclear signals
+  return "None";
+};
+
+const countZeroCrossings = (samples: Float32Array): number => {
+  let crossings = 0;
+  for (let i = 1; i < samples.length; i++) {
+    if ((samples[i - 1] * samples[i]) < 0) {
+      crossings++;
+    }
+  }
+  return crossings;
+};
+
+const calculatePeakToRMS = (samples: Float32Array): number => {
+  let sumSquares = 0;
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const abs = Math.abs(samples[i]);
+    sumSquares += abs * abs;
+    if (abs > peak) peak = abs;
+  }
+  const rms = Math.sqrt(sumSquares / samples.length);
+  return peak / (rms || 0.001); // Prevent division by zero
+};
+
+const countAmplitudeLevels = (samples: Float32Array): number => {
+  // Count distinct amplitude levels for FSK detection with improved sensitivity
+  const threshold = 0.05; // Lower threshold for better detection
+  const levels = new Set<number>();
+  
+  for (let i = 0; i < samples.length; i++) {
+    const roundedLevel = Math.round(samples[i] / threshold) * threshold;
+    levels.add(Math.abs(roundedLevel));
+  }
+  
+  return levels.size;
+};
+
+const detectPhaseChanges = (samples: Float32Array): number => {
+  // Detect phase changes for PSK detection
+  let phaseChanges = 0;
+  const windowSize = Math.min(32, Math.floor(samples.length / 10));
+  
+  for (let i = windowSize; i < samples.length - windowSize; i++) {
+    const prevWindow = samples.slice(i - windowSize, i);
+    const currWindow = samples.slice(i, i + windowSize);
+    
+    const prevPhase = calculateWindowPhase(prevWindow);
+    const currPhase = calculateWindowPhase(currWindow);
+    
+    const phaseDiff = Math.abs(currPhase - prevPhase);
+    if (phaseDiff > Math.PI / 4) {
+      phaseChanges++;
+    }
+  }
+  
+  return phaseChanges;
+};
+
+const calculateWindowPhase = (window: Float32Array): number => {
+  // Calculate phase of a window using Hilbert transform approximation
+  let sumI = 0;
+  let sumQ = 0;
+  
+  for (let i = 1; i < window.length; i++) {
+    // Simple Hilbert transform using 90-degree phase shift
+    sumI += window[i] * Math.cos(2 * Math.PI * i / window.length);
+    sumQ += window[i] * Math.sin(2 * Math.PI * i / window.length);
+  }
+  
+  return Math.atan2(sumQ, sumI);
+};
 
 // -----------------------------------------------------------------------------
 // Live Tab
@@ -981,6 +558,7 @@ function WavTab({
         sampleRate,
         timestamp: Date.now(),
         centerFrequency: Number.isFinite(cf) ? cf : undefined,
+        modulation: detectModulation(chunk, sampleRate), // Add modulation detection
         source: "wav",
       };
 
@@ -1316,7 +894,7 @@ function StreamerTab({
       const freqs = baseFreqs.map((f) => f + (Math.random() - 0.5) * 2.0);
       const amps = baseAmps.map((a) => Math.max(0.1, Math.min(2.0, a + (Math.random() - 0.5) * 0.15)));
       const noiseLevel = Math.max(0.05, Math.min(0.5, 0.2 + (Math.random() - 0.5) * 0.12));
-      const modulations = ["FM", "AM", "None"] as const;
+      const modulations = ["FM", "AM", "FSK", "PSK", "None"] as const;
       const modulation = modulations[Math.floor(Math.random() * modulations.length)] ?? "None";
 
       const signalData = new Float32Array(chunkSize);
@@ -1331,6 +909,16 @@ function StreamerTab({
             v += a * Math.sin(2 * Math.PI * f * 10 * t + Math.sin(2 * Math.PI * f * t));
           } else if (modulation === "AM") {
             v += a * (1 + 0.5 * Math.sin(2 * Math.PI * f * t)) * Math.sin(2 * Math.PI * f * t);
+          } else if (modulation === "FSK") {
+            // FSK: Frequency Shift Keying - discrete frequency levels
+            const freqLevel = Math.floor(t * 4) % 4; // Cycle through 4 frequency levels
+            const baseFreq = f + (freqLevel - 2) * 50; // Shift frequency by ±75Hz
+            v += a * Math.sin(2 * Math.PI * baseFreq * t);
+          } else if (modulation === "PSK") {
+            // PSK: Phase Shift Keying - discrete phase shifts
+            const phaseLevel = Math.floor(t * 8) % 8; // Cycle through 8 phase levels
+            const phaseShift = (phaseLevel - 4) * (Math.PI / 4); // ±45 degree shifts
+            v += a * Math.sin(2 * Math.PI * f * t + phaseShift);
           } else {
             v += a * Math.sin(2 * Math.PI * f * t);
           }
@@ -1704,16 +1292,14 @@ export default function StreamerCard({
                 backgroundColor: theme.colors.background,
                 border: `1px solid ${theme.colors.border}`,
                 borderRadius: theme.radius.sm,
-                maxHeight: 360,
-                overflow: "auto",
               }}
             >
               <h5 style={{ margin: `0 0 ${theme.spacing.sm} 0`, color: theme.colors.primary }}>
                 Stream Packets (latest {Math.min(streamData.length, STREAM_TABLE_ROWS)})
               </h5>
-              <div style={{ overflowX: "auto" }}>
+              <div style={{ overflowX: "auto", maxHeight: 400, overflowY: "auto" }}>
                 <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                  <thead>
+                  <thead style={{ position: "sticky", top: 0, zIndex: 10, backgroundColor: theme.colors.surface }}>
                     <tr>
                       {["Time", "Source", "Center Freq", "Modulation", "Noise"].map((col) => (
                         <th
@@ -1721,8 +1307,12 @@ export default function StreamerCard({
                           style={{
                             textAlign: "left",
                             padding: 10,
-                            borderBottom: `1px solid ${theme.colors.border}`,
+                            borderBottom: `2px solid ${theme.colors.border}`,
                             fontSize: "0.85em",
+                            backgroundColor: theme.colors.surface,
+                            position: "sticky",
+                            top: 0,
+                            zIndex: 10,
                           }}
                         >
                           {col}
@@ -1731,7 +1321,15 @@ export default function StreamerCard({
                       {streamTableColumns.map((hz) => (
                         <th
                           key={hz}
-                          style={{ textAlign: "left", padding: 10, borderBottom: `1px solid ${theme.colors.border}` }}
+                          style={{
+                            textAlign: "left",
+                            padding: 10,
+                            borderBottom: `2px solid ${theme.colors.border}`,
+                            backgroundColor: theme.colors.surface,
+                            position: "sticky",
+                            top: 0,
+                            zIndex: 10,
+                          }}
                         >
                           <button
                             type="button"
@@ -1884,7 +1482,7 @@ export default function StreamerCard({
                     Clear
                   </button>
                 </div>
-                <WaterfallCard rows={spectrogramRows} powerRange={powerRange} />
+                <SpectrogramCard rows={spectrogramRows} powerRange={powerRange} />
               </div>
             )}
           </>

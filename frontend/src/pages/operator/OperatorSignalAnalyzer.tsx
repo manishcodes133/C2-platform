@@ -192,7 +192,7 @@ import type { SignalData } from "../../types/signalAnalyzer";
 
 const REFRESH_MS = 5000;
 const DEFAULT_POWER_MIN = -120;
-const DEFAULT_POWER_MAX = -20;
+const DEFAULT_POWER_MAX = 60;
 
 export default function OperatorSignalAnalyzerPage() {
   const { theme } = useTheme();
@@ -207,18 +207,10 @@ export default function OperatorSignalAnalyzerPage() {
   const [latestSpectrum, setLatestSpectrum] = useState<SignalData | null>(null);
   const [waterfallRows, setWaterfallRows] = useState<number[][]>([]);
 
-  // powerRange — shared by FrequencyPowerCard + WaterfallCard
+  // powerRange — shared by FrequencyPowerCard + WaterfallCard (fixed scale)
   const powerRange = useMemo(() => {
-    const p = latestSpectrum?.power ?? [];
-    if (p.length === 0) return { min: DEFAULT_POWER_MIN, max: DEFAULT_POWER_MAX };
-    let min = p[0] ?? DEFAULT_POWER_MIN;
-    let max = p[0] ?? DEFAULT_POWER_MAX;
-    for (const v of p) {
-      if (v < min) min = v;
-      if (v > max) max = v;
-    }
-    return { min: Math.floor(min - 5), max: Math.ceil(max + 5) };
-  }, [latestSpectrum]);
+    return { min: DEFAULT_POWER_MIN, max: DEFAULT_POWER_MAX };
+  }, []);
 
   // Protocol stats
   const protocolStats = useMemo(() => {
@@ -301,7 +293,7 @@ export default function OperatorSignalAnalyzerPage() {
             }}
           >
             <FrequencyPowerCard spectrum={latestSpectrum} powerRange={powerRange} />
-            <WaterfallCard rows={waterfallRows} powerRange={powerRange} />
+            <WaterfallCard rows={waterfallRows} powerRange={powerRange} sampleRate={latestSpectrum?.sampleRate ?? 1024} />
           </div>
 
           {/* Card 6 + Card 7 */}

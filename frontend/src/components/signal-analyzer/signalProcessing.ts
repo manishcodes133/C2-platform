@@ -53,7 +53,7 @@ export const computeSpectrum = (
     power.push(db);
   }
 
-  return { frequencies, power };
+  return { frequencies, power, sampleRate: sampleRateHz };
 };
 
 // -----------------------------------------------------------------------------

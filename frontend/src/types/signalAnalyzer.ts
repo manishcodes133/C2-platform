@@ -66,6 +66,7 @@ export type StreamStats = {
 export type SignalData = {
   frequencies: number[];
   power: number[];
+  sampleRate: number;
 };
 
 // -----------------------------------------------------------------------------

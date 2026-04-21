@@ -6,7 +6,7 @@ import type { SignalData } from "../../types/signalAnalyzer";
 // -----------------------------------------------------------------------------
 // BandwidthScale
 // -----------------------------------------------------------------------------
-function BandwidthScale({ width, height }: { width: number; height: number }) {
+function BandwidthScale({ width, height, sampleRate }: { width: number; height: number; sampleRate: number }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -23,19 +23,30 @@ function BandwidthScale({ width, height }: { width: number; height: number }) {
     ctx.fillStyle = "#ffffff";
     ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
     ctx.textAlign = "center";
-    ctx.fillText("0 Hz", 30, canvas.height - 5);
-    ctx.fillText("Nyquist", canvas.width / 2, canvas.height - 5);
-    ctx.fillText("Fs/2", canvas.width - 40, canvas.height - 5);
+    // Calculate actual frequency values based on sample rate
+    const maxFreq = sampleRate / 2;
+    const freqStep = maxFreq / 8;
+    
+    // Draw frequency labels
+    ctx.fillText("0 Hz", 40, canvas.height - 5);
+    for (let i = 1; i <= 7; i++) {
+      const freq = freqStep * i;
+      const x = 40 + ((canvas.width - 50) / 8) * i;
+      const label = freq >= 1000 ? `${(freq / 1000).toFixed(1)} kHz` : `${freq.toFixed(0)} Hz`;
+      ctx.fillText(label, x, canvas.height - 5);
+    }
+    const lastLabel = maxFreq >= 1000 ? `${(maxFreq / 1000).toFixed(1)} kHz` : `${maxFreq.toFixed(0)} Hz`;
+    ctx.fillText(lastLabel, canvas.width - 10, canvas.height - 5);
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 1;
-    for (let i = 0; i <= 10; i++) {
-      const x = 30 + ((canvas.width - 40) / 10) * i;
+    for (let i = 0; i <= 8; i++) {
+      const x = 40 + ((canvas.width - 50) / 8) * i;
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, 3);
       ctx.stroke();
     }
-  }, [width, height]);
+  }, [width, height, sampleRate]);
 
   return <canvas ref={canvasRef} style={{ width: "100%", height: "100%", display: "block" }} />;
 }
@@ -71,7 +82,6 @@ export default function FrequencyPowerCard({
   }, []);
 
   useEffect(() => {
-    if (!spectrum) return;
     if (dimensions.width === 0 || dimensions.height === 0) return;
 
     const canvas = canvasRef.current;
@@ -85,45 +95,49 @@ export default function FrequencyPowerCard({
     ctx.fillStyle = "#0a0a0a";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
+    // Always draw vertical scale labels
     ctx.strokeStyle = "#333333";
     ctx.lineWidth = 1;
-    for (let i = 0; i <= 8; i++) {
-      const y = (canvas.height / 8) * i;
+    const padding = 15; // Add padding for labels
+    const plotHeight = canvas.height - (padding * 2);
+    for (let i = 0; i <= 6; i++) {
+      const y = padding + (plotHeight / 6) * i;
       ctx.beginPath();
       ctx.moveTo(40, y);
       ctx.lineTo(canvas.width - 10, y);
       ctx.stroke();
-      if (i % 2 === 0) {
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
-        const p = powerRange.min + (powerRange.max - powerRange.min) * (1 - i / 8);
-        ctx.fillText(`${p.toFixed(0)} dB`, 2, y + 3);
-      }
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
+      const p = powerRange.min + (powerRange.max - powerRange.min) * (1 - i / 6);
+      ctx.fillText(`${p.toFixed(0)} dB`, 2, y + 3);
     }
-    for (let i = 0; i <= 10; i++) {
-      const x = 40 + ((canvas.width - 50) / 10) * i;
+    for (let i = 0; i <= 8; i++) {
+      const x = 40 + ((canvas.width - 50) / 8) * i;
       ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, canvas.height);
+      ctx.moveTo(x, padding);
+      ctx.lineTo(x, canvas.height - padding);
       ctx.stroke();
     }
 
-    ctx.strokeStyle = "#ffff00";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    spectrum.power.forEach((p, idx) => {
-      const x = 40 + (idx / (spectrum.power.length - 1)) * (canvas.width - 50);
-      const y = ((p - powerRange.min) / (powerRange.max - powerRange.min)) * canvas.height;
-      if (idx === 0) ctx.moveTo(x, canvas.height - y);
-      else ctx.lineTo(x, canvas.height - y);
-    });
-    ctx.stroke();
+    // Draw spectrum data only if it exists
+    if (spectrum) {
+      ctx.strokeStyle = "#ffff00";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      spectrum.power.forEach((p, idx) => {
+        const x = 40 + (idx / (spectrum.power.length - 1)) * (canvas.width - 50);
+        const y = padding + ((p - powerRange.min) / (powerRange.max - powerRange.min)) * plotHeight;
+        if (idx === 0) ctx.moveTo(x, canvas.height - y);
+        else ctx.lineTo(x, canvas.height - y);
+      });
+      ctx.stroke();
+    }
   }, [dimensions, theme, spectrum, powerRange.min, powerRange.max]);
 
   return (
     <Card>
       <div style={{ display: "grid", gap: theme.spacing.md }}>
-        <div style={{ fontWeight: 800, color: theme.colors.primary }}>Frequency vs Power</div>
+        <div style={{ fontWeight: 800, color: theme.colors.primary }}>Power vs Frequency</div>
         <div style={{ width: "100%", height: 400, position: "relative" }}>
           <div ref={containerRef} style={{ width: "100%", height: "calc(100% - 30px)" }}>
             <canvas
@@ -139,7 +153,7 @@ export default function FrequencyPowerCard({
             />
           </div>
           <div style={{ height: 30, width: "100%" }}>
-            <BandwidthScale width={dimensions.width} height={30} />
+            <BandwidthScale width={dimensions.width} height={30} sampleRate={spectrum?.sampleRate ?? 1024} />
           </div>
         </div>
       </div>
