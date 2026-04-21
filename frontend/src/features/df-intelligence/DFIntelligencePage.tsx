@@ -1235,7 +1235,7 @@ const closeDF = (id: string) =>
     ) : (
       <>
         {/* ================= HEADER ================= */}
-        <div
+        {/* <div
           style={{
             display: "flex",
             alignItems: "center",
@@ -1316,7 +1316,7 @@ const closeDF = (id: string) =>
           >
             WS: {wsStatus.toUpperCase()}
           </div>
-        </div>
+        </div> */}
  
         {/* ================= MAIN GRID ================= */}
         <div
@@ -1353,6 +1353,8 @@ const closeDF = (id: string) =>
               <MapView />
             )}
           </div>
+          
+
  
           {/* RIGHT PANEL */}
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
