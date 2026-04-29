@@ -44,6 +44,7 @@ from app.routers.websocket_router import router as websocket_router
 from app.routers.signal_stream_router import router as signal_stream_router
 # from app.services.tcp_server import start_tcp_server
 from app.services.signal_analyzer_tcp_ingest import start_signal_analyzer_tcp_server
+from app.integrations.kafka.kafka_consumer import kafka_listener
 
 
 app = FastAPI(title="C2 Platform")
@@ -138,6 +139,8 @@ async def startup_services() -> None:
     # threading.Thread(target=start_tcp_server, daemon=True).start()
     threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
 
+
+    asyncio.create_task(kafka_listener())
 # @app.on_event("startup")
 # async def startup_services() -> None:
 #     manager.loop = asyncio.get_running_loop()
