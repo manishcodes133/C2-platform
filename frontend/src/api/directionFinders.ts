@@ -43,6 +43,8 @@ export type DirectionFinderProfileBase = {
 
   network_node_id?: string | null;
   primary_ipv4?: string | null;
+  port? : number | null;
+
   transport_protocols: string[];
   message_protocols: string[];
   data_format_profiles: string[];

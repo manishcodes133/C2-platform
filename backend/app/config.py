@@ -4,6 +4,10 @@ from typing import List
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings
 
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
 
 class Settings(BaseSettings):
     # Core
@@ -66,11 +70,12 @@ class Settings(BaseSettings):
     DECODIO_RECONNECT_MAX_SECONDS: int = 60
 
     # TCP listener integration
-    TCP_LISTENER_ENABLED: bool = False
+    bootstrap_servers: bool = True
     TCP_LISTENER_HOST: str = "0.0.0.0"
     TCP_LISTENER_PORT: int = 9300
     TCP_LISTENER_IDLE_TIMEOUT_SECONDS: int = 30
     TCP_LISTENER_MAX_LINE_BYTES: int = 16384
+    TCP_LISTENER_ENABLED : bool = True
 
     # CRFS pbd2 integration
     CRFS_ENABLED: bool = False
@@ -96,6 +101,9 @@ class Settings(BaseSettings):
         if not is_development and not self.REDIS_URL:
             raise ValueError("REDIS_URL must be configured outside development for secure token revocation")
         return self
+    
+    class Config:
+        env_file = BASE_DIR / ".env"
 
 
 @lru_cache

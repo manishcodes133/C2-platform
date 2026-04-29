@@ -539,6 +539,7 @@ class DirectionFinderProfileBase(BaseModel):
 
     network_node_id: str | None = None
     primary_ipv4: str | None = None
+    port :int | None = None
     transport_protocols: list[str] = []
     message_protocols: list[str] = []
     data_format_profiles: list[str] = []
@@ -617,6 +618,7 @@ class DirectionFinderProfileUpdate(BaseModel):
 
     network_node_id: str | None = None
     primary_ipv4: str | None = None
+    port: int | None = None
     transport_protocols: list[str] | None = None
     message_protocols: list[str] | None = None
     data_format_profiles: list[str] | None = None

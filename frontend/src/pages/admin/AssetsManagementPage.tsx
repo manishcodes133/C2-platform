@@ -52,6 +52,11 @@ export default function AssetsManagementPage() {
   const [bearingDeg, setBearingDeg] = useState("");
   const [fovDeg, setFovDeg] = useState("");
   const [dfManufacturer, setDfManufacturer] = useState("");
+
+  const [dfNetworkNodeId, setdfNetworkNodeId] = useState("");
+  const [dfIpv4,setIpv4] = useState("");
+  const [dfPort, setdfPort] = useState("");
+
   const [dfModelNumber, setDfModelNumber] = useState("");
   const [dfSerialNumber, setDfSerialNumber] = useState("");
   const [dfPlatformClass, setDfPlatformClass] = useState("");
@@ -85,6 +90,10 @@ export default function AssetsManagementPage() {
   const [editingBearingDeg, setEditingBearingDeg] = useState("");
   const [editingFovDeg, setEditingFovDeg] = useState("");
   const [editingDfManufacturer, setEditingDfManufacturer] = useState("");
+  const [editingdfNetworkNodeId, setEditingdfNetworkNodeId] = useState("");
+  const [editingdfIpv4, setEditingdfIpv4] = useState("");
+  const [editdfPort, setEditingdfPort] = useState("");
+
   const [editingDfModelNumber, setEditingDfModelNumber] = useState("");
   const [editingDfSerialNumber, setEditingDfSerialNumber] = useState("");
   const [editingDfPlatformClass, setEditingDfPlatformClass] = useState("");
@@ -165,6 +174,10 @@ export default function AssetsManagementPage() {
     setBearingDeg("");
     setFovDeg("");
     setDfManufacturer("");
+    setdfNetworkNodeId("");
+    setIpv4("");
+    setdfPort("");
+
     setDfModelNumber("");
     setDfSerialNumber("");
     setDfPlatformClass("");
@@ -198,6 +211,9 @@ export default function AssetsManagementPage() {
       if (
         !validateRequired([
           dfManufacturer,
+          dfNetworkNodeId,
+          dfIpv4,
+          dfPort,
           dfModelNumber,
           dfSerialNumber,
           dfPlatformClass,
@@ -262,6 +278,9 @@ export default function AssetsManagementPage() {
           await createDirectionFinderProfile({
             asset_id: createdAsset.data.id,
             manufacturer: dfManufacturer.trim(),
+            network_node_id: dfNetworkNodeId.trim(),
+            primary_ipv4: dfIpv4,
+            port : dfPort,
             model_number: dfModelNumber.trim(),
             serial_number: dfSerialNumber.trim(),
             platform_class: dfPlatformClass.trim(),
@@ -333,6 +352,9 @@ export default function AssetsManagementPage() {
     setEditingBearingDeg(String(asset.bearing_deg ?? ""));
     setEditingFovDeg(String(asset.fov_deg ?? ""));
     setEditingDfManufacturer(directionFinderProfile?.manufacturer ?? "");
+    setEditingdfNetworkNodeId(dfNetworkNodeId?.network_node_id ?? "");
+    setEditingdfIpv4(dfIpv4?.primary_ipv4 ?? "");
+    setEditingdfPort(dfPort?.port ?? "");
     setEditingDfModelNumber(directionFinderProfile?.model_number ?? "");
     setEditingDfSerialNumber(directionFinderProfile?.serial_number ?? "");
     setEditingDfPlatformClass(directionFinderProfile?.platform_class ?? "");
@@ -389,6 +411,9 @@ export default function AssetsManagementPage() {
     setEditingBearingDeg("");
     setEditingFovDeg("");
     setEditingDfManufacturer("");
+    setEditingdfNetworkNodeId("");
+    setEditingdfIpv4("");
+    setEditingdfPort("");
     setEditingDfModelNumber("");
     setEditingDfSerialNumber("");
     setEditingDfPlatformClass("");
@@ -422,6 +447,9 @@ export default function AssetsManagementPage() {
       if (
         !validateRequired([
           editingDfManufacturer,
+          editingdfNetworkNodeId,
+          editingdfIpv4,
+          editdfPort,
           editingDfModelNumber,
           editingDfSerialNumber,
           editingDfPlatformClass,
@@ -492,6 +520,9 @@ export default function AssetsManagementPage() {
         if (existingProfile) {
           await updateDirectionFinderProfile(existingProfile.id, {
             manufacturer: editingDfManufacturer.trim(),
+            network_node_id : editingdfNetworkNodeId.trim(),
+            primary_ipv4 : editingdfIpv4,
+            port : editdfPort,
             model_number: editingDfModelNumber.trim(),
             serial_number: editingDfSerialNumber.trim(),
             platform_class: editingDfPlatformClass.trim(),
@@ -506,6 +537,9 @@ export default function AssetsManagementPage() {
           await createDirectionFinderProfile({
             asset_id: assetId,
             manufacturer: editingDfManufacturer.trim(),
+            network_node_id : editingdfNetworkNodeId.trim(),
+            primary_ipv4 :editingdfIpv4,
+            port : editdfPort,
             model_number: editingDfModelNumber.trim(),
             serial_number: editingDfSerialNumber.trim(),
             platform_class: editingDfPlatformClass.trim(),
@@ -728,6 +762,9 @@ const secondaryBtn = (theme: any): React.CSSProperties => ({
     {isDirectionFinderSelected && (
       <>
         <input placeholder="Manufacturer*" value={dfManufacturer} onChange={(e) => setDfManufacturer(e.target.value)} style={inputStyle(theme)} />
+        <input placeholder="Network Node Id*" value={dfNetworkNodeId} onChange={(e) => setdfNetworkNodeId(e.target.value)} style={inputStyle(theme)} />
+        <input placeholder="IP address*" value={dfIpv4} onChange={(e) => setIpv4(e.target.value)} style={inputStyle(theme)} />
+        <input placeholder="Port*" value={dfPort} onChange={(e) => setdfPort(e.target.value)} style={inputStyle(theme)} />
         <input placeholder="Model Number*" value={dfModelNumber} onChange={(e) => setDfModelNumber(e.target.value)} style={inputStyle(theme)} />
         <input placeholder="Serial Number*" value={dfSerialNumber} onChange={(e) => setDfSerialNumber(e.target.value)} style={inputStyle(theme)} />
         <input placeholder="Platform Class*" value={dfPlatformClass} onChange={(e) => setDfPlatformClass(e.target.value)} style={inputStyle(theme)} />
@@ -950,238 +987,4 @@ const secondaryBtn = (theme: any): React.CSSProperties => ({
   </AppLayout>
 );
 }
-
-
-// import { useEffect, useMemo, useState } from "react";
-// import AppLayout from "../../components/layout/AppLayout";
-// import PageContainer from "../../components/layout/PageContainer";
-// import { useTheme } from "../../context/ThemeContext";
-// import {
-//   createAsset,
-//   createJammerProfile,
-//   deleteAsset,
-//   getAssets,
-//   getJammerProfiles,
-//   updateAsset,
-//   updateJammerProfile,
-//   type AssetRecord,
-//   type JammerProfileRecord,
-// } from "../../api/assets";
-// import {
-//   createDirectionFinderProfile,
-//   getDirectionFinderProfiles,
-//   updateDirectionFinderProfile,
-//   type DirectionFinderProfileRecord,
-// } from "../../api/directionFinders";
-
-// import { FaEdit, FaTrash } from "react-icons/fa";
-
-// /* ---------------- CONFIG ---------------- */
-// const ASSET_TYPE_OPTIONS = [
-//   { label: "C2 Node", value: "C2_NODE" },
-//   { label: "Direction Finder", value: "DIRECTION_FINDER" },
-//   { label: "Jammer", value: "JAMMER" },
-// ] as const;
-
-// type AssetTypeOption = (typeof ASSET_TYPE_OPTIONS)[number]["value"];
-
-// /* ---------------- PAGE ---------------- */
-// export default function AssetsManagementPage() {
-//   const { theme } = useTheme();
-
-//   const [assetType, setAssetType] = useState<AssetTypeOption>("C2_NODE");
-//   const [assets, setAssets] = useState<AssetRecord[]>([]);
-//   const [directionFinderProfiles, setDirectionFinderProfiles] = useState<DirectionFinderProfileRecord[]>([]);
-//   const [jammerProfiles, setJammerProfiles] = useState<JammerProfileRecord[]>([]);
-
-//   const [loading, setLoading] = useState(true);
-//   const [error, setError] = useState<string | null>(null);
-
-//   const isDirectionFinderSelected = assetType === "DIRECTION_FINDER";
-//   const isJammerSelected = assetType === "JAMMER";
-
-//   /* ---------------- LOAD ---------------- */
-//   const loadAssets = async () => {
-//     try {
-//       setLoading(true);
-//       const [a, df, j] = await Promise.all([
-//         getAssets(),
-//         getDirectionFinderProfiles(),
-//         getJammerProfiles(),
-//       ]);
-//       setAssets(a.data);
-//       setDirectionFinderProfiles(df.data);
-//       setJammerProfiles(j.data);
-//     } catch {
-//       setError("Failed to load assets.");
-//     } finally {
-//       setLoading(false);
-//     }
-//   };
-
-//   useEffect(() => {
-//     loadAssets();
-//   }, []);
-
-//   /* ---------------- MAPS ---------------- */
-//   const dfMap = useMemo(
-//     () =>
-//       directionFinderProfiles.reduce((acc, p) => {
-//         acc[p.asset_id] = p;
-//         return acc;
-//       }, {} as Record<string, DirectionFinderProfileRecord>),
-//     [directionFinderProfiles]
-//   );
-
-//   const jammerMap = useMemo(
-//     () =>
-//       jammerProfiles.reduce((acc, p) => {
-//         acc[p.asset_id] = p;
-//         return acc;
-//       }, {} as Record<string, JammerProfileRecord>),
-//     [jammerProfiles]
-//   );
-
-//   const filteredAssets = useMemo(
-//     () => assets.filter((a) => a.type === assetType),
-//     [assets, assetType]
-//   );
-
-//   /* ---------------- STYLES ---------------- */
-//   const card = {
-//     border: `1px solid ${theme.colors.border}`,
-//     borderRadius: 12,
-//     padding: 16,
-//     background: theme.colors.surfaceAlt,
-//   };
-
-//   const input = {
-//     padding: "10px",
-//     borderRadius: 8,
-//     border: `1px solid ${theme.colors.border}`,
-//     background: theme.colors.surface,
-//     color: theme.colors.textPrimary,
-//     fontSize: 13,
-//     width: "100%",
-//   };
-
-//   const iconBtn = {
-//     height: 34,
-//     width: 34,
-//     borderRadius: 8,
-//     border: "none",
-//     display: "flex",
-//     alignItems: "center",
-//     justifyContent: "center",
-//     cursor: "pointer",
-//   };
-
-//   /* ---------------- UI ---------------- */
-//   return (
-//     <AppLayout>
-//       <PageContainer title="Asset Management">
-
-//         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-
-//           {/* HEADER */}
-//           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-//             <select
-//               value={assetType}
-//               onChange={(e) => setAssetType(e.target.value as AssetTypeOption)}
-//               style={{ ...input, width: 220 }}
-//             >
-//               {ASSET_TYPE_OPTIONS.map((t) => (
-//                 <option key={t.value} value={t.value}>{t.label}</option>
-//               ))}
-//             </select>
-//           </div>
-
-//           {error && <div style={{ color: theme.colors.danger }}>{error}</div>}
-//           {loading && <div>Loading...</div>}
-
-//           {/* TABLE */}
-//           <div style={card}>
-//             <table style={{ width: "100%", borderCollapse: "collapse" }}>
-//               <thead>
-//                 <tr>
-//                   {["Name", "Lat", "Long", "Range (km)", "Details", "Actions"].map((h) => (
-//                     <th
-//                       key={h}
-//                       style={{
-//                         textAlign: "left",
-//                         padding: 12,
-//                         fontSize: 13,
-//                         borderBottom: `1px solid ${theme.colors.border}`,
-//                         color: theme.colors.textSecondary,
-//                       }}
-//                     >
-//                       {h}
-//                     </th>
-//                   ))}
-//                 </tr>
-//               </thead>
-
-//               <tbody>
-//                 {filteredAssets.map((a) => (
-//                   <tr key={a.id}>
-//                     <td style={{ padding: 12 }}>{a.name}</td>
-//                     <td style={{ padding: 12 }}>{a.latitude}</td>
-//                     <td style={{ padding: 12 }}>{a.longitude}</td>
-//                     <td style={{ padding: 12 }}>
-//                       {a.range_m ? (a.range_m / 1000).toFixed(2) : "-"}
-//                     </td>
-
-//                     {/* DETAILS */}
-//                     <td style={{ padding: 12 }}>
-//                       {isDirectionFinderSelected
-//                         ? dfMap[a.id]?.manufacturer || "-"
-//                         : isJammerSelected
-//                         ? jammerMap[a.id]?.manufacturer || "-"
-//                         : a.status}
-//                     </td>
-
-//                     {/* ACTIONS */}
-//                     <td style={{ padding: 12 }}>
-//                       <div style={{ display: "flex", gap: 8 }}>
-//                         <button
-//                           style={{ ...iconBtn, background: theme.colors.primary, color: "#fff" }}
-//                         >
-//                           <FaEdit size={14} />
-//                         </button>
-
-//                         <button
-//                           style={{ ...iconBtn, background: theme.colors.danger, color: "#fff" }}
-//                           onClick={() => deleteAsset(a.id)}
-//                         >
-//                           <FaTrash size={14} />
-//                         </button>
-//                       </div>
-//                     </td>
-//                   </tr>
-//                 ))}
-
-//                 {filteredAssets.length === 0 && (
-//                   <tr>
-//                     <td colSpan={6} style={{ padding: 16, textAlign: "center" }}>
-//                       No assets found
-//                     </td>
-//                   </tr>
-//                 )}
-//               </tbody>
-//             </table>
-//           </div>
-
-//         </div>
-//       </PageContainer>
-//     </AppLayout>
-//   );
-// }
-
-
-
-
-
-
-
-
 

@@ -8,6 +8,8 @@ from slowapi.extension import _rate_limit_exceeded_handler
 from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy import text
 
+
+
 import app.models
 from app.config import settings
 from app.core.app_lifecycle import initialize_runtime_services, shutdown_runtime_services
@@ -40,7 +42,7 @@ from app.routers import (
 )
 from app.routers.websocket_router import router as websocket_router
 from app.routers.signal_stream_router import router as signal_stream_router
-from app.services.tcp_server import start_tcp_server
+# from app.services.tcp_server import start_tcp_server
 from app.services.signal_analyzer_tcp_ingest import start_signal_analyzer_tcp_server
 
 
@@ -80,6 +82,10 @@ app.include_router(websocket_router)
 app.include_router(signal_stream_router)
 app.include_router(cdr_router.router)
 app.include_router(signal_router.router)
+
+
+from app.config import settings
+print(settings.DATABASE_URL)
 
 
 @app.get("/healthz")
@@ -129,7 +135,7 @@ async def startup_services() -> None:
         await bootstrap_database(conn)
 
     await initialize_runtime_services(app)
-    threading.Thread(target=start_tcp_server, daemon=True).start()
+    # threading.Thread(target=start_tcp_server, daemon=True).start()
     threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
 
 # @app.on_event("startup")

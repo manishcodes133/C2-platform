@@ -68,7 +68,7 @@ SCHEMA_PATCH_STATEMENTS = [
 
 
 async def bootstrap_database(conn: AsyncConnection) -> None:
-    await conn.run_sync(Base.metadata.create_all)
+    # await conn.run_sync(Base.metadata.create_all)
     await _apply_schema_patches(conn)
     await _bootstrap_base_roles(conn)
     await _bootstrap_admin_user(conn)

@@ -1,3 +1,6 @@
+import asyncio
+# import select
+from sqlalchemy import select
 from fastapi import FastAPI
 
 from app.config import settings
@@ -25,39 +28,76 @@ def build_decodio_service(config) -> DecodioIntegrationService:
     )
 
 
+# async def initialize_runtime_services(app: FastAPI) -> None:
+#     async with AsyncSessionLocal() as session:
+#         decodio_config = await ensure_decodio_config(session)
+#         await ensure_default_jammer(session)
+
+#     app.state.decodio_service = build_decodio_service(decodio_config)
+#     await app.state.decodio_service.start()
+
+#     app.state.tcp_listener_service = TcpListenerService(
+#         enabled=settings.TCP_LISTENER_ENABLED,
+#         host=settings.TCP_LISTENER_HOST,
+#         # port=settings.TCP_LISTENER_PORT,
+#         port = 9500,
+#         idle_timeout_seconds=settings.TCP_LISTENER_IDLE_TIMEOUT_SECONDS,
+#         max_line_bytes=settings.TCP_LISTENER_MAX_LINE_BYTES,
+#     )
+#     await app.state.tcp_listener_service.start()
+
+#     app.state.crfs_ingest_service = CrfsIngestService(
+#         enabled=settings.CRFS_ENABLED,
+#         host=settings.CRFS_HOST,
+#         port=settings.CRFS_PORT,
+#         idle_timeout_seconds=settings.CRFS_IDLE_TIMEOUT_SECONDS,
+#         max_message_bytes=settings.CRFS_MAX_MESSAGE_BYTES,
+#         length_endian=settings.CRFS_LENGTH_ENDIAN,
+#         signal_power_alert_threshold=settings.CRFS_SIGNAL_POWER_ALERT_THRESHOLD,
+#         aoa_delta_threshold_deg=settings.CRFS_AOA_DELTA_ALERT_THRESHOLD_DEG,
+#         redis_url=settings.REDIS_URL,
+#         redis_stream=settings.CRFS_REDIS_STREAM,
+#     )
+#     await app.state.crfs_ingest_service.start()
+
+#     app.state.sms_stream_worker_service = SmsStreamWorkerService()
+#     await app.state.sms_stream_worker_service.start()
+
+from app.models import DirectionFinderProfile
 async def initialize_runtime_services(app: FastAPI) -> None:
     async with AsyncSessionLocal() as session:
         decodio_config = await ensure_decodio_config(session)
         await ensure_default_jammer(session)
 
+        # ✅ Fetch ports from DB
+        result = await session.execute(
+            select(DirectionFinderProfile.port)
+            .where(DirectionFinderProfile.port.isnot(None))
+        )
+        ports = [row[0] for row in result.fetchall()]
+
+    # ✅ Start decodio service
     app.state.decodio_service = build_decodio_service(decodio_config)
     await app.state.decodio_service.start()
 
-    app.state.tcp_listener_service = TcpListenerService(
-        enabled=settings.TCP_LISTENER_ENABLED,
-        host=settings.TCP_LISTENER_HOST,
-        port=settings.TCP_LISTENER_PORT,
-        idle_timeout_seconds=settings.TCP_LISTENER_IDLE_TIMEOUT_SECONDS,
-        max_line_bytes=settings.TCP_LISTENER_MAX_LINE_BYTES,
-    )
-    await app.state.tcp_listener_service.start()
+    # ✅ Create multiple TCP listeners
+    app.state.tcp_listener_services = []
 
-    app.state.crfs_ingest_service = CrfsIngestService(
-        enabled=settings.CRFS_ENABLED,
-        host=settings.CRFS_HOST,
-        port=settings.CRFS_PORT,
-        idle_timeout_seconds=settings.CRFS_IDLE_TIMEOUT_SECONDS,
-        max_message_bytes=settings.CRFS_MAX_MESSAGE_BYTES,
-        length_endian=settings.CRFS_LENGTH_ENDIAN,
-        signal_power_alert_threshold=settings.CRFS_SIGNAL_POWER_ALERT_THRESHOLD,
-        aoa_delta_threshold_deg=settings.CRFS_AOA_DELTA_ALERT_THRESHOLD_DEG,
-        redis_url=settings.REDIS_URL,
-        redis_stream=settings.CRFS_REDIS_STREAM,
-    )
-    await app.state.crfs_ingest_service.start()
+    for port in set(ports):  # remove duplicates
+        service = TcpListenerService(
+            enabled=settings.TCP_LISTENER_ENABLED,
+            host=settings.TCP_LISTENER_HOST,
+            port=port,
+            idle_timeout_seconds=settings.TCP_LISTENER_IDLE_TIMEOUT_SECONDS,
+            max_line_bytes=settings.TCP_LISTENER_MAX_LINE_BYTES,
+        )
 
-    app.state.sms_stream_worker_service = SmsStreamWorkerService()
-    await app.state.sms_stream_worker_service.start()
+        app.state.tcp_listener_services.append(service)
+
+    # ✅ Start all listeners concurrently
+    await asyncio.gather(*[
+        service.start() for service in app.state.tcp_listener_services
+    ])
 
 
 async def shutdown_runtime_services(app: FastAPI) -> None:

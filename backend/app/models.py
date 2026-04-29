@@ -1,9 +1,11 @@
 import uuid
-from sqlalchemy import Column, String, Boolean, ForeignKey, Text, TIMESTAMP, func, Integer, BigInteger, Float, Table, UniqueConstraint, Index
+from sqlalchemy import Column, String, Boolean, ForeignKey, Text, TIMESTAMP, Integer, BigInteger, Float, Table, UniqueConstraint, Index, DateTime
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
 from geoalchemy2 import Geography
 from app.database import Base
+from sqlalchemy.sql import func
+
 
 
 role_permissions = Table(
@@ -210,6 +212,10 @@ class JammerProfile(Base):
 class DirectionFinderProfile(Base):
     __tablename__ = "direction_finder_profiles"
 
+    __table_args__ = (
+        Index("idx_df_asset_id", "asset_id"),
+    )
+
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False, unique=True)
 
@@ -253,6 +259,7 @@ class DirectionFinderProfile(Base):
 
     network_node_id = Column(String)
     primary_ipv4 = Column(String)
+    port = Column(Integer)
     transport_protocols = Column(JSONB, default=list)
     message_protocols = Column(JSONB, default=list)
     data_format_profiles = Column(JSONB, default=list)
@@ -280,6 +287,11 @@ class DirectionFinderProfile(Base):
 
     asset = relationship("Asset", back_populates="direction_finder_profile")
 
+    detections = relationship(
+    "DfReadings",
+    back_populates="profile",
+    cascade="all, delete-orphan"
+)
 
 class SmsDetection(Base):
     __tablename__ = "sms_detections"
@@ -588,3 +600,52 @@ class SignalLog(Base):
     is_fake = Column(Boolean, default=False)
     detected_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class DFTarget(Base):
+    __tablename__ = "df_targets"
+
+    target_id =  Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    estimated_lat = Column(Float)
+    estimated_lon = Column(Float)
+    confidence = Column(Float)
+    ellipse = Column(JSONB)
+    frequency = Column(Float)
+    last_seen = Column(TIMESTAMP)
+
+    # PostGIS column
+    #geom = Column(Geography(geometry_type="POINT", srid=4326),nullable= True)
+
+class DfReadings(Base):
+    __tablename__ = "df_readings"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+    df_profile_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("direction_finder_profiles.id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    system_id = Column(String, index= True)
+    external_id = Column(Integer)
+    status = Column(String)
+
+    timestamp = Column(DateTime, nullable=False, index = True)
+
+    frequency_mhz = Column(Float)
+    bandwidth_khz = Column(Float)
+    power_dbm = Column(Float)
+    snr_db = Column(Float)
+    doa_deg = Column(Float)
+
+    latitude = Column(Float)
+    longitude = Column(Float)
+
+    # raw_payload = Column(DateTime(timezone = True), server_default=func.now())
+    raw_payload = Column(JSONB, default=dict)
+
+    profile = relationship("DirectionFinderProfile", back_populates = "detections")
+
+# Index("idx_df_detection_time", DFReadings.timestamp)
+Index("idx_df_detection_profile", DfReadings.df_profile_id)
