@@ -29,6 +29,50 @@ import {
   validateRequired,
 } from "./assetsManagementUtils";
 
+
+const FloatingInput = ({ label, value, onChange, type = "text" }) => {
+  const { theme } = useTheme();
+
+  return (
+    <div style={{ position: "relative", width: "100%" }}>
+      <label
+        style={{
+          position: "absolute",
+          left: 12,
+          top: value ? 4 : "50%",
+          fontSize: value ? 10 : 14,
+          color: theme.colors.textSecondary,
+          transform: value ? "translateY(0)" : "translateY(-50%)",
+          transition: "0.2s ease all",
+          background: theme.colors.surface,
+          padding: "0 4px",
+          pointerEvents: "none",
+        }}
+      >
+        {label}
+      </label>
+
+      <input
+        type={type}
+        value={value}
+        onChange={onChange}
+        style={{
+          width: "100%",
+          padding: "16px 12px 6px 12px",
+          border: `1px solid ${theme.colors.border}`,
+          borderRadius: theme.radius.sm,
+          background: theme.colors.surface,
+          outline: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+
+
+
+
 export default function AssetsManagementPage() {
   const { theme } = useTheme();
   const [assetType, setAssetType] = useState<AssetTypeOption>("C2_NODE");
@@ -210,19 +254,18 @@ export default function AssetsManagementPage() {
     if (isDirectionFinderSelected) {
       if (
         !validateRequired([
-          dfManufacturer,
           dfNetworkNodeId,
           dfIpv4,
           dfPort,
-          dfModelNumber,
-          dfSerialNumber,
-          dfPlatformClass,
-          dfMobilityClass,
-          dfMissionDomain,
-          dfAntennaArrayType,
+        
+      
+      
+    
+       
+    
           dfRfMinMhz,
           dfRfMaxMhz,
-          dfSecurityClassification,
+       
         ])
       ) {
         setError("Direction Finder fields are mandatory.");
@@ -691,7 +734,8 @@ const secondaryBtn = (theme: any): React.CSSProperties => ({
   padding: "10px 16px",
   cursor: "pointer",
 });
-  
+
+
 
 
   return (
@@ -753,57 +797,57 @@ const secondaryBtn = (theme: any): React.CSSProperties => ({
     }}
   >
     {/* COMMON FIELDS */}
-    <input placeholder="Name*" value={name} onChange={(e) => setName(e.target.value)} style={inputStyle(theme)} />
-    <input type="number" placeholder="Latitude*" value={latitude} onChange={(e) => setLatitude(e.target.value)} style={inputStyle(theme)} />
-    <input type="number" placeholder="Longitude*" value={longitude} onChange={(e) => setLongitude(e.target.value)} style={inputStyle(theme)} />
-    <input type="number" placeholder="Circle Range (km)*" value={rangeM} onChange={(e) => setRangeM(e.target.value)} style={inputStyle(theme)} />
+    <FloatingInput  label="Name*" value={name} onChange={(e) => setName(e.target.value)}  />
+    <FloatingInput type="number" label="Latitude*" value={latitude} onChange={(e) => setLatitude(e.target.value)}  />
+    <FloatingInput type="number" label="Longitude*" value={longitude} onChange={(e) => setLongitude(e.target.value)}  />
+    <FloatingInput type="number" label="Circle Range (km)*" value={rangeM} onChange={(e) => setRangeM(e.target.value)}  />
 
     {/* ===================== DIRECTION FINDER ===================== */}
     {isDirectionFinderSelected && (
       <>
-        <input placeholder="Manufacturer*" value={dfManufacturer} onChange={(e) => setDfManufacturer(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Network Node Id*" value={dfNetworkNodeId} onChange={(e) => setdfNetworkNodeId(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="IP address*" value={dfIpv4} onChange={(e) => setIpv4(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Port*" value={dfPort} onChange={(e) => setdfPort(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Model Number*" value={dfModelNumber} onChange={(e) => setDfModelNumber(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Serial Number*" value={dfSerialNumber} onChange={(e) => setDfSerialNumber(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Platform Class*" value={dfPlatformClass} onChange={(e) => setDfPlatformClass(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Mobility Class*" value={dfMobilityClass} onChange={(e) => setDfMobilityClass(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Mission Domain*" value={dfMissionDomain} onChange={(e) => setDfMissionDomain(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Antenna Array Type*" value={dfAntennaArrayType} onChange={(e) => setDfAntennaArrayType(e.target.value)} style={inputStyle(theme)} />
-        <input type="number" placeholder="RF Min MHz*" value={dfRfMinMhz} onChange={(e) => setDfRfMinMhz(e.target.value)} style={inputStyle(theme)} />
-        <input type="number" placeholder="RF Max MHz*" value={dfRfMaxMhz} onChange={(e) => setDfRfMaxMhz(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Security Classification*" value={dfSecurityClassification} onChange={(e) => setDfSecurityClassification(e.target.value)} style={inputStyle(theme)} />
+        <FloatingInput  label="Manufacturer" value={dfManufacturer} onChange={(e) => setDfManufacturer(e.target.value)}  />
+        <FloatingInput  label="Network Node Id*" value={dfNetworkNodeId} onChange={(e) => setdfNetworkNodeId(e.target.value)} />
+        <FloatingInput  label="IP address*" value={dfIpv4} onChange={(e) => setIpv4(e.target.value)} />
+        <FloatingInput  label="Port*" value={dfPort} onChange={(e) => setdfPort(e.target.value)}  />
+        <FloatingInput  label="Model Number" value={dfModelNumber} onChange={(e) => setDfModelNumber(e.target.value)}  />
+        <FloatingInput  label="Serial Number" value={dfSerialNumber} onChange={(e) => setDfSerialNumber(e.target.value)}  />
+        <FloatingInput  label="Platform Class" value={dfPlatformClass} onChange={(e) => setDfPlatformClass(e.target.value)}  />
+        <FloatingInput  label="Mobility Class" value={dfMobilityClass} onChange={(e) => setDfMobilityClass(e.target.value)}  />
+        <FloatingInput  label="Mission Domain" value={dfMissionDomain} onChange={(e) => setDfMissionDomain(e.target.value)}  />
+        <FloatingInput  label="Antenna Array Type" value={dfAntennaArrayType} onChange={(e) => setDfAntennaArrayType(e.target.value)}  />
+        <FloatingInput  type="number" label="RF Min MHz*" value={dfRfMinMhz} onChange={(e) => setDfRfMinMhz(e.target.value)}  />
+        <FloatingInput  type="number" label="RF Max MHz*" value={dfRfMaxMhz} onChange={(e) => setDfRfMaxMhz(e.target.value)}  />
+        <FloatingInput  label="Security Classification" value={dfSecurityClassification} onChange={(e) => setDfSecurityClassification(e.target.value)}  />
       </>
     )}
 
     {/* ===================== JAMMER ===================== */}
     {isJammerSelected && (
       <>
-        <input placeholder="Manufacturer*" value={jammerManufacturer} onChange={(e) => setJammerManufacturer(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Model Number*" value={jammerModelNumber} onChange={(e) => setJammerModelNumber(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Serial Number*" value={jammerSerialNumber} onChange={(e) => setJammerSerialNumber(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Jammer Subtype*" value={jammerSubtype} onChange={(e) => setJammerSubtype(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Mission Domain*" value={jammerMissionDomain} onChange={(e) => setJammerMissionDomain(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Platform Type*" value={jammerPlatformType} onChange={(e) => setJammerPlatformType(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="IP Address*" value={jammerIpAddress} onChange={(e) => setJammerIpAddress(e.target.value)} style={inputStyle(theme)} />
-        <input type="number" placeholder="Port*" value={jammerPort} onChange={(e) => setJammerPort(e.target.value)} style={inputStyle(theme)} />
-        <input type="number" placeholder="RF Min MHz*" value={jammerRfMinMhz} onChange={(e) => setJammerRfMinMhz(e.target.value)} style={inputStyle(theme)} />
-        <input type="number" placeholder="RF Max MHz*" value={jammerRfMaxMhz} onChange={(e) => setJammerRfMaxMhz(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Security Classification*" value={jammerSecurityClassification} onChange={(e) => setJammerSecurityClassification(e.target.value)} style={inputStyle(theme)} />
+        <FloatingInput  label="Manufacturer*" value={jammerManufacturer} onChange={(e) => setJammerManufacturer(e.target.value)}  />
+        <FloatingInput  label="Model Number*" value={jammerModelNumber} onChange={(e) => setJammerModelNumber(e.target.value)}  />
+        <FloatingInput  label="Serial Number*" value={jammerSerialNumber} onChange={(e) => setJammerSerialNumber(e.target.value)}  />
+        <FloatingInput  label="Jammer Subtype*" value={jammerSubtype} onChange={(e) => setJammerSubtype(e.target.value)}  />
+        <FloatingInput  label="Mission Domain*" value={jammerMissionDomain} onChange={(e) => setJammerMissionDomain(e.target.value)}  />
+        <FloatingInput  label="Platform Type*" value={jammerPlatformType} onChange={(e) => setJammerPlatformType(e.target.value)}  />
+        <FloatingInput  label="IP Address*" value={jammerIpAddress} onChange={(e) => setJammerIpAddress(e.target.value)}  />
+        <FloatingInput type="number" label="Port*" value={jammerPort} onChange={(e) => setJammerPort(e.target.value)}  />
+        <FloatingInput type="number" label="RF Min MHz*" value={jammerRfMinMhz} onChange={(e) => setJammerRfMinMhz(e.target.value)}  />
+        <FloatingInput type="number" label="RF Max MHz*" value={jammerRfMaxMhz} onChange={(e) => setJammerRfMaxMhz(e.target.value)}  />
+        <FloatingInput label="Security Classification*" value={jammerSecurityClassification} onChange={(e) => setJammerSecurityClassification(e.target.value)}  />
       </>
     )}
 
     {/* ===================== C2 NODE ===================== */}
     {!isDirectionFinderSelected && !isJammerSelected && (
       <>
-        <select value={c2Status} onChange={(e) => setC2Status(e.target.value)} style={inputStyle(theme)}>
+        <select value={c2Status} onChange={(e) => setC2Status(e.target.value)} >
           <option value="ACTIVE">ACTIVE</option>
           <option value="INACTIVE">INACTIVE</option>
         </select>
-        <input type="number" placeholder="Height*" value={heightM} onChange={(e) => setHeightM(e.target.value)} style={inputStyle(theme)} />
-        <input type="number" placeholder="Bearing*" value={bearingDeg} onChange={(e) => setBearingDeg(e.target.value)} style={inputStyle(theme)} />
-        <input type="number" placeholder="FOV*" value={fovDeg} onChange={(e) => setFovDeg(e.target.value)} style={inputStyle(theme)} />
+        <FloatingInput type="number" label="Height*" value={heightM} onChange={(e) => setHeightM(e.target.value)}  />
+        <FloatingInput type="number" label="Bearing*" value={bearingDeg} onChange={(e) => setBearingDeg(e.target.value)}  />
+        <FloatingInput type="number" label="FOV*" value={fovDeg} onChange={(e) => setFovDeg(e.target.value)}  />
       </>
     )}
   </div>
@@ -965,10 +1009,10 @@ const secondaryBtn = (theme: any): React.CSSProperties => ({
             <h3>Edit Asset</h3>
 
             <div style={formGrid}>
-              <input value={editingName} onChange={(e)=>setEditingName(e.target.value)} placeholder="Name*" style={inputStyle(theme)} />
-              <input value={editingLatitude} onChange={(e)=>setEditingLatitude(e.target.value)} placeholder="Lat*" style={inputStyle(theme)} />
-              <input value={editingLongitude} onChange={(e)=>setEditingLongitude(e.target.value)} placeholder="Long*" style={inputStyle(theme)} />
-              <input value={editingRangeM} onChange={(e)=>setEditingRangeM(e.target.value)} placeholder="Range*" style={inputStyle(theme)} />
+              <FloatingInput value={editingName} onChange={(e)=>setEditingName(e.target.value)} label="Name*"  />
+              <FloatingInput value={editingLatitude} onChange={(e)=>setEditingLatitude(e.target.value)} label="Lat*"  />
+              <FloatingInput value={editingLongitude} onChange={(e)=>setEditingLongitude(e.target.value)} label="Long*"  />
+              <FloatingInput value={editingRangeM} onChange={(e)=>setEditingRangeM(e.target.value)} label="Range*"  />
             </div>
 
             <div style={{ display: "flex", gap: 10 }}>
