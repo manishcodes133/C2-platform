@@ -135,7 +135,7 @@ def save_to_db(data: dict):
             "system_id": reading.system_id,
             "lat": reading.latitude,
             "lon": reading.longitude,
-            "doa": reading.doa_deg,
+            "DOA": reading.doa_deg,
             "power": reading.power_dbm,
             "timestamp": reading.timestamp.isoformat(),
             "freq" :reading.frequency_mhz,
