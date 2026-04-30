@@ -94,6 +94,15 @@ import {
   Trash2,
 } from "lucide-react";
 
+
+ 
+import { triangulate,
+  getBearingLine,
+  systemColor,type Station } from "../features/df-intelligence/utils/triangulation";
+
+// import { useDFContext } from "../context/DFContext";
+import { useDFContext } from "../features/df-intelligence/context/DFContext";
+
 const ASSET_ICON_COLOR_OVERRIDES_KEY =
   "ui.operator.map.assetIconColorOverrides";
 
@@ -140,6 +149,9 @@ export type JammerControlConfig = {
   frequency?: number;
   gain: number;
 };
+
+
+
 
 function MapCenterController({
   center,
@@ -933,6 +945,111 @@ function MapRefCapture({
   return null;
 }
 
+let _animInjected = false;
+function injectAnim() {
+  if (_animInjected || typeof document === "undefined") return;
+  _animInjected = true;
+  const s = document.createElement("style");
+  s.textContent = `@keyframes dfDash { to { stroke-dashoffset: -20; } } .df-line { animation: dfDash 1.2s linear infinite; }`;
+  document.head.appendChild(s);
+}
+ 
+
+
+
+function DFLines({
+  stations,
+  systemIds,
+}: {
+  stations: Station[];
+  systemIds: string[];
+}) {
+  const map = useMap();
+  const groupRef = useRef<L.LayerGroup | null>(null);
+ 
+  useEffect(() => {
+    injectAnim();
+    if (groupRef.current) map.removeLayer(groupRef.current);
+    const group = L.layerGroup().addTo(map);
+    groupRef.current = group;
+ 
+    // ── 1. Geodesic bearing lines per station ─────────────────────────────
+    stations.forEach((st) => {
+      if (isNaN(st.bearing)) return;
+      const color = systemColor(st.system_id, systemIds);
+      const coords = getBearingLine(st.lat, st.lon, st.bearing, 150);
+ 
+      const line = L.polyline(coords, {
+        color,
+        weight: 2.5,
+        opacity: 0.9,
+        dashArray: "8 5",
+      });
+      line.on("add", () => {
+        const el = (line as any)._path as SVGPathElement | undefined;
+        if (el) el.classList.add("df-line");
+      });
+      line.addTo(group);
+    });
+ 
+    // ── 2. Triangulation ──────────────────────────────────────────────────
+    const validStations = stations.filter((st) => !isNaN(st.bearing));
+    if (validStations.length >= 2) {
+      const { intersections, centroid } = triangulate(validStations);
+ 
+      // Yellow circle markers at each pairwise intersection
+      intersections.forEach((pt) => {
+        L.circleMarker([pt.lat, pt.lng], {
+          radius: 6,
+          color: "#facc15",
+          fillColor: "#facc15",
+          fillOpacity: 0.85,
+          weight: 2,
+        })
+          .bindTooltip("Intersection", { className: "df-tooltip" })
+          .addTo(group);
+      });
+ 
+      if (centroid) {
+        // Dashed lines from each station to centroid
+        validStations.forEach((st) => {
+          L.polyline(
+            [
+              [st.lat, st.lon],
+              [centroid.lat, centroid.lng],
+            ],
+            {
+              color: "#ef444466",
+              weight: 1.5,
+              dashArray: "4 6",
+            },
+          ).addTo(group);
+        });
+ 
+        // Triangle polygon when 3 stations
+        if (validStations.length >= 3 && intersections.length >= 3) {
+          L.polygon(
+            intersections.map((p) => [p.lat, p.lng] as [number, number]),
+            {
+              color: "#ef4444",
+              weight: 1.5,
+              fillColor: "#ef4444",
+              fillOpacity: 0.07,
+            },
+          ).addTo(group);
+        }
+      }
+    }
+ 
+    return () => {
+      map.removeLayer(group);
+    };
+  }, [stations, systemIds, map]);
+ 
+  return null;
+}
+ 
+
 export default function MapView({
   assets = [],
   alerts = [],
@@ -952,6 +1069,10 @@ export default function MapView({
   initialShowAlerts = true,
   initialShowSignals = true,
 }: Props) {
+
+  const { latestBySystem, systemIds, selectedSystems } =
+      useDFContext();
+
   const { mode } = useTheme();
   const defaultCenter = DELHI_CENTER;
   const [blinkOn, setBlinkOn] = useState(true);
@@ -961,6 +1082,30 @@ export default function MapView({
   );
 
   console.log("DF LINES IN MAPVIEW:", dfBearingLines);
+
+  const activeIds =
+      selectedSystems.length > 0 ? selectedSystems : systemIds;
+   
+    const stations: Station[] = activeIds
+      .map((sid) => {
+        const r = latestBySystem[sid];
+        if (!r) return null;
+   
+        const lat = Number(r.lat);
+        const lon = Number(r.lon);
+       
+   
+        if (isNaN(lat) || isNaN(lon)) return null;
+   
+        return {
+          system_id: sid,
+          lat,
+          lon,
+          bearing: r.doa,
+        };
+      })
+      .filter(Boolean) as Station[];
+
 
   // 👇 ADD THIS HERE
   function getColorFromId(id: string) {
@@ -1617,6 +1762,29 @@ export default function MapView({
     showTriangulationOverlay,
   ]);
 
+
+//   const dfBearingLines = useMemo(() => {
+//   return Object.values(latestBySystem)
+//     .filter((rec) => !isNaN(rec.doa))
+//     .map((rec) => {
+//       const start: [number, number] = [rec.lat, rec.lon];
+
+//       const end = destinationPointFromBearing(
+//         start,
+//         rec.doa,
+//         5000
+//       );
+
+//       return {
+//         key: `${rec.system_id}-${rec.timestamp}`,
+//         positions: [start, end],
+//         bearing: rec.doa,
+//         power: rec.power,
+//         timestamp: rec.timestamp ?? "",
+//       };
+//     });
+// }, [latestBySystem]);
+
   return (
     <div
       style={
@@ -1638,6 +1806,8 @@ export default function MapView({
         zoom={initialMapZoom}
         zoomControl={false}
         style={{ height: "100%", width: "100%" }}
+
+        
       >
         <MapCenterController
           center={mapCenter}
@@ -1687,7 +1857,11 @@ export default function MapView({
               tileload: handleBaseMapTileLoad,
             }}
           />
+
+          // <DFLines stations={stations} systemIds={systemIds} />
         )}
+        <DFLines stations={stations} systemIds={systemIds} />
+        console.log(stations);
 
         {showAssets &&
           visibleAssets.map((asset) => {

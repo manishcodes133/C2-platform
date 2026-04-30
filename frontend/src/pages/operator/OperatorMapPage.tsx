@@ -28,7 +28,7 @@ import {
   subscribeDashboardSimulation,
   type DashboardSimulationSnapshot,
 } from "../../features/signal-simulation/state/dashboardSimulationBridge";
-
+import { DFProvider } from "../../features/df-intelligence/context/DFContext";
 // ============================================================================
 // DF BEARING UTILITIES & TYPES
 // ============================================================================
@@ -981,6 +981,8 @@ export default function OperatorMapPage() {
           }}>
             {/* Subtle UI overlay effect for corners */}
             <div style={{ position: 'absolute', top: 0, left: 0, width: 20, height: 20, borderTop: '2px solid #38bdf8', borderLeft: '2px solid #38bdf8', pointerEvents: 'none', zIndex: 10 }} />
+            
+            <DFProvider>
             <MapView
               assets={mapAssets}
               alerts={mapAlerts}
@@ -998,6 +1000,7 @@ export default function OperatorMapPage() {
               initialShowSignals={false}
               mapHeight={OPERATOR_MAP_PANEL_HEIGHT}
             />
+            </DFProvider>
           </div>
 
           {/* COLLAPSED TAB */}
@@ -1373,3 +1376,4 @@ export default function OperatorMapPage() {
     </AppLayout>
   );
 }
+
