@@ -9,6 +9,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy import text
 
 import app.models
+import app.models_tracking  # register tracking tables
 from app.config import settings
 from app.core.app_lifecycle import initialize_runtime_services, shutdown_runtime_services
 from app.core.db_bootstrap import bootstrap_database
@@ -28,6 +29,7 @@ from app.routers import (
     geospatial_router,
     jammer_control_router,
     jammer_router,
+    mode_router,
     permissions_router,
     reports_router,
     rf_router,
@@ -40,6 +42,29 @@ from app.routers import (
 )
 from app.routers.websocket_router import router as websocket_router
 from app.routers.signal_stream_router import router as signal_stream_router
+from app.routers import tracking_router
+from app.routers import radar_router
+from app.routers import anti_drone_router
+from app.routers import ws_gateway
+from app.routers import radar_api
+from app.routers import simulator_router
+from app.services.fusion_service import fusion_broadcast_loop
+from app.radar.tcp_server import start_radar_tcp_server, stop_radar_tcp_server, get_server_health
+from app.radar.consumer import radar_queue_consumer
+from app.radar.processor import radar_stream_processor, stop_processor, get_processor_stats
+from app.core.channel_manager import channel_manager
+from app.core.redis_pubsub import redis_consumer_loop
+from app.core.health_monitor import health_monitor_loop, stop_monitor, get_metrics_snapshot
+from app.core.fault_tolerance import dlq, cb_redis, cb_database, cb_fusion
+from app.radar.db_writer import db_writer_loop, stop_writer, get_writer_stats
+from app.radar.simulator_client import (
+    start_simulator_client, stop_simulator_client,
+    get_client_status, update_client_config,
+)
+from app.radar.multi_simulator_client import (
+    start_multi_simulator_client, stop_multi_simulator_client,
+    get_multi_client_status,
+)
 from app.services.tcp_server import start_tcp_server
 from app.services.signal_analyzer_tcp_ingest import start_signal_analyzer_tcp_server
 
@@ -47,6 +72,10 @@ from app.services.signal_analyzer_tcp_ingest import start_signal_analyzer_tcp_se
 app = FastAPI(title="C2 Platform")
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+# 🔥 Set app instance in mode_manager for service access
+from app.core.mode_manager import set_app_instance
+set_app_instance(app)
 app.add_middleware(SlowAPIMiddleware)
 
 app.add_middleware(
@@ -80,6 +109,13 @@ app.include_router(websocket_router)
 app.include_router(signal_stream_router)
 app.include_router(cdr_router.router)
 app.include_router(signal_router.router)
+app.include_router(tracking_router.router)
+app.include_router(radar_router.router)
+app.include_router(anti_drone_router.router)
+app.include_router(ws_gateway.router)
+app.include_router(radar_api.router)
+app.include_router(simulator_router.router)
+app.include_router(mode_router.router)
 
 
 @app.get("/healthz")
@@ -90,6 +126,364 @@ async def healthz() -> dict[str, str]:
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/radar-tcp/health")
+async def radar_tcp_health() -> dict:
+    return get_server_health()
+
+
+@app.get("/radar-tcp/processor")
+async def radar_processor_stats() -> dict:
+    return get_processor_stats()
+
+
+@app.get("/system/health")
+async def system_health() -> dict:
+    """Real-time system health — latency, ingestion rate, active tracks, packet loss."""
+    return get_metrics_snapshot()["current"] or {"status": "starting"}
+
+
+@app.get("/system/metrics/host")
+async def host_metrics() -> dict:
+    """Real OS metrics via psutil — CPU, memory, disk, network."""
+    import psutil
+    # cpu_percent(interval=None) is non-blocking; first call may return 0.0
+    # so we use a short interval for accuracy
+    cpu = psutil.cpu_percent(interval=0.1)
+    mem = psutil.virtual_memory().percent
+    disk = psutil.disk_usage("/").percent
+    # Network: bytes sent+recv since boot → express as % of a 1 Gbps baseline
+    net = psutil.net_io_counters()
+    net_bytes_per_sec = (net.bytes_sent + net.bytes_recv) / max(1, psutil.boot_time())
+    net_pct = min(100.0, round(net_bytes_per_sec / (1_000_000_000 / 8) * 100, 1))
+    return {
+        "cpu":     round(cpu, 1),
+        "memory":  round(mem, 1),
+        "disk":    round(disk, 1),
+        "network": net_pct,
+    }
+
+
+@app.get("/system/metrics")
+async def system_metrics() -> dict:
+    """Full metrics history + alert state."""
+    return get_metrics_snapshot()
+
+
+@app.get("/system/dlq")
+async def dead_letter_queue(limit: int = 50) -> dict:
+    """Dead letter queue — failed messages for debugging."""
+    return {"size": dlq.size(), "entries": dlq.snapshot(limit=limit)}
+
+
+@app.delete("/system/dlq")
+async def clear_dlq() -> dict:
+    """Clear the dead letter queue."""
+    dlq.clear()
+    return {"status": "cleared"}
+
+
+@app.get("/system/circuit-breakers")
+async def circuit_breakers() -> dict:
+    """Circuit breaker states for all downstream services."""
+    return {
+        "redis":    cb_redis.to_dict(),
+        "database": cb_database.to_dict(),
+        "fusion":   cb_fusion.to_dict(),
+    }
+
+
+@app.get("/system/db-writer")
+async def db_writer_status() -> dict:
+    """Batch DB writer stats — buffer depths, flush counts."""
+    return get_writer_stats()
+
+
+@app.get("/system/sim-client")
+async def sim_client_status() -> dict:
+    """External simulator TCP client status."""
+    return get_client_status()
+
+
+@app.get("/system/multi-sim")
+async def multi_sim_status() -> dict:
+    """Multi-radar simulator client status — all 4 radar connections."""
+    return get_multi_client_status()
+
+
+@app.post("/system/multi-sim/start")
+async def multi_sim_start() -> dict:
+    """Start all 4 radar simulator clients."""
+    await start_multi_simulator_client()
+    return {"status": "started", **get_multi_client_status()}
+
+
+@app.post("/system/multi-sim/stop")
+async def multi_sim_stop() -> dict:
+    """Stop all radar simulator clients."""
+    stop_multi_simulator_client()
+    return {"status": "stopped"}
+
+
+@app.post("/system/sim-client/config")
+async def sim_client_config(host: str, port: int) -> dict:
+    """
+    Hot-update simulator host/port (takes effect on next reconnect).
+    Example: POST /system/sim-client/config?host=192.168.1.10&port=9100
+    """
+    update_client_config(host, port)
+    return {"status": "updated", "host": host, "port": port}
+
+
+# ── Debug / verification endpoints ────────────────────────────────────────────
+
+@app.get("/debug/db-status")
+async def debug_db_status() -> dict:
+    """
+    Verify database connectivity and radar_tracks table health.
+    Run this first when diagnosing pgAdmin visibility issues.
+    """
+    from app.database import AsyncSessionLocal
+    from sqlalchemy import text
+    try:
+        async with AsyncSessionLocal() as session:
+            # Current database name
+            db_row = await session.execute(text("SELECT current_database(), current_schema()"))
+            db_name, schema = db_row.fetchone()
+
+            # Table existence check
+            tbl = await session.execute(text("""
+                SELECT table_schema, table_name
+                FROM information_schema.tables
+                WHERE table_name IN ('radar_tracks', 'radar_track_history', 'radar_events')
+                ORDER BY table_name
+            """))
+            tables = [{"schema": r[0], "table": r[1]} for r in tbl.fetchall()]
+
+            # Total row count
+            count_row = await session.execute(text("SELECT COUNT(*) FROM radar_tracks"))
+            total = count_row.scalar()
+
+            # Last insert timestamp
+            last_row = await session.execute(text(
+                "SELECT last_updated FROM radar_tracks ORDER BY last_updated DESC LIMIT 1"
+            ))
+            last_r = last_row.fetchone()
+            last_insert = str(last_r[0]) if last_r else None
+
+            # Per-radar counts
+            per_radar = await session.execute(text("""
+                SELECT
+                    COALESCE(
+                        (SELECT string_agg(track_id, ',') FROM radar_tracks LIMIT 1),
+                        'no data'
+                    ) AS sample_ids,
+                    COUNT(*) AS total
+                FROM radar_tracks
+            """))
+
+            # History partition check
+            parts = await session.execute(text("""
+                SELECT tablename FROM pg_tables
+                WHERE tablename LIKE 'radar_track_history_%'
+                ORDER BY tablename
+            """))
+            partitions = [r[0] for r in parts.fetchall()]
+
+            return {
+                "status":       "ok",
+                "database":     db_name,
+                "schema":       schema,
+                "tables_found": tables,
+                "total_tracks": total,
+                "last_insert":  last_insert,
+                "partitions":   partitions,
+                "writer_stats": get_writer_stats(),
+            }
+    except Exception as exc:
+        return {"status": "error", "error": str(exc), "hint": "Check DATABASE_URL in .env"}
+
+
+@app.get("/debug/radar-count")
+async def debug_radar_count() -> dict:
+    """
+    Per-radar track counts and last-seen timestamps.
+    Use this to verify all 4 radars are inserting data.
+    """
+    from app.database import AsyncSessionLocal
+    from sqlalchemy import text
+    try:
+        async with AsyncSessionLocal() as session:
+            # radar_tracks uses track_id prefix to identify radar
+            rows = await session.execute(text("""
+                SELECT
+                    CASE
+                        WHEN track_id LIKE 'RADAR_1%' THEN 'RADAR_1'
+                        WHEN track_id LIKE 'RADAR_2%' THEN 'RADAR_2'
+                        WHEN track_id LIKE 'RADAR_3%' THEN 'RADAR_3'
+                        WHEN track_id LIKE 'RADAR_4%' THEN 'RADAR_4'
+                        ELSE 'OTHER'
+                    END AS radar_id,
+                    COUNT(*)           AS track_count,
+                    MAX(last_updated)  AS last_seen
+                FROM radar_tracks
+                GROUP BY 1
+                ORDER BY 1
+            """))
+            per_radar = {r[0]: {"count": r[1], "last_seen": str(r[2])} for r in rows.fetchall()}
+
+            # History rows in last 60 seconds
+            hist = await session.execute(text("""
+                SELECT COUNT(*) FROM radar_track_history
+                WHERE recorded_at > NOW() - INTERVAL '60 seconds'
+            """))
+            recent_history = hist.scalar()
+
+            return {
+                "per_radar":      per_radar,
+                "recent_history": recent_history,
+                "writer_stats":   get_writer_stats(),
+            }
+    except Exception as exc:
+        return {"status": "error", "error": str(exc)}
+
+
+@app.get("/debug/recent")
+async def debug_recent(limit: int = 20) -> dict:
+    """
+    Return the most recently updated radar tracks.
+    Use this to confirm live data is flowing into the DB.
+    """
+    from app.database import AsyncSessionLocal
+    from sqlalchemy import text
+    try:
+        async with AsyncSessionLocal() as session:
+            rows = await session.execute(text(f"""
+                SELECT
+                    track_id, lat, lon, altitude, speed_kmh, heading,
+                    drone_type, status, threat_level, distance_m,
+                    last_updated, update_count
+                FROM radar_tracks
+                ORDER BY last_updated DESC
+                LIMIT {min(limit, 100)}
+            """))
+            cols = ["track_id", "lat", "lon", "altitude", "speed_kmh", "heading",
+                    "drone_type", "status", "threat_level", "distance_m",
+                    "last_updated", "update_count"]
+            tracks = [dict(zip(cols, r)) for r in rows.fetchall()]
+            for t in tracks:
+                if t.get("last_updated"):
+                    t["last_updated"] = str(t["last_updated"])
+            return {"count": len(tracks), "tracks": tracks}
+    except Exception as exc:
+        return {"status": "error", "error": str(exc)}
+
+
+@app.get("/debug/live")
+async def debug_live(seconds: int = 10) -> dict:
+    """
+    Return tracks updated in the last N seconds.
+    Use this to verify real-time ingestion is working.
+    """
+    from app.database import AsyncSessionLocal
+    from sqlalchemy import text
+    try:
+        async with AsyncSessionLocal() as session:
+            rows = await session.execute(text(f"""
+                SELECT track_id, lat, lon, speed_kmh, threat_level, last_updated
+                FROM radar_tracks
+                WHERE last_updated > NOW() - INTERVAL '{int(seconds)} seconds'
+                ORDER BY last_updated DESC
+            """))
+            cols = ["track_id", "lat", "lon", "speed_kmh", "threat_level", "last_updated"]
+            tracks = [dict(zip(cols, r)) for r in rows.fetchall()]
+            for t in tracks:
+                if t.get("last_updated"):
+                    t["last_updated"] = str(t["last_updated"])
+            return {
+                "window_seconds": seconds,
+                "live_count":     len(tracks),
+                "tracks":         tracks,
+            }
+    except Exception as exc:
+        return {"status": "error", "error": str(exc)}
+
+
+@app.get("/debug/pipeline")
+async def debug_pipeline() -> dict:
+    """
+    ONE-SHOT pipeline health check.
+    Shows exactly where data is being lost.
+    
+    Check this URL after starting simulator:
+    http://localhost:8000/debug/pipeline
+    
+    Expected healthy output:
+      mode: SIMULATOR
+      queue.blocked_total: 0
+      queue.enqueued_total: > 0
+      processor.processed: > 0
+      db_writer.tracks_upserted: > 0
+    """
+    from app.core.mode_manager import get_mode, get_mode_status
+    from app.radar.queue import queue_stats
+    from app.radar.processor import get_processor_stats
+    from app.radar.multi_simulator_client import get_multi_client_status
+
+    mode        = get_mode()
+    q_stats     = queue_stats()
+    proc_stats  = get_processor_stats()
+    sim_status  = get_multi_client_status()
+    writer      = get_writer_stats()
+
+    # Diagnose the problem
+    diagnosis = []
+    if mode != "SIMULATOR":
+        diagnosis.append(f"❌ MODE IS '{mode}' — must be SIMULATOR. Click SIMULATOR button in UI.")
+    if q_stats.get("blocked_total", 0) > 0 and q_stats.get("enqueued_total", 0) == 0:
+        diagnosis.append(f"❌ ALL PACKETS BLOCKED ({q_stats['blocked_total']}) — mode mismatch")
+    if sim_status.get("connected_count", 0) == 0:
+        diagnosis.append("❌ NO SIMULATORS CONNECTED — run: python backend/tools/multi_radar_simulator.py")
+    if proc_stats.get("processed", 0) == 0 and q_stats.get("enqueued_total", 0) > 0:
+        diagnosis.append("❌ PROCESSOR NOT CONSUMING — check radar_stream_processor task")
+    if writer.get("tracks_upserted", 0) == 0 and proc_stats.get("processed", 0) > 0:
+        diagnosis.append("❌ DB WRITER NOT FLUSHING — check DATABASE_URL in .env")
+    if not diagnosis:
+        diagnosis.append("✅ Pipeline looks healthy")
+
+    return {
+        "diagnosis":   diagnosis,
+        "mode":        mode,
+        "mode_status": get_mode_status(),
+        "simulators":  {
+            "connected_count": sim_status.get("connected_count"),
+            "running":         sim_status.get("running"),
+            "radars": {
+                rid: {"connected": s["connected"], "queued": s["packets_queued"], "dropped": s["packets_dropped"]}
+                for rid, s in sim_status.get("radars", {}).items()
+            },
+        },
+        "queue": {
+            "depth":          q_stats.get("depth"),
+            "enqueued_total": q_stats.get("enqueued_total"),
+            "blocked_total":  q_stats.get("blocked_total"),
+            "dropped_total":  q_stats.get("dropped_total"),
+        },
+        "processor": {
+            "processed":    proc_stats.get("processed"),
+            "errors":       proc_stats.get("errors"),
+            "active_tracks": proc_stats.get("tracks"),
+        },
+        "db_writer": {
+            "tracks_upserted":  writer.get("tracks_upserted"),
+            "history_inserted": writer.get("history_inserted"),
+            "flush_errors":     writer.get("flush_errors"),
+            "buffer_tracks":    writer.get("buffer_tracks"),
+            "last_flush_at":    writer.get("last_flush_at"),
+        },
+    }
+    return {"status": "updated", "host": host, "port": port}
 
 
 @app.get("/readyz")
@@ -131,6 +525,16 @@ async def startup_services() -> None:
     await initialize_runtime_services(app)
     threading.Thread(target=start_tcp_server, daemon=True).start()
     threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
+    asyncio.create_task(fusion_broadcast_loop())
+    # Radar TCP server starts in LIVE mode only (via mode_manager)
+    # await start_radar_tcp_server()
+    asyncio.create_task(radar_stream_processor())
+    asyncio.create_task(channel_manager.heartbeat_loop())
+    asyncio.create_task(redis_consumer_loop())
+    asyncio.create_task(health_monitor_loop())
+    asyncio.create_task(db_writer_loop())
+    # Simulator client starts in SIMULATOR mode only (via mode_manager)
+    # await start_simulator_client()
 
 # @app.on_event("startup")
 # async def startup_services() -> None:
@@ -151,6 +555,11 @@ async def startup_services() -> None:
 @app.on_event("shutdown")
 async def shutdown_services() -> None:
     await shutdown_runtime_services(app)
+    await stop_radar_tcp_server()
+    stop_processor()
+    stop_monitor()
+    stop_writer()
+    stop_simulator_client()
 
 
 

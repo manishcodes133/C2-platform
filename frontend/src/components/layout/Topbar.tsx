@@ -380,6 +380,7 @@ export default function Topbar({}: TopbarProps) {
     if (pathname === "/jammer/control") return "Jammer Control";
     if (pathname === "/telecom/intelligence" || pathname === "/cellular/interception") return "Cellular Interception";
     if (pathname === "/operator/df-intelligence") return "DF Intelligence";
+    if (pathname === "/operator/radar" || pathname === "/operator/anti-drone") return "(i)Radar";
     return "";
   })();
 

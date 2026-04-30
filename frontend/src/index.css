@@ -12,6 +12,58 @@ body,
   box-sizing: border-box;
 }
 
+/* ── Anti-Drone Theme Variables ─────────────────────────────────────────── */
+:root {
+  /* Dark mode (default — night ops) */
+  --ad-bg:          #050b14;
+  --ad-panel:       #060d1a;
+  --ad-panel-alt:   #0b1a2e;
+  --ad-border:      #0e2a45;
+  --ad-border-soft: #12344d;
+  --ad-text:        #d1e8ff;
+  --ad-text-muted:  #7a9ab8;
+  --ad-text-dim:    #4a6a88;
+  --ad-accent:      #00e5ff;
+  --ad-header-bg:   rgba(0,229,255,0.04);
+  --ad-row-alt:     rgba(11,26,46,0.5);
+  --ad-shadow:      0 2px 12px rgba(0,0,0,0.6);
+  --ad-glow-cyan:   0 0 8px rgba(0,229,255,0.4);
+  --ad-radar-line:  #00ff88;
+  --ad-radar-bg:    #020810;
+  --ad-cctv-bg:     linear-gradient(135deg,#0a1a0a,#020802);
+  --ad-cctv-hud:    rgba(0,255,80,0.65);
+  --ad-fft-bg:      #020810;
+  --ad-fft-noise:   rgba(0,229,255,0.25);
+}
+
+/* Light mode — daylight command center */
+.ad-light {
+  --ad-bg:          #dce8f0;
+  --ad-panel:       #f0f6fa;
+  --ad-panel-alt:   #e2edf5;
+  --ad-border:      #b0c8dc;
+  --ad-border-soft: #c5d8e8;
+  --ad-text:        #0b1e2d;
+  --ad-text-muted:  #3a5a78;
+  --ad-text-dim:    #6a8aa8;
+  --ad-accent:      #0077aa;
+  --ad-header-bg:   rgba(0,100,160,0.06);
+  --ad-row-alt:     rgba(180,210,230,0.35);
+  --ad-shadow:      0 2px 8px rgba(0,40,80,0.15);
+  --ad-glow-cyan:   0 0 6px rgba(0,100,160,0.25);
+  --ad-radar-line:  #005588;
+  --ad-radar-bg:    #e8f2f8;
+  --ad-cctv-bg:     linear-gradient(135deg,#d8e8f0,#c8dce8);
+  --ad-cctv-hud:    rgba(0,60,120,0.75);
+  --ad-fft-bg:      #e8f2f8;
+  --ad-fft-noise:   rgba(0,100,160,0.3);
+}
+
+/* Smooth theme transition */
+.ad-light, :root {
+  transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+}
+
 /* ── Intelligence Dashboard Animations ─────────────────────────────────── */
 @keyframes pulse {
   0%, 100% { opacity: 1; box-shadow: 0 0 6px currentColor; }
@@ -375,4 +427,658 @@ img.map-tiles-dark-filter {
   0%   { opacity: 0.4; transform: scale(0.9); }
   50%  { opacity: 1;   transform: scale(1.1); }
   100% { opacity: 0.4; transform: scale(0.9); }
+}
+
+/* ── Anti-Drone Light Mode Panel Overrides ──────────────────────────────── */
+/* These override the hardcoded dark colors in panel components              */
+
+.ad-light [style*="background: #04080f"],
+.ad-light [style*="background:#04080f"] {
+  background: var(--ad-panel) !important;
+}
+.ad-light [style*="background: #060d1a"],
+.ad-light [style*="background:#060d1a"] {
+  background: var(--ad-panel) !important;
+}
+.ad-light [style*="background: #0b1a2e"],
+.ad-light [style*="background:#0b1a2e"] {
+  background: var(--ad-panel-alt) !important;
+}
+.ad-light [style*="background: rgba(11,26,46"],
+.ad-light [style*="background:rgba(11,26,46"] {
+  background: var(--ad-row-alt) !important;
+}
+.ad-light [style*="border: 1px solid #0e2a45"],
+.ad-light [style*="border:1px solid #0e2a45"] {
+  border-color: var(--ad-border) !important;
+}
+.ad-light [style*="color: #d0e8f8"],
+.ad-light [style*="color:#d0e8f8"] {
+  color: var(--ad-text) !important;
+}
+.ad-light [style*="color: #e0f7ff"],
+.ad-light [style*="color:#e0f7ff"] {
+  color: var(--ad-text) !important;
+}
+.ad-light [style*="color: #8ba3c0"],
+.ad-light [style*="color:#8ba3c0"] {
+  color: var(--ad-text-muted) !important;
+}
+.ad-light [style*="color: #7a9ab8"],
+.ad-light [style*="color:#7a9ab8"] {
+  color: var(--ad-text-muted) !important;
+}
+
+/* Panel card borders in light mode */
+.ad-light [style*="border-radius: 10px"] {
+  box-shadow: 0 1px 6px rgba(0,40,80,0.12);
+}
+
+/* Table header backgrounds */
+.ad-light [style*="background: #060d1a"] th,
+.ad-light th[style*="background: #060d1a"] {
+  background: var(--ad-panel-alt) !important;
+  color: var(--ad-text) !important;
+}
+
+/* Radar canvas background override via CSS variable */
+.ad-light canvas {
+  filter: none;
+}
+
+/* Status bar in light mode */
+.ad-light .ad-statusbar {
+  background: var(--ad-panel);
+  border-color: var(--ad-border);
+}
+
+/* Scrollbar styling for light mode */
+.ad-light ::-webkit-scrollbar { width: 6px; height: 6px; }
+.ad-light ::-webkit-scrollbar-track { background: var(--ad-panel-alt); }
+.ad-light ::-webkit-scrollbar-thumb { background: var(--ad-border); border-radius: 3px; }
+.ad-light ::-webkit-scrollbar-thumb:hover { background: var(--ad-text-muted); }
+
+/* Dark mode scrollbar */
+:root ::-webkit-scrollbar { width: 6px; height: 6px; }
+:root ::-webkit-scrollbar-track { background: #04080f; }
+:root ::-webkit-scrollbar-thumb { background: #0e2a45; border-radius: 3px; }
+:root ::-webkit-scrollbar-thumb:hover { background: #1a4060; }
+
+/* ── Additional light mode overrides ───────────────────────────────────── */
+
+/* Panel header accent backgrounds */
+.ad-light [style*="rgba(0,229,255,0.04)"] {
+  background: rgba(0,80,140,0.06) !important;
+}
+.ad-light [style*="rgba(239,68,68,0.04)"],
+.ad-light [style*="rgba(239,68,68,0.06)"] {
+  background: rgba(200,30,30,0.05) !important;
+}
+.ad-light [style*="rgba(74,222,128,0.04)"] {
+  background: rgba(0,100,60,0.05) !important;
+}
+.ad-light [style*="rgba(96,165,250,0.04)"] {
+  background: rgba(0,60,140,0.05) !important;
+}
+
+/* Canvas backgrounds (radar, FFT, spectrogram) */
+.ad-light canvas {
+  background: var(--ad-fft-bg) !important;
+}
+
+/* Input fields */
+.ad-light input[style*="background: #0b1a2e"],
+.ad-light input[style*="background:#0b1a2e"] {
+  background: #ffffff !important;
+  color: var(--ad-text) !important;
+  border-color: var(--ad-border) !important;
+}
+
+/* Buttons in light mode — ensure readable contrast */
+.ad-light button {
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+/* Tactical header stripe — light mode gets a navy top border */
+.ad-light > div > div:first-child {
+  border-top: 3px solid #0055aa !important;
+}
+
+/* Monospace text in light mode */
+.ad-light [style*="fontFamily: monospace"],
+.ad-light [style*="font-family: monospace"] {
+  color: var(--ad-text) !important;
+}
+
+/* Ensure the theme toggle button is always visible */
+.ad-light .ad-theme-toggle {
+  background: #e0eaf4 !important;
+  border-color: #b0c8dc !important;
+  color: #0b1e2d !important;
+}
+
+/* Light mode — tactical grid lines on panels */
+.ad-light [style*="border-radius: 10px"] {
+  border-left: 3px solid var(--ad-border) !important;
+}
+
+/* Override dark rgba backgrounds used in table rows */
+.ad-light [style*="rgba(4,8,15"] {
+  background: var(--ad-panel-alt) !important;
+}
+.ad-light [style*="rgba(6,13,26"] {
+  background: var(--ad-panel) !important;
+}
+.ad-light [style*="rgba(11,26,46,0.6)"] {
+  background: rgba(180,210,230,0.4) !important;
+}
+.ad-light [style*="rgba(11,26,46,0.5)"] {
+  background: rgba(180,210,230,0.3) !important;
+}
+.ad-light [style*="rgba(11,26,46,0.4)"] {
+  background: rgba(180,210,230,0.2) !important;
+}
+.ad-light [style*="rgba(11,26,46,0.3)"] {
+  background: rgba(180,210,230,0.15) !important;
+}
+
+/* Tactical mode label in light mode */
+.ad-light .ad-mode-label::after {
+  content: " [DAYLIGHT OPS]";
+  font-size: 9px;
+  color: #0055aa;
+  opacity: 0.7;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   ANTI-DRONE LIGHT MODE — COMPREHENSIVE MODULE OVERRIDES
+   Covers: Signal Intel, Threat, CCTV, RF Detection, Jammer, FFT,
+           Spectrogram, Detection History, Event Log
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* ── 1. Universal panel shell ─────────────────────────────────────────── */
+.ad-light [style*="background: #04080f"],
+.ad-light [style*="background:#04080f"],
+.ad-light [style*="background: var(--ad-panel)"] {
+  background: var(--ad-panel) !important;
+  color: var(--ad-text) !important;
+}
+
+/* ── 2. All remaining dark hex backgrounds ────────────────────────────── */
+.ad-light [style*="background: #020810"],
+.ad-light [style*="background:#020810"] {
+  background: var(--ad-fft-bg) !important;
+}
+.ad-light [style*="background: #0b1e2d"],
+.ad-light [style*="background:#0b1e2d"] {
+  background: var(--ad-panel-alt) !important;
+}
+.ad-light [style*="background: #111827"],
+.ad-light [style*="background:#111827"] {
+  background: var(--ad-panel-alt) !important;
+}
+
+/* ── 3. All dark rgba backgrounds ─────────────────────────────────────── */
+.ad-light [style*="rgba(4,8,15,0.9"],
+.ad-light [style*="rgba(4,8,15,0.8"],
+.ad-light [style*="rgba(4,8,15,0.7"] {
+  background: rgba(220,235,245,0.95) !important;
+}
+.ad-light [style*="rgba(6,13,26,0.9"],
+.ad-light [style*="rgba(6,13,26,0.8"],
+.ad-light [style*="rgba(6,13,26,0.7"] {
+  background: rgba(220,235,245,0.9) !important;
+}
+.ad-light [style*="rgba(11,26,46,0.8"],
+.ad-light [style*="rgba(11,26,46,0.7"] {
+  background: rgba(200,220,235,0.5) !important;
+}
+
+/* ── 4. All text colors ───────────────────────────────────────────────── */
+.ad-light [style*="color: #d0e8f8"],
+.ad-light [style*="color:#d0e8f8"],
+.ad-light [style*="color: #c8dff0"],
+.ad-light [style*="color:#c8dff0"],
+.ad-light [style*="color: #e2f0ff"],
+.ad-light [style*="color:#e2f0ff"] {
+  color: var(--ad-text) !important;
+}
+.ad-light [style*="color: #7dd3fc"],
+.ad-light [style*="color:#7dd3fc"] {
+  color: #0066aa !important;
+}
+.ad-light [style*="color: #7a9ab8"],
+.ad-light [style*="color:#7a9ab8"],
+.ad-light [style*="color: #8ba3c0"],
+.ad-light [style*="color:#8ba3c0"],
+.ad-light [style*="color: #8faec9"],
+.ad-light [style*="color:#8faec9"] {
+  color: var(--ad-text-muted) !important;
+}
+.ad-light [style*="color: #4a6a88"],
+.ad-light [style*="color:#4a6a88"] {
+  color: var(--ad-text-dim) !important;
+}
+
+/* ── 5. Border colors ─────────────────────────────────────────────────── */
+.ad-light [style*="border-bottom: 1px solid #0e2a45"],
+.ad-light [style*="border-bottom:1px solid #0e2a45"],
+.ad-light [style*="borderBottom: 1px solid #0e2a45"] {
+  border-bottom-color: var(--ad-border) !important;
+}
+.ad-light [style*="border-top: 1px solid #0e2a45"],
+.ad-light [style*="border-top:1px solid #0e2a45"] {
+  border-top-color: var(--ad-border) !important;
+}
+.ad-light [style*="rgba(14,42,69,0.4"],
+.ad-light [style*="rgba(14,42,69,0.5"] {
+  border-color: var(--ad-border) !important;
+}
+
+/* ── 6. Signal Intel Panel ────────────────────────────────────────────── */
+.ad-light [style*="rgba(239,68,68,0.1)"],
+.ad-light [style*="rgba(239,68,68,0.08)"] {
+  background: rgba(239,68,68,0.08) !important;
+}
+.ad-light [style*="rgba(74,222,128,0.1)"] {
+  background: rgba(74,222,128,0.08) !important;
+}
+.ad-light [style*="rgba(96,165,250,0.1)"] {
+  background: rgba(96,165,250,0.08) !important;
+}
+.ad-light [style*="rgba(139,163,192,0.08)"] {
+  background: rgba(100,130,160,0.06) !important;
+}
+
+/* ── 7. Threat Assessment ─────────────────────────────────────────────── */
+.ad-light [style*="rgba(255,255,255,0.06)"] {
+  background: rgba(0,0,0,0.08) !important;
+}
+.ad-light [style*="rgba(255,255,255,0.08)"] {
+  background: rgba(0,0,0,0.08) !important;
+}
+.ad-light [style*="rgba(128,128,128,0.15)"] {
+  background: rgba(0,0,0,0.1) !important;
+}
+
+/* ── 8. CCTV — keep video canvas dark, fix surrounding UI ────────────── */
+.ad-light .cctv-canvas-wrap canvas {
+  /* Canvas stays dark for video realism */
+  filter: none !important;
+}
+/* Snapshot thumbnail area */
+.ad-light [style*="border: 1px solid #0e2a45"] img {
+  border-color: var(--ad-border) !important;
+}
+
+/* ── 9. Table cells and headers ───────────────────────────────────────── */
+.ad-light table {
+  background: var(--ad-panel) !important;
+}
+.ad-light th {
+  background: var(--ad-panel-alt) !important;
+  color: var(--ad-text) !important;
+  border-bottom-color: var(--ad-border) !important;
+}
+.ad-light td {
+  color: var(--ad-text) !important;
+  border-bottom-color: var(--ad-border) !important;
+}
+.ad-light tr:nth-child(even) td {
+  background: var(--ad-row-alt) !important;
+}
+
+/* ── 10. Jammer Panel ─────────────────────────────────────────────────── */
+.ad-light [style*="rgba(251,191,36,0.12)"] {
+  background: rgba(180,120,0,0.1) !important;
+}
+.ad-light [style*="rgba(239,68,68,0.15)"] {
+  background: rgba(200,30,30,0.1) !important;
+}
+.ad-light [style*="rgba(239,68,68,0.1)"] {
+  background: rgba(200,30,30,0.08) !important;
+}
+.ad-light [style*="rgba(74,222,128,0.1)"] {
+  background: rgba(0,140,60,0.08) !important;
+}
+/* Jammer power slider */
+.ad-light input[type="range"] {
+  accent-color: #cc2200;
+}
+
+/* ── 11. Event Log ────────────────────────────────────────────────────── */
+.ad-light [style*="rgba(239,68,68,0.04)"] {
+  background: rgba(200,30,30,0.04) !important;
+}
+.ad-light [style*="rgba(11,26,46,0.6)"] {
+  background: rgba(180,210,230,0.5) !important;
+}
+
+/* ── 12. Detection History — filter buttons ───────────────────────────── */
+.ad-light button[style*="background: transparent"] {
+  color: var(--ad-text-muted) !important;
+}
+.ad-light button[style*="rgba(0,229,255,0.15)"],
+.ad-light button[style*="rgba(0,229,255,0.12)"] {
+  background: rgba(0,80,160,0.12) !important;
+  color: #0055aa !important;
+  border-color: rgba(0,80,160,0.4) !important;
+}
+.ad-light button[style*="rgba(251,191,36,0.12)"] {
+  background: rgba(160,100,0,0.1) !important;
+  color: #885500 !important;
+  border-color: rgba(160,100,0,0.3) !important;
+}
+.ad-light button[style*="rgba(239,68,68,0.12)"],
+.ad-light button[style*="rgba(239,68,68,0.15)"] {
+  background: rgba(180,20,20,0.1) !important;
+  color: #aa1111 !important;
+  border-color: rgba(180,20,20,0.3) !important;
+}
+.ad-light button[style*="rgba(74,222,128,0.12)"],
+.ad-light button[style*="rgba(74,222,128,0.1)"] {
+  background: rgba(0,120,50,0.1) !important;
+  color: #006630 !important;
+  border-color: rgba(0,120,50,0.3) !important;
+}
+
+/* ── 13. Input fields ─────────────────────────────────────────────────── */
+.ad-light input {
+  background: #ffffff !important;
+  color: var(--ad-text) !important;
+  border-color: var(--ad-border) !important;
+}
+.ad-light input::placeholder {
+  color: var(--ad-text-muted) !important;
+}
+
+/* ── 14. Scrollable containers ────────────────────────────────────────── */
+.ad-light [style*="overflowY: auto"],
+.ad-light [style*="overflow-y: auto"] {
+  background: var(--ad-panel) !important;
+}
+
+/* ── 15. Monospace / code text ────────────────────────────────────────── */
+.ad-light [style*="fontFamily: monospace"],
+.ad-light [style*="font-family: monospace"] {
+  color: var(--ad-text) !important;
+}
+
+/* ── 16. Confidence / progress bars track ────────────────────────────── */
+.ad-light [style*="background: rgba(255,255,255,0.06)"],
+.ad-light [style*="background:rgba(255,255,255,0.06)"] {
+  background: rgba(0,0,0,0.1) !important;
+}
+
+/* ── 17. Popup / tooltip dark boxes ──────────────────────────────────── */
+.ad-light [style*="background: #0b1a2e"],
+.ad-light [style*="background:#0b1a2e"] {
+  background: #f0f6fa !important;
+  color: var(--ad-text) !important;
+}
+
+/* ── 18. Leaflet map stays dark (tactical) ────────────────────────────── */
+.ad-light .leaflet-container {
+  background: #1a2a3a !important;
+}
+
+/* ── Leaflet containment fix — prevents map tiles/panes from bleeding
+      outside their grid cell and overlapping other panels ─────────────── */
+.leaflet-container {
+  /* isolation: isolate creates a new stacking context — Leaflet's internal
+     z-indexes (200–700) are scoped within the grid cell, not the page */
+  isolation: isolate;
+  overflow: hidden !important;
+}
+
+/* Do NOT override Leaflet pane z-indexes — Leaflet needs its own internal
+   ordering (tile=200, overlay=400, marker=600) to render correctly.
+   The isolation: isolate on .leaflet-container scopes them automatically. */
+
+/* ── 19. Fullscreen overlay ───────────────────────────────────────────── */
+.ad-light [style*="position: fixed"][style*="z-index: 9999"] {
+  background: var(--ad-bg) !important;
+}
+
+/* ── 20. Section dividers / labels ───────────────────────────────────── */
+.ad-light [style*="letterSpacing: 0.8px"][style*="fontWeight: 700"] {
+  color: var(--ad-text-muted) !important;
+}
+
+/* ── 21. Glow effects — reduce in light mode ─────────────────────────── */
+.ad-light [style*="boxShadow: 0 0 6px #00e5ff"],
+.ad-light [style*="box-shadow: 0 0 6px #00e5ff"] {
+  box-shadow: 0 0 4px rgba(0,80,160,0.3) !important;
+}
+.ad-light [style*="boxShadow: 0 0 8px #4ade80"],
+.ad-light [style*="box-shadow: 0 0 8px #4ade80"] {
+  box-shadow: 0 0 4px rgba(0,140,60,0.3) !important;
+}
+
+/* ── 22. Ensure no white-on-white anywhere ────────────────────────────── */
+.ad-light span,
+.ad-light div,
+.ad-light p {
+  /* Only override if color is explicitly set to a light value */
+}
+.ad-light [style*="color: white"],
+.ad-light [style*="color:white"],
+.ad-light [style*="color: #fff"],
+.ad-light [style*="color:#fff"],
+.ad-light [style*="color: #ffffff"],
+.ad-light [style*="color:#ffffff"] {
+  color: var(--ad-text) !important;
+}
+
+/* ── Jammer Control — Light Mode ────────────────────────────────────────── */
+
+/* Frequency selector buttons — default state */
+.ad-light .jammer-freq-btn,
+.ad-light [style*="rgba(251,191,36,0.12)"] {
+  background: #e8f0f8 !important;
+  color: #0b1e2d !important;
+  border-color: #b0c8dc !important;
+}
+
+/* Active frequency button */
+.ad-light [style*="rgba(251,191,36,0.12)"][style*="color: #fbbf24"],
+.ad-light [style*="rgba(251,191,36,0.12)"][style*="color:#fbbf24"] {
+  background: rgba(200,100,0,0.12) !important;
+  color: #884400 !important;
+  border-color: rgba(200,100,0,0.4) !important;
+}
+
+/* ACTIVATE JAMMER button */
+.ad-light [style*="rgba(251,191,36,0.12)"][style*="fontSize: 12"],
+.ad-light [style*="rgba(251,191,36,0.12)"][style*="font-size: 12"] {
+  background: linear-gradient(135deg, #f97316, #ea580c) !important;
+  color: #ffffff !important;
+  border-color: #ea580c !important;
+  box-shadow: 0 2px 8px rgba(234,88,12,0.3) !important;
+}
+
+/* CONFIRM ACTIVATE button */
+.ad-light [style*="rgba(239,68,68,0.15)"][style*="fontSize: 12"],
+.ad-light [style*="rgba(239,68,68,0.15)"][style*="font-size: 12"] {
+  background: linear-gradient(135deg, #ef4444, #dc2626) !important;
+  color: #ffffff !important;
+  border-color: #dc2626 !important;
+}
+
+/* STOP JAMMER button */
+.ad-light [style*="rgba(74,222,128,0.1)"][style*="fontSize: 12"],
+.ad-light [style*="rgba(74,222,128,0.1)"][style*="font-size: 12"] {
+  background: linear-gradient(135deg, #16a34a, #15803d) !important;
+  color: #ffffff !important;
+  border-color: #15803d !important;
+}
+
+/* Cancel button */
+.ad-light [style*="fontSize: 12"][style*="color: var(--ad-text-muted)"] {
+  background: #e8f0f8 !important;
+  color: #3a5a78 !important;
+  border-color: #b0c8dc !important;
+}
+
+/* Power slider track */
+.ad-light input[type="range"]::-webkit-slider-runnable-track {
+  background: linear-gradient(90deg, #f97316, #dc2626) !important;
+  height: 4px;
+  border-radius: 2px;
+}
+.ad-light input[type="range"]::-webkit-slider-thumb {
+  background: #ea580c !important;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 4px rgba(234,88,12,0.4);
+}
+.ad-light input[type="range"]::-moz-range-track {
+  background: #e8f0f8;
+  height: 4px;
+}
+.ad-light input[type="range"]::-moz-range-progress {
+  background: #f97316;
+}
+
+/* Jammer active status box */
+.ad-light [style*="rgba(239,68,68,0.1)"][style*="border: 1px solid rgba(239,68,68,0.35)"] {
+  background: rgba(220,30,30,0.08) !important;
+  border-color: rgba(200,20,20,0.4) !important;
+}
+
+/* Warning confirmation box */
+.ad-light [style*="rgba(251,191,36,0.1)"][style*="border: 1px solid rgba(251,191,36,0.3)"] {
+  background: rgba(180,100,0,0.08) !important;
+  border-color: rgba(180,100,0,0.35) !important;
+  color: #884400 !important;
+}
+
+/* FFT panel header in light mode */
+.ad-light [style*="LIVE"][style*="color: var(--ad-accent)"] {
+  color: #0055aa !important;
+}
+
+/* Spectrogram color scale legend */
+.ad-light [style*="linear-gradient(90deg,rgb(2,8,40)"] {
+  background: linear-gradient(90deg, #e8f2f8, #80c0e0, #40a060, #c0c000, #e06000, #c02020) !important;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   LIGHT MODE — HEADING & PANEL HEADER VISIBILITY FIX
+   Targets the specific near-white colors used in all panel title spans
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* All panel title spans (the main module heading text) */
+.ad-light [style*="color: #e0f7ff"],
+.ad-light [style*="color:#e0f7ff"],
+.ad-light [style*="color: #e2f0ff"],
+.ad-light [style*="color:#e2f0ff"],
+.ad-light [style*="color: #d1e8ff"],
+.ad-light [style*="color:#d1e8ff"],
+.ad-light [style*="color: #c8dff0"],
+.ad-light [style*="color:#c8dff0"] {
+  color: var(--ad-text) !important;
+}
+
+/* Panel header background strip */
+.ad-light [style*="background: rgba(0,229,255,0.04)"],
+.ad-light [style*="background:rgba(0,229,255,0.04)"] {
+  background: rgba(0,60,120,0.05) !important;
+}
+
+/* ── CCTV: keep video canvas dark, fix header text ─────────────────────── */
+/* The canvas itself must stay dark for video realism */
+.ad-light canvas {
+  /* Do NOT override background here — canvas bg is set in JS */
+}
+/* CCTV status text in header */
+.ad-light [style*="DRONE DETECTED"],
+.ad-light [style*="NO THREAT"],
+.ad-light [style*="SIGNAL DETECTED"] {
+  /* These are inline color-coded — keep their colors */
+}
+
+/* ── FFT & Spectrogram header text ─────────────────────────────────────── */
+/* The span with "FFT SPECTRUM ANALYZER" / "SPECTROGRAM" / "WATERFALL" */
+.ad-light span[style*="letterSpacing: 1px"][style*="fontWeight: 700"],
+.ad-light span[style*="letter-spacing: 1px"][style*="font-weight: 700"] {
+  color: var(--ad-text) !important;
+}
+
+/* Legend text in FFT header (LIVE / IDLE badges) */
+.ad-light span[style*="fontWeight: 700"][style*="fontSize: 9"] {
+  /* Keep colored status badges as-is, only fix white text */
+}
+.ad-light [style*="color: var(--ad-accent)"][style*="fontWeight: 700"] {
+  color: #0055aa !important;
+}
+
+/* ── Jammer Control — complete light mode fix ──────────────────────────── */
+
+/* Panel outer border when jamming */
+.ad-light [style*="border: 1px solid #ef444440"],
+.ad-light [style*="border:1px solid #ef444440"] {
+  border-color: rgba(200,30,30,0.35) !important;
+}
+
+/* Jammer header text */
+.ad-light [style*="JAMMER CONTROL"] {
+  color: var(--ad-text) !important;
+}
+
+/* Status badge: READY */
+.ad-light [style*="color: #fbbf24"][style*="fontWeight: 700"][style*="fontSize: 10"] {
+  color: #885500 !important;
+}
+
+/* Status badge: JAMMING */
+.ad-light [style*="color: #ef4444"][style*="fontWeight: 700"][style*="fontSize: 10"] {
+  color: #aa1111 !important;
+}
+
+/* Frequency selector label */
+.ad-light [style*="TARGET FREQUENCY"],
+.ad-light [style*="JAMMING POWER"] {
+  color: var(--ad-text-muted) !important;
+}
+
+/* Power % display */
+.ad-light [style*="color: #fbbf24"][style*="fontWeight: 700"][style*="fontSize: 9"] {
+  color: #885500 !important;
+}
+.ad-light [style*="color: #ef4444"][style*="fontWeight: 700"][style*="fontSize: 9"] {
+  color: #aa1111 !important;
+}
+
+/* Jammer active frequency display text */
+.ad-light [style*="JAMMING"][style*="fontFamily: monospace"] {
+  color: #aa1111 !important;
+}
+
+/* Suppression effect description text */
+.ad-light [style*="color: #f87171"] {
+  color: #cc2222 !important;
+}
+
+/* ── Universal: any remaining near-white text in headers ───────────────── */
+/* Catch-all for panel header divs containing white-ish text */
+.ad-light [style*="padding: 8px 14px"] span,
+.ad-light [style*="padding:8px 14px"] span {
+  color: var(--ad-text);
+}
+/* But don't override explicitly colored status badges */
+.ad-light [style*="padding: 8px 14px"] span[style*="color: #ef4444"],
+.ad-light [style*="padding: 8px 14px"] span[style*="color: #4ade80"],
+.ad-light [style*="padding: 8px 14px"] span[style*="color: #fbbf24"],
+.ad-light [style*="padding: 8px 14px"] span[style*="color: #f97316"],
+.ad-light [style*="padding: 8px 14px"] span[style*="color: #a78bfa"],
+.ad-light [style*="padding: 8px 14px"] span[style*="color: #60a5fa"] {
+  /* Keep these — they are intentional status colors */
+  color: inherit;
+}
+
+/* ── Muted text in headers (record counts, system labels) ──────────────── */
+.ad-light [style*="padding: 8px 14px"] span[style*="color: var(--ad-text-muted)"],
+.ad-light [style*="padding: 8px 14px"] span[style*="color: #8ba3c0"],
+.ad-light [style*="padding: 8px 14px"] span[style*="color: #7a9ab8"] {
+  color: var(--ad-text-muted) !important;
 }

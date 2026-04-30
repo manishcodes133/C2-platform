@@ -4,7 +4,7 @@ import { useAuth } from "../../context/AuthContext";
 import { branding } from "../../theme/branding";
 import {
   LayoutDashboard, Users, Database, Map,
-  Radio, Zap, Signal, Antenna,
+  Radio, Zap, Signal, Antenna, Shield,
 } from "lucide-react";
 
 type SidebarProps = { onNavigate?: () => void };
@@ -80,6 +80,9 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
 
         {hasPermission("crfs:read") &&
           navItem("/operator/df-intelligence", "DF Intelligence", Antenna)}
+
+        {hasPermission("crfs:read") &&
+          navItem("/operator/radar", "(i)Radar", Shield)}
 
         {hasPermission("jammer:write") &&
           navItem("/jammer/control", "Jammer Control", Zap)}

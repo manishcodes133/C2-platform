@@ -335,6 +335,12 @@ const GeospatialSourcesPage = lazy(() => import("./pages/admin/GeospatialSources
 const TelecomIntelligencePage = lazy(() => import("./pages/TelecomIntelligencePage"));
 const DFIntelligencePage = lazy(() => import("./pages/operator/DFIntelligencePage"));
 const DeviceSelectorPage = lazy(() => import("./pages/operator/DeviceSelectorPage"));
+const AntiDronePage = lazy(() => import("./pages/operator/AntiDronePage"));
+const TacticalRadarPage = lazy(() => import("./pages/operator/TacticalRadarPage"));
+const RadarScreen   = lazy(() => import("./pages/operator/screens/RadarScreen"));
+const MapScreen     = lazy(() => import("./pages/operator/screens/MapScreen"));
+const EventsScreen  = lazy(() => import("./pages/operator/screens/EventsScreen"));
+const ThreatScreen  = lazy(() => import("./pages/operator/screens/ThreatScreen"));
 const ForbiddenPage = lazy(() => import("./pages/ForbiddenPage"));
 
 function RouteFallback() {
@@ -616,7 +622,29 @@ export default function App() {
               }
             />
 
+            {/* Radar System — primary route */}
+            <Route
+              path="/operator/radar"
+              element={
+                <ProtectedRoute requiredPermission="crfs:read">
+                  <AntiDronePage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Legacy redirects — keep old URLs working */}
+            <Route path="/operator/anti-drone"   element={<Navigate to="/operator/radar" replace />} />
+            <Route path="/operator/tactical-radar" element={<Navigate to="/operator/radar" replace />} />
+            <Route path="/operator/tracking"     element={<Navigate to="/operator/radar" replace />} />
+            <Route path="/operator/fusion"       element={<Navigate to="/operator/radar" replace />} />
+
             <Route path="*" element={<FallbackRedirect />} />
+
+            {/* ── Multi-monitor dedicated screens (no auth required — opened via window.open) ── */}
+            <Route path="/screen/radar"  element={<RadarScreen />} />
+            <Route path="/screen/map"    element={<MapScreen />} />
+            <Route path="/screen/events" element={<EventsScreen />} />
+            <Route path="/screen/threat" element={<ThreatScreen />} />
           </Routes>
         </Suspense>
       </BrowserRouter>

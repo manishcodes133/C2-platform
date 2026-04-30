@@ -1,5 +1,5 @@
 #version: "3.9"
- 
+
 services:
   redis:
     image: redis:7-alpine
@@ -15,29 +15,35 @@ services:
     env_file:
       - ./docker/.env
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql
       - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U c2user -d c2db "]
+      test: [ "CMD-SHELL", "pg_isready -U c2user -d c2db " ]
       interval: 5s
       timeout: 5s
       retries: 5
- 
+
   backend:
     build: ./backend
     container_name: c2_backend
     restart: always
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # Linux: maps host.docker.internal → host IP
     env_file:
       - ./docker/.env
     environment:
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      RADAR_SIM_ENABLED: ${RADAR_SIM_ENABLED:-false}
+      RADAR_SIM_HOST: ${RADAR_SIM_HOST:-host.docker.internal}
+      RADAR_SIM_PORT: ${RADAR_SIM_PORT:-9100}
     ports:
       - "8000:8000"
       - "9300:9300"
       - "5000:5000"
+      - "5100:5100" # Radar TCP ingestion
       - "9999:9999"
     depends_on:
       postgres:
@@ -47,10 +53,8 @@ services:
     volumes:
       - ./backend/app:/app/app
     command: >
-      uvicorn app.main:app
-      --host 0.0.0.0
-      --port 8000
- 
+      uvicorn app.main:app --host 0.0.0.0 --port 8000
+
   frontend:
     build: ./frontend
     container_name: c2_frontend
@@ -59,6 +63,6 @@ services:
       - "3000:80"
     depends_on:
       - backend
- 
+
 volumes:
   postgres_data:
