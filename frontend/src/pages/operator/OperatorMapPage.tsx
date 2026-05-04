@@ -8,8 +8,10 @@ import {
   getAssets,
   getJammerProfiles,
   updateJammerProfile,
+  getSmsNodeHealth,
   type AssetRecord,
   type JammerProfileRecord,
+  type NodeHealthRecord,
 } from "../../api/assets";
 import { getAlerts, type AlertRecord } from "../../api/alerts";
 import {
@@ -254,6 +256,8 @@ export default function OperatorMapPage() {
 
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
 
+  const [nodeHealthList, setNodeHealthList] = useState<NodeHealthRecord[]>([]);
+
   const [expandedAssetTypes, setExpandedAssetTypes] = useState<string[]>([]);
   const [isTreeVisible, setIsTreeVisible] = useState<boolean>(() => {
     const stored = localStorage.getItem(ASSET_TREE_VISIBLE_KEY);
@@ -453,7 +457,8 @@ export default function OperatorMapPage() {
     try {
       setError(null);
       const warnings: string[] = [];
-      const [assetsRes, jammerProfilesRes, alertsRes, signalsRes, heatRes, tcpStatusRes] = await Promise.all([
+      // const [assetsRes, jammerProfilesRes, alertsRes, signalsRes, heatRes, tcpStatusRes] = await Promise.all([
+      const [assetsRes, jammerProfilesRes, alertsRes, signalsRes, heatRes, tcpStatusRes, nodeHealthRes] = await Promise.all([
         getAssets(),
         getJammerProfiles().catch((requestError) => {
           if ((requestError as any)?.response?.status === 401) {
@@ -493,6 +498,12 @@ export default function OperatorMapPage() {
           warnings.push(`tcp-listener/client/status: ${extractApiErrorMessage(requestError, "request failed")}`);
           return null;
         }),
+
+        getSmsNodeHealth().catch(() => ({ data: [] as NodeHealthRecord[] })),
+        // getSmsNodeHealth().catch((err) => {
+        //   console.error("SMS nodes error:", err);
+        //   return { data: [] as NodeHealthRecord[] };
+        // }),
       ]);
 
       // const loadedAssets = assetsRes.data.filter((asset) => isOperatorAllowedAssetType(asset.type));
@@ -525,6 +536,7 @@ export default function OperatorMapPage() {
       setAlerts(alertsRes.data);
       setSignals(signalsRes.data);
       setHeatCells(heatRes.data);
+      setNodeHealthList(nodeHealthRes.data);
       setTcpRecentMessages(tcpStatusRes?.data?.recent_messages ?? []);
       setLoadWarnings(warnings);
     } catch (err: any) {
@@ -1414,6 +1426,31 @@ export default function OperatorMapPage() {
                                     ))}
                                   </div>
                                 )}
+
+                                {(() => {
+                                  const nodeHealth = nodeHealthList.find(
+                                    (n) => n.source_node === asset.name ||
+                                          n.source_node.toLowerCase().includes(asset.name.toLowerCase())
+                                  );
+                                  if (!nodeHealth) return null;
+                                  return (
+                                    <>
+                                      <div style={{ borderTop: "1px solid rgba(56,189,248,0.15)", margin: "6px 0" }} />
+                                      {[
+                                        { label: "Node", value: nodeHealth.source_node },
+                                        { label: "Online", value: nodeHealth.online ? "✅ YES" : "❌ NO" },
+                                        { label: "Heartbeat", value: new Date(nodeHealth.last_heartbeat).toLocaleTimeString() },
+                                        ...(nodeHealth.metrics?.cpu != null ? [{ label: "CPU", value: `${nodeHealth.metrics.cpu}%` }] : []),
+                                        ...(nodeHealth.metrics?.temperature_c != null ? [{ label: "Temp", value: `${nodeHealth.metrics.temperature_c}°C` }] : []),
+                                      ].map(({ label, value }) => (
+                                        <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+                                          <span style={{ color: "#64748b" }}>{label}</span>
+                                          <span style={{ color: "#e2e8f0", textAlign: "right" }}>{String(value)}</span>
+                                        </div>
+                                      ))}
+                                    </>
+                                  );
+                                })()}
 
                                 {/* JAMMER PANEL */}
                                 {isJammer && (
