@@ -88,6 +88,7 @@ class Asset(Base):
     alerts = relationship("Alert", back_populates="asset")
     jammer_profile = relationship("JammerProfile", back_populates="asset", uselist=False)
     direction_finder_profile = relationship("DirectionFinderProfile", back_populates="asset", uselist=False)
+    device_history = relationship("DeviceHistory", back_populates="asset", cascade="all, delete-orphan") # Added cascade for automatic cleanup of history when asset is deleted
 
 
 class Alert(Base):
@@ -601,6 +602,59 @@ class SignalLog(Base):
     detected_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
 
+class DeviceHistory(Base):
+    """Movement history of Assets. ST_DWithin for proximity queries."""
+    __tablename__ = "device_history"
+    __table_args__ = (
+        Index("idx_device_history_asset_time", "asset_id", "recorded_at"),
+    )
+ 
+    id          = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    asset_id    = Column(UUID(as_uuid=True), ForeignKey("assets.id", ondelete="CASCADE"), nullable=False)
+    location    = Column(Geography("POINT", srid=4326), nullable=False)
+    altitude_m  = Column(Float, nullable=True)
+    speed_mps   = Column(Float, nullable=True)
+    heading_deg = Column(Float, nullable=True)
+    status      = Column(String(50), nullable=True)
+    recorded_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), nullable=False)
+ 
+    asset = relationship("Asset", back_populates="device_history")
+ 
+ 
+class Geofence(Base):
+    """Polygon zones. For ST_Within entry/exit detection."""
+    __tablename__ = "geofences"
+ 
+    id             = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name           = Column(String(255), nullable=False)
+    description    = Column(Text, nullable=True)
+    zone_type      = Column(String(50), nullable=False, default="EXCLUSION")
+    boundary       = Column(Geography("POLYGON", srid=4326), nullable=False)
+    alert_on_entry = Column(Boolean, nullable=False, default=True)
+    alert_on_exit  = Column(Boolean, nullable=False, default=False)
+    severity       = Column(String(20), nullable=False, default="HIGH")
+    is_active      = Column(Boolean, nullable=False, default=True)
+    created_by     = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at     = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at     = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+ 
+    violations = relationship("GeofenceViolation", back_populates="geofence", cascade="all, delete-orphan")
+ 
+ 
+class GeofenceViolation(Base):
+    """When what asset is entering/leaving from which zone."""
+    __tablename__ = "geofence_violations"
+ 
+    id             = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    geofence_id    = Column(UUID(as_uuid=True), ForeignKey("geofences.id", ondelete="CASCADE"), nullable=False)
+    asset_id       = Column(UUID(as_uuid=True), ForeignKey("assets.id", ondelete="CASCADE"), nullable=False)
+    violation_type = Column(String(10), nullable=False, default="ENTRY")
+    location       = Column(Geography("POINT", srid=4326), nullable=True)
+    detected_at    = Column(TIMESTAMP(timezone=True), server_default=func.now(), nullable=False)
+ 
+    geofence = relationship("Geofence", back_populates="violations")
+    asset    = relationship("Asset")
+ 
 
 class DFTarget(Base):
     __tablename__ = "df_targets"

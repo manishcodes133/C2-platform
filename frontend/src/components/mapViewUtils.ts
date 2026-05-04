@@ -89,23 +89,66 @@ export function getZoomScale(zoom: number): number {
   return Math.max(0.7, Math.min(1.35, normalized));
 }
 
+// export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom: number): L.Icon {
+//   const normalizedStatus = String(status).toUpperCase();
+//   const isJamming = normalizedStatus === "JAMMING";
+//   const isActive = normalizedStatus === "ACTIVE" || normalizedStatus === "JAMMING";
+//   const opacity = isActive ? 1 : 0.45;
+//   const size = Math.max(20, Math.round(settings.markerSize * getZoomScale(zoom)));
+//   const markerColor = isJamming ? "#dc2626" : settings.markerColor;
+//   const jammingRing = isJamming
+//     ? `<circle cx="${size / 2}" cy="${size / 2}" r="${size * 0.47}" fill="none" stroke="#f59e0b" stroke-width="${Math.max(2, Math.round(size * 0.08))}" opacity="0.95" />`
+//     : "";
+//   const svg = `
+//     <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" opacity="${opacity}">
+//       ${jammingRing}
+//       ${getShapeSvg(settings.shape, size, markerColor)}
+//       <text x="50%" y="54%" text-anchor="middle" dominant-baseline="middle" fill="#ffffff" font-family="Inter, sans-serif" font-size="${Math.max(10, Math.floor(size / 3.1))}" font-weight="700">${settings.symbol}</text>
+//     </svg>
+//   `.trim();
+//   const iconUrl = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+
+//   return L.icon({
+//     iconUrl,
+//     iconSize: [size, size],
+//     iconAnchor: [size / 2, size / 2],
+//     popupAnchor: [0, -(size / 2)],
+//   });
+// }
+
 export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom: number): L.Icon {
   const normalizedStatus = String(status).toUpperCase();
   const isJamming = normalizedStatus === "JAMMING";
   const isActive = normalizedStatus === "ACTIVE" || normalizedStatus === "JAMMING";
-  const opacity = isActive ? 1 : 0.45;
+  const isDegraded = normalizedStatus === "DEGRADED";
+  const isOffline = !isActive && !isDegraded;
+
+  const opacity = isOffline ? 0.4 : 1;
   const size = Math.max(20, Math.round(settings.markerSize * getZoomScale(zoom)));
   const markerColor = isJamming ? "#dc2626" : settings.markerColor;
+
   const jammingRing = isJamming
     ? `<circle cx="${size / 2}" cy="${size / 2}" r="${size * 0.47}" fill="none" stroke="#f59e0b" stroke-width="${Math.max(2, Math.round(size * 0.08))}" opacity="0.95" />`
     : "";
+
+  const statusDotColor = isActive ? "#4ade80" : isDegraded ? "#f59e0b" : "#ef4444";
+  const statusDotR = Math.max(3, Math.round(size * 0.14));
+  const statusDotX = size - statusDotR;
+  const statusDotY = statusDotR;
+  const statusDot = `
+    <circle cx="${statusDotX}" cy="${statusDotY}" r="${statusDotR + 1}" fill="#0f172a" />
+    <circle cx="${statusDotX}" cy="${statusDotY}" r="${statusDotR}" fill="${statusDotColor}" />
+  `;
+
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" opacity="${opacity}">
       ${jammingRing}
       ${getShapeSvg(settings.shape, size, markerColor)}
       <text x="50%" y="54%" text-anchor="middle" dominant-baseline="middle" fill="#ffffff" font-family="Inter, sans-serif" font-size="${Math.max(10, Math.floor(size / 3.1))}" font-weight="700">${settings.symbol}</text>
+      ${statusDot}
     </svg>
   `.trim();
+
   const iconUrl = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 
   return L.icon({

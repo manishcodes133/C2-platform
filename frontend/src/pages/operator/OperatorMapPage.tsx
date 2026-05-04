@@ -8,8 +8,10 @@ import {
   getAssets,
   getJammerProfiles,
   updateJammerProfile,
+  getSmsNodeHealth,
   type AssetRecord,
   type JammerProfileRecord,
+  type NodeHealthRecord,
 } from "../../api/assets";
 import { getAlerts, type AlertRecord } from "../../api/alerts";
 import {
@@ -101,7 +103,9 @@ const OPERATOR_MAP_PANEL_HEIGHT = "calc(100vh - 190px)";
 const OPERATOR_MAP_MIN_HEIGHT_PX = 420;
 const TCP_STATUS_REFRESH_MS = 2000;
 const DF_BEARING_LINE_LENGTH_M = 8000; // 8km bearing lines
-const DEFAULT_OPERATOR_VISIBLE_TYPES = ["C2_NODE", "DIRECTION_FINDER"];
+// const DEFAULT_OPERATOR_VISIBLE_TYPES = ["C2_NODE", "DIRECTION_FINDER"];
+
+
 
 const MODULE_ID_OPTIONS = ["1", "2", "3", "4"];
 const GAIN_OPTIONS = Array.from({ length: 35 }, (_, index) => String(index + 1));
@@ -150,10 +154,10 @@ function normalizeType(assetType: string | null | undefined): string {
   return (assetType ?? "UNKNOWN").toUpperCase();
 }
 
-function isOperatorAllowedAssetType(assetType: string | null | undefined): boolean {
-  const type = normalizeType(assetType);
-  return DEFAULT_OPERATOR_VISIBLE_TYPES.includes(type);
-}
+// function isOperatorAllowedAssetType(assetType: string | null | undefined): boolean {
+//   const type = normalizeType(assetType);
+//   return DEFAULT_OPERATOR_VISIBLE_TYPES.includes(type);
+// }
 
 function buildJammerApiTarget(ipAddress: string, port: number): string {
   const host = ipAddress.trim();
@@ -208,6 +212,14 @@ const resolveAlertsWsUrl = () => {
   return `${wsProtocol}//${window.location.hostname}:8000/ws/alerts`;
 };
 
+const resolveAssetsWsUrl = () => {
+  if (typeof window === "undefined") {
+    return "ws://localhost:8000/ws/assets";
+  }
+  const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${wsProtocol}//${window.location.hostname}:8000/ws/assets`;
+};
+
 /**
  * Resolve DF/RF WebSocket URL (parallel stream for bearing data)
  */
@@ -230,6 +242,9 @@ export default function OperatorMapPage() {
   const rfWsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   
+  const assetsWsRef = useRef<WebSocket | null>(null);
+  const assetsReconnectRef = useRef<NodeJS.Timeout | null>(null);
+
   const [assets, setAssets] = useState<AssetRecord[]>([]);
   const [jammerProfiles, setJammerProfiles] = useState<JammerProfileRecord[]>([]);
   const [jammerActionAssetId, setJammerActionAssetId] = useState<string | null>(null);
@@ -238,6 +253,11 @@ export default function OperatorMapPage() {
   const [showAllAssets, setShowAllAssets] = useState(true);
   const [selectedAssetTypes, setSelectedAssetTypes] = useState<string[]>([]);
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
+
+  const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
+
+  const [nodeHealthList, setNodeHealthList] = useState<NodeHealthRecord[]>([]);
+
   const [expandedAssetTypes, setExpandedAssetTypes] = useState<string[]>([]);
   const [isTreeVisible, setIsTreeVisible] = useState<boolean>(() => {
     const stored = localStorage.getItem(ASSET_TREE_VISIBLE_KEY);
@@ -350,6 +370,65 @@ export default function OperatorMapPage() {
     };
   }, []);
 
+  useEffect(() => {
+    if (assetsWsRef.current?.readyState === WebSocket.OPEN) {
+      return;
+    }
+
+    const connectAssetsWebSocket = () => {
+      const wsUrl = resolveAssetsWsUrl();
+      const ws = new WebSocket(wsUrl);
+      assetsWsRef.current = ws;
+
+      ws.onopen = () => {
+        if (assetsReconnectRef.current) {
+          clearTimeout(assetsReconnectRef.current);
+          assetsReconnectRef.current = null;
+        }
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type !== "asset_position_update") return;
+          const updated = msg.data;
+          setAssets((prev) =>
+            prev.map((asset) =>
+              asset.id === updated.id ? { ...asset, ...updated } : asset
+            )
+          );
+        } catch {
+          // ignore malformed frames
+        }
+      };
+
+      ws.onerror = () => {};
+
+      ws.onclose = () => {
+        assetsWsRef.current = null;
+        if (!assetsReconnectRef.current) {
+          assetsReconnectRef.current = setTimeout(() => {
+            assetsReconnectRef.current = null;
+            connectAssetsWebSocket();
+          }, 3000);
+        }
+      };
+    };
+
+    connectAssetsWebSocket();
+
+    return () => {
+      if (assetsReconnectRef.current) {
+        clearTimeout(assetsReconnectRef.current);
+        assetsReconnectRef.current = null;
+      }
+      if (assetsWsRef.current) {
+        assetsWsRef.current.close();
+        assetsWsRef.current = null;
+      }
+    };
+  }, []);
+
   // =========================================================================
   // PERSIST DF VISIBILITY SETTINGS
   // =========================================================================
@@ -378,7 +457,8 @@ export default function OperatorMapPage() {
     try {
       setError(null);
       const warnings: string[] = [];
-      const [assetsRes, jammerProfilesRes, alertsRes, signalsRes, heatRes, tcpStatusRes] = await Promise.all([
+      // const [assetsRes, jammerProfilesRes, alertsRes, signalsRes, heatRes, tcpStatusRes] = await Promise.all([
+      const [assetsRes, jammerProfilesRes, alertsRes, signalsRes, heatRes, tcpStatusRes, nodeHealthRes] = await Promise.all([
         getAssets(),
         getJammerProfiles().catch((requestError) => {
           if ((requestError as any)?.response?.status === 401) {
@@ -418,9 +498,18 @@ export default function OperatorMapPage() {
           warnings.push(`tcp-listener/client/status: ${extractApiErrorMessage(requestError, "request failed")}`);
           return null;
         }),
+
+        getSmsNodeHealth().catch(() => ({ data: [] as NodeHealthRecord[] })),
+        // getSmsNodeHealth().catch((err) => {
+        //   console.error("SMS nodes error:", err);
+        //   return { data: [] as NodeHealthRecord[] };
+        // }),
       ]);
 
-      const loadedAssets = assetsRes.data.filter((asset) => isOperatorAllowedAssetType(asset.type));
+      // const loadedAssets = assetsRes.data.filter((asset) => isOperatorAllowedAssetType(asset.type));
+
+      const loadedAssets = assetsRes.data;
+
       const allTypes = Array.from(new Set(loadedAssets.map((asset) => normalizeType(asset.type)))).sort();
       const allIds = loadedAssets.map((asset) => asset.id);
       const initialTypes = allTypes;
@@ -447,6 +536,7 @@ export default function OperatorMapPage() {
       setAlerts(alertsRes.data);
       setSignals(signalsRes.data);
       setHeatCells(heatRes.data);
+      setNodeHealthList(nodeHealthRes.data);
       setTcpRecentMessages(tcpStatusRes?.data?.recent_messages ?? []);
       setLoadWarnings(warnings);
     } catch (err: any) {
@@ -823,6 +913,10 @@ export default function OperatorMapPage() {
 
       return nextIds;
     });
+  };
+
+  const toggleAssetDetails = (assetId: string) => {
+    setSelectedAssetId((current) => current === assetId ? null : assetId);
   };
 
   const toggleGroupExpanded = (assetType: string) => {
@@ -1253,6 +1347,113 @@ export default function OperatorMapPage() {
                                   />
                                   {asset.name}
                                 </label>
+
+                                <div style={{ 
+                                  fontSize: 10, 
+                                  color: "#64748b", 
+                                  paddingLeft: 26,
+                                  fontFamily: "monospace",
+                                  marginTop: 2
+                                }}>
+                                  {asset.latitude.toFixed(5)}, {asset.longitude.toFixed(5)}
+                                </div>
+
+                                {/* <div
+                                  onClick={() => toggleAssetDetails(asset.id)}
+                                  style={{
+                                    paddingLeft: 26,
+                                    marginTop: 6,
+                                    fontSize: 11,
+                                    color: selectedAssetId === asset.id ? "#38bdf8" : "#64748b",
+                                    cursor: "pointer",
+                                    userSelect: "none",
+                                  }}
+                                >
+                                  {selectedAssetId === asset.id ? "▲ hide details" : "▼ show details"}
+                                </div> */}
+
+                                <div
+                                  onClick={() => toggleAssetDetails(asset.id)}
+                                  style={{
+                                    paddingLeft: 26,
+                                    marginTop: 6,
+                                    fontSize: 11,
+                                    color: selectedAssetId === asset.id ? "#38bdf8" : "#64748b",
+                                    cursor: "pointer",
+                                    userSelect: "none" as const,
+                                  }}
+                                >
+                                  {selectedAssetId === asset.id ? "▲ hide details" : "▼ show details"}
+                                </div>
+
+                                {selectedAssetId === asset.id && (
+                                  <div style={{
+                                    marginTop: 8,
+                                    marginLeft: 26,
+                                    padding: "10px 12px",
+                                    borderRadius: 8,
+                                    background: "rgba(15, 23, 42, 0.8)",
+                                    border: "1px solid rgba(56, 189, 248, 0.2)",
+                                    display: "grid",
+                                    gap: 6,
+                                    fontSize: 11,
+                                    fontFamily: "monospace",
+                                  }}>
+                                    {[
+                                      { label: "ID", value: asset.id },
+                                      { label: "Type", value: asset.type ?? "—" },
+                                      { label: "Status", value: asset.status },
+                                      { label: "Lat", value: asset.latitude.toFixed(6) },
+                                      { label: "Lon", value: asset.longitude.toFixed(6) },
+                                      { label: "Height", value: asset.height_m != null ? `${asset.height_m} m` : "—" },
+                                      { label: "Range", value: asset.range_m != null ? `${asset.range_m} m` : "—" },
+                                      { label: "Bearing", value: asset.bearing_deg != null ? `${asset.bearing_deg}°` : "—" },
+                                      { label: "FOV", value: asset.fov_deg != null ? `${asset.fov_deg}°` : "—" },
+                                      { label: "Created", value: asset.created_at ? new Date(asset.created_at).toLocaleDateString() : "—" },
+                                    ].map(({ label, value }) => (
+                                      <div key={label} style={{
+                                        display: "flex",
+                                        justifyContent: "space-between",
+                                        gap: 12,
+                                      }}>
+                                        <span style={{ color: "#64748b" }}>{label}</span>
+                                        <span style={{ 
+                                          color: label === "Status" 
+                                            ? (value === "ACTIVE" ? "#4ade80" : "#fb7185") 
+                                            : "#e2e8f0",
+                                          fontWeight: label === "Status" ? 700 : 400,
+                                          wordBreak: "break-all",
+                                          textAlign: "right",
+                                        }}>{String(value)}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {(() => {
+                                  const nodeHealth = nodeHealthList.find(
+                                    (n) => n.source_node === asset.name ||
+                                          n.source_node.toLowerCase().includes(asset.name.toLowerCase())
+                                  );
+                                  if (!nodeHealth) return null;
+                                  return (
+                                    <>
+                                      <div style={{ borderTop: "1px solid rgba(56,189,248,0.15)", margin: "6px 0" }} />
+                                      {[
+                                        { label: "Node", value: nodeHealth.source_node },
+                                        { label: "Online", value: nodeHealth.online ? "✅ YES" : "❌ NO" },
+                                        { label: "Heartbeat", value: new Date(nodeHealth.last_heartbeat).toLocaleTimeString() },
+                                        ...(nodeHealth.metrics?.cpu != null ? [{ label: "CPU", value: `${nodeHealth.metrics.cpu}%` }] : []),
+                                        ...(nodeHealth.metrics?.temperature_c != null ? [{ label: "Temp", value: `${nodeHealth.metrics.temperature_c}°C` }] : []),
+                                      ].map(({ label, value }) => (
+                                        <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+                                          <span style={{ color: "#64748b" }}>{label}</span>
+                                          <span style={{ color: "#e2e8f0", textAlign: "right" }}>{String(value)}</span>
+                                        </div>
+                                      ))}
+                                    </>
+                                  );
+                                })()}
 
                                 {/* JAMMER PANEL */}
                                 {isJammer && (

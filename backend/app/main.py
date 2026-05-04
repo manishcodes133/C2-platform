@@ -46,6 +46,7 @@ from app.routers.signal_stream_router import router as signal_stream_router
 from app.services.signal_analyzer_tcp_ingest import start_signal_analyzer_tcp_server
 from app.integrations.kafka.kafka_consumer import kafka_listener
 
+from app.routers import tactical_router # Import tactical_router for geofencing and device tracking endpoints
 
 app = FastAPI(title="C2 Platform")
 app.state.limiter = limiter
@@ -84,6 +85,7 @@ app.include_router(signal_stream_router)
 app.include_router(cdr_router.router)
 app.include_router(signal_router.router)
 
+app.include_router(tactical_router.router) # Tactical endpoints for geofencing and device tracking
 
 from app.config import settings
 print(settings.DATABASE_URL)
@@ -181,6 +183,18 @@ async def websocket_alerts(websocket: WebSocket):
 # ===============================
 @app.websocket("/ws/rf")
 async def websocket_rf(websocket: WebSocket):
+    await manager.connect(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except:
+        manager.disconnect(websocket)
+
+# ===============================
+# 🔥 NEW WEBSOCKET: ASSETS
+# ===============================
+@app.websocket("/ws/assets")
+async def websocket_assets(websocket: WebSocket):
     await manager.connect(websocket)
     try:
         while True:

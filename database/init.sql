@@ -377,3 +377,77 @@ CREATE TABLE audit_logs (
     details JSONB DEFAULT '{}'::jsonb,
     timestamp TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- =========================
+-- DEVICE HISTORY TABLE
+-- To track Asset's movement
+-- ST_DWithin proximity queries
+-- =========================
+CREATE TABLE IF NOT EXISTS device_history (
+    id          UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
+    asset_id    UUID         NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+    location    GEOGRAPHY(POINT, 4326) NOT NULL,
+    altitude_m  DOUBLE PRECISION,
+    speed_mps   DOUBLE PRECISION,
+    heading_deg DOUBLE PRECISION,
+    status      VARCHAR(50),
+    recorded_at TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+ 
+-- Spatial index —  For ST_DWithin
+CREATE INDEX IF NOT EXISTS idx_device_history_location
+    ON device_history USING GIST (location);
+ 
+-- Time index — for latest position of asset
+CREATE INDEX IF NOT EXISTS idx_device_history_asset_time
+    ON device_history (asset_id, recorded_at DESC);
+ 
+-- =========================
+-- GEOFENCES TABLE
+-- To define Polygon zones
+-- ST_Within entry/exit detection
+-- =========================
+CREATE TABLE IF NOT EXISTS geofences (
+    id              UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
+    name            VARCHAR(255) NOT NULL,
+    description     TEXT,
+    zone_type       VARCHAR(50)  NOT NULL DEFAULT 'EXCLUSION',
+    boundary        GEOGRAPHY(POLYGON, 4326) NOT NULL,
+    alert_on_entry  BOOLEAN      NOT NULL DEFAULT TRUE,
+    alert_on_exit   BOOLEAN      NOT NULL DEFAULT FALSE,
+    severity        VARCHAR(20)  NOT NULL DEFAULT 'HIGH',
+    is_active       BOOLEAN      NOT NULL DEFAULT TRUE,
+    created_by      UUID         REFERENCES users(id),
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+ 
+-- Spatial index —  For ST_Within
+CREATE INDEX IF NOT EXISTS idx_geofences_boundary
+    ON geofences USING GIST (boundary);
+ 
+CREATE INDEX IF NOT EXISTS idx_geofences_active
+    ON geofences (is_active);
+ 
+-- =========================
+-- GEOFENCE VIOLATIONS TABLE
+-- When what asset is entering/leaving from which zone
+-- =========================
+CREATE TABLE IF NOT EXISTS geofence_violations (
+    id             UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    geofence_id    UUID        NOT NULL REFERENCES geofences(id)  ON DELETE CASCADE,
+    asset_id       UUID        NOT NULL REFERENCES assets(id)     ON DELETE CASCADE,
+    violation_type VARCHAR(10) NOT NULL DEFAULT 'ENTRY',
+    location       GEOGRAPHY(POINT, 4326),
+    detected_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ 
+CREATE INDEX IF NOT EXISTS idx_geofence_violations_geofence
+    ON geofence_violations (geofence_id);
+ 
+CREATE INDEX IF NOT EXISTS idx_geofence_violations_asset
+    ON geofence_violations (asset_id);
+ 
+CREATE INDEX IF NOT EXISTS idx_geofence_violations_detected
+    ON geofence_violations (detected_at DESC);
+ 
