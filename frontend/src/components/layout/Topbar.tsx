@@ -1,323 +1,18 @@
-﻿// import { useTheme } from "../../context/ThemeContext";
-// import { useLocation, useNavigate } from "react-router-dom";
-// import { useState } from "react";
-// import { useAuth } from "../../context/AuthContext";
-// import { changePassword } from "../../api/auth";
-// import { branding } from "../../theme/branding";
-
-// type TopbarProps = {
-//   isSidebarVisible: boolean;
-//   onToggleSidebar: () => void;
-// };
-
-// export default function Topbar({ isSidebarVisible, onToggleSidebar }: TopbarProps) {
-//   const { theme, mode, setting, setThemeMode } = useTheme();
-//   const location = useLocation();
-//   const navigate = useNavigate();
-//   const { user, logout } = useAuth();
-//   const [showPasswordForm, setShowPasswordForm] = useState(false);
-//   const [currentPassword, setCurrentPassword] = useState("");
-//   const [newPassword, setNewPassword] = useState("");
-//   const [passwordStatus, setPasswordStatus] = useState<string>("");
-//   const [busy, setBusy] = useState(false);
-
-//   const hasPermission = (requiredPermission: string) => {
-//     const permissions = user?.permissions ?? [];
-//     const [requiredResource, requiredAction] = requiredPermission.split(":");
-
-//     return (
-//       permissions.includes(requiredPermission) ||
-//       permissions.includes(`${requiredResource}:*`) ||
-//       permissions.includes(`*:${requiredAction}`) ||
-//       permissions.includes("*:*")
-//     );
-//   };
-
-//   const pageTitle = (() => {
-//     const pathname = location.pathname;
-//     if (pathname === "/admin") return "Admin Dashboard";
-//     if (pathname === "/admin/users") return "User Management";
-//     if (pathname === "/admin/assets") return "Asset Management";
-//     if (pathname === "/operator") return "Operations Center";
-//     if (pathname === "/operator/map") return "Operator Map";
-//     if (pathname === "/operator/alerts") return "Operator Alerts";
-//     if (pathname === "/operator/tcp-client") return "TCP Client";
-//     if (pathname === "/planning") return "Planning Tool";
-//     if (pathname === "/reports") return "Reports";
-//     if (pathname === "/crfs/live") return "CRFS Live";
-//     if (pathname === "/jammer/control") return "Jammer Control";
-//     return "";
-//   })();
-
-//   return (
-//     <div
-//       style={{
-//         position: "relative",
-//         height: "64px",
-//         background: theme.colors.surface,
-//         borderBottom: `1px solid ${theme.colors.border}`,
-//         display: "flex",
-//         alignItems: "center",
-//         justifyContent: "space-between",
-//         padding: `0 ${theme.spacing.xl}`,
-//       }}
-//     >
-//       <div style={{ minWidth: "240px", display: "flex", alignItems: "center" }}>
-//         <img
-//           src={branding.topbarLogoSrc}
-//           alt={branding.logoAlt}
-//           style={{ height: 30, width: "auto", display: "block" }}
-//         />
-//       </div>
-
-//       <div
-//         style={{
-//           flex: 1,
-//           textAlign: "center",
-//           fontSize: theme.typography.h3.fontSize,
-//           fontWeight: theme.typography.h3.fontWeight,
-//           color: theme.colors.textPrimary,
-//           padding: `0 ${theme.spacing.lg}`,
-//         }}
-//       >
-//         {pageTitle}
-//       </div>
-
-//       <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.sm }}>
-//         <button
-//           onClick={onToggleSidebar}
-//           style={{
-//             background: theme.colors.surfaceAlt,
-//             color: theme.colors.textPrimary,
-//             border: `1px solid ${theme.colors.border}`,
-//             padding: `${theme.spacing.sm} ${theme.spacing.md}`,
-//             borderRadius: theme.radius.md,
-//             cursor: "pointer",
-//           }}
-//         >
-//           {isSidebarVisible ? "Hide Menu" : "Show Menu"}
-//         </button>
-
-//         {user?.role === "ADMIN" && hasPermission("crfs:read") && (
-//           <button
-//             onClick={() => navigate("/crfs/live")}
-//             style={{
-//               background: theme.colors.primary,
-//               color: theme.colors.surface,
-//               border: `1px solid ${theme.colors.border}`,
-//               padding: `${theme.spacing.sm} ${theme.spacing.md}`,
-//               borderRadius: theme.radius.md,
-//               cursor: "pointer",
-//             }}
-//           >
-//             CRFS Live
-//           </button>
-//         )}
-
-//         <label
-//           style={{
-//             display: "inline-flex",
-//             alignItems: "center",
-//             gap: theme.spacing.sm,
-//             background: theme.colors.surfaceAlt,
-//             border: `1px solid ${theme.colors.border}`,
-//             borderRadius: theme.radius.md,
-//             padding: `${theme.spacing.sm} ${theme.spacing.md}`,
-//             color: theme.colors.textPrimary,
-//             fontSize: theme.typography.body.fontSize,
-//           }}
-//         >
-//           Theme
-//           <select
-//             value={setting}
-//             onChange={(event) => setThemeMode(event.target.value as "light" | "dark" | "system")}
-//             title={`Current mode: ${mode}`}
-//             style={{
-//               background: theme.colors.surface,
-//               color: theme.colors.textPrimary,
-//               border: `1px solid ${theme.colors.border}`,
-//               borderRadius: theme.radius.sm,
-//               padding: `2px ${theme.spacing.sm}`,
-//             }}
-//           >
-//             <option value="light">Light</option>
-//             <option value="dark">Dark</option>
-//             <option value="system">System</option>
-//           </select>
-//         </label>
-
-//         <div
-//           style={{
-//             display: "inline-flex",
-//             alignItems: "center",
-//             gap: theme.spacing.sm,
-//             background: theme.colors.surfaceAlt,
-//             border: `1px solid ${theme.colors.border}`,
-//             borderRadius: theme.radius.md,
-//             padding: `${theme.spacing.sm} ${theme.spacing.md}`,
-//             color: theme.colors.textPrimary,
-//           }}
-//         >
-//           <div style={{ display: "grid", lineHeight: 1.2 }}>
-//             <span style={{ fontWeight: 600 }}>{user?.username ?? "Unknown User"}</span>
-//             <span style={{ fontSize: 12, color: theme.colors.textSecondary }}>{user?.role ?? "-"}</span>
-//           </div>
-
-//           <button
-//             onClick={() => {
-//               setShowPasswordForm((value) => !value);
-//               setPasswordStatus("");
-//               setCurrentPassword("");
-//               setNewPassword("");
-//             }}
-//             style={{
-//               background: theme.colors.surface,
-//               color: theme.colors.textPrimary,
-//               border: `1px solid ${theme.colors.border}`,
-//               padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-//               borderRadius: theme.radius.sm,
-//               cursor: "pointer",
-//             }}
-//           >
-//             Change Password
-//           </button>
-
-//           <button
-//             onClick={() => {
-//               logout();
-//               navigate("/login", { replace: true });
-//             }}
-//             style={{
-//               background: theme.colors.danger,
-//               color: "#ffffff",
-//               border: `1px solid ${theme.colors.border}`,
-//               padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-//               borderRadius: theme.radius.sm,
-//               cursor: "pointer",
-//             }}
-//           >
-//             Logout
-//           </button>
-//         </div>
-//       </div>
-
-//       {showPasswordForm && (
-//         <div
-//           style={{
-//             position: "absolute",
-//             top: 74,
-//             right: theme.spacing.xl,
-//             width: 320,
-//             zIndex: 2000,
-//             background: theme.colors.surface,
-//             border: `1px solid ${theme.colors.border}`,
-//             borderRadius: theme.radius.md,
-//             boxShadow: theme.shadows.md,
-//             padding: theme.spacing.md,
-//             display: "grid",
-//             gap: theme.spacing.sm,
-//           }}
-//         >
-//           <div style={{ fontWeight: 600 }}>Change Password</div>
-//           <input
-//             type="password"
-//             value={currentPassword}
-//             onChange={(event) => setCurrentPassword(event.target.value)}
-//             placeholder="Current password"
-//             style={{
-//               width: "100%",
-//               padding: theme.spacing.sm,
-//               borderRadius: theme.radius.sm,
-//               border: `1px solid ${theme.colors.border}`,
-//               background: theme.colors.background,
-//               color: theme.colors.textPrimary,
-//             }}
-//           />
-//           <input
-//             type="password"
-//             value={newPassword}
-//             onChange={(event) => setNewPassword(event.target.value)}
-//             placeholder="New password"
-//             style={{
-//               width: "100%",
-//               padding: theme.spacing.sm,
-//               borderRadius: theme.radius.sm,
-//               border: `1px solid ${theme.colors.border}`,
-//               background: theme.colors.background,
-//               color: theme.colors.textPrimary,
-//             }}
-//           />
-//           <div style={{ display: "flex", justifyContent: "flex-end", gap: theme.spacing.sm }}>
-//             <button
-//               onClick={() => {
-//                 setShowPasswordForm(false);
-//                 setPasswordStatus("");
-//               }}
-//               style={{
-//                 background: theme.colors.surfaceAlt,
-//                 color: theme.colors.textPrimary,
-//                 border: `1px solid ${theme.colors.border}`,
-//                 padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-//                 borderRadius: theme.radius.sm,
-//                 cursor: "pointer",
-//               }}
-//             >
-//               Cancel
-//             </button>
-//             <button
-//               onClick={async () => {
-//                 if (!currentPassword || !newPassword) {
-//                   setPasswordStatus("Please enter current and new password.");
-//                   return;
-//                 }
-//                 try {
-//                   setBusy(true);
-//                   setPasswordStatus("");
-//                   const response = await changePassword({
-//                     current_password: currentPassword,
-//                     new_password: newPassword,
-//                   });
-//                   setPasswordStatus(response.data.message ?? "Password updated");
-//                   setCurrentPassword("");
-//                   setNewPassword("");
-//                 } catch (error: any) {
-//                   setPasswordStatus(error?.response?.data?.detail ?? "Failed to change password");
-//                 } finally {
-//                   setBusy(false);
-//                 }
-//               }}
-//               disabled={busy}
-//               style={{
-//                 background: theme.colors.primary,
-//                 color: "#ffffff",
-//                 border: `1px solid ${theme.colors.border}`,
-//                 padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-//                 borderRadius: theme.radius.sm,
-//                 cursor: busy ? "not-allowed" : "pointer",
-//                 opacity: busy ? 0.7 : 1,
-//               }}
-//             >
-//               {busy ? "Saving..." : "Save"}
-//             </button>
-//           </div>
-//           {passwordStatus && (
-//             <div style={{ color: passwordStatus.toLowerCase().includes("success") ? theme.colors.success : theme.colors.danger, fontSize: 12 }}>
-//               {passwordStatus}
-//             </div>
-//           )}
-//         </div>
-//       )}
-//     </div>
-//   );
-// }
-
-
-import { useTheme } from "../../context/ThemeContext";
+﻿import { useTheme } from "../../context/ThemeContext";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { changePassword } from "../../api/auth";
-import { Settings, LogOut, Moon, Sun } from "lucide-react";
+import {
+  Settings,
+  LogOut,
+  Moon,
+  Sun,
+  Bell,
+  Wifi,
+  Clock,
+  ShieldCheck,
+} from "lucide-react";
 
 type TopbarProps = {
   isSidebarVisible: boolean;
@@ -325,7 +20,7 @@ type TopbarProps = {
 };
 
 export default function Topbar({}: TopbarProps) {
-  const { theme, mode, setting, setThemeMode } = useTheme();
+  const { theme, setting, setThemeMode } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
@@ -333,188 +28,318 @@ export default function Topbar({}: TopbarProps) {
   const [showPasswordForm, setShowPasswordForm] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
-  const [passwordStatus, setPasswordStatus] = useState<string>("");
+  const [passwordStatus, setPasswordStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [time, setTime] = useState("");
 
-  const hasPermission = (requiredPermission: string) => {
-    const permissions = user?.permissions ?? [];
-    const [requiredResource, requiredAction] = requiredPermission.split(":");
+  const ACCENT = "#11c1ca";
+  const isDark = theme.mode === "dark";
 
+  /* LIVE CLOCK */
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const now = new Date();
+      setTime(
+        now.toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        }),
+      );
+    }, 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const hasPermission = (p: string) => {
+    const perms = user?.permissions ?? [];
+    const [res, act] = p.split(":");
     return (
-      permissions.includes(requiredPermission) ||
-      permissions.includes(`${requiredResource}:*`) ||
-      permissions.includes(`*:${requiredAction}`) ||
-      permissions.includes("*:*")
+      perms.includes(p) ||
+      perms.includes(`${res}:*`) ||
+      perms.includes(`*:${act}`) ||
+      perms.includes("*:*")
     );
   };
 
   const pageTitle = (() => {
     const p = location.pathname;
-    if (p === "/admin") return "Dashboard";
-    if (p === "/admin/users") return "Users";
-    if (p === "/admin/assets") return "Assets";
-    if (p === "/operator/map") return "Map";
-    if (p === "/operator/alerts") return "Alerts";
-    if (p === "/operator/tcp-client") return "TCP Client";
-    if (p === "/operator/signal-analyzer") return "Signal Analyzer";
-    if (p === "/reports") return "Reports";
-    if (p === "/crfs/live") return "CRFS Live";
-    if (p === "/jammer/control") return "Jammer Control";
-    const pathname = location.pathname;
-    if (pathname === "/admin") return "Admin Command Center";
-    if (pathname === "/admin/command-center") return "Admin Command Center";
-    if (pathname === "/admin/overview") return "Admin Dashboard";
-    if (pathname === "/admin/users") return "Identity and Access";
-    if (pathname === "/admin/assets") return "Assets and Systems";
-    if (pathname === "/admin/geospatial") return "Geospatial Sources";
-    if (pathname === "/operator") return "Operations Center";
-    if (pathname === "/operator/command-center") return "Operator Command Center";
-    if (pathname === "/operator/dashboard") return "Operator Dashboard";
-    if (pathname === "/operator/simulation") return "Operator Dashboard";
-    if (pathname === "/operator/map") return "Tactical Map";
-    if (pathname === "/operator/tcp-client") return "Decodio RED Integration";
-    if (pathname === "/operator/signal-analyzer") return "ESM Signal Analyzer";
-    if (pathname === "/planning") return "Reporting Center";
-    if (pathname === "/reports") return "Reporting Center";
-    if (pathname === "/crfs/live") return "CRFS Live";
-    if (pathname === "/jammer/control") return "Jammer Control";
-    if (pathname === "/telecom/intelligence" || pathname === "/cellular/interception") return "Cellular Interception";
-    if (pathname === "/operator/df-intelligence") return "DF Intelligence";
-    return "";
+    if (p.includes("command-center")) return "COMMAND CENTER";
+    if (p.includes("users")) return "IDENTITY & ACCESS";
+    if (p.includes("assets")) return "ASSETS & SYSTEMS";
+    if (p.includes("map")) return "TACTICAL MAP";
+    if (p.includes("signal")) return "SIGNAL ANALYZER";
+    if (p.includes("jammer")) return "JAMMER CONTROL";
+    return "OPERATIONS";
   })();
+
+  /* GLASS STYLE (REUSABLE) */
+  const glassItemStyle: React.CSSProperties = {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+
+    minWidth: 64,
+    padding: "6px 10px",
+    borderRadius: 10,
+
+    background: "rgba(17,193,202,0.08)",
+    border: "1px solid rgba(17,193,202,0.25)",
+
+    backdropFilter: "blur(10px)",
+    WebkitBackdropFilter: "blur(10px)",
+
+    boxShadow: "0 0 10px rgba(17,193,202,0.15)",
+
+    fontSize: 11,
+    color: "var(--text-secondary)",
+    letterSpacing: "0.5px",
+  };
 
   return (
     <div
       style={{
-        position: "relative",
-        height: 60,
-        background: theme.colors.surface,
-        borderBottom: `1px solid ${theme.colors.border}`,
+        height: 68,
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
-        padding: `0 ${theme.spacing.lg}`,
+        padding: "0 22px",
+
+        background: isDark
+          ? "linear-gradient(180deg, rgba(6,12,24,0.85), rgba(8,24,38,0.75))"
+          : "rgba(255,255,255,0.7)",
+
+        backdropFilter: "blur(14px)",
+        WebkitBackdropFilter: "blur(14px)",
+
+        borderBottom: "1px solid rgba(17,193,202,0.25)",
+        boxShadow: "0 6px 30px rgba(0,0,0,0.45)",
+        position: "relative",
+        zIndex: 10,
       }}
     >
-      {/* LEFT: Page Title */}
+      {/* ================= LEFT ================= */}
+     <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+  
+  {/* MAIN TITLE */}
+  <div
+    style={{
+      fontSize: 16,
+      fontWeight: 700,
+      letterSpacing: "1.5px",
+      color: "#11c1ca",
+
+      /*  CYBER GLOW */
+      textShadow: "0 0 10px rgba(17,193,202,0.7), 0 0 20px rgba(17,193,202,0.4)",
+    }}
+  >
+  (I) 
+  </div>
+
+  {/* SUBTITLE */}
+  <div
+    style={{
+      fontSize: 10,
+      letterSpacing: "1.8px",
+      color: "var(--text-muted)",
+      opacity: 0.8,
+    }}
+  >
+    COMMAND CENTER & CONTROL
+  </div>
+
+  {/* OPTIONAL UNDERLINE (VERY IMPORTANT FOR PREMIUM LOOK) */}
+  <div
+    style={{
+      marginTop: 4,
+      width: 120,
+      height: 2,
+      background: "linear-gradient(90deg, #11c1ca, transparent)",
+      boxShadow: "0 0 8px rgba(17,193,202,0.6)",
+    }}
+  />
+</div>
+
+      {/* ================= CENTER ================= */}
+      {/* CENTER STATUS PANEL (ONE GLASS CONTAINER) */}
       <div
         style={{
-          fontSize: 18,
-          fontWeight: 600,
-          color: theme.colors.textPrimary,
+          display: "flex",
+          alignItems: "center",
+          gap: 24,
+
+          padding: "8px 18px",
+          borderRadius: 14,
+
+          /* 🔥 GLASSMORPHISM */
+          background: "rgba(17,193,202,0.08)",
+          backdropFilter: "blur(12px)",
+          border: "1px solid rgba(17,193,202,0.25)",
+
+          boxShadow: "0 0 18px rgba(17,193,202,0.15)",
+
+          fontSize: 12,
+          fontWeight: 500,
         }}
       >
-        {pageTitle}
+        {/* TIME */}
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <Clock size={14} color="#11c1ca" />
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              lineHeight: 1.1,
+            }}
+          >
+            <span style={{ fontSize: 13 }}>{time}</span>
+            <span style={{ fontSize: 9, opacity: 0.6 }}>SYSTEM TIME</span>
+          </div>
+        </div>
+
+        {/* DIVIDER */}
+        <div
+          style={{ width: 1, height: 24, background: "rgba(255,255,255,0.1)" }}
+        />
+
+        {/* NETWORK */}
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <Wifi size={14} color="#22c55e" />
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              lineHeight: 1.1,
+            }}
+          >
+            <span>ONLINE</span>
+            <span style={{ fontSize: 9, opacity: 0.6 }}>NETWORK STATUS</span>
+          </div>
+        </div>
+
+        {/* DIVIDER */}
+        <div
+          style={{ width: 1, height: 24, background: "rgba(255,255,255,0.1)" }}
+        />
+
+        {/* SYSTEM */}
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <ShieldCheck size={14} color="#11c1ca" />
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              lineHeight: 1.1,
+            }}
+          >
+            <span>SECURE</span>
+            <span style={{ fontSize: 9, opacity: 0.6 }}>SYSTEM STATUS</span>
+          </div>
+        </div>
       </div>
 
-      {/* RIGHT */}
-      <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.md }}>
-        
-        {/* CRFS Quick Access */}
+      {/* ================= RIGHT ================= */}
+      <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+        {/* CRFS */}
         {user?.role === "ADMIN" && hasPermission("crfs:read") && (
           <button
             onClick={() => navigate("/crfs/live")}
             style={{
-              background: theme.colors.primary,
-              color: "#fff",
-              border: "none",
-              padding: "6px 12px",
-              borderRadius: theme.radius.md,
+              background: "rgba(17,193,202,0.12)",
+              color: ACCENT,
+              border: "1px solid rgba(17,193,202,0.35)",
+              padding: "6px 14px",
+              borderRadius: 8,
               cursor: "pointer",
               fontWeight: 500,
+              boxShadow: "0 0 12px rgba(17,193,202,0.25)",
             }}
           >
-            CRFS Live
+            CRFS LIVE
           </button>
         )}
 
-        {/* Theme Toggle (Icon Style) */}
-      <button
-  onClick={() =>
-    setThemeMode(setting === "dark" ? "light" : "dark")
-  }
-  style={{
-    background:
-      setting === "dark"
-        ? "#facc15"   // yellow when in dark mode (so it's visible!)
-        : "#0ea5e9",  // blue when in light mode (nice contrast)
+        {/* NOTIFICATIONS */}
+        <div
+          style={{ ...glassItemStyle, position: "relative", cursor: "pointer" }}
+        >
+          <Bell size={16} color={ACCENT} />
+          {/* <span>Alerts</span>
+          <span style={{ fontSize: 9, opacity: 0.7 }}>NOTIFY</span> */}
 
-    border: "none",
+          <div
+            style={{
+              position: "absolute",
+              top: 4,
+              right: 6,
+              width: 6,
+              height: 6,
+              background: "#ff4d4f",
+              borderRadius: "50%",
+              boxShadow: "0 0 6px #ff4d4f",
+            }}
+          />
+        </div>
 
-    padding: 6,
-    borderRadius: theme.radius.md,
-    cursor: "pointer",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
+        {/* THEME */}
+        <div
+          onClick={() => setThemeMode(setting === "dark" ? "light" : "dark")}
+          style={{ ...glassItemStyle, cursor: "pointer" }}
+        >
+          {setting === "dark" ? (
+            <Sun size={16} color={ACCENT} />
+          ) : (
+            <Moon size={16} color={ACCENT} />
+          )}
 
-    transition: "all 0.25s ease",
+          {/* <span>{setting === "dark" ? "Light" : "Dark"}</span> */}
+          {/* <span style={{ fontSize: 9, opacity: 0.7 }}>THEME</span> */}
+        </div>
 
-    // glow for visibility
-    boxShadow:
-      setting === "dark"
-        ? "0 0 10px rgba(250,204,21,0.7)"
-        : "0 0 8px rgba(14,165,233,0.5)",
-  }}
->
-  {setting === "dark" ? (
-    <Sun size={16} color="#78350f" />   // dark icon on yellow
-  ) : (
-    <Moon size={16} color="#ffffff" /> // white icon on blue
-  )}
-</button>
-
-        {/* User Box */}
+        {/* USER */}
         <div
           style={{
             display: "flex",
             alignItems: "center",
-            gap: theme.spacing.sm,
-            padding: "6px 10px",
-            borderRadius: theme.radius.md,
-            background: theme.colors.surfaceAlt,
-            border: `1px solid ${theme.colors.border}`,
+            gap: 10,
+            padding: "6px 12px",
+            borderRadius: 10,
+            background: "rgba(17,193,202,0.08)",
+            border: "1px solid rgba(17,193,202,0.2)",
+            boxShadow: "0 0 12px rgba(17,193,202,0.15)",
           }}
         >
           <div style={{ textAlign: "right" }}>
             <div style={{ fontWeight: 600, fontSize: 13 }}>
               {user?.username ?? "User"}
             </div>
-            <div style={{ fontSize: 11, color: theme.colors.textSecondary }}>
+            <div style={{ fontSize: 11, color: "var(--text-secondary)" }}>
               {user?.role ?? "-"}
             </div>
           </div>
 
-          {/* Settings */}
           <button
-            onClick={() => {
-              setShowPasswordForm((v) => !v);
-              setPasswordStatus("");
-              setCurrentPassword("");
-              setNewPassword("");
-            }}
+            onClick={() => setShowPasswordForm((v) => !v)}
             style={{
-              background: "transparent",
+              background: "none",
               border: "none",
               cursor: "pointer",
-              display: "flex",
+              color: ACCENT,
             }}
           >
             <Settings size={16} />
           </button>
 
-          {/* Logout */}
           <button
             onClick={() => {
               logout();
               navigate("/login", { replace: true });
             }}
             style={{
-              background: "transparent",
+              background: "none",
               border: "none",
               cursor: "pointer",
-              display: "flex",
-              color: theme.colors.danger,
+              color: "#ff4d4f",
             }}
           >
             <LogOut size={16} />
@@ -522,74 +347,185 @@ export default function Topbar({}: TopbarProps) {
         </div>
       </div>
 
-      {/* PASSWORD POPUP (unchanged logic, cleaner UI) */}
+      {/* PASSWORD POPUP */}
       {showPasswordForm && (
-        <div
-          style={{
-            position: "absolute",
-            top: 70,
-            right: theme.spacing.lg,
-            width: 300,
-            background: theme.colors.surface,
-            border: `1px solid ${theme.colors.border}`,
-            borderRadius: theme.radius.lg,
-            boxShadow: theme.shadows.md,
-            padding: theme.spacing.md,
-            display: "grid",
-            gap: theme.spacing.sm,
-          }}
-        >
-          <div style={{ fontWeight: 600 }}>Change Password</div>
+  <div
+    style={{
+      position: "absolute",
+      top: 78,
+      right: 20,
+      width: 320,
 
-          <input
-            type="password"
-            value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-            placeholder="Current password"
-          />
+      /*  GLASSMORPHISM */
+      background: "rgba(10, 22, 40, 0.75)",
+      backdropFilter: "blur(14px)",
+      WebkitBackdropFilter: "blur(14px)",
 
-          <input
-            type="password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            placeholder="New password"
-          />
+      border: "1px solid rgba(17,193,202,0.35)",
+      borderRadius: 14,
 
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <button onClick={() => setShowPasswordForm(false)}>Cancel</button>
+      padding: 18,
+      display: "flex",
+      flexDirection: "column",
+      gap: 14,
 
-            <button
-              onClick={async () => {
-                if (!currentPassword || !newPassword) {
-                  setPasswordStatus("Enter all fields");
-                  return;
-                }
-                try {
-                  setBusy(true);
-                  const res = await changePassword({
-                    current_password: currentPassword,
-                    new_password: newPassword,
-                  });
-                  setPasswordStatus(res.data.message || "Updated");
-                  setCurrentPassword("");
-                  setNewPassword("");
-                } catch (err: any) {
-                  setPasswordStatus(err?.response?.data?.detail || "Error");
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              disabled={busy}
-            >
-              {busy ? "Saving..." : "Save"}
-            </button>
-          </div>
+      boxShadow:
+        "0 0 25px rgba(17,193,202,0.25), inset 0 0 12px rgba(17,193,202,0.08)",
 
-          {passwordStatus && (
-            <div style={{ fontSize: 12 }}>{passwordStatus}</div>
-          )}
-        </div>
-      )}
+      animation: "fadeSlide 0.25s ease",
+    }}
+  >
+    {/* HEADER */}
+    <div
+      style={{
+        fontWeight: 600,
+        color: ACCENT,
+        fontSize: 14,
+        letterSpacing: "0.6px",
+        textShadow: "0 0 8px rgba(17,193,202,0.6)",
+      }}
+    >
+      CHANGE PASSWORD
+    </div>
+
+    {/* INPUT */}
+    <input
+      type="password"
+      value={currentPassword}
+      onChange={(e) => setCurrentPassword(e.target.value)}
+      placeholder="Current Password"
+      style={{
+        background: "rgba(255,255,255,0.05)",
+        border: "1px solid rgba(255,255,255,0.12)",
+        borderRadius: 8,
+        padding: "10px 12px",
+        color: "#fff",
+        outline: "none",
+        fontSize: 13,
+        transition: "all 0.2s ease",
+      }}
+      onFocus={(e) => {
+        e.currentTarget.style.border = "1px solid rgba(17,193,202,0.6)";
+        e.currentTarget.style.boxShadow = "0 0 8px rgba(17,193,202,0.4)";
+      }}
+      onBlur={(e) => {
+        e.currentTarget.style.border = "1px solid rgba(255,255,255,0.12)";
+        e.currentTarget.style.boxShadow = "none";
+      }}
+    />
+
+    {/* INPUT */}
+    <input
+      type="password"
+      value={newPassword}
+      onChange={(e) => setNewPassword(e.target.value)}
+      placeholder="New Password"
+      style={{
+        background: "rgba(255,255,255,0.05)",
+        border: "1px solid rgba(255,255,255,0.12)",
+        borderRadius: 8,
+        padding: "10px 12px",
+        color: "#fff",
+        outline: "none",
+        fontSize: 13,
+        transition: "all 0.2s ease",
+      }}
+      onFocus={(e) => {
+        e.currentTarget.style.border = "1px solid rgba(17,193,202,0.6)";
+        e.currentTarget.style.boxShadow = "0 0 8px rgba(17,193,202,0.4)";
+      }}
+      onBlur={(e) => {
+        e.currentTarget.style.border = "1px solid rgba(255,255,255,0.12)";
+        e.currentTarget.style.boxShadow = "none";
+      }}
+    />
+
+    {/* ACTIONS */}
+    <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+      
+      {/* CANCEL BUTTON */}
+      <button
+        onClick={() => setShowPasswordForm(false)}
+        style={{
+          background: "rgba(255,255,255,0.06)",
+          border: "1px solid rgba(255,255,255,0.15)",
+          color: "#ccc",
+          padding: "8px 14px",
+          borderRadius: 8,
+          cursor: "pointer",
+          fontSize: 12,
+          transition: "all 0.2s ease",
+        }}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.background = "rgba(255,255,255,0.1)";
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.background = "rgba(255,255,255,0.06)";
+        }}
+      >
+        Cancel
+      </button>
+
+      {/* SAVE BUTTON */}
+      <button
+        onClick={async () => {
+          if (!currentPassword || !newPassword) {
+            setPasswordStatus("Enter all fields");
+            return;
+          }
+          try {
+            setBusy(true);
+            const res = await changePassword({
+              current_password: currentPassword,
+              new_password: newPassword,
+            });
+            setPasswordStatus(res.data.message || "Updated");
+          } catch (err: any) {
+            setPasswordStatus(err?.response?.data?.detail || "Error");
+          } finally {
+            setBusy(false);
+          }
+        }}
+        style={{
+          background: "rgba(17,193,202,0.15)",
+          border: "1px solid rgba(17,193,202,0.5)",
+          color: "#11c1ca",
+          padding: "8px 16px",
+          borderRadius: 8,
+          cursor: "pointer",
+          fontWeight: 600,
+          fontSize: 12,
+          letterSpacing: "0.4px",
+          boxShadow: "0 0 12px rgba(17,193,202,0.4)",
+          transition: "all 0.2s ease",
+        }}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.background = "rgba(17,193,202,0.25)";
+          e.currentTarget.style.boxShadow = "0 0 18px rgba(17,193,202,0.6)";
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.background = "rgba(17,193,202,0.15)";
+          e.currentTarget.style.boxShadow = "0 0 12px rgba(17,193,202,0.4)";
+        }}
+      >
+        {busy ? "Saving..." : "Save"}
+      </button>
+    </div>
+
+    {/* STATUS */}
+    {passwordStatus && (
+      <div
+        style={{
+          fontSize: 12,
+          color: "#f87171",
+          marginTop: 4,
+        }}
+      >
+        {passwordStatus}
+      </div>
+    )}
+  </div>
+)}
     </div>
   );
 }
