@@ -3,75 +3,267 @@ import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
 import { branding } from "../../theme/branding";
 import {
-  LayoutDashboard, Users, Database, Map,
-  Radio, Zap, Signal, Antenna,
+  LayoutDashboard,
+  Users,
+  Database,
+  Map,
+  Radio,
+  Zap,
+  Signal,
+  Antenna,
+  Bell,
 } from "lucide-react";
 
-type SidebarProps = { onNavigate?: () => void };
+type SidebarProps = {
+  onNavigate?: () => void;
+  isExpanded?: boolean;
+};
 
-export default function Sidebar({ onNavigate }: SidebarProps) {
+export default function Sidebar({
+  onNavigate,
+  isExpanded = true,
+}: SidebarProps) {
   const { theme } = useTheme();
   const { user } = useAuth();
   const location = useLocation();
 
+  const isDark = theme.mode === "dark";
+  const ACCENT = "#11c1ca";
+
   const hasPermission = (p: string) => {
     const perms = user?.permissions ?? [];
     const [res, act] = p.split(":");
-    return perms.includes(p) || perms.includes(`${res}:*`) || perms.includes(`*:${act}`) || perms.includes("*:*");
+
+    return (
+      perms.includes(p) ||
+      perms.includes(`${res}:*`) ||
+      perms.includes(`*:${act}`) ||
+      perms.includes("*:*")
+    );
   };
 
-  const navItem = (to: string, label: string, Icon?: any) => {
+  const navItem = (to: string, label: string, Icon?: any, badge?: number) => {
     const active = location.pathname === to;
     const SafeIcon = Icon ?? LayoutDashboard;
+
     return (
-      <Link key={to} to={to} onClick={onNavigate}
+      <Link
+        key={to}
+        to={to}
+        onClick={onNavigate}
+        title={!isExpanded ? label : undefined}
         style={{
-          position: "relative", display: "flex", alignItems: "center",
-          gap: theme.spacing.sm, padding: `${theme.spacing.sm} ${theme.spacing.md}`,
-          borderRadius: theme.radius.md, marginBottom: 6,
-          background: active ? theme.colors.surfaceAlt : "transparent",
-          color: active ? theme.colors.primary : theme.colors.textPrimary,
-          textDecoration: "none", fontWeight: 500, fontSize: 14, transition: "all 0.2s ease",
+          position: "relative",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: isExpanded ? "flex-start" : "center",
+          gap: isExpanded ? 12 : 0,
+          padding: isExpanded ? "11px 16px" : "11px 0",
+          borderRadius: 10,
+          marginBottom: 10,
+          background: active ? "rgba(17,193,202,0.08)" : "transparent",
+          color: active ? ACCENT : "var(--text-secondary)",
+          border: active
+            ? `1px solid rgba(17,193,202,0.35)`
+            : "1px solid transparent",
+          boxShadow: active ? "0 0 14px rgba(17,193,202,0.25)" : "none",
+          textDecoration: "none",
+          fontWeight: 500,
+          fontSize: 13,
+          letterSpacing: "0.5px",
+          transition: "all 0.25s ease",
+          overflow: "hidden",
+          whiteSpace: "nowrap",
         }}
-        onMouseEnter={(e) => { if (!active) e.currentTarget.style.background = theme.colors.surfaceAlt; }}
-        onMouseLeave={(e) => { if (!active) e.currentTarget.style.background = "transparent"; }}
+        onMouseEnter={(e) => {
+          if (!active && isExpanded) {
+            e.currentTarget.style.transform = "translateX(4px)";
+            e.currentTarget.style.background = "rgba(17,193,202,0.05)";
+          }
+        }}
+        onMouseLeave={(e) => {
+          if (!active && isExpanded) {
+            e.currentTarget.style.transform = "translateX(0)";
+            e.currentTarget.style.background = "transparent";
+          }
+        }}
       >
-        {active && <div style={{ position: "absolute", left: 0, top: 6, bottom: 6, width: 4, borderRadius: 4, background: theme.colors.primary }} />}
-        <SafeIcon size={18} />
-        <span>{label}</span>
+        {active && (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 6,
+              bottom: 6,
+              width: 3,
+              background: ACCENT,
+              boxShadow: "0 0 10px rgba(17,193,202,0.8)",
+            }}
+          />
+        )}
+
+        <div
+          style={{
+            width: 28,
+            height: 28,
+            borderRadius: 8,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            background: active ? "rgba(17,193,202,0.15)" : "transparent",
+            boxShadow: active ? "0 0 8px rgba(17,193,202,0.4)" : "none",
+            transition: "all 0.25s ease",
+            flexShrink: 0,
+          }}
+        >
+          <SafeIcon size={16} />
+        </div>
+
+        {isExpanded && <span>{label}</span>}
+
+        {isExpanded && badge && badge > 0 && (
+          <span
+            style={{
+              marginLeft: "auto",
+              background: "rgba(255,0,0,0.15)",
+              color: "#ff4d4f",
+              fontSize: 10,
+              padding: "2px 6px",
+              borderRadius: 6,
+              boxShadow: "0 0 6px rgba(255,0,0,0.6)",
+            }}
+          >
+            {badge}
+          </span>
+        )}
+
+        {!isExpanded && badge && badge > 0 && (
+          <span
+            style={{
+              position: "absolute",
+              top: 6,
+              right: 8,
+              width: 8,
+              height: 8,
+              borderRadius: "50%",
+              background: "#ff4d4f",
+              boxShadow: "0 0 8px rgba(255,0,0,0.8)",
+            }}
+          />
+        )}
       </Link>
     );
   };
 
-  return (
-    <div style={{ width: 270, background: theme.colors.surface, borderRight: `1px solid ${theme.colors.border}`, display: "flex", flexDirection: "column", height: "100%" }}>
-      <div style={{ padding: theme.spacing.lg, borderBottom: `1px solid ${theme.colors.border}`, display: "flex", flexDirection: "column", alignItems: "center", gap: 6, background: theme.colors.surfaceAlt }}>
-        <img src={branding.sidebarLogoSrc} alt={branding.logoAlt} style={{ height: 40 }} />
-        <span style={{ fontSize: 11, color: theme.colors.textSecondary, letterSpacing: 1 }}>NAVIGATION</span>
+  const sectionTitle = (title: string) =>
+    isExpanded ? (
+      <div
+        style={{
+          fontSize: 10,
+          color: ACCENT,
+          margin: "16px 8px 8px",
+          letterSpacing: "1.5px",
+          fontWeight: 600,
+          textShadow: "0 0 6px rgba(17,193,202,0.6)",
+        }}
+      >
+        {title}
       </div>
+    ) : null;
+
+  return (
+    <div
+      style={{
+        width: isExpanded ? 260 : 68,
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        overflow: "hidden",
+        transition: "width 0.25s ease",
+        background: isDark
+          ? "linear-gradient(180deg, #060c18 0%, #081826 100%)"
+          : "var(--surface)",
+        borderRight: `1px solid ${theme.colors.border}`,
+      }}
+    >
+      <div
+        style={{
+          padding: isExpanded ? "20px" : "16px 8px",
+          borderBottom: `1px solid ${theme.colors.border}`,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 10,
+          minHeight: isExpanded ? 104 : 72,
+          boxSizing: "border-box",
+        }}
+      >
+        <img
+          src={branding.sidebarLogoSrc}
+          alt={branding.logoAlt}
+          style={{
+            height: isExpanded ? 44 : 34,
+            maxWidth: isExpanded ? 120 : 42,
+            objectFit: "contain",
+            filter: "drop-shadow(0 0 8px rgba(17,193,202,0.6))",
+            transition: "all 0.25s ease",
+          }}
+        />
+
+        {isExpanded && (
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 18,
+              height: 18,
+              borderRadius: "50%",
+              border: `1px solid ${ACCENT}`,
+              color: ACCENT,
+              fontSize: 10,
+              fontWeight: 700,
+              textShadow: "0 0 6px rgba(17,193,202,0.6)",
+              boxShadow: "0 0 6px rgba(17,193,202,0.5)",
+              background: "rgba(17,193,202,0.08)",
+            }}
+          >
+            i
+          </span>
+        )}
+      </div>
+
       <div
         style={{
           flex: 1,
-          padding: theme.spacing.md,
+          padding: isExpanded ? 12 : "12px 8px",
+          overflowY: "auto",
+          overflowX: "hidden",
         }}
       >
-        {/* ADMIN */}
         {user?.role === "ADMIN" && (
           <>
+            {sectionTitle("ADMIN")}
             {navItem("/admin/command-center", "Command Center", LayoutDashboard)}
-            {navItem("/admin/users", "Identity and Access", Users)}
-            {navItem("/admin/assets", "Assets and Systems", Database)}
-            {navItem("/admin/geospatial", "Geospatial Sources", Map)}
+            {navItem("/admin/alerts", "Alerts", Bell, 5)}
+            {navItem("/admin/users", "Identity & Access", Users)}
+            {navItem("/admin/assets", "Assets & Systems", Database)}
+            {navItem("/admin/geospatial", "Geospatial", Map)}
           </>
         )}
 
-        {/* OPERATOR */}
         {user?.role === "OPERATOR" && (
           <>
-            {navItem("/operator/command-center", "Command Center", LayoutDashboard)}
+            {sectionTitle("OPERATOR")}
+            {navItem(
+              "/operator/command-center",
+              "Command Center",
+              LayoutDashboard
+            )}
             {navItem("/operator/dashboard", "Operator Dashboard", Radio)}
+            {navItem("/operator/alerts", "Alerts", Bell, 5)}
             {navItem("/operator/map", "Tactical Map", Map)}
-            {navItem("/operator/signal-analyzer", "ESM Signal Analyzer", Signal)}
+            {navItem("/operator/signal-analyzer", "Signal Analyzer", Signal)}
           </>
         )}
 

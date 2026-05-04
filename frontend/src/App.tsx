@@ -336,6 +336,8 @@ const TelecomIntelligencePage = lazy(() => import("./pages/TelecomIntelligencePa
 const DFIntelligencePage = lazy(() => import("./pages/operator/DFIntelligencePage"));
 const DeviceSelectorPage = lazy(() => import("./pages/operator/DeviceSelectorPage"));
 const ForbiddenPage = lazy(() => import("./pages/ForbiddenPage"));
+const AlertDashboard = lazy(() => import("./features/alertPanel/pages/AlertDashboard"));
+
 
 function RouteFallback() {
   return <div style={{ minHeight: "100vh", background: "#071120" }} />;
@@ -345,30 +347,23 @@ function RouteFallback() {
 function FallbackRedirect() {
   const { user } = useAuth();
 
-//   if (!user) {
-//     return <Navigate to="/login" replace />;
-//   }
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
 
-//   return <Navigate to={user.role === "ADMIN" ? "/admin" : "/operator/df-intelligence"} replace />;
-// }
+  if (user.role === "ADMIN") {
+    return <Navigate to="/admin" replace />;
+  }
 
-if (!user) {
-  return <Navigate to="/login" replace />;
-}
+  if ((user.role as string) === "OPERATOR2") {
+    return <Navigate to="/operator2/dashboard" replace />;
+  }
 
-if (user.role === "ADMIN") {
-  return <Navigate to="/admin" replace />;
-}
+  if (user.role === "SUPERVISOR") {
+    return <Navigate to="/operator/df-intelligence" replace />;
+  }
 
-if (user.role === "OPERATOR2") {
-  return <Navigate to="/operator2/dashboard" replace />;
-}
-
-if (user.role === "SUPERVISOR") {
   return <Navigate to="/operator/df-intelligence" replace />;
-}
-
-return <Navigate to="/operator/df-intelligence" replace />;
 }
 
 export default function App() {
@@ -494,15 +489,32 @@ export default function App() {
               }
             />
 
-            <Route
+            {/* <Route
               path="/operator/alerts"
               element={
                 <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                   <Navigate to="/operator/command-center?section=alerts" replace />
                 </ProtectedRoute>
               }
-            />
+            /> */}
 
+            <Route
+  path="/operator/alerts"
+  element={
+    <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+      <AlertDashboard />
+    </ProtectedRoute>
+  }
+/>
+
+<Route
+  path="/admin/alerts"
+  element={
+    <ProtectedRoute requiredRoles={["ADMIN"]}>
+      <AlertDashboard />
+    </ProtectedRoute>
+  }
+/>
             <Route
               path="/operator/tcp-client"
               element={
