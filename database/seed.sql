@@ -134,6 +134,10 @@ VALUES (
 )
 ON CONFLICT (username) DO NOTHING;
 
+-- ============================================================
+-- ASSETS: All field entities (sensors, relays, jammers, vehicles, etc.)
+-- CHANGES BEGIN: Added 5 vehicle assets at the end of this block
+-- ============================================================
 INSERT INTO assets (name, type, status, location)
 VALUES
     (
@@ -177,8 +181,52 @@ VALUES
         'DIRECTION_FINDER',
         'ACTIVE',
         ST_GeogFromText('SRID=4326;POINT(77.5720 12.9750)')
+    ),
+    -- ADDED: Vehicle assets
+    (
+        'Armored Unit 01',
+        'VEHICLE_ARMORED',
+        'ACTIVE',
+        ST_GeogFromText('SRID=4326;POINT(77.6050 12.9720)')
+    ),
+    (
+        'Patrol Car 01',
+        'VEHICLE_PATROL',
+        'ACTIVE',
+        ST_GeogFromText('SRID=4326;POINT(77.6120 12.9680)')
+    ),
+    (
+        'Truck Unit 01',
+        'VEHICLE_TRUCK',
+        'ACTIVE',
+        ST_GeogFromText('SRID=4326;POINT(77.5980 12.9650)')
+    ),
+    (
+        'Medical Unit 01',
+        'VEHICLE_MEDICAL',
+        'ACTIVE',
+        ST_GeogFromText('SRID=4326;POINT(77.5900 12.9710)')
+    ),
+    (
+        'Convoy Lead 01',
+        'VEHICLE_CONVOY',
+        'ACTIVE',
+        ST_GeogFromText('SRID=4326;POINT(77.6200 12.9740)')
     )
+-- CHANGES END
 ON CONFLICT (name) DO NOTHING;
+
+-- ============================================================
+-- ADDED: Set all vehicle assets as online in asset_live_status
+-- ============================================================
+INSERT INTO asset_live_status (
+    asset_id, online, last_seen
+)
+SELECT id, TRUE, NOW()
+FROM assets
+WHERE type LIKE 'VEHICLE_%'
+ON CONFLICT DO NOTHING;
+-- ============================================================
 
 INSERT INTO jammer_profiles (
     asset_id,

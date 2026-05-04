@@ -21,6 +21,7 @@ from app.database import engine
 from app.routers import (
     alerts_router,
     assets_router,
+    vehicle_router,
     audit_router,
     auth_router,
     cdr_router,
@@ -42,7 +43,8 @@ from app.routers import (
 )
 from app.routers.websocket_router import router as websocket_router
 from app.routers.signal_stream_router import router as signal_stream_router
-# from app.services.tcp_server import start_tcp_server
+from app.services.tcp_server import start_tcp_server
+from app.services.vehicle_tcp_server import start_vehicle_tcp_server
 from app.services.signal_analyzer_tcp_ingest import start_signal_analyzer_tcp_server
 from app.integrations.kafka.kafka_consumer import kafka_listener
 
@@ -68,6 +70,7 @@ app.include_router(users_router.router)
 app.include_router(roles_router.router)
 app.include_router(permissions_router.router)
 app.include_router(assets_router.router)
+app.include_router(vehicle_router.router)
 app.include_router(rf_router.router)
 app.include_router(reports_router.router)
 app.include_router(decodio_router.router)
@@ -140,9 +143,10 @@ async def startup_services() -> None:
     await initialize_runtime_services(app)
     # threading.Thread(target=start_tcp_server, daemon=True).start()
     threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
-
+    threading.Thread(target=start_vehicle_tcp_server, daemon=True).start()
 
     asyncio.create_task(kafka_listener())
+
 # @app.on_event("startup")
 # async def startup_services() -> None:
 #     manager.loop = asyncio.get_running_loop()
@@ -190,6 +194,9 @@ async def websocket_rf(websocket: WebSocket):
     except:
         manager.disconnect(websocket)
 
+
+
+
 # ===============================
 # 🔥 NEW WEBSOCKET: ASSETS
 # ===============================
@@ -201,3 +208,55 @@ async def websocket_assets(websocket: WebSocket):
             await websocket.receive_text()
     except:
         manager.disconnect(websocket)
+
+# ===============================
+# 🔥 NEW WEBSOCKET: ASSETS
+# ===============================
+@app.websocket("/ws/assets")
+async def websocket_assets(websocket: WebSocket):
+    await manager.connect(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except:
+        manager.disconnect(websocket)
+
+
+# ===============================
+# 🚗 WEBSOCKET: VEHICLE LIVE FEED
+# ===============================
+@app.websocket("/ws/vehicles")
+async def websocket_vehicles(websocket: WebSocket):
+    from app.database import AsyncSessionLocal
+    from app.services.vehicle_service import get_live_vehicles
+    import asyncio
+
+    await websocket.accept()
+    try:
+        while True:
+            try:
+                async with AsyncSessionLocal() as db:
+                    rows = await get_live_vehicles(db)
+                    payload = [
+                        {
+                            "asset_id": str(r["asset_id"]),
+                            "name": r["name"],
+                            "type": r["type"],
+                            "lat": r["lat"],
+                            "lon": r["lon"],
+                            "speed_kmh": r["speed_kmh"],
+                            "heading_deg": r["heading_deg"],
+                            "battery_pct": r["battery_pct"],
+                            "ignition": r["ignition"],
+                            "online": r["online"],
+                            "last_seen": r["last_seen"].isoformat() if r["last_seen"] else None,
+                        }
+                        for r in rows
+                        if r["lat"] is not None and r["lon"] is not None
+                    ]
+                await websocket.send_json(payload)
+            except Exception as e:
+                print(f"⚠️ WS vehicle push error: {e}")
+            await asyncio.sleep(2)
+    except Exception:
+        pass
