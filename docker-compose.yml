@@ -52,12 +52,28 @@ services:
   #     --port 8000
  
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev 
     container_name: c2_frontend
     restart: always
     ports:
-      - "3000:80"
-    # depends_on:
+      - "3000:3000"
+
+    volumes:
+    - ./frontend:/app
+    - /app/node_modules
+    command: npm run dev
+    # develop:
+    #   watch:
+    #     - action: sync
+    #       path: ./frontend
+    #       target: /app
+    #       ignore:
+    #         - node_modules/
+    #     - action: rebuild
+    #       path: ./frontend/package.json
+    #   # depends_on:
     #   - backend
 
   zookeeper:
