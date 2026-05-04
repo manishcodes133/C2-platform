@@ -101,7 +101,9 @@ import { triangulate,
   systemColor,type Station } from "../features/df-intelligence/utils/triangulation";
 
 // import { useDFContext } from "../context/DFContext";
-import { useDFContext } from "../features/df-intelligence/context/DFContext";
+ import { useDFContext } from "../features/df-intelligence/context/DFContext";
+
+
 
 const ASSET_ICON_COLOR_OVERRIDES_KEY =
   "ui.operator.map.assetIconColorOverrides";
@@ -1070,8 +1072,8 @@ export default function MapView({
   initialShowSignals = true,
 }: Props) {
 
-  const { latestBySystem, systemIds, selectedSystems } =
-      useDFContext();
+  
+  const { latestBySystem, systemIds, selectedSystems } = useDFContext();
 
   const { mode } = useTheme();
   const defaultCenter = DELHI_CENTER;
@@ -1084,27 +1086,26 @@ export default function MapView({
   
 
   const activeIds =
-      selectedSystems.length > 0 ? selectedSystems : systemIds;
+  (selectedSystems?.length ?? 0) > 0 ? selectedSystems : systemIds;
    
-    const stations: Station[] = activeIds
-      .map((sid) => {
-        const r = latestBySystem[sid];
-        if (!r) return null;
-   
-        const lat = Number(r.lat);
-        const lon = Number(r.lon);
-       
-   
-        if (isNaN(lat) || isNaN(lon)) return null;
-   
-        return {
-          system_id: sid,
-          lat,
-          lon,
-          bearing: r.doa,
-        };
-      })
-      .filter(Boolean) as Station[];
+  const stations: Station[] = activeIds
+  .map((sid) => {
+    const r = latestBySystem[sid];
+    if (!r) return null;
+
+    const lat = Number(r.lat);
+    const lon = Number(r.lon);
+
+    if (isNaN(lat) || isNaN(lon)) return null;
+
+    return {
+      system_id: sid,
+      lat,
+      lon,
+      bearing: r.doa,
+    };
+  })
+  .filter(Boolean) as Station[];
 
 
   // 👇 ADD THIS HERE
@@ -1785,6 +1786,7 @@ export default function MapView({
 //     });
 // }, [latestBySystem]);
 
+console.log("STATIONS:", stations);
   return (
     <div
       style={
@@ -1860,8 +1862,8 @@ export default function MapView({
 
           // <DFLines stations={stations} systemIds={systemIds} />
         )}
+        
         <DFLines stations={stations} systemIds={systemIds} />
-        console.log(stations);
 
         {showAssets &&
           visibleAssets.map((asset) => {

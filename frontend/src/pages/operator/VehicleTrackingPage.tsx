@@ -2,6 +2,7 @@ import AppLayout from "../../components/layout/AppLayout";
 import PageContainer from "../../components/layout/PageContainer";
 import VehicleTrackingDashboard from "../../features/vehicle-tracking/VehicleTrackingDashboard";
 import { useTheme } from "../../context/ThemeContext";
+import { DFProvider } from "../../features/df-intelligence/context/DFContext";
 
 export default function VehicleTrackingPage() {
   const { theme } = useTheme();
@@ -18,7 +19,9 @@ export default function VehicleTrackingPage() {
           display: "flex",
           flexDirection: "column",
         }}>
-          <VehicleTrackingDashboard />
+          <DFProvider>
+            <VehicleTrackingDashboard />
+          </DFProvider>
         </div>
       </PageContainer>
     </AppLayout>
