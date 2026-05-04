@@ -960,7 +960,7 @@ export default function MapView({
     null,
   );
 
-  console.log("DF LINES IN MAPVIEW:", dfBearingLines);
+  
 
   // 👇 ADD THIS HERE
   function getColorFromId(id: string) {
@@ -1717,7 +1717,7 @@ export default function MapView({
               <Marker
                 key={asset.id}
                 position={[asset.latitude, asset.longitude]}
-                icon={buildAssetIcon(assetSettings, markerStatus, mapZoom)}
+                icon={buildAssetIcon(assetSettings, markerStatus, mapZoom, asset.type)}
               >
                 <Popup className={isJammer ? "jammer-flash-popup" : undefined}>
                   <div

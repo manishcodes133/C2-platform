@@ -77,6 +77,7 @@ class Asset(Base):
     name = Column(String)
     type = Column(String)
     status = Column(String)
+    device_code = Column(String, unique=True, nullable=True, index=True)
     location = Column(Geography("POINT", srid=4326))
     height_m = Column(Float)
     range_m = Column(Float)
@@ -588,3 +589,42 @@ class SignalLog(Base):
     is_fake = Column(Boolean, default=False)
     detected_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
+#manish changes 
+class AssetPosition(Base):
+    __tablename__ = "asset_positions"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False, index=True)
+    location = Column(Geography("POINT", srid=4326), nullable=False)
+    speed_kmh = Column(Float)
+    heading_deg = Column(Float)
+    battery_pct = Column(Integer)
+    ignition = Column(Boolean)
+    device_health = Column(String)
+    detected_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), index=True)
+
+
+class AssetLiveStatus(Base):
+    __tablename__ = "asset_live_status"
+
+    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id"), primary_key=True)
+    location = Column(Geography("POINT", srid=4326))
+    speed_kmh = Column(Float)
+    heading_deg = Column(Float)
+    battery_pct = Column(Integer)
+    ignition = Column(Boolean)
+    online = Column(Boolean, default=True)
+    last_seen = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class AssetEvent(Base):
+    __tablename__ = "asset_events"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id"), index=True)
+    event_type = Column(String, nullable=False)
+    severity = Column(String, nullable=False)
+    details = Column(JSONB, default=dict)
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())

@@ -28,6 +28,8 @@ import {
   subscribeDashboardSimulation,
   type DashboardSimulationSnapshot,
 } from "../../features/signal-simulation/state/dashboardSimulationBridge";
+import { getLiveVehicles } from "../../api/vehicles";
+import { mapVehicleToAsset } from "../../features/vehicle-tracking/utils";
 
 // ============================================================================
 // DF BEARING UTILITIES & TYPES
@@ -231,6 +233,7 @@ export default function OperatorMapPage() {
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   
   const [assets, setAssets] = useState<AssetRecord[]>([]);
+  const [vehicleAssets, setVehicleAssets] = useState<AssetRecord[]>([]);
   const [jammerProfiles, setJammerProfiles] = useState<JammerProfileRecord[]>([]);
   const [jammerActionAssetId, setJammerActionAssetId] = useState<string | null>(null);
   const [jammerToast, setJammerToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
@@ -449,6 +452,18 @@ export default function OperatorMapPage() {
       setHeatCells(heatRes.data);
       setTcpRecentMessages(tcpStatusRes?.data?.recent_messages ?? []);
       setLoadWarnings(warnings);
+
+      // Fetch live vehicles and merge as assets for the tactical map
+      try {
+        const vehiclesRes = await getLiveVehicles();
+        setVehicleAssets(
+          vehiclesRes.data
+            .filter((v) => v.lat != null && v.lon != null)
+            .map(mapVehicleToAsset)
+        );
+      } catch {
+        // Non-fatal — vehicles simply won't appear on the tactical map
+      }
     } catch (err: any) {
       if (err?.response?.status === 401) {
         // Interceptor will redirect; suppress the error banner
@@ -470,9 +485,25 @@ export default function OperatorMapPage() {
     const tcpInterval = setInterval(() => {
       refreshTcpStatus();
     }, TCP_STATUS_REFRESH_MS);
+
+    // Refresh vehicle positions every 3 seconds independently
+    const vehicleInterval = setInterval(async () => {
+      try {
+        const vehiclesRes = await getLiveVehicles();
+        setVehicleAssets(
+          vehiclesRes.data
+            .filter((v) => v.lat != null && v.lon != null)
+            .map(mapVehicleToAsset)
+        );
+      } catch {
+        // non-fatal
+      }
+    }, 3000);
+
     return () => {
       clearInterval(interval);
       clearInterval(tcpInterval);
+      clearInterval(vehicleInterval);
       ws.close();
     };
   }, [load, refreshTcpStatus]);
@@ -580,7 +611,11 @@ export default function OperatorMapPage() {
     });
   }, [assets, selectedAssetIds, selectedAssetTypes, showAllAssets]);
 
-  const mapAssets = filteredAssets;
+  // Merge filtered non-vehicle assets with live vehicle assets for the tactical map
+  const mapAssets = useMemo(
+    () => [...filteredAssets, ...vehicleAssets],
+    [filteredAssets, vehicleAssets],
+  );
   const mapAlerts = simulationMode ? simulationSnapshot?.alerts ?? [] : alerts;
   const mapSignals = simulationMode ? simulationSnapshot?.signals ?? [] : signals;
   const mapHeatCells = simulationMode ? simulationSnapshot?.heatCells ?? [] : heatCells;

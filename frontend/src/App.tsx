@@ -335,6 +335,7 @@ const GeospatialSourcesPage = lazy(() => import("./pages/admin/GeospatialSources
 const TelecomIntelligencePage = lazy(() => import("./pages/TelecomIntelligencePage"));
 const DFIntelligencePage = lazy(() => import("./pages/operator/DFIntelligencePage"));
 const DeviceSelectorPage = lazy(() => import("./pages/operator/DeviceSelectorPage"));
+const VehicleTrackingPage = lazy(() => import("./pages/operator/VehicleTrackingPage"));
 const ForbiddenPage = lazy(() => import("./pages/ForbiddenPage"));
 
 function RouteFallback() {
@@ -616,6 +617,15 @@ export default function App() {
               element={
                 <ProtectedRoute requiredPermission="crfs:read">
                   <DFIntelligencePage />
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/operator/vehicle-tracking"
+              element={
+                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                  <VehicleTrackingPage />
                 </ProtectedRoute>
               }
             />

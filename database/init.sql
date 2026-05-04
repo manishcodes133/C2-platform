@@ -377,3 +377,49 @@ CREATE TABLE audit_logs (
     details JSONB DEFAULT '{}'::jsonb,
     timestamp TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- =========================
+-- NEW VEHICLE TRACKING TABLES
+-- =========================
+
+-- Asset Positions: Historical movement tracking
+CREATE TABLE asset_positions (
+    id BIGSERIAL PRIMARY KEY,
+    asset_id UUID NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+    location GEOGRAPHY(POINT,4326) NOT NULL,
+    speed_kmh DOUBLE PRECISION,
+    heading_deg DOUBLE PRECISION,
+    battery_pct INTEGER,
+    ignition BOOLEAN,
+    device_health VARCHAR(20),
+    detected_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_asset_positions_asset_time
+ON asset_positions(asset_id, detected_at DESC);
+
+CREATE INDEX idx_asset_positions_location
+ON asset_positions USING GIST(location);
+
+-- Asset Live Status: Current state cache
+CREATE TABLE asset_live_status (
+    asset_id UUID PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
+    location GEOGRAPHY(POINT,4326),
+    speed_kmh DOUBLE PRECISION,
+    heading_deg DOUBLE PRECISION,
+    battery_pct INTEGER,
+    ignition BOOLEAN,
+    online BOOLEAN DEFAULT TRUE,
+    last_seen TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Asset Events: Vehicle-specific operational events
+CREATE TABLE asset_events (
+    id BIGSERIAL PRIMARY KEY,
+    asset_id UUID REFERENCES assets(id) ON DELETE CASCADE,
+    event_type VARCHAR(50) NOT NULL,
+    severity VARCHAR(20) NOT NULL,
+    details JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
