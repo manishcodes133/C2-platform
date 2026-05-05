@@ -210,13 +210,13 @@ function extractApiErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-const resolveAlertsWsUrl = () => {
-  if (typeof window === "undefined") {
-    return "ws://localhost:8000/ws/alerts";
-  }
-  const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${wsProtocol}//${window.location.hostname}:8000/ws/alerts`;
-};
+// const resolveAlertsWsUrl = () => {
+//   if (typeof window === "undefined") {
+//     return "ws://localhost:8000/ws/alerts";
+//   }
+//   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+//   return `${wsProtocol}//${window.location.hostname}:8000/ws/alerts`;
+// };
 
 const resolveAssetsWsUrl = () => {
   if (typeof window === "undefined") {
@@ -606,8 +606,8 @@ export default function OperatorMapPage() {
 
   useEffect(() => {
     load();
-    const ws = new WebSocket(resolveAlertsWsUrl());
-    ws.onmessage = () => load();
+    // const ws = new WebSocket(resolveAlertsWsUrl());
+    // ws.onmessage = () => load();
 
     const interval = setInterval(load, 15000);
     const tcpInterval = setInterval(() => {
@@ -632,7 +632,7 @@ export default function OperatorMapPage() {
       clearInterval(interval);
       clearInterval(tcpInterval);
       clearInterval(vehicleInterval);
-      ws.close();
+      // ws.close();
     };
   }, [load, refreshTcpStatus]);
 

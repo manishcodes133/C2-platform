@@ -160,7 +160,7 @@ function MapCenterController({
   onZoomChange,
   shouldFollowCenter,
 }: {
-  center: [number, number];
+  center: [number, number] | undefined;
   onZoomChange: (zoom: number) => void;
   shouldFollowCenter: boolean;
 }) {
@@ -173,11 +173,18 @@ function MapCenterController({
   });
 
   useEffect(() => {
-    if (!shouldFollowCenter) {
+    if (!shouldFollowCenter || !center) return;
+
+    const [lat, lng] = center;
+
+    // 🚨 critical safety check
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      console.warn("Invalid center:", center);
       return;
     }
-    map.setView(center, map.getZoom());
-  }, [center[0], center[1], map, shouldFollowCenter]);
+
+    map.setView([lat, lng], map.getZoom());
+  }, [center, map, shouldFollowCenter]); // ✅ FIXED
 
   useEffect(() => {
     onZoomChange(map.getZoom());
@@ -1052,6 +1059,30 @@ function DFLines({
 }
  
 
+function toLatLngTuple(value: number[] | undefined): [number, number] | undefined {
+  if (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    Number.isFinite(value[0]) &&
+    Number.isFinite(value[1])
+  ) {
+    return [value[0], value[1]];
+  }
+  return undefined;
+}
+
+function safePoint(lat: any, lng: any): [number, number] | null {
+  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+    return [lat, lng];
+  }
+  return null;
+}
+
+function isValidLatLng(lat: any, lng: any): lat is number {
+  return Number.isFinite(lat) && Number.isFinite(lng);
+}
+
+
 export default function MapView({
   assets = [],
   alerts = [],
@@ -1261,31 +1292,38 @@ export default function MapView({
       return {};
     }
   });
+  
   const [jammerControlByAssetId, setJammerControlByAssetId] = useState<
     Record<string, JammerPopupControlState>
   >({});
   const [currentView, setCurrentView] = useState<SavedMapView | null>(null);
-  const [savedView, setSavedView] = useState<SavedMapView | null>(() => {
-    try {
-      const raw = localStorage.getItem(MAP_SAVED_VIEW_KEY);
-      if (!raw) {
-        return null;
-      }
-      const parsed = JSON.parse(raw) as SavedMapView;
-      if (
-        Array.isArray(parsed.center) &&
-        parsed.center.length === 2 &&
-        typeof parsed.center[0] === "number" &&
-        typeof parsed.center[1] === "number" &&
-        typeof parsed.zoom === "number"
-      ) {
-        return parsed;
-      }
-      return null;
-    } catch {
-      return null;
+const [savedView, setSavedView] = useState<SavedMapView | null>(() => {
+  try {
+    const raw = localStorage.getItem(MAP_SAVED_VIEW_KEY);
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw);
+
+    // 🚨 Strict validation (don’t trust localStorage)
+    if (
+      parsed &&
+      Array.isArray(parsed.center) &&
+      parsed.center.length === 2 &&
+      Number.isFinite(parsed.center[0]) &&
+      Number.isFinite(parsed.center[1]) &&
+      Number.isFinite(parsed.zoom)
+    ) {
+      return {
+        center: [parsed.center[0], parsed.center[1]],
+        zoom: parsed.zoom,
+      };
     }
-  });
+
+    return null;
+  } catch {
+    return null;
+  }
+});
 
   useEffect(() => {
     if (savedView) {
@@ -1573,9 +1611,20 @@ export default function MapView({
     ],
   );
   const hasSavedView = savedView !== null;
-  const initialMapCenter: [number, number] = hasSavedView
-    ? (savedView as SavedMapView).center
-    : mapCenter;
+const safeInitialCenter: [number, number] = (() => {
+  const candidate = hasSavedView ? savedView?.center : mapCenter;
+
+  if (
+    Array.isArray(candidate) &&
+    candidate.length === 2 &&
+    Number.isFinite(candidate[0]) &&
+    Number.isFinite(candidate[1])
+  ) {
+    return [candidate[0], candidate[1]];
+  }
+
+  return [28.6139, 77.2090]; // fallback (Delhi)
+})();
   const initialMapZoom = hasSavedView ? (savedView as SavedMapView).zoom : 13;
   const selectedBaseMap =
     BASE_MAP_OPTIONS.find((option) => option.id === baseMapId) ??
@@ -1764,6 +1813,11 @@ export default function MapView({
   ]);
 
 
+const assetPoint = safePoint(
+  visibleAssets[0]?.latitude,
+  visibleAssets[0]?.longitude
+);
+
 //   const dfBearingLines = useMemo(() => {
 //   return Object.values(latestBySystem)
 //     .filter((rec) => !isNaN(rec.doa))
@@ -1802,15 +1856,13 @@ console.log("STATIONS:", stations);
         } as React.CSSProperties
       }
     >
-      <MapContainer
-        className={mapDarkFilterClass}
-        center={initialMapCenter}
-        zoom={initialMapZoom}
-        zoomControl={false}
-        style={{ height: "100%", width: "100%" }}
-
-        
-      >
+   <MapContainer
+  className={mapDarkFilterClass}
+ center={safeInitialCenter}
+  zoom={initialMapZoom ?? 10}
+  zoomControl={false}
+  style={{ height: "100%", width: "100%" }}
+>
         <MapCenterController
           center={mapCenter}
           onZoomChange={setMapZoom}
@@ -1866,35 +1918,45 @@ console.log("STATIONS:", stations);
         <DFLines stations={stations} systemIds={systemIds} />
 
         {showAssets &&
-          visibleAssets.map((asset) => {
-            const assetTypeKey = (asset.type ?? "UNKNOWN").trim().toUpperCase();
-            const jammerLifecycleState =
-              jammerLifecycleByAssetId[asset.id] ?? "ACTIVE_SERVICE";
-            const isJammer = assetTypeKey === "JAMMER";
-            const isJamming = jammerLifecycleState.toUpperCase() === "JAMMING";
-            const actionPending = jammerActionInProgressId === asset.id;
-            const markerStatus =
-              isJammer && isJamming ? "JAMMING" : asset.status;
-            const baseAssetSettings = getAssetTypeSettings(asset.type);
-            const overrideColor = assetIconColorOverrides[assetTypeKey];
-            const assetSettings = {
-              ...baseAssetSettings,
-              markerColor:
-                overrideColor ??
-                (assetTypeKey === "DIRECTION_FINDER"
-                  ? dfRangeColor
-                  : baseAssetSettings.markerColor),
-            } as AssetTypeSettings;
-            const jammerControl =
-              jammerControlByAssetId[asset.id] ??
-              DEFAULT_JAMMER_POPUP_CONTROL_STATE;
+         visibleAssets.map((asset) => {
+  // 🚨 CRITICAL FIX
+  if (!Number.isFinite(asset.latitude) || !Number.isFinite(asset.longitude)) {
+    console.warn("❌ Skipping invalid asset:", asset);
+    return null;
+  }
 
-            return (
-              <Marker
-                key={asset.id}
-                position={[asset.latitude, asset.longitude]}
-                icon={buildAssetIcon(assetSettings, markerStatus, mapZoom, asset.type)}
-              >
+  const assetTypeKey = (asset.type ?? "UNKNOWN").trim().toUpperCase();
+  const jammerLifecycleState =
+    jammerLifecycleByAssetId[asset.id] ?? "ACTIVE_SERVICE";
+  const isJammer = assetTypeKey === "JAMMER";
+  const isJamming = jammerLifecycleState.toUpperCase() === "JAMMING";
+  const actionPending = jammerActionInProgressId === asset.id;
+  const markerStatus =
+    isJammer && isJamming ? "JAMMING" : asset.status;
+
+  const baseAssetSettings = getAssetTypeSettings(asset.type);
+  const overrideColor = assetIconColorOverrides[assetTypeKey];
+
+  const assetSettings = {
+    ...baseAssetSettings,
+    markerColor:
+      overrideColor ??
+      (assetTypeKey === "DIRECTION_FINDER"
+        ? dfRangeColor
+        : baseAssetSettings.markerColor),
+  } as AssetTypeSettings;
+
+  const jammerControl =
+    jammerControlByAssetId[asset.id] ??
+    DEFAULT_JAMMER_POPUP_CONTROL_STATE;
+
+  return (
+    <Marker
+      key={asset.id}
+      position={[asset.latitude, asset.longitude]}
+      icon={buildAssetIcon(assetSettings, markerStatus, mapZoom, asset.type)}
+    >
+                
                 <Popup className={isJammer ? "jammer-flash-popup" : undefined}>
                   <div
                     style={{
