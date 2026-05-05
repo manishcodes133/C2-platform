@@ -1109,6 +1109,7 @@ export default function MapView({
   const { mode } = useTheme();
   const defaultCenter = DELHI_CENTER;
   const [blinkOn, setBlinkOn] = useState(true);
+  const [highlightedAssetId, setHighlightedAssetId] = useState<string | null>(null);
   const [mapZoom, setMapZoom] = useState(13);
   const [mousePosition, setMousePosition] = useState<[number, number] | null>(
     null,
@@ -1950,144 +1951,217 @@ console.log("STATIONS:", stations);
     jammerControlByAssetId[asset.id] ??
     DEFAULT_JAMMER_POPUP_CONTROL_STATE;
 
-  return (
-    <Marker
-      key={asset.id}
-      position={[asset.latitude, asset.longitude]}
-      icon={buildAssetIcon(assetSettings, markerStatus, mapZoom, asset.type)}
-    >
-                
-                <Popup className={isJammer ? "jammer-flash-popup" : undefined}>
-                  <div
-                    style={{
-                      minWidth: isJammer ? 280 : 200,
-                      color: "#f8fafc",
-                      fontFamily: "'Inter', 'Segoe UI', sans-serif",
-                      background: "rgba(15, 23, 42, 0.95)", // Deep navy glass effect
-                      padding: "12px",
-                      borderRadius: "8px",
-                      boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.5)",
-                      border: "1px solid rgba(56, 189, 248, 0.3)",
-                    }}
-                  >
-                    {/* Header Section */}
+            return (
+              <Fragment key={asset.id}>
+                <Marker
+                  key={asset.id}
+                  position={[asset.latitude, asset.longitude]}
+                  icon={buildAssetIcon(assetSettings, markerStatus, mapZoom)}
+                  zIndexOffset={highlightedAssetId === asset.id ? 1000 : 0}
+                >
+                  <Popup className={isJammer ? "jammer-flash-popup" : undefined}>
                     <div
                       style={{
-                        marginBottom: "10px",
-                        borderBottom: "1px solid rgba(56, 189, 248, 0.2)",
-                        paddingBottom: "8px",
+                        minWidth: isJammer ? 280 : 200,
+                        color: "#f8fafc",
+                        fontFamily: "'Inter', 'Segoe UI', sans-serif",
+                        background: "rgba(15, 23, 42, 0.95)", // Deep navy glass effect
+                        padding: "12px",
+                        borderRadius: "8px",
+                        boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.5)",
+                        border: "1px solid rgba(56, 189, 248, 0.3)",
                       }}
                     >
-                      <strong
-                        style={{
-                          color: "#38bdf8",
-                          fontSize: "15px",
-                          letterSpacing: "0.5px",
-                          textTransform: "uppercase",
-                        }}
-                      >
-                        {asset.name}
-                      </strong>
-                    </div>
-
-                    {/* Metadata Grid */}
-                    <div style={{ display: "grid", gap: "6px" }}>
+                      {/* Header Section */}
                       <div
                         style={{
-                          fontSize: "12px",
-                          display: "flex",
-                          justifyContent: "space-between",
+                          marginBottom: "10px",
+                          borderBottom: "1px solid rgba(56, 189, 248, 0.2)",
+                          paddingBottom: "8px",
                         }}
                       >
-                        <span style={{ color: "#94a3b8" }}>Type:</span>
-                        <span style={{ fontWeight: 500 }}>
-                          {asset.type ?? "UNKNOWN"}
-                        </span>
-                      </div>
-
-                      <div
-                        style={{
-                          fontSize: "12px",
-                          display: "flex",
-                          justifyContent: "space-between",
-                        }}
-                      >
-                        <span style={{ color: "#94a3b8" }}>Status:</span>
-                        <span
+                        <strong
                           style={{
-                            color:
-                              asset.status === "ACTIVE" ? "#4ade80" : "#fb7185",
-                            fontWeight: "bold",
-                            fontSize: "11px",
-                            background:
-                              asset.status === "ACTIVE"
-                                ? "rgba(74, 222, 128, 0.1)"
-                                : "rgba(251, 113, 133, 0.1)",
-                            padding: "1px 6px",
-                            borderRadius: "10px",
+                            color: "#38bdf8",
+                            fontSize: "15px",
+                            letterSpacing: "0.5px",
+                            textTransform: "uppercase",
                           }}
                         >
-                          {asset.status}
-                        </span>
+                          {asset.name}
+                        </strong>
                       </div>
 
-                      <div
-                        style={{
-                          fontSize: "12px",
-                          display: "flex",
-                          justifyContent: "space-between",
-                        }}
-                      >
-                        <span style={{ color: "#94a3b8" }}>Profile:</span>
-                        <span style={{ color: "#e2e8f0" }}>
-                          {assetSettings.label}
-                        </span>
-                      </div>
-
-                      {isJammer && (
+                      {/* Metadata Grid */}
+                      <div style={{ display: "grid", gap: "6px" }}>
                         <div
                           style={{
-                            fontSize: "11px",
-                            fontWeight: "bold",
-                            marginTop: "4px",
-                            color: isJamming ? "#f87171" : "#38bdf8",
+                            fontSize: "12px",
                             display: "flex",
-                            alignItems: "center",
-                            gap: "4px",
+                            justifyContent: "space-between",
                           }}
                         >
+                          <span style={{ color: "#94a3b8" }}>Type:</span>
+                          <span style={{ fontWeight: 500 }}>
+                            {asset.type ?? "UNKNOWN"}
+                          </span>
+                        </div>
+
+                        <div
+                          style={{
+                            fontSize: "12px",
+                            display: "flex",
+                            justifyContent: "space-between",
+                          }}
+                        >
+                          <span style={{ color: "#94a3b8" }}>Status:</span>
                           <span
                             style={{
-                              width: "6px",
-                              height: "6px",
-                              borderRadius: "50%",
-                              background: isJamming ? "#f87171" : "#38bdf8",
-                              boxShadow: isJamming ? "0 0 8px #ef4444" : "none",
+                              color:
+                                asset.status === "ACTIVE" ? "#4ade80" : "#fb7185",
+                              fontWeight: "bold",
+                              fontSize: "11px",
+                              background:
+                                asset.status === "ACTIVE"
+                                  ? "rgba(74, 222, 128, 0.1)"
+                                  : "rgba(251, 113, 133, 0.1)",
+                              padding: "1px 6px",
+                              borderRadius: "10px",
                             }}
-                          />
-                          State: {jammerLifecycleState}
+                          >
+                            {asset.status}
+                          </span>
                         </div>
-                      )}
-                    </div>
 
-                    {/* Controls Section */}
-                    {isJammer && onJammerToggle && (
-                      <div
-                        style={{
-                          marginTop: 12,
-                          display: "grid",
-                          gap: 10,
-                          borderTop: "1px solid rgba(56, 189, 248, 0.2)",
-                          paddingTop: 12,
-                        }}
-                      >
                         <div
                           style={{
-                            display: "grid",
-                            gridTemplateColumns: "1fr 1fr",
-                            gap: 8,
+                            fontSize: "12px",
+                            display: "flex",
+                            justifyContent: "space-between",
                           }}
                         >
+                          <span style={{ color: "#94a3b8" }}>Profile:</span>
+                          <span style={{ color: "#e2e8f0" }}>
+                            {assetSettings.label}
+                          </span>
+                        </div>
+
+                        {isJammer && (
+                          <div
+                            style={{
+                              fontSize: "11px",
+                              fontWeight: "bold",
+                              marginTop: "4px",
+                              color: isJamming ? "#f87171" : "#38bdf8",
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "4px",
+                            }}
+                          >
+                            <span
+                              style={{
+                                width: "6px",
+                                height: "6px",
+                                borderRadius: "50%",
+                                background: isJamming ? "#f87171" : "#38bdf8",
+                                boxShadow: isJamming ? "0 0 8px #ef4444" : "none",
+                              }}
+                            />
+                            State: {jammerLifecycleState}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Controls Section */}
+                      {isJammer && onJammerToggle && (
+                        <div
+                          style={{
+                            marginTop: 12,
+                            display: "grid",
+                            gap: 10,
+                            borderTop: "1px solid rgba(56, 189, 248, 0.2)",
+                            paddingTop: 12,
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "grid",
+                              gridTemplateColumns: "1fr 1fr",
+                              gap: 8,
+                            }}
+                          >
+                            <label
+                              style={{
+                                display: "grid",
+                                gap: 4,
+                                fontSize: 10,
+                                color: "#94a3b8",
+                                textTransform: "uppercase",
+                              }}
+                            >
+                              Module
+                              <select
+                                style={{
+                                  background: "#1e293b",
+                                  color: "#f8fafc",
+                                  border: "1px solid #334155",
+                                  borderRadius: "4px",
+                                  padding: "4px",
+                                  cursor: "pointer",
+                                  fontSize: "11px",
+                                }}
+                                value={jammerControl.moduleId}
+                                onChange={(event) =>
+                                  setJammerControlField(
+                                    asset.id,
+                                    "moduleId",
+                                    event.target.value,
+                                  )
+                                }
+                                disabled={actionPending}
+                              >
+                                {MODULE_ID_OPTIONS.map((moduleId) => (
+                                  <option key={moduleId} value={moduleId}>
+                                    {moduleId}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+
+                            <label
+                              style={{
+                                display: "grid",
+                                gap: 4,
+                                fontSize: 10,
+                                color: "#94a3b8",
+                                textTransform: "uppercase",
+                              }}
+                            >
+                              Freq (MHz)
+                              <input
+                                style={{
+                                  background: "#1e293b",
+                                  color: "#f8fafc",
+                                  border: "1px solid #334155",
+                                  borderRadius: "4px",
+                                  padding: "4px",
+                                  fontSize: "11px",
+                                }}
+                                type="number"
+                                step="0.1"
+                                value={jammerControl.frequency}
+                                onChange={(event) =>
+                                  setJammerControlField(
+                                    asset.id,
+                                    "frequency",
+                                    event.target.value,
+                                  )
+                                }
+                                disabled={actionPending}
+                              />
+                            </label>
+                          </div>
+
                           <label
                             style={{
                               display: "grid",
@@ -2097,7 +2171,7 @@ console.log("STATIONS:", stations);
                               textTransform: "uppercase",
                             }}
                           >
-                            Module
+                            Jamming Code
                             <select
                               style={{
                                 background: "#1e293b",
@@ -2108,153 +2182,98 @@ console.log("STATIONS:", stations);
                                 cursor: "pointer",
                                 fontSize: "11px",
                               }}
-                              value={jammerControl.moduleId}
+                              value={jammerControl.jammingCode}
                               onChange={(event) =>
                                 setJammerControlField(
                                   asset.id,
-                                  "moduleId",
+                                  "jammingCode",
                                   event.target.value,
                                 )
                               }
                               disabled={actionPending}
                             >
-                              {MODULE_ID_OPTIONS.map((moduleId) => (
-                                <option key={moduleId} value={moduleId}>
-                                  {moduleId}
+                              {JAMMING_CODE_OPTIONS.map((option) => (
+                                <option
+                                  key={option.code}
+                                  value={String(option.code)}
+                                >
+                                  {option.code} - {option.name}
                                 </option>
                               ))}
                             </select>
                           </label>
 
-                          <label
-                            style={{
-                              display: "grid",
-                              gap: 4,
-                              fontSize: 10,
-                              color: "#94a3b8",
-                              textTransform: "uppercase",
-                            }}
-                          >
-                            Freq (MHz)
-                            <input
-                              style={{
-                                background: "#1e293b",
-                                color: "#f8fafc",
-                                border: "1px solid #334155",
-                                borderRadius: "4px",
-                                padding: "4px",
-                                fontSize: "11px",
-                              }}
-                              type="number"
-                              step="0.1"
-                              value={jammerControl.frequency}
-                              onChange={(event) =>
-                                setJammerControlField(
-                                  asset.id,
-                                  "frequency",
-                                  event.target.value,
-                                )
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isJamming) {
+                                onJammerToggle(asset.id, "stop");
+                                return;
                               }
-                              disabled={actionPending}
-                            />
-                          </label>
-                        </div>
-
-                        <label
-                          style={{
-                            display: "grid",
-                            gap: 4,
-                            fontSize: 10,
-                            color: "#94a3b8",
-                            textTransform: "uppercase",
-                          }}
-                        >
-                          Jamming Code
-                          <select
-                            style={{
-                              background: "#1e293b",
-                              color: "#f8fafc",
-                              border: "1px solid #334155",
-                              borderRadius: "4px",
-                              padding: "4px",
-                              cursor: "pointer",
-                              fontSize: "11px",
+                              const parsedFrequency =
+                                jammerControl.frequency.trim()
+                                  ? Number(jammerControl.frequency)
+                                  : undefined;
+                              onJammerToggle(asset.id, "start", {
+                                moduleId: Number(jammerControl.moduleId),
+                                jammingCode: Number(jammerControl.jammingCode),
+                                frequency: Number.isFinite(
+                                  parsedFrequency as number,
+                                )
+                                  ? parsedFrequency
+                                  : undefined,
+                                gain: Number(jammerControl.gain),
+                              });
                             }}
-                            value={jammerControl.jammingCode}
-                            onChange={(event) =>
-                              setJammerControlField(
-                                asset.id,
-                                "jammingCode",
-                                event.target.value,
-                              )
-                            }
                             disabled={actionPending}
+                            style={{
+                              marginTop: 4,
+                              padding: "8px",
+                              borderRadius: 4,
+                              border: "none",
+                              background: isJamming
+                                ? "linear-gradient(to right, #ef4444, #b91c1c)"
+                                : "linear-gradient(to right, #0ea5e9, #2563eb)",
+                              color: "#ffffff",
+                              fontWeight: "bold",
+                              fontSize: "11px",
+                              cursor: actionPending ? "not-allowed" : "pointer",
+                              transition: "all 0.2s ease",
+                              boxShadow: isJamming
+                                ? "0 4px 12px rgba(239, 68, 68, 0.3)"
+                                : "0 4px 12px rgba(14, 165, 233, 0.3)",
+                              textTransform: "uppercase",
+                              letterSpacing: "0.5px",
+                            }}
                           >
-                            {JAMMING_CODE_OPTIONS.map((option) => (
-                              <option
-                                key={option.code}
-                                value={String(option.code)}
-                              >
-                                {option.code} - {option.name}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                            {actionPending
+                              ? "SYNCING..."
+                              : isJamming
+                                ? "STOP JAMMING"
+                                : "START JAMMING"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </Popup>
+                </Marker>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isJamming) {
-                              onJammerToggle(asset.id, "stop");
-                              return;
-                            }
-                            const parsedFrequency =
-                              jammerControl.frequency.trim()
-                                ? Number(jammerControl.frequency)
-                                : undefined;
-                            onJammerToggle(asset.id, "start", {
-                              moduleId: Number(jammerControl.moduleId),
-                              jammingCode: Number(jammerControl.jammingCode),
-                              frequency: Number.isFinite(
-                                parsedFrequency as number,
-                              )
-                                ? parsedFrequency
-                                : undefined,
-                              gain: Number(jammerControl.gain),
-                            });
-                          }}
-                          disabled={actionPending}
-                          style={{
-                            marginTop: 4,
-                            padding: "8px",
-                            borderRadius: 4,
-                            border: "none",
-                            background: isJamming
-                              ? "linear-gradient(to right, #ef4444, #b91c1c)"
-                              : "linear-gradient(to right, #0ea5e9, #2563eb)",
-                            color: "#ffffff",
-                            fontWeight: "bold",
-                            fontSize: "11px",
-                            cursor: actionPending ? "not-allowed" : "pointer",
-                            transition: "all 0.2s ease",
-                            boxShadow: isJamming
-                              ? "0 4px 12px rgba(239, 68, 68, 0.3)"
-                              : "0 4px 12px rgba(14, 165, 233, 0.3)",
-                            textTransform: "uppercase",
-                            letterSpacing: "0.5px",
-                          }}
-                        >
-                          {actionPending
-                            ? "SYNCING..."
-                            : isJamming
-                              ? "STOP JAMMING"
-                              : "START JAMMING"}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </Popup>
-              </Marker>
+                {highlightedAssetId === asset.id && (
+                  <Circle
+                    key={`highlight-${asset.id}`}
+                    center={[asset.latitude, asset.longitude]}
+                    radius={200}
+                    pathOptions={{
+                      color: "#f59e0b",
+                      fillColor: "#f59e0b",
+                      fillOpacity: 0.15,
+                      weight: 3,
+                      dashArray: "6 4",
+                      opacity: blinkOn ? 1 : 0.4,
+                    }}
+                  />
+                )}
+              </Fragment>
             );
           })}
 
@@ -2372,7 +2391,12 @@ console.log("STATIONS:", stations);
                   weight: isNew ? 2.5 : 1.5,
                 }}
               >
-                <Popup>
+                <Popup
+                  eventHandlers={{
+                    add: () => setHighlightedAssetId(alert.asset_id ?? null),
+                    remove: () => setHighlightedAssetId(null),
+                  }}
+                >
                   <div style={{
                     minWidth: 200,
                     color: "#f8fafc",
