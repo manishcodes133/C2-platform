@@ -212,8 +212,8 @@ class AssetRead(BaseModel):
     name: str
     type: str | None = None
     status: str
-    latitude: float
-    longitude: float
+    latitude: float | None = None
+    longitude: float | None = None
     height_m: float | None = None
     range_m: float | None = None
     bearing_deg: float | None = None

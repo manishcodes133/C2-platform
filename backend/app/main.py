@@ -47,6 +47,7 @@ from app.services.tcp_server import start_tcp_server
 from app.services.vehicle_tcp_server import start_vehicle_tcp_server
 from app.services.signal_analyzer_tcp_ingest import start_signal_analyzer_tcp_server
 from app.integrations.kafka.kafka_consumer import kafka_listener
+from app.core.vehicle_ws_manager import vehicle_ws_manager
 
 from app.routers import tactical_router # Import tactical_router for geofencing and device tracking endpoints
 
@@ -229,34 +230,53 @@ async def websocket_assets(websocket: WebSocket):
 async def websocket_vehicles(websocket: WebSocket):
     from app.database import AsyncSessionLocal
     from app.services.vehicle_service import get_live_vehicles
-    import asyncio
+    from starlette.websockets import WebSocketState
+    from starlette.websockets import WebSocketDisconnect
 
-    await websocket.accept()
+    await vehicle_ws_manager.connect(websocket)
     try:
         while True:
+            # Exit immediately if the client is no longer connected
+            if websocket.client_state != WebSocketState.CONNECTED:
+                break
+
             try:
                 async with AsyncSessionLocal() as db:
                     rows = await get_live_vehicles(db)
-                    payload = [
-                        {
-                            "asset_id": str(r["asset_id"]),
-                            "name": r["name"],
-                            "type": r["type"],
-                            "lat": r["lat"],
-                            "lon": r["lon"],
-                            "speed_kmh": r["speed_kmh"],
-                            "heading_deg": r["heading_deg"],
-                            "battery_pct": r["battery_pct"],
-                            "ignition": r["ignition"],
-                            "online": r["online"],
-                            "last_seen": r["last_seen"].isoformat() if r["last_seen"] else None,
-                        }
-                        for r in rows
-                        if r["lat"] is not None and r["lon"] is not None
-                    ]
-                await websocket.send_json(payload)
-            except Exception as e:
-                print(f"⚠️ WS vehicle push error: {e}")
+
+                payload = [
+                    {
+                        "asset_id":    str(r["asset_id"]),
+                        "name":        r["name"],
+                        "type":        r["type"],
+                        "lat":         r["lat"],
+                        "lon":         r["lon"],
+                        "speed_kmh":   r["speed_kmh"],
+                        "heading_deg": r["heading_deg"],
+                        "battery_pct": r["battery_pct"],
+                        "ignition":    r["ignition"],
+                        "online":      r["online"],
+                        "last_seen":   r["last_seen"].isoformat() if r["last_seen"] else None,
+                    }
+                    for r in rows
+                    if r["lat"] is not None and r["lon"] is not None
+                ]
+
+                # Final state guard before send
+                if websocket.client_state == WebSocketState.CONNECTED:
+                    await websocket.send_json(payload)
+
+            except WebSocketDisconnect:
+                break
+            except Exception as exc:
+                # DB / serialisation error — log, do not kill the connection
+                print(f"⚠️ WS vehicle push error: {exc}")
+
             await asyncio.sleep(2)
+
+    except WebSocketDisconnect:
+        pass
     except Exception:
         pass
+    finally:
+        vehicle_ws_manager.disconnect(websocket)
