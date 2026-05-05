@@ -210,17 +210,17 @@ async def websocket_assets(websocket: WebSocket):
     except:
         manager.disconnect(websocket)
 
-# ===============================
-# 🔥 NEW WEBSOCKET: ASSETS
-# ===============================
-@app.websocket("/ws/assets")
-async def websocket_assets(websocket: WebSocket):
-    await manager.connect(websocket)
-    try:
-        while True:
-            await websocket.receive_text()
-    except:
-        manager.disconnect(websocket)
+# # ===============================
+# # 🔥 NEW WEBSOCKET: ASSETS
+# # ===============================
+# @app.websocket("/ws/assets")
+# async def websocket_assets(websocket: WebSocket):
+#     await manager.connect(websocket)
+#     try:
+#         while True:
+#             await websocket.receive_text()
+#     except:
+#         manager.disconnect(websocket)
 
 
 # ===============================
