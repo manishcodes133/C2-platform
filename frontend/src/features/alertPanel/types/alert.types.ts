@@ -1,17 +1,9 @@
-export type AlertSeverity = "critical" | "high" | "medium" | "low";
-
-export type AlertStatus =
-  | "new"
-  | "acknowledged"
-  | "in-progress"
-  | "resolved";
-
-export interface Alert {
+export type Alert = {
   id: string;
   title: string;
   type: string;
-  severity: AlertSeverity;
-  status: AlertStatus;
+  severity: string;
+  status: string;
   sourceDevice: string;
   sector: string;
   timestamp: string;
@@ -20,4 +12,5 @@ export interface Alert {
     lon: number;
   };
   assignedTo?: string;
-}
+  description?: string; 
+};
