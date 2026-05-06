@@ -1,9 +1,11 @@
 import uuid
-from sqlalchemy import Column, String, Boolean, ForeignKey, Text, TIMESTAMP, func, Integer, BigInteger, Float, Table, UniqueConstraint, Index
+from sqlalchemy import Column, String, Boolean, ForeignKey, Text, TIMESTAMP, Integer, BigInteger, Float, Table, UniqueConstraint, Index, DateTime
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
 from geoalchemy2 import Geography
 from app.database import Base
+from sqlalchemy.sql import func
+
 
 
 role_permissions = Table(
@@ -77,6 +79,7 @@ class Asset(Base):
     name = Column(String)
     type = Column(String)
     status = Column(String)
+    device_code = Column(String, unique=True, nullable=True, index=True)
     location = Column(Geography("POINT", srid=4326))
     height_m = Column(Float)
     range_m = Column(Float)
@@ -86,6 +89,7 @@ class Asset(Base):
     alerts = relationship("Alert", back_populates="asset")
     jammer_profile = relationship("JammerProfile", back_populates="asset", uselist=False)
     direction_finder_profile = relationship("DirectionFinderProfile", back_populates="asset", uselist=False)
+    device_history = relationship("DeviceHistory", back_populates="asset", cascade="all, delete-orphan") # Added cascade for automatic cleanup of history when asset is deleted
 
 
 class Alert(Base):
@@ -210,6 +214,10 @@ class JammerProfile(Base):
 class DirectionFinderProfile(Base):
     __tablename__ = "direction_finder_profiles"
 
+    __table_args__ = (
+        Index("idx_df_asset_id", "asset_id"),
+    )
+
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False, unique=True)
 
@@ -253,6 +261,7 @@ class DirectionFinderProfile(Base):
 
     network_node_id = Column(String)
     primary_ipv4 = Column(String)
+    port = Column(Integer)
     transport_protocols = Column(JSONB, default=list)
     message_protocols = Column(JSONB, default=list)
     data_format_profiles = Column(JSONB, default=list)
@@ -280,6 +289,11 @@ class DirectionFinderProfile(Base):
 
     asset = relationship("Asset", back_populates="direction_finder_profile")
 
+    detections = relationship(
+    "DfReadings",
+    back_populates="profile",
+    cascade="all, delete-orphan"
+)
 
 class SmsDetection(Base):
     __tablename__ = "sms_detections"
@@ -588,3 +602,144 @@ class SignalLog(Base):
     is_fake = Column(Boolean, default=False)
     detected_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
+class DeviceHistory(Base):
+    """Movement history of Assets. ST_DWithin for proximity queries."""
+    __tablename__ = "device_history"
+    __table_args__ = (
+        Index("idx_device_history_asset_time", "asset_id", "recorded_at"),
+    )
+ 
+    id          = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    asset_id    = Column(UUID(as_uuid=True), ForeignKey("assets.id", ondelete="CASCADE"), nullable=False)
+    location    = Column(Geography("POINT", srid=4326), nullable=False)
+    altitude_m  = Column(Float, nullable=True)
+    speed_mps   = Column(Float, nullable=True)
+    heading_deg = Column(Float, nullable=True)
+    status      = Column(String(50), nullable=True)
+    recorded_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), nullable=False)
+ 
+    asset = relationship("Asset", back_populates="device_history")
+ 
+ 
+class Geofence(Base):
+    """Polygon zones. For ST_Within entry/exit detection."""
+    __tablename__ = "geofences"
+ 
+    id             = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name           = Column(String(255), nullable=False)
+    description    = Column(Text, nullable=True)
+    zone_type      = Column(String(50), nullable=False, default="EXCLUSION")
+    boundary       = Column(Geography("POLYGON", srid=4326), nullable=False)
+    alert_on_entry = Column(Boolean, nullable=False, default=True)
+    alert_on_exit  = Column(Boolean, nullable=False, default=False)
+    severity       = Column(String(20), nullable=False, default="HIGH")
+    is_active      = Column(Boolean, nullable=False, default=True)
+    created_by     = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at     = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at     = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+ 
+    violations = relationship("GeofenceViolation", back_populates="geofence", cascade="all, delete-orphan")
+ 
+ 
+class GeofenceViolation(Base):
+    """When what asset is entering/leaving from which zone."""
+    __tablename__ = "geofence_violations"
+ 
+    id             = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    geofence_id    = Column(UUID(as_uuid=True), ForeignKey("geofences.id", ondelete="CASCADE"), nullable=False)
+    asset_id       = Column(UUID(as_uuid=True), ForeignKey("assets.id", ondelete="CASCADE"), nullable=False)
+    violation_type = Column(String(10), nullable=False, default="ENTRY")
+    location       = Column(Geography("POINT", srid=4326), nullable=True)
+    detected_at    = Column(TIMESTAMP(timezone=True), server_default=func.now(), nullable=False)
+ 
+    geofence = relationship("Geofence", back_populates="violations")
+    asset    = relationship("Asset")
+ 
+
+class DFTarget(Base):
+    __tablename__ = "df_targets"
+
+    target_id =  Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    estimated_lat = Column(Float)
+    estimated_lon = Column(Float)
+    confidence = Column(Float)
+    ellipse = Column(JSONB)
+    frequency = Column(Float)
+    last_seen = Column(TIMESTAMP)
+
+    # PostGIS column
+    #geom = Column(Geography(geometry_type="POINT", srid=4326),nullable= True)
+
+class DfReadings(Base):
+    __tablename__ = "df_readings"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+    df_profile_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("direction_finder_profiles.id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    system_id = Column(String, index= True)
+    external_id = Column(Integer)
+    status = Column(String)
+
+    timestamp = Column(DateTime, nullable=False, index = True)
+
+    frequency_mhz = Column(Float)
+    bandwidth_khz = Column(Float)
+    power_dbm = Column(Float)
+    snr_db = Column(Float)
+    doa_deg = Column(Float)
+
+    latitude = Column(Float)
+    longitude = Column(Float)
+
+    # raw_payload = Column(DateTime(timezone = True), server_default=func.now())
+    raw_payload = Column(JSONB, default=dict)
+
+    profile = relationship("DirectionFinderProfile", back_populates = "detections")
+
+# Index("idx_df_detection_time", DFReadings.timestamp)
+Index("idx_df_detection_profile", DfReadings.df_profile_id)
+
+#manish changes 
+class AssetPosition(Base):
+    __tablename__ = "asset_positions"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False, index=True)
+    location = Column(Geography("POINT", srid=4326), nullable=False)
+    speed_kmh = Column(Float)
+    heading_deg = Column(Float)
+    battery_pct = Column(Integer)
+    ignition = Column(Boolean)
+    device_health = Column(String)
+    detected_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), index=True)
+
+
+class AssetLiveStatus(Base):
+    __tablename__ = "asset_live_status"
+
+    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id"), primary_key=True)
+    location = Column(Geography("POINT", srid=4326))
+    speed_kmh = Column(Float)
+    heading_deg = Column(Float)
+    battery_pct = Column(Integer)
+    ignition = Column(Boolean)
+    online = Column(Boolean, default=True)
+    last_seen = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class AssetEvent(Base):
+    __tablename__ = "asset_events"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id"), index=True)
+    event_type = Column(String, nullable=False)
+    severity = Column(String, nullable=False)
+    details = Column(JSONB, default=dict)
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())

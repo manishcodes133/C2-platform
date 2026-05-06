@@ -29,6 +29,50 @@ import {
   validateRequired,
 } from "./assetsManagementUtils";
 
+
+const FloatingInput = ({ label, value, onChange, type = "text" }) => {
+  const { theme } = useTheme();
+
+  return (
+    <div style={{ position: "relative", width: "100%" }}>
+      <label
+        style={{
+          position: "absolute",
+          left: 12,
+          top: value ? 4 : "50%",
+          fontSize: value ? 10 : 14,
+          color: theme.colors.textSecondary,
+          transform: value ? "translateY(0)" : "translateY(-50%)",
+          transition: "0.2s ease all",
+          background: theme.colors.surface,
+          padding: "0 4px",
+          pointerEvents: "none",
+        }}
+      >
+        {label}
+      </label>
+
+      <input
+        type={type}
+        value={value}
+        onChange={onChange}
+        style={{
+          width: "100%",
+          padding: "16px 12px 6px 12px",
+          border: `1px solid ${theme.colors.border}`,
+          borderRadius: theme.radius.sm,
+          background: theme.colors.surface,
+          outline: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+
+
+
+
 export default function AssetsManagementPage() {
   const { theme } = useTheme();
   const [assetType, setAssetType] = useState<AssetTypeOption>("C2_NODE");
@@ -52,6 +96,11 @@ export default function AssetsManagementPage() {
   const [bearingDeg, setBearingDeg] = useState("");
   const [fovDeg, setFovDeg] = useState("");
   const [dfManufacturer, setDfManufacturer] = useState("");
+
+  const [dfNetworkNodeId, setdfNetworkNodeId] = useState("");
+  const [dfIpv4,setIpv4] = useState("");
+  const [dfPort, setdfPort] = useState("");
+
   const [dfModelNumber, setDfModelNumber] = useState("");
   const [dfSerialNumber, setDfSerialNumber] = useState("");
   const [dfPlatformClass, setDfPlatformClass] = useState("");
@@ -85,6 +134,10 @@ export default function AssetsManagementPage() {
   const [editingBearingDeg, setEditingBearingDeg] = useState("");
   const [editingFovDeg, setEditingFovDeg] = useState("");
   const [editingDfManufacturer, setEditingDfManufacturer] = useState("");
+  const [editingdfNetworkNodeId, setEditingdfNetworkNodeId] = useState("");
+  const [editingdfIpv4, setEditingdfIpv4] = useState("");
+  const [editdfPort, setEditingdfPort] = useState("");
+
   const [editingDfModelNumber, setEditingDfModelNumber] = useState("");
   const [editingDfSerialNumber, setEditingDfSerialNumber] = useState("");
   const [editingDfPlatformClass, setEditingDfPlatformClass] = useState("");
@@ -165,6 +218,10 @@ export default function AssetsManagementPage() {
     setBearingDeg("");
     setFovDeg("");
     setDfManufacturer("");
+    setdfNetworkNodeId("");
+    setIpv4("");
+    setdfPort("");
+
     setDfModelNumber("");
     setDfSerialNumber("");
     setDfPlatformClass("");
@@ -197,16 +254,18 @@ export default function AssetsManagementPage() {
     if (isDirectionFinderSelected) {
       if (
         !validateRequired([
-          dfManufacturer,
-          dfModelNumber,
-          dfSerialNumber,
-          dfPlatformClass,
-          dfMobilityClass,
-          dfMissionDomain,
-          dfAntennaArrayType,
+          dfNetworkNodeId,
+          dfIpv4,
+          dfPort,
+        
+      
+      
+    
+       
+    
           dfRfMinMhz,
           dfRfMaxMhz,
-          dfSecurityClassification,
+       
         ])
       ) {
         setError("Direction Finder fields are mandatory.");
@@ -262,6 +321,9 @@ export default function AssetsManagementPage() {
           await createDirectionFinderProfile({
             asset_id: createdAsset.data.id,
             manufacturer: dfManufacturer.trim(),
+            network_node_id: dfNetworkNodeId.trim(),
+            primary_ipv4: dfIpv4,
+            port : dfPort,
             model_number: dfModelNumber.trim(),
             serial_number: dfSerialNumber.trim(),
             platform_class: dfPlatformClass.trim(),
@@ -333,6 +395,9 @@ export default function AssetsManagementPage() {
     setEditingBearingDeg(String(asset.bearing_deg ?? ""));
     setEditingFovDeg(String(asset.fov_deg ?? ""));
     setEditingDfManufacturer(directionFinderProfile?.manufacturer ?? "");
+    setEditingdfNetworkNodeId(dfNetworkNodeId?.network_node_id ?? "");
+    setEditingdfIpv4(dfIpv4?.primary_ipv4 ?? "");
+    setEditingdfPort(dfPort?.port ?? "");
     setEditingDfModelNumber(directionFinderProfile?.model_number ?? "");
     setEditingDfSerialNumber(directionFinderProfile?.serial_number ?? "");
     setEditingDfPlatformClass(directionFinderProfile?.platform_class ?? "");
@@ -389,6 +454,9 @@ export default function AssetsManagementPage() {
     setEditingBearingDeg("");
     setEditingFovDeg("");
     setEditingDfManufacturer("");
+    setEditingdfNetworkNodeId("");
+    setEditingdfIpv4("");
+    setEditingdfPort("");
     setEditingDfModelNumber("");
     setEditingDfSerialNumber("");
     setEditingDfPlatformClass("");
@@ -422,6 +490,9 @@ export default function AssetsManagementPage() {
       if (
         !validateRequired([
           editingDfManufacturer,
+          editingdfNetworkNodeId,
+          editingdfIpv4,
+          editdfPort,
           editingDfModelNumber,
           editingDfSerialNumber,
           editingDfPlatformClass,
@@ -492,6 +563,9 @@ export default function AssetsManagementPage() {
         if (existingProfile) {
           await updateDirectionFinderProfile(existingProfile.id, {
             manufacturer: editingDfManufacturer.trim(),
+            network_node_id : editingdfNetworkNodeId.trim(),
+            primary_ipv4 : editingdfIpv4,
+            port : editdfPort,
             model_number: editingDfModelNumber.trim(),
             serial_number: editingDfSerialNumber.trim(),
             platform_class: editingDfPlatformClass.trim(),
@@ -506,6 +580,9 @@ export default function AssetsManagementPage() {
           await createDirectionFinderProfile({
             asset_id: assetId,
             manufacturer: editingDfManufacturer.trim(),
+            network_node_id : editingdfNetworkNodeId.trim(),
+            primary_ipv4 :editingdfIpv4,
+            port : editdfPort,
             model_number: editingDfModelNumber.trim(),
             serial_number: editingDfSerialNumber.trim(),
             platform_class: editingDfPlatformClass.trim(),
@@ -657,7 +734,8 @@ const secondaryBtn = (theme: any): React.CSSProperties => ({
   padding: "10px 16px",
   cursor: "pointer",
 });
-  
+
+
 
 
   return (
@@ -719,54 +797,57 @@ const secondaryBtn = (theme: any): React.CSSProperties => ({
     }}
   >
     {/* COMMON FIELDS */}
-    <input placeholder="Name*" value={name} onChange={(e) => setName(e.target.value)} style={inputStyle(theme)} />
-    <input type="number" placeholder="Latitude*" value={latitude} onChange={(e) => setLatitude(e.target.value)} style={inputStyle(theme)} />
-    <input type="number" placeholder="Longitude*" value={longitude} onChange={(e) => setLongitude(e.target.value)} style={inputStyle(theme)} />
-    <input type="number" placeholder="Circle Range (km)*" value={rangeM} onChange={(e) => setRangeM(e.target.value)} style={inputStyle(theme)} />
+    <FloatingInput  label="Name*" value={name} onChange={(e) => setName(e.target.value)}  />
+    <FloatingInput type="number" label="Latitude*" value={latitude} onChange={(e) => setLatitude(e.target.value)}  />
+    <FloatingInput type="number" label="Longitude*" value={longitude} onChange={(e) => setLongitude(e.target.value)}  />
+    <FloatingInput type="number" label="Circle Range (km)*" value={rangeM} onChange={(e) => setRangeM(e.target.value)}  />
 
     {/* ===================== DIRECTION FINDER ===================== */}
     {isDirectionFinderSelected && (
       <>
-        <input placeholder="Manufacturer*" value={dfManufacturer} onChange={(e) => setDfManufacturer(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Model Number*" value={dfModelNumber} onChange={(e) => setDfModelNumber(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Serial Number*" value={dfSerialNumber} onChange={(e) => setDfSerialNumber(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Platform Class*" value={dfPlatformClass} onChange={(e) => setDfPlatformClass(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Mobility Class*" value={dfMobilityClass} onChange={(e) => setDfMobilityClass(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Mission Domain*" value={dfMissionDomain} onChange={(e) => setDfMissionDomain(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Antenna Array Type*" value={dfAntennaArrayType} onChange={(e) => setDfAntennaArrayType(e.target.value)} style={inputStyle(theme)} />
-        <input type="number" placeholder="RF Min MHz*" value={dfRfMinMhz} onChange={(e) => setDfRfMinMhz(e.target.value)} style={inputStyle(theme)} />
-        <input type="number" placeholder="RF Max MHz*" value={dfRfMaxMhz} onChange={(e) => setDfRfMaxMhz(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Security Classification*" value={dfSecurityClassification} onChange={(e) => setDfSecurityClassification(e.target.value)} style={inputStyle(theme)} />
+        <FloatingInput  label="Manufacturer" value={dfManufacturer} onChange={(e) => setDfManufacturer(e.target.value)}  />
+        <FloatingInput  label="Network Node Id*" value={dfNetworkNodeId} onChange={(e) => setdfNetworkNodeId(e.target.value)} />
+        <FloatingInput  label="IP address*" value={dfIpv4} onChange={(e) => setIpv4(e.target.value)} />
+        <FloatingInput  label="Port*" value={dfPort} onChange={(e) => setdfPort(e.target.value)}  />
+        <FloatingInput  label="Model Number" value={dfModelNumber} onChange={(e) => setDfModelNumber(e.target.value)}  />
+        <FloatingInput  label="Serial Number" value={dfSerialNumber} onChange={(e) => setDfSerialNumber(e.target.value)}  />
+        <FloatingInput  label="Platform Class" value={dfPlatformClass} onChange={(e) => setDfPlatformClass(e.target.value)}  />
+        <FloatingInput  label="Mobility Class" value={dfMobilityClass} onChange={(e) => setDfMobilityClass(e.target.value)}  />
+        <FloatingInput  label="Mission Domain" value={dfMissionDomain} onChange={(e) => setDfMissionDomain(e.target.value)}  />
+        <FloatingInput  label="Antenna Array Type" value={dfAntennaArrayType} onChange={(e) => setDfAntennaArrayType(e.target.value)}  />
+        <FloatingInput  type="number" label="RF Min MHz*" value={dfRfMinMhz} onChange={(e) => setDfRfMinMhz(e.target.value)}  />
+        <FloatingInput  type="number" label="RF Max MHz*" value={dfRfMaxMhz} onChange={(e) => setDfRfMaxMhz(e.target.value)}  />
+        <FloatingInput  label="Security Classification" value={dfSecurityClassification} onChange={(e) => setDfSecurityClassification(e.target.value)}  />
       </>
     )}
 
     {/* ===================== JAMMER ===================== */}
     {isJammerSelected && (
       <>
-        <input placeholder="Manufacturer*" value={jammerManufacturer} onChange={(e) => setJammerManufacturer(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Model Number*" value={jammerModelNumber} onChange={(e) => setJammerModelNumber(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Serial Number*" value={jammerSerialNumber} onChange={(e) => setJammerSerialNumber(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Jammer Subtype*" value={jammerSubtype} onChange={(e) => setJammerSubtype(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Mission Domain*" value={jammerMissionDomain} onChange={(e) => setJammerMissionDomain(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Platform Type*" value={jammerPlatformType} onChange={(e) => setJammerPlatformType(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="IP Address*" value={jammerIpAddress} onChange={(e) => setJammerIpAddress(e.target.value)} style={inputStyle(theme)} />
-        <input type="number" placeholder="Port*" value={jammerPort} onChange={(e) => setJammerPort(e.target.value)} style={inputStyle(theme)} />
-        <input type="number" placeholder="RF Min MHz*" value={jammerRfMinMhz} onChange={(e) => setJammerRfMinMhz(e.target.value)} style={inputStyle(theme)} />
-        <input type="number" placeholder="RF Max MHz*" value={jammerRfMaxMhz} onChange={(e) => setJammerRfMaxMhz(e.target.value)} style={inputStyle(theme)} />
-        <input placeholder="Security Classification*" value={jammerSecurityClassification} onChange={(e) => setJammerSecurityClassification(e.target.value)} style={inputStyle(theme)} />
+        <FloatingInput  label="Manufacturer*" value={jammerManufacturer} onChange={(e) => setJammerManufacturer(e.target.value)}  />
+        <FloatingInput  label="Model Number*" value={jammerModelNumber} onChange={(e) => setJammerModelNumber(e.target.value)}  />
+        <FloatingInput  label="Serial Number*" value={jammerSerialNumber} onChange={(e) => setJammerSerialNumber(e.target.value)}  />
+        <FloatingInput  label="Jammer Subtype*" value={jammerSubtype} onChange={(e) => setJammerSubtype(e.target.value)}  />
+        <FloatingInput  label="Mission Domain*" value={jammerMissionDomain} onChange={(e) => setJammerMissionDomain(e.target.value)}  />
+        <FloatingInput  label="Platform Type*" value={jammerPlatformType} onChange={(e) => setJammerPlatformType(e.target.value)}  />
+        <FloatingInput  label="IP Address*" value={jammerIpAddress} onChange={(e) => setJammerIpAddress(e.target.value)}  />
+        <FloatingInput type="number" label="Port*" value={jammerPort} onChange={(e) => setJammerPort(e.target.value)}  />
+        <FloatingInput type="number" label="RF Min MHz*" value={jammerRfMinMhz} onChange={(e) => setJammerRfMinMhz(e.target.value)}  />
+        <FloatingInput type="number" label="RF Max MHz*" value={jammerRfMaxMhz} onChange={(e) => setJammerRfMaxMhz(e.target.value)}  />
+        <FloatingInput label="Security Classification*" value={jammerSecurityClassification} onChange={(e) => setJammerSecurityClassification(e.target.value)}  />
       </>
     )}
 
     {/* ===================== C2 NODE ===================== */}
     {!isDirectionFinderSelected && !isJammerSelected && (
       <>
-        <select value={c2Status} onChange={(e) => setC2Status(e.target.value)} style={inputStyle(theme)}>
+        <select value={c2Status} onChange={(e) => setC2Status(e.target.value)} >
           <option value="ACTIVE">ACTIVE</option>
           <option value="INACTIVE">INACTIVE</option>
         </select>
-        <input type="number" placeholder="Height*" value={heightM} onChange={(e) => setHeightM(e.target.value)} style={inputStyle(theme)} />
-        <input type="number" placeholder="Bearing*" value={bearingDeg} onChange={(e) => setBearingDeg(e.target.value)} style={inputStyle(theme)} />
-        <input type="number" placeholder="FOV*" value={fovDeg} onChange={(e) => setFovDeg(e.target.value)} style={inputStyle(theme)} />
+        <FloatingInput type="number" label="Height*" value={heightM} onChange={(e) => setHeightM(e.target.value)}  />
+        <FloatingInput type="number" label="Bearing*" value={bearingDeg} onChange={(e) => setBearingDeg(e.target.value)}  />
+        <FloatingInput type="number" label="FOV*" value={fovDeg} onChange={(e) => setFovDeg(e.target.value)}  />
       </>
     )}
   </div>
@@ -928,10 +1009,10 @@ const secondaryBtn = (theme: any): React.CSSProperties => ({
             <h3>Edit Asset</h3>
 
             <div style={formGrid}>
-              <input value={editingName} onChange={(e)=>setEditingName(e.target.value)} placeholder="Name*" style={inputStyle(theme)} />
-              <input value={editingLatitude} onChange={(e)=>setEditingLatitude(e.target.value)} placeholder="Lat*" style={inputStyle(theme)} />
-              <input value={editingLongitude} onChange={(e)=>setEditingLongitude(e.target.value)} placeholder="Long*" style={inputStyle(theme)} />
-              <input value={editingRangeM} onChange={(e)=>setEditingRangeM(e.target.value)} placeholder="Range*" style={inputStyle(theme)} />
+              <FloatingInput value={editingName} onChange={(e)=>setEditingName(e.target.value)} label="Name*"  />
+              <FloatingInput value={editingLatitude} onChange={(e)=>setEditingLatitude(e.target.value)} label="Lat*"  />
+              <FloatingInput value={editingLongitude} onChange={(e)=>setEditingLongitude(e.target.value)} label="Long*"  />
+              <FloatingInput value={editingRangeM} onChange={(e)=>setEditingRangeM(e.target.value)} label="Range*"  />
             </div>
 
             <div style={{ display: "flex", gap: 10 }}>
@@ -950,238 +1031,4 @@ const secondaryBtn = (theme: any): React.CSSProperties => ({
   </AppLayout>
 );
 }
-
-
-// import { useEffect, useMemo, useState } from "react";
-// import AppLayout from "../../components/layout/AppLayout";
-// import PageContainer from "../../components/layout/PageContainer";
-// import { useTheme } from "../../context/ThemeContext";
-// import {
-//   createAsset,
-//   createJammerProfile,
-//   deleteAsset,
-//   getAssets,
-//   getJammerProfiles,
-//   updateAsset,
-//   updateJammerProfile,
-//   type AssetRecord,
-//   type JammerProfileRecord,
-// } from "../../api/assets";
-// import {
-//   createDirectionFinderProfile,
-//   getDirectionFinderProfiles,
-//   updateDirectionFinderProfile,
-//   type DirectionFinderProfileRecord,
-// } from "../../api/directionFinders";
-
-// import { FaEdit, FaTrash } from "react-icons/fa";
-
-// /* ---------------- CONFIG ---------------- */
-// const ASSET_TYPE_OPTIONS = [
-//   { label: "C2 Node", value: "C2_NODE" },
-//   { label: "Direction Finder", value: "DIRECTION_FINDER" },
-//   { label: "Jammer", value: "JAMMER" },
-// ] as const;
-
-// type AssetTypeOption = (typeof ASSET_TYPE_OPTIONS)[number]["value"];
-
-// /* ---------------- PAGE ---------------- */
-// export default function AssetsManagementPage() {
-//   const { theme } = useTheme();
-
-//   const [assetType, setAssetType] = useState<AssetTypeOption>("C2_NODE");
-//   const [assets, setAssets] = useState<AssetRecord[]>([]);
-//   const [directionFinderProfiles, setDirectionFinderProfiles] = useState<DirectionFinderProfileRecord[]>([]);
-//   const [jammerProfiles, setJammerProfiles] = useState<JammerProfileRecord[]>([]);
-
-//   const [loading, setLoading] = useState(true);
-//   const [error, setError] = useState<string | null>(null);
-
-//   const isDirectionFinderSelected = assetType === "DIRECTION_FINDER";
-//   const isJammerSelected = assetType === "JAMMER";
-
-//   /* ---------------- LOAD ---------------- */
-//   const loadAssets = async () => {
-//     try {
-//       setLoading(true);
-//       const [a, df, j] = await Promise.all([
-//         getAssets(),
-//         getDirectionFinderProfiles(),
-//         getJammerProfiles(),
-//       ]);
-//       setAssets(a.data);
-//       setDirectionFinderProfiles(df.data);
-//       setJammerProfiles(j.data);
-//     } catch {
-//       setError("Failed to load assets.");
-//     } finally {
-//       setLoading(false);
-//     }
-//   };
-
-//   useEffect(() => {
-//     loadAssets();
-//   }, []);
-
-//   /* ---------------- MAPS ---------------- */
-//   const dfMap = useMemo(
-//     () =>
-//       directionFinderProfiles.reduce((acc, p) => {
-//         acc[p.asset_id] = p;
-//         return acc;
-//       }, {} as Record<string, DirectionFinderProfileRecord>),
-//     [directionFinderProfiles]
-//   );
-
-//   const jammerMap = useMemo(
-//     () =>
-//       jammerProfiles.reduce((acc, p) => {
-//         acc[p.asset_id] = p;
-//         return acc;
-//       }, {} as Record<string, JammerProfileRecord>),
-//     [jammerProfiles]
-//   );
-
-//   const filteredAssets = useMemo(
-//     () => assets.filter((a) => a.type === assetType),
-//     [assets, assetType]
-//   );
-
-//   /* ---------------- STYLES ---------------- */
-//   const card = {
-//     border: `1px solid ${theme.colors.border}`,
-//     borderRadius: 12,
-//     padding: 16,
-//     background: theme.colors.surfaceAlt,
-//   };
-
-//   const input = {
-//     padding: "10px",
-//     borderRadius: 8,
-//     border: `1px solid ${theme.colors.border}`,
-//     background: theme.colors.surface,
-//     color: theme.colors.textPrimary,
-//     fontSize: 13,
-//     width: "100%",
-//   };
-
-//   const iconBtn = {
-//     height: 34,
-//     width: 34,
-//     borderRadius: 8,
-//     border: "none",
-//     display: "flex",
-//     alignItems: "center",
-//     justifyContent: "center",
-//     cursor: "pointer",
-//   };
-
-//   /* ---------------- UI ---------------- */
-//   return (
-//     <AppLayout>
-//       <PageContainer title="Asset Management">
-
-//         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-
-//           {/* HEADER */}
-//           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-//             <select
-//               value={assetType}
-//               onChange={(e) => setAssetType(e.target.value as AssetTypeOption)}
-//               style={{ ...input, width: 220 }}
-//             >
-//               {ASSET_TYPE_OPTIONS.map((t) => (
-//                 <option key={t.value} value={t.value}>{t.label}</option>
-//               ))}
-//             </select>
-//           </div>
-
-//           {error && <div style={{ color: theme.colors.danger }}>{error}</div>}
-//           {loading && <div>Loading...</div>}
-
-//           {/* TABLE */}
-//           <div style={card}>
-//             <table style={{ width: "100%", borderCollapse: "collapse" }}>
-//               <thead>
-//                 <tr>
-//                   {["Name", "Lat", "Long", "Range (km)", "Details", "Actions"].map((h) => (
-//                     <th
-//                       key={h}
-//                       style={{
-//                         textAlign: "left",
-//                         padding: 12,
-//                         fontSize: 13,
-//                         borderBottom: `1px solid ${theme.colors.border}`,
-//                         color: theme.colors.textSecondary,
-//                       }}
-//                     >
-//                       {h}
-//                     </th>
-//                   ))}
-//                 </tr>
-//               </thead>
-
-//               <tbody>
-//                 {filteredAssets.map((a) => (
-//                   <tr key={a.id}>
-//                     <td style={{ padding: 12 }}>{a.name}</td>
-//                     <td style={{ padding: 12 }}>{a.latitude}</td>
-//                     <td style={{ padding: 12 }}>{a.longitude}</td>
-//                     <td style={{ padding: 12 }}>
-//                       {a.range_m ? (a.range_m / 1000).toFixed(2) : "-"}
-//                     </td>
-
-//                     {/* DETAILS */}
-//                     <td style={{ padding: 12 }}>
-//                       {isDirectionFinderSelected
-//                         ? dfMap[a.id]?.manufacturer || "-"
-//                         : isJammerSelected
-//                         ? jammerMap[a.id]?.manufacturer || "-"
-//                         : a.status}
-//                     </td>
-
-//                     {/* ACTIONS */}
-//                     <td style={{ padding: 12 }}>
-//                       <div style={{ display: "flex", gap: 8 }}>
-//                         <button
-//                           style={{ ...iconBtn, background: theme.colors.primary, color: "#fff" }}
-//                         >
-//                           <FaEdit size={14} />
-//                         </button>
-
-//                         <button
-//                           style={{ ...iconBtn, background: theme.colors.danger, color: "#fff" }}
-//                           onClick={() => deleteAsset(a.id)}
-//                         >
-//                           <FaTrash size={14} />
-//                         </button>
-//                       </div>
-//                     </td>
-//                   </tr>
-//                 ))}
-
-//                 {filteredAssets.length === 0 && (
-//                   <tr>
-//                     <td colSpan={6} style={{ padding: 16, textAlign: "center" }}>
-//                       No assets found
-//                     </td>
-//                   </tr>
-//                 )}
-//               </tbody>
-//             </table>
-//           </div>
-
-//         </div>
-//       </PageContainer>
-//     </AppLayout>
-//   );
-// }
-
-
-
-
-
-
-
-
 

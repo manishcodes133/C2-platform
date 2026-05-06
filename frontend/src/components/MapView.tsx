@@ -94,6 +94,17 @@ import {
   Trash2,
 } from "lucide-react";
 
+
+ 
+import { triangulate,
+  getBearingLine,
+  systemColor,type Station } from "../features/df-intelligence/utils/triangulation";
+
+// import { useDFContext } from "../context/DFContext";
+ import { useDFContext } from "../features/df-intelligence/context/DFContext";
+
+
+
 const ASSET_ICON_COLOR_OVERRIDES_KEY =
   "ui.operator.map.assetIconColorOverrides";
 
@@ -141,12 +152,15 @@ export type JammerControlConfig = {
   gain: number;
 };
 
+
+
+
 function MapCenterController({
   center,
   onZoomChange,
   shouldFollowCenter,
 }: {
-  center: [number, number];
+  center: [number, number] | undefined;
   onZoomChange: (zoom: number) => void;
   shouldFollowCenter: boolean;
 }) {
@@ -159,11 +173,18 @@ function MapCenterController({
   });
 
   useEffect(() => {
-    if (!shouldFollowCenter) {
+    if (!shouldFollowCenter || !center) return;
+
+    const [lat, lng] = center;
+
+    // 🚨 critical safety check
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      console.warn("Invalid center:", center);
       return;
     }
-    map.setView(center, map.getZoom());
-  }, [center[0], center[1], map, shouldFollowCenter]);
+
+    map.setView([lat, lng], map.getZoom());
+  }, [center, map, shouldFollowCenter]); // ✅ FIXED
 
   useEffect(() => {
     onZoomChange(map.getZoom());
@@ -933,6 +954,135 @@ function MapRefCapture({
   return null;
 }
 
+let _animInjected = false;
+function injectAnim() {
+  if (_animInjected || typeof document === "undefined") return;
+  _animInjected = true;
+  const s = document.createElement("style");
+  s.textContent = `@keyframes dfDash { to { stroke-dashoffset: -20; } } .df-line { animation: dfDash 1.2s linear infinite; }`;
+  document.head.appendChild(s);
+}
+ 
+
+
+
+function DFLines({
+  stations,
+  systemIds,
+}: {
+  stations: Station[];
+  systemIds: string[];
+}) {
+  const map = useMap();
+  const groupRef = useRef<L.LayerGroup | null>(null);
+ 
+  useEffect(() => {
+    injectAnim();
+    if (groupRef.current) map.removeLayer(groupRef.current);
+    const group = L.layerGroup().addTo(map);
+    groupRef.current = group;
+ 
+    // ── 1. Geodesic bearing lines per station ─────────────────────────────
+    stations.forEach((st) => {
+      if (isNaN(st.bearing)) return;
+      const color = systemColor(st.system_id, systemIds);
+      const coords = getBearingLine(st.lat, st.lon, st.bearing, 150);
+ 
+      const line = L.polyline(coords, {
+        color,
+        weight: 2.5,
+        opacity: 0.9,
+        dashArray: "8 5",
+      });
+      line.on("add", () => {
+        const el = (line as any)._path as SVGPathElement | undefined;
+        if (el) el.classList.add("df-line");
+      });
+      line.addTo(group);
+    });
+ 
+    // ── 2. Triangulation ──────────────────────────────────────────────────
+    const validStations = stations.filter((st) => !isNaN(st.bearing));
+    if (validStations.length >= 2) {
+      const { intersections, centroid } = triangulate(validStations);
+ 
+      // Yellow circle markers at each pairwise intersection
+      intersections.forEach((pt) => {
+        L.circleMarker([pt.lat, pt.lng], {
+          radius: 6,
+          color: "#facc15",
+          fillColor: "#facc15",
+          fillOpacity: 0.85,
+          weight: 2,
+        })
+          .bindTooltip("Intersection", { className: "df-tooltip" })
+          .addTo(group);
+      });
+ 
+      if (centroid) {
+        // Dashed lines from each station to centroid
+        validStations.forEach((st) => {
+          L.polyline(
+            [
+              [st.lat, st.lon],
+              [centroid.lat, centroid.lng],
+            ],
+            {
+              color: "#ef444466",
+              weight: 1.5,
+              dashArray: "4 6",
+            },
+          ).addTo(group);
+        });
+ 
+        // Triangle polygon when 3 stations
+        if (validStations.length >= 3 && intersections.length >= 3) {
+          L.polygon(
+            intersections.map((p) => [p.lat, p.lng] as [number, number]),
+            {
+              color: "#ef4444",
+              weight: 1.5,
+              fillColor: "#ef4444",
+              fillOpacity: 0.07,
+            },
+          ).addTo(group);
+        }
+      }
+    }
+ 
+    return () => {
+      map.removeLayer(group);
+    };
+  }, [stations, systemIds, map]);
+ 
+  return null;
+}
+ 
+
+function toLatLngTuple(value: number[] | undefined): [number, number] | undefined {
+  if (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    Number.isFinite(value[0]) &&
+    Number.isFinite(value[1])
+  ) {
+    return [value[0], value[1]];
+  }
+  return undefined;
+}
+
+function safePoint(lat: any, lng: any): [number, number] | null {
+  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+    return [lat, lng];
+  }
+  return null;
+}
+
+function isValidLatLng(lat: any, lng: any): lat is number {
+  return Number.isFinite(lat) && Number.isFinite(lng);
+}
+
+
 export default function MapView({
   assets = [],
   alerts = [],
@@ -952,15 +1102,43 @@ export default function MapView({
   initialShowAlerts = true,
   initialShowSignals = true,
 }: Props) {
+
+  
+  const { latestBySystem, systemIds, selectedSystems } = useDFContext();
+
   const { mode } = useTheme();
   const defaultCenter = DELHI_CENTER;
   const [blinkOn, setBlinkOn] = useState(true);
+  const [highlightedAssetId, setHighlightedAssetId] = useState<string | null>(null);
   const [mapZoom, setMapZoom] = useState(13);
   const [mousePosition, setMousePosition] = useState<[number, number] | null>(
     null,
   );
 
-  console.log("DF LINES IN MAPVIEW:", dfBearingLines);
+  
+
+  const activeIds =
+  (selectedSystems?.length ?? 0) > 0 ? selectedSystems : systemIds;
+   
+  const stations: Station[] = activeIds
+  .map((sid) => {
+    const r = latestBySystem[sid];
+    if (!r) return null;
+
+    const lat = Number(r.lat);
+    const lon = Number(r.lon);
+
+    if (isNaN(lat) || isNaN(lon)) return null;
+
+    return {
+      system_id: sid,
+      lat,
+      lon,
+      bearing: r.doa,
+    };
+  })
+  .filter(Boolean) as Station[];
+
 
   // 👇 ADD THIS HERE
   function getColorFromId(id: string) {
@@ -1115,31 +1293,38 @@ export default function MapView({
       return {};
     }
   });
+  
   const [jammerControlByAssetId, setJammerControlByAssetId] = useState<
     Record<string, JammerPopupControlState>
   >({});
   const [currentView, setCurrentView] = useState<SavedMapView | null>(null);
-  const [savedView, setSavedView] = useState<SavedMapView | null>(() => {
-    try {
-      const raw = localStorage.getItem(MAP_SAVED_VIEW_KEY);
-      if (!raw) {
-        return null;
-      }
-      const parsed = JSON.parse(raw) as SavedMapView;
-      if (
-        Array.isArray(parsed.center) &&
-        parsed.center.length === 2 &&
-        typeof parsed.center[0] === "number" &&
-        typeof parsed.center[1] === "number" &&
-        typeof parsed.zoom === "number"
-      ) {
-        return parsed;
-      }
-      return null;
-    } catch {
-      return null;
+const [savedView, setSavedView] = useState<SavedMapView | null>(() => {
+  try {
+    const raw = localStorage.getItem(MAP_SAVED_VIEW_KEY);
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw);
+
+    // 🚨 Strict validation (don’t trust localStorage)
+    if (
+      parsed &&
+      Array.isArray(parsed.center) &&
+      parsed.center.length === 2 &&
+      Number.isFinite(parsed.center[0]) &&
+      Number.isFinite(parsed.center[1]) &&
+      Number.isFinite(parsed.zoom)
+    ) {
+      return {
+        center: [parsed.center[0], parsed.center[1]],
+        zoom: parsed.zoom,
+      };
     }
-  });
+
+    return null;
+  } catch {
+    return null;
+  }
+});
 
   useEffect(() => {
     if (savedView) {
@@ -1427,9 +1612,20 @@ export default function MapView({
     ],
   );
   const hasSavedView = savedView !== null;
-  const initialMapCenter: [number, number] = hasSavedView
-    ? (savedView as SavedMapView).center
-    : mapCenter;
+const safeInitialCenter: [number, number] = (() => {
+  const candidate = hasSavedView ? savedView?.center : mapCenter;
+
+  if (
+    Array.isArray(candidate) &&
+    candidate.length === 2 &&
+    Number.isFinite(candidate[0]) &&
+    Number.isFinite(candidate[1])
+  ) {
+    return [candidate[0], candidate[1]];
+  }
+
+  return [28.6139, 77.2090]; // fallback (Delhi)
+})();
   const initialMapZoom = hasSavedView ? (savedView as SavedMapView).zoom : 13;
   const selectedBaseMap =
     BASE_MAP_OPTIONS.find((option) => option.id === baseMapId) ??
@@ -1617,6 +1813,35 @@ export default function MapView({
     showTriangulationOverlay,
   ]);
 
+
+const assetPoint = safePoint(
+  visibleAssets[0]?.latitude,
+  visibleAssets[0]?.longitude
+);
+
+//   const dfBearingLines = useMemo(() => {
+//   return Object.values(latestBySystem)
+//     .filter((rec) => !isNaN(rec.doa))
+//     .map((rec) => {
+//       const start: [number, number] = [rec.lat, rec.lon];
+
+//       const end = destinationPointFromBearing(
+//         start,
+//         rec.doa,
+//         5000
+//       );
+
+//       return {
+//         key: `${rec.system_id}-${rec.timestamp}`,
+//         positions: [start, end],
+//         bearing: rec.doa,
+//         power: rec.power,
+//         timestamp: rec.timestamp ?? "",
+//       };
+//     });
+// }, [latestBySystem]);
+
+console.log("STATIONS:", stations);
   return (
     <div
       style={
@@ -1632,13 +1857,13 @@ export default function MapView({
         } as React.CSSProperties
       }
     >
-      <MapContainer
-        className={mapDarkFilterClass}
-        center={initialMapCenter}
-        zoom={initialMapZoom}
-        zoomControl={false}
-        style={{ height: "100%", width: "100%" }}
-      >
+   <MapContainer
+  className={mapDarkFilterClass}
+ center={safeInitialCenter}
+  zoom={initialMapZoom ?? 10}
+  zoomControl={false}
+  style={{ height: "100%", width: "100%" }}
+>
         <MapCenterController
           center={mapCenter}
           onZoomChange={setMapZoom}
@@ -1687,169 +1912,256 @@ export default function MapView({
               tileload: handleBaseMapTileLoad,
             }}
           />
+
+          // <DFLines stations={stations} systemIds={systemIds} />
         )}
+        
+        <DFLines stations={stations} systemIds={systemIds} />
 
         {showAssets &&
-          visibleAssets.map((asset) => {
-            const assetTypeKey = (asset.type ?? "UNKNOWN").trim().toUpperCase();
-            const jammerLifecycleState =
-              jammerLifecycleByAssetId[asset.id] ?? "ACTIVE_SERVICE";
-            const isJammer = assetTypeKey === "JAMMER";
-            const isJamming = jammerLifecycleState.toUpperCase() === "JAMMING";
-            const actionPending = jammerActionInProgressId === asset.id;
-            const markerStatus =
-              isJammer && isJamming ? "JAMMING" : asset.status;
-            const baseAssetSettings = getAssetTypeSettings(asset.type);
-            const overrideColor = assetIconColorOverrides[assetTypeKey];
-            const assetSettings = {
-              ...baseAssetSettings,
-              markerColor:
-                overrideColor ??
-                (assetTypeKey === "DIRECTION_FINDER"
-                  ? dfRangeColor
-                  : baseAssetSettings.markerColor),
-            } as AssetTypeSettings;
-            const jammerControl =
-              jammerControlByAssetId[asset.id] ??
-              DEFAULT_JAMMER_POPUP_CONTROL_STATE;
+         visibleAssets.map((asset) => {
+  // 🚨 CRITICAL FIX
+  if (!Number.isFinite(asset.latitude) || !Number.isFinite(asset.longitude)) {
+    console.warn("❌ Skipping invalid asset:", asset);
+    return null;
+  }
+
+  const assetTypeKey = (asset.type ?? "UNKNOWN").trim().toUpperCase();
+  const jammerLifecycleState =
+    jammerLifecycleByAssetId[asset.id] ?? "ACTIVE_SERVICE";
+  const isJammer = assetTypeKey === "JAMMER";
+  const isJamming = jammerLifecycleState.toUpperCase() === "JAMMING";
+  const actionPending = jammerActionInProgressId === asset.id;
+  const markerStatus =
+    isJammer && isJamming ? "JAMMING" : asset.status;
+
+  const baseAssetSettings = getAssetTypeSettings(asset.type);
+  const overrideColor = assetIconColorOverrides[assetTypeKey];
+
+  const assetSettings = {
+    ...baseAssetSettings,
+    markerColor:
+      overrideColor ??
+      (assetTypeKey === "DIRECTION_FINDER"
+        ? dfRangeColor
+        : baseAssetSettings.markerColor),
+  } as AssetTypeSettings;
+
+  const jammerControl =
+    jammerControlByAssetId[asset.id] ??
+    DEFAULT_JAMMER_POPUP_CONTROL_STATE;
 
             return (
-              <Marker
-                key={asset.id}
-                position={[asset.latitude, asset.longitude]}
-                icon={buildAssetIcon(assetSettings, markerStatus, mapZoom)}
-              >
-                <Popup className={isJammer ? "jammer-flash-popup" : undefined}>
-                  <div
-                    style={{
-                      minWidth: isJammer ? 280 : 200,
-                      color: "#f8fafc",
-                      fontFamily: "'Inter', 'Segoe UI', sans-serif",
-                      background: "rgba(15, 23, 42, 0.95)", // Deep navy glass effect
-                      padding: "12px",
-                      borderRadius: "8px",
-                      boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.5)",
-                      border: "1px solid rgba(56, 189, 248, 0.3)",
-                    }}
-                  >
-                    {/* Header Section */}
+              <Fragment key={asset.id}>
+                <Marker
+                  key={asset.id}
+                  position={[asset.latitude, asset.longitude]}
+                  icon={buildAssetIcon(assetSettings, markerStatus, mapZoom)}
+                  zIndexOffset={highlightedAssetId === asset.id ? 1000 : 0}
+                >
+                  <Popup className={isJammer ? "jammer-flash-popup" : undefined}>
                     <div
                       style={{
-                        marginBottom: "10px",
-                        borderBottom: "1px solid rgba(56, 189, 248, 0.2)",
-                        paddingBottom: "8px",
+                        minWidth: isJammer ? 280 : 200,
+                        color: "#f8fafc",
+                        fontFamily: "'Inter', 'Segoe UI', sans-serif",
+                        background: "rgba(15, 23, 42, 0.95)", // Deep navy glass effect
+                        padding: "12px",
+                        borderRadius: "8px",
+                        boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.5)",
+                        border: "1px solid rgba(56, 189, 248, 0.3)",
                       }}
                     >
-                      <strong
-                        style={{
-                          color: "#38bdf8",
-                          fontSize: "15px",
-                          letterSpacing: "0.5px",
-                          textTransform: "uppercase",
-                        }}
-                      >
-                        {asset.name}
-                      </strong>
-                    </div>
-
-                    {/* Metadata Grid */}
-                    <div style={{ display: "grid", gap: "6px" }}>
+                      {/* Header Section */}
                       <div
                         style={{
-                          fontSize: "12px",
-                          display: "flex",
-                          justifyContent: "space-between",
+                          marginBottom: "10px",
+                          borderBottom: "1px solid rgba(56, 189, 248, 0.2)",
+                          paddingBottom: "8px",
                         }}
                       >
-                        <span style={{ color: "#94a3b8" }}>Type:</span>
-                        <span style={{ fontWeight: 500 }}>
-                          {asset.type ?? "UNKNOWN"}
-                        </span>
-                      </div>
-
-                      <div
-                        style={{
-                          fontSize: "12px",
-                          display: "flex",
-                          justifyContent: "space-between",
-                        }}
-                      >
-                        <span style={{ color: "#94a3b8" }}>Status:</span>
-                        <span
+                        <strong
                           style={{
-                            color:
-                              asset.status === "ACTIVE" ? "#4ade80" : "#fb7185",
-                            fontWeight: "bold",
-                            fontSize: "11px",
-                            background:
-                              asset.status === "ACTIVE"
-                                ? "rgba(74, 222, 128, 0.1)"
-                                : "rgba(251, 113, 133, 0.1)",
-                            padding: "1px 6px",
-                            borderRadius: "10px",
+                            color: "#38bdf8",
+                            fontSize: "15px",
+                            letterSpacing: "0.5px",
+                            textTransform: "uppercase",
                           }}
                         >
-                          {asset.status}
-                        </span>
+                          {asset.name}
+                        </strong>
                       </div>
 
-                      <div
-                        style={{
-                          fontSize: "12px",
-                          display: "flex",
-                          justifyContent: "space-between",
-                        }}
-                      >
-                        <span style={{ color: "#94a3b8" }}>Profile:</span>
-                        <span style={{ color: "#e2e8f0" }}>
-                          {assetSettings.label}
-                        </span>
-                      </div>
-
-                      {isJammer && (
+                      {/* Metadata Grid */}
+                      <div style={{ display: "grid", gap: "6px" }}>
                         <div
                           style={{
-                            fontSize: "11px",
-                            fontWeight: "bold",
-                            marginTop: "4px",
-                            color: isJamming ? "#f87171" : "#38bdf8",
+                            fontSize: "12px",
                             display: "flex",
-                            alignItems: "center",
-                            gap: "4px",
+                            justifyContent: "space-between",
                           }}
                         >
+                          <span style={{ color: "#94a3b8" }}>Type:</span>
+                          <span style={{ fontWeight: 500 }}>
+                            {asset.type ?? "UNKNOWN"}
+                          </span>
+                        </div>
+
+                        <div
+                          style={{
+                            fontSize: "12px",
+                            display: "flex",
+                            justifyContent: "space-between",
+                          }}
+                        >
+                          <span style={{ color: "#94a3b8" }}>Status:</span>
                           <span
                             style={{
-                              width: "6px",
-                              height: "6px",
-                              borderRadius: "50%",
-                              background: isJamming ? "#f87171" : "#38bdf8",
-                              boxShadow: isJamming ? "0 0 8px #ef4444" : "none",
+                              color:
+                                asset.status === "ACTIVE" ? "#4ade80" : "#fb7185",
+                              fontWeight: "bold",
+                              fontSize: "11px",
+                              background:
+                                asset.status === "ACTIVE"
+                                  ? "rgba(74, 222, 128, 0.1)"
+                                  : "rgba(251, 113, 133, 0.1)",
+                              padding: "1px 6px",
+                              borderRadius: "10px",
                             }}
-                          />
-                          State: {jammerLifecycleState}
+                          >
+                            {asset.status}
+                          </span>
                         </div>
-                      )}
-                    </div>
 
-                    {/* Controls Section */}
-                    {isJammer && onJammerToggle && (
-                      <div
-                        style={{
-                          marginTop: 12,
-                          display: "grid",
-                          gap: 10,
-                          borderTop: "1px solid rgba(56, 189, 248, 0.2)",
-                          paddingTop: 12,
-                        }}
-                      >
                         <div
                           style={{
-                            display: "grid",
-                            gridTemplateColumns: "1fr 1fr",
-                            gap: 8,
+                            fontSize: "12px",
+                            display: "flex",
+                            justifyContent: "space-between",
                           }}
                         >
+                          <span style={{ color: "#94a3b8" }}>Profile:</span>
+                          <span style={{ color: "#e2e8f0" }}>
+                            {assetSettings.label}
+                          </span>
+                        </div>
+
+                        {isJammer && (
+                          <div
+                            style={{
+                              fontSize: "11px",
+                              fontWeight: "bold",
+                              marginTop: "4px",
+                              color: isJamming ? "#f87171" : "#38bdf8",
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "4px",
+                            }}
+                          >
+                            <span
+                              style={{
+                                width: "6px",
+                                height: "6px",
+                                borderRadius: "50%",
+                                background: isJamming ? "#f87171" : "#38bdf8",
+                                boxShadow: isJamming ? "0 0 8px #ef4444" : "none",
+                              }}
+                            />
+                            State: {jammerLifecycleState}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Controls Section */}
+                      {isJammer && onJammerToggle && (
+                        <div
+                          style={{
+                            marginTop: 12,
+                            display: "grid",
+                            gap: 10,
+                            borderTop: "1px solid rgba(56, 189, 248, 0.2)",
+                            paddingTop: 12,
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "grid",
+                              gridTemplateColumns: "1fr 1fr",
+                              gap: 8,
+                            }}
+                          >
+                            <label
+                              style={{
+                                display: "grid",
+                                gap: 4,
+                                fontSize: 10,
+                                color: "#94a3b8",
+                                textTransform: "uppercase",
+                              }}
+                            >
+                              Module
+                              <select
+                                style={{
+                                  background: "#1e293b",
+                                  color: "#f8fafc",
+                                  border: "1px solid #334155",
+                                  borderRadius: "4px",
+                                  padding: "4px",
+                                  cursor: "pointer",
+                                  fontSize: "11px",
+                                }}
+                                value={jammerControl.moduleId}
+                                onChange={(event) =>
+                                  setJammerControlField(
+                                    asset.id,
+                                    "moduleId",
+                                    event.target.value,
+                                  )
+                                }
+                                disabled={actionPending}
+                              >
+                                {MODULE_ID_OPTIONS.map((moduleId) => (
+                                  <option key={moduleId} value={moduleId}>
+                                    {moduleId}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+
+                            <label
+                              style={{
+                                display: "grid",
+                                gap: 4,
+                                fontSize: 10,
+                                color: "#94a3b8",
+                                textTransform: "uppercase",
+                              }}
+                            >
+                              Freq (MHz)
+                              <input
+                                style={{
+                                  background: "#1e293b",
+                                  color: "#f8fafc",
+                                  border: "1px solid #334155",
+                                  borderRadius: "4px",
+                                  padding: "4px",
+                                  fontSize: "11px",
+                                }}
+                                type="number"
+                                step="0.1"
+                                value={jammerControl.frequency}
+                                onChange={(event) =>
+                                  setJammerControlField(
+                                    asset.id,
+                                    "frequency",
+                                    event.target.value,
+                                  )
+                                }
+                                disabled={actionPending}
+                              />
+                            </label>
+                          </div>
+
                           <label
                             style={{
                               display: "grid",
@@ -1859,7 +2171,7 @@ export default function MapView({
                               textTransform: "uppercase",
                             }}
                           >
-                            Module
+                            Jamming Code
                             <select
                               style={{
                                 background: "#1e293b",
@@ -1870,153 +2182,98 @@ export default function MapView({
                                 cursor: "pointer",
                                 fontSize: "11px",
                               }}
-                              value={jammerControl.moduleId}
+                              value={jammerControl.jammingCode}
                               onChange={(event) =>
                                 setJammerControlField(
                                   asset.id,
-                                  "moduleId",
+                                  "jammingCode",
                                   event.target.value,
                                 )
                               }
                               disabled={actionPending}
                             >
-                              {MODULE_ID_OPTIONS.map((moduleId) => (
-                                <option key={moduleId} value={moduleId}>
-                                  {moduleId}
+                              {JAMMING_CODE_OPTIONS.map((option) => (
+                                <option
+                                  key={option.code}
+                                  value={String(option.code)}
+                                >
+                                  {option.code} - {option.name}
                                 </option>
                               ))}
                             </select>
                           </label>
 
-                          <label
-                            style={{
-                              display: "grid",
-                              gap: 4,
-                              fontSize: 10,
-                              color: "#94a3b8",
-                              textTransform: "uppercase",
-                            }}
-                          >
-                            Freq (MHz)
-                            <input
-                              style={{
-                                background: "#1e293b",
-                                color: "#f8fafc",
-                                border: "1px solid #334155",
-                                borderRadius: "4px",
-                                padding: "4px",
-                                fontSize: "11px",
-                              }}
-                              type="number"
-                              step="0.1"
-                              value={jammerControl.frequency}
-                              onChange={(event) =>
-                                setJammerControlField(
-                                  asset.id,
-                                  "frequency",
-                                  event.target.value,
-                                )
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isJamming) {
+                                onJammerToggle(asset.id, "stop");
+                                return;
                               }
-                              disabled={actionPending}
-                            />
-                          </label>
-                        </div>
-
-                        <label
-                          style={{
-                            display: "grid",
-                            gap: 4,
-                            fontSize: 10,
-                            color: "#94a3b8",
-                            textTransform: "uppercase",
-                          }}
-                        >
-                          Jamming Code
-                          <select
-                            style={{
-                              background: "#1e293b",
-                              color: "#f8fafc",
-                              border: "1px solid #334155",
-                              borderRadius: "4px",
-                              padding: "4px",
-                              cursor: "pointer",
-                              fontSize: "11px",
+                              const parsedFrequency =
+                                jammerControl.frequency.trim()
+                                  ? Number(jammerControl.frequency)
+                                  : undefined;
+                              onJammerToggle(asset.id, "start", {
+                                moduleId: Number(jammerControl.moduleId),
+                                jammingCode: Number(jammerControl.jammingCode),
+                                frequency: Number.isFinite(
+                                  parsedFrequency as number,
+                                )
+                                  ? parsedFrequency
+                                  : undefined,
+                                gain: Number(jammerControl.gain),
+                              });
                             }}
-                            value={jammerControl.jammingCode}
-                            onChange={(event) =>
-                              setJammerControlField(
-                                asset.id,
-                                "jammingCode",
-                                event.target.value,
-                              )
-                            }
                             disabled={actionPending}
+                            style={{
+                              marginTop: 4,
+                              padding: "8px",
+                              borderRadius: 4,
+                              border: "none",
+                              background: isJamming
+                                ? "linear-gradient(to right, #ef4444, #b91c1c)"
+                                : "linear-gradient(to right, #0ea5e9, #2563eb)",
+                              color: "#ffffff",
+                              fontWeight: "bold",
+                              fontSize: "11px",
+                              cursor: actionPending ? "not-allowed" : "pointer",
+                              transition: "all 0.2s ease",
+                              boxShadow: isJamming
+                                ? "0 4px 12px rgba(239, 68, 68, 0.3)"
+                                : "0 4px 12px rgba(14, 165, 233, 0.3)",
+                              textTransform: "uppercase",
+                              letterSpacing: "0.5px",
+                            }}
                           >
-                            {JAMMING_CODE_OPTIONS.map((option) => (
-                              <option
-                                key={option.code}
-                                value={String(option.code)}
-                              >
-                                {option.code} - {option.name}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                            {actionPending
+                              ? "SYNCING..."
+                              : isJamming
+                                ? "STOP JAMMING"
+                                : "START JAMMING"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </Popup>
+                </Marker>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isJamming) {
-                              onJammerToggle(asset.id, "stop");
-                              return;
-                            }
-                            const parsedFrequency =
-                              jammerControl.frequency.trim()
-                                ? Number(jammerControl.frequency)
-                                : undefined;
-                            onJammerToggle(asset.id, "start", {
-                              moduleId: Number(jammerControl.moduleId),
-                              jammingCode: Number(jammerControl.jammingCode),
-                              frequency: Number.isFinite(
-                                parsedFrequency as number,
-                              )
-                                ? parsedFrequency
-                                : undefined,
-                              gain: Number(jammerControl.gain),
-                            });
-                          }}
-                          disabled={actionPending}
-                          style={{
-                            marginTop: 4,
-                            padding: "8px",
-                            borderRadius: 4,
-                            border: "none",
-                            background: isJamming
-                              ? "linear-gradient(to right, #ef4444, #b91c1c)"
-                              : "linear-gradient(to right, #0ea5e9, #2563eb)",
-                            color: "#ffffff",
-                            fontWeight: "bold",
-                            fontSize: "11px",
-                            cursor: actionPending ? "not-allowed" : "pointer",
-                            transition: "all 0.2s ease",
-                            boxShadow: isJamming
-                              ? "0 4px 12px rgba(239, 68, 68, 0.3)"
-                              : "0 4px 12px rgba(14, 165, 233, 0.3)",
-                            textTransform: "uppercase",
-                            letterSpacing: "0.5px",
-                          }}
-                        >
-                          {actionPending
-                            ? "SYNCING..."
-                            : isJamming
-                              ? "STOP JAMMING"
-                              : "START JAMMING"}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </Popup>
-              </Marker>
+                {highlightedAssetId === asset.id && (
+                  <Circle
+                    key={`highlight-${asset.id}`}
+                    center={[asset.latitude, asset.longitude]}
+                    radius={200}
+                    pathOptions={{
+                      color: "#f59e0b",
+                      fillColor: "#f59e0b",
+                      fillOpacity: 0.15,
+                      weight: 3,
+                      dashArray: "6 4",
+                      opacity: blinkOn ? 1 : 0.4,
+                    }}
+                  />
+                )}
+              </Fragment>
             );
           })}
 
@@ -2085,7 +2342,7 @@ export default function MapView({
             )),
           )}
 
-        {showAlerts &&
+        {/* {showAlerts &&
           alertMarkers.map((alert) => (
             <CircleMarker
               key={`alert-${alert.id}`}
@@ -2105,7 +2362,93 @@ export default function MapView({
                 fillOpacity: 0.6,
               }}
             />
-          ))}
+          ))} */}
+
+        {showAlerts &&
+          alertMarkers.map((alert) => {
+            const status = String(alert.status).toUpperCase();
+            const severity = String(alert.severity ?? "").toUpperCase();
+
+            const severityColor =
+              severity === "CRITICAL" ? "#ef4444" :
+              severity === "HIGH"     ? "#f97316" :
+              severity === "MEDIUM"   ? "#f59e0b" :
+              severity === "LOW"      ? "#84cc16" :
+              "#94a3b8";
+
+            const isNew = status === "NEW";
+            const radius = isNew ? (blinkOn ? 13 : 7) : 8;
+
+            return (
+              <CircleMarker
+                key={`alert-${alert.id}`}
+                center={[alert.latitude as number, alert.longitude as number]}
+                radius={radius}
+                pathOptions={{
+                  color: severityColor,
+                  fillColor: severityColor,
+                  fillOpacity: isNew ? 0.75 : 0.4,
+                  weight: isNew ? 2.5 : 1.5,
+                }}
+              >
+                <Popup
+                  eventHandlers={{
+                    add: () => setHighlightedAssetId(alert.asset_id ?? null),
+                    remove: () => setHighlightedAssetId(null),
+                  }}
+                >
+                  <div style={{
+                    minWidth: 200,
+                    color: "#f8fafc",
+                    fontFamily: "'Inter', sans-serif",
+                    background: "rgba(15, 23, 42, 0.95)",
+                    padding: "12px",
+                    borderRadius: "8px",
+                    border: "1px solid rgba(56, 189, 248, 0.3)",
+                  }}>
+                    <div style={{
+                      fontWeight: 700,
+                      fontSize: 13,
+                      color: severityColor,
+                      marginBottom: 8,
+                      textTransform: "uppercase",
+                      letterSpacing: "0.5px",
+                    }}>
+                      {alert.alert_name ?? "ALERT"}
+                    </div>
+                    <div style={{ display: "grid", gap: 5, fontSize: 11 }}>
+                      {[
+                        { label: "Severity", value: alert.severity ?? "—" },
+                        { label: "Status", value: alert.status },
+                        { label: "Type", value: alert.alert_type ?? "—" },
+                        { label: "Source", value: alert.acknowledged_by_name ?? "—" },
+                        { label: "Time", value: alert.created_at ? new Date(alert.created_at).toLocaleString() : "—" },
+                        { label: "Lat", value: (alert.latitude as number).toFixed(5) },
+                        { label: "Lon", value: (alert.longitude as number).toFixed(5) },
+                      ].map(({ label, value }) => (
+                        <div key={label} style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          gap: 8,
+                        }}>
+                          <span style={{ color: "#64748b" }}>{label}</span>
+                          <span style={{
+                            color: label === "Severity"
+                              ? severityColor
+                              : label === "Status"
+                                ? (status === "NEW" ? "#f87171" : "#fbbf24")
+                                : "#e2e8f0",
+                            fontWeight: label === "Severity" ? 700 : 400,
+                            textAlign: "right",
+                          }}>{String(value)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </Popup>
+              </CircleMarker>
+            );
+          })}
 
         {showSignals &&
           showHeatOverlay &&

@@ -699,7 +699,7 @@ def handle_client(conn, addr):
                 if not line:
                     continue
 
-                print("📩 Received:", line)
+                # print("📩 Received:", line)
 
                 try:
                     raw = json.loads(line)

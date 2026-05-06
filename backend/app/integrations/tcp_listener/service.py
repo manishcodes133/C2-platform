@@ -11,6 +11,8 @@ from app.integrations.tcp_listener.models import TcpIncomingMessage
 from app.logging_config import logger
 from app.models import Alert
 
+from app.integrations.kafka.kafka_producer import send_to_kafka
+
 
 class TcpListenerService:
     def __init__(
@@ -49,6 +51,7 @@ class TcpListenerService:
             logger.info("TCP listener disabled by configuration")
             return
 
+        print("kkkk")
         self._server = await asyncio.start_server(
             self._handle_client,
             host=self.host,
@@ -56,6 +59,7 @@ class TcpListenerService:
             limit=self.max_line_bytes,
         )
         logger.info(f"TCP listener started on {self.host}:{self.port}")
+        print("@@@@@@@@@@@@@@")
 
     async def stop(self) -> None:
         await self.disconnect_client()
@@ -139,6 +143,8 @@ class TcpListenerService:
             )
             logger.info("TCP listener endpoint updated to %s:%s", self.host, self.port)
 
+            print("***********")
+
     def get_client_snapshot(self) -> dict[str, Any]:
         return {
             "connected": self._client_writer is not None,
@@ -204,6 +210,7 @@ class TcpListenerService:
             self._client_writer = None
 
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        print("checkkk")
         peer = writer.get_extra_info("peername")
         conn_id = f"{peer[0]}:{peer[1]}" if peer else "unknown"
         self._writers.add(writer)
@@ -213,6 +220,7 @@ class TcpListenerService:
         try:
             while True:
                 raw = await asyncio.wait_for(reader.readline(), timeout=self.idle_timeout_seconds)
+                print("rawwww", raw)
                 if not raw:
                     break
 
@@ -240,53 +248,32 @@ class TcpListenerService:
                 pass
             logger.info(f"TCP client disconnected: {conn_id}")
 
-    async def _process_message_line(self, line: str, conn_id: str) -> None:
+
+    async def _process_message_line(self, line: str, conn_id: str):
         try:
-            payload: dict[str, Any] = json.loads(line)
-            message = TcpIncomingMessage(**payload)
-            self._messages_received += 1
-        except Exception as exc:
-            logger.warning(f"TCP invalid message from {conn_id}: {exc}")
-            self._messages_rejected += 1
+            payload = json.loads(line)
+            print("🔥 TCP payload:", payload)
+        except Exception as e:
+            print("❌ JSON error:", e)
             return
 
-        severity = self._resolve_severity(message)
-        alert_type, alert_name = self._resolve_alert_identity(message.event_type)
-        description = self._build_alert_description(message, alert_type)
+        kafka_message = {
+            "system_id": payload.get("system_id"),
+            "id": payload.get("id"),
+            "status": payload.get("status"),
+            "freq": payload.get("freq"),
+            "bw": payload.get("bw"),
+            "power": payload.get("power"),
+            "snr": payload.get("snr"),
+            "doa": payload.get("doa"),
+            "latitude": payload.get("lat"),
+            "longitude": payload.get("lon"),
+            "timestamp": payload.get("timestamp"),
+        }
 
-        location = None
-        if message.latitude is not None and message.longitude is not None:
-            location = WKTElement(f"POINT({message.longitude} {message.latitude})", srid=4326)
+        print("🚀 Sending to Kafka:", kafka_message)
 
-        async with AsyncSessionLocal() as session:
-            alert = Alert(
-                alert_name=alert_name,
-                alert_type=alert_type,
-                severity=severity,
-                status="NEW",
-                description=description,
-                location=location,
-            )
-            session.add(alert)
-            await session.commit()
-            await session.refresh(alert)
-
-            await manager.broadcast(
-                {
-                    "type": "tcp_alert",
-                    "id": str(alert.id),
-                    "severity": alert.severity,
-                    "status": alert.status,
-                    "description": alert.description,
-                    "sender_id": message.sender_id,
-                    "source_name": message.source_name,
-                    "source_type": message.source_type,
-                    "source_details": message.source_details,
-                    "event_type": message.event_type,
-                    "msg_id": message.msg_id,
-                    "timestamp": message.ts.isoformat(),
-                }
-            )
+        await asyncio.to_thread(send_to_kafka, kafka_message)
 
     def get_health_snapshot(self) -> dict[str, Any]:
         return {

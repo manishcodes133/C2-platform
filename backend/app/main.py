@@ -8,6 +8,8 @@ from slowapi.extension import _rate_limit_exceeded_handler
 from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy import text
 
+
+
 import app.models
 from app.config import settings
 from app.core.app_lifecycle import initialize_runtime_services, shutdown_runtime_services
@@ -19,6 +21,7 @@ from app.database import engine
 from app.routers import (
     alerts_router,
     assets_router,
+    vehicle_router,
     audit_router,
     auth_router,
     cdr_router,
@@ -41,8 +44,12 @@ from app.routers import (
 from app.routers.websocket_router import router as websocket_router
 from app.routers.signal_stream_router import router as signal_stream_router
 from app.services.tcp_server import start_tcp_server
+from app.services.vehicle_tcp_server import start_vehicle_tcp_server
 from app.services.signal_analyzer_tcp_ingest import start_signal_analyzer_tcp_server
+from app.integrations.kafka.kafka_consumer import kafka_listener
+from app.core.vehicle_ws_manager import vehicle_ws_manager
 
+from app.routers import tactical_router # Import tactical_router for geofencing and device tracking endpoints
 
 app = FastAPI(title="C2 Platform")
 app.state.limiter = limiter
@@ -64,6 +71,7 @@ app.include_router(users_router.router)
 app.include_router(roles_router.router)
 app.include_router(permissions_router.router)
 app.include_router(assets_router.router)
+app.include_router(vehicle_router.router)
 app.include_router(rf_router.router)
 app.include_router(reports_router.router)
 app.include_router(decodio_router.router)
@@ -80,6 +88,11 @@ app.include_router(websocket_router)
 app.include_router(signal_stream_router)
 app.include_router(cdr_router.router)
 app.include_router(signal_router.router)
+
+app.include_router(tactical_router.router) # Tactical endpoints for geofencing and device tracking
+
+from app.config import settings
+print(settings.DATABASE_URL)
 
 
 @app.get("/healthz")
@@ -129,8 +142,11 @@ async def startup_services() -> None:
         await bootstrap_database(conn)
 
     await initialize_runtime_services(app)
-    threading.Thread(target=start_tcp_server, daemon=True).start()
+    # threading.Thread(target=start_tcp_server, daemon=True).start()
     threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
+    threading.Thread(target=start_vehicle_tcp_server, daemon=True).start()
+
+    asyncio.create_task(kafka_listener())
 
 # @app.on_event("startup")
 # async def startup_services() -> None:
@@ -178,3 +194,89 @@ async def websocket_rf(websocket: WebSocket):
             await websocket.receive_text()
     except:
         manager.disconnect(websocket)
+
+
+
+
+# ===============================
+# 🔥 NEW WEBSOCKET: ASSETS
+# ===============================
+@app.websocket("/ws/assets")
+async def websocket_assets(websocket: WebSocket):
+    await manager.connect(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except:
+        manager.disconnect(websocket)
+
+# # ===============================
+# # 🔥 NEW WEBSOCKET: ASSETS
+# # ===============================
+# @app.websocket("/ws/assets")
+# async def websocket_assets(websocket: WebSocket):
+#     await manager.connect(websocket)
+#     try:
+#         while True:
+#             await websocket.receive_text()
+#     except:
+#         manager.disconnect(websocket)
+
+
+# ===============================
+# 🚗 WEBSOCKET: VEHICLE LIVE FEED
+# ===============================
+@app.websocket("/ws/vehicles")
+async def websocket_vehicles(websocket: WebSocket):
+    from app.database import AsyncSessionLocal
+    from app.services.vehicle_service import get_live_vehicles
+    from starlette.websockets import WebSocketState
+    from starlette.websockets import WebSocketDisconnect
+
+    await vehicle_ws_manager.connect(websocket)
+    try:
+        while True:
+            # Exit immediately if the client is no longer connected
+            if websocket.client_state != WebSocketState.CONNECTED:
+                break
+
+            try:
+                async with AsyncSessionLocal() as db:
+                    rows = await get_live_vehicles(db)
+
+                payload = [
+                    {
+                        "asset_id":    str(r["asset_id"]),
+                        "name":        r["name"],
+                        "type":        r["type"],
+                        "lat":         r["lat"],
+                        "lon":         r["lon"],
+                        "speed_kmh":   r["speed_kmh"],
+                        "heading_deg": r["heading_deg"],
+                        "battery_pct": r["battery_pct"],
+                        "ignition":    r["ignition"],
+                        "online":      r["online"],
+                        "last_seen":   r["last_seen"].isoformat() if r["last_seen"] else None,
+                    }
+                    for r in rows
+                    if r["lat"] is not None and r["lon"] is not None
+                ]
+
+                # Final state guard before send
+                if websocket.client_state == WebSocketState.CONNECTED:
+                    await websocket.send_json(payload)
+
+            except WebSocketDisconnect:
+                break
+            except Exception as exc:
+                # DB / serialisation error — log, do not kill the connection
+                print(f"⚠️ WS vehicle push error: {exc}")
+
+            await asyncio.sleep(2)
+
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
+    finally:
+        vehicle_ws_manager.disconnect(websocket)

@@ -1,0 +1,180 @@
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useTheme } from "../../context/ThemeContext";
+import { useVehicleLiveData } from "../../hooks/useVehicleLiveData";
+import { getVehicleHistory, type VehicleHistoryPoint } from "../../api/vehicles";
+import MapView from "../../components/MapView";
+import VehicleTrackingHeader from "./VehicleTrackingHeader";
+import VehicleListPanel from "./VehicleListPanel";
+import VehicleDetailPanel from "./VehicleDetailPanel";
+import VehicleBottomPanel from "./VehicleBottomPanel";
+import { mapVehicleToAsset, type FilterType } from "./utils";
+import type { AssetRecord } from "../../api/assets";
+
+// Refresh the history trail every 5 seconds so new positions appear
+const TRAIL_REFRESH_MS = 5000;
+
+export default function VehicleTrackingDashboard() {
+  const { theme } = useTheme();
+  const { vehicles, loading, error, lastRefresh } = useVehicleLiveData();
+
+  const [selectedId, setSelectedId]     = useState<string | null>(null);
+  const [search, setSearch]             = useState("");
+  const [filter, setFilter]             = useState<FilterType>("ALL");
+  const [historyTrail, setHistoryTrail] = useState<VehicleHistoryPoint[]>([]);
+  const trailTimerRef                   = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Auto-select first online vehicle on first load
+  useEffect(() => {
+    if (!loading && selectedId === null && vehicles.length > 0) {
+      const first = vehicles.find((v) => v.online) ?? vehicles[0];
+      setSelectedId(first.asset_id);
+    }
+  }, [loading, vehicles, selectedId]);
+
+  // Fetch history for selected vehicle, then keep refreshing
+  const fetchTrail = useCallback((id: string) => {
+    getVehicleHistory(id)
+      .then((res) => setHistoryTrail(res.data))
+      .catch(() => {/* keep last trail on transient error */});
+  }, []);
+
+  useEffect(() => {
+    if (trailTimerRef.current) {
+      clearInterval(trailTimerRef.current);
+      trailTimerRef.current = null;
+    }
+    if (!selectedId) {
+      setHistoryTrail([]);
+      return;
+    }
+    fetchTrail(selectedId);
+    trailTimerRef.current = setInterval(() => fetchTrail(selectedId), TRAIL_REFRESH_MS);
+    return () => {
+      if (trailTimerRef.current) clearInterval(trailTimerRef.current);
+    };
+  }, [selectedId, fetchTrail]);
+
+  const selectedVehicle = vehicles.find((v) => v.asset_id === selectedId) ?? null;
+
+  // Filter vehicles for the list panel
+  const filteredVehicles = useMemo(() => vehicles.filter((v) => {
+    const matchSearch = v.name.toLowerCase().includes(search.toLowerCase());
+    const matchFilter = filter === "ALL" || v.type === filter;
+    return matchSearch && matchFilter;
+  }), [vehicles, search, filter]);
+
+  // Convert ALL live vehicles → AssetRecord[] for MapView (vehicle page = vehicles only)
+  const vehicleAssets: AssetRecord[] = useMemo(
+    () => vehicles.map(mapVehicleToAsset),
+    [vehicles],
+  );
+
+  // Debug: verify mapped assets have correct lat/lon
+  useEffect(() => {
+    if (vehicleAssets.length > 0) {
+      console.log("Mapped Assets:", vehicleAssets);
+    }
+  }, [vehicleAssets]);
+
+  // Build history trail as a dfBearingLine so MapView draws it as a polyline
+  // History is ordered ASC (oldest→newest) from the API, so positions are in
+  // chronological order — correct for drawing a movement trail.
+  const historyBearingLines = useMemo(() => {
+    if (!selectedId || historyTrail.length < 2) return [];
+    const positions = historyTrail
+      .filter((p) => p.latitude != null && p.longitude != null)
+      .map((p) => [p.latitude, p.longitude] as [number, number]);
+    if (positions.length < 2) return [];
+    return [{
+      key:       `vehicle-history-${selectedId}`,
+      positions,
+      bearing:   0,
+      power:     0,
+      timestamp: new Date().toISOString(),
+    }];
+  }, [selectedId, historyTrail]);
+
+  const handleSelectVehicle = useCallback((id: string) => {
+    setSelectedId(id);
+    setHistoryTrail([]);
+  }, []);
+
+  return (
+    <div style={{
+      display: "flex", flexDirection: "column",
+      height: "100%", background: theme.colors.background, overflow: "hidden",
+    }}>
+      <VehicleTrackingHeader
+        vehicles={vehicles}
+        lastRefresh={lastRefresh}
+        loading={loading}
+      />
+
+      <div style={{ flex: 1, display: "flex", minHeight: 0, overflow: "hidden" }}>
+        {/* Left: vehicle list */}
+        <VehicleListPanel
+          vehicles={filteredVehicles}
+          selectedId={selectedId}
+          onSelect={handleSelectVehicle}
+          search={search}
+          onSearchChange={setSearch}
+          filter={filter}
+          onFilterChange={setFilter}
+        />
+
+        {/* Center: map + bottom panel */}
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+          {/* Map container — position:absolute fill so MapView height resolves correctly */}
+          <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
+            <div style={{ position: "absolute", inset: 0 }}>
+              {error && vehicles.length === 0 ? (
+                <EmptyState message={error} theme={theme} isError />
+              ) : vehicles.length === 0 && !loading ? (
+                <EmptyState message="No live vehicle telemetry available" theme={theme} />
+              ) : (
+                <MapView
+                  assets={vehicleAssets}
+                  mapHeight="100%"
+                  dfBearingLines={historyBearingLines}
+                  initialShowAlerts={false}
+                  initialShowSignals={false}
+                />
+              )}
+            </div>
+          </div>
+
+          <VehicleBottomPanel vehicles={vehicles} />
+        </div>
+
+        {/* Right: detail panel */}
+        <VehicleDetailPanel
+          vehicle={selectedVehicle}
+          onHistoryLoaded={setHistoryTrail}
+        />
+      </div>
+    </div>
+  );
+}
+
+function EmptyState({ message, theme, isError }: { message: string; theme: any; isError?: boolean }) {
+  return (
+    <div style={{
+      width: "100%", height: "100%",
+      display: "flex", flexDirection: "column",
+      alignItems: "center", justifyContent: "center",
+      background: theme.colors.background, gap: 12,
+    }}>
+      <div style={{
+        width: 48, height: 48, borderRadius: "50%",
+        background: theme.colors.surfaceAlt,
+        border: `1px solid ${isError ? "#FF4D4F" : theme.colors.border}`,
+        display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22,
+      }}>
+        {isError ? "⚠️" : "🚗"}
+      </div>
+      <span style={{ fontSize: 13, color: isError ? "#FF4D4F" : theme.colors.textMuted }}>
+        {message}
+      </span>
+    </div>
+  );
+}

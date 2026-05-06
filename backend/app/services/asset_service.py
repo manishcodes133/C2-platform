@@ -84,7 +84,46 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
     await db.commit()
 
     row = await db.execute(_asset_projection().where(Asset.id == asset_id))
-    return row.one()
+
+    # from app.core.websocket_manager import manager
+
+    # await manager.broadcast({
+    #     "type": "asset_position_update",
+    #     "data": {
+    #         "id": str(asset_id),
+    #         "name": asset.name,
+    #         "type": asset.type,
+    #         "status": asset.status,
+    #         "latitude": row.latitude,
+    #         "longitude": row.longitude,
+    #         "height_m": asset.height_m,
+    #         "range_m": asset.range_m,
+    #         "bearing_deg": asset.bearing_deg,
+    #         "fov_deg": asset.fov_deg,
+    #     }
+    # })
+
+    # return row.one()
+    result = row.one()
+
+    from app.core.websocket_manager import manager
+    await manager.broadcast({
+        "type": "asset_position_update",
+        "data": {
+            "id": str(asset_id),
+            "name": result.name,
+            "type": result.type,
+            "status": result.status,
+            "latitude": result.latitude,
+            "longitude": result.longitude,
+            "height_m": result.height_m,
+            "range_m": result.range_m,
+            "bearing_deg": result.bearing_deg,
+            "fov_deg": result.fov_deg,
+        }
+    })
+
+    return result
 
 
 async def delete_asset(asset_id: uuid.UUID, db: AsyncSession):

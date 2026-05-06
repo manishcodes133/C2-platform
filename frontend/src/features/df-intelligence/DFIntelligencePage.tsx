@@ -445,7 +445,9 @@ const closeDF = (id: string) =>
                 setIsFullScreen={setIsFullScreen}
               />
             ) : (
+              // <DFProvider>
               <MapView />
+              // </DFProvider>
             )}
           </div>
           

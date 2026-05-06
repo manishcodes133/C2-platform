@@ -20,13 +20,13 @@ def _to_asset_read(row):
 		name=row.name,
 		type=row.type,
 		status=row.status,
-		latitude=row.latitude,
-		longitude=row.longitude,
+		latitude=float(row.latitude) if row.latitude is not None else None,
+		longitude=float(row.longitude) if row.longitude is not None else None,
 		height_m=row.height_m,
 		range_m=row.range_m,
 		bearing_deg=row.bearing_deg,
-		fov_deg=row.fov_deg,
-		df_radius_m=row.df_radius_m,
+		fov_deg=getattr(row, "fov_deg", None),
+		df_radius_m=getattr(row, "df_radius_m", None),
 		created_at=row.created_at,
 	)
 

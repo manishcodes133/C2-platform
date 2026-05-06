@@ -6,6 +6,7 @@ import {
   ASSET_TYPE_SETTINGS,
   DEFAULT_ASSET_TYPE_SETTINGS,
   TRIANGULATION_RAY_COLORS,
+  VEHICLE_TYPE_KEYS,
 } from "./mapViewConfig";
 
 export function getHeatCellColor(density: number): string {
@@ -89,12 +90,98 @@ export function getZoomScale(zoom: number): number {
   return Math.max(0.7, Math.min(1.35, normalized));
 }
 
-export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom: number): L.Icon {
+// ─── Vehicle SVG icon paths (viewBox 0 0 32 32) ──────────────────────────────
+
+const VEHICLE_SVG_PATHS: Record<string, string> = {
+  // Tank / Armored — boxy hull + turret + barrel
+  VEHICLE_ARMORED: `
+    <rect x="3" y="13" width="26" height="11" rx="2" fill="COLOR" stroke="#fff" stroke-width="1.2"/>
+    <rect x="8" y="9"  width="14" height="7"  rx="2" fill="COLOR" opacity="0.9"/>
+    <rect x="13" y="6" width="6"  height="5"  rx="1" fill="COLOR"/>
+    <rect x="19" y="7" width="8"  height="2"  rx="1" fill="#fff" opacity="0.8"/>
+    <rect x="2"  y="20" width="5" height="5"  rx="1" fill="COLOR" opacity="0.7"/>
+    <rect x="25" y="20" width="5" height="5"  rx="1" fill="COLOR" opacity="0.7"/>
+  `,
+  // Jeep / Patrol — rounded body + windshield + wheels
+  VEHICLE_PATROL: `
+    <rect x="4"  y="15" width="24" height="9"  rx="3" fill="COLOR" stroke="#fff" stroke-width="1.2"/>
+    <rect x="8"  y="10" width="16" height="8"  rx="3" fill="COLOR" opacity="0.85"/>
+    <rect x="10" y="11" width="12" height="5"  rx="2" fill="#fff" opacity="0.25"/>
+    <circle cx="9"  cy="25" r="3.5" fill="#1a1a2e" stroke="#fff" stroke-width="1.2"/>
+    <circle cx="23" cy="25" r="3.5" fill="#1a1a2e" stroke="#fff" stroke-width="1.2"/>
+  `,
+  // Cargo truck — cab + long bed
+  VEHICLE_TRUCK: `
+    <rect x="2"  y="14" width="16" height="10" rx="2" fill="COLOR" stroke="#fff" stroke-width="1.2"/>
+    <rect x="18" y="11" width="12" height="13" rx="2" fill="COLOR" opacity="0.9"/>
+    <rect x="19" y="12" width="10" height="6"  rx="1" fill="#fff" opacity="0.2"/>
+    <circle cx="7"  cy="25" r="3"   fill="#1a1a2e" stroke="#fff" stroke-width="1.2"/>
+    <circle cx="14" cy="25" r="3"   fill="#1a1a2e" stroke="#fff" stroke-width="1.2"/>
+    <circle cx="25" cy="25" r="3"   fill="#1a1a2e" stroke="#fff" stroke-width="1.2"/>
+  `,
+  // Ambulance — van body + red cross
+  VEHICLE_MEDICAL: `
+    <rect x="3"  y="12" width="26" height="12" rx="3" fill="COLOR" stroke="#fff" stroke-width="1.2"/>
+    <rect x="6"  y="9"  width="14" height="7"  rx="2" fill="COLOR" opacity="0.85"/>
+    <rect x="13" y="14" width="6"  height="2"  rx="1" fill="#fff"/>
+    <rect x="15" y="12" width="2"  height="6"  rx="1" fill="#fff"/>
+    <circle cx="9"  cy="25" r="3"   fill="#1a1a2e" stroke="#fff" stroke-width="1.2"/>
+    <circle cx="23" cy="25" r="3"   fill="#1a1a2e" stroke="#fff" stroke-width="1.2"/>
+  `,
+  // Convoy — two linked vehicles
+  VEHICLE_CONVOY: `
+    <rect x="2"  y="15" width="12" height="8"  rx="2" fill="COLOR" stroke="#fff" stroke-width="1"/>
+    <rect x="18" y="13" width="12" height="10" rx="2" fill="COLOR" stroke="#fff" stroke-width="1"/>
+    <rect x="4"  y="12" width="8"  height="5"  rx="1" fill="COLOR" opacity="0.8"/>
+    <rect x="20" y="10" width="8"  height="5"  rx="1" fill="COLOR" opacity="0.8"/>
+    <line x1="14" y1="19" x2="18" y2="19" stroke="#fff" stroke-width="1.5" stroke-dasharray="2 1"/>
+    <circle cx="6"  cy="24" r="2.5" fill="#1a1a2e" stroke="#fff" stroke-width="1"/>
+    <circle cx="12" cy="24" r="2.5" fill="#1a1a2e" stroke="#fff" stroke-width="1"/>
+    <circle cx="21" cy="24" r="2.5" fill="#1a1a2e" stroke="#fff" stroke-width="1"/>
+    <circle cx="27" cy="24" r="2.5" fill="#1a1a2e" stroke="#fff" stroke-width="1"/>
+  `,
+};
+
+function buildVehicleIcon(
+  typeKey: string,
+  color: string,
+  size: number,
+  opacity: number,
+): L.DivIcon {
+  const pathTemplate = VEHICLE_SVG_PATHS[typeKey] ?? VEHICLE_SVG_PATHS["VEHICLE_PATROL"];
+  const paths = pathTemplate.replace(/COLOR/g, color);
+
+  // Outer glow ring
+  const ring = `<circle cx="16" cy="16" r="15" fill="none" stroke="${color}" stroke-width="1.5" opacity="0.5"/>`;
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32" opacity="${opacity}">
+    <circle cx="16" cy="16" r="15" fill="#0A1628" opacity="0.92"/>
+    ${ring}
+    ${paths}
+  </svg>`;
+
+  return L.divIcon({
+    html: svg,
+    className: "",
+    iconSize:   [size, size],
+    iconAnchor: [size / 2, size / 2],
+    popupAnchor: [0, -(size / 2)],
+  });
+}
+
+export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom: number, assetType?: string | null): L.Icon | L.DivIcon {
   const normalizedStatus = String(status).toUpperCase();
   const isJamming = normalizedStatus === "JAMMING";
   const isActive = normalizedStatus === "ACTIVE" || normalizedStatus === "JAMMING";
   const opacity = isActive ? 1 : 0.45;
   const size = Math.max(20, Math.round(settings.markerSize * getZoomScale(zoom)));
+
+  // ── Vehicle types get dedicated silhouette icons ──────────────────────────
+  const normalizedType = (assetType ?? "").trim().toUpperCase();
+  if (VEHICLE_TYPE_KEYS.has(normalizedType) && VEHICLE_SVG_PATHS[normalizedType]) {
+    return buildVehicleIcon(normalizedType, settings.markerColor, size, opacity);
+  }
+  // ─────────────────────────────────────────────────────────────────────────
   const markerColor = isJamming ? "#dc2626" : settings.markerColor;
   const jammingRing = isJamming
     ? `<circle cx="${size / 2}" cy="${size / 2}" r="${size * 0.47}" fill="none" stroke="#f59e0b" stroke-width="${Math.max(2, Math.round(size * 0.08))}" opacity="0.95" />`
@@ -225,3 +312,4 @@ export function buildPointDetails(latLngs: L.LatLng[], closedShape: boolean, inc
     })
     .join("<br/>");
 }
+ 

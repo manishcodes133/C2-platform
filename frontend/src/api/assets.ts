@@ -64,3 +64,15 @@ export const createJammerProfile = (payload: JammerProfileCreate) =>
 
 export const updateJammerProfile = (profileId: string, payload: JammerProfileUpdate) =>
   api.patch<JammerProfileRecord>(`/jammers/${profileId}`, payload);
+
+export type NodeHealthRecord = {
+  id: string;
+  source_node: string;
+  last_heartbeat: string;
+  online: boolean;
+  metrics: Record<string, any>;
+  updated_at?: string | null;
+};
+
+export const getSmsNodeHealth = () =>
+  api.get<NodeHealthRecord[]>("/sms/nodes");

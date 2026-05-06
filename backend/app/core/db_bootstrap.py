@@ -20,6 +20,8 @@ SCHEMA_PATCH_STATEMENTS = [
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS range_m DOUBLE PRECISION",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS bearing_deg DOUBLE PRECISION",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS fov_deg DOUBLE PRECISION",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS device_code VARCHAR(100)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_assets_device_code ON assets(device_code) WHERE device_code IS NOT NULL",
     "ALTER TABLE jammer_profiles ADD COLUMN IF NOT EXISTS ip_address VARCHAR(64)",
     "ALTER TABLE jammer_profiles ADD COLUMN IF NOT EXISTS port INTEGER",
     "UPDATE jammer_profiles SET ip_address = '127.0.0.1' WHERE ip_address IS NULL OR trim(ip_address) = ''",
@@ -68,7 +70,7 @@ SCHEMA_PATCH_STATEMENTS = [
 
 
 async def bootstrap_database(conn: AsyncConnection) -> None:
-    await conn.run_sync(Base.metadata.create_all)
+    # await conn.run_sync(Base.metadata.create_all)
     await _apply_schema_patches(conn)
     await _bootstrap_base_roles(conn)
     await _bootstrap_admin_user(conn)

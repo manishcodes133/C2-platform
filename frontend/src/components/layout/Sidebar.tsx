@@ -10,7 +10,7 @@ import {
   Radio,
   Zap,
   Signal,
-  Antenna,
+  Antenna, Truck,
   Bell,
 } from "lucide-react";
 
@@ -272,6 +272,8 @@ export default function Sidebar({
 
         {hasPermission("crfs:read") &&
           navItem("/operator/df-intelligence", "DF Intelligence", Antenna)}
+
+        {navItem("/operator/vehicle-tracking", "Vehicle Tracking", Truck)}
 
         {hasPermission("jammer:write") &&
           navItem("/jammer/control", "Jammer Control", Zap)}

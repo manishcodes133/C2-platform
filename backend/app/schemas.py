@@ -212,8 +212,8 @@ class AssetRead(BaseModel):
     name: str
     type: str | None = None
     status: str
-    latitude: float
-    longitude: float
+    latitude: float | None = None
+    longitude: float | None = None
     height_m: float | None = None
     range_m: float | None = None
     bearing_deg: float | None = None
@@ -539,6 +539,7 @@ class DirectionFinderProfileBase(BaseModel):
 
     network_node_id: str | None = None
     primary_ipv4: str | None = None
+    port :int | None = None
     transport_protocols: list[str] = []
     message_protocols: list[str] = []
     data_format_profiles: list[str] = []
@@ -617,6 +618,7 @@ class DirectionFinderProfileUpdate(BaseModel):
 
     network_node_id: str | None = None
     primary_ipv4: str | None = None
+    port: int | None = None
     transport_protocols: list[str] | None = None
     message_protocols: list[str] | None = None
     data_format_profiles: list[str] | None = None
@@ -1045,3 +1047,51 @@ class RFData(BaseModel):
     snr: float
     lat: float
     lon: float 
+
+class VehicleRead(BaseModel):
+    id: uuid.UUID
+    name: str
+    type: str
+    status: str
+    latitude: float | None = None
+    longitude: float | None = None
+    created_at: datetime | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class VehicleLiveRead(BaseModel):
+    asset_id: uuid.UUID
+    name: str
+    type: str
+    lat: float | None = None
+    lon: float | None = None
+    speed_kmh: float | None = None
+    heading_deg: float | None = None
+    battery_pct: int | None = None
+    ignition: bool | None = None
+    online: bool = True
+    last_seen: datetime | None = None
+
+
+class VehicleHistoryRead(BaseModel):
+    id: int
+    asset_id: uuid.UUID
+    speed_kmh: float | None = None
+    heading_deg: float | None = None
+    battery_pct: int | None = None
+    ignition: bool | None = None
+    detected_at: datetime | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+
+
+class VehicleEventRead(BaseModel):
+    id: int
+    asset_id: uuid.UUID
+    event_type: str
+    severity: str
+    details: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime | None = None
+
+    model_config = ConfigDict(from_attributes=True)

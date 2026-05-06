@@ -921,7 +921,15 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
         </thead>
         <tbody>
           {sortedAlerts.map((alert) => (
-            <tr key={alert.id}>
+            // <tr key={alert.id}>
+            <tr key={alert.id} style={{
+              background: alert.severity?.toUpperCase() === "CRITICAL" ? "rgba(239, 68, 68, 0.08)" :
+                          alert.severity?.toUpperCase() === "HIGH"     ? "rgba(249, 115, 22, 0.08)" :
+                          alert.severity?.toUpperCase() === "MEDIUM"   ? "rgba(245, 158, 11, 0.08)" :
+                          alert.severity?.toUpperCase() === "LOW"      ? "rgba(132, 204, 18, 0.08)" :
+                          "transparent",
+            }}>
+
               <td style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>{displayIdByAlertId[alert.id] ?? "AL000"}</td>
               <td style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>{inferAlertName(alert)}</td>
               <td style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>{inferAlertType(alert)}</td>
@@ -935,7 +943,32 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
               <td style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>{getTimeValue(alert)}</td>
               <td style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>{typeof alert.latitude === "number" ? alert.latitude.toFixed(6) : "-"}</td>
               <td style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>{typeof alert.longitude === "number" ? alert.longitude.toFixed(6) : "-"}</td>
-              <td style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>{alert.status}</td>
+              {/* <td style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>{alert.status}</td> */}
+              <td style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: "1px 6px",
+                    borderRadius: 10,
+                    display: "inline-block",
+                    background: alert.severity?.toUpperCase() === "CRITICAL" ? "rgba(239,68,68,0.2)" :
+                                alert.severity?.toUpperCase() === "HIGH"     ? "rgba(249,115,22,0.2)" :
+                                alert.severity?.toUpperCase() === "MEDIUM"   ? "rgba(245,158,11,0.2)" :
+                                alert.severity?.toUpperCase() === "LOW"      ? "rgba(132,204,18,0.2)" :
+                                "rgba(148,163,184,0.2)",
+                    color: alert.severity?.toUpperCase() === "CRITICAL" ? "#ef4444" :
+                          alert.severity?.toUpperCase() === "HIGH"     ? "#f97316" :
+                          alert.severity?.toUpperCase() === "MEDIUM"   ? "#f59e0b" :
+                          alert.severity?.toUpperCase() === "LOW"      ? "#84cc16" :
+                          "#94a3b8",
+                  }}>
+                    {alert.severity ?? "—"}
+                  </span>
+                  <span style={{ fontSize: 12 }}>{alert.status}</span>
+                </div>
+              </td>
+
               <td style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>
                 {alert.status === "NEW" && showAcknowledge ? (
                   <button
