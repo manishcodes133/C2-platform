@@ -22,6 +22,7 @@
     "jspdf-autotable": "^5.0.7",
     "leaflet": "^1.9.4",
     "leaflet-draw": "^1.0.4",
+    "leaflet-ellipse": "^0.9.1",
     "lucide-react": "^0.577.0",
     "plotly.js": "^3.4.0",
     "react": "18.2.0",

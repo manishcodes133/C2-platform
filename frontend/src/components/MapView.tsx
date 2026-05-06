@@ -58,7 +58,7 @@ import {
   type SavedMapView,
   JAMMING_CODE_OPTIONS,
   DELHI_CENTER,
-  TRIANGULATION_RAY_COLORS,
+  // TRIANGULATION_RAY_COLORS,
 } from "./mapViewConfig";
 import {
   buildAssetIcon,
@@ -94,7 +94,7 @@ import {
   Trash2,
 } from "lucide-react";
 
-
+import "leaflet-ellipse";
  
 import { triangulate,
   getBearingLine,
@@ -111,11 +111,11 @@ const ASSET_ICON_COLOR_OVERRIDES_KEY =
 type Props = {
   assets?: AssetRecord[];
   alerts?: AlertRecord[];
-  signals?: RFSignal[];
+  // signals?: RFSignal[];
   tcpRecentMessages?: TcpClientStatus["recent_messages"];
-  heatCells?: HeatCell[];
+  // heatCells?: HeatCell[];
   coveragePoints?: CoveragePoint[];
-  triangulation?: TriangulationResult | null;
+  // triangulation?: TriangulationResult | null;
   assetConnectionMode?: "none" | "mesh";
   mapHeight?: string;
   showOnlyDirectionFinders?: boolean;
@@ -966,6 +966,146 @@ function injectAnim() {
 
 
 
+// function DFLines({
+//   stations,
+//   systemIds,
+// }: {
+//   stations: Station[];
+//   systemIds: string[];
+// }) {
+//   const map = useMap();
+//   const groupRef = useRef<L.LayerGroup | null>(null);
+ 
+//   useEffect(() => {
+//     injectAnim();
+//     if (groupRef.current) map.removeLayer(groupRef.current);
+//     const group = L.layerGroup().addTo(map);
+//     groupRef.current = group;
+ 
+//     // ── 1. Geodesic bearing lines per station ─────────────────────────────
+//     stations.forEach((st) => {
+//       if (isNaN(st.bearing)) return;
+//       const color = systemColor(st.system_id, systemIds);
+//       const coords = getBearingLine(st.lat, st.lon, st.bearing, 150);
+ 
+//       const line = L.polyline(coords, {
+//         color,
+//         weight: 2.5,
+//         opacity: 0.9,
+//         dashArray: "8 5",
+//       });
+//       line.on("add", () => {
+//         const el = (line as any)._path as SVGPathElement | undefined;
+//         if (el) el.classList.add("df-line");
+//       });
+//       line.addTo(group);
+//     });
+ 
+//     // ── 2. Triangulation ──────────────────────────────────────────────────
+//     const validStations = stations.filter((st) => !isNaN(st.bearing));
+//     if (validStations.length >= 2) {
+//       const { intersections, centroid } = triangulate(validStations);
+ 
+//       // Yellow circle markers at each pairwise intersection
+//       intersections.forEach((pt) => {
+//         L.circleMarker([pt.lat, pt.lng], {
+//           radius: 6,
+//           color: "#facc15",
+//           fillColor: "#facc15",
+//           fillOpacity: 0.85,
+//           weight: 2,
+//         })
+//           .bindTooltip("Intersection", { className: "df-tooltip" })
+//           .addTo(group);
+//       });
+ 
+//       if (centroid) {
+//         // Dashed lines from each station to centroid
+//         validStations.forEach((st) => {
+//           L.polyline(
+//             [
+//               [st.lat, st.lon],
+//               [centroid.lat, centroid.lng],
+//             ],
+//             {
+//               color: "#ef444466",
+//               weight: 1.5,
+//               dashArray: "4 6",
+//             },
+//           ).addTo(group);
+//         });
+
+//           // ==============================
+//   // RF ERROR ELLIPSE
+//   // ==============================
+
+//   if (intersections.length >= 2) {
+//     const lats = intersections.map((p) => p.lat);
+//     const lngs = intersections.map((p) => p.lng);
+
+//     const latSpread = Math.max(...lats) - Math.min(...lats);
+//     const lngSpread = Math.max(...lngs) - Math.min(...lngs);
+
+//     // Convert degrees → meters
+//     const majorAxis =
+//       Math.max(latSpread, lngSpread) * 111000 * 1.8;
+
+//     const minorAxis =
+//       Math.min(latSpread, lngSpread) * 111000 * 1.2;
+
+//     // Estimate orientation angle
+//     const dx = lngs[lngs.length - 1] - lngs[0];
+//     const dy = lats[lats.length - 1] - lats[0];
+
+//     const angle =
+//       (Math.atan2(dy, dx) * 180) / Math.PI;
+
+//     // @ts-ignore
+//     const ellipse = L.ellipse(
+//       [centroid.lat, centroid.lng],
+//       [majorAxis, minorAxis],
+//       angle,
+//       {
+//         color: "#60a5fa",
+//         weight: 2,
+//         fillColor: "#60a5fa",
+//         fillOpacity: 0.15,
+//         dashArray: "12 8",
+//       },
+//     );
+
+//     ellipse.on("add", () => {
+//       const el = (ellipse as any)._path as SVGPathElement;
+//       if (el) {
+//         el.classList.add("rf-ellipse");
+//       }
+//     });
+
+//     ellipse.addTo(group);
+ 
+//         // Triangle polygon when 3 stations
+//         if (validStations.length >= 3 && intersections.length >= 3) {
+//           L.polygon(
+//             intersections.map((p) => [p.lat, p.lng] as [number, number]),
+//             {
+//               color: "#ef4444",
+//               weight: 1.5,
+//               fillColor: "#ef4444",
+//               fillOpacity: 0.07,
+//             },
+//           ).addTo(group);
+//         }
+//       }
+//     }
+ 
+//     return () => {
+//       map.removeLayer(group);
+//     };
+//   }, [stations, systemIds, map]);
+ 
+//   return null;
+// }
+
 function DFLines({
   stations,
   systemIds,
@@ -975,38 +1115,64 @@ function DFLines({
 }) {
   const map = useMap();
   const groupRef = useRef<L.LayerGroup | null>(null);
- 
+
   useEffect(() => {
     injectAnim();
-    if (groupRef.current) map.removeLayer(groupRef.current);
+
+    if (groupRef.current) {
+      map.removeLayer(groupRef.current);
+    }
+
     const group = L.layerGroup().addTo(map);
     groupRef.current = group;
- 
-    // ── 1. Geodesic bearing lines per station ─────────────────────────────
+
+    // ─────────────────────────────────────────────
+    // 1. Bearing Lines
+    // ─────────────────────────────────────────────
+
     stations.forEach((st) => {
       if (isNaN(st.bearing)) return;
+
       const color = systemColor(st.system_id, systemIds);
-      const coords = getBearingLine(st.lat, st.lon, st.bearing, 150);
- 
+
+      const coords = getBearingLine(
+        st.lat,
+        st.lon,
+        st.bearing,
+        150,
+      );
+
       const line = L.polyline(coords, {
         color,
         weight: 2.5,
         opacity: 0.9,
         dashArray: "8 5",
       });
+
       line.on("add", () => {
-        const el = (line as any)._path as SVGPathElement | undefined;
-        if (el) el.classList.add("df-line");
+        const el = (line as any)._path as SVGPathElement;
+
+        if (el) {
+          el.classList.add("df-line");
+        }
       });
+
       line.addTo(group);
     });
- 
-    // ── 2. Triangulation ──────────────────────────────────────────────────
-    const validStations = stations.filter((st) => !isNaN(st.bearing));
+
+    // ─────────────────────────────────────────────
+    // 2. Triangulation
+    // ─────────────────────────────────────────────
+
+    const validStations = stations.filter(
+      (st) => !isNaN(st.bearing),
+    );
+
     if (validStations.length >= 2) {
-      const { intersections, centroid } = triangulate(validStations);
- 
-      // Yellow circle markers at each pairwise intersection
+      const { intersections, centroid } =
+        triangulate(validStations);
+
+      // Intersection markers
       intersections.forEach((pt) => {
         L.circleMarker([pt.lat, pt.lng], {
           radius: 6,
@@ -1015,12 +1181,14 @@ function DFLines({
           fillOpacity: 0.85,
           weight: 2,
         })
-          .bindTooltip("Intersection", { className: "df-tooltip" })
+          .bindTooltip("Intersection", {
+            className: "df-tooltip",
+          })
           .addTo(group);
       });
- 
+
       if (centroid) {
-        // Dashed lines from each station to centroid
+        // Lines from station → centroid
         validStations.forEach((st) => {
           L.polyline(
             [
@@ -1034,11 +1202,80 @@ function DFLines({
             },
           ).addTo(group);
         });
- 
-        // Triangle polygon when 3 stations
-        if (validStations.length >= 3 && intersections.length >= 3) {
+
+        // ─────────────────────────────────────────
+        // RF ERROR ELLIPSE
+        // ─────────────────────────────────────────
+
+        if (intersections.length >= 2) {
+          const lats = intersections.map((p) => p.lat);
+          const lngs = intersections.map((p) => p.lng);
+
+          const latSpread =
+            Math.max(...lats) - Math.min(...lats);
+
+          const lngSpread =
+            Math.max(...lngs) - Math.min(...lngs);
+
+          // degrees → meters
+          const majorAxis =
+            Math.max(latSpread, lngSpread) *
+            111000 *
+            1.8;
+
+          const minorAxis =
+            Math.min(latSpread, lngSpread) *
+            111000 *
+            1.2;
+
+          // orientation
+          const dx =
+            lngs[lngs.length - 1] - lngs[0];
+
+          const dy =
+            lats[lats.length - 1] - lats[0];
+
+          const angle =
+            (Math.atan2(dy, dx) * 180) / Math.PI;
+
+          // @ts-ignore
+          const ellipse = L.ellipse(
+            [centroid.lat, centroid.lng],
+            [majorAxis, minorAxis],
+            angle,
+            {
+              color: "#60a5fa",
+              weight: 2,
+              fillColor: "#60a5fa",
+              fillOpacity: 0.15,
+              dashArray: "12 8",
+            },
+          );
+
+          ellipse.on("add", () => {
+            const el = (ellipse as any)
+              ._path as SVGPathElement;
+
+            if (el) {
+              el.classList.add("rf-ellipse");
+            }
+          });
+
+          ellipse.addTo(group);
+        }
+
+        // ─────────────────────────────────────────
+        // Triangle Polygon
+        // ─────────────────────────────────────────
+
+        if (
+          validStations.length >= 3 &&
+          intersections.length >= 3
+        ) {
           L.polygon(
-            intersections.map((p) => [p.lat, p.lng] as [number, number]),
+            intersections.map(
+              (p) => [p.lat, p.lng] as [number, number],
+            ),
             {
               color: "#ef4444",
               weight: 1.5,
@@ -1049,12 +1286,12 @@ function DFLines({
         }
       }
     }
- 
+
     return () => {
       map.removeLayer(group);
     };
   }, [stations, systemIds, map]);
- 
+
   return null;
 }
  
@@ -3068,7 +3305,7 @@ console.log("STATIONS:", stations);
           </svg>
         </div>
       </div>
-      <MapOverlaysPanel
+      {/* <MapOverlaysPanel
         dfRangeColor={dfRangeColor}
         showTransparencySlider={showTransparencySlider}
         onToggleTransparencySlider={() =>
@@ -3132,7 +3369,7 @@ console.log("STATIONS:", stations);
         triangulationLegendEntries={triangulationLegendEntries}
         showAssetLegend={showAssetLegend}
         onToggleAssetLegend={() => setShowAssetLegend((current) => !current)}
-      />
+      /> */}
 
       {/* Floating Selectors */}
       {showBaseMapSelector && (
