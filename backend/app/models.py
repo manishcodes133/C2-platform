@@ -108,8 +108,42 @@ class Alert(Base):
 
     asset = relationship("Asset", back_populates="alerts")
     acknowledger = relationship("User", back_populates="acknowledged_alerts")
+    other = Column(JSONB)
 
 
+
+class SopInstance(Base):
+    __tablename__ = "sop_instances"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    alert_id = Column(UUID(as_uuid=True), ForeignKey("alerts.id"), nullable=False, unique=True)
+    sop_code = Column(String, nullable=False, default="SOP_ALERT_RESPONSE")
+    status = Column(String, nullable=False, default="IN_PROGRESS")  
+    launched_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    launched_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    completed_at = Column(TIMESTAMP(timezone=True), nullable=True)
+
+    steps = relationship("SopStepInstance", back_populates="sop", cascade="all, delete-orphan")
+
+
+class SopStepInstance(Base):
+    __tablename__ = "sop_step_instances"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    sop_id = Column(UUID(as_uuid=True), ForeignKey("sop_instances.id"), nullable=False)
+    step_order = Column(Integer, nullable=False)
+    title = Column(String, nullable=False)
+    description = Column(Text)
+    status = Column(String, nullable=False, default="PENDING")
+    assigned_to = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    started_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    completed_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    note = Column(Text, nullable=True)
+
+    sop = relationship("SopInstance", back_populates="steps")
+
+
+    
 class DecodioApiConfig(Base):
     __tablename__ = "decodio_api_config"
 

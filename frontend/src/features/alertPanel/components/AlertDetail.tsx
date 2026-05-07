@@ -1,10 +1,22 @@
 import { useContext, useMemo, useState, CSSProperties, useEffect } from "react";
 import { ThemeContext } from "../../../context/ThemeContext";
 import { Alert } from "../types/alert.types";
-// import { acknowledgeAlert, resolveAlert } from "../services/alertApi";
+import {
+  acknowledgeAlert,
+  resolveAlert,
+  getSopByAlert,
+  launchSop,
+  completeSopStep,
+  addSopStepNote,
+} from "../services/alertApi";
 
 type StepStatus = "pending" | "active" | "completed" | "skipped";
-type AlertStatus = "NEW" | "ACKNOWLEDGED" | "IN_PROGRESS" | "RESOLVED" | "CLOSED";
+type AlertStatus =
+  | "NEW"
+  | "ACKNOWLEDGED"
+  | "IN_PROGRESS"
+  | "RESOLVED"
+  | "CLOSED";
 
 type AlertDetailProps = {
   selectedAlert: Alert | null;
@@ -12,7 +24,8 @@ type AlertDetailProps = {
 };
 
 type Step = {
-  id: number;
+  id: string;
+  stepOrder: number;
   title: string;
   desc: string;
   status: StepStatus;
@@ -25,10 +38,12 @@ type Step = {
 
 function normalizeStatus(status?: string): AlertStatus {
   const s = status?.toUpperCase().replace("-", "_");
+
   if (s === "ACKNOWLEDGED") return "ACKNOWLEDGED";
   if (s === "IN_PROGRESS") return "IN_PROGRESS";
   if (s === "RESOLVED") return "RESOLVED";
   if (s === "CLOSED") return "CLOSED";
+
   return "NEW";
 }
 
@@ -56,25 +71,29 @@ function getCurrentDateTime() {
 function createPendingSteps(): Step[] {
   return [
     {
-      id: 1,
+      id: "local-step-1",
+      stepOrder: 1,
       title: "VERIFY SIGNAL DATA",
       desc: "Validate incoming signal, alert source, location and severity.",
       status: "pending",
     },
     {
-      id: 2,
+      id: "local-step-2",
+      stepOrder: 2,
       title: "CROSS-CHECK RF / DF / JAMMER DATA",
       desc: "Check related module data before taking operational action.",
       status: "pending",
     },
     {
-      id: 3,
+      id: "local-step-3",
+      stepOrder: 3,
       title: "CONFIRM OPERATIONAL IMPACT",
       desc: "Confirm whether the alert impacts active operations.",
       status: "pending",
     },
     {
-      id: 4,
+      id: "local-step-4",
+      stepOrder: 4,
       title: "RESOLVE ALERT",
       desc: "Resolve the alert after SOP verification is completed.",
       status: "pending",
@@ -82,23 +101,29 @@ function createPendingSteps(): Step[] {
   ];
 }
 
-function launchSteps(selectedAlert: Alert | null): Step[] {
-  const assigned = selectedAlert?.assignedTo || "Operator 1";
-
-  return createPendingSteps().map((step, index) =>
-    index === 0
-      ? {
-          ...step,
-          status: "active",
-          assigned,
-          startedAt: getCurrentTime(),
-          duration: "LIVE",
-        }
-      : step
-  );
+function mapBackendSopSteps(sop: any): Step[] {
+  return (sop?.steps || []).map((step: any) => ({
+    id: step.id,
+    stepOrder: step.step_order,
+    title: step.title,
+    desc: step.description,
+    status: step.status?.toLowerCase() || "pending",
+    assigned: step.assigned_to || "Operator 1",
+    startedAt: step.started_at
+      ? new Date(step.started_at).toLocaleTimeString("en-IN")
+      : undefined,
+    completedAt: step.completed_at
+      ? new Date(step.completed_at).toLocaleTimeString("en-IN")
+      : undefined,
+    duration: step.status === "ACTIVE" ? "LIVE" : "00:40",
+    note: step.note || undefined,
+  }));
 }
 
-export default function AlertDetail({ selectedAlert, onUpdated }: AlertDetailProps) {
+export default function AlertDetail({
+  selectedAlert,
+  onUpdated,
+}: AlertDetailProps) {
   const theme = useContext(ThemeContext);
   const isDark = theme?.mode !== "light";
 
@@ -108,116 +133,162 @@ export default function AlertDetail({ selectedAlert, onUpdated }: AlertDetailPro
 
   const [sopLaunched, setSopLaunched] = useState(false);
   const [steps, setSteps] = useState<Step[]>(createPendingSteps());
-  const [openNote, setOpenNote] = useState<number | null>(null);
-  const [noteInput, setNoteInput] = useState<Record<number, string>>({});
+  const [openNote, setOpenNote] = useState<string | null>(null);
+  const [noteInput, setNoteInput] = useState<Record<string, string>>({});
   const [isActionLoading, setIsActionLoading] = useState(false);
 
   useEffect(() => {
-    const nextStatus = normalizeStatus(selectedAlert?.status);
-    setAlertStatus(nextStatus);
-    setSopLaunched(false);
-    setSteps(createPendingSteps());
-    setOpenNote(null);
-    setNoteInput({});
+    const loadSop = async () => {
+      if (!selectedAlert) return;
+
+      const nextStatus = normalizeStatus(selectedAlert.status);
+
+      setAlertStatus(nextStatus);
+      setSopLaunched(false);
+      setSteps(createPendingSteps());
+      setOpenNote(null);
+      setNoteInput({});
+
+      if (nextStatus === "ACKNOWLEDGED" || nextStatus === "IN_PROGRESS") {
+        try {
+          const sop = await getSopByAlert(selectedAlert.id);
+
+          if (sop) {
+            setSopLaunched(true);
+            setAlertStatus(
+              sop.status === "COMPLETED" ? "RESOLVED" : "IN_PROGRESS"
+            );
+            setSteps(mapBackendSopSteps(sop));
+          }
+        } catch (error) {
+          console.log("No SOP launched yet");
+        }
+      }
+    };
+
+    loadSop();
   }, [selectedAlert?.id, selectedAlert?.status]);
 
   const progress = useMemo(() => {
     if (!sopLaunched) return 0;
+
     const completed = steps.filter(
       (s) => s.status === "completed" || s.status === "skipped"
     ).length;
+
     return Math.round((completed / steps.length) * 100);
   }, [steps, sopLaunched]);
 
   const currentActiveStep = steps.find((s) => s.status === "active");
 
- const handleAcknowledge = async () => {
-  if (!selectedAlert) return;
+  const handleAcknowledge = async () => {
+    if (!selectedAlert) return;
 
-  setIsActionLoading(true);
+    try {
+      setIsActionLoading(true);
 
-  setTimeout(() => {
-    setAlertStatus("ACKNOWLEDGED");
-    setSopLaunched(false);
-    setSteps(createPendingSteps());
-    setIsActionLoading(false);
-  }, 400);
-};
+      await acknowledgeAlert(selectedAlert.id);
 
-  const handleLaunchSop = () => {
-    setSopLaunched(true);
-    setAlertStatus("IN_PROGRESS");
-    setSteps(launchSteps(selectedAlert));
+      setAlertStatus("ACKNOWLEDGED");
+      setSopLaunched(false);
+      setSteps(createPendingSteps());
+
+      await onUpdated?.();
+    } catch (error) {
+      console.error(error);
+      window.alert("Failed to acknowledge alert");
+    } finally {
+      setIsActionLoading(false);
+    }
   };
 
- const handleResolve = async () => {
-  if (!selectedAlert) return;
+  const handleLaunchSop = async () => {
+    if (!selectedAlert) return;
 
-  setIsActionLoading(true);
+    try {
+      setIsActionLoading(true);
 
-  setTimeout(() => {
-    setAlertStatus("RESOLVED");
+      const sop = await launchSop(selectedAlert.id);
 
-    setSteps((prev) =>
-      prev.map((step) => ({
-        ...step,
-        status: "completed",
-        completedAt: step.completedAt || getCurrentTime(),
-        duration:
-          step.duration === "LIVE"
-            ? "00:40"
-            : step.duration || "00:40",
-      }))
-    );
+      setSopLaunched(true);
+      setAlertStatus("IN_PROGRESS");
+      setSteps(mapBackendSopSteps(sop));
+    } catch (error) {
+      console.error(error);
+      window.alert("Failed to launch SOP");
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
 
-    setIsActionLoading(false);
-  }, 400);
-};
+  const handleResolve = async () => {
+    if (!selectedAlert) return;
 
-  const moveToNextStep = async (index: number, type: "completed" | "skipped") => {
+    try {
+      setIsActionLoading(true);
+
+      await resolveAlert(selectedAlert.id);
+
+      setAlertStatus("RESOLVED");
+
+      setSteps((prev) =>
+        prev.map((step) => ({
+          ...step,
+          status: "completed",
+          completedAt: step.completedAt || getCurrentTime(),
+          duration:
+            step.duration === "LIVE" ? "00:40" : step.duration || "00:40",
+        }))
+      );
+
+      await onUpdated?.();
+    } catch (error) {
+      console.error(error);
+      window.alert("Failed to resolve alert");
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  const moveToNextStep = async (index: number) => {
     const step = steps[index];
+
     if (!step || step.status !== "active") return;
 
-    if (step.id === 4) {
-      await handleResolve();
-      return;
+    try {
+      setIsActionLoading(true);
+
+      const sop = await completeSopStep(step.id, step.note);
+
+      setSteps(mapBackendSopSteps(sop));
+
+      if (sop.status === "COMPLETED") {
+        await handleResolve();
+      }
+    } catch (error) {
+      console.error(error);
+      window.alert("Failed to complete SOP step");
+    } finally {
+      setIsActionLoading(false);
     }
-
-    const updated = steps.map((item, i): Step => {
-      if (i === index) {
-        return {
-          ...item,
-          status: type,
-          completedAt: getCurrentTime(),
-          duration: item.duration === "LIVE" ? "00:40" : item.duration || "00:40",
-        };
-      }
-
-      if (i === index + 1) {
-        return {
-          ...item,
-          status: "active",
-          assigned: selectedAlert?.assignedTo || "Operator 1",
-          startedAt: getCurrentTime(),
-          duration: "LIVE",
-        };
-      }
-
-      return item;
-    });
-
-    setSteps(updated);
   };
 
-  const saveNote = (stepId: number) => {
+  const saveNote = async (stepId: string) => {
     const note = noteInput[stepId]?.trim();
     if (!note) return;
 
-    setSteps((prev) =>
-      prev.map((s) => (s.id === stepId ? { ...s, note } : s))
-    );
+    try {
+      await addSopStepNote(stepId, note);
 
-    setOpenNote(null);
+      setSteps((prev) =>
+        prev.map((s) => (s.id === stepId ? { ...s, note } : s))
+      );
+
+      setOpenNote(null);
+    } catch (error) {
+      console.error(error);
+      window.alert("Failed to save note");
+    }
   };
 
   if (!selectedAlert) {
@@ -253,15 +324,34 @@ export default function AlertDetail({ selectedAlert, onUpdated }: AlertDetailPro
       </div>
 
       <div style={summaryGrid}>
-        <Meta label="STATUS" value={alertStatus.replace("_", " ")} color="#38bdf8" />
-        <Meta label="SOP STATUS" value={sopLaunched ? "LAUNCHED" : "NOT LAUNCHED"} color="#22c55e" />
+        <Meta
+          label="STATUS"
+          value={alertStatus.replace("_", " ")}
+          color="#38bdf8"
+        />
+        <Meta
+          label="SOP STATUS"
+          value={sopLaunched ? "LAUNCHED" : "NOT LAUNCHED"}
+          color="#22c55e"
+        />
         <Meta label="PROGRESS" value={`${progress}%`} color="#22c55e" />
-        <Meta label="PRIORITY" value={selectedAlert.severity?.toUpperCase() || "-"} color="#f59e0b" />
+        <Meta
+          label="PRIORITY"
+          value={selectedAlert.severity?.toUpperCase() || "-"}
+          color="#f59e0b"
+        />
         <Meta label="TYPE" value={selectedAlert.type?.toUpperCase() || "-"} />
         <Meta label="FIRST SEEN" value={selectedAlert.timestamp || "-"} />
         <Meta label="LAST UPDATE" value={getCurrentDateTime()} />
         <Meta label="SOURCE DEVICE" value={selectedAlert.sourceDevice || "-"} />
-        <Meta label="LOCATION" value={selectedAlert.location ? `Lat: ${selectedAlert.location.lat} / Lon: ${selectedAlert.location.lon}` : "-"} />
+        <Meta
+          label="LOCATION"
+          value={
+            selectedAlert.location
+              ? `Lat: ${selectedAlert.location.lat} / Lon: ${selectedAlert.location.lon}`
+              : "-"
+          }
+        />
         <Meta label="ASSIGNED TO" value={selectedAlert.assignedTo || "-"} />
       </div>
 
@@ -270,7 +360,8 @@ export default function AlertDetail({ selectedAlert, onUpdated }: AlertDetailPro
           <div>
             <span style={sopLabel}>SOP:</span>{" "}
             <span style={sopName}>
-              ALERT RESPONSE PROTOCOL <span style={sopCode}>(SOP_ALERT_RESPONSE)</span>
+              ALERT RESPONSE PROTOCOL{" "}
+              <span style={sopCode}>(SOP_ALERT_RESPONSE)</span>
             </span>
           </div>
 
@@ -306,11 +397,16 @@ export default function AlertDetail({ selectedAlert, onUpdated }: AlertDetailPro
           <div style={gateBox}>
             <h3 style={gateTitle}>Alert Acknowledged</h3>
             <p style={gateText}>
-              The alert is accepted by the operator. Now launch SOP to start the response process.
+              The alert is accepted by the operator. Now launch SOP to start the
+              response process.
             </p>
 
-            <button style={primaryBtn} onClick={handleLaunchSop}>
-              🚀 LAUNCH SOP
+            <button
+              style={primaryBtn}
+              disabled={isActionLoading}
+              onClick={handleLaunchSop}
+            >
+              {isActionLoading ? "LAUNCHING..." : "🚀 LAUNCH SOP"}
             </button>
           </div>
         )}
@@ -322,7 +418,7 @@ export default function AlertDetail({ selectedAlert, onUpdated }: AlertDetailPro
                 <div key={step.id} style={timelineRow}>
                   <div style={rail}>
                     <div style={circle(step.status)}>
-                      {step.status === "completed" ? "✓" : step.id}
+                      {step.status === "completed" ? "✓" : step.stepOrder}
                     </div>
 
                     {index !== steps.length - 1 && (
@@ -355,7 +451,9 @@ export default function AlertDetail({ selectedAlert, onUpdated }: AlertDetailPro
                         <div style={stepMetaRow}>
                           {step.status === "completed" && (
                             <>
-                              <span>Completed by {step.assigned || "Operator 1"}</span>
+                              <span>
+                                Completed by {step.assigned || "Operator 1"}
+                              </span>
                               <span>Completed at {step.completedAt}</span>
                             </>
                           )}
@@ -379,61 +477,70 @@ export default function AlertDetail({ selectedAlert, onUpdated }: AlertDetailPro
 
                         {step.note && <div style={noteBox}>📝 {step.note}</div>}
 
-                        {step.status === "active" && alertStatus !== "RESOLVED" && (
-                          <>
-                            <div style={actionsRow}>
-                              <button
-                                style={primaryBtn}
-                                disabled={isActionLoading}
-                                onClick={() => moveToNextStep(index, "completed")}
-                              >
-                                {step.id === 4 ? "✓ RESOLVE" : "✓ MARK COMPLETE"}
-                              </button>
+                        {step.status === "active" &&
+                          alertStatus !== "RESOLVED" && (
+                            <>
+                              <div style={actionsRow}>
+                                <button
+                                  style={primaryBtn}
+                                  disabled={isActionLoading}
+                                  onClick={() => moveToNextStep(index)}
+                                >
+                                  {step.stepOrder === 4
+                                    ? "✓ COMPLETE & RESOLVE"
+                                    : "✓ MARK COMPLETE"}
+                                </button>
 
-                              <button
-                                style={secondaryBtn}
-                                onClick={() => setOpenNote(step.id)}
-                                disabled={isActionLoading}
-                              >
-                                ▣ ADD NOTE
-                              </button>
+                                <button
+                                  style={secondaryBtn}
+                                  onClick={() => setOpenNote(step.id)}
+                                  disabled={isActionLoading}
+                                >
+                                  ▣ ADD NOTE
+                                </button>
 
-                              <button
-                                style={secondaryBtn}
-                                disabled={isActionLoading || step.id === 4}
-                                onClick={() => moveToNextStep(index, "skipped")}
-                              >
-                                ▷ SKIP STEP
-                              </button>
-                            </div>
+                                <button style={secondaryBtn} disabled>
+                                  ⇄ FORWARD
+                                </button>
 
-                            {openNote === step.id && (
-                              <div style={noteEditor}>
-                                <textarea
-                                  style={textarea}
-                                  placeholder="Add operational note..."
-                                  value={noteInput[step.id] || ""}
-                                  onChange={(e) =>
-                                    setNoteInput((prev) => ({
-                                      ...prev,
-                                      [step.id]: e.target.value,
-                                    }))
-                                  }
-                                />
-
-                                <div style={noteActionRow}>
-                                  <button style={primaryBtnSmall} onClick={() => saveNote(step.id)}>
-                                    SAVE NOTE
-                                  </button>
-
-                                  <button style={secondaryBtnSmall} onClick={() => setOpenNote(null)}>
-                                    CANCEL
-                                  </button>
-                                </div>
+                                <button style={secondaryBtn} disabled>
+                                  ▷ SKIP STEP
+                                </button>
                               </div>
-                            )}
-                          </>
-                        )}
+
+                              {openNote === step.id && (
+                                <div style={noteEditor}>
+                                  <textarea
+                                    style={textarea}
+                                    placeholder="Add operational note..."
+                                    value={noteInput[step.id] || ""}
+                                    onChange={(e) =>
+                                      setNoteInput((prev) => ({
+                                        ...prev,
+                                        [step.id]: e.target.value,
+                                      }))
+                                    }
+                                  />
+
+                                  <div style={noteActionRow}>
+                                    <button
+                                      style={primaryBtnSmall}
+                                      onClick={() => saveNote(step.id)}
+                                    >
+                                      SAVE NOTE
+                                    </button>
+
+                                    <button
+                                      style={secondaryBtnSmall}
+                                      onClick={() => setOpenNote(null)}
+                                    >
+                                      CANCEL
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </>
+                          )}
                       </div>
 
                       {step.duration && step.status !== "active" && (
@@ -457,7 +564,9 @@ export default function AlertDetail({ selectedAlert, onUpdated }: AlertDetailPro
 
               <button
                 style={addNoteMainBtn}
-                onClick={() => currentActiveStep && setOpenNote(currentActiveStep.id)}
+                onClick={() =>
+                  currentActiveStep && setOpenNote(currentActiveStep.id)
+                }
                 disabled={!currentActiveStep}
               >
                 ▣ ADD NOTE
@@ -470,7 +579,15 @@ export default function AlertDetail({ selectedAlert, onUpdated }: AlertDetailPro
   );
 }
 
-function Meta({ label, value, color }: { label: string; value: string; color?: string }) {
+function Meta({
+  label,
+  value,
+  color,
+}: {
+  label: string;
+  value: string;
+  color?: string;
+}) {
   return (
     <div style={metaItem}>
       <div style={metaLabel}>{label}</div>
@@ -783,7 +900,12 @@ const stepTitleRow: CSSProperties = {
 
 const stepTitle = (status: StepStatus): CSSProperties => ({
   margin: 0,
-  color: status === "completed" ? "#22c55e" : status === "active" ? "#38bdf8" : "#cbd5e1",
+  color:
+    status === "completed"
+      ? "#22c55e"
+      : status === "active"
+      ? "#38bdf8"
+      : "#cbd5e1",
   fontSize: 14,
   fontWeight: 900,
 });
@@ -831,7 +953,7 @@ const liveTime: CSSProperties = {
 
 const actionsRow: CSSProperties = {
   display: "grid",
-  gridTemplateColumns: "1fr 1fr 1fr",
+  gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
   gap: 10,
   marginTop: 14,
 };

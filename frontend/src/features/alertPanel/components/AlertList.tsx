@@ -221,12 +221,12 @@ export default function AlertList({
               style={loadMoreBtn}
               onClick={() => setVisibleCount((prev) => prev + 5)}
             >
-              LOAD MORE⌄
+              LOAD MORE
             </button>
           ) : (
             filteredAlerts.length > 6 && (
               <button style={loadMoreBtn} onClick={() => setVisibleCount(6)}>
-                SHOW LESS⌃
+                SHOW LESS
               </button>
             )
           )}
