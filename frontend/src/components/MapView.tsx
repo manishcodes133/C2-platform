@@ -181,7 +181,6 @@ function MapCenterController({
   shouldFollowCenter,
 }: {
   center: [number, number] | undefined;
-  center: [number, number] | undefined;
   onZoomChange: (zoom: number) => void;
   shouldFollowCenter: boolean;
 }) {
@@ -193,36 +192,26 @@ function MapCenterController({
     },
   });
 
-//   useEffect(() => {
-//     if (!shouldFollowCenter || !center) return;
+  useEffect(() => {
+    if (!shouldFollowCenter || !center) return;
 
-//     const [lat, lng] = center;
+    const [lat, lng] = center;
 
-//     // 🚨 critical safety check
-//     if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-//       console.warn("Invalid center:", center);
-//     if (!shouldFollowCenter || !center) return;
+    // 🚨 critical safety check
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      console.warn("Invalid center:", center);
+      return;
+    }
 
-//     const [lat, lng] = center;
+    map.setView([lat, lng], map.getZoom());
+  }, [center, map, shouldFollowCenter]); // ✅ FIXED
 
-//     // 🚨 critical safety check
-//     if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-//       console.warn("Invalid center:", center);
-//       return;
-//     }
+  useEffect(() => {
+    onZoomChange(map.getZoom());
+  }, [map, onZoomChange]);
 
-//     map.setView([lat, lng], map.getZoom());
-//   }, [center, map, shouldFollowCenter]); // ✅ FIXED
-
-//     map.setView([lat, lng], map.getZoom());
-//   }, [center, map, shouldFollowCenter]); // ✅ FIXED
-
-//   useEffect(() => {
-//     onZoomChange(map.getZoom());
-//   }, [map, onZoomChange]);
-
-//   return null;
-// }
+  return null;
+}
 
 function MousePositionTracker({
   onPositionChange,
@@ -2338,37 +2327,6 @@ console.log("STATIONS:", stations);
         <DFLines stations={stations} systemIds={systemIds} triangulation={triangulationData} />
 
         {showAssets &&
-         visibleAssets.map((asset) => {
-  // 🚨 CRITICAL FIX
-  if (!Number.isFinite(asset.latitude) || !Number.isFinite(asset.longitude)) {
-    console.warn("❌ Skipping invalid asset:", asset);
-    return null;
-  }
-
-  const assetTypeKey = (asset.type ?? "UNKNOWN").trim().toUpperCase();
-  const jammerLifecycleState =
-    jammerLifecycleByAssetId[asset.id] ?? "ACTIVE_SERVICE";
-  const isJammer = assetTypeKey === "JAMMER";
-  const isJamming = jammerLifecycleState.toUpperCase() === "JAMMING";
-  const actionPending = jammerActionInProgressId === asset.id;
-  const markerStatus =
-    isJammer && isJamming ? "JAMMING" : asset.status;
-
-  const baseAssetSettings = getAssetTypeSettings(asset.type);
-  const overrideColor = assetIconColorOverrides[assetTypeKey];
-
-  const assetSettings = {
-    ...baseAssetSettings,
-    markerColor:
-      overrideColor ??
-      (assetTypeKey === "DIRECTION_FINDER"
-        ? dfRangeColor
-        : baseAssetSettings.markerColor),
-  } as AssetTypeSettings;
-
-  const jammerControl =
-    jammerControlByAssetId[asset.id] ??
-    DEFAULT_JAMMER_POPUP_CONTROL_STATE;
          visibleAssets.map((asset) => {
   // 🚨 CRITICAL FIX
   if (!Number.isFinite(asset.latitude) || !Number.isFinite(asset.longitude)) {
