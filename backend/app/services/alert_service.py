@@ -3,8 +3,10 @@ from sqlalchemy import select, func
 from fastapi import HTTPException
 from datetime import datetime
 import random
+
 from geoalchemy2 import Geometry
 from geoalchemy2.elements import WKTElement
+
 from app.models import Alert, User
 from app.core.websocket_manager import manager
 
@@ -12,53 +14,158 @@ from app.core.websocket_manager import manager
 VALID_TRANSITIONS = {
     "NEW": ["ACKNOWLEDGED"],
     "ACKNOWLEDGED": ["RESOLVED"],
-    "RESOLVED": []
+    "RESOLVED": [],
 }
 
 
+def normalize_severity(severity: str | None) -> str:
+    allowed = {"LOW", "MEDIUM", "HIGH", "CRITICAL"}
+    value = (severity or "LOW").upper()
+    return value if value in allowed else "LOW"
+
+
+def normalize_status(status: str | None) -> str:
+    allowed = {"NEW", "ACKNOWLEDGED", "RESOLVED"}
+    value = (status or "NEW").upper()
+    return value if value in allowed else "NEW"
+
+
+def build_point(latitude: float | None, longitude: float | None):
+    if latitude is None or longitude is None:
+        return None
+
+    return WKTElement(f"POINT({longitude} {latitude})", srid=4326)
+
+
+def serialize_alert_row(row):
+    return {
+        "id": str(row.id),
+        "asset_id": str(row.asset_id) if row.asset_id else None,
+        "alert_name": row.alert_name,
+        "alert_type": row.alert_type,
+        "severity": row.severity,
+        "status": row.status,
+        "description": row.description,
+        "acknowledged_by": str(row.acknowledged_by) if row.acknowledged_by else None,
+        "acknowledged_by_name": row.acknowledged_by_name,
+        "acknowledged_at": row.acknowledged_at,
+        "created_at": row.created_at,
+        "latitude": row.latitude,
+        "longitude": row.longitude,
+    }
+
+
+async def get_alert_by_id(db: AsyncSession, alert_id):
+    query = (
+        select(
+            Alert.id,
+            Alert.asset_id,
+            Alert.alert_name,
+            Alert.alert_type,
+            Alert.severity,
+            Alert.status,
+            Alert.description,
+            Alert.acknowledged_by,
+            User.username.label("acknowledged_by_name"),
+            Alert.acknowledged_at,
+            Alert.created_at,
+            func.ST_Y(Alert.location.cast(Geometry)).label("latitude"),
+            func.ST_X(Alert.location.cast(Geometry)).label("longitude"),
+        )
+        .outerjoin(User, User.id == Alert.acknowledged_by)
+        .where(Alert.id == alert_id)
+    )
+
+    result = await db.execute(query)
+    row = result.first()
+
+    if not row:
+        return None
+
+    return serialize_alert_row(row)
+
+
 async def list_alerts(db: AsyncSession, status: str | None = None):
-    query = select(
-        Alert.id,
-        Alert.asset_id,
-        Alert.alert_name,
-        Alert.alert_type,
-        Alert.severity,
-        Alert.status,
-        Alert.description,
-        Alert.acknowledged_by,
-        User.username.label("acknowledged_by_name"),
-        Alert.acknowledged_at,
-        Alert.created_at,
-        func.ST_Y(Alert.location.cast(Geometry)).label("latitude"),
-        func.ST_X(Alert.location.cast(Geometry)).label("longitude"),
-    ).outerjoin(User, User.id == Alert.acknowledged_by).order_by(Alert.created_at.desc())
+    query = (
+        select(
+            Alert.id,
+            Alert.asset_id,
+            Alert.alert_name,
+            Alert.alert_type,
+            Alert.severity,
+            Alert.status,
+            Alert.description,
+            Alert.acknowledged_by,
+            User.username.label("acknowledged_by_name"),
+            Alert.acknowledged_at,
+            Alert.created_at,
+            func.ST_Y(Alert.location.cast(Geometry)).label("latitude"),
+            func.ST_X(Alert.location.cast(Geometry)).label("longitude"),
+        )
+        .outerjoin(User, User.id == Alert.acknowledged_by)
+        .order_by(Alert.created_at.desc())
+    )
+
     if status:
-        query = query.where(Alert.status == status)
+        query = query.where(Alert.status == normalize_status(status))
+
     result = await db.execute(query)
     rows = result.all()
-    return [
-        {
-            "id": row.id,
-            "asset_id": row.asset_id,
-            "alert_name": row.alert_name,
-            "alert_type": row.alert_type,
-            "severity": row.severity,
-            "status": row.status,
-            "description": row.description,
-            "acknowledged_by": row.acknowledged_by,
-            "acknowledged_by_name": row.acknowledged_by_name,
-            "acknowledged_at": row.acknowledged_at,
-            "created_at": row.created_at,
-            "latitude": row.latitude,
-            "longitude": row.longitude,
-        }
-        for row in rows
-    ]
+
+    return [serialize_alert_row(row) for row in rows]
 
 
-async def acknowledge_alert(
-    db: AsyncSession, alert_id, user_id
+async def create_module_alert(
+    db: AsyncSession,
+    alert_name: str,
+    alert_type: str,
+    severity: str = "LOW",
+    description: str = "",
+    latitude: float | None = None,
+    longitude: float | None = None,
+    asset_id=None,
 ):
+    """
+    This is the common function that every module should call.
+
+    Example modules:
+    - DF
+    - Jammer
+    - Vehicle
+    - SMS
+    - RF
+    - CRFS
+    - CDR
+    - SignalLog
+    """
+
+    alert = Alert(
+        asset_id=asset_id,
+        alert_name=alert_name,
+        alert_type=alert_type.upper(),
+        severity=normalize_severity(severity),
+        status="NEW",
+        description=description,
+        location=build_point(latitude, longitude),
+    )
+
+    db.add(alert)
+    await db.commit()
+    await db.refresh(alert)
+
+    alert_data = await get_alert_by_id(db, alert.id)
+
+    await manager.broadcast(
+        {
+            "event": "alert_created",
+            "alert": alert_data,
+        }
+    )
+
+    return alert_data
+
+
+async def acknowledge_alert(db: AsyncSession, alert_id, user_id):
     async with db.begin():
         result = await db.execute(
             select(Alert).where(Alert.id == alert_id).with_for_update()
@@ -69,17 +176,22 @@ async def acknowledge_alert(
             raise HTTPException(status_code=404, detail="Alert not found")
 
         if alert.status != "NEW":
-            raise HTTPException(status_code=400, detail="Already processed")
+            raise HTTPException(status_code=400, detail="Only NEW alerts can be acknowledged")
 
         alert.status = "ACKNOWLEDGED"
         alert.acknowledged_by = user_id
         alert.acknowledged_at = datetime.utcnow()
 
+    alert_data = await get_alert_by_id(db, alert_id)
+
     await manager.broadcast(
-        {"event": "alert_acknowledged", "alert_id": str(alert_id)}
+        {
+            "event": "alert_acknowledged",
+            "alert": alert_data,
+        }
     )
 
-    return {"id": str(alert.id), "status": alert.status, "event": "alert_acknowledged"}
+    return alert_data
 
 
 async def clear_alert(db: AsyncSession, alert_id):
@@ -93,15 +205,156 @@ async def clear_alert(db: AsyncSession, alert_id):
             raise HTTPException(status_code=404, detail="Alert not found")
 
         if alert.status != "ACKNOWLEDGED":
-            raise HTTPException(status_code=400, detail="Only acknowledged alerts can be cleared")
+            raise HTTPException(
+                status_code=400,
+                detail="Only ACKNOWLEDGED alerts can be cleared",
+            )
 
         alert.status = "RESOLVED"
 
+    alert_data = await get_alert_by_id(db, alert_id)
+
     await manager.broadcast(
-        {"event": "alert_cleared", "alert_id": str(alert_id)}
+        {
+            "event": "alert_cleared",
+            "alert": alert_data,
+        }
     )
 
-    return {"id": str(alert.id), "status": alert.status, "event": "alert_cleared"}
+    return alert_data
+
+
+async def create_df_alert(db: AsyncSession, df_data):
+    return await create_module_alert(
+        db=db,
+        alert_name="Direction Finder Alert",
+        alert_type="DIRECTION_FINDER",
+        severity="HIGH",
+        description=(
+            f"DF signal detected | "
+            f"frequency={getattr(df_data, 'frequency_hz', None)} | "
+            f"doa={getattr(df_data, 'doa_azimuth_deg', None)} | "
+            f"snr={getattr(df_data, 'snr_db', None)}"
+        ),
+        latitude=getattr(df_data, "latitude", None),
+        longitude=getattr(df_data, "longitude", None),
+        asset_id=getattr(df_data, "asset_id", None),
+    )
+
+
+async def create_jammer_alert(db: AsyncSession, jammer_data):
+    return await create_module_alert(
+        db=db,
+        alert_name="Jammer Alert",
+        alert_type="JAMMER",
+        severity="CRITICAL",
+        description=(
+            f"Jammer activity detected | "
+            f"source={getattr(jammer_data, 'source_node', None)} | "
+            f"power={getattr(jammer_data, 'power_dbm', None)}"
+        ),
+        latitude=getattr(jammer_data, "latitude", None),
+        longitude=getattr(jammer_data, "longitude", None),
+        asset_id=getattr(jammer_data, "asset_id", None),
+    )
+
+
+async def create_sms_threat_alert(db: AsyncSession, sms_threat):
+    track = getattr(sms_threat, "track", None)
+
+    return await create_module_alert(
+        db=db,
+        alert_name="SMS Threat Alert",
+        alert_type="SMS_THREAT",
+        severity=getattr(sms_threat, "priority", "LOW"),
+        description=(
+            f"SMS threat detected | "
+            f"type={getattr(sms_threat, 'threat_type', None)} | "
+            f"risk={getattr(sms_threat, 'risk_score', None)} | "
+            f"action={getattr(sms_threat, 'recommended_action', None)}"
+        ),
+        latitude=getattr(track, "centroid_latitude", None),
+        longitude=getattr(track, "centroid_longitude", None),
+    )
+
+
+async def create_signal_log_alert(db: AsyncSession, signal_log):
+    if not getattr(signal_log, "is_intercepted", False) and not getattr(signal_log, "is_fake", False):
+        return None
+
+    severity = "CRITICAL" if getattr(signal_log, "is_fake", False) else "HIGH"
+
+    return await create_module_alert(
+        db=db,
+        alert_name="Suspicious Signal Alert",
+        alert_type="SIGNAL_LOG",
+        severity=severity,
+        description=(
+            f"Suspicious signal detected | "
+            f"imsi={getattr(signal_log, 'imsi', None)} | "
+            f"imei={getattr(signal_log, 'imei', None)} | "
+            f"network={getattr(signal_log, 'network', None)} | "
+            f"signal={getattr(signal_log, 'signal_dbm', None)}"
+        ),
+        latitude=getattr(signal_log, "latitude", None),
+        longitude=getattr(signal_log, "longitude", None),
+    )
+
+
+async def create_cdr_alert(db: AsyncSession, cdr):
+    if not getattr(cdr, "is_fake", False):
+        return None
+
+    return await create_module_alert(
+        db=db,
+        alert_name="CDR Suspicious Activity",
+        alert_type="CDR_RECORD",
+        severity="MEDIUM",
+        description=(
+            f"Fake CDR detected | "
+            f"msisdn={getattr(cdr, 'msisdn', None)} | "
+            f"network={getattr(cdr, 'network', None)} | "
+            f"type={getattr(cdr, 'call_type', None)}"
+        ),
+        latitude=getattr(cdr, "latitude", None),
+        longitude=getattr(cdr, "longitude", None),
+    )
+
+
+async def create_rf_signal_alert(db: AsyncSession, signal):
+    power = getattr(signal, "power_level", None)
+    severity = "HIGH" if power is not None and power > -50 else "MEDIUM"
+
+    return await create_module_alert(
+        db=db,
+        alert_name="RF Signal Alert",
+        alert_type="RF_SIGNAL",
+        severity=severity,
+        description=(
+            f"RF signal detected | "
+            f"frequency={getattr(signal, 'frequency', None)} | "
+            f"power={getattr(signal, 'power_level', None)} | "
+            f"doa={getattr(signal, 'doa_deg', None)}"
+        ),
+    )
+
+
+async def create_crfs_event_alert(db: AsyncSession, event):
+    power = getattr(event, "power", None)
+    severity = "HIGH" if power is not None and power > -55 else "MEDIUM"
+
+    return await create_module_alert(
+        db=db,
+        alert_name="CRFS Event Alert",
+        alert_type="CRFS_EVENT",
+        severity=severity,
+        description=(
+            f"CRFS event detected | "
+            f"type={getattr(event, 'event_type', None)} | "
+            f"frequency={getattr(event, 'frequency_center', None)} | "
+            f"power={getattr(event, 'power', None)}"
+        ),
+    )
 
 
 async def simulate_alerts_batch(db: AsyncSession, count: int = 50):
@@ -150,7 +403,8 @@ async def simulate_alerts_batch(db: AsyncSession, count: int = 50):
         },
     ]
 
-    alerts: list[Alert] = []
+    created_alerts = []
+
     for index in range(bounded_count):
         template = templates[index % len(templates)]
         latitude = round(random.uniform(12.95, 12.99), 6)
@@ -176,28 +430,38 @@ async def simulate_alerts_batch(db: AsyncSession, count: int = 50):
         description = (
             f"TCP event={template['alert_type'].lower()} sender={template['sender']} "
             f"source_name={template['source_name']} | source_type={template['source_type']} | "
-            f"source_details={template['source_details']} | {template['description']}{df_metrics} | sample={index + 1}"
+            f"source_details={template['source_details']} | {template['description']}"
+            f"{df_metrics} | sample={index + 1}"
         )
 
-        alerts.append(
-            Alert(
-                alert_name=template["alert_name"],
-                alert_type=template["alert_type"],
-                severity=severity,
-                status="NEW",
-                description=description,
-                location=WKTElement(f"POINT({longitude} {latitude})", srid=4326),
-            )
+        alert = Alert(
+            alert_name=template["alert_name"],
+            alert_type=template["alert_type"],
+            severity=severity,
+            status="NEW",
+            description=description,
+            location=WKTElement(f"POINT({longitude} {latitude})", srid=4326),
         )
 
-    db.add_all(alerts)
+        db.add(alert)
+        created_alerts.append(alert)
+
     await db.commit()
 
+    for alert in created_alerts:
+        await db.refresh(alert)
+
     await manager.broadcast(
-        {"event": "alerts_simulated", "count": bounded_count}
+        {
+            "event": "alerts_simulated",
+            "count": bounded_count,
+        }
     )
 
-    return {"created": bounded_count, "event": "alerts_simulated"}
+    return {
+        "created": bounded_count,
+        "event": "alerts_simulated",
+    }
 
 
 from uuid import uuid4

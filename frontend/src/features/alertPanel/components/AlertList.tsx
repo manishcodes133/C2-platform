@@ -1,4 +1,5 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+console.log("🔥 NEW ALERT LIST LOADED");
+import { useContext, useMemo, useState } from "react";
 import { Alert } from "../types/alert.types";
 import { ThemeContext } from "../../../context/ThemeContext";
 
@@ -7,53 +8,9 @@ type TabType = (typeof tabs)[number];
 type SortType = "priority" | "time" | "severity";
 
 type AlertListProps = {
+  alerts: Alert[];
   selectedAlertId?: string;
   onSelectAlert: (alert: Alert) => void;
-};
-
-type ApiResponse = {
-  success: boolean;
-  data: Alert[];
-};
-
-const mockAlerts: Alert[] = Array.from({ length: 24 }).map((_, i) => ({
-  id: `A-102${30 + i}`,
-  title:
-    i % 4 === 0
-      ? "Intrusion Detected"
-      : i % 4 === 1
-      ? "RF Jamming Detected"
-      : i % 4 === 2
-      ? "DF Emitter Detected"
-      : "Device Fault",
-  type: i % 4 === 2 ? "incident" : i % 4 === 3 ? "alarm" : "alert",
-  severity:
-    i % 4 === 0 ? "critical" : i % 4 === 1 ? "high" : i % 4 === 2 ? "medium" : "low",
-  status:
-    i % 4 === 0 ? "new" : i % 4 === 1 ? "acknowledged" : i % 4 === 2 ? "in-progress" : "new",
-  sourceDevice:
-    i % 4 === 0 ? "RADAR_01" : i % 4 === 1 ? "RF_SENSOR_2" : i % 4 === 2 ? "DF_UNIT_1" : "RADAR_02",
-  sector: `Sector ${String.fromCharCode(65 + (i % 5))}${i % 4}`,
-  timestamp: `14:${30 + (i % 20)}:${String(10 + (i % 50)).padStart(2, "0")}`,
-  location: { lat: 0, lon: 0 },
-  assignedTo: `Operator ${1 + (i % 3)}`,
-}));
-
-const alertApi = {
-  async getAlerts(): Promise<ApiResponse> {
-    console.log("API READY → GET /api/alerts");
-    return Promise.resolve({ success: true, data: mockAlerts });
-  },
-
-  async selectAlert(alertId: string) {
-    console.log("API READY → GET /api/alerts/" + alertId);
-    return Promise.resolve({ success: true });
-  },
-
-  async updateAlertStatus(alertId: string, status: string) {
-    console.log("API READY → PATCH /api/alerts/" + alertId, status);
-    return Promise.resolve({ success: true });
-  },
 };
 
 const severityRank: Record<string, number> = {
@@ -74,43 +31,22 @@ const statusColor: Record<string, string> = {
   new: "#ef4444",
   acknowledged: "#f59e0b",
   "in-progress": "#22c55e",
+  resolved: "#22c55e",
+  closed: "#64748b",
 };
 
 export default function AlertList({
+  alerts,
   selectedAlertId,
   onSelectAlert,
 }: AlertListProps) {
   const theme = useContext(ThemeContext);
   const isDark = theme?.mode !== "light";
 
-  const [alerts, setAlerts] = useState<Alert[]>([]);
   const [activeTab, setActiveTab] = useState<TabType>("ALL");
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<SortType>("priority");
   const [visibleCount, setVisibleCount] = useState(6);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    loadAlerts();
-  }, []);
-
-  const loadAlerts = async () => {
-    setLoading(true);
-
-    try {
-      const res = await alertApi.getAlerts();
-
-      if (res.success) {
-        setAlerts(res.data);
-
-        if (res.data[0]) {
-          onSelectAlert(res.data[0]);
-        }
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const tabCounts = useMemo(() => {
     return {
@@ -125,8 +61,10 @@ export default function AlertList({
     let result = [...alerts];
 
     if (activeTab === "NEW") result = result.filter((a) => a.status === "new");
-    if (activeTab === "ACK") result = result.filter((a) => a.status === "acknowledged");
-    if (activeTab === "IN PROGRESS") result = result.filter((a) => a.status === "in-progress");
+    if (activeTab === "ACK")
+      result = result.filter((a) => a.status === "acknowledged");
+    if (activeTab === "IN PROGRESS")
+      result = result.filter((a) => a.status === "in-progress");
 
     if (search.trim()) {
       const q = search.toLowerCase();
@@ -137,44 +75,27 @@ export default function AlertList({
           a.id.toLowerCase().includes(q) ||
           a.sourceDevice.toLowerCase().includes(q) ||
           a.sector.toLowerCase().includes(q) ||
-          a.severity.toLowerCase().includes(q)
+          a.severity.toLowerCase().includes(q) ||
+          a.type.toLowerCase().includes(q)
       );
     }
 
     result.sort((a, b) => {
-      if (sortBy === "priority") return severityRank[b.severity] - severityRank[a.severity];
-      if (sortBy === "severity") return a.severity.localeCompare(b.severity);
-      return b.timestamp.localeCompare(a.timestamp);
+      if (sortBy === "priority") {
+        return (severityRank[b.severity] || 0) - (severityRank[a.severity] || 0);
+      }
+
+      if (sortBy === "severity") {
+        return a.severity.localeCompare(b.severity);
+      }
+
+      return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
     });
 
     return result;
   }, [alerts, activeTab, search, sortBy]);
 
   const visibleAlerts = filteredAlerts.slice(0, visibleCount);
-
-  const handleSelectAlert = async (alert: Alert) => {
-    onSelectAlert(alert);
-    await alertApi.selectAlert(alert.id);
-  };
-
-const handleQuickAck = async (alert: Alert, e: React.MouseEvent) => {
-  e.stopPropagation();
-
-  await alertApi.updateAlertStatus(alert.id, "acknowledged");
-
-  const updatedAlert: Alert = {
-    ...alert,
-    status: "acknowledged" as Alert["status"],
-  };
-
-  setAlerts((prev) =>
-    prev.map((item) => (item.id === alert.id ? updatedAlert : item))
-  );
-
-  if (selectedAlertId === alert.id) {
-    onSelectAlert(updatedAlert);
-  }
-};
 
   return (
     <aside style={container(isDark)}>
@@ -228,75 +149,70 @@ const handleQuickAck = async (alert: Alert, e: React.MouseEvent) => {
         <div style={sortLabel}>Sort by: Priority (High → Low)</div>
 
         <div style={listArea}>
-          {loading && <div style={emptyState}>Loading alerts...</div>}
-
-          {!loading && visibleAlerts.length === 0 && (
+          {visibleAlerts.length === 0 && (
             <div style={emptyState}>No alerts found</div>
           )}
 
-          {!loading &&
-            visibleAlerts.map((alert) => {
-              const active = selectedAlertId === alert.id;
-              const sColor = severityColor[alert.severity] || "#38bdf8";
-              const stColor = statusColor[alert.status] || "#38bdf8";
+          {visibleAlerts.map((alert: Alert) => {
+            const active = selectedAlertId === alert.id;
+            const sColor = severityColor[alert.severity] || "#38bdf8";
+            const stColor = statusColor[alert.status] || "#38bdf8";
 
-              return (
-                <div
-                  key={alert.id}
-                  onClick={() => handleSelectAlert(alert)}
-                  style={alertCard(active, sColor)}
-                >
-                  <div style={{ ...severityBar, background: sColor }} />
+            return (
+              <div
+                key={alert.id}
+                onClick={() => onSelectAlert(alert)}
+                style={alertCard(active, sColor)}
+              >
+                <div style={{ ...severityBar, background: sColor }} />
 
-                  <div style={alertTop}>
-                    <div style={leftContent}>
-                      <div style={alertTitle}>{alert.title}</div>
-                      <div style={deviceLine}>
-                        ⦿ {alert.sourceDevice} • {alert.sector}
-                      </div>
-                    </div>
-
-                    <div style={timeText}>{alert.timestamp}</div>
-                  </div>
-
-                  <div style={alertBottom}>
-                    <div>
-                      <div style={metaLabel}>TYPE</div>
-                      <div style={metaValue}>{alert.type.toUpperCase()}</div>
-                    </div>
-
-                    <div>
-                      <div style={metaLabel}>SEVERITY</div>
-                      <div style={{ ...metaValue, color: sColor }}>
-                        {alert.severity.toUpperCase()}
-                      </div>
-                    </div>
-
-                    <div>
-                      <div style={metaLabel}>ID</div>
-                      <div style={metaValue}>{alert.id}</div>
+                <div style={alertTop}>
+                  <div style={leftContent}>
+                    <div style={alertTitle}>{alert.title}</div>
+                    <div style={deviceLine}>
+                      ⦿ {alert.sourceDevice} • {alert.sector}
                     </div>
                   </div>
 
-                  <div style={badgeRow}>
-                    <div style={statusBadge(stColor)}>
-                      {alert.status === "acknowledged"
-                        ? "ACK"
-                        : alert.status.toUpperCase()}
-                    </div>
-
-                    {alert.status === "new" && (
-                      <button
-                        style={miniAckBtn}
-                        onClick={(e) => handleQuickAck(alert, e)}
-                      >
-                        ACK
-                      </button>
-                    )}
+                  <div style={timeText}>
+                    {new Date(alert.timestamp).toLocaleTimeString("en-IN", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      second: "2-digit",
+                      hour12: false,
+                    })}
                   </div>
                 </div>
-              );
-            })}
+
+                <div style={alertBottom}>
+                  <div>
+                    <div style={metaLabel}>TYPE</div>
+                    <div style={metaValue}>{alert.type.toUpperCase()}</div>
+                  </div>
+
+                  <div>
+                    <div style={metaLabel}>SEVERITY</div>
+                    <div style={{ ...metaValue, color: sColor }}>
+                      {alert.severity.toUpperCase()}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div style={metaLabel}>ID</div>
+                    <div style={metaValue}>{alert.id}</div>
+                  </div>
+                </div>
+
+                <div style={badgeRow}>
+                  <div style={statusBadge(stColor)}>
+                    {alert.status === "acknowledged"
+                      ? "ACK"
+                      : alert.status.toUpperCase()}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         <div style={loadMoreWrap}>
@@ -305,12 +221,12 @@ const handleQuickAck = async (alert: Alert, e: React.MouseEvent) => {
               style={loadMoreBtn}
               onClick={() => setVisibleCount((prev) => prev + 5)}
             >
-              LOAD MORE⌄
+              LOAD MORE
             </button>
           ) : (
             filteredAlerts.length > 6 && (
               <button style={loadMoreBtn} onClick={() => setVisibleCount(6)}>
-                SHOW LESS⌃
+                SHOW LESS
               </button>
             )
           )}
@@ -573,17 +489,6 @@ const statusBadge = (color: string) => ({
   fontSize: 10,
   fontWeight: 900,
 });
-
-const miniAckBtn = {
-  border: "1px solid #f59e0b",
-  background: "rgba(245,158,11,0.16)",
-  color: "#fbbf24",
-  borderRadius: 5,
-  padding: "3px 7px",
-  fontSize: 10,
-  fontWeight: 900,
-  cursor: "pointer",
-};
 
 const loadMoreWrap = {
   display: "flex",

@@ -20,6 +20,7 @@ from app.core.signal_stream_hub import signal_stream_hub
 from app.database import engine
 from app.routers import (
     alerts_router,
+    sop_router,
     assets_router,
     vehicle_router,
     audit_router,
@@ -67,6 +68,7 @@ app.add_middleware(
 
 app.include_router(auth_router.router)
 app.include_router(alerts_router.router)
+app.include_router(sop_router.router)
 app.include_router(users_router.router)
 app.include_router(roles_router.router)
 app.include_router(permissions_router.router)

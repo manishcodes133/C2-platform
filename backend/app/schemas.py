@@ -136,7 +136,17 @@ class DecodioConfigRead(DecodioConfigUpdate):
 class AlertAcknowledgeRequest(BaseModel):
     user_id: uuid.UUID
 
+class SopLaunchRequest(BaseModel):
+    user_id: uuid.UUID
 
+
+class SopStepCompleteRequest(BaseModel):
+    note: str | None = None
+
+
+class SopStepNoteRequest(BaseModel):
+    note: str
+    
 class GeospatialSourceRegisterRequest(BaseModel):
     source_name: str
     source_type: str

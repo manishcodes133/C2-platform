@@ -1,8 +1,14 @@
 import { useContext, useMemo, useState, CSSProperties, useEffect } from "react";
 import { ThemeContext } from "../../../context/ThemeContext";
 import { Alert } from "../types/alert.types";
-
-/* ================= TYPES ================= */
+import {
+  acknowledgeAlert,
+  resolveAlert,
+  getSopByAlert,
+  launchSop,
+  completeSopStep,
+  addSopStepNote,
+} from "../services/alertApi";
 
 type StepStatus = "pending" | "active" | "completed" | "skipped";
 type AlertStatus =
@@ -11,12 +17,15 @@ type AlertStatus =
   | "IN_PROGRESS"
   | "RESOLVED"
   | "CLOSED";
+
 type AlertDetailProps = {
   selectedAlert: Alert | null;
+  onUpdated?: () => void | Promise<void>;
 };
 
 type Step = {
-  id: number;
+  id: string;
+  stepOrder: number;
   title: string;
   desc: string;
   status: StepStatus;
@@ -27,188 +36,293 @@ type Step = {
   note?: string;
 };
 
-/* ================= API READY LAYER ================= */
-/* Later replace only this object with real backend APIs */
-
-const sopApi = {
-  async completeStep(stepId: number) {
-    console.log("API READY → POST /api/sop/steps/complete", { stepId });
-    return Promise.resolve({ success: true });
-  },
-
-  async skipStep(stepId: number) {
-    console.log("API READY → POST /api/sop/steps/skip", { stepId });
-    return Promise.resolve({ success: true });
-  },
-
-  async addNote(stepId: number, note: string) {
-    console.log("API READY → POST /api/sop/steps/note", { stepId, note });
-    return Promise.resolve({ success: true });
-  },
-
-  async updateAlertStatus(status: AlertStatus) {
-    console.log("API READY → PATCH /api/alerts/status", { status });
-    return Promise.resolve({ success: true });
-  },
-};
-
 function normalizeStatus(status?: string): AlertStatus {
-  if (status === "new") return "NEW";
-  if (status === "acknowledged") return "ACKNOWLEDGED";
-  if (status === "in-progress") return "IN_PROGRESS";
-  if (status === "resolved") return "RESOLVED";
-  if (status === "closed") return "CLOSED";
+  const s = status?.toUpperCase().replace("-", "_");
+
+  if (s === "ACKNOWLEDGED") return "ACKNOWLEDGED";
+  if (s === "IN_PROGRESS") return "IN_PROGRESS";
+  if (s === "RESOLVED") return "RESOLVED";
+  if (s === "CLOSED") return "CLOSED";
+
   return "NEW";
 }
 
-/* ================= MAIN COMPONENT ================= */
+function getCurrentTime() {
+  return new Date().toLocaleTimeString("en-IN", {
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
 
-export default function AlertDetail({ selectedAlert }: AlertDetailProps) {
+function getCurrentDateTime() {
+  return new Date().toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
+function createPendingSteps(): Step[] {
+  return [
+    {
+      id: "local-step-1",
+      stepOrder: 1,
+      title: "VERIFY SIGNAL DATA",
+      desc: "Validate incoming signal, alert source, location and severity.",
+      status: "pending",
+    },
+    {
+      id: "local-step-2",
+      stepOrder: 2,
+      title: "CROSS-CHECK RF / DF / JAMMER DATA",
+      desc: "Check related module data before taking operational action.",
+      status: "pending",
+    },
+    {
+      id: "local-step-3",
+      stepOrder: 3,
+      title: "CONFIRM OPERATIONAL IMPACT",
+      desc: "Confirm whether the alert impacts active operations.",
+      status: "pending",
+    },
+    {
+      id: "local-step-4",
+      stepOrder: 4,
+      title: "RESOLVE ALERT",
+      desc: "Resolve the alert after SOP verification is completed.",
+      status: "pending",
+    },
+  ];
+}
+
+function mapBackendSopSteps(sop: any): Step[] {
+  return (sop?.steps || []).map((step: any) => ({
+    id: step.id,
+    stepOrder: step.step_order,
+    title: step.title,
+    desc: step.description,
+    status: step.status?.toLowerCase() || "pending",
+    assigned: step.assigned_to || "Operator 1",
+    startedAt: step.started_at
+      ? new Date(step.started_at).toLocaleTimeString("en-IN")
+      : undefined,
+    completedAt: step.completed_at
+      ? new Date(step.completed_at).toLocaleTimeString("en-IN")
+      : undefined,
+    duration: step.status === "ACTIVE" ? "LIVE" : "00:40",
+    note: step.note || undefined,
+  }));
+}
+
+export default function AlertDetail({
+  selectedAlert,
+  onUpdated,
+}: AlertDetailProps) {
   const theme = useContext(ThemeContext);
   const isDark = theme?.mode !== "light";
 
   const [alertStatus, setAlertStatus] = useState<AlertStatus>(
-    normalizeStatus(selectedAlert?.status),
+    normalizeStatus(selectedAlert?.status)
   );
 
+  const [sopLaunched, setSopLaunched] = useState(false);
+  const [steps, setSteps] = useState<Step[]>(createPendingSteps());
+  const [openNote, setOpenNote] = useState<string | null>(null);
+  const [noteInput, setNoteInput] = useState<Record<string, string>>({});
+  const [isActionLoading, setIsActionLoading] = useState(false);
+
   useEffect(() => {
-    setAlertStatus(normalizeStatus(selectedAlert?.status));
+    const loadSop = async () => {
+      if (!selectedAlert) return;
+
+      const nextStatus = normalizeStatus(selectedAlert.status);
+
+      setAlertStatus(nextStatus);
+      setSopLaunched(false);
+      setSteps(createPendingSteps());
+      setOpenNote(null);
+      setNoteInput({});
+
+      if (nextStatus === "ACKNOWLEDGED" || nextStatus === "IN_PROGRESS") {
+        try {
+          const sop = await getSopByAlert(selectedAlert.id);
+
+          if (sop) {
+            setSopLaunched(true);
+            setAlertStatus(
+              sop.status === "COMPLETED" ? "RESOLVED" : "IN_PROGRESS"
+            );
+            setSteps(mapBackendSopSteps(sop));
+          }
+        } catch (error) {
+          console.log("No SOP launched yet");
+        }
+      }
+    };
+
+    loadSop();
   }, [selectedAlert?.id, selectedAlert?.status]);
 
-  const [activeTab, setActiveTab] = useState("SOP EXECUTION");
-  const [openNote, setOpenNote] = useState<number | null>(null);
-  const [noteInput, setNoteInput] = useState<Record<number, string>>({});
-
-  const [steps, setSteps] = useState<Step[]>([
-    {
-      id: 1,
-      title: "VERIFY SIGNAL DATA",
-      desc: "Validate incoming radar signal and track information.",
-      status: "completed",
-      assigned: selectedAlert?.assignedTo || "Operator 1",      startedAt: "14:32:10",
-      completedAt: "14:33:02",
-      duration: "00:52",
-    },
-    {
-      id: 2,
-      title: "CROSS-CHECK RF/DF SIGNALS",
-      desc: "Check for any RF jamming or DF emitter in the same sector.",
-      status: "active",
-      assigned: "Operator 1",
-      startedAt: "14:33:02",
-      duration: "00:01:18",
-    },
-    {
-      id: 3,
-      title: "NOTIFY SUPERVISOR",
-      desc: "Inform supervisor with alert details and initial assessment.",
-      status: "pending",
-    },
-    {
-      id: 4,
-      title: "INITIATE RESPONSE PROTOCOL",
-      desc: "Execute response protocol as per escalation matrix.",
-      status: "pending",
-    },
-  ]);
-
   const progress = useMemo(() => {
+    if (!sopLaunched) return 0;
+
     const completed = steps.filter(
-      (s) => s.status === "completed" || s.status === "skipped",
+      (s) => s.status === "completed" || s.status === "skipped"
     ).length;
 
     return Math.round((completed / steps.length) * 100);
-  }, [steps]);
+  }, [steps, sopLaunched]);
 
   const currentActiveStep = steps.find((s) => s.status === "active");
 
-  const moveToNextStep = async (
-    index: number,
-    type: "completed" | "skipped",
-  ) => {
-    const step = steps[index];
-    if (!step || step.status !== "active") return;
+  const handleAcknowledge = async () => {
+    if (!selectedAlert) return;
 
-    if (type === "completed") {
-      await sopApi.completeStep(step.id);
-    } else {
-      await sopApi.skipStep(step.id);
-    }
+    try {
+      setIsActionLoading(true);
 
-const updated: Step[] = steps.map((item, i): Step => {
-  if (i === index) {
-    return {
-      ...item,
-      status: type as StepStatus,
-      completedAt: getCurrentTime(),
-      duration: item.duration || "00:40",
-    };
-  }
+      await acknowledgeAlert(selectedAlert.id);
 
-  if (i === index + 1) {
-    return {
-      ...item,
-      status: "active" as StepStatus,
-      assigned: selectedAlert?.assignedTo || "Operator 1",
-      startedAt: getCurrentTime(),
-      duration: "LIVE",
-    };
-  }
+      setAlertStatus("ACKNOWLEDGED");
+      setSopLaunched(false);
+      setSteps(createPendingSteps());
 
-  return item;
-});
-
-setSteps(updated);
-
-    setSteps(updated);
-
-    const allDone = updated.every(
-      (s) => s.status === "completed" || s.status === "skipped",
-    );
-
-    if (allDone) {
-      setAlertStatus("RESOLVED");
-      await sopApi.updateAlertStatus("RESOLVED");
+      await onUpdated?.();
+    } catch (error) {
+      console.error(error);
+      window.alert("Failed to acknowledge alert");
+    } finally {
+      setIsActionLoading(false);
     }
   };
 
-  const saveNote = async (stepId: number) => {
+  const handleLaunchSop = async () => {
+    if (!selectedAlert) return;
+
+    try {
+      setIsActionLoading(true);
+
+      const sop = await launchSop(selectedAlert.id);
+
+      setSopLaunched(true);
+      setAlertStatus("IN_PROGRESS");
+      setSteps(mapBackendSopSteps(sop));
+    } catch (error) {
+      console.error(error);
+      window.alert("Failed to launch SOP");
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  const handleResolve = async () => {
+    if (!selectedAlert) return;
+
+    try {
+      setIsActionLoading(true);
+
+      await resolveAlert(selectedAlert.id);
+
+      setAlertStatus("RESOLVED");
+
+      setSteps((prev) =>
+        prev.map((step) => ({
+          ...step,
+          status: "completed",
+          completedAt: step.completedAt || getCurrentTime(),
+          duration:
+            step.duration === "LIVE" ? "00:40" : step.duration || "00:40",
+        }))
+      );
+
+      await onUpdated?.();
+    } catch (error) {
+      console.error(error);
+      window.alert("Failed to resolve alert");
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  const moveToNextStep = async (index: number) => {
+    const step = steps[index];
+
+    if (!step || step.status !== "active") return;
+
+    try {
+      setIsActionLoading(true);
+
+      const sop = await completeSopStep(step.id, step.note);
+
+      setSteps(mapBackendSopSteps(sop));
+
+      if (sop.status === "COMPLETED") {
+        await handleResolve();
+      }
+    } catch (error) {
+      console.error(error);
+      window.alert("Failed to complete SOP step");
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  const saveNote = async (stepId: string) => {
     const note = noteInput[stepId]?.trim();
     if (!note) return;
 
-    await sopApi.addNote(stepId, note);
+    try {
+      await addSopStepNote(stepId, note);
 
-    setSteps((prev) => prev.map((s) => (s.id === stepId ? { ...s, note } : s)));
+      setSteps((prev) =>
+        prev.map((s) => (s.id === stepId ? { ...s, note } : s))
+      );
 
-    setOpenNote(null);
+      setOpenNote(null);
+    } catch (error) {
+      console.error(error);
+      window.alert("Failed to save note");
+    }
   };
+
+  if (!selectedAlert) {
+    return (
+      <section style={container(isDark)}>
+        <div style={emptyState}>
+          <h3 style={placeholderTitle}>No Alert Selected</h3>
+          <p style={placeholderText}>Select an alert from the left panel.</p>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section style={container(isDark)}>
-      {/* ================= ALERT HEADER ================= */}
       <div style={alertHeader}>
         <div style={alertIconBox}>⌖</div>
 
         <div style={alertMainInfo}>
           <div style={titleRow}>
-            <h2 style={title}>{selectedAlert?.title || "No Alert Selected"}</h2>
-
+            <h2 style={title}>{selectedAlert.title}</h2>
             <span style={severityBadge}>
-              {selectedAlert?.severity?.toUpperCase() || "N/A"}
+              {selectedAlert.severity?.toUpperCase() || "N/A"}
             </span>
           </div>
 
           <div style={subText}>
-            {selectedAlert
-              ? `${selectedAlert.id} • ${selectedAlert.sourceDevice} • ${selectedAlert.sector}`
-              : "Select an alert from the left panel"}
+            {`${selectedAlert.id} • ${selectedAlert.sourceDevice || "-"} • ${
+              selectedAlert.sector || "-"
+            }`}
           </div>
         </div>
-
-        {/* <div style={lockedBadge}>🔒 LOCKED</div> */}
       </div>
 
-      {/* ================= SUMMARY META ================= */}
       <div style={summaryGrid}>
         <Meta
           label="STATUS"
@@ -216,83 +330,95 @@ setSteps(updated);
           color="#38bdf8"
         />
         <Meta
-          label="STATUS"
-          value={alertStatus.replace("_", " ")}
-          color="#38bdf8"
+          label="SOP STATUS"
+          value={sopLaunched ? "LAUNCHED" : "NOT LAUNCHED"}
+          color="#22c55e"
         />
+        <Meta label="PROGRESS" value={`${progress}%`} color="#22c55e" />
         <Meta
           label="PRIORITY"
-          value={selectedAlert?.severity?.toUpperCase() || "-"}
+          value={selectedAlert.severity?.toUpperCase() || "-"}
           color="#f59e0b"
         />
-        <Meta label="TYPE" value={selectedAlert?.type?.toUpperCase() || "-"} />
-        <Meta label="FIRST SEEN" value={selectedAlert?.timestamp || "-"} />
+        <Meta label="TYPE" value={selectedAlert.type?.toUpperCase() || "-"} />
+        <Meta label="FIRST SEEN" value={selectedAlert.timestamp || "-"} />
         <Meta label="LAST UPDATE" value={getCurrentDateTime()} />
-        <Meta
-          label="SOURCE DEVICE"
-          value={selectedAlert?.sourceDevice || "-"}
-        />
-        <Meta label="CATEGORY" value={selectedAlert?.title || "-"} />
+        <Meta label="SOURCE DEVICE" value={selectedAlert.sourceDevice || "-"} />
         <Meta
           label="LOCATION"
           value={
-            selectedAlert?.location
+            selectedAlert.location
               ? `Lat: ${selectedAlert.location.lat} / Lon: ${selectedAlert.location.lon}`
               : "-"
           }
         />
-        <Meta label="ASSIGNED TO" value={selectedAlert?.assignedTo || "-"} />
+        <Meta label="ASSIGNED TO" value={selectedAlert.assignedTo || "-"} />
       </div>
 
-      {/* ================= TABS ================= */}
-      <div style={tabsWrap}>
-        {[
-          "SOP EXECUTION",
-          //   "ALERT METADATA",
-          //   "CORRELATED ALERTS (3)",
-          //   "SIGNAL DATA",
-          //   "HISTORY",
-        ].map((tab) => (
-          <button
-            key={tab}
-            onClick={() => setActiveTab(tab)}
-            style={tabBtn(activeTab === tab)}
-          >
-            {tab}
-          </button>
-        ))}
-      </div>
-
-      {/* ================= CONTENT ================= */}
       <div style={contentPanel}>
-        {activeTab === "SOP EXECUTION" ? (
-          <>
-            <div style={sopHeader}>
-              <div>
-                <span style={sopLabel}>SOP:</span>{" "}
-                <span style={sopName}>
-                  INTRUSION RESPONSE PROTOCOL{" "}
-                  <span style={sopCode}>(SOP_INTRUSION)</span>
-                </span>
-              </div>
+        <div style={sopHeader}>
+          <div>
+            <span style={sopLabel}>SOP:</span>{" "}
+            <span style={sopName}>
+              ALERT RESPONSE PROTOCOL{" "}
+              <span style={sopCode}>(SOP_ALERT_RESPONSE)</span>
+            </span>
+          </div>
 
-              <div style={progressBox}>
-                <div style={progressTop}>
-                  <span>PROGRESS</span>
-                  <strong>{progress}%</strong>
-                </div>
-                <div style={progressTrack}>
-                  <div style={progressFill(progress)} />
-                </div>
-              </div>
+          <div style={progressBox}>
+            <div style={progressTop}>
+              <span>PROGRESS</span>
+              <strong>{progress}%</strong>
             </div>
+            <div style={progressTrack}>
+              <div style={progressFill(progress)} />
+            </div>
+          </div>
+        </div>
 
+        {alertStatus === "NEW" && (
+          <div style={gateBox}>
+            <h3 style={gateTitle}>Alert is NEW</h3>
+            <p style={gateText}>
+              Operator must acknowledge this alert before launching the SOP.
+            </p>
+
+            <button
+              style={primaryBtn}
+              disabled={isActionLoading}
+              onClick={handleAcknowledge}
+            >
+              {isActionLoading ? "ACKNOWLEDGING..." : "✓ ACKNOWLEDGE ALERT"}
+            </button>
+          </div>
+        )}
+
+        {alertStatus === "ACKNOWLEDGED" && !sopLaunched && (
+          <div style={gateBox}>
+            <h3 style={gateTitle}>Alert Acknowledged</h3>
+            <p style={gateText}>
+              The alert is accepted by the operator. Now launch SOP to start the
+              response process.
+            </p>
+
+            <button
+              style={primaryBtn}
+              disabled={isActionLoading}
+              onClick={handleLaunchSop}
+            >
+              {isActionLoading ? "LAUNCHING..." : "🚀 LAUNCH SOP"}
+            </button>
+          </div>
+        )}
+
+        {(sopLaunched || alertStatus === "RESOLVED") && (
+          <>
             <div style={timeline}>
               {steps.map((step, index) => (
                 <div key={step.id} style={timelineRow}>
                   <div style={rail}>
                     <div style={circle(step.status)}>
-                      {step.status === "completed" ? "✓" : step.id}
+                      {step.status === "completed" ? "✓" : step.stepOrder}
                     </div>
 
                     {index !== steps.length - 1 && (
@@ -306,10 +432,10 @@ setSteps(updated);
                         {step.status === "completed"
                           ? "✓"
                           : step.status === "active"
-                            ? "〽"
-                            : step.status === "skipped"
-                              ? "⏭"
-                              : "🔔"}
+                          ? "〽"
+                          : step.status === "skipped"
+                          ? "⏭"
+                          : "🔔"}
                       </div>
 
                       <div style={stepContent}>
@@ -325,7 +451,9 @@ setSteps(updated);
                         <div style={stepMetaRow}>
                           {step.status === "completed" && (
                             <>
-                              <span>Completed by {step.assigned}</span>
+                              <span>
+                                Completed by {step.assigned || "Operator 1"}
+                              </span>
                               <span>Completed at {step.completedAt}</span>
                             </>
                           )}
@@ -343,74 +471,76 @@ setSteps(updated);
                           )}
 
                           {step.status === "skipped" && (
-                            <span>
-                              Skipped by Operator 1 at {step.completedAt}
-                            </span>
+                            <span>Skipped at {step.completedAt}</span>
                           )}
                         </div>
 
                         {step.note && <div style={noteBox}>📝 {step.note}</div>}
 
-                        {step.status === "active" && (
-                          <>
-                            <div style={actionsRow}>
-                              <button
-                                style={primaryBtn}
-                                onClick={() =>
-                                  moveToNextStep(index, "completed")
-                                }
-                              >
-                                ✓ MARK COMPLETE
-                              </button>
+                        {step.status === "active" &&
+                          alertStatus !== "RESOLVED" && (
+                            <>
+                              <div style={actionsRow}>
+                                <button
+                                  style={primaryBtn}
+                                  disabled={isActionLoading}
+                                  onClick={() => moveToNextStep(index)}
+                                >
+                                  {step.stepOrder === 4
+                                    ? "✓ COMPLETE & RESOLVE"
+                                    : "✓ MARK COMPLETE"}
+                                </button>
 
-                              <button
-                                style={secondaryBtn}
-                                onClick={() => setOpenNote(step.id)}
-                              >
-                                ▣ ADD NOTE
-                              </button>
+                                <button
+                                  style={secondaryBtn}
+                                  onClick={() => setOpenNote(step.id)}
+                                  disabled={isActionLoading}
+                                >
+                                  ▣ ADD NOTE
+                                </button>
 
-                              <button
-                                style={secondaryBtn}
-                                onClick={() => moveToNextStep(index, "skipped")}
-                              >
-                                ▷ SKIP STEP
-                              </button>
-                            </div>
+                                <button style={secondaryBtn} disabled>
+                                  ⇄ FORWARD
+                                </button>
 
-                            {openNote === step.id && (
-                              <div style={noteEditor}>
-                                <textarea
-                                  style={textarea}
-                                  placeholder="Add operational note..."
-                                  value={noteInput[step.id] || ""}
-                                  onChange={(e) =>
-                                    setNoteInput((prev) => ({
-                                      ...prev,
-                                      [step.id]: e.target.value,
-                                    }))
-                                  }
-                                />
-
-                                <div style={noteActionRow}>
-                                  <button
-                                    style={primaryBtnSmall}
-                                    onClick={() => saveNote(step.id)}
-                                  >
-                                    SAVE NOTE
-                                  </button>
-
-                                  <button
-                                    style={secondaryBtnSmall}
-                                    onClick={() => setOpenNote(null)}
-                                  >
-                                    CANCEL
-                                  </button>
-                                </div>
+                                <button style={secondaryBtn} disabled>
+                                  ▷ SKIP STEP
+                                </button>
                               </div>
-                            )}
-                          </>
-                        )}
+
+                              {openNote === step.id && (
+                                <div style={noteEditor}>
+                                  <textarea
+                                    style={textarea}
+                                    placeholder="Add operational note..."
+                                    value={noteInput[step.id] || ""}
+                                    onChange={(e) =>
+                                      setNoteInput((prev) => ({
+                                        ...prev,
+                                        [step.id]: e.target.value,
+                                      }))
+                                    }
+                                  />
+
+                                  <div style={noteActionRow}>
+                                    <button
+                                      style={primaryBtnSmall}
+                                      onClick={() => saveNote(step.id)}
+                                    >
+                                      SAVE NOTE
+                                    </button>
+
+                                    <button
+                                      style={secondaryBtnSmall}
+                                      onClick={() => setOpenNote(null)}
+                                    >
+                                      CANCEL
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </>
+                          )}
                       </div>
 
                       {step.duration && step.status !== "active" && (
@@ -443,21 +573,11 @@ setSteps(updated);
               </button>
             </div>
           </>
-        ) : (
-          <div style={placeholderBox}>
-            <h3 style={placeholderTitle}>{activeTab}</h3>
-            <p style={placeholderText}>
-              This section is API-ready. Data can be loaded from backend once
-              the endpoint is available.
-            </p>
-          </div>
         )}
       </div>
     </section>
   );
 }
-
-/* ================= SMALL COMPONENTS ================= */
 
 function Meta({
   label,
@@ -474,27 +594,6 @@ function Meta({
       <div style={{ ...metaValue, color: color || "#e5eefc" }}>{value}</div>
     </div>
   );
-}
-
-function getCurrentTime() {
-  return new Date().toLocaleTimeString("en-IN", {
-    hour12: false,
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
-}
-
-function getCurrentDateTime() {
-  return new Date().toLocaleString("en-IN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  });
 }
 
 /* ================= STYLES ================= */
@@ -514,9 +613,19 @@ const container = (dark: boolean): CSSProperties => ({
   boxSizing: "border-box",
 });
 
+const emptyState: CSSProperties = {
+  flex: 1,
+  display: "flex",
+  flexDirection: "column",
+  justifyContent: "center",
+  alignItems: "center",
+  textAlign: "center",
+  padding: 24,
+};
+
 const alertHeader: CSSProperties = {
   display: "grid",
-  gridTemplateColumns: "54px minmax(0, 1fr) auto",
+  gridTemplateColumns: "54px minmax(0, 1fr)",
   alignItems: "center",
   gap: 14,
   padding: "14px 16px",
@@ -534,18 +643,14 @@ const alertIconBox: CSSProperties = {
   background: "rgba(239,68,68,0.13)",
   color: "#ef4444",
   fontSize: 28,
-  boxShadow: "0 0 22px rgba(239,68,68,0.16)",
 };
 
-const alertMainInfo: CSSProperties = {
-  minWidth: 0,
-};
+const alertMainInfo: CSSProperties = { minWidth: 0 };
 
 const titleRow: CSSProperties = {
   display: "flex",
   alignItems: "center",
   gap: 10,
-  minWidth: 0,
 };
 
 const title: CSSProperties = {
@@ -566,27 +671,12 @@ const severityBadge: CSSProperties = {
   padding: "4px 10px",
   fontSize: 11,
   fontWeight: 900,
-  flexShrink: 0,
 };
 
 const subText: CSSProperties = {
   color: "#94a3b8",
   fontSize: 12,
   marginTop: 5,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-};
-
-const lockedBadge: CSSProperties = {
-  color: "#ef4444",
-  border: "1px solid rgba(239,68,68,0.5)",
-  background: "rgba(239,68,68,0.1)",
-  borderRadius: 6,
-  padding: "5px 11px",
-  fontSize: 11,
-  fontWeight: 900,
-  whiteSpace: "nowrap",
 };
 
 const summaryGrid: CSSProperties = {
@@ -598,9 +688,7 @@ const summaryGrid: CSSProperties = {
   flexShrink: 0,
 };
 
-const metaItem: CSSProperties = {
-  minWidth: 0,
-};
+const metaItem: CSSProperties = { minWidth: 0 };
 
 const metaLabel: CSSProperties = {
   color: "#7c8aa3",
@@ -617,28 +705,6 @@ const metaValue: CSSProperties = {
   whiteSpace: "nowrap",
 };
 
-const tabsWrap: CSSProperties = {
-  display: "flex",
-  gap: 2,
-  padding: "0 16px",
-  borderBottom: "1px solid rgba(148,163,184,0.12)",
-  flexShrink: 0,
-  overflowX: "auto",
-};
-
-const tabBtn = (active: boolean): CSSProperties => ({
-  height: 42,
-  border: "none",
-  borderBottom: active ? "2px solid #38bdf8" : "2px solid transparent",
-  background: "transparent",
-  color: active ? "#38bdf8" : "#94a3b8",
-  fontSize: 12,
-  fontWeight: 900,
-  padding: "0 14px",
-  cursor: "pointer",
-  whiteSpace: "nowrap",
-});
-
 const contentPanel: CSSProperties = {
   flex: 1,
   minHeight: 0,
@@ -653,7 +719,7 @@ const sopHeader: CSSProperties = {
   gridTemplateColumns: "minmax(0, 1fr) 210px",
   alignItems: "center",
   gap: 16,
-  padding: "12px 12px",
+  padding: "12px",
   borderRadius: 8,
   background: "rgba(2,12,27,0.5)",
   border: "1px solid rgba(148,163,184,0.12)",
@@ -677,9 +743,7 @@ const sopCode: CSSProperties = {
   fontWeight: 700,
 };
 
-const progressBox: CSSProperties = {
-  minWidth: 0,
-};
+const progressBox: CSSProperties = { minWidth: 0 };
 
 const progressTop: CSSProperties = {
   display: "flex",
@@ -705,11 +769,32 @@ const progressFill = (value: number): CSSProperties => ({
   transition: "width 0.25s ease",
 });
 
+const gateBox: CSSProperties = {
+  marginTop: 16,
+  padding: 24,
+  borderRadius: 10,
+  background: "rgba(15,23,42,0.68)",
+  border: "1px solid rgba(14,165,233,0.25)",
+  textAlign: "center",
+};
+
+const gateTitle: CSSProperties = {
+  color: "#38bdf8",
+  fontSize: 18,
+  fontWeight: 900,
+  margin: 0,
+};
+
+const gateText: CSSProperties = {
+  color: "#94a3b8",
+  fontSize: 13,
+  margin: "8px 0 18px",
+};
+
 const timeline: CSSProperties = {
   flex: 1,
   minHeight: 0,
   overflowY: "auto",
-  overflowX: "hidden",
   display: "flex",
   flexDirection: "column",
   gap: 14,
@@ -720,7 +805,6 @@ const timelineRow: CSSProperties = {
   display: "grid",
   gridTemplateColumns: "44px minmax(0, 1fr)",
   gap: 12,
-  alignItems: "stretch",
 };
 
 const rail: CSSProperties = {
@@ -734,10 +818,10 @@ const circle = (status: StepStatus): CSSProperties => {
     status === "completed"
       ? "#22c55e"
       : status === "active"
-        ? "#38bdf8"
-        : status === "skipped"
-          ? "#f59e0b"
-          : "#475569";
+      ? "#38bdf8"
+      : status === "skipped"
+      ? "#f59e0b"
+      : "#475569";
 
   return {
     width: 30,
@@ -750,8 +834,6 @@ const circle = (status: StepStatus): CSSProperties => {
     justifyContent: "center",
     fontSize: 12,
     fontWeight: 900,
-    boxShadow: status === "active" ? `0 0 16px ${color}55` : "none",
-    flexShrink: 0,
   };
 };
 
@@ -759,45 +841,30 @@ const railLine = (status: StepStatus): CSSProperties => ({
   width: 2,
   flex: 1,
   minHeight: 44,
-  background:
-    status === "completed"
-      ? "#22c55e"
-      : status === "active"
-        ? "linear-gradient(#38bdf8, #1e293b)"
-        : "#1e293b",
+  background: status === "completed" ? "#22c55e" : "#1e293b",
 });
 
-const stepCard = (status: StepStatus, dark: boolean): CSSProperties => {
-  const active = status === "active";
-  const completed = status === "completed";
-
-  return {
-    width: "100%",
-    minWidth: 0,
-    padding: 13,
-    borderRadius: 9,
-    boxSizing: "border-box",
-    background: completed
+const stepCard = (status: StepStatus, dark: boolean): CSSProperties => ({
+  padding: 13,
+  borderRadius: 9,
+  background:
+    status === "completed"
       ? "rgba(34,197,94,0.08)"
-      : active
-        ? "rgba(14,165,233,0.1)"
-        : dark
-          ? "rgba(15,23,42,0.62)"
-          : "#f8fafc",
-    border: active
+      : status === "active"
+      ? "rgba(14,165,233,0.1)"
+      : dark
+      ? "rgba(15,23,42,0.62)"
+      : "#f8fafc",
+  border:
+    status === "active"
       ? "1px solid rgba(14,165,233,0.75)"
-      : completed
-        ? "1px solid rgba(34,197,94,0.22)"
-        : "1px solid rgba(148,163,184,0.14)",
-    boxShadow: active ? "0 0 24px rgba(14,165,233,0.13)" : "none",
-  };
-};
+      : "1px solid rgba(148,163,184,0.14)",
+});
 
 const stepTop: CSSProperties = {
   display: "grid",
   gridTemplateColumns: "42px minmax(0, 1fr) auto",
   gap: 12,
-  alignItems: "start",
 };
 
 const stepIcon = (status: StepStatus): CSSProperties => {
@@ -805,10 +872,10 @@ const stepIcon = (status: StepStatus): CSSProperties => {
     status === "completed"
       ? "#22c55e"
       : status === "active"
-        ? "#38bdf8"
-        : status === "skipped"
-          ? "#f59e0b"
-          : "#64748b";
+      ? "#38bdf8"
+      : status === "skipped"
+      ? "#f59e0b"
+      : "#64748b";
 
   return {
     width: 38,
@@ -820,20 +887,15 @@ const stepIcon = (status: StepStatus): CSSProperties => {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    fontSize: 18,
-    flexShrink: 0,
   };
 };
 
-const stepContent: CSSProperties = {
-  minWidth: 0,
-};
+const stepContent: CSSProperties = { minWidth: 0 };
 
 const stepTitleRow: CSSProperties = {
   display: "grid",
   gridTemplateColumns: "minmax(0, 1fr) auto",
   gap: 10,
-  alignItems: "center",
 };
 
 const stepTitle = (status: StepStatus): CSSProperties => ({
@@ -842,13 +904,10 @@ const stepTitle = (status: StepStatus): CSSProperties => ({
     status === "completed"
       ? "#22c55e"
       : status === "active"
-        ? "#38bdf8"
-        : "#cbd5e1",
+      ? "#38bdf8"
+      : "#cbd5e1",
   fontSize: 14,
   fontWeight: 900,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
 });
 
 const stepStatusBadge = (status: StepStatus): CSSProperties => {
@@ -856,10 +915,10 @@ const stepStatusBadge = (status: StepStatus): CSSProperties => {
     status === "completed"
       ? "#22c55e"
       : status === "active"
-        ? "#38bdf8"
-        : status === "skipped"
-          ? "#f59e0b"
-          : "#94a3b8";
+      ? "#38bdf8"
+      : status === "skipped"
+      ? "#f59e0b"
+      : "#94a3b8";
 
   return {
     color,
@@ -869,7 +928,6 @@ const stepStatusBadge = (status: StepStatus): CSSProperties => {
     padding: "4px 9px",
     fontSize: 10,
     fontWeight: 900,
-    whiteSpace: "nowrap",
   };
 };
 
@@ -877,7 +935,6 @@ const stepDesc: CSSProperties = {
   color: "#94a3b8",
   fontSize: 12,
   margin: "6px 0 0",
-  lineHeight: 1.35,
 };
 
 const stepMetaRow: CSSProperties = {
@@ -896,7 +953,7 @@ const liveTime: CSSProperties = {
 
 const actionsRow: CSSProperties = {
   display: "grid",
-  gridTemplateColumns: "1fr 1fr 1fr",
+  gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
   gap: 10,
   marginTop: 14,
 };
@@ -910,6 +967,7 @@ const primaryBtn: CSSProperties = {
   fontSize: 12,
   fontWeight: 900,
   cursor: "pointer",
+  padding: "0 16px",
 };
 
 const secondaryBtn: CSSProperties = {
@@ -926,13 +984,11 @@ const secondaryBtn: CSSProperties = {
 const primaryBtnSmall: CSSProperties = {
   ...primaryBtn,
   height: 34,
-  padding: "0 14px",
 };
 
 const secondaryBtnSmall: CSSProperties = {
   ...secondaryBtn,
   height: 34,
-  padding: "0 14px",
 };
 
 const noteBox: CSSProperties = {
@@ -942,7 +998,6 @@ const noteBox: CSSProperties = {
   color: "#cbd5e1",
   fontSize: 12,
   background: "rgba(148,163,184,0.09)",
-  border: "1px solid rgba(148,163,184,0.14)",
 };
 
 const noteEditor: CSSProperties = {
@@ -950,21 +1005,16 @@ const noteEditor: CSSProperties = {
   padding: 10,
   borderRadius: 8,
   background: "rgba(2,12,27,0.7)",
-  border: "1px solid rgba(14,165,233,0.22)",
 };
 
 const textarea: CSSProperties = {
   width: "100%",
   minHeight: 68,
-  resize: "vertical",
   borderRadius: 7,
   border: "1px solid rgba(148,163,184,0.22)",
   background: "rgba(15,23,42,0.9)",
   color: "#e5eefc",
-  outline: "none",
   padding: 10,
-  boxSizing: "border-box",
-  fontSize: 12,
 };
 
 const noteActionRow: CSSProperties = {
@@ -977,20 +1027,16 @@ const noteActionRow: CSSProperties = {
 const durationText: CSSProperties = {
   color: "#94a3b8",
   fontSize: 11,
-  whiteSpace: "nowrap",
 };
 
 const sopNotes: CSSProperties = {
-  flexShrink: 0,
   marginTop: 10,
   padding: 12,
   borderRadius: 8,
   background: "rgba(2,12,27,0.54)",
   border: "1px solid rgba(148,163,184,0.13)",
   display: "flex",
-  alignItems: "center",
   justifyContent: "space-between",
-  gap: 12,
 };
 
 const sopNotesTitle: CSSProperties = {
@@ -1014,22 +1060,6 @@ const addNoteMainBtn: CSSProperties = {
   fontSize: 11,
   fontWeight: 900,
   padding: "0 14px",
-  cursor: "pointer",
-  whiteSpace: "nowrap",
-};
-
-const placeholderBox: CSSProperties = {
-  flex: 1,
-  minHeight: 0,
-  borderRadius: 8,
-  border: "1px solid rgba(148,163,184,0.14)",
-  background: "rgba(15,23,42,0.5)",
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  justifyContent: "center",
-  textAlign: "center",
-  padding: 24,
 };
 
 const placeholderTitle: CSSProperties = {
@@ -1041,5 +1071,4 @@ const placeholderTitle: CSSProperties = {
 const placeholderText: CSSProperties = {
   color: "#94a3b8",
   fontSize: 12,
-  maxWidth: 360,
 };

@@ -4,6 +4,7 @@ import Topbar from "../../../components/layout/Topbar";
 
 import { useAlerts } from "../hooks/useAlerts";
 import { useAlertSocket } from "../hooks/useAlertSocket";
+import { useAlertStore } from "../store/alertStore";
 
 import AlertList from "../components/AlertList";
 import AlertDetail from "../components/AlertDetail";
@@ -14,6 +15,8 @@ import { Alert } from "../types/alert.types";
 export default function AlertDashboard() {
   useAlerts();
   useAlertSocket();
+
+  const alerts = useAlertStore((s) => s.alerts);
 
   const [isSidebarExpanded, setSidebarExpanded] = useState(false);
   const [selectedAlert, setSelectedAlert] = useState<Alert | null>(null);
@@ -28,7 +31,6 @@ export default function AlertDashboard() {
         overflow: "hidden",
       }}
     >
-      {/* SIDEBAR */}
       <aside
         onMouseEnter={() => setSidebarExpanded(true)}
         onMouseLeave={() => setSidebarExpanded(false)}
@@ -47,7 +49,6 @@ export default function AlertDashboard() {
         <Sidebar isExpanded={isSidebarExpanded} />
       </aside>
 
-      {/* MAIN CONTENT */}
       <main
         style={{
           flex: 1,
@@ -79,10 +80,11 @@ export default function AlertDashboard() {
           }}
         >
           <div style={{ minHeight: 0, overflow: "hidden" }}>
-            <AlertList
-              selectedAlertId={selectedAlert?.id}
-              onSelectAlert={setSelectedAlert}
-            />
+           <AlertList
+  alerts={alerts}
+  selectedAlertId={selectedAlert?.id}
+  onSelectAlert={setSelectedAlert}
+/>
           </div>
 
           <div style={{ minHeight: 0, overflow: "hidden" }}>
@@ -90,7 +92,7 @@ export default function AlertDashboard() {
           </div>
 
           <div style={{ minHeight: 0, overflow: "hidden" }}>
-            <RightPanel />
+        <RightPanel selectedAlert={selectedAlert} />
           </div>
         </div>
       </main>

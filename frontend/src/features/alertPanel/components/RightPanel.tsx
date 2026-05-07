@@ -1,7 +1,9 @@
 import { useContext, useEffect, useMemo, useState } from "react";
 import { ThemeContext } from "../../../context/ThemeContext";
-
-/* ================= TYPES ================= */
+import { Alert } from "../types/alert.types";
+import { acknowledgeAlert, resolveAlert } from "../services/alertApi";
+import { getAlerts } from "../services/alertService";
+import { useAlertStore } from "../store/alertStore";
 
 type AlertStatus = "NEW" | "ACKNOWLEDGED" | "IN_PROGRESS" | "RESOLVED" | "CLOSED";
 
@@ -18,50 +20,55 @@ type EscalationItem = {
   color: string;
 };
 
-/* ================= MOCK API LAYER ================= */
-/* Later only replace these functions with real API calls */
-
-const workflowApi = {
-  async triggerEvent(event: string, payload?: any) {
-    console.log("API READY → trigger workflow event:", event, payload);
-
-    // later:
-    // return fetch(`/api/workflow/${payload.instanceId}/event`, {
-    //   method: "POST",
-    //   headers: { "Content-Type": "application/json" },
-    //   body: JSON.stringify({ event, payload }),
-    // });
-
-    return Promise.resolve({ success: true });
-  },
-
-  async updateAssignment(operator: string) {
-    console.log("API READY → update assignment:", operator);
-    return Promise.resolve({ success: true });
-  },
-
-  async forwardAlert(target: string) {
-    console.log("API READY → forward alert:", target);
-    return Promise.resolve({ success: true });
-  },
+type RightPanelProps = {
+  selectedAlert: Alert | null;
 };
 
-/* ================= MAIN COMPONENT ================= */
+function normalizeStatus(status?: string): AlertStatus {
+  const s = status?.toUpperCase().replace("-", "_");
 
-export default function RightPanel() {
+  if (s === "ACKNOWLEDGED") return "ACKNOWLEDGED";
+  if (s === "IN_PROGRESS") return "IN_PROGRESS";
+  if (s === "RESOLVED") return "RESOLVED";
+  if (s === "CLOSED") return "CLOSED";
+
+  return "NEW";
+}
+
+export default function RightPanel({ selectedAlert }: RightPanelProps) {
   const theme = useContext(ThemeContext);
   const isDark = theme?.mode !== "light";
+  const setAlerts = useAlertStore((s) => s.setAlerts);
 
   const [status, setStatus] = useState<AlertStatus>("NEW");
   const [assignedTo, setAssignedTo] = useState("Operator 1");
   const [showHistory, setShowHistory] = useState(false);
   const [l2Timer, setL2Timer] = useState(92);
   const [l3Timer, setL3Timer] = useState(272);
+  const [isActionLoading, setIsActionLoading] = useState(false);
 
   const [activity, setActivity] = useState<ActivityItem[]>([
-    { id: 1, time: "14:32:10", text: "Alert created by System" },
-    { id: 2, time: "14:32:15", text: "Assigned to Operator 1" },
+    { id: 1, time: getCurrentTime(), text: "Waiting for alert selection" },
   ]);
+
+  useEffect(() => {
+    if (!selectedAlert) {
+      setStatus("NEW");
+      setActivity([{ id: 1, time: getCurrentTime(), text: "Waiting for alert selection" }]);
+      return;
+    }
+
+    const nextStatus = normalizeStatus(selectedAlert.status);
+    setStatus(nextStatus);
+    setAssignedTo(selectedAlert.assignedTo || "Operator 1");
+    setActivity([
+      {
+        id: Date.now(),
+        time: getCurrentTime(),
+        text: `Selected alert: ${selectedAlert.title}`,
+      },
+    ]);
+  }, [selectedAlert?.id, selectedAlert?.status]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -75,9 +82,9 @@ export default function RightPanel() {
   const progress = useMemo(() => {
     const map: Record<AlertStatus, number> = {
       NEW: 0,
-      ACKNOWLEDGED: 25,
-      IN_PROGRESS: 50,
-      RESOLVED: 80,
+      ACKNOWLEDGED: 35,
+      IN_PROGRESS: 60,
+      RESOLVED: 100,
       CLOSED: 100,
     };
 
@@ -88,24 +95,26 @@ export default function RightPanel() {
     return [
       {
         level: "L1",
-        role: "Operator (Current)",
-        status: status === "CLOSED" ? "DONE" : "ACTIVE",
+        role: "Operator",
+        status: status === "CLOSED" || status === "RESOLVED" ? "DONE" : "ACTIVE",
         color: "#22c55e",
       },
       {
         level: "L2",
         role: "Supervisor",
-        status: status === "IN_PROGRESS" || status === "RESOLVED" || status === "CLOSED"
-          ? "STANDBY"
-          : `in ${formatTimer(l2Timer)}`,
+        status:
+          status === "RESOLVED" || status === "CLOSED"
+            ? "STANDBY"
+            : `in ${formatTimer(l2Timer)}`,
         color: "#f59e0b",
       },
       {
         level: "L3",
         role: "Admin",
-        status: status === "RESOLVED" || status === "CLOSED"
-          ? "STANDBY"
-          : `in ${formatTimer(l3Timer)}`,
+        status:
+          status === "RESOLVED" || status === "CLOSED"
+            ? "STANDBY"
+            : `in ${formatTimer(l3Timer)}`,
         color: "#ef4444",
       },
     ];
@@ -116,56 +125,82 @@ export default function RightPanel() {
       ...prev,
       {
         id: Date.now(),
-        time: new Date().toLocaleTimeString("en-IN", {
-          hour12: false,
-          hour: "2-digit",
-          minute: "2-digit",
-          second: "2-digit",
-        }),
+        time: getCurrentTime(),
         text,
       },
     ]);
   };
 
-  const handleStatusAction = async (nextStatus: AlertStatus, event: string) => {
-    await workflowApi.triggerEvent(event, {
-      currentStatus: status,
-      nextStatus,
-      assignedTo,
-    });
-
-    setStatus(nextStatus);
-
-    const messageMap: Record<AlertStatus, string> = {
-      NEW: "Alert moved to NEW",
-      ACKNOWLEDGED: `Alert acknowledged by ${assignedTo}`,
-      IN_PROGRESS: `Alert handling started by ${assignedTo}`,
-      RESOLVED: `Alert resolved by ${assignedTo}`,
-      CLOSED: `Alert closed by ${assignedTo}`,
-    };
-
-    addActivity(messageMap[nextStatus]);
+  const refreshAlerts = async () => {
+    const updatedAlerts = await getAlerts();
+    setAlerts(updatedAlerts);
   };
 
-  const handleReassign = async () => {
-    const nextOperator =
-      assignedTo === "Operator 1" ? "Operator 2" : "Operator 1";
+  const handleAcknowledge = async () => {
+    if (!selectedAlert?.id) {
+      window.alert("Please select an alert first");
+      return;
+    }
 
-    await workflowApi.updateAssignment(nextOperator);
+    try {
+      setIsActionLoading(true);
+      await acknowledgeAlert(selectedAlert.id);
+      setStatus("ACKNOWLEDGED");
+      addActivity(`Alert acknowledged by ${assignedTo}`);
+      await refreshAlerts();
+    } catch (error) {
+      console.error("Acknowledge failed:", error);
+      window.alert("Failed to acknowledge alert");
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  const handleResolve = async () => {
+    if (!selectedAlert?.id) {
+      window.alert("Please select an alert first");
+      return;
+    }
+
+    try {
+      setIsActionLoading(true);
+      await resolveAlert(selectedAlert.id);
+      setStatus("RESOLVED");
+      addActivity(`Alert resolved by ${assignedTo}`);
+      await refreshAlerts();
+    } catch (error) {
+      console.error("Resolve failed:", error);
+      window.alert("Failed to resolve alert");
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  const handleStart = () => {
+    setStatus("IN_PROGRESS");
+    addActivity(`Alert handling started by ${assignedTo}`);
+  };
+
+  const handleClose = () => {
+    setStatus("CLOSED");
+    addActivity(`Alert closed by ${assignedTo}`);
+  };
+
+  const handleReassign = () => {
+    const nextOperator = assignedTo === "Operator 1" ? "Operator 2" : "Operator 1";
     setAssignedTo(nextOperator);
     addActivity(`Alert reassigned to ${nextOperator}`);
   };
 
-  const handleForward = async () => {
-    await workflowApi.forwardAlert("Supervisor");
+  const handleForward = () => {
     addActivity("Alert forwarded to Supervisor");
   };
 
   const disabled = {
-    acknowledge: status !== "NEW",
-    start: status !== "ACKNOWLEDGED",
-    resolve: status !== "IN_PROGRESS",
-    close: status !== "RESOLVED",
+    acknowledge: !selectedAlert || status !== "NEW" || isActionLoading,
+    start: !selectedAlert || status !== "ACKNOWLEDGED" || isActionLoading,
+    resolve: !selectedAlert || status !== "IN_PROGRESS" || isActionLoading,
+    close: !selectedAlert || status !== "RESOLVED" || isActionLoading,
   };
 
   const visibleActivity = showHistory ? activity : activity.slice(-4);
@@ -173,7 +208,6 @@ export default function RightPanel() {
   return (
     <aside style={rightPanelShell(isDark)}>
       <div style={rightPanelScroll}>
-        {/* ================= CURRENT STATUS ================= */}
         <CyberCard>
           <Header title="WORKFLOW STATUS" />
 
@@ -191,7 +225,6 @@ export default function RightPanel() {
           </div>
         </CyberCard>
 
-        {/* ================= STATUS CONTROLS ================= */}
         <CyberCard>
           <Header title="STATUS CONTROLS" />
 
@@ -199,7 +232,7 @@ export default function RightPanel() {
             <button
               disabled={disabled.acknowledge}
               style={controlBtn("green", disabled.acknowledge)}
-              onClick={() => handleStatusAction("ACKNOWLEDGED", "acknowledge")}
+              onClick={handleAcknowledge}
             >
               ✓ ACKNOWLEDGE
             </button>
@@ -207,7 +240,7 @@ export default function RightPanel() {
             <button
               disabled={disabled.start}
               style={controlBtn("blue", disabled.start)}
-              onClick={() => handleStatusAction("IN_PROGRESS", "start")}
+              onClick={handleStart}
             >
               ▶ START / IN PROGRESS
             </button>
@@ -215,7 +248,7 @@ export default function RightPanel() {
             <button
               disabled={disabled.resolve}
               style={controlBtn("orange", disabled.resolve)}
-              onClick={() => handleStatusAction("RESOLVED", "resolve")}
+              onClick={handleResolve}
             >
               ⚑ RESOLVE
             </button>
@@ -223,14 +256,13 @@ export default function RightPanel() {
             <button
               disabled={disabled.close}
               style={controlBtn("red", disabled.close)}
-              onClick={() => handleStatusAction("CLOSED", "close")}
+              onClick={handleClose}
             >
               🔒 CLOSE ALERT
             </button>
           </div>
         </CyberCard>
 
-        {/* ================= ASSIGNMENT ================= */}
         <CyberCard>
           <Header title="ASSIGNMENT" />
 
@@ -247,7 +279,7 @@ export default function RightPanel() {
           <div style={actionRow}>
             <button
               style={secondaryBtn}
-              disabled={status === "CLOSED"}
+              disabled={!selectedAlert || status === "CLOSED"}
               onClick={handleReassign}
             >
               ♙ REASSIGN
@@ -255,7 +287,7 @@ export default function RightPanel() {
 
             <button
               style={secondaryBtn}
-              disabled={status === "CLOSED"}
+              disabled={!selectedAlert || status === "CLOSED"}
               onClick={handleForward}
             >
               ↗ FORWARD
@@ -263,7 +295,6 @@ export default function RightPanel() {
           </div>
         </CyberCard>
 
-        {/* ================= ESCALATION MATRIX ================= */}
         <CyberCard>
           <Header title="ESCALATION MATRIX" />
 
@@ -280,7 +311,6 @@ export default function RightPanel() {
           <div style={infoText}>ⓘ Escalates if no action in the defined time.</div>
         </CyberCard>
 
-        {/* ================= ACTIVITY LOG ================= */}
         <CyberCard>
           <Header title="ACTIVITY LOG" />
 
@@ -299,8 +329,6 @@ export default function RightPanel() {
     </aside>
   );
 }
-
-/* ================= COMPONENTS ================= */
 
 function CyberCard({ children }: { children: React.ReactNode }) {
   return <div style={card}>{children}</div>;
@@ -351,6 +379,15 @@ function Timeline({ time, text }: { time: string; text: string }) {
       </div>
     </div>
   );
+}
+
+function getCurrentTime() {
+  return new Date().toLocaleTimeString("en-IN", {
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
 }
 
 function formatTimer(seconds: number) {

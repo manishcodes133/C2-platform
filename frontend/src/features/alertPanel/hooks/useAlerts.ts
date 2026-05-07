@@ -6,6 +6,13 @@ export const useAlerts = () => {
   const setAlerts = useAlertStore((s) => s.setAlerts);
 
   useEffect(() => {
-    getAlerts().then(setAlerts);
-  }, []);
+    getAlerts()
+      .then((data) => {
+        console.log("🔥 STORE SET ALERTS:", data);
+        setAlerts(data);
+      })
+      .catch((err) => {
+        console.error("❌ ERROR FETCHING ALERTS:", err);
+      });
+  }, [setAlerts]);
 };

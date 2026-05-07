@@ -1,18 +1,335 @@
 import { Alert } from "../types/alert.types";
 
+// const API_BASE_URL = "http://localhost:8000";
+ const API_BASE_URL = "http://127.0.0.1:8000";
+
+/* ================= AUTH ================= */
+
+function getAuthHeaders() {
+  const token =
+    localStorage.getItem("token") ||
+    localStorage.getItem("access_token") ||
+    localStorage.getItem("authToken");
+
+  return {
+    Accept: "application/json",
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+/* ================= USER ================= */
+
+const storedUser = localStorage.getItem("user");
+
+const USER_ID = storedUser
+  ? JSON.parse(storedUser).id
+  : null;
+
+/* ================= ALERT MAPPER ================= */
+
+const mapBackendAlert = (item: any): Alert => ({
+  id: item.id,
+  title: item.alert_name || "Unknown Alert",
+  type: item.alert_type || "ALERT",
+  severity: item.severity?.toLowerCase() || "low",
+  status: item.status?.toLowerCase() || "new",
+
+  sourceDevice:
+    item.asset_id ||
+    item.alert_type ||
+    "UNKNOWN",
+
+  sector: "A1",
+
+  timestamp:
+    item.created_at ||
+    new Date().toISOString(),
+
+  location: {
+    lat: item.latitude || 0,
+    lon: item.longitude || 0,
+  },
+
+  assignedTo:
+    item.acknowledged_by_name ||
+    "Unassigned",
+
+  description:
+    item.description || "",
+});
+
+/* =========================================================
+   FETCH ALERTS
+========================================================= */
+
 export const fetchAlerts = async (): Promise<Alert[]> => {
-  return [
+  console.log("🔥 FETCH ALERTS API CALLED");
+
+  const res = await fetch(`${API_BASE_URL}/alerts/`, {
+    method: "GET",
+    headers: getAuthHeaders(),
+    credentials: "include",
+  });
+
+  if (!res.ok) {
+    throw new Error(
+      `Failed to fetch alerts: ${res.status}`
+    );
+  }
+
+  const data = await res.json();
+
+  console.log("✅ REAL BACKEND ALERTS:", data);
+
+  return data.map(mapBackendAlert);
+};
+
+/* =========================================================
+   ACKNOWLEDGE ALERT
+========================================================= */
+
+export const acknowledgeAlert = async (
+  alertId: string
+) => {
+  console.log("🚨 ACK ALERT:", alertId);
+
+  const res = await fetch(
+    `${API_BASE_URL}/alerts/${alertId}/ack`,
     {
-      id: "1",
-      title: "Intrusion Detected",
-      type: "ALERT",
-      severity: "critical",
-      status: "new",
-      sourceDevice: "RADAR_01",
-      sector: "A1",
-      timestamp: new Date().toISOString(),
-      location: { lat: 28.6, lon: 77.2 },
-      assignedTo: "Operator 1",
-    },
-  ];
+      method: "POST",
+      headers: getAuthHeaders(),
+      credentials: "include",
+
+      body: JSON.stringify({
+        user_id: USER_ID,
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    const errorText = await res.text();
+
+    console.error(
+      "❌ ACK ALERT ERROR:",
+      errorText
+    );
+
+    throw new Error(
+      `Failed to acknowledge alert: ${res.status}`
+    );
+  }
+
+  const data = await res.json();
+
+  console.log("✅ ALERT ACKNOWLEDGED:", data);
+
+  return data;
+};
+
+/* =========================================================
+   RESOLVE ALERT
+========================================================= */
+
+export const resolveAlert = async (
+  alertId: string
+) => {
+  console.log("✅ RESOLVE ALERT:", alertId);
+
+  const res = await fetch(
+    `${API_BASE_URL}/alerts/${alertId}/clear`,
+    {
+      method: "POST",
+      headers: getAuthHeaders(),
+      credentials: "include",
+    }
+  );
+
+  if (!res.ok) {
+    const errorText = await res.text();
+
+    console.error(
+      "❌ RESOLVE ALERT ERROR:",
+      errorText
+    );
+
+    throw new Error(
+      `Failed to resolve alert: ${res.status}`
+    );
+  }
+
+  const data = await res.json();
+
+  console.log("✅ ALERT RESOLVED:", data);
+
+  return data;
+};
+
+/* =========================================================
+   GET SOP BY ALERT
+========================================================= */
+
+export const getSopByAlert = async (
+  alertId: string
+) => {
+  console.log("📘 FETCH SOP:", alertId);
+
+  const res = await fetch(
+    `${API_BASE_URL}/sop/alert/${alertId}`,
+    {
+      method: "GET",
+      headers: getAuthHeaders(),
+      credentials: "include",
+    }
+  );
+
+  if (!res.ok) {
+    const errorText = await res.text();
+
+    console.error(
+      "❌ FETCH SOP ERROR:",
+      errorText
+    );
+
+    throw new Error(
+      `Failed to fetch SOP: ${res.status}`
+    );
+  }
+
+  const data = await res.json();
+
+  console.log("✅ SOP FETCHED:", data);
+
+  return data;
+};
+
+/* =========================================================
+   LAUNCH SOP
+========================================================= */
+
+export const launchSop = async (
+  alertId: string
+) => {
+  console.log("🚀 LAUNCH SOP:", alertId);
+
+  const res = await fetch(
+    `${API_BASE_URL}/sop/alert/${alertId}/launch`,
+    {
+      method: "POST",
+      headers: getAuthHeaders(),
+      credentials: "include",
+
+      body: JSON.stringify({
+        user_id: USER_ID,
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    const errorText = await res.text();
+
+    console.error(
+      "❌ LAUNCH SOP ERROR:",
+      errorText
+    );
+
+    throw new Error(
+      `Failed to launch SOP: ${res.status}`
+    );
+  }
+
+  const data = await res.json();
+
+  console.log("✅ SOP LAUNCHED:", data);
+
+  return data;
+};
+
+/* =========================================================
+   COMPLETE SOP STEP
+========================================================= */
+
+export const completeSopStep = async (
+  stepId: string,
+  note?: string
+) => {
+  console.log("✅ COMPLETE SOP STEP:", stepId);
+
+  const res = await fetch(
+    `${API_BASE_URL}/sop/steps/${stepId}/complete`,
+    {
+      method: "POST",
+      headers: getAuthHeaders(),
+      credentials: "include",
+
+      body: JSON.stringify({
+        note: note || null,
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    const errorText = await res.text();
+
+    console.error(
+      "❌ COMPLETE SOP STEP ERROR:",
+      errorText
+    );
+
+    throw new Error(
+      `Failed to complete SOP step: ${res.status}`
+    );
+  }
+
+  const data = await res.json();
+
+  console.log(
+    "✅ SOP STEP COMPLETED:",
+    data
+  );
+
+  return data;
+};
+
+/* =========================================================
+   ADD SOP STEP NOTE
+========================================================= */
+
+export const addSopStepNote = async (
+  stepId: string,
+  note: string
+) => {
+  console.log("📝 ADD SOP NOTE:", stepId);
+
+  const res = await fetch(
+    `${API_BASE_URL}/sop/steps/${stepId}/note`,
+    {
+      method: "POST",
+      headers: getAuthHeaders(),
+      credentials: "include",
+
+      body: JSON.stringify({
+        note,
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    const errorText = await res.text();
+
+    console.error(
+      "❌ ADD SOP NOTE ERROR:",
+      errorText
+    );
+
+    throw new Error(
+      `Failed to add SOP note: ${res.status}`
+    );
+  }
+
+  const data = await res.json();
+
+  console.log("✅ SOP NOTE ADDED:", data);
+
+  return data;
 };
