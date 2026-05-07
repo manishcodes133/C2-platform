@@ -96,14 +96,18 @@ import {
 
 import "leaflet-ellipse";
  
-import { triangulate,
-  getBearingLine,
-  systemColor,type Station } from "../features/df-intelligence/utils/triangulation";
+// import { triangulate,
+//   getBearingLine,
+//   systemColor,type Station } from "../features/df-intelligence/utils/triangulation";
 
 // import { useDFContext } from "../context/DFContext";
  import { useDFContext } from "../features/df-intelligence/context/DFContext";
 
-
+import {
+  getBearingLine,
+  systemColor,
+  type Station
+} from "../features/df-intelligence/utils/triangulation";
 
 const ASSET_ICON_COLOR_OVERRIDES_KEY =
   "ui.operator.map.assetIconColorOverrides";
@@ -152,7 +156,23 @@ export type JammerControlConfig = {
   gain: number;
 };
 
+type BackendTriangulation = {
+  centroid: {
+    lat: number;
+    lon: number;
+  };
 
+  intersections: {
+    lat: number;
+    lon: number;
+  }[];
+
+  ellipse: {
+    major_axis_m: number;
+    minor_axis_m: number;
+    angle_deg: number;
+  };
+};
 
 
 function MapCenterController({
@@ -1109,9 +1129,11 @@ function injectAnim() {
 function DFLines({
   stations,
   systemIds,
+  triangulation,
 }: {
   stations: Station[];
   systemIds: string[];
+  triangulation: BackendTriangulation | null;
 }) {
   const map = useMap();
   const groupRef = useRef<L.LayerGroup | null>(null);
@@ -1159,133 +1181,219 @@ function DFLines({
 
       line.addTo(group);
     });
+    if (triangulation) {
 
+  // -----------------------------------
+  // Intersections
+  // -----------------------------------
+
+  triangulation.intersections.forEach((pt) => {
+
+    L.circleMarker([pt.lat, pt.lon], {
+      radius: 6,
+      color: "#facc15",
+      fillColor: "#facc15",
+      fillOpacity: 0.9,
+      weight: 2,
+    })
+      .bindTooltip("RF Intersection")
+      .addTo(group);
+  });
+
+  // -----------------------------------
+  // Centroid
+  // -----------------------------------
+
+  // L.circleMarker(
+  //   [
+  //     triangulation.centroid.lat,
+  //     triangulation.centroid.lon,
+  //   ],
+  //   {
+  //     radius: 10,
+  //     color: "#ef4444",
+  //     fillColor: "#ef4444",
+  //     fillOpacity: 1,
+  //     weight: 3,
+  //   },
+  // )
+  //   .bindTooltip("Probable Emitter")
+  //   .addTo(group);
+
+  // -----------------------------------
+  // Ellipse
+  // -----------------------------------
+
+  const ellipse = triangulation.ellipse;
+
+  // @ts-ignore
+  const rfEllipse = L.ellipse(
+    [
+      triangulation.centroid.lat,
+      triangulation.centroid.lon,
+    ],
+    [
+      ellipse.major_axis_m,
+      ellipse.minor_axis_m,
+    ],
+    ellipse.angle_deg,
+    {
+      color: "#60a5fa",
+      weight: 2,
+      fillColor: "#60a5fa",
+      fillOpacity: 0.15,
+      dashArray: "12 8",
+    },
+  );
+
+  rfEllipse.addTo(group);
+
+  // -----------------------------------
+  // Polygon
+  // -----------------------------------
+
+  if (triangulation.intersections.length >= 3) {
+
+    L.polygon(
+      triangulation.intersections.map((p) => [
+        p.lat,
+        p.lon,
+      ]),
+      {
+        color: "#ef4444",
+        weight: 1.5,
+        fillColor: "#ef4444",
+        fillOpacity: 0.07,
+      },
+    ).addTo(group);
+  }
+}
     // ─────────────────────────────────────────────
     // 2. Triangulation
     // ─────────────────────────────────────────────
 
-    const validStations = stations.filter(
-      (st) => !isNaN(st.bearing),
-    );
+    // const validStations = stations.filter(
+    //   (st) => !isNaN(st.bearing),
+    // );
 
-    if (validStations.length >= 2) {
-      const { intersections, centroid } =
-        triangulate(validStations);
+    // if (validStations.length >= 2) {
+    //   const { intersections, centroid } =
+    //     triangulate(validStations);
 
-      // Intersection markers
-      intersections.forEach((pt) => {
-        L.circleMarker([pt.lat, pt.lng], {
-          radius: 6,
-          color: "#facc15",
-          fillColor: "#facc15",
-          fillOpacity: 0.85,
-          weight: 2,
-        })
-          .bindTooltip("Intersection", {
-            className: "df-tooltip",
-          })
-          .addTo(group);
-      });
+    //   // Intersection markers
+    //   intersections.forEach((pt) => {
+    //     L.circleMarker([pt.lat, pt.lng], {
+    //       radius: 6,
+    //       color: "#facc15",
+    //       fillColor: "#facc15",
+    //       fillOpacity: 0.85,
+    //       weight: 2,
+    //     })
+    //       .bindTooltip("Intersection", {
+    //         className: "df-tooltip",
+    //       })
+    //       .addTo(group);
+    //   });
 
-      if (centroid) {
-        // Lines from station → centroid
-        validStations.forEach((st) => {
-          L.polyline(
-            [
-              [st.lat, st.lon],
-              [centroid.lat, centroid.lng],
-            ],
-            {
-              color: "#ef444466",
-              weight: 1.5,
-              dashArray: "4 6",
-            },
-          ).addTo(group);
-        });
+    //   if (centroid) {
+    //     // Lines from station → centroid
+    //     validStations.forEach((st) => {
+    //       L.polyline(
+    //         [
+    //           [st.lat, st.lon],
+    //           [centroid.lat, centroid.lng],
+    //         ],
+    //         {
+    //           color: "#ef444466",
+    //           weight: 1.5,
+    //           dashArray: "4 6",
+    //         },
+    //       ).addTo(group);
+    //     });
 
-        // ─────────────────────────────────────────
-        // RF ERROR ELLIPSE
-        // ─────────────────────────────────────────
+    //     // ─────────────────────────────────────────
+    //     // RF ERROR ELLIPSE
+    //     // ─────────────────────────────────────────
 
-        if (intersections.length >= 2) {
-          const lats = intersections.map((p) => p.lat);
-          const lngs = intersections.map((p) => p.lng);
+    //     if (intersections.length >= 2) {
+    //       const lats = intersections.map((p) => p.lat);
+    //       const lngs = intersections.map((p) => p.lng);
 
-          const latSpread =
-            Math.max(...lats) - Math.min(...lats);
+    //       const latSpread =
+    //         Math.max(...lats) - Math.min(...lats);
 
-          const lngSpread =
-            Math.max(...lngs) - Math.min(...lngs);
+    //       const lngSpread =
+    //         Math.max(...lngs) - Math.min(...lngs);
 
-          // degrees → meters
-          const majorAxis =
-            Math.max(latSpread, lngSpread) *
-            111000 *
-            1.8;
+    //       // degrees → meters
+    //       const majorAxis =
+    //         Math.max(latSpread, lngSpread) *
+    //         111000 *
+    //         1.8;
 
-          const minorAxis =
-            Math.min(latSpread, lngSpread) *
-            111000 *
-            1.2;
+    //       const minorAxis =
+    //         Math.min(latSpread, lngSpread) *
+    //         111000 *
+    //         1.2;
 
-          // orientation
-          const dx =
-            lngs[lngs.length - 1] - lngs[0];
+    //       // orientation
+    //       const dx =
+    //         lngs[lngs.length - 1] - lngs[0];
 
-          const dy =
-            lats[lats.length - 1] - lats[0];
+    //       const dy =
+    //         lats[lats.length - 1] - lats[0];
 
-          const angle =
-            (Math.atan2(dy, dx) * 180) / Math.PI;
+    //       const angle =
+    //         (Math.atan2(dy, dx) * 180) / Math.PI;
 
-          // @ts-ignore
-          const ellipse = L.ellipse(
-            [centroid.lat, centroid.lng],
-            [majorAxis, minorAxis],
-            angle,
-            {
-              color: "#60a5fa",
-              weight: 2,
-              fillColor: "#60a5fa",
-              fillOpacity: 0.15,
-              dashArray: "12 8",
-            },
-          );
+    //       // @ts-ignore
+    //       const ellipse = L.ellipse(
+    //         [centroid.lat, centroid.lng],
+    //         [majorAxis, minorAxis],
+    //         angle,
+    //         {
+    //           color: "#60a5fa",
+    //           weight: 2,
+    //           fillColor: "#60a5fa",
+    //           fillOpacity: 0.15,
+    //           dashArray: "12 8",
+    //         },
+    //       );
 
-          ellipse.on("add", () => {
-            const el = (ellipse as any)
-              ._path as SVGPathElement;
+    //       ellipse.on("add", () => {
+    //         const el = (ellipse as any)
+    //           ._path as SVGPathElement;
 
-            if (el) {
-              el.classList.add("rf-ellipse");
-            }
-          });
+    //         if (el) {
+    //           el.classList.add("rf-ellipse");
+    //         }
+    //       });
 
-          ellipse.addTo(group);
-        }
+    //       ellipse.addTo(group);
+    //     }
 
-        // ─────────────────────────────────────────
-        // Triangle Polygon
-        // ─────────────────────────────────────────
+    //     // ─────────────────────────────────────────
+    //     // Triangle Polygon
+    //     // ─────────────────────────────────────────
 
-        if (
-          validStations.length >= 3 &&
-          intersections.length >= 3
-        ) {
-          L.polygon(
-            intersections.map(
-              (p) => [p.lat, p.lng] as [number, number],
-            ),
-            {
-              color: "#ef4444",
-              weight: 1.5,
-              fillColor: "#ef4444",
-              fillOpacity: 0.07,
-            },
-          ).addTo(group);
-        }
-      }
-    }
+    //     if (
+    //       validStations.length >= 3 &&
+    //       intersections.length >= 3
+    //     ) {
+    //       L.polygon(
+    //         intersections.map(
+    //           (p) => [p.lat, p.lng] as [number, number],
+    //         ),
+    //         {
+    //           color: "#ef4444",
+    //           weight: 1.5,
+    //           fillColor: "#ef4444",
+    //           fillOpacity: 0.07,
+    //         },
+    //       ).addTo(group);
+    //     }
+    //   }
+    // }
 
     return () => {
       map.removeLayer(group);
@@ -1531,6 +1639,69 @@ export default function MapView({
     }
   });
   
+
+  const [triangulationData, setTriangulationData] =
+  useState<BackendTriangulation | null>(null);
+
+  useEffect(() => {
+
+  const ws = new WebSocket(
+    "ws://localhost:8000/ws/rf"
+  );
+
+  ws.onopen = () => {
+    console.log("✅ Triangulation websocket connected");
+  };
+
+  ws.onmessage = (event) => {
+
+    try {
+
+      const msg = JSON.parse(event.data);
+
+      console.log("TRIANGULATION MESSAGE:", msg);
+
+      // backend sends:
+      // {
+      //   type: "triangulation",
+      //   data: {...}
+      // }
+
+      if (msg.type === "triangulation") {
+
+        setTriangulationData(msg.data);
+
+      }
+
+    } catch (err) {
+
+      console.error(
+        "Triangulation websocket parse error",
+        err,
+      );
+    }
+  };
+
+  ws.onerror = (err) => {
+    console.error(
+      "Triangulation websocket error",
+      err,
+    );
+  };
+
+  ws.onclose = () => {
+    console.warn(
+      "Triangulation websocket disconnected",
+    );
+  };
+
+  return () => {
+    ws.close();
+  };
+
+}, []);
+
+
   const [jammerControlByAssetId, setJammerControlByAssetId] = useState<
     Record<string, JammerPopupControlState>
   >({});
@@ -2153,7 +2324,7 @@ console.log("STATIONS:", stations);
           // <DFLines stations={stations} systemIds={systemIds} />
         )}
         
-        <DFLines stations={stations} systemIds={systemIds} />
+        <DFLines stations={stations} systemIds={systemIds} triangulation={triangulationData} />
 
         {showAssets &&
          visibleAssets.map((asset) => {

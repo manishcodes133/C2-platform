@@ -198,3 +198,83 @@ async def simulate_alerts_batch(db: AsyncSession, count: int = 50):
     )
 
     return {"created": bounded_count, "event": "alerts_simulated"}
+
+
+from uuid import uuid4
+from sqlalchemy import text
+from app.database_sync import SessionLocal
+
+
+def create_triangulation_alert(triangulation: dict):
+
+    session = SessionLocal()
+
+    try:
+
+        centroid = triangulation["centroid"]
+
+        lat = centroid["lat"]
+        lon = centroid["lon"]
+
+        query = text("""
+            INSERT INTO alerts (
+                id,
+                severity,
+                status,
+                description,
+                location,
+                created_at,
+                alert_name,
+                alert_type
+            )
+            VALUES (
+                :id,
+                :severity,
+                :status,
+                :description,
+                ST_SetSRID(
+                    ST_MakePoint(:lon, :lat),
+                    4326
+                ),
+                NOW(),
+                :alert_name,
+                :alert_type
+            )
+        """)
+
+        session.execute(
+            query,
+            {
+                "id": str(uuid4()),
+
+                "severity": "HIGH",
+
+                "status": "NEW",
+
+                "description":
+                    f"RF emitter triangulated near "
+                    f"{lat:.6f}, {lon:.6f}",
+
+                "lat": lat,
+                "lon": lon,
+
+                "alert_name":
+                    "RF TRIANGULATION",
+
+                "alert_type":
+                    "RF_GEOLOCATION",
+            },
+        )
+
+        session.commit()
+
+        print("🚨 ALERT INSERTED")
+
+    except Exception as e:
+
+        session.rollback()
+
+        print("❌ ALERT INSERT ERROR:", e)
+
+    finally:
+        session.close()
