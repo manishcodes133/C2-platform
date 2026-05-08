@@ -2,6 +2,8 @@ from itertools import combinations
 from math import radians, sin, cos, atan2, degrees
 from datetime import datetime, timezone
 
+LAST_CENTROID = None
+
 # =========================================================
 # Latest DF bearings cache
 # =========================================================
@@ -44,20 +46,44 @@ def update_station(data: dict):
 # Timestamp validation
 # =========================================================
 
+# def is_recent(timestamp_str: str):
+
+#     try:
+#         ts = datetime.fromisoformat(
+#             timestamp_str.replace("Z", "+00:00")
+#         )
+
+#         now = datetime.now(timezone.utc)
+
+#         age = (now - ts).total_seconds()
+#         # age = abs((now - ts).total_seconds())
+
+#         return age <= MAX_SIGNAL_AGE_SEC
+
+#     except Exception:
+#         return False
+
 def is_recent(timestamp_str: str):
 
     try:
-        ts = datetime.fromisoformat(
-            timestamp_str.replace("Z", "+00:00")
-        )
+
+        ts = datetime.fromisoformat(timestamp_str)
 
         now = datetime.now(timezone.utc)
 
         age = (now - ts).total_seconds()
 
-        return age <= MAX_SIGNAL_AGE_SEC
+        print("⏱ AGE:", age)
 
-    except Exception:
+        return (
+            age >= 0
+            and age <= MAX_SIGNAL_AGE_SEC
+        )
+
+    except Exception as e:
+
+        print("❌ TIMESTAMP ERROR:", e)
+
         return False
 
 
@@ -101,7 +127,39 @@ def intersect_bearings(a, b):
         "lon": px,
     }
 
+def centroid_changed(new_centroid):
 
+    global LAST_CENTROID
+
+    if LAST_CENTROID is None:
+
+        LAST_CENTROID = new_centroid
+
+        return True
+
+    lat_diff = abs(
+        LAST_CENTROID["lat"]
+        - new_centroid["lat"]
+    )
+
+    lon_diff = abs(
+        LAST_CENTROID["lon"]
+        - new_centroid["lon"]
+    )
+
+    # ~50m threshold
+    threshold = 0.0005
+
+    changed = (
+        lat_diff > threshold
+        or lon_diff > threshold
+    )
+
+    if changed:
+
+        LAST_CENTROID = new_centroid
+
+    return changed
 # =========================================================
 # Main triangulation engine
 # =========================================================
@@ -121,9 +179,24 @@ def triangulate():
     #     if is_recent(s["timestamp"])
     # ]
 
+    # latest_bearings.clear()
+
+    # print(
+    #     "📡 CLEAN ACTIVE STATIONS:",
+    #     list(latest_bearings.keys())
+    # )
+
+    for s in stations:
+        latest_bearings[s["system_id"]] = s
+
+    print(
+        "📡 ACTIVE STATIONS:",
+        [s["system_id"] for s in stations]
+    )
+
     print("📡 VALID STATIONS:", stations)
 
-    if len(stations) < 2:
+    if len(stations) < 3:
         print("❌ NOT ENOUGH STATIONS")
         return None
 
@@ -190,6 +263,14 @@ def triangulate():
 
     print("🎯 CENTROID:", centroid)
 
+    if not centroid_changed(centroid):
+
+        print(
+            "⚠️ CENTROID UNCHANGED - SKIPPING"
+        )
+
+        return None
+
     # ---------------------------------------------
     # Ellipse
     # ---------------------------------------------
@@ -243,3 +324,4 @@ def triangulate():
     print(result)
 
     return result
+

@@ -1,8 +1,7 @@
 import { useContext, useEffect, useMemo, useState } from "react";
 import { ThemeContext } from "../../../context/ThemeContext";
 import { Alert } from "../types/alert.types";
-import { acknowledgeAlert, resolveAlert } from "../services/alertApi";
-import { getAlerts } from "../services/alertService";
+import { acknowledgeAlert, resolveAlert, getSopByAlert } from "../services/alertApi";import { getAlerts } from "../services/alertService";
 import { useAlertStore } from "../store/alertStore";
 
 type AlertStatus = "NEW" | "ACKNOWLEDGED" | "IN_PROGRESS" | "RESOLVED" | "CLOSED";
@@ -79,6 +78,19 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
     return () => clearInterval(interval);
   }, []);
 
+    useEffect(() => {
+  if (!selectedAlert?.id) return;
+ 
+  syncWorkflowFromBackend();
+ 
+  const interval = setInterval(() => {
+    syncWorkflowFromBackend();
+  }, 2000);
+ 
+  return () => clearInterval(interval);
+}, [selectedAlert?.id, selectedAlert?.status]);
+
+
   const progress = useMemo(() => {
     const map: Record<AlertStatus, number> = {
       NEW: 0,
@@ -131,54 +143,99 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
     ]);
   };
 
+
+  const syncWorkflowFromBackend = async () => {
+  if (!selectedAlert?.id) return;
+ 
+  try {
+    const sop = await getSopByAlert(selectedAlert.id);
+ 
+    if (sop?.status === "IN_PROGRESS") {
+      setStatus("IN_PROGRESS");
+      return;
+    }
+ 
+    if (sop?.status === "COMPLETED") {
+      setStatus("RESOLVED");
+      return;
+    }
+ 
+    setStatus(normalizeStatus(selectedAlert.status));
+  } catch {
+    setStatus(normalizeStatus(selectedAlert.status));
+  }
+};
+
+
   const refreshAlerts = async () => {
     const updatedAlerts = await getAlerts();
     setAlerts(updatedAlerts);
   };
 
-  const handleAcknowledge = async () => {
-    if (!selectedAlert?.id) {
-      window.alert("Please select an alert first");
-      return;
-    }
-
-    try {
-      setIsActionLoading(true);
-      await acknowledgeAlert(selectedAlert.id);
-      setStatus("ACKNOWLEDGED");
-      addActivity(`Alert acknowledged by ${assignedTo}`);
-      await refreshAlerts();
-    } catch (error) {
-      console.error("Acknowledge failed:", error);
-      window.alert("Failed to acknowledge alert");
-    } finally {
-      setIsActionLoading(false);
-    }
-  };
-
-  const handleResolve = async () => {
-    if (!selectedAlert?.id) {
-      window.alert("Please select an alert first");
-      return;
-    }
-
-    try {
-      setIsActionLoading(true);
-      await resolveAlert(selectedAlert.id);
-      setStatus("RESOLVED");
-      addActivity(`Alert resolved by ${assignedTo}`);
-      await refreshAlerts();
-    } catch (error) {
-      console.error("Resolve failed:", error);
-      window.alert("Failed to resolve alert");
-    } finally {
-      setIsActionLoading(false);
-    }
-  };
+const handleAcknowledge = async () => {
+  if (!selectedAlert?.id) {
+    window.alert("Please select an alert first");
+    return;
+  }
+ 
+  try {
+    setIsActionLoading(true);
+ 
+    await acknowledgeAlert(selectedAlert.id);
+ 
+    setStatus("ACKNOWLEDGED");
+ 
+    addActivity(`Alert acknowledged by ${assignedTo}`);
+ 
+    await refreshAlerts();
+ 
+    // ✅ sync latest workflow state from backend
+    await syncWorkflowFromBackend();
+ 
+  } catch (error) {
+    console.error("Acknowledge failed:", error);
+ 
+    window.alert("Failed to acknowledge alert");
+  } finally {
+    setIsActionLoading(false);
+  }
+};
+ 
+const handleResolve = async () => {
+  if (!selectedAlert?.id) {
+    window.alert("Please select an alert first");
+    return;
+  }
+ 
+  try {
+    setIsActionLoading(true);
+ 
+    await resolveAlert(selectedAlert.id);
+ 
+    setStatus("RESOLVED");
+ 
+    addActivity(`Alert resolved by ${assignedTo}`);
+ 
+    await refreshAlerts();
+ 
+    // ✅ sync latest workflow state from backend
+    await syncWorkflowFromBackend();
+ 
+  } catch (error) {
+    console.error("Resolve failed:", error);
+ 
+    window.alert("Failed to resolve alert");
+  } finally {
+    setIsActionLoading(false);
+  }
+};
 
   const handleStart = () => {
     setStatus("IN_PROGRESS");
     addActivity(`Alert handling started by ${assignedTo}`);
+
+
+    
   };
 
   const handleClose = () => {

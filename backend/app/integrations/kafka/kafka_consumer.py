@@ -150,10 +150,10 @@ async def kafka_listener():
 
                 create_triangulation_alert(triangulation_result)
 
-                await manager.broadcast({
-                    "type": "triangulation",
-                    "data": triangulation_result
-                })
+                # await manager.broadcast({
+                #     "type": "triangulation",
+                #     "data": triangulation_result
+                # })
 
     except Exception as e:
         print("❌ Kafka error:", e)
