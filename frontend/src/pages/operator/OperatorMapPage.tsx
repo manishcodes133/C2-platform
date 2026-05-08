@@ -274,7 +274,16 @@ export default function OperatorMapPage() {
 
   const [nodeHealthList, setNodeHealthList] = useState<NodeHealthRecord[]>([]);
 
-  const [expandedAssetTypes, setExpandedAssetTypes] = useState<string[]>([]);
+  // const [expandedAssetTypes, setExpandedAssetTypes] = useState<string[]>([]);
+
+  const [expandedAssetTypes, setExpandedAssetTypes] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem("ui.operator.expandedTypes");
+      if (raw) return JSON.parse(raw) as string[];
+    } catch {}
+    return [];
+  });
+
   const [isTreeVisible, setIsTreeVisible] = useState<boolean>(() => {
     const stored = localStorage.getItem(ASSET_TREE_VISIBLE_KEY);
     return stored === null ? true : stored === "true";
@@ -669,20 +678,27 @@ export default function OperatorMapPage() {
     [assets],
   );
 
+  // useEffect(() => {
+  //   setExpandedAssetTypes((current) => {
+  //     if (!hasInitializedExpandedRef.current) {
+  //       hasInitializedExpandedRef.current = true;
+  //       return assetTypeGroups;
+  //     }
+
+  //     if (current.length === 0) {
+  //       return current;
+  //     }
+
+  //     const retained = current.filter((type) => assetTypeGroups.includes(type));
+  //     return retained;
+  //   });
+  // }, [assetTypeGroups]);
+
   useEffect(() => {
-    setExpandedAssetTypes((current) => {
-      if (!hasInitializedExpandedRef.current) {
-        hasInitializedExpandedRef.current = true;
-        return assetTypeGroups;
-      }
-
-      if (current.length === 0) {
-        return current;
-      }
-
-      const retained = current.filter((type) => assetTypeGroups.includes(type));
-      return retained;
-    });
+    if (!hasInitializedExpandedRef.current && assetTypeGroups.length > 0) {
+      hasInitializedExpandedRef.current = true;
+      // setExpandedAssetTypes(assetTypeGroups);
+    }
   }, [assetTypeGroups]);
 
   useEffect(() => {
@@ -693,6 +709,33 @@ export default function OperatorMapPage() {
     localStorage.setItem(ASSET_TREE_PINNED_KEY, String(isTreePinned));
   }, [isTreePinned]);
 
+  useEffect(() => {
+    localStorage.setItem("ui.operator.expandedTypes", JSON.stringify(expandedAssetTypes));
+  }, [expandedAssetTypes]);
+
+
+  // Universal parent group — "VEHICLE_PATROL" → "VEHICLE", "JAMMER" → "JAMMER"
+  const getParentGroup = (type: string): string => type.split("_")[0];
+
+  const parentGroups = useMemo(() => {
+    const parents = new Set<string>();
+    for (const asset of assets) {
+      parents.add(getParentGroup((asset.type ?? "UNKNOWN").toUpperCase()));
+    }
+    return Array.from(parents).sort();
+  }, [assets]);
+
+  const subtypesByParent = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const asset of assets) {
+      const type = (asset.type ?? "UNKNOWN").toUpperCase();
+      const parent = getParentGroup(type);
+      if (!map.has(parent)) map.set(parent, new Set());
+      map.get(parent)!.add(type);
+    }
+    return map;
+  }, [assets]);
+  
   const assetsByType = useMemo(() => {
     const grouped = new Map<string, AssetRecord[]>();
     for (const asset of assets) {
@@ -1001,6 +1044,12 @@ export default function OperatorMapPage() {
     setSelectedAssetTypes(assetTypeGroups);
     setSelectedAssetIds(assets.map((asset) => asset.id));
   };
+
+  const isAllSelected = useMemo(() => {
+    if (assets.length === 0) return false;
+    return assets.every((asset) => selectedAssetIds.includes(asset.id));
+  }, [assets, selectedAssetIds]);
+
 
   const getGroupAssetIds = (assetType: string) =>
     (assetsByType.get(assetType) ?? []).map((asset) => asset.id);
@@ -1317,7 +1366,15 @@ export default function OperatorMapPage() {
           {/* SIDEBAR */}
           {isTreeVisible && (
             <div
-              onMouseLeave={() => !isTreePinned && setIsTreeVisible(false)}
+              // onMouseLeave={() => !isTreePinned && setIsTreeVisible(false)}
+
+              onMouseLeave={() => {
+                if (!isTreePinned) {
+                  setIsTreeVisible(false);
+                  setExpandedAssetTypes([]);
+                }
+              }}
+
               style={{
                 borderRadius: 16,
                 padding: 20,
@@ -1441,7 +1498,10 @@ export default function OperatorMapPage() {
                 <input
                   type="checkbox"
                   style={{ accentColor: "#38bdf8", width: 16, height: 16 }}
-                  checked={showAllAssets}
+                  // checked={showAllAssets}
+
+                  checked={showAllAssets || isAllSelected}
+
                   onChange={(e) => {
                     const checked = e.target.checked;
                     setShowAllAssets(checked);
@@ -1455,9 +1515,21 @@ export default function OperatorMapPage() {
 
               {/* GROUPS */}
               <div style={{ display: "grid", gap: 12 }}>
-                {assetTypeGroups.map((type) => {
-                  const groupAssets = assetsByType.get(type) ?? [];
-                  const expanded = expandedAssetTypes.includes(type);
+                {/* {assetTypeGroups.map((type) => { */}
+
+                {parentGroups.map((parent) => {
+                  const subtypes = Array.from(subtypesByParent.get(parent) ?? []).sort();
+                  const isMultiSubtype = subtypes.length > 1;
+                  const parentExpanded = expandedAssetTypes.includes(parent);
+                  const parentAssets = subtypes.flatMap(st => assetsByType.get(st) ?? []);
+                  const parentChecked = showAllAssets || parentAssets.every(a => selectedAssetIds.includes(a.id));
+                  const parentSummaryCount = showAllAssets ? parentAssets.length : parentAssets.filter(a => selectedAssetIds.includes(a.id)).length;
+                  const type = isMultiSubtype ? parent : subtypes[0];
+
+                  // const groupAssets = assetsByType.get(type) ?? [];
+                  // const expanded = expandedAssetTypes.includes(type);
+                  const groupAssets = isMultiSubtype ? parentAssets : (assetsByType.get(type) ?? []);
+                  const expanded = isMultiSubtype ? parentExpanded : expandedAssetTypes.includes(type);
 
                   return (
                     <div
@@ -1487,8 +1559,12 @@ export default function OperatorMapPage() {
                             alignItems: "center",
                           }}
                         >
+                          {/* <button
+                            onClick={() => toggleGroupExpanded(type)} */}
+
                           <button
-                            onClick={() => toggleGroupExpanded(type)}
+                            onClick={() => toggleGroupExpanded(isMultiSubtype ? parent : type)}
+                            
                             style={{
                               width: 20,
                               height: 20,
@@ -1514,12 +1590,26 @@ export default function OperatorMapPage() {
                               cursor: "pointer",
                             }}
                           >
-                            <input
+                            {/* <input
                               type="checkbox"
                               style={{ accentColor: "#38bdf8" }}
                               checked={isGroupChecked(type)}
                               onChange={() => toggleAssetType(type)}
+                            /> */}
+                            
+                            <input
+                              type="checkbox"
+                              style={{ accentColor: "#38bdf8" }}
+                              checked={isMultiSubtype ? parentChecked : isGroupChecked(type)}
+                              onChange={() => {
+                                if (isMultiSubtype) {
+                                  subtypes.forEach(st => toggleAssetType(st));
+                                } else {
+                                  toggleAssetType(type);
+                                }
+                              }}
                             />
+
                             <span
                               style={{
                                 fontWeight: 600,
@@ -1527,7 +1617,9 @@ export default function OperatorMapPage() {
                                 fontSize: 13,
                               }}
                             >
-                              {type}
+                              {/* {type} */}
+                              {isMultiSubtype ? parent : type}
+
                             </span>
                           </label>
                         </div>
@@ -1539,7 +1631,10 @@ export default function OperatorMapPage() {
                             fontWeight: "bold",
                           }}
                         >
-                          {groupSummary(type)}
+                          {/* {groupSummary(type)} */}
+
+                          {isMultiSubtype ? `${parentSummaryCount}/${parentAssets.length}` : groupSummary(type)}
+                          
                         </span>
                       </div>
 
@@ -1554,7 +1649,72 @@ export default function OperatorMapPage() {
                             paddingTop: 12,
                           }}
                         >
-                          {groupAssets.map((asset) => {
+
+                          {isMultiSubtype && subtypes.map(subtype => {
+                            const subAssets = assetsByType.get(subtype) ?? [];
+                            const subExpanded = expandedAssetTypes.includes(subtype);
+                            return (
+                              <div key={subtype} style={{ marginBottom: 8, borderRadius: 8, border: "1px solid rgba(56,189,248,0.15)", overflow: "hidden" }}>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 10px" }}>
+                                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                                    <button onClick={() => toggleGroupExpanded(subtype)} style={{ width: 18, height: 18, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 3, border: "1px solid rgba(56,189,248,0.4)", background: "transparent", color: "#38bdf8", cursor: "pointer", fontSize: 11 }}>
+                                      {subExpanded ? "−" : "+"}
+                                    </button>
+                                    <label style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
+                                      <input type="checkbox" style={{ accentColor: "#38bdf8" }} checked={isGroupChecked(subtype)} onChange={() => toggleAssetType(subtype)} />
+                                      <span style={{ fontSize: 12, color: subExpanded ? "#fff" : "#94a3b8", fontWeight: 600 }}>{subtype}</span>
+                                    </label>
+                                  </div>
+                                  <span style={{ fontSize: 10, color: "#64748b", fontWeight: "bold" }}>{groupSummary(subtype)}</span>
+                                </div>
+                                {subExpanded && (
+                                  <div style={{ padding: "0 10px 10px 32px", display: "grid", gap: 6, borderTop: "1px solid rgba(56,189,248,0.1)", paddingTop: 8 }}>
+                                    {/* {subAssets.map(asset => (
+                                      <label key={asset.id} style={{ display: "flex", gap: 8, fontSize: 12, color: "#e2e8f0", cursor: "pointer", alignItems: "center" }}>
+                                        <input type="checkbox" style={{ accentColor: "#38bdf8" }} checked={showAllAssets || selectedAssetIds.includes(asset.id)} onChange={() => toggleAssetId(asset.id, subtype)} />
+                                        {asset.name}
+                                      </label>
+                                    ))} */}
+
+                                    {subAssets.map(asset => (
+                                      <div key={asset.id} style={{ paddingBottom: 6 }}>
+                                        <label style={{ display: "flex", gap: 8, fontSize: 12, color: "#e2e8f0", cursor: "pointer", alignItems: "center" }}>
+                                          <input type="checkbox" style={{ accentColor: "#38bdf8" }} checked={showAllAssets || selectedAssetIds.includes(asset.id)} onChange={() => toggleAssetId(asset.id, subtype)} />
+                                          {asset.name}
+                                        </label>
+                                        <div style={{ fontSize: 10, color: "#64748b", paddingLeft: 22, fontFamily: "monospace", marginTop: 2 }}>
+                                          {asset.latitude?.toFixed(5)}, {asset.longitude?.toFixed(5)}
+                                        </div>
+                                        <div onClick={() => toggleAssetDetails(asset.id)} style={{ paddingLeft: 22, marginTop: 4, fontSize: 11, color: selectedAssetId === asset.id ? "#38bdf8" : "#64748b", cursor: "pointer", userSelect: "none" as const }}>
+                                          {selectedAssetId === asset.id ? "▲ hide details" : "▼ show details"}
+                                        </div>
+                                        {selectedAssetId === asset.id && (
+                                          <div style={{ marginTop: 6, marginLeft: 22, padding: "8px 10px", borderRadius: 8, background: "rgba(15,23,42,0.8)", border: "1px solid rgba(56,189,248,0.2)", display: "grid", gap: 5, fontSize: 11, fontFamily: "monospace" }}>
+                                            {[
+                                              { label: "ID", value: asset.id },
+                                              { label: "Type", value: asset.type ?? "—" },
+                                              { label: "Status", value: asset.status },
+                                              { label: "Lat", value: asset.latitude?.toFixed(6) ?? "—" },
+                                              { label: "Lon", value: asset.longitude?.toFixed(6) ?? "—" },
+                                            ].map(({ label, value }) => (
+                                              <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
+                                                <span style={{ color: "#64748b" }}>{label}</span>
+                                                <span style={{ color: label === "Status" ? (value === "ACTIVE" ? "#4ade80" : "#fb7185") : "#e2e8f0", textAlign: "right", wordBreak: "break-all" }}>{String(value)}</span>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    ))}
+                                    
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                          {!isMultiSubtype && groupAssets.map((asset) => {
+
+                          // {groupAssets.map((asset) => {
                             const isJammer = type === "JAMMER";
                             const isJamming =
                               (
