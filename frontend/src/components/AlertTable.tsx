@@ -397,7 +397,7 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
       loadAlerts();
     };
 
-    const interval = setInterval(loadAlerts, 10000);
+    const interval = setInterval(loadAlerts, 2 * 60 * 1000);
     return () => {
       clearInterval(interval);
       ws.close();

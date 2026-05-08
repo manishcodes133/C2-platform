@@ -20,12 +20,17 @@ function getAuthHeaders() {
 
 /* ================= USER ================= */
 
+// const USER_ID =
+//   localStorage.getItem("user_id") ||
+//   "2e052f3d-0821-4f1a-b172-7bb200f4eece";
+
 const storedUser = localStorage.getItem("user");
 
 const USER_ID = storedUser
   ? JSON.parse(storedUser).id
   : null;
-
+  
+  
 /* ================= ALERT MAPPER ================= */
 
 const mapBackendAlert = (item: any): Alert => ({
