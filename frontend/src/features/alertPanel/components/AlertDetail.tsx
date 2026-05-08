@@ -36,6 +36,40 @@ type Step = {
   note?: string;
 };
 
+function getUI(isDark: boolean) {
+  return {
+    isDark,
+
+    bg: isDark
+      ? "linear-gradient(180deg, rgba(2,12,27,0.98), rgba(3,18,36,0.96))"
+      : "linear-gradient(180deg, #ffffff, #f8fafc)",
+
+    panel: isDark ? "rgba(2,12,27,0.5)" : "#ffffff",
+    panelSoft: isDark ? "rgba(15,23,42,0.68)" : "#f8fafc",
+    card: isDark ? "rgba(15,23,42,0.62)" : "#ffffff",
+
+    text: isDark ? "#e5eefc" : "#0f172a",
+    textSoft: isDark ? "#cbd5e1" : "#334155",
+    muted: isDark ? "#94a3b8" : "#475569",
+    muted2: isDark ? "#7c8aa3" : "#64748b",
+
+    border: isDark ? "rgba(14,165,233,0.22)" : "rgba(14,165,233,0.25)",
+    borderSoft: isDark ? "rgba(148,163,184,0.14)" : "rgba(15,23,42,0.12)",
+
+    accent: isDark ? "#38bdf8" : "#0284c7",
+    danger: "#ef4444",
+    warning: "#f59e0b",
+    success: "#22c55e",
+
+    railPending: isDark ? "#1e293b" : "#cbd5e1",
+
+    inputBg: isDark ? "rgba(15,23,42,0.9)" : "#ffffff",
+    secondaryBtnBg: isDark ? "rgba(15,23,42,0.72)" : "#ffffff",
+
+    shadow: isDark ? "none" : "0 8px 24px rgba(15,23,42,0.08)",
+  };
+}
+
 function normalizeStatus(status?: string): AlertStatus {
   const s = status?.toUpperCase().replace("-", "_");
 
@@ -126,6 +160,7 @@ export default function AlertDetail({
 }: AlertDetailProps) {
   const theme = useContext(ThemeContext);
   const isDark = theme?.mode !== "light";
+  const ui = getUI(isDark);
 
   const [alertStatus, setAlertStatus] = useState<AlertStatus>(
     normalizeStatus(selectedAlert?.status)
@@ -186,7 +221,6 @@ export default function AlertDetail({
 
     try {
       setIsActionLoading(true);
-
       await acknowledgeAlert(selectedAlert.id);
 
       setAlertStatus("ACKNOWLEDGED");
@@ -207,7 +241,6 @@ export default function AlertDetail({
 
     try {
       setIsActionLoading(true);
-
       const sop = await launchSop(selectedAlert.id);
 
       setSopLaunched(true);
@@ -226,7 +259,6 @@ export default function AlertDetail({
 
     try {
       setIsActionLoading(true);
-
       await resolveAlert(selectedAlert.id);
 
       setAlertStatus("RESOLVED");
@@ -259,7 +291,6 @@ export default function AlertDetail({
       setIsActionLoading(true);
 
       const sop = await completeSopStep(step.id, step.note);
-
       setSteps(mapBackendSopSteps(sop));
 
       if (sop.status === "COMPLETED") {
@@ -293,29 +324,29 @@ export default function AlertDetail({
 
   if (!selectedAlert) {
     return (
-      <section style={container(isDark)}>
+      <section style={container(ui)}>
         <div style={emptyState}>
-          <h3 style={placeholderTitle}>No Alert Selected</h3>
-          <p style={placeholderText}>Select an alert from the left panel.</p>
+          <h3 style={placeholderTitle(ui)}>No Alert Selected</h3>
+          <p style={placeholderText(ui)}>Select an alert from the left panel.</p>
         </div>
       </section>
     );
   }
 
   return (
-    <section style={container(isDark)}>
-      <div style={alertHeader}>
+    <section style={container(ui)}>
+      <div style={alertHeader(ui)}>
         <div style={alertIconBox}>⌖</div>
 
         <div style={alertMainInfo}>
           <div style={titleRow}>
-            <h2 style={title}>{selectedAlert.title}</h2>
+            <h2 style={title(ui)}>{selectedAlert.title}</h2>
             <span style={severityBadge}>
               {selectedAlert.severity?.toUpperCase() || "N/A"}
             </span>
           </div>
 
-          <div style={subText}>
+          <div style={subText(ui)}>
             {`${selectedAlert.id} • ${selectedAlert.sourceDevice || "-"} • ${
               selectedAlert.sector || "-"
             }`}
@@ -323,28 +354,17 @@ export default function AlertDetail({
         </div>
       </div>
 
-      <div style={summaryGrid}>
+      <div style={summaryGrid(ui)}>
+        <Meta ui={ui} label="STATUS" value={alertStatus.replace("_", " ")} color={ui.accent} />
+        <Meta ui={ui} label="SOP STATUS" value={sopLaunched ? "LAUNCHED" : "NOT LAUNCHED"} color={ui.success} />
+        <Meta ui={ui} label="PROGRESS" value={`${progress}%`} color={ui.success} />
+        <Meta ui={ui} label="PRIORITY" value={selectedAlert.severity?.toUpperCase() || "-"} color={ui.warning} />
+        <Meta ui={ui} label="TYPE" value={selectedAlert.type?.toUpperCase() || "-"} />
+        <Meta ui={ui} label="FIRST SEEN" value={selectedAlert.timestamp || "-"} />
+        <Meta ui={ui} label="LAST UPDATE" value={getCurrentDateTime()} />
+        <Meta ui={ui} label="SOURCE DEVICE" value={selectedAlert.sourceDevice || "-"} />
         <Meta
-          label="STATUS"
-          value={alertStatus.replace("_", " ")}
-          color="#38bdf8"
-        />
-        <Meta
-          label="SOP STATUS"
-          value={sopLaunched ? "LAUNCHED" : "NOT LAUNCHED"}
-          color="#22c55e"
-        />
-        <Meta label="PROGRESS" value={`${progress}%`} color="#22c55e" />
-        <Meta
-          label="PRIORITY"
-          value={selectedAlert.severity?.toUpperCase() || "-"}
-          color="#f59e0b"
-        />
-        <Meta label="TYPE" value={selectedAlert.type?.toUpperCase() || "-"} />
-        <Meta label="FIRST SEEN" value={selectedAlert.timestamp || "-"} />
-        <Meta label="LAST UPDATE" value={getCurrentDateTime()} />
-        <Meta label="SOURCE DEVICE" value={selectedAlert.sourceDevice || "-"} />
-        <Meta
+          ui={ui}
           label="LOCATION"
           value={
             selectedAlert.location
@@ -352,21 +372,21 @@ export default function AlertDetail({
               : "-"
           }
         />
-        <Meta label="ASSIGNED TO" value={selectedAlert.assignedTo || "-"} />
+        <Meta ui={ui} label="ASSIGNED TO" value={selectedAlert.assignedTo || "-"} />
       </div>
 
       <div style={contentPanel}>
-        <div style={sopHeader}>
+        <div style={sopHeader(ui)}>
           <div>
-            <span style={sopLabel}>SOP:</span>{" "}
-            <span style={sopName}>
+            <span style={sopLabel(ui)}>SOP:</span>{" "}
+            <span style={sopName(ui)}>
               ALERT RESPONSE PROTOCOL{" "}
-              <span style={sopCode}>(SOP_ALERT_RESPONSE)</span>
+              <span style={sopCode(ui)}>(SOP_ALERT_RESPONSE)</span>
             </span>
           </div>
 
           <div style={progressBox}>
-            <div style={progressTop}>
+            <div style={progressTop(ui)}>
               <span>PROGRESS</span>
               <strong>{progress}%</strong>
             </div>
@@ -377,9 +397,9 @@ export default function AlertDetail({
         </div>
 
         {alertStatus === "NEW" && (
-          <div style={gateBox}>
-            <h3 style={gateTitle}>Alert is NEW</h3>
-            <p style={gateText}>
+          <div style={gateBox(ui)}>
+            <h3 style={gateTitle(ui)}>Alert is NEW</h3>
+            <p style={gateText(ui)}>
               Operator must acknowledge this alert before launching the SOP.
             </p>
 
@@ -394,9 +414,9 @@ export default function AlertDetail({
         )}
 
         {alertStatus === "ACKNOWLEDGED" && !sopLaunched && (
-          <div style={gateBox}>
-            <h3 style={gateTitle}>Alert Acknowledged</h3>
-            <p style={gateText}>
+          <div style={gateBox(ui)}>
+            <h3 style={gateTitle(ui)}>Alert Acknowledged</h3>
+            <p style={gateText(ui)}>
               The alert is accepted by the operator. Now launch SOP to start the
               response process.
             </p>
@@ -422,11 +442,11 @@ export default function AlertDetail({
                     </div>
 
                     {index !== steps.length - 1 && (
-                      <div style={railLine(step.status)} />
+                      <div style={railLine(step.status, ui)} />
                     )}
                   </div>
 
-                  <div style={stepCard(step.status, isDark)}>
+                  <div style={stepCard(step.status, ui)}>
                     <div style={stepTop}>
                       <div style={stepIcon(step.status)}>
                         {step.status === "completed"
@@ -440,20 +460,18 @@ export default function AlertDetail({
 
                       <div style={stepContent}>
                         <div style={stepTitleRow}>
-                          <h3 style={stepTitle(step.status)}>{step.title}</h3>
+                          <h3 style={stepTitle(step.status, ui)}>{step.title}</h3>
                           <span style={stepStatusBadge(step.status)}>
                             {step.status.toUpperCase()}
                           </span>
                         </div>
 
-                        <p style={stepDesc}>{step.desc}</p>
+                        <p style={stepDesc(ui)}>{step.desc}</p>
 
-                        <div style={stepMetaRow}>
+                        <div style={stepMetaRow(ui)}>
                           {step.status === "completed" && (
                             <>
-                              <span>
-                                Completed by {step.assigned || "Operator 1"}
-                              </span>
+                              <span>Completed by {step.assigned || "Operator 1"}</span>
                               <span>Completed at {step.completedAt}</span>
                             </>
                           )}
@@ -475,76 +493,75 @@ export default function AlertDetail({
                           )}
                         </div>
 
-                        {step.note && <div style={noteBox}>📝 {step.note}</div>}
+                        {step.note && <div style={noteBox(ui)}>📝 {step.note}</div>}
 
-                        {step.status === "active" &&
-                          alertStatus !== "RESOLVED" && (
-                            <>
-                              <div style={actionsRow}>
-                                <button
-                                  style={primaryBtn}
-                                  disabled={isActionLoading}
-                                  onClick={() => moveToNextStep(index)}
-                                >
-                                  {step.stepOrder === 4
-                                    ? "✓ COMPLETE & RESOLVE"
-                                    : "✓ MARK COMPLETE"}
-                                </button>
+                        {step.status === "active" && alertStatus !== "RESOLVED" && (
+                          <>
+                            <div style={actionsRow}>
+                              <button
+                                style={primaryBtn}
+                                disabled={isActionLoading}
+                                onClick={() => moveToNextStep(index)}
+                              >
+                                {step.stepOrder === 4
+                                  ? "✓ COMPLETE & RESOLVE"
+                                  : "✓ MARK COMPLETE"}
+                              </button>
 
-                                <button
-                                  style={secondaryBtn}
-                                  onClick={() => setOpenNote(step.id)}
-                                  disabled={isActionLoading}
-                                >
-                                  ▣ ADD NOTE
-                                </button>
+                              <button
+                                style={secondaryBtn(ui)}
+                                onClick={() => setOpenNote(step.id)}
+                                disabled={isActionLoading}
+                              >
+                                ▣ ADD NOTE
+                              </button>
 
-                                <button style={secondaryBtn} disabled>
-                                  ⇄ FORWARD
-                                </button>
+                              <button style={secondaryBtn(ui)} disabled>
+                                ⇄ FORWARD
+                              </button>
 
-                                <button style={secondaryBtn} disabled>
-                                  ▷ SKIP STEP
-                                </button>
-                              </div>
+                              <button style={secondaryBtn(ui)} disabled>
+                                ▷ SKIP STEP
+                              </button>
+                            </div>
 
-                              {openNote === step.id && (
-                                <div style={noteEditor}>
-                                  <textarea
-                                    style={textarea}
-                                    placeholder="Add operational note..."
-                                    value={noteInput[step.id] || ""}
-                                    onChange={(e) =>
-                                      setNoteInput((prev) => ({
-                                        ...prev,
-                                        [step.id]: e.target.value,
-                                      }))
-                                    }
-                                  />
+                            {openNote === step.id && (
+                              <div style={noteEditor(ui)}>
+                                <textarea
+                                  style={textarea(ui)}
+                                  placeholder="Add operational note..."
+                                  value={noteInput[step.id] || ""}
+                                  onChange={(e) =>
+                                    setNoteInput((prev) => ({
+                                      ...prev,
+                                      [step.id]: e.target.value,
+                                    }))
+                                  }
+                                />
 
-                                  <div style={noteActionRow}>
-                                    <button
-                                      style={primaryBtnSmall}
-                                      onClick={() => saveNote(step.id)}
-                                    >
-                                      SAVE NOTE
-                                    </button>
+                                <div style={noteActionRow}>
+                                  <button
+                                    style={primaryBtnSmall}
+                                    onClick={() => saveNote(step.id)}
+                                  >
+                                    SAVE NOTE
+                                  </button>
 
-                                    <button
-                                      style={secondaryBtnSmall}
-                                      onClick={() => setOpenNote(null)}
-                                    >
-                                      CANCEL
-                                    </button>
-                                  </div>
+                                  <button
+                                    style={secondaryBtnSmall(ui)}
+                                    onClick={() => setOpenNote(null)}
+                                  >
+                                    CANCEL
+                                  </button>
                                 </div>
-                              )}
-                            </>
-                          )}
+                              </div>
+                            )}
+                          </>
+                        )}
                       </div>
 
                       {step.duration && step.status !== "active" && (
-                        <div style={durationText}>{step.duration}</div>
+                        <div style={durationText(ui)}>{step.duration}</div>
                       )}
                     </div>
                   </div>
@@ -552,10 +569,10 @@ export default function AlertDetail({
               ))}
             </div>
 
-            <div style={sopNotes}>
+            <div style={sopNotes(ui)}>
               <div>
-                <div style={sopNotesTitle}>SOP NOTES</div>
-                <div style={sopNotesText}>
+                <div style={sopNotesTitle(ui)}>SOP NOTES</div>
+                <div style={sopNotesText(ui)}>
                   {currentActiveStep
                     ? `Currently executing: ${currentActiveStep.title}`
                     : "All SOP steps completed."}
@@ -563,7 +580,7 @@ export default function AlertDetail({
               </div>
 
               <button
-                style={addNoteMainBtn}
+                style={addNoteMainBtn(ui)}
                 onClick={() =>
                   currentActiveStep && setOpenNote(currentActiveStep.id)
                 }
@@ -583,34 +600,35 @@ function Meta({
   label,
   value,
   color,
+  ui,
 }: {
   label: string;
   value: string;
   color?: string;
+  ui: ReturnType<typeof getUI>;
 }) {
   return (
     <div style={metaItem}>
-      <div style={metaLabel}>{label}</div>
-      <div style={{ ...metaValue, color: color || "#e5eefc" }}>{value}</div>
+      <div style={metaLabel(ui)}>{label}</div>
+      <div style={{ ...metaValue(ui), color: color || ui.text }}>{value}</div>
     </div>
   );
 }
 
 /* ================= STYLES ================= */
 
-const container = (dark: boolean): CSSProperties => ({
+const container = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   width: "100%",
   height: "100%",
   minHeight: 0,
   overflow: "hidden",
   display: "flex",
   flexDirection: "column",
-  borderRadius: 10,
-  background: dark
-    ? "linear-gradient(180deg, rgba(2,12,27,0.98), rgba(3,18,36,0.96))"
-    : "#ffffff",
-  border: "1px solid rgba(14,165,233,0.22)",
+  borderRadius: 12,
+  background: ui.bg,
+  border: `1px solid ${ui.border}`,
   boxSizing: "border-box",
+  boxShadow: ui.shadow,
 });
 
 const emptyState: CSSProperties = {
@@ -623,15 +641,15 @@ const emptyState: CSSProperties = {
   padding: 24,
 };
 
-const alertHeader: CSSProperties = {
+const alertHeader = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   display: "grid",
   gridTemplateColumns: "54px minmax(0, 1fr)",
   alignItems: "center",
   gap: 14,
   padding: "14px 16px",
-  borderBottom: "1px solid rgba(148,163,184,0.12)",
+  borderBottom: `1px solid ${ui.borderSoft}`,
   flexShrink: 0,
-};
+});
 
 const alertIconBox: CSSProperties = {
   width: 46,
@@ -653,15 +671,15 @@ const titleRow: CSSProperties = {
   gap: 10,
 };
 
-const title: CSSProperties = {
+const title = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   margin: 0,
-  color: "#e5eefc",
+  color: ui.text,
   fontSize: 20,
   fontWeight: 900,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
-};
+});
 
 const severityBadge: CSSProperties = {
   color: "#ef4444",
@@ -673,37 +691,38 @@ const severityBadge: CSSProperties = {
   fontWeight: 900,
 };
 
-const subText: CSSProperties = {
-  color: "#94a3b8",
+const subText = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  color: ui.muted,
   fontSize: 12,
   marginTop: 5,
-};
+});
 
-const summaryGrid: CSSProperties = {
+const summaryGrid = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   display: "grid",
   gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
   gap: 12,
   padding: "12px 16px",
-  borderBottom: "1px solid rgba(148,163,184,0.12)",
+  borderBottom: `1px solid ${ui.borderSoft}`,
   flexShrink: 0,
-};
+});
 
 const metaItem: CSSProperties = { minWidth: 0 };
 
-const metaLabel: CSSProperties = {
-  color: "#7c8aa3",
+const metaLabel = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  color: ui.muted2,
   fontSize: 10,
   fontWeight: 800,
   marginBottom: 4,
-};
+});
 
-const metaValue: CSSProperties = {
+const metaValue = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  color: ui.text,
   fontSize: 12,
   fontWeight: 900,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
-};
+});
 
 const contentPanel: CSSProperties = {
   flex: 1,
@@ -714,45 +733,45 @@ const contentPanel: CSSProperties = {
   flexDirection: "column",
 };
 
-const sopHeader: CSSProperties = {
+const sopHeader = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   display: "grid",
   gridTemplateColumns: "minmax(0, 1fr) 210px",
   alignItems: "center",
   gap: 16,
   padding: "12px",
   borderRadius: 8,
-  background: "rgba(2,12,27,0.5)",
-  border: "1px solid rgba(148,163,184,0.12)",
+  background: ui.panel,
+  border: `1px solid ${ui.borderSoft}`,
   flexShrink: 0,
-};
+});
 
-const sopLabel: CSSProperties = {
-  color: "#38bdf8",
+const sopLabel = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  color: ui.accent,
   fontWeight: 900,
   fontSize: 12,
-};
+});
 
-const sopName: CSSProperties = {
-  color: "#e5eefc",
+const sopName = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  color: ui.text,
   fontWeight: 900,
   fontSize: 12,
-};
+});
 
-const sopCode: CSSProperties = {
-  color: "#94a3b8",
+const sopCode = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  color: ui.muted,
   fontWeight: 700,
-};
+});
 
 const progressBox: CSSProperties = { minWidth: 0 };
 
-const progressTop: CSSProperties = {
+const progressTop = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   display: "flex",
   justifyContent: "space-between",
-  color: "#94a3b8",
+  color: ui.muted,
   fontSize: 10,
   fontWeight: 900,
   marginBottom: 5,
-};
+});
 
 const progressTrack: CSSProperties = {
   height: 7,
@@ -769,27 +788,27 @@ const progressFill = (value: number): CSSProperties => ({
   transition: "width 0.25s ease",
 });
 
-const gateBox: CSSProperties = {
+const gateBox = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   marginTop: 16,
   padding: 24,
   borderRadius: 10,
-  background: "rgba(15,23,42,0.68)",
-  border: "1px solid rgba(14,165,233,0.25)",
+  background: ui.panelSoft,
+  border: `1px solid ${ui.border}`,
   textAlign: "center",
-};
+});
 
-const gateTitle: CSSProperties = {
-  color: "#38bdf8",
+const gateTitle = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  color: ui.accent,
   fontSize: 18,
   fontWeight: 900,
   margin: 0,
-};
+});
 
-const gateText: CSSProperties = {
-  color: "#94a3b8",
+const gateText = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  color: ui.muted,
   fontSize: 13,
   margin: "8px 0 18px",
-};
+});
 
 const timeline: CSSProperties = {
   flex: 1,
@@ -821,7 +840,7 @@ const circle = (status: StepStatus): CSSProperties => {
       ? "#38bdf8"
       : status === "skipped"
       ? "#f59e0b"
-      : "#475569";
+      : "#64748b";
 
   return {
     width: 30,
@@ -829,6 +848,7 @@ const circle = (status: StepStatus): CSSProperties => {
     borderRadius: "50%",
     border: `2px solid ${color}`,
     color,
+    background: "transparent",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
@@ -837,14 +857,20 @@ const circle = (status: StepStatus): CSSProperties => {
   };
 };
 
-const railLine = (status: StepStatus): CSSProperties => ({
+const railLine = (
+  status: StepStatus,
+  ui: ReturnType<typeof getUI>
+): CSSProperties => ({
   width: 2,
   flex: 1,
   minHeight: 44,
-  background: status === "completed" ? "#22c55e" : "#1e293b",
+  background: status === "completed" ? "#22c55e" : ui.railPending,
 });
 
-const stepCard = (status: StepStatus, dark: boolean): CSSProperties => ({
+const stepCard = (
+  status: StepStatus,
+  ui: ReturnType<typeof getUI>
+): CSSProperties => ({
   padding: 13,
   borderRadius: 9,
   background:
@@ -852,13 +878,14 @@ const stepCard = (status: StepStatus, dark: boolean): CSSProperties => ({
       ? "rgba(34,197,94,0.08)"
       : status === "active"
       ? "rgba(14,165,233,0.1)"
-      : dark
-      ? "rgba(15,23,42,0.62)"
-      : "#f8fafc",
+      : status === "skipped"
+      ? "rgba(245,158,11,0.08)"
+      : ui.card,
   border:
     status === "active"
       ? "1px solid rgba(14,165,233,0.75)"
-      : "1px solid rgba(148,163,184,0.14)",
+      : `1px solid ${ui.borderSoft}`,
+  boxShadow: ui.isDark ? "none" : "0 4px 14px rgba(15,23,42,0.05)",
 });
 
 const stepTop: CSSProperties = {
@@ -898,14 +925,19 @@ const stepTitleRow: CSSProperties = {
   gap: 10,
 };
 
-const stepTitle = (status: StepStatus): CSSProperties => ({
+const stepTitle = (
+  status: StepStatus,
+  ui: ReturnType<typeof getUI>
+): CSSProperties => ({
   margin: 0,
   color:
     status === "completed"
       ? "#22c55e"
       : status === "active"
-      ? "#38bdf8"
-      : "#cbd5e1",
+      ? ui.accent
+      : status === "skipped"
+      ? "#f59e0b"
+      : ui.text,
   fontSize: 14,
   fontWeight: 900,
 });
@@ -931,20 +963,20 @@ const stepStatusBadge = (status: StepStatus): CSSProperties => {
   };
 };
 
-const stepDesc: CSSProperties = {
-  color: "#94a3b8",
+const stepDesc = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  color: ui.muted,
   fontSize: 12,
   margin: "6px 0 0",
-};
+});
 
-const stepMetaRow: CSSProperties = {
+const stepMetaRow = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   display: "flex",
   flexWrap: "wrap",
   gap: "8px 18px",
-  color: "#94a3b8",
+  color: ui.muted,
   fontSize: 11,
   marginTop: 10,
-};
+});
 
 const liveTime: CSSProperties = {
   color: "#38bdf8",
@@ -970,52 +1002,56 @@ const primaryBtn: CSSProperties = {
   padding: "0 16px",
 };
 
-const secondaryBtn: CSSProperties = {
+const secondaryBtn = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   height: 38,
   borderRadius: 6,
-  border: "1px solid rgba(148,163,184,0.22)",
-  background: "rgba(15,23,42,0.72)",
-  color: "#cbd5e1",
+  border: `1px solid ${ui.borderSoft}`,
+  background: ui.secondaryBtnBg,
+  color: ui.textSoft,
   fontSize: 12,
   fontWeight: 900,
   cursor: "pointer",
-};
+});
 
 const primaryBtnSmall: CSSProperties = {
   ...primaryBtn,
   height: 34,
 };
 
-const secondaryBtnSmall: CSSProperties = {
-  ...secondaryBtn,
+const secondaryBtnSmall = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  ...secondaryBtn(ui),
   height: 34,
-};
+});
 
-const noteBox: CSSProperties = {
+const noteBox = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   marginTop: 10,
   padding: 9,
   borderRadius: 7,
-  color: "#cbd5e1",
+  color: ui.textSoft,
   fontSize: 12,
-  background: "rgba(148,163,184,0.09)",
-};
+  background: ui.isDark ? "rgba(148,163,184,0.09)" : "#f1f5f9",
+  border: `1px solid ${ui.borderSoft}`,
+});
 
-const noteEditor: CSSProperties = {
+const noteEditor = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   marginTop: 12,
   padding: 10,
   borderRadius: 8,
-  background: "rgba(2,12,27,0.7)",
-};
+  background: ui.isDark ? "rgba(2,12,27,0.7)" : "#f8fafc",
+  border: `1px solid ${ui.borderSoft}`,
+});
 
-const textarea: CSSProperties = {
+const textarea = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   width: "100%",
   minHeight: 68,
   borderRadius: 7,
-  border: "1px solid rgba(148,163,184,0.22)",
-  background: "rgba(15,23,42,0.9)",
-  color: "#e5eefc",
+  border: `1px solid ${ui.borderSoft}`,
+  background: ui.inputBg,
+  color: ui.text,
   padding: 10,
-};
+  outline: "none",
+  resize: "vertical",
+});
 
 const noteActionRow: CSSProperties = {
   display: "flex",
@@ -1024,51 +1060,53 @@ const noteActionRow: CSSProperties = {
   marginTop: 8,
 };
 
-const durationText: CSSProperties = {
-  color: "#94a3b8",
+const durationText = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  color: ui.muted,
   fontSize: 11,
-};
+});
 
-const sopNotes: CSSProperties = {
+const sopNotes = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   marginTop: 10,
   padding: 12,
   borderRadius: 8,
-  background: "rgba(2,12,27,0.54)",
-  border: "1px solid rgba(148,163,184,0.13)",
+  background: ui.panel,
+  border: `1px solid ${ui.borderSoft}`,
   display: "flex",
   justifyContent: "space-between",
-};
+  gap: 12,
+});
 
-const sopNotesTitle: CSSProperties = {
-  color: "#cbd5e1",
+const sopNotesTitle = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  color: ui.textSoft,
   fontSize: 12,
   fontWeight: 900,
-};
+});
 
-const sopNotesText: CSSProperties = {
-  color: "#94a3b8",
+const sopNotesText = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  color: ui.muted,
   fontSize: 11,
   marginTop: 4,
-};
+});
 
-const addNoteMainBtn: CSSProperties = {
+const addNoteMainBtn = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   height: 34,
   borderRadius: 6,
-  border: "1px solid rgba(148,163,184,0.22)",
-  background: "rgba(15,23,42,0.72)",
-  color: "#cbd5e1",
+  border: `1px solid ${ui.borderSoft}`,
+  background: ui.secondaryBtnBg,
+  color: ui.textSoft,
   fontSize: 11,
   fontWeight: 900,
   padding: "0 14px",
-};
+  cursor: "pointer",
+});
 
-const placeholderTitle: CSSProperties = {
-  color: "#38bdf8",
+const placeholderTitle = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  color: ui.accent,
   fontSize: 16,
   margin: 0,
-};
+});
 
-const placeholderText: CSSProperties = {
-  color: "#94a3b8",
+const placeholderText = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  color: ui.muted,
   fontSize: 12,
-};
+});

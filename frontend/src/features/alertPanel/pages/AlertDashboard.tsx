@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import Sidebar from "../../../components/layout/Sidebar";
 import Topbar from "../../../components/layout/Topbar";
 
+import { ThemeContext } from "../../../context/ThemeContext";
 import { useAlerts } from "../hooks/useAlerts";
 import { useAlertSocket } from "../hooks/useAlertSocket";
 import { useAlertStore } from "../store/alertStore";
@@ -12,9 +13,25 @@ import RightPanel from "../components/RightPanel";
 import MetricsBar from "../components/MetricsBar";
 import { Alert } from "../types/alert.types";
 
+function getUI(isDark: boolean) {
+  return {
+    bg: isDark ? "#0B1220" : "#f8fafc",
+    sidebarBg: isDark ? "#020617" : "#ffffff",
+    border: isDark
+      ? "rgba(17,193,202,0.18)"
+      : "rgba(15,23,42,0.12)",
+    text: isDark ? "#e5eefc" : "#0f172a",
+    panelBg: isDark ? "rgba(2,6,23,0.35)" : "#f1f5f9",
+  };
+}
+
 export default function AlertDashboard() {
   useAlerts();
   useAlertSocket();
+
+  const theme = useContext(ThemeContext);
+  const isDark = theme?.mode !== "light";
+  const ui = getUI(isDark);
 
   const alerts = useAlertStore((s) => s.alerts);
 
@@ -27,8 +44,10 @@ export default function AlertDashboard() {
         display: "flex",
         height: "100vh",
         width: "100vw",
-        background: "#0B1220",
+        background: ui.bg,
+        color: ui.text,
         overflow: "hidden",
+        transition: "background 0.25s ease, color 0.25s ease",
       }}
     >
       <aside
@@ -40,8 +59,8 @@ export default function AlertDashboard() {
           height: "100vh",
           overflow: "hidden",
           transition: "width 0.25s ease, min-width 0.25s ease",
-          background: "#020617",
-          borderRight: "1px solid rgba(17,193,202,0.18)",
+          background: ui.sidebarBg,
+          borderRight: `1px solid ${ui.border}`,
           flexShrink: 0,
           zIndex: 20,
         }}
@@ -57,6 +76,7 @@ export default function AlertDashboard() {
           display: "flex",
           flexDirection: "column",
           overflow: "hidden",
+          background: ui.bg,
         }}
       >
         <Topbar
@@ -64,7 +84,13 @@ export default function AlertDashboard() {
           onToggleSidebar={() => setSidebarExpanded((prev) => !prev)}
         />
 
-        <div style={{ padding: "10px 16px", flexShrink: 0 }}>
+        <div
+          style={{
+            padding: "10px 16px",
+            flexShrink: 0,
+            background: ui.bg,
+          }}
+        >
           <MetricsBar />
         </div>
 
@@ -77,14 +103,15 @@ export default function AlertDashboard() {
             display: "grid",
             gridTemplateColumns: "340px minmax(0, 1fr) 320px",
             gap: 16,
+            background: ui.panelBg,
           }}
         >
           <div style={{ minHeight: 0, overflow: "hidden" }}>
-           <AlertList
-  alerts={alerts}
-  selectedAlertId={selectedAlert?.id}
-  onSelectAlert={setSelectedAlert}
-/>
+            <AlertList
+              alerts={alerts}
+              selectedAlertId={selectedAlert?.id}
+              onSelectAlert={setSelectedAlert}
+            />
           </div>
 
           <div style={{ minHeight: 0, overflow: "hidden" }}>
@@ -92,7 +119,7 @@ export default function AlertDashboard() {
           </div>
 
           <div style={{ minHeight: 0, overflow: "hidden" }}>
-        <RightPanel selectedAlert={selectedAlert} />
+            <RightPanel selectedAlert={selectedAlert} />
           </div>
         </div>
       </main>

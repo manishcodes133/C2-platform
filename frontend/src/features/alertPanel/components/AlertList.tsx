@@ -1,4 +1,5 @@
 console.log("🔥 NEW ALERT LIST LOADED");
+
 import { useContext, useMemo, useState } from "react";
 import { Alert } from "../types/alert.types";
 import { ThemeContext } from "../../../context/ThemeContext";
@@ -30,81 +31,112 @@ const severityColor: Record<string, string> = {
 const statusColor: Record<string, string> = {
   new: "#ef4444",
   acknowledged: "#f59e0b",
+  ack: "#f59e0b",
   "in-progress": "#22c55e",
+  in_progress: "#22c55e",
   resolved: "#22c55e",
   closed: "#64748b",
 };
+
+const normalize = (value?: string) =>
+  value?.toLowerCase().replace("_", "-") || "";
 
 export default function AlertList({
   alerts,
   selectedAlertId,
   onSelectAlert,
 }: AlertListProps) {
-  const theme = useContext(ThemeContext);
-  const isDark = theme?.mode !== "light";
+  const themeCtx = useContext(ThemeContext);
+  const isDark = themeCtx?.mode !== "light";
+  const ui = getUI(isDark);
 
   const [activeTab, setActiveTab] = useState<TabType>("ALL");
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<SortType>("priority");
   const [visibleCount, setVisibleCount] = useState(6);
 
+  const normalizedAlerts = useMemo(
+    () =>
+      alerts.map((a) => ({
+        ...a,
+        status: normalize(a.status),
+        severity: normalize(a.severity),
+      })),
+    [alerts]
+  );
+
   const tabCounts = useMemo(() => {
     return {
-      ALL: alerts.length,
-      NEW: alerts.filter((a) => a.status === "new").length,
-      ACK: alerts.filter((a) => a.status === "acknowledged").length,
-      "IN PROGRESS": alerts.filter((a) => a.status === "in-progress").length,
+      ALL: normalizedAlerts.length,
+      NEW: normalizedAlerts.filter((a) => a.status === "new").length,
+      ACK: normalizedAlerts.filter(
+        (a) => a.status === "acknowledged" || a.status === "ack"
+      ).length,
+      "IN PROGRESS": normalizedAlerts.filter(
+        (a) => a.status === "in-progress"
+      ).length,
     };
-  }, [alerts]);
+  }, [normalizedAlerts]);
 
   const filteredAlerts = useMemo(() => {
-    let result = [...alerts];
+    let result = [...normalizedAlerts];
 
     if (activeTab === "NEW") result = result.filter((a) => a.status === "new");
-    if (activeTab === "ACK")
-      result = result.filter((a) => a.status === "acknowledged");
-    if (activeTab === "IN PROGRESS")
+
+    if (activeTab === "ACK") {
+      result = result.filter(
+        (a) => a.status === "acknowledged" || a.status === "ack"
+      );
+    }
+
+    if (activeTab === "IN PROGRESS") {
       result = result.filter((a) => a.status === "in-progress");
+    }
 
     if (search.trim()) {
       const q = search.toLowerCase();
 
       result = result.filter(
         (a) =>
-          a.title.toLowerCase().includes(q) ||
-          a.id.toLowerCase().includes(q) ||
-          a.sourceDevice.toLowerCase().includes(q) ||
-          a.sector.toLowerCase().includes(q) ||
-          a.severity.toLowerCase().includes(q) ||
-          a.type.toLowerCase().includes(q)
+          a.title?.toLowerCase().includes(q) ||
+          a.id?.toLowerCase().includes(q) ||
+          a.sourceDevice?.toLowerCase().includes(q) ||
+          a.sector?.toLowerCase().includes(q) ||
+          a.severity?.toLowerCase().includes(q) ||
+          a.type?.toLowerCase().includes(q)
       );
     }
 
     result.sort((a, b) => {
       if (sortBy === "priority") {
-        return (severityRank[b.severity] || 0) - (severityRank[a.severity] || 0);
+        return (
+          (severityRank[b.severity] || 0) - (severityRank[a.severity] || 0)
+        );
       }
 
       if (sortBy === "severity") {
         return a.severity.localeCompare(b.severity);
       }
 
-      return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
+      return (
+        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+      );
     });
 
     return result;
-  }, [alerts, activeTab, search, sortBy]);
+  }, [normalizedAlerts, activeTab, search, sortBy]);
 
   const visibleAlerts = filteredAlerts.slice(0, visibleCount);
 
   return (
-    <aside style={container(isDark)}>
-      <div style={cardShell}>
-        <Header title="ALERT FEED" />
+    <aside style={container(ui)}>
+      <div style={cardShell(ui)}>
+        <Header title="ALERT FEED" ui={ui} />
 
         <div style={topActionRow}>
-          <div style={searchBox}>
-            <span style={searchIcon}>⌕</span>
+          <div style={searchBox(ui)}>
+            <span style={searchIcon(ui)}>⌕</span>
+
             <input
               value={search}
               onChange={(e) => {
@@ -112,14 +144,14 @@ export default function AlertList({
                 setVisibleCount(6);
               }}
               placeholder="Search alerts..."
-              style={searchInput}
+              style={searchInput(ui)}
             />
           </div>
 
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as SortType)}
-            style={selectBox}
+            style={selectBox(ui)}
           >
             <option value="priority">Priority</option>
             <option value="time">Time</option>
@@ -138,7 +170,7 @@ export default function AlertList({
                   setActiveTab(tab);
                   setVisibleCount(6);
                 }}
-                style={tabStyle(active)}
+                style={tabStyle(active, ui)}
               >
                 {tab} ({tabCounts[tab]})
               </button>
@@ -146,35 +178,44 @@ export default function AlertList({
           })}
         </div>
 
-        <div style={sortLabel}>Sort by: Priority (High → Low)</div>
+        <div style={sortLabel(ui)}>Sort by: Priority (High → Low)</div>
 
         <div style={listArea}>
           {visibleAlerts.length === 0 && (
-            <div style={emptyState}>No alerts found</div>
+            <div style={emptyState(ui)}>No alerts found</div>
           )}
 
           {visibleAlerts.map((alert: Alert) => {
             const active = selectedAlertId === alert.id;
-            const sColor = severityColor[alert.severity] || "#38bdf8";
-            const stColor = statusColor[alert.status] || "#38bdf8";
+            const sColor = severityColor[normalize(alert.severity)] || "#38bdf8";
+            const stColor = statusColor[normalize(alert.status)] || "#38bdf8";
 
             return (
               <div
                 key={alert.id}
                 onClick={() => onSelectAlert(alert)}
-                style={alertCard(active, sColor)}
+                style={alertCard(active, sColor, ui)}
               >
                 <div style={{ ...severityBar, background: sColor }} />
 
+                <div style={badgeRow}>
+                  <div style={statusBadge(stColor)}>
+                    {normalize(alert.status) === "acknowledged"
+                      ? "ACK"
+                      : alert.status?.toUpperCase()}
+                  </div>
+                </div>
+
                 <div style={alertTop}>
                   <div style={leftContent}>
-                    <div style={alertTitle}>{alert.title}</div>
-                    <div style={deviceLine}>
-                      ⦿ {alert.sourceDevice} • {alert.sector}
+                    <div style={alertTitle(ui)}>{alert.title}</div>
+
+                    <div style={deviceLine(ui)}>
+                      ⦿ {alert.sourceDevice || "-"} • {alert.sector || "-"}
                     </div>
                   </div>
 
-                  <div style={timeText}>
+                  <div style={timeText(ui)}>
                     {new Date(alert.timestamp).toLocaleTimeString("en-IN", {
                       hour: "2-digit",
                       minute: "2-digit",
@@ -184,30 +225,22 @@ export default function AlertList({
                   </div>
                 </div>
 
-                <div style={alertBottom}>
-                  <div>
-                    <div style={metaLabel}>TYPE</div>
-                    <div style={metaValue}>{alert.type.toUpperCase()}</div>
+                <div style={alertBottom(ui)}>
+                  <div style={metaBlock}>
+                    <div style={metaLabel(ui)}>TYPE</div>
+                    <div style={metaValue(ui)}>{alert.type?.toUpperCase() || "-"}</div>
                   </div>
 
-                  <div>
-                    <div style={metaLabel}>SEVERITY</div>
-                    <div style={{ ...metaValue, color: sColor }}>
-                      {alert.severity.toUpperCase()}
+                  <div style={metaBlock}>
+                    <div style={metaLabel(ui)}>SEVERITY</div>
+                    <div style={{ ...metaValue(ui), color: sColor }}>
+                      {alert.severity?.toUpperCase() || "-"}
                     </div>
                   </div>
 
-                  <div>
-                    <div style={metaLabel}>ID</div>
-                    <div style={metaValue}>{alert.id}</div>
-                  </div>
-                </div>
-
-                <div style={badgeRow}>
-                  <div style={statusBadge(stColor)}>
-                    {alert.status === "acknowledged"
-                      ? "ACK"
-                      : alert.status.toUpperCase()}
+                  <div style={metaBlock}>
+                    <div style={metaLabel(ui)}>ID</div>
+                    <div style={metaValue(ui)}>{alert.id}</div>
                   </div>
                 </div>
               </div>
@@ -218,160 +251,207 @@ export default function AlertList({
         <div style={loadMoreWrap}>
           {visibleCount < filteredAlerts.length ? (
             <button
-              style={loadMoreBtn}
+              style={loadMoreBtn(ui)}
               onClick={() => setVisibleCount((prev) => prev + 5)}
             >
               LOAD MORE
             </button>
           ) : (
             filteredAlerts.length > 6 && (
-              <button style={loadMoreBtn} onClick={() => setVisibleCount(6)}>
+              <button style={loadMoreBtn(ui)} onClick={() => setVisibleCount(6)}>
                 SHOW LESS
               </button>
             )
           )}
         </div>
       </div>
-
-      <style>{`
-        div::-webkit-scrollbar {
-          width: 4px;
-        }
-
-        div::-webkit-scrollbar-thumb {
-          background: rgba(56,189,248,0.35);
-          border-radius: 20px;
-        }
-
-        input::placeholder {
-          color: #64748b;
-        }
-      `}</style>
     </aside>
   );
 }
 
-function Header({ title }: { title: string }) {
+function Header({ title, ui }: { title: string; ui: ReturnType<typeof getUI> }) {
   return (
-    <div style={header}>
-      <span style={headerIcon}>⌁</span>
+    <div style={header(ui)}>
+      <span style={headerIcon(ui)}>⌁</span>
       <span>{title}</span>
       <span style={headerSpacer} />
-      <span style={headerAction}>⚱</span>
-      <span style={headerAction}>☷</span>
+      <span style={headerAction(ui)}>⚱</span>
+      <span style={headerAction(ui)}>☷</span>
     </div>
   );
 }
 
-const container = (dark: boolean) => ({
+function getUI(isDark: boolean) {
+  return {
+    isDark,
+
+    bg: isDark ? "#020617" : "#f8fafc",
+
+    shellBg: isDark
+      ? "linear-gradient(180deg, rgba(2,12,27,0.98), rgba(3,18,36,0.96))"
+      : "linear-gradient(180deg, #ffffff, #f1f5f9)",
+
+    cardBg: isDark ? "rgba(15,23,42,0.72)" : "#ffffff",
+
+    inputBg: isDark ? "rgba(15,23,42,0.72)" : "#ffffff",
+
+    selectBg: isDark ? "rgba(15,23,42,0.86)" : "#ffffff",
+
+    text: isDark ? "#e5eefc" : "#0f172a",
+
+    muted: isDark ? "#94a3b8" : "#475569",
+
+    soft: isDark ? "#7c8aa3" : "#64748b",
+
+    border: isDark ? "rgba(14,165,233,0.25)" : "rgba(14,165,233,0.28)",
+
+    borderSoft: isDark ? "rgba(148,163,184,0.14)" : "rgba(15,23,42,0.12)",
+
+    accent: isDark ? "#38bdf8" : "#0284c7",
+
+    shadow: isDark
+      ? "0 0 24px rgba(14,165,233,0.08)"
+      : "0 10px 28px rgba(15,23,42,0.08)",
+  };
+}
+
+/* ================= STYLES ================= */
+
+const container = (ui: ReturnType<typeof getUI>) => ({
   width: "100%",
   minWidth: 320,
-  maxWidth: 360,
+  maxWidth: 380,
   height: "100%",
   minHeight: 0,
   display: "flex",
   flexDirection: "column" as const,
   overflow: "hidden",
-  background: dark ? "#020617" : "#f8fafc",
+  background: ui.bg,
 });
 
-const cardShell = {
+const cardShell = (ui: ReturnType<typeof getUI>) => ({
   height: "100%",
   minHeight: 0,
   display: "flex",
   flexDirection: "column" as const,
   overflow: "hidden",
-  padding: 14,
+  padding: 16,
   boxSizing: "border-box" as const,
-  background:
-    "linear-gradient(180deg, rgba(2,12,27,0.98), rgba(3,18,36,0.96))",
-  border: "1px solid rgba(14,165,233,0.25)",
-  borderRadius: 10,
-  boxShadow: "0 0 24px rgba(14,165,233,0.08)",
-};
+  background: ui.shellBg,
+  border: `1px solid ${ui.border}`,
+  borderRadius: 16,
+  boxShadow: ui.shadow,
+});
 
-const header = {
+const header = (ui: ReturnType<typeof getUI>) => ({
   display: "flex",
   alignItems: "center",
-  gap: 9,
-  color: "#00c8ff",
-  fontSize: 13,
-  fontWeight: 900,
-  letterSpacing: "1px",
-  marginBottom: 14,
-};
+  gap: 10,
+  color: ui.accent,
+  fontSize: 14,
+  fontWeight: 800,
+  letterSpacing: "0.8px",
+  lineHeight: 1.2,
+  marginBottom: 18,
+});
 
-const headerIcon = { color: "#38bdf8", fontSize: 14 };
+const headerIcon = (ui: ReturnType<typeof getUI>) => ({
+  color: ui.accent,
+  fontSize: 15,
+});
+
 const headerSpacer = { flex: 1 };
-const headerAction = { color: "#94a3b8", fontSize: 14 };
+
+const headerAction = (ui: ReturnType<typeof getUI>) => ({
+  color: ui.muted,
+  fontSize: 14,
+});
 
 const topActionRow = {
   display: "grid",
-  gridTemplateColumns: "1fr 92px",
-  gap: 8,
-  marginBottom: 12,
+  gridTemplateColumns: "minmax(0, 1fr) 110px",
+  gap: 10,
+  marginBottom: 14,
 };
 
-const searchBox = {
-  height: 34,
+const searchBox = (ui: ReturnType<typeof getUI>) => ({
+  height: 42,
   display: "flex",
   alignItems: "center",
-  gap: 6,
-  padding: "0 10px",
-  borderRadius: 7,
-  border: "1px solid rgba(14,165,233,0.22)",
-  background: "rgba(15,23,42,0.65)",
-};
+  gap: 8,
+  padding: "0 12px",
+  borderRadius: 10,
+  border: `1px solid ${ui.border}`,
+  background: ui.inputBg,
+  boxSizing: "border-box" as const,
+});
 
-const searchIcon = { color: "#38bdf8", fontSize: 13 };
+const searchIcon = (ui: ReturnType<typeof getUI>) => ({
+  color: ui.accent,
+  fontSize: 14,
+  flexShrink: 0,
+});
 
-const searchInput = {
+const searchInput = (ui: ReturnType<typeof getUI>) => ({
   width: "100%",
+  minWidth: 0,
   background: "transparent",
   border: "none",
   outline: "none",
-  color: "#e5eefc",
-  fontSize: 12,
-};
+  color: ui.text,
+  fontSize: 13,
+  fontWeight: 500,
+});
 
-const selectBox = {
-  height: 34,
-  borderRadius: 7,
-  border: "1px solid rgba(14,165,233,0.22)",
-  background: "rgba(15,23,42,0.85)",
-  color: "#cbd5e1",
-  fontSize: 11,
+const selectBox = (ui: ReturnType<typeof getUI>) => ({
+  height: 42,
+  borderRadius: 10,
+  border: `1px solid ${ui.border}`,
+  background: ui.selectBg,
+  color: ui.text,
+  fontSize: 12,
+  fontWeight: 600,
   outline: "none",
-  padding: "0 6px",
-};
+  padding: "0 10px",
+  boxSizing: "border-box" as const,
+});
 
 const tabContainer = {
   display: "grid",
-  gridTemplateColumns: "repeat(4, 1fr)",
-  gap: 6,
-  marginBottom: 10,
+  gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+  gap: 8,
+  marginBottom: 14,
 };
 
-const tabStyle = (active: boolean) => ({
-  height: 35,
-  borderRadius: 6,
+const tabStyle = (active: boolean, ui: ReturnType<typeof getUI>) => ({
+  height: 40,
+  borderRadius: 10,
   fontSize: 11,
   fontWeight: 800,
+  letterSpacing: "0.3px",
   border: active
     ? "1px solid rgba(56,189,248,0.55)"
-    : "1px solid rgba(56,189,248,0.16)",
+    : `1px solid ${ui.borderSoft}`,
   background: active
-    ? "rgba(14,165,233,0.22)"
-    : "rgba(15,23,42,0.55)",
-  color: active ? "#dff7ff" : "#7c8aa3",
+    ? ui.isDark
+      ? "rgba(14,165,233,0.18)"
+      : "rgba(14,165,233,0.10)"
+    : ui.isDark
+    ? "rgba(15,23,42,0.55)"
+    : "#ffffff",
+  color: active ? ui.accent : ui.muted,
   cursor: "pointer",
+  transition: "all 0.2s ease",
+  whiteSpace: "nowrap" as const,
 });
 
-const sortLabel = {
-  color: "#94a3b8",
+const sortLabel = (ui: ReturnType<typeof getUI>) => ({
+  color: ui.muted,
   fontSize: 11,
-  marginBottom: 10,
-};
+  fontWeight: 600,
+  marginBottom: 12,
+  paddingLeft: 2,
+});
 
 const listArea = {
   flex: 1,
@@ -380,137 +460,167 @@ const listArea = {
   overflowX: "hidden" as const,
   display: "flex",
   flexDirection: "column" as const,
-  gap: 10,
+  gap: 12,
   paddingRight: 4,
 };
 
-const alertCard = (active: boolean, color: string) => ({
+const alertCard = (
+  active: boolean,
+  color: string,
+  ui: ReturnType<typeof getUI>
+) => ({
   position: "relative" as const,
-  padding: "12px 14px 12px 16px",
-  borderRadius: 8,
+  padding: "16px 16px 14px 18px",
+  borderRadius: 14,
   cursor: "pointer",
+  transition: "all 0.22s ease",
   background: active
-    ? `linear-gradient(90deg, ${color}24, rgba(15,23,42,0.82))`
-    : "rgba(15,23,42,0.72)",
-  border: active
-    ? `1px solid ${color}88`
-    : "1px solid rgba(148,163,184,0.14)",
-  boxShadow: active ? `0 0 22px ${color}20` : "none",
+    ? ui.isDark
+      ? `linear-gradient(135deg, ${color}18, rgba(15,23,42,0.92))`
+      : `linear-gradient(135deg, ${color}10, #ffffff)`
+    : ui.cardBg,
+  border: active ? `1px solid ${color}66` : `1px solid ${ui.borderSoft}`,
+  boxShadow: active
+    ? ui.isDark
+      ? `0 0 24px ${color}16`
+      : `0 10px 24px ${color}16`
+    : ui.isDark
+    ? "0 0 0 rgba(0,0,0,0)"
+    : "0 4px 14px rgba(15,23,42,0.04)",
 });
 
 const severityBar = {
   position: "absolute" as const,
   left: 0,
-  top: 12,
-  bottom: 12,
+  top: 14,
+  bottom: 14,
   width: 4,
-  borderRadius: 10,
+  borderRadius: 12,
 };
 
 const alertTop = {
   display: "grid",
   gridTemplateColumns: "minmax(0, 1fr) auto",
-  gap: 8,
-  marginBottom: 12,
+  gap: 12,
   alignItems: "start",
-  paddingRight: 82,
+  marginBottom: 14,
+  paddingRight: 84,
 };
 
 const leftContent = {
   minWidth: 0,
   display: "flex",
   flexDirection: "column" as const,
+  gap: 4,
 };
 
-const alertTitle = {
-  color: "#e5eefc",
-  fontSize: 13,
-  fontWeight: 900,
+const alertTitle = (ui: ReturnType<typeof getUI>) => ({
+  color: ui.text,
+  fontSize: 14,
+  fontWeight: 800,
+  lineHeight: 1.35,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap" as const,
-};
+});
 
-const deviceLine = {
-  color: "#94a3b8",
-  fontSize: 11,
-  marginTop: 4,
+const deviceLine = (ui: ReturnType<typeof getUI>) => ({
+  color: ui.muted,
+  fontSize: 11.5,
+  fontWeight: 500,
+  lineHeight: 1.4,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap" as const,
-};
+});
 
-const timeText = {
-  color: "#cbd5e1",
+const timeText = (ui: ReturnType<typeof getUI>) => ({
+  color: ui.soft,
   fontSize: 11,
+  fontWeight: 600,
+  lineHeight: 1.2,
   whiteSpace: "nowrap" as const,
   flexShrink: 0,
-};
+  marginTop: 2,
+});
 
-const alertBottom = {
+const alertBottom = (ui: ReturnType<typeof getUI>) => ({
   display: "grid",
   gridTemplateColumns: "1fr 1fr 1fr",
-  gap: 10,
-  borderTop: "1px solid rgba(148,163,184,0.12)",
-  paddingTop: 10,
+  gap: 12,
+  borderTop: `1px solid ${ui.borderSoft}`,
+  paddingTop: 12,
+  alignItems: "start",
+});
+
+const metaBlock = {
+  minWidth: 0,
 };
 
-const metaLabel = {
-  color: "#7c8aa3",
+const metaLabel = (ui: ReturnType<typeof getUI>) => ({
+  color: ui.soft,
   fontSize: 10,
   fontWeight: 700,
-};
+  letterSpacing: "0.5px",
+  marginBottom: 5,
+  lineHeight: 1.2,
+});
 
-const metaValue = {
-  color: "#e5eefc",
-  fontSize: 11,
-  fontWeight: 900,
-  marginTop: 4,
+const metaValue = (ui: ReturnType<typeof getUI>) => ({
+  color: ui.text,
+  fontSize: 11.5,
+  fontWeight: 700,
+  lineHeight: 1.35,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap" as const,
-};
+});
 
 const badgeRow = {
   position: "absolute" as const,
-  top: 12,
-  right: 12,
+  top: 14,
+  right: 14,
   display: "flex",
-  gap: 6,
   alignItems: "center",
 };
 
 const statusBadge = (color: string) => ({
   color,
-  border: `1px solid ${color}99`,
-  background: `${color}18`,
-  borderRadius: 5,
-  padding: "3px 8px",
+  border: `1px solid ${color}66`,
+  background: `${color}14`,
+  borderRadius: 999,
+  padding: "5px 10px",
   fontSize: 10,
-  fontWeight: 900,
+  fontWeight: 800,
+  letterSpacing: "0.4px",
+  minWidth: 48,
+  textAlign: "center" as const,
 });
 
 const loadMoreWrap = {
   display: "flex",
   justifyContent: "center",
-  paddingTop: 12,
+  paddingTop: 16,
 };
 
-const loadMoreBtn = {
-  width: 190,
-  height: 36,
-  borderRadius: 7,
-  border: "1px solid rgba(56,189,248,0.25)",
-  background: "rgba(15,23,42,0.85)",
-  color: "#cbd5e1",
-  fontSize: 11,
-  fontWeight: 900,
+const loadMoreBtn = (ui: ReturnType<typeof getUI>) => ({
+  width: 200,
+  height: 40,
+  borderRadius: 10,
+  border: `1px solid ${ui.border}`,
+  background: ui.isDark ? "rgba(15,23,42,0.82)" : "#ffffff",
+  color: ui.text,
+  fontSize: 11.5,
+  fontWeight: 800,
+  letterSpacing: "0.4px",
   cursor: "pointer",
-};
+  transition: "all 0.2s ease",
+});
 
-const emptyState = {
-  color: "#94a3b8",
-  fontSize: 12,
+const emptyState = (ui: ReturnType<typeof getUI>) => ({
+  color: ui.muted,
+  fontSize: 13,
+  fontWeight: 600,
   textAlign: "center" as const,
-  padding: "30px 0",
-};
+  padding: "40px 0",
+});

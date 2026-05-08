@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useState } from "react";
 import { ThemeContext } from "../../../context/ThemeContext";
 import { Alert } from "../types/alert.types";
-import { acknowledgeAlert, resolveAlert } from "../services/alertApi";
+import { acknowledgeAlert, resolveAlert, getSopByAlert } from "../services/alertApi";
 import { getAlerts } from "../services/alertService";
 import { useAlertStore } from "../store/alertStore";
 
@@ -35,9 +35,33 @@ function normalizeStatus(status?: string): AlertStatus {
   return "NEW";
 }
 
+function getUI(isDark: boolean) {
+  return {
+    isDark,
+    bg: isDark ? "#020617" : "#f8fafc",
+    cardBg: isDark
+      ? "linear-gradient(180deg, rgba(2,12,27,0.98), rgba(3,18,36,0.96))"
+      : "linear-gradient(180deg, #ffffff, #f1f5f9)",
+    text: isDark ? "#e5eefc" : "#0f172a",
+    textSoft: isDark ? "#cbd5e1" : "#334155",
+    muted: isDark ? "#94a3b8" : "#475569",
+    border: isDark ? "rgba(14,165,233,0.25)" : "rgba(14,165,233,0.28)",
+    borderSoft: isDark ? "rgba(148,163,184,0.12)" : "rgba(15,23,42,0.12)",
+    accent: isDark ? "#38bdf8" : "#0284c7",
+    secondaryBg: isDark ? "rgba(15,23,42,0.75)" : "#ffffff",
+    disabledBg: isDark ? "rgba(15,23,42,0.55)" : "#e2e8f0",
+    disabledText: isDark ? "#64748b" : "#94a3b8",
+    shadow: isDark
+      ? "0 0 24px rgba(14,165,233,0.08)"
+      : "0 8px 24px rgba(15,23,42,0.08)",
+  };
+}
+
 export default function RightPanel({ selectedAlert }: RightPanelProps) {
   const theme = useContext(ThemeContext);
   const isDark = theme?.mode !== "light";
+  const ui = getUI(isDark);
+
   const setAlerts = useAlertStore((s) => s.setAlerts);
 
   const [status, setStatus] = useState<AlertStatus>("NEW");
@@ -54,7 +78,9 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
   useEffect(() => {
     if (!selectedAlert) {
       setStatus("NEW");
-      setActivity([{ id: 1, time: getCurrentTime(), text: "Waiting for alert selection" }]);
+      setActivity([
+        { id: 1, time: getCurrentTime(), text: "Waiting for alert selection" },
+      ]);
       return;
     }
 
@@ -78,6 +104,18 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
 
     return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    if (!selectedAlert?.id) return;
+
+    syncWorkflowFromBackend();
+
+    const interval = setInterval(() => {
+      syncWorkflowFromBackend();
+    }, 2000);
+
+    return () => clearInterval(interval);
+  }, [selectedAlert?.id, selectedAlert?.status]);
 
   const progress = useMemo(() => {
     const map: Record<AlertStatus, number> = {
@@ -131,6 +169,28 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
     ]);
   };
 
+  const syncWorkflowFromBackend = async () => {
+    if (!selectedAlert?.id) return;
+
+    try {
+      const sop = await getSopByAlert(selectedAlert.id);
+
+      if (sop?.status === "IN_PROGRESS") {
+        setStatus("IN_PROGRESS");
+        return;
+      }
+
+      if (sop?.status === "COMPLETED") {
+        setStatus("RESOLVED");
+        return;
+      }
+
+      setStatus(normalizeStatus(selectedAlert.status));
+    } catch {
+      setStatus(normalizeStatus(selectedAlert.status));
+    }
+  };
+
   const refreshAlerts = async () => {
     const updatedAlerts = await getAlerts();
     setAlerts(updatedAlerts);
@@ -144,10 +204,14 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
 
     try {
       setIsActionLoading(true);
+
       await acknowledgeAlert(selectedAlert.id);
+
       setStatus("ACKNOWLEDGED");
       addActivity(`Alert acknowledged by ${assignedTo}`);
+
       await refreshAlerts();
+      await syncWorkflowFromBackend();
     } catch (error) {
       console.error("Acknowledge failed:", error);
       window.alert("Failed to acknowledge alert");
@@ -164,10 +228,14 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
 
     try {
       setIsActionLoading(true);
+
       await resolveAlert(selectedAlert.id);
+
       setStatus("RESOLVED");
       addActivity(`Alert resolved by ${assignedTo}`);
+
       await refreshAlerts();
+      await syncWorkflowFromBackend();
     } catch (error) {
       console.error("Resolve failed:", error);
       window.alert("Failed to resolve alert");
@@ -206,18 +274,18 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
   const visibleActivity = showHistory ? activity : activity.slice(-4);
 
   return (
-    <aside style={rightPanelShell(isDark)}>
+    <aside style={rightPanelShell(ui)}>
       <div style={rightPanelScroll}>
-        <CyberCard>
-          <Header title="WORKFLOW STATUS" />
+        <CyberCard ui={ui}>
+          <Header title="WORKFLOW STATUS" ui={ui} />
 
           <div style={statusHeader}>
             <div>
-              <div style={muted}>Current State</div>
+              <div style={muted(ui)}>Current State</div>
               <div style={statusTitle(status)}>{status.replace("_", " ")}</div>
             </div>
 
-            <div style={progressText}>{progress}%</div>
+            <div style={progressText(ui)}>{progress}%</div>
           </div>
 
           <div style={progressTrack}>
@@ -225,13 +293,13 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
           </div>
         </CyberCard>
 
-        <CyberCard>
-          <Header title="STATUS CONTROLS" />
+        <CyberCard ui={ui}>
+          <Header title="STATUS CONTROLS" ui={ui} />
 
           <div style={controlGrid}>
             <button
               disabled={disabled.acknowledge}
-              style={controlBtn("green", disabled.acknowledge)}
+              style={controlBtn("green", disabled.acknowledge, ui)}
               onClick={handleAcknowledge}
             >
               ✓ ACKNOWLEDGE
@@ -239,7 +307,7 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
 
             <button
               disabled={disabled.start}
-              style={controlBtn("blue", disabled.start)}
+              style={controlBtn("blue", disabled.start, ui)}
               onClick={handleStart}
             >
               ▶ START / IN PROGRESS
@@ -247,7 +315,7 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
 
             <button
               disabled={disabled.resolve}
-              style={controlBtn("orange", disabled.resolve)}
+              style={controlBtn("orange", disabled.resolve, ui)}
               onClick={handleResolve}
             >
               ⚑ RESOLVE
@@ -255,7 +323,7 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
 
             <button
               disabled={disabled.close}
-              style={controlBtn("red", disabled.close)}
+              style={controlBtn("red", disabled.close, ui)}
               onClick={handleClose}
             >
               🔒 CLOSE ALERT
@@ -263,22 +331,22 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
           </div>
         </CyberCard>
 
-        <CyberCard>
-          <Header title="ASSIGNMENT" />
+        <CyberCard ui={ui}>
+          <Header title="ASSIGNMENT" ui={ui} />
 
           <div style={assignTop}>
             <div>
-              <div style={muted}>Assigned To</div>
-              <div style={mainText}>{assignedTo}</div>
+              <div style={muted(ui)}>Assigned To</div>
+              <div style={mainText(ui)}>{assignedTo}</div>
             </div>
 
             <div style={onlineBadge}>ONLINE</div>
-            <div style={userIcon}>👤</div>
+            <div style={userIcon(ui)}>👤</div>
           </div>
 
           <div style={actionRow}>
             <button
-              style={secondaryBtn}
+              style={secondaryBtn(ui)}
               disabled={!selectedAlert || status === "CLOSED"}
               onClick={handleReassign}
             >
@@ -286,7 +354,7 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
             </button>
 
             <button
-              style={secondaryBtn}
+              style={secondaryBtn(ui)}
               disabled={!selectedAlert || status === "CLOSED"}
               onClick={handleForward}
             >
@@ -295,8 +363,8 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
           </div>
         </CyberCard>
 
-        <CyberCard>
-          <Header title="ESCALATION MATRIX" />
+        <CyberCard ui={ui}>
+          <Header title="ESCALATION MATRIX" ui={ui} />
 
           {escalation.map((item) => (
             <EscalationRow
@@ -305,21 +373,24 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
               role={item.role}
               status={item.status}
               color={item.color}
+              ui={ui}
             />
           ))}
 
-          <div style={infoText}>ⓘ Escalates if no action in the defined time.</div>
+          <div style={infoText(ui)}>
+            ⓘ Escalates if no action in the defined time.
+          </div>
         </CyberCard>
 
-        <CyberCard>
-          <Header title="ACTIVITY LOG" />
+        <CyberCard ui={ui}>
+          <Header title="ACTIVITY LOG" ui={ui} />
 
           {visibleActivity.map((item) => (
-            <Timeline key={item.id} time={item.time} text={item.text} />
+            <Timeline key={item.id} time={item.time} text={item.text} ui={ui} />
           ))}
 
           <button
-            style={historyBtn}
+            style={historyBtn(ui)}
             onClick={() => setShowHistory((prev) => !prev)}
           >
             {showHistory ? "COLLAPSE HISTORY" : "☷ VIEW FULL HISTORY"}
@@ -330,14 +401,26 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
   );
 }
 
-function CyberCard({ children }: { children: React.ReactNode }) {
-  return <div style={card}>{children}</div>;
+function CyberCard({
+  children,
+  ui,
+}: {
+  children: React.ReactNode;
+  ui: ReturnType<typeof getUI>;
+}) {
+  return <div style={card(ui)}>{children}</div>;
 }
 
-function Header({ title }: { title: string }) {
+function Header({
+  title,
+  ui,
+}: {
+  title: string;
+  ui: ReturnType<typeof getUI>;
+}) {
   return (
-    <div style={header}>
-      <div style={headerGlow} />
+    <div style={header(ui)}>
+      <div style={headerGlow(ui)} />
       <span>{title}</span>
     </div>
   );
@@ -348,18 +431,20 @@ function EscalationRow({
   role,
   status,
   color,
+  ui,
 }: {
   level: string;
   role: string;
   status: string;
   color: string;
+  ui: ReturnType<typeof getUI>;
 }) {
   return (
-    <div style={escalationRow}>
-      <div style={levelBox}>{level}</div>
+    <div style={escalationRow(ui)}>
+      <div style={levelBox(ui)}>{level}</div>
 
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={mainText}>{role}</div>
+        <div style={mainText(ui)}>{role}</div>
       </div>
 
       <div style={statusBadge(color)}>{status}</div>
@@ -367,15 +452,23 @@ function EscalationRow({
   );
 }
 
-function Timeline({ time, text }: { time: string; text: string }) {
+function Timeline({
+  time,
+  text,
+  ui,
+}: {
+  time: string;
+  text: string;
+  ui: ReturnType<typeof getUI>;
+}) {
   return (
     <div style={timelineRow}>
-      <div style={timelineLine} />
-      <div style={timelineDot} />
+      <div style={timelineLine(ui)} />
+      <div style={timelineDot(ui)} />
 
       <div style={timelineContent}>
-        <span style={timelineTime}>{time}</span>
-        <span style={timelineText}>{text}</span>
+        <span style={timelineTime(ui)}>{time}</span>
+        <span style={timelineText(ui)}>{text}</span>
       </div>
     </div>
   );
@@ -398,7 +491,7 @@ function formatTimer(seconds: number) {
 
 /* ================= STYLES ================= */
 
-const rightPanelShell = (dark: boolean) => ({
+const rightPanelShell = (ui: ReturnType<typeof getUI>) => ({
   width: "100%",
   minWidth: 320,
   maxWidth: 380,
@@ -407,7 +500,7 @@ const rightPanelShell = (dark: boolean) => ({
   display: "flex",
   flexDirection: "column" as const,
   overflow: "hidden",
-  background: dark ? "#020617" : "#f8fafc",
+  background: ui.bg,
   boxSizing: "border-box" as const,
 });
 
@@ -423,35 +516,34 @@ const rightPanelScroll = {
   boxSizing: "border-box" as const,
 };
 
-const card = {
+const card = (ui: ReturnType<typeof getUI>) => ({
   width: "100%",
   boxSizing: "border-box" as const,
-  background:
-    "linear-gradient(180deg, rgba(2,12,27,0.98), rgba(3,18,36,0.96))",
-  border: "1px solid rgba(14,165,233,0.25)",
+  background: ui.cardBg,
+  border: `1px solid ${ui.border}`,
   borderRadius: 10,
   padding: 14,
-  boxShadow: "0 0 24px rgba(14,165,233,0.08)",
-};
+  boxShadow: ui.shadow,
+});
 
-const header = {
+const header = (ui: ReturnType<typeof getUI>) => ({
   display: "flex",
   alignItems: "center",
   gap: 10,
-  color: "#00c8ff",
+  color: ui.accent,
   fontSize: 13,
   fontWeight: 800,
   letterSpacing: "1px",
   marginBottom: 14,
   whiteSpace: "nowrap" as const,
-};
+});
 
-const headerGlow = {
+const headerGlow = (ui: ReturnType<typeof getUI>) => ({
   width: 4,
   height: 16,
-  background: "#38bdf8",
-  boxShadow: "0 0 12px #38bdf8",
-};
+  background: ui.accent,
+  boxShadow: `0 0 12px ${ui.accent}`,
+});
 
 const statusHeader = {
   display: "flex",
@@ -477,11 +569,11 @@ const statusTitle = (status: AlertStatus) => {
   };
 };
 
-const progressText = {
-  color: "#38bdf8",
+const progressText = (ui: ReturnType<typeof getUI>) => ({
+  color: ui.accent,
   fontSize: 18,
   fontWeight: 900,
-};
+});
 
 const progressTrack = {
   height: 7,
@@ -506,7 +598,8 @@ const controlGrid = {
 
 const controlBtn = (
   type: "green" | "blue" | "orange" | "red",
-  disabled: boolean
+  disabled: boolean,
+  ui: ReturnType<typeof getUI>
 ) => {
   const colors = {
     green: {
@@ -535,9 +628,9 @@ const controlBtn = (
     width: "100%",
     minHeight: 48,
     borderRadius: 7,
-    border: `1px solid ${colors[type].border}`,
-    background: disabled ? "rgba(15,23,42,0.55)" : colors[type].bg,
-    color: disabled ? "#64748b" : colors[type].color,
+    border: `1px solid ${disabled ? ui.borderSoft : colors[type].border}`,
+    background: disabled ? ui.disabledBg : colors[type].bg,
+    color: disabled ? ui.disabledText : colors[type].color,
     fontSize: 11,
     fontWeight: 800,
     cursor: disabled ? "not-allowed" : "pointer",
@@ -545,7 +638,7 @@ const controlBtn = (
     lineHeight: 1.2,
     padding: "8px 6px",
     boxSizing: "border-box" as const,
-    opacity: disabled ? 0.55 : 1,
+    opacity: disabled ? 0.7 : 1,
   };
 };
 
@@ -557,19 +650,19 @@ const assignTop = {
   marginBottom: 14,
 };
 
-const muted = {
-  color: "#94a3b8",
+const muted = (ui: ReturnType<typeof getUI>) => ({
+  color: ui.muted,
   fontSize: 11,
-};
+});
 
-const mainText = {
-  color: "#e5eefc",
+const mainText = (ui: ReturnType<typeof getUI>) => ({
+  color: ui.text,
   fontSize: 13,
   fontWeight: 700,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap" as const,
-};
+});
 
 const onlineBadge = {
   color: "#22c55e",
@@ -582,16 +675,18 @@ const onlineBadge = {
   whiteSpace: "nowrap" as const,
 };
 
-const userIcon = {
+const userIcon = (ui: ReturnType<typeof getUI>) => ({
   width: 36,
   height: 36,
   borderRadius: "50%",
-  border: "1px solid rgba(14,165,233,0.45)",
+  border: `1px solid ${ui.border}`,
+  color: ui.text,
+  background: ui.isDark ? "transparent" : "#ffffff",
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
   flexShrink: 0,
-};
+});
 
 const actionRow = {
   display: "grid",
@@ -599,39 +694,39 @@ const actionRow = {
   gap: 10,
 };
 
-const secondaryBtn = {
+const secondaryBtn = (ui: ReturnType<typeof getUI>) => ({
   width: "100%",
   height: 40,
   borderRadius: 6,
-  border: "1px solid rgba(148,163,184,0.25)",
-  background: "rgba(15,23,42,0.75)",
-  color: "#cbd5e1",
+  border: `1px solid ${ui.borderSoft}`,
+  background: ui.secondaryBg,
+  color: ui.textSoft,
   fontSize: 12,
   fontWeight: 800,
   cursor: "pointer",
-};
+});
 
-const escalationRow = {
+const escalationRow = (ui: ReturnType<typeof getUI>) => ({
   display: "flex",
   alignItems: "center",
   gap: 10,
   padding: "10px 0",
-  borderBottom: "1px solid rgba(148,163,184,0.12)",
-};
+  borderBottom: `1px solid ${ui.borderSoft}`,
+});
 
-const levelBox = {
+const levelBox = (ui: ReturnType<typeof getUI>) => ({
   width: 28,
   height: 28,
   borderRadius: 5,
   background: "rgba(14,165,233,0.16)",
-  color: "#38bdf8",
+  color: ui.accent,
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
   fontSize: 12,
   fontWeight: 900,
   flexShrink: 0,
-};
+});
 
 const statusBadge = (color: string) => ({
   color,
@@ -645,12 +740,12 @@ const statusBadge = (color: string) => ({
   flexShrink: 0,
 });
 
-const infoText = {
+const infoText = (ui: ReturnType<typeof getUI>) => ({
   marginTop: 10,
-  color: "#94a3b8",
+  color: ui.muted,
   fontSize: 11,
   lineHeight: 1.4,
-};
+});
 
 const timelineRow = {
   display: "grid",
@@ -660,25 +755,25 @@ const timelineRow = {
   paddingBottom: 14,
 };
 
-const timelineLine = {
+const timelineLine = (ui: ReturnType<typeof getUI>) => ({
   position: "absolute" as const,
   left: 3,
   top: 10,
   bottom: -4,
   width: 2,
-  background: "rgba(56,189,248,0.35)",
-};
+  background: ui.isDark ? "rgba(56,189,248,0.35)" : "rgba(2,132,199,0.28)",
+});
 
-const timelineDot = {
+const timelineDot = (ui: ReturnType<typeof getUI>) => ({
   width: 8,
   height: 8,
   borderRadius: "50%",
-  background: "#38bdf8",
-  boxShadow: "0 0 10px #38bdf8",
+  background: ui.accent,
+  boxShadow: `0 0 10px ${ui.accent}`,
   marginTop: 4,
   position: "relative" as const,
   zIndex: 1,
-};
+});
 
 const timelineContent = {
   display: "grid",
@@ -688,27 +783,27 @@ const timelineContent = {
   minWidth: 0,
 };
 
-const timelineTime = {
-  color: "#94a3b8",
+const timelineTime = (ui: ReturnType<typeof getUI>) => ({
+  color: ui.muted,
   fontSize: 11,
   whiteSpace: "nowrap" as const,
-};
+});
 
-const timelineText = {
-  color: "#cbd5e1",
+const timelineText = (ui: ReturnType<typeof getUI>) => ({
+  color: ui.textSoft,
   fontSize: 12,
   lineHeight: 1.35,
-};
+});
 
-const historyBtn = {
+const historyBtn = (ui: ReturnType<typeof getUI>) => ({
   width: "100%",
   height: 40,
   borderRadius: 6,
-  border: "1px solid rgba(148,163,184,0.25)",
-  background: "rgba(15,23,42,0.75)",
-  color: "#cbd5e1",
+  border: `1px solid ${ui.borderSoft}`,
+  background: ui.secondaryBg,
+  color: ui.textSoft,
   fontSize: 12,
   fontWeight: 800,
   cursor: "pointer",
   marginTop: 8,
-};
+});
