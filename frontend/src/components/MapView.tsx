@@ -18,6 +18,7 @@ import {
   Polyline,
   ScaleControl,
   useMap,
+  Pane,
   useMapEvents,
 } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
@@ -2776,91 +2777,108 @@ console.log("STATIONS:", stations);
             />
           ))} */}
 
-        {showAlerts &&
-          alertMarkers.map((alert) => {
-            const status = String(alert.status).toUpperCase();
-            const severity = String(alert.severity ?? "").toUpperCase();
+ <Pane name="alerts-pane" style={{ zIndex: 650 }}>
+  {showAlerts &&
+    alertMarkers.map((alert) => {
+      const status = String(alert.status ?? "").toUpperCase();
+      const severity = String(alert.severity ?? "").toUpperCase();
 
-            const severityColor =
-              severity === "CRITICAL" ? "#ef4444" :
-              severity === "HIGH"     ? "#f97316" :
-              severity === "MEDIUM"   ? "#f59e0b" :
-              severity === "LOW"      ? "#84cc16" :
-              "#94a3b8";
+      const severityColor =
+        severity === "CRITICAL"
+          ? "#ef4444"
+          : severity === "HIGH"
+          ? "#f97316"
+          : severity === "MEDIUM"
+          ? "#f59e0b"
+          : severity === "LOW"
+          ? "#84cc16"
+          : "#94a3b8";
 
-            const isNew = status === "NEW";
-            const radius = isNew ? (blinkOn ? 13 : 7) : 8;
+      const isNew = status === "NEW";
+      const radius = isNew ? (blinkOn ? 13 : 7) : 8;
 
-            return (
-              <CircleMarker
-                key={`alert-${alert.id}`}
-                center={[alert.latitude as number, alert.longitude as number]}
-                radius={radius}
-                pathOptions={{
+      return (
+        <CircleMarker
+          key={`alert-${alert.id}`}
+          pane="alerts-pane"
+          center={[
+            Number(alert.latitude),
+            Number(alert.longitude),
+          ]}
+          radius={radius}
+          interactive={true}
+          bubblingMouseEvents={false}
+          pathOptions={{
+            color: severityColor,
+            fillColor: severityColor,
+            fillOpacity: isNew ? 0.75 : 0.5,
+            weight: isNew ? 2.5 : 1.5,
+          }}
+          eventHandlers={{
+            click: (e) => {
+              console.log("CLICKED", alert.id);
+
+              e.originalEvent.stopPropagation();
+
+              setHighlightedAssetId(
+                alert.asset_id ?? null
+              );
+
+              e.target.openPopup();
+            },
+          }}
+        >
+          <Popup
+            autoClose={false}
+            closeOnClick={false}
+          >
+            <div
+              style={{
+                minWidth: 220,
+                color: "#f8fafc",
+                background:
+                  "rgba(15,23,42,0.96)",
+                padding: "12px",
+                borderRadius: "10px",
+              }}
+            >
+              <div
+                style={{
+                  fontWeight: 700,
                   color: severityColor,
-                  fillColor: severityColor,
-                  fillOpacity: isNew ? 0.75 : 0.4,
-                  weight: isNew ? 2.5 : 1.5,
+                  marginBottom: 10,
                 }}
               >
-                <Popup
-                  eventHandlers={{
-                    add: () => setHighlightedAssetId(alert.asset_id ?? null),
-                    remove: () => setHighlightedAssetId(null),
-                  }}
-                >
-                  <div style={{
-                    minWidth: 200,
-                    color: "#f8fafc",
-                    fontFamily: "'Inter', sans-serif",
-                    background: "rgba(15, 23, 42, 0.95)",
-                    padding: "12px",
-                    borderRadius: "8px",
-                    border: "1px solid rgba(56, 189, 248, 0.3)",
-                  }}>
-                    <div style={{
-                      fontWeight: 700,
-                      fontSize: 13,
-                      color: severityColor,
-                      marginBottom: 8,
-                      textTransform: "uppercase",
-                      letterSpacing: "0.5px",
-                    }}>
-                      {alert.alert_name ?? "ALERT"}
-                    </div>
-                    <div style={{ display: "grid", gap: 5, fontSize: 11 }}>
-                      {[
-                        { label: "Severity", value: alert.severity ?? "—" },
-                        { label: "Status", value: alert.status },
-                        { label: "Type", value: alert.alert_type ?? "—" },
-                        { label: "Source", value: alert.acknowledged_by_name ?? "—" },
-                        { label: "Time", value: alert.created_at ? new Date(alert.created_at).toLocaleString() : "—" },
-                        { label: "Lat", value: (alert.latitude as number).toFixed(5) },
-                        { label: "Lon", value: (alert.longitude as number).toFixed(5) },
-                      ].map(({ label, value }) => (
-                        <div key={label} style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          gap: 8,
-                        }}>
-                          <span style={{ color: "#64748b" }}>{label}</span>
-                          <span style={{
-                            color: label === "Severity"
-                              ? severityColor
-                              : label === "Status"
-                                ? (status === "NEW" ? "#f87171" : "#fbbf24")
-                                : "#e2e8f0",
-                            fontWeight: label === "Severity" ? 700 : 400,
-                            textAlign: "right",
-                          }}>{String(value)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </Popup>
-              </CircleMarker>
-            );
-          })}
+                {alert.alert_name ?? "ALERT"}
+              </div>
+
+              <div>
+                Severity: {alert.severity}
+              </div>
+
+              <div>
+                Status: {alert.status}
+              </div>
+
+              <div>
+                Type: {alert.alert_type}
+              </div>
+
+              <div>
+                Lat:{" "}
+                {Number(alert.latitude).toFixed(5)}
+              </div>
+
+              <div>
+                Lon:{" "}
+                {Number(alert.longitude).toFixed(5)}
+              </div>
+            </div>
+          </Popup>
+        </CircleMarker>
+      );
+    })}
+</Pane>
 
         {showSignals &&
           showHeatOverlay &&
