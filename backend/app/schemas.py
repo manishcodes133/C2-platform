@@ -1082,6 +1082,7 @@ class VehicleLiveRead(BaseModel):
     ignition: bool | None = None
     online: bool = True
     last_seen: datetime | None = None
+    updated_at: datetime | None = None
 
 
 class VehicleHistoryRead(BaseModel):
@@ -1103,5 +1104,58 @@ class VehicleEventRead(BaseModel):
     severity: str
     details: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ── Vehicle Profile (extended metadata) ──────────────────────────────────────
+
+class VehicleProfileBase(BaseModel):
+    vehicle_number: str = Field(..., max_length=50)
+    vehicle_type:   str | None = Field(default=None, max_length=50)
+    manufacturer:   str | None = Field(default=None, max_length=100)
+    model:          str | None = Field(default=None, max_length=100)
+    fuel_type:      str | None = Field(default=None, max_length=50)
+    crew_capacity:  int | None = Field(default=None, ge=1)
+    max_speed:      float | None = Field(default=None, ge=0)
+    imei_number:    str | None = Field(default=None, max_length=30)
+    sim_number:     str | None = Field(default=None, max_length=30)
+    status:         str = "ACTIVE"
+
+
+class VehicleProfileCreate(VehicleProfileBase):
+    asset_id: uuid.UUID
+
+
+class VehicleProfileUpdate(VehicleProfileBase):
+    pass
+
+
+class VehicleProfileRead(VehicleProfileBase):
+    id: uuid.UUID
+    asset_id: uuid.UUID
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class VehicleWithProfileRead(BaseModel):
+    """Combined asset + vehicle_profile + live telemetry."""
+    asset_id:    uuid.UUID
+    name:        str
+    type:        str
+    status:      str
+    latitude:    float | None = None
+    longitude:   float | None = None
+    # live telemetry
+    speed_kmh:   float | None = None
+    heading_deg: float | None = None
+    battery_pct: int   | None = None
+    ignition:    bool  | None = None
+    online:      bool  = False
+    last_seen:   datetime | None = None
+    # profile metadata
+    profile: VehicleProfileRead | None = None
 
     model_config = ConfigDict(from_attributes=True)

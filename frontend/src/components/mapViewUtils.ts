@@ -147,6 +147,7 @@ function buildVehicleIcon(
   color: string,
   size: number,
   opacity: number,
+  heading?: number,
 ): L.DivIcon {
   const pathTemplate = VEHICLE_SVG_PATHS[typeKey] ?? VEHICLE_SVG_PATHS["VEHICLE_PATROL"];
   const paths = pathTemplate.replace(/COLOR/g, color);
@@ -154,22 +155,29 @@ function buildVehicleIcon(
   // Outer glow ring
   const ring = `<circle cx="16" cy="16" r="15" fill="none" stroke="${color}" stroke-width="1.5" opacity="0.5"/>`;
 
+  // Direction indicator arrow (points up, rotated by heading)
+  const headingDeg = typeof heading === "number" && isFinite(heading) ? heading : 0;
+  const arrow = headingDeg > 0
+    ? `<polygon points="16,1 13,6 16,4 19,6" fill="${color}" opacity="0.9" transform="rotate(${headingDeg}, 16, 16)"/>`
+    : "";
+
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32" opacity="${opacity}">
     <circle cx="16" cy="16" r="15" fill="#0A1628" opacity="0.92"/>
     ${ring}
     ${paths}
+    ${arrow}
   </svg>`;
 
   return L.divIcon({
     html: svg,
-    className: "",
+    className: "leaflet-vehicle-icon",
     iconSize:   [size, size],
     iconAnchor: [size / 2, size / 2],
     popupAnchor: [0, -(size / 2)],
   });
 }
 
-export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom: number, assetType?: string | null): L.Icon | L.DivIcon {
+export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom: number, assetType?: string | null, heading?: number): L.Icon | L.DivIcon {
   const normalizedStatus = String(status).toUpperCase();
   const isJamming = normalizedStatus === "JAMMING";
   const isActive = normalizedStatus === "ACTIVE" || normalizedStatus === "JAMMING";
@@ -179,7 +187,7 @@ export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom
   // ── Vehicle types get dedicated silhouette icons ──────────────────────────
   const normalizedType = (assetType ?? "").trim().toUpperCase();
   if (VEHICLE_TYPE_KEYS.has(normalizedType) && VEHICLE_SVG_PATHS[normalizedType]) {
-    return buildVehicleIcon(normalizedType, settings.markerColor, size, opacity);
+    return buildVehicleIcon(normalizedType, settings.markerColor, size, opacity, heading);
   }
   // ─────────────────────────────────────────────────────────────────────────
   const markerColor = isJamming ? "#dc2626" : settings.markerColor;

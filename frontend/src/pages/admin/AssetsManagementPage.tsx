@@ -86,6 +86,7 @@ export default function AssetsManagementPage() {
   const isDirectionFinderSelected = assetType === "DIRECTION_FINDER";
   const isJammerSelected = assetType === "JAMMER";
   const isC2Selected = assetType === "C2_NODE";
+  const isVehicleSelected = assetType === "VEHICLE";
 
   const [name, setName] = useState("");
   const [latitude, setLatitude] = useState("");
@@ -123,6 +124,17 @@ export default function AssetsManagementPage() {
   const [jammerRfMaxMhz, setJammerRfMaxMhz] = useState("");
   const [jammerSecurityClassification, setJammerSecurityClassification] = useState("");
   const [creating, setCreating] = useState(false);
+
+  // Vehicle profile fields
+  const [vehicleNumber, setVehicleNumber]     = useState("");
+  const [vehicleSubType, setVehicleSubType]   = useState("VEHICLE_PATROL");
+  const [vehicleManufacturer, setVehicleManufacturer] = useState("");
+  const [vehicleModel, setVehicleModel]       = useState("");
+  const [vehicleFuelType, setVehicleFuelType] = useState("");
+  const [vehicleCrew, setVehicleCrew]         = useState("");
+  const [vehicleMaxSpeed, setVehicleMaxSpeed] = useState("");
+  const [vehicleImei, setVehicleImei]         = useState("");
+  const [vehicleSim, setVehicleSim]           = useState("");
 
   const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
@@ -243,6 +255,16 @@ export default function AssetsManagementPage() {
     setJammerRfMinMhz("");
     setJammerRfMaxMhz("");
     setJammerSecurityClassification("");
+    // vehicle
+    setVehicleNumber("");
+    setVehicleSubType("VEHICLE_PATROL");
+    setVehicleManufacturer("");
+    setVehicleModel("");
+    setVehicleFuelType("");
+    setVehicleCrew("");
+    setVehicleMaxSpeed("");
+    setVehicleImei("");
+    setVehicleSim("");
   };
 
   const handleCreateAsset = async () => {
@@ -290,13 +312,18 @@ export default function AssetsManagementPage() {
         setError("Jammer fields are mandatory.");
         return;
       }
-    } else if (!validateRequired([heightM, bearingDeg, fovDeg])) {
+    } else if (isC2Selected && !validateRequired([heightM, bearingDeg, fovDeg])) {
       setError("Height, Bearing, and FOV are mandatory for C2 Node.");
       return;
     }
 
-    if (!validateRequired([rangeM])) {
+    if (!isVehicleSelected && !validateRequired([rangeM])) {
       setError("Circle Range (km) is mandatory.");
+      return;
+    }
+
+    if (isVehicleSelected && !validateRequired([vehicleNumber])) {
+      setError("Vehicle Number is mandatory.");
       return;
     }
 
@@ -304,6 +331,33 @@ export default function AssetsManagementPage() {
       setCreating(true);
       setError(null);
       setSuccess(null);
+
+      // ── VEHICLE: single API call creates asset + profile together ──────
+      if (isVehicleSelected) {
+        const { default: api } = await import("../../api/axios");
+        await api.post("/vehicles/", {
+          name: name.trim(),
+          type: vehicleSubType,
+          latitude: latitude ? Number(latitude) : null,
+          longitude: longitude ? Number(longitude) : null,
+          device_code: vehicleNumber.trim(),
+          vehicle_number: vehicleNumber.trim(),
+          vehicle_sub_type: vehicleSubType,
+          manufacturer: vehicleManufacturer.trim() || null,
+          model: vehicleModel.trim() || null,
+          fuel_type: vehicleFuelType.trim() || null,
+          crew_capacity: vehicleCrew ? Number(vehicleCrew) : null,
+          max_speed: vehicleMaxSpeed ? Number(vehicleMaxSpeed) : null,
+          imei_number: vehicleImei.trim() || null,
+          sim_number: vehicleSim.trim() || null,
+        });
+        setSuccess("Vehicle added successfully.");
+        clearCreateForm();
+        await loadAssets();
+        return;
+      }
+
+      // ── NON-VEHICLE: existing flow (asset + optional profile) ──────────
       const createdAsset = await createAsset({
         name: name.trim(),
         type: assetType,
@@ -839,7 +893,7 @@ const secondaryBtn = (theme: any): React.CSSProperties => ({
     )}
 
     {/* ===================== C2 NODE ===================== */}
-    {!isDirectionFinderSelected && !isJammerSelected && (
+    {!isDirectionFinderSelected && !isJammerSelected && !isVehicleSelected && (
       <>
         <select value={c2Status} onChange={(e) => setC2Status(e.target.value)} >
           <option value="ACTIVE">ACTIVE</option>
@@ -848,6 +902,31 @@ const secondaryBtn = (theme: any): React.CSSProperties => ({
         <FloatingInput type="number" label="Height*" value={heightM} onChange={(e) => setHeightM(e.target.value)}  />
         <FloatingInput type="number" label="Bearing*" value={bearingDeg} onChange={(e) => setBearingDeg(e.target.value)}  />
         <FloatingInput type="number" label="FOV*" value={fovDeg} onChange={(e) => setFovDeg(e.target.value)}  />
+      </>
+    )}
+
+    {/* ===================== VEHICLE ===================== */}
+    {isVehicleSelected && (
+      <>
+        <FloatingInput label="Vehicle Number*" value={vehicleNumber} onChange={(e) => setVehicleNumber(e.target.value)} />
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <label style={{ fontSize: 11, color: "inherit" }}>Vehicle Sub-Type</label>
+          <select value={vehicleSubType} onChange={(e) => setVehicleSubType(e.target.value)}
+            style={{ padding: "8px 12px", borderRadius: 6, border: "1px solid #ccc", background: "inherit" }}>
+            <option value="VEHICLE_ARMORED">Armored</option>
+            <option value="VEHICLE_PATROL">Patrol</option>
+            <option value="VEHICLE_TRUCK">Truck</option>
+            <option value="VEHICLE_MEDICAL">Medical</option>
+            <option value="VEHICLE_CONVOY">Convoy</option>
+          </select>
+        </div>
+        <FloatingInput label="Manufacturer" value={vehicleManufacturer} onChange={(e) => setVehicleManufacturer(e.target.value)} />
+        <FloatingInput label="Model" value={vehicleModel} onChange={(e) => setVehicleModel(e.target.value)} />
+        <FloatingInput label="Fuel Type" value={vehicleFuelType} onChange={(e) => setVehicleFuelType(e.target.value)} />
+        <FloatingInput type="number" label="Crew Capacity" value={vehicleCrew} onChange={(e) => setVehicleCrew(e.target.value)} />
+        <FloatingInput type="number" label="Max Speed (km/h)" value={vehicleMaxSpeed} onChange={(e) => setVehicleMaxSpeed(e.target.value)} />
+        <FloatingInput label="IMEI Number" value={vehicleImei} onChange={(e) => setVehicleImei(e.target.value)} />
+        <FloatingInput label="SIM Number" value={vehicleSim} onChange={(e) => setVehicleSim(e.target.value)} />
       </>
     )}
   </div>
