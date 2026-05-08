@@ -263,13 +263,13 @@ def triangulate():
 
     print("🎯 CENTROID:", centroid)
 
-    if not centroid_changed(centroid):
+    # if not centroid_changed(centroid):
 
-        print(
-            "⚠️ CENTROID UNCHANGED - SKIPPING"
-        )
+    #     print(
+    #         "⚠️ CENTROID UNCHANGED - SKIPPING"
+    #     )
 
-        return None
+    #     return None
 
     # ---------------------------------------------
     # Ellipse

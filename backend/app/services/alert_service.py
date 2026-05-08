@@ -468,6 +468,41 @@ from uuid import uuid4
 from sqlalchemy import text
 from app.database_sync import SessionLocal
 
+LAST_CENTROID = None
+
+def centroid_changed(new_centroid):
+
+    global LAST_CENTROID
+
+    if LAST_CENTROID is None:
+
+        LAST_CENTROID = new_centroid
+
+        return True
+
+    lat_diff = abs(
+        LAST_CENTROID["lat"]
+        - new_centroid["lat"]
+    )
+
+    lon_diff = abs(
+        LAST_CENTROID["lon"]
+        - new_centroid["lon"]
+    )
+
+    # ~50m threshold
+    threshold = 0.0005
+
+    changed = (
+        lat_diff > threshold
+        or lon_diff > threshold
+    )
+
+    if changed:
+
+        LAST_CENTROID = new_centroid
+
+    return changed
 
 def create_triangulation_alert(triangulation: dict):
 
@@ -476,6 +511,15 @@ def create_triangulation_alert(triangulation: dict):
     try:
 
         centroid = triangulation["centroid"]
+
+        if not centroid_changed(centroid):
+
+            print(
+                "⚠️ CENTROID UNCHANGED - SKIPPING"
+            )
+
+            return None
+
 
         lat = centroid["lat"]
         lon = centroid["lon"]
