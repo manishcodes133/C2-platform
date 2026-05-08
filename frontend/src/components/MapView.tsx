@@ -2099,6 +2099,10 @@ console.log("STATIONS:", stations);
  center={safeInitialCenter}
   zoom={initialMapZoom ?? 10}
   zoomControl={false}
+  dragging={true}
+  scrollWheelZoom={true}
+  doubleClickZoom={true}
+  touchZoom={true}
   style={{ height: "100%", width: "100%" }}
 >
         <MapCenterController
@@ -2193,7 +2197,7 @@ console.log("STATIONS:", stations);
                 <Marker
                   key={asset.id}
                   position={[asset.latitude, asset.longitude]}
-                  icon={buildAssetIcon(assetSettings, markerStatus, mapZoom)}
+                  icon={buildAssetIcon(assetSettings, markerStatus, mapZoom, asset.type, asset.bearing_deg ?? undefined)}
                   zIndexOffset={highlightedAssetId === asset.id ? 1000 : 0}
                 >
                   <Popup className={isJammer ? "jammer-flash-popup" : undefined}>

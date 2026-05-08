@@ -1,99 +1,133 @@
+"""
+Alembic migration environment
+==============================
+Loads DATABASE_URL from backend/.env via python-dotenv.
+Converts async URL (asyncpg) → sync URL (psycopg2) automatically.
+Prints the resolved URL at startup so you can verify it.
+Protects PostGIS system tables from accidental drops.
+"""
+
+import os
+import sys
 from logging.config import fileConfig
+from pathlib import Path
 
-from sqlalchemy import engine_from_config
-from sqlalchemy import pool
-
+from sqlalchemy import engine_from_config, pool
 from alembic import context
-from app.database import Base
 
-import app.models
-# this is the Alembic Config object, which provides
-# access to the values within the .ini file in use.
+# ── Ensure the `app` package is importable when running alembic from backend/ ─
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+# ── Load backend/.env before importing any app modules ────────────────────────
+try:
+    from dotenv import load_dotenv
+    _env_path = Path(__file__).resolve().parent.parent / ".env"
+    load_dotenv(dotenv_path=_env_path, override=True)
+    print(f"[alembic] Loaded .env from: {_env_path}")
+except ImportError:
+    print("[alembic] WARNING: python-dotenv not installed — relying on shell environment")
+
+# ── Import models so autogenerate detects schema changes ──────────────────────
+from app.database import Base   # noqa: E402
+import app.models               # noqa: E402, F401  — registers all ORM models
+
+# ── Alembic config ─────────────────────────────────────────────────────────────
 config = context.config
 
-# Interpret the config file for Python logging.
-# This line sets up loggers basically.
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# add your model's MetaData object here
-# for 'autogenerate' support
-# from myapp import mymodel
-# target_metadata = mymodel.Base.metadata
-# target_metadata = None
-
 target_metadata = Base.metadata
 
-# other values from the config, defined by the needs of env.py,
-# can be acquired:
-# my_important_option = config.get_main_option("my_important_option")
-# ... etc.
 
+# ── Resolve sync DATABASE_URL ──────────────────────────────────────────────────
+
+def _get_sync_url() -> str:
+    """
+    Resolution order:
+      1. SYNC_DATABASE_URL env var  (explicit psycopg2 URL — preferred)
+      2. DATABASE_URL env var       (auto-convert asyncpg → psycopg2)
+      3. sqlalchemy.url in alembic.ini  (last resort — should be blank)
+    """
+    # 1. Explicit sync URL
+    sync_url = os.environ.get("SYNC_DATABASE_URL", "").strip()
+    if sync_url:
+        return sync_url
+
+    # 2. Convert async URL
+    async_url = os.environ.get("DATABASE_URL", "").strip()
+    if async_url:
+        return (
+            async_url
+            .replace("postgresql+asyncpg://", "postgresql+psycopg2://")
+            .replace("postgres+asyncpg://",   "postgresql+psycopg2://")
+        )
+
+    # 3. alembic.ini fallback (should be blank in this project)
+    ini_url = config.get_main_option("sqlalchemy.url", "")
+    if ini_url and not ini_url.startswith(";"):
+        return ini_url
+
+    raise RuntimeError(
+        "No DATABASE_URL found. "
+        "Set SYNC_DATABASE_URL or DATABASE_URL in backend/.env"
+    )
+
+
+SYNC_URL = _get_sync_url()
+print(f"[alembic] Using DATABASE_URL: {SYNC_URL}")
+
+# Inject into alembic config so engine_from_config picks it up
+config.set_main_option("sqlalchemy.url", SYNC_URL)
+
+
+# ── PostGIS table filter ───────────────────────────────────────────────────────
+
+_PROTECTED_TABLES = {
+    "spatial_ref_sys",
+    "topology",
+    "layer",
+    "geography_columns",
+    "geometry_columns",
+}
 
 
 def include_object(object, name, type_, reflected, compare_to):
-    # 🚫 Ignore PostGIS system tables
-    protected_tables = {
-        "spatial_ref_sys",
-        "topology",
-        "layer",
-        "geography_columns",
-        "geometry_columns"
-    }
-
-    if type_ == "table" and name in protected_tables:
+    if type_ == "table" and name in _PROTECTED_TABLES:
         return False
-
-    # 🚫 Prevent accidental DROP TABLE
+    # Never emit DROP TABLE for tables that exist in DB but not in models
     if type_ == "table" and reflected and compare_to is None:
         return False
-
     return True
 
+
+# ── Migration runners ──────────────────────────────────────────────────────────
+
 def run_migrations_offline() -> None:
-    """Run migrations in 'offline' mode.
-
-    This configures the context with just a URL
-    and not an Engine, though an Engine is acceptable
-    here as well.  By skipping the Engine creation
-    we don't even need a DBAPI to be available.
-
-    Calls to context.execute() here emit the given string to the
-    script output.
-
-    """
     url = config.get_main_option("sqlalchemy.url")
     context.configure(
         url=url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
-        include_object=include_object
+        include_object=include_object,
     )
-
     with context.begin_transaction():
         context.run_migrations()
 
 
 def run_migrations_online() -> None:
-    """Run migrations in 'online' mode.
-
-    In this scenario we need to create an Engine
-    and associate a connection with the context.
-
-    """
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
-
     with connectable.connect() as connection:
         context.configure(
-            connection=connection, target_metadata=target_metadata,
-            include_object=include_object
+            connection=connection,
+            target_metadata=target_metadata,
+            include_object=include_object,
         )
-
         with context.begin_transaction():
             context.run_migrations()
 

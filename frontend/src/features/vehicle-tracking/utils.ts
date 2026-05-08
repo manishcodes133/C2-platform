@@ -74,13 +74,18 @@ export const FILTER_OPTIONS: { value: FilterType; label: string }[] = [
 // the existing map system renders it without any modification to MapView.tsx.
 
 export function mapVehicleToAsset(v: VehicleRecord): AssetRecord {
-  // Always "ACTIVE" — ensures buildAssetIcon renders at full opacity (not 0.45)
-  // The vehicle list panel handles its own online/idle/offline colour coding.
+  // Task 8: vehicles not updated in the last 5 seconds are treated as stale/offline
+  const STALE_MS = 5000;
+  const isStale = v.updated_at
+    ? Date.now() - new Date(v.updated_at).getTime() > STALE_MS
+    : !v.online;
+
   return {
     id:          v.asset_id,
     name:        v.name,
     type:        v.type,
-    status:      "ACTIVE",
+    // ACTIVE = full opacity on map; INACTIVE = 45% opacity (faded)
+    status:      isStale ? "INACTIVE" : "ACTIVE",
     latitude:    v.lat,
     longitude:   v.lon,
     bearing_deg: v.heading_deg ?? null,

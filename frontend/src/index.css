@@ -176,6 +176,36 @@ body,
 }
 
 /* ================= MAP ================= */
+
+/* Ensure Leaflet map receives all pointer/touch events for drag/pan */
+.leaflet-container {
+  touch-action: none;
+  cursor: grab;
+}
+.leaflet-container:active {
+  cursor: grabbing;
+}
+/* Prevent leaflet-draw edit handlers from blocking map drag */
+.leaflet-container .leaflet-overlay-pane svg {
+  pointer-events: none;
+}
+.leaflet-container .leaflet-overlay-pane svg path.leaflet-interactive {
+  pointer-events: auto;
+}
+/* Ensure marker pane doesn't block underlying map drag */
+.leaflet-marker-pane {
+  pointer-events: none;
+}
+.leaflet-marker-pane > * {
+  pointer-events: auto;
+}
+/* Vehicle DivIcon — no default leaflet background/border */
+.leaflet-vehicle-icon {
+  background: none !important;
+  border: none !important;
+  pointer-events: auto;
+}
+
 .map-tiles-dark-filter,
 .map-tiles-dark-filter img,
 .map-theme-dark .leaflet-tile {

@@ -413,11 +413,12 @@ export default function OperatorMapPage() {
           const msg = JSON.parse(event.data);
           if (msg.type !== "asset_position_update") return;
           const updated = msg.data;
-          setAssets((prev) =>
-            prev.map((asset) =>
-              asset.id === updated.id ? { ...asset, ...updated } : asset,
-            ),
-          );
+          // Deduplicated merge — update existing asset by id, never append duplicates
+          setAssets((prev) => {
+            const map = new Map(prev.map((a) => [a.id, a]));
+            map.set(updated.id, { ...(map.get(updated.id) ?? {}), ...updated });
+            return Array.from(map.values());
+          });
         } catch {
           // ignore malformed frames
         }
@@ -751,11 +752,17 @@ export default function OperatorMapPage() {
     });
   }, [assets, selectedAssetIds, selectedAssetTypes, showAllAssets]);
 
-  // Merge filtered non-vehicle assets with live vehicle assets for the tactical map
-  const mapAssets = useMemo(
-    () => [...filteredAssets, ...vehicleAssets],
-    [filteredAssets, vehicleAssets],
-  );
+  // Merge filtered non-vehicle assets with live vehicle assets for the tactical map.
+  // Deduplicate by id — vehicle assets from /vehicles/live take precedence over
+  // any stale entry that might exist in the /assets response.
+  const mapAssets = useMemo(() => {
+    const map = new Map<string, AssetRecord>();
+    // Static assets first (lower priority)
+    filteredAssets.forEach((a) => map.set(a.id, a));
+    // Live vehicle assets override (higher priority — fresher data)
+    vehicleAssets.forEach((a) => map.set(a.id, a));
+    return Array.from(map.values());
+  }, [filteredAssets, vehicleAssets]);
   const mapAlerts = simulationMode
     ? (simulationSnapshot?.alerts ?? [])
     : alerts;

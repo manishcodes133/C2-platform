@@ -12,6 +12,7 @@ export type VehicleRecord = {
   ignition: boolean | null;
   online: boolean;
   last_seen: string;
+  updated_at: string | null;
 };
 
 export type VehicleDetailRecord = {

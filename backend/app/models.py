@@ -743,3 +743,27 @@ class AssetEvent(Base):
     severity = Column(String, nullable=False)
     details = Column(JSONB, default=dict)
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+
+
+class VehicleProfile(Base):
+    """Extended metadata for VEHICLE_* assets."""
+    __tablename__ = "vehicle_profiles"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False, unique=True)
+
+    vehicle_number = Column(String(50), nullable=False, unique=True)
+    vehicle_type   = Column(String(50))          # ARMORED / PATROL / TRUCK / MEDICAL / CONVOY
+    manufacturer   = Column(String(100))
+    model          = Column(String(100))
+    fuel_type      = Column(String(50))
+    crew_capacity  = Column(Integer)
+    max_speed      = Column(Float)
+    imei_number    = Column(String(30))
+    sim_number     = Column(String(30))
+    status         = Column(String(20), default="ACTIVE")
+
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    asset = relationship("Asset", backref="vehicle_profile")

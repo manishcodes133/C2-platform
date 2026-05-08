@@ -2,6 +2,26 @@ import { VehicleWithTrail } from "../../hooks/useVehicleLiveData";
 import { getVehicleStatus, getStatusColor, getTypeLabel, formatLastSeen } from "./utils";
 import { useTheme } from "../../context/ThemeContext";
 
+// Inline SVG icons for each vehicle type (16×16 viewBox)
+const VEHICLE_ICONS: Record<string, string> = {
+  VEHICLE_ARMORED: `<rect x="2" y="6" width="12" height="6" rx="1" fill="currentColor"/><rect x="4" y="4" width="6" height="4" rx="1" fill="currentColor" opacity="0.8"/><rect x="7" y="2" width="5" height="2" rx="0.5" fill="currentColor"/>`,
+  VEHICLE_PATROL:  `<rect x="2" y="7" width="12" height="5" rx="2" fill="currentColor"/><rect x="4" y="5" width="8" height="4" rx="2" fill="currentColor" opacity="0.8"/><circle cx="5" cy="13" r="1.5" fill="currentColor" opacity="0.6"/><circle cx="11" cy="13" r="1.5" fill="currentColor" opacity="0.6"/>`,
+  VEHICLE_TRUCK:   `<rect x="1" y="7" width="8" height="5" rx="1" fill="currentColor"/><rect x="9" y="5" width="6" height="7" rx="1" fill="currentColor" opacity="0.85"/><circle cx="4" cy="13" r="1.5" fill="currentColor" opacity="0.6"/><circle cx="12" cy="13" r="1.5" fill="currentColor" opacity="0.6"/>`,
+  VEHICLE_MEDICAL: `<rect x="2" y="6" width="12" height="6" rx="2" fill="currentColor"/><rect x="6" y="7" width="4" height="1.5" rx="0.5" fill="white"/><rect x="7.25" y="6" width="1.5" height="4" rx="0.5" fill="white"/>`,
+  VEHICLE_CONVOY:  `<rect x="1" y="7" width="6" height="4" rx="1" fill="currentColor"/><rect x="9" y="6" width="6" height="5" rx="1" fill="currentColor"/><line x1="7" y1="9" x2="9" y2="9" stroke="currentColor" stroke-width="1"/>`,
+};
+
+function VehicleTypeIcon({ type, color }: { type: string; color: string }) {
+  const paths = VEHICLE_ICONS[type] ?? VEHICLE_ICONS["VEHICLE_PATROL"];
+  return (
+    <svg
+      width="18" height="16" viewBox="0 0 16 16"
+      style={{ color, flexShrink: 0 }}
+      dangerouslySetInnerHTML={{ __html: paths }}
+    />
+  );
+}
+
 type Props = {
   vehicle: VehicleWithTrail;
   selected: boolean;
@@ -44,6 +64,8 @@ export default function VehicleCard({ vehicle, selected, onClick }: Props) {
       )}
 
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+        {/* Vehicle type icon */}
+        <VehicleTypeIcon type={vehicle.type} color={statusColor} />
         {/* Status dot */}
         <div style={{
           width: 8, height: 8, borderRadius: "50%",

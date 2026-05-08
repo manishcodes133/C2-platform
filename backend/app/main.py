@@ -257,6 +257,7 @@ async def websocket_vehicles(websocket: WebSocket):
                         "ignition":    r["ignition"],
                         "online":      r["online"],
                         "last_seen":   r["last_seen"].isoformat() if r["last_seen"] else None,
+                        "updated_at":  r["updated_at"].isoformat() if r.get("updated_at") else None,
                     }
                     for r in rows
                     if r["lat"] is not None and r["lon"] is not None
