@@ -254,7 +254,7 @@ export default function LoginPage() {
       if (user.role === "ADMIN") {
       navigate("/admin");
     } else if (user.role === "OPERATOR") {
-      navigate("/operator/df-intelligence");
+      navigate("/operator/map");
     } else if (user.role === "OPERATOR2") {
       navigate("/operator/df-intelligence"); // 👈 change if needed
     } else if (user.role === "SUPERVISOR") {
