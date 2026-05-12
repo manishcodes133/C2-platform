@@ -427,3 +427,89 @@ async def ws_multi_radar(websocket: WebSocket) -> None:
         manager.disconnect(websocket)
     except Exception:
         manager.disconnect(websocket)
+
+
+# ── WebSocket: DB-first multi-radar stream ────────────────────────────────────
+
+@router.websocket("/ws/radar-db")
+async def ws_radar_db(websocket: WebSocket) -> None:
+    """
+    DB-first multi-radar WebSocket.
+    Reads latest tracks from PostgreSQL every 1 second.
+    Groups by radar_id and broadcasts:
+    {
+      "type": "db_radar_update",
+      "RADAR_1": [...], "RADAR_2": [...], "RADAR_3": [...], "RADAR_4": [...],
+      "total": N,
+      "ts": "ISO8601"
+    }
+    Frontend connects here to get DB-backed data.
+    """
+    from app.database import AsyncSessionLocal
+    from sqlalchemy import text as sql_text
+
+    await manager.connect(websocket)
+    try:
+        while True:
+            try:
+                async with AsyncSessionLocal() as session:
+                    rows = await session.execute(sql_text("""
+                        SELECT
+                            track_id, lat, lon, altitude, speed_kmh, heading,
+                            signal_dbm, drone_type, status, threat_level,
+                            distance_m, last_updated
+                        FROM radar_tracks
+                        WHERE last_updated > NOW() - INTERVAL '10 seconds'
+                        ORDER BY last_updated DESC
+                        LIMIT 500
+                    """))
+                    cols = ["track_id", "lat", "lon", "altitude", "speed_kmh", "heading",
+                            "signal_dbm", "drone_type", "status", "threat_level",
+                            "distance_m", "last_updated"]
+                    all_tracks = [dict(zip(cols, r)) for r in rows.fetchall()]
+
+                # Group by radar_id (inferred from track_id prefix)
+                buckets: dict[str, list] = {
+                    "RADAR_1": [], "RADAR_2": [], "RADAR_3": [], "RADAR_4": [],
+                }
+                for t in all_tracks:
+                    tid = t.get("track_id", "")
+                    if tid.startswith("RADAR_1"):
+                        buckets["RADAR_1"].append(t)
+                    elif tid.startswith("RADAR_2"):
+                        buckets["RADAR_2"].append(t)
+                    elif tid.startswith("RADAR_3"):
+                        buckets["RADAR_3"].append(t)
+                    elif tid.startswith("RADAR_4"):
+                        buckets["RADAR_4"].append(t)
+                    else:
+                        buckets["RADAR_1"].append(t)  # default
+
+                    # Serialize datetime
+                    if t.get("last_updated"):
+                        t["last_updated"] = str(t["last_updated"])
+
+                await websocket.send_json({
+                    "type":    "db_radar_update",
+                    "RADAR_1": buckets["RADAR_1"],
+                    "RADAR_2": buckets["RADAR_2"],
+                    "RADAR_3": buckets["RADAR_3"],
+                    "RADAR_4": buckets["RADAR_4"],
+                    "total":   len(all_tracks),
+                    "ts":      datetime.now(timezone.utc).isoformat(),
+                })
+
+            except Exception as exc:
+                await websocket.send_json({
+                    "type":  "db_radar_update",
+                    "error": str(exc),
+                    "total": 0,
+                    "ts":    datetime.now(timezone.utc).isoformat(),
+                })
+
+            await asyncio.sleep(1.0)
+
+    except WebSocketDisconnect:
+        manager.disconnect(websocket)
+    except Exception:
+        manager.disconnect(websocket)

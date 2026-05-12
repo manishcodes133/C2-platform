@@ -295,9 +295,14 @@ class RadarSimulator:
                     try:
                         writer.write(frame)
                         await writer.drain()
-                    except Exception:
+                    except (ConnectionResetError, BrokenPipeError, OSError):
+                        # Only remove on fatal connection errors, not transient ones
                         dead.add(writer)
-                self._clients -= dead
+                    except Exception:
+                        pass  # Ignore transient errors — keep client connected
+                if dead:
+                    self._clients -= dead
+                    print(f"[SIM] {self.profile.radar_id}: removed {len(dead)} dead client(s)")
 
             print(
                 f"[SIM] {self.profile.radar_id} → {len(self.targets)} targets"

@@ -279,10 +279,19 @@ export function useAntiDroneData() {
     // Check every 2 seconds if data is stale
     dataTimeoutRef.current = setInterval(() => {
       const timeSinceLastData = Date.now() - lastDataTimestamp.current;
-      const TIMEOUT_MS = 3000;  // 🔥 3 seconds timeout (reduced from 5s for faster clearing)
+      // In SIMULATOR mode, use a longer timeout since data comes via /ws/multi-radar
+      // which updates lastDataTimestamp independently
+      const TIMEOUT_MS = modeRef.current === "SIMULATOR" ? 30000 : 3000;
 
       if (timeSinceLastData > TIMEOUT_MS) {
         console.warn(`[DATA TIMEOUT] No data for ${(timeSinceLastData / 1000).toFixed(1)}s - CLEARING UI`);
+        
+        // In SIMULATOR mode, don't clear targets — data comes via /ws/multi-radar
+        // which is managed by useMultiRadar independently
+        if (modeRef.current === "SIMULATOR") {
+          console.log("[DATA TIMEOUT] SIMULATOR mode — skipping clear (multi-radar WS active)");
+          return;
+        }
         
         setState((prev) => {
           // Only clear if we have data (avoid spam clearing)

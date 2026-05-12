@@ -26,6 +26,7 @@ from app.logging_config import logger
 from app.radar.adapters.simulator_adapter import adapt
 from app.radar.parser import parse_line
 from app.radar.queue import enqueue_nowait
+from app.radar.db_writer import buffer_raw_simulator_track
 
 # ── Radar node definitions ────────────────────────────────────────────────────
 RADAR_NODES: list[dict[str, Any]] = [
@@ -67,8 +68,8 @@ _stats: dict[str, dict[str, Any]] = {
 async def _radar_loop(radar_id: str, host: str, port: int) -> None:
     """
     Persistent TCP client for one radar node.
-    Reconnects automatically on failure.
-    Tags every packet with radar_id before queuing.
+    Uses readline() for clean newline-delimited JSON parsing.
+    Never breaks on timeout — reconnects only on true connection failure.
     """
     st    = _stats[radar_id]
     delay = RECONNECT_DELAY_MIN
@@ -76,11 +77,9 @@ async def _radar_loop(radar_id: str, host: str, port: int) -> None:
     while _running:
         st["connected"] = False
 
+        print(f"[CONNECTING] {radar_id} → {host}:{port}")
         logger.info("multi_sim_client", extra={
-            "event":    "connecting",
-            "radar_id": radar_id,
-            "host":     host,
-            "port":     port,
+            "event": "connecting", "radar_id": radar_id, "host": host, "port": port,
         })
 
         try:
@@ -91,12 +90,7 @@ async def _radar_loop(radar_id: str, host: str, port: int) -> None:
         except (ConnectionRefusedError, OSError, asyncio.TimeoutError) as exc:
             st["last_error"]      = str(exc)
             st["reconnect_count"] += 1
-            logger.warning("multi_sim_client", extra={
-                "event":    "connect_failed",
-                "radar_id": radar_id,
-                "error":    str(exc),
-                "retry_s":  delay,
-            })
+            print(f"[CONNECT FAILED] {radar_id}: {exc} — retry in {delay}s")
             await asyncio.sleep(delay)
             delay = min(delay * 1.5, RECONNECT_DELAY_MAX)
             continue
@@ -108,36 +102,34 @@ async def _radar_loop(radar_id: str, host: str, port: int) -> None:
 
         print(f"[CONNECTED] {radar_id} → {host}:{port}")
         logger.info("multi_sim_client", extra={
-            "event":    "connected",
-            "radar_id": radar_id,
-            "host":     host,
-            "port":     port,
+            "event": "connected", "radar_id": radar_id, "host": host, "port": port,
         })
 
-        buf = ""
+        # ── Persistent stream loop — never exits unless connection drops ──────
+        buf = b""
         try:
             while _running:
+                # Read raw bytes — no timeout, blocks until data arrives
+                # Using wait_for with a long timeout so we can check _running
                 try:
-                    chunk = await asyncio.wait_for(reader.read(4096), timeout=READ_TIMEOUT)
+                    chunk = await asyncio.wait_for(reader.read(65535), timeout=60.0)
                 except asyncio.TimeoutError:
-                    logger.warning("multi_sim_client", extra={
-                        "event":    "read_timeout",
-                        "radar_id": radar_id,
-                    })
-                    break
-
-                if not chunk:
-                    break
-
-                if len(buf) + len(chunk) > MAX_LINE_BYTES * 4:
-                    buf = ""
+                    # No data for 60s — connection may be stale, but don't disconnect
+                    # Just log and continue — the simulator sends at 5Hz so this shouldn't happen
+                    print(f"[KEEPALIVE] {radar_id}: no data for 60s, still connected")
                     continue
 
-                buf += chunk.decode("utf-8", errors="replace")
+                if not chunk:
+                    # True EOF — simulator closed the connection
+                    print(f"[EOF] {radar_id}: simulator closed connection")
+                    break
 
-                while "\n" in buf:
-                    line, buf = buf.split("\n", 1)
-                    line = line.strip()
+                buf += chunk
+
+                # Process all complete newline-delimited frames
+                while b"\n" in buf:
+                    line_bytes, buf = buf.split(b"\n", 1)
+                    line = line_bytes.decode("utf-8", errors="replace").strip()
                     if not line:
                         continue
 
@@ -146,71 +138,44 @@ async def _radar_loop(radar_id: str, host: str, port: int) -> None:
 
                     try:
                         raw = json.loads(line)
-                    except json.JSONDecodeError as exc:
+                    except json.JSONDecodeError:
                         st["parse_errors"] += 1
-                        logger.debug("multi_sim_client", extra={
-                            "event":    "json_error",
-                            "radar_id": radar_id,
-                            "error":    str(exc),
-                        })
                         continue
 
                     if not isinstance(raw, dict):
                         st["parse_errors"] += 1
                         continue
 
-                    # ── Handle frame format (multi-target) or flat track ──────
-                    # Frame format: { "radar_id": "RADAR_1", "targets": [...] }
-                    # Flat format:  { "track_id": "...", "lat": ..., ... }
                     if "targets" in raw and isinstance(raw["targets"], list):
-                        # Pass the WHOLE FRAME to adapt() — it handles Cartesian conversion
                         frame_radar_id = raw.get("radar_id", radar_id)
                         raw["radar_id"] = frame_radar_id
-                        tracks = adapt(raw)  # adapt_cartesian_frame handles position_x_m/y_m
+                        tracks = adapt(raw)
                         print(f"[FRAME] {frame_radar_id}: {len(raw['targets'])} raw → {len(tracks)} adapted")
-                        logger.debug("multi_sim_client", extra={
-                            "event":    "frame_adapted",
-                            "radar_id": frame_radar_id,
-                            "raw_targets": len(raw["targets"]),
-                            "adapted":  len(tracks),
-                        })
                         for track in tracks:
                             track["radar_id"]     = frame_radar_id
                             track["radar_id_tag"] = frame_radar_id
+                            buffer_raw_simulator_track(track)
                             _enqueue_track(track, frame_radar_id, st)
                     else:
-                        # Flat single-track format
                         raw["radar_id"]     = radar_id
                         raw["radar_id_tag"] = radar_id
                         _process_target(raw, radar_id, st)
 
         except (ConnectionResetError, BrokenPipeError, OSError) as exc:
             st["last_error"] = str(exc)
-            logger.warning("multi_sim_client", extra={
-                "event":    "connection_error",
-                "radar_id": radar_id,
-                "error":    str(exc),
-            })
+            print(f"[DISCONNECTED] {radar_id}: {exc}")
         except Exception as exc:
             st["last_error"] = str(exc)
-            logger.error("multi_sim_client", extra={
-                "event":    "unexpected_error",
-                "radar_id": radar_id,
-                "error":    str(exc),
-            })
+            print(f"[ERROR] {radar_id}: {exc}")
         finally:
             st["connected"] = False
+            # Do NOT actively close the writer — let the OS clean up
+            # Actively closing sends FIN which triggers simulator's disconnect handler
             try:
                 writer.close()
-                await writer.wait_closed()
             except Exception:
                 pass
-            logger.info("multi_sim_client", extra={
-                "event":    "disconnected",
-                "radar_id": radar_id,
-                "received": st["packets_received"],
-                "queued":   st["packets_queued"],
-            })
+            print(f"[STREAM ENDED] {radar_id} — will reconnect in {delay}s")
 
         if _running:
             await asyncio.sleep(delay)
@@ -285,44 +250,36 @@ async def start_multi_simulator_client(
 ) -> None:
     """
     Start one asyncio task per radar node.
-    Called when SIMULATOR mode is activated.
-    Automatically sets system mode to SIMULATOR so queue accepts packets.
+    Auto-starts on backend startup — no UI click required.
+    Sets mode to SIMULATOR so queue accepts packets.
     """
     global _running, _tasks
+
     if _running:
-        logger.info("multi_sim_client", extra={"event": "already_running"})
+        print("[INGEST] Already running — skipping duplicate start")
         return
 
-    # 🔥 CRITICAL: Set mode to SIMULATOR so queue accepts source="simulator" packets
+    # 🔥 Force SIMULATOR mode so queue accepts source="simulator" packets
     try:
         import app.core.mode_manager as _mm
-        if _mm._current_mode != "SIMULATOR":
-            _mm._current_mode = "SIMULATOR"
-            print(f"[INGEST] Mode forced to SIMULATOR — queue will accept simulator packets")
+        _mm._current_mode = "SIMULATOR"
+        print("[INGEST] Mode set to SIMULATOR — queue will accept simulator packets")
     except Exception as exc:
-        logger.warning("multi_sim_client", extra={"event": "mode_set_failed", "error": str(exc)})
+        print(f"[INGEST] Mode set failed: {exc}")
 
     _running = True
+    _tasks.clear()
     active_nodes = nodes or RADAR_NODES
 
     for node in active_nodes:
-        print(f"[CONNECTING] {node['radar_id']} → {node['host']}:{node['port']}")
+        print(f"[INGEST] Starting task for {node['radar_id']} → {node['host']}:{node['port']}")
         task = asyncio.create_task(
             _radar_loop(node["radar_id"], node["host"], node["port"]),
             name=f"radar-sim-{node['radar_id']}",
         )
         _tasks.append(task)
-        logger.info("multi_sim_client", extra={
-            "event":    "task_started",
-            "radar_id": node["radar_id"],
-            "host":     node["host"],
-            "port":     node["port"],
-        })
 
-    logger.info("multi_sim_client", extra={
-        "event":       "all_started",
-        "radar_count": len(_tasks),
-    })
+    print(f"[INGEST] {len(_tasks)} radar ingestion tasks started")
 
 
 def stop_multi_simulator_client() -> None:

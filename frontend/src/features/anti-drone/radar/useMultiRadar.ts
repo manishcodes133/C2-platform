@@ -92,12 +92,51 @@ export function useMultiRadar(liveTargets: DroneTarget[], activeMode?: string) {
       try {
         const msg = JSON.parse(ev.data as string);
         if (msg.type === "multi_radar_update" && msg.data) {
-          const data = msg.data as Record<string, DroneTarget[]>;
+          const data = msg.data as Record<string, Record<string, unknown>[]>;
+
+          // Normalize raw WS tracks to DroneTarget shape
+          const normalize = (tracks: Record<string, unknown>[], rid: string): DroneTarget[] =>
+            tracks.map((t) => {
+              const distM = (t.distance_m as number) ?? (t.distance as number) ?? 0;
+              return {
+                // Required DroneTarget fields
+                id:           (t.track_id as string) ?? (t.id as string) ?? "UNKNOWN",
+                lat:          (t.lat as number) ?? 0,
+                lon:          (t.lon as number) ?? 0,
+                speed:        (t.speed_kmh as number) ?? (t.speed as number) ?? 0,
+                heading:      (t.heading as number) ?? 0,
+                altitude:     (t.altitude as number) ?? 0,
+                frequency:    (t.frequency as string) ?? "2.4GHz",
+                signalDbm:    (t.signal_dbm as number) ?? (t.signal_strength as number) ?? -80,
+                doa:          (t.doa as number) ?? 0,
+                doaDelta:     0,
+                confidence:   (t.confidence as number) ?? 0.75,
+                sources:      ["radar"],
+                distance:     distM / 1000,  // metres → km for filter
+                status:       ((t.status as string) ?? "TRACKING") as DroneTarget["status"],
+                path:         [],
+                classification: {
+                  signalType:  ((t.signal_type as string) ?? (t.drone_type as string) ?? "DRONE") as "DRONE" | "WIFI" | "BLUETOOTH" | "UNKNOWN",
+                  isThreat:    (t.threat_level as string) === "HIGH" || (t.threat_level as string) === "CRITICAL",
+                  confidence:  (t.confidence as number) ?? 0.75,
+                  reason:      (t.threat_level as string) ?? "LOW",
+                },
+                hopCount:     0,
+                burstPattern: false,
+                jammed:       false,
+                threatLevel:  ((t.threat_level as string) ?? "LOW") as DroneTarget["threatLevel"],
+                threatScore:  0,
+                radarId:      rid,
+                // Pass through extra fields
+                ...(t as object),
+              } as DroneTarget & { radarId: string };
+            });
+
           radarDataRef.current = {
-            RADAR_1: data.RADAR_1 ?? [],
-            RADAR_2: data.RADAR_2 ?? [],
-            RADAR_3: data.RADAR_3 ?? [],
-            RADAR_4: data.RADAR_4 ?? [],
+            RADAR_1: normalize(data.RADAR_1 ?? [], "RADAR_1"),
+            RADAR_2: normalize(data.RADAR_2 ?? [], "RADAR_2"),
+            RADAR_3: normalize(data.RADAR_3 ?? [], "RADAR_3"),
+            RADAR_4: normalize(data.RADAR_4 ?? [], "RADAR_4"),
           };
           console.log("[MULTI-RADAR] WS DATA:", msg.total_targets, "total targets");
           setRadarDataVersion((v) => v + 1);
@@ -108,7 +147,9 @@ export function useMultiRadar(liveTargets: DroneTarget[], activeMode?: string) {
             status: (data[r.id]?.length ?? 0) > 0 ? "LIVE" : "STANDBY",
           })));
         }
-      } catch { /* ignore parse errors */ }
+      } catch (err) {
+        console.warn("[MULTI-RADAR] WS parse error:", err);
+      }
     };
 
     ws.onerror = () => console.warn("[MULTI-RADAR] WebSocket error");

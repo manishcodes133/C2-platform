@@ -63,6 +63,114 @@ def buffer_track(enriched: dict[str, Any]) -> None:
     _history_buffer.append(enriched)
 
 
+def buffer_raw_simulator_track(raw: dict[str, Any]) -> None:
+    """
+    Buffer a raw simulator track DIRECTLY into the DB writer,
+    bypassing the queue/mode-check pipeline.
+
+    This ensures DB is populated regardless of mode state.
+    Called from multi_simulator_client after adapt().
+    """
+    tid = raw.get("track_id")
+    if not tid:
+        return
+
+    # Build a minimal enriched-compatible dict from raw adapter output
+    track = {
+        "track_id":        tid,
+        "lat":             raw.get("lat", 0.0),
+        "lon":             raw.get("lon", 0.0),
+        "altitude":        raw.get("altitude", 0.0),
+        "speed_kmh":       round(float(raw.get("speed", 0.0)) * 3.6, 2),
+        "heading":         raw.get("heading", 0.0),
+        "signal_strength": raw.get("signal_strength") or raw.get("power_dbm") or -80.0,
+        "drone_type":      raw.get("drone_type", "DRONE"),
+        "status":          raw.get("status", "DETECTED"),
+        "threat_level":    raw.get("threat_level", "LOW"),
+        "distance_m":      raw.get("distance_m") or raw.get("range_m") or 0.0,
+        "is_approaching":  False,
+        "in_restricted_zone": False,
+        "anomalies":       [],
+        "timestamp":       raw.get("timestamp") or datetime.now(timezone.utc).isoformat(),
+        "source":          "simulator",
+        "radar_id":        raw.get("radar_id", "RADAR_1"),
+    }
+
+    _track_buffer[tid] = track
+    _history_buffer.append(track)
+    print(f"[DB BUFFER] {track['radar_id']} | {tid} | lat={track['lat']:.4f} lon={track['lon']:.4f}")
+
+    # 🔥 Feed fusion engine directly so /ws/fusion also gets data
+    try:
+        from app.services.fusion_service import fusion_engine
+        import asyncio
+        loop = asyncio.get_event_loop()
+        if loop.is_running():
+            asyncio.create_task(fusion_engine.ingest_radar({
+                "id":         tid,
+                "lat":        track["lat"],
+                "lon":        track["lon"],
+                "altitude":   track["altitude"],
+                "speed":      float(raw.get("speed", 0.0)),
+                "heading":    track["heading"],
+                "confidence": raw.get("confidence", 0.75),
+                "drone_type": track["drone_type"],
+                "status":     track["status"],
+                "timestamp":  track["timestamp"],
+                "doa":        raw.get("doa", 0.0),
+                "frequency":  raw.get("frequency", "2.4GHz"),
+                "signal_dbm": track["signal_strength"],
+                "radar_id":   track["radar_id"],
+            }))
+    except Exception:
+        pass
+
+    # 🔥 ALSO update the WebSocket multi-radar state directly
+    # This makes the /ws/multi-radar endpoint show data immediately
+    # without waiting for the full queue → processor → fusion pipeline
+    try:
+        from app.routers.anti_drone_router import update_multi_radar_state
+        radar_id = track["radar_id"]
+        # Build a WebSocket-compatible track dict
+        ws_track = {
+            "track_id":    tid,
+            "lat":         track["lat"],
+            "lon":         track["lon"],
+            "altitude":    track["altitude"],
+            "speed_kmh":   track["speed_kmh"],
+            "heading":     track["heading"],
+            "drone_type":  track["drone_type"],
+            "status":      track["status"],
+            "threat_level": track["threat_level"],
+            "distance_m":  track["distance_m"],
+            "timestamp":   track["timestamp"],
+            "radar_id":    radar_id,
+            "signal_strength": track["signal_strength"],
+            "doa":         raw.get("doa", 0.0),
+            "frequency":   raw.get("frequency", "2.4GHz"),
+            "confidence":  raw.get("confidence", 0.75),
+            "signal_type": raw.get("signal_type", "DRONE"),
+        }
+        # Append to existing state (don't replace — accumulate per radar)
+        from app.routers.anti_drone_router import _multi_radar_state
+        if radar_id in _multi_radar_state:
+            # Update existing track or append new one
+            existing = _multi_radar_state[radar_id]
+            updated = False
+            for i, t in enumerate(existing):
+                if t.get("track_id") == tid:
+                    existing[i] = ws_track
+                    updated = True
+                    break
+            if not updated:
+                existing.append(ws_track)
+            # Keep max 200 tracks per radar
+            if len(existing) > 200:
+                _multi_radar_state[radar_id] = existing[-200:]
+    except Exception as exc:
+        print(f"[DB WRITER] WS state update error (non-fatal): {exc}")
+
+
 def buffer_event(event: dict[str, Any]) -> None:
     """Buffer a radar event for batch insert."""
     if event.get("event") == "TRACK_UPDATE":
@@ -268,6 +376,23 @@ async def db_writer_loop() -> None:
     logger.info("db_writer", extra={"event": "writer_started"})
     print(f"[DB WRITER] started — flush every {FLUSH_INTERVAL_SEC}s, retention {HISTORY_RETENTION_DAYS}d")
 
+    # ── Startup DB connectivity test ──────────────────────────────────────────
+    try:
+        async with AsyncSessionLocal() as session:
+            result = await session.execute(text("SELECT current_database(), current_schema()"))
+            db_name, schema = result.fetchone()
+            print(f"[DB WRITER] ✅ Connected to PostgreSQL: db={db_name} schema={schema}")
+            # Verify radar_tracks table exists
+            tbl = await session.execute(text(
+                "SELECT COUNT(*) FROM information_schema.tables "
+                "WHERE table_name='radar_tracks'"
+            ))
+            count = tbl.scalar()
+            print(f"[DB WRITER] radar_tracks table exists: {count > 0}")
+    except Exception as exc:
+        print(f"[DB WRITER] ❌ DB connection FAILED at startup: {exc}")
+        print(f"[DB WRITER] Check DATABASE_URL — inside Docker use 'postgres' not 'localhost'")
+
     while _running:
         await asyncio.sleep(FLUSH_INTERVAL_SEC)
         metrics_tick += 1
@@ -275,6 +400,8 @@ async def db_writer_loop() -> None:
 
         if not _track_buffer and not _history_buffer and not _event_buffer:
             continue  # nothing to write
+
+        print(f"[DB WRITER] Flushing: tracks={len(_track_buffer)} history={len(_history_buffer)} events={len(_event_buffer)}")
 
         try:
             async with AsyncSessionLocal() as session:

@@ -200,6 +200,27 @@ async def db_writer_status() -> dict:
     return get_writer_stats()
 
 
+@app.post("/debug/force-flush")
+async def force_flush() -> dict:
+    """
+    Manually trigger a DB flush right now.
+    Use this to test if DB inserts work without waiting for the 2s cycle.
+    """
+    from app.database import AsyncSessionLocal
+    from sqlalchemy import text
+    from app.radar.db_writer import _flush_tracks, _flush_history, _track_buffer, _history_buffer
+    try:
+        async with AsyncSessionLocal() as session:
+            async with session.begin():
+                t = await _flush_tracks(session)
+                h = await _flush_history(session)
+        print(f"[FORCE FLUSH] tracks={t} history={h}")
+        return {"status": "ok", "tracks_flushed": t, "history_flushed": h}
+    except Exception as exc:
+        print(f"[FORCE FLUSH ERROR] {exc}")
+        return {"status": "error", "error": str(exc), "buffer_tracks": len(_track_buffer), "buffer_history": len(_history_buffer)}
+
+
 @app.get("/system/sim-client")
 async def sim_client_status() -> dict:
     """External simulator TCP client status."""
@@ -526,15 +547,20 @@ async def startup_services() -> None:
     threading.Thread(target=start_tcp_server, daemon=True).start()
     threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
     asyncio.create_task(fusion_broadcast_loop())
-    # Radar TCP server starts in LIVE mode only (via mode_manager)
-    # await start_radar_tcp_server()
     asyncio.create_task(radar_stream_processor())
     asyncio.create_task(channel_manager.heartbeat_loop())
     asyncio.create_task(redis_consumer_loop())
     asyncio.create_task(health_monitor_loop())
     asyncio.create_task(db_writer_loop())
-    # Simulator client starts in SIMULATOR mode only (via mode_manager)
-    # await start_simulator_client()
+
+    # 🔥 AUTO-START multi-radar ingestion — no UI click required
+    # Sets mode to SIMULATOR and connects to all 4 ports immediately
+    try:
+        from app.radar.multi_simulator_client import start_multi_simulator_client
+        await start_multi_simulator_client()
+        print("[STARTUP] Multi-radar ingestion started automatically (ports 9100-9103)")
+    except Exception as exc:
+        print(f"[STARTUP] Multi-radar auto-start failed (simulators may not be running): {exc}")
 
 # @app.on_event("startup")
 # async def startup_services() -> None:
