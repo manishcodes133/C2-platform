@@ -125,7 +125,7 @@ export const radarApi = {
 
 // ── Mode Control API ──────────────────────────────────────────────────────────
 
-export type SystemMode = "DEMO" | "LIVE" | "SIMULATOR";
+export type SystemMode = "LIVE" | "SIMULATOR";
 
 export interface ModeStatus {
   mode: SystemMode;

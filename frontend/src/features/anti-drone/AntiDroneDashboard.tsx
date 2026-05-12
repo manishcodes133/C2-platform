@@ -120,7 +120,7 @@ function p2(n: number) { return String(n).padStart(2, "0"); }
 // ── TOP BAR ───────────────────────────────────────────────────────────────────
 function TopBar({ targets, threat, mode, onMode }: {
   targets: DroneTarget[]; threat: { level: string; score: number };
-  mode: string; onMode: (m: "DEMO" | "LIVE" | "SIMULATOR") => void;
+  mode: string; onMode: (m: "LIVE" | "SIMULATOR") => void;
 }) {
   const now = useUtcClock();
   const tc  = THREAT_C[threat.level] ?? C.cyan;
@@ -184,7 +184,7 @@ function TopBar({ targets, threat, mode, onMode }: {
 
       {/* Mode selector */}
       <div style={{ display: "flex", gap: 4 }}>
-        {(["DEMO", "LIVE", "SIMULATOR"] as const).map((m) => (
+        {(["LIVE", "SIMULATOR"] as const).map((m) => (
           <button key={m} onClick={() => onMode(m)} style={{
             padding: "5px 12px", borderRadius: 5, fontSize: 9, fontWeight: 700, cursor: "pointer",
             border: `1px solid ${mode === m ? C.cyan + "80" : C.border}`,

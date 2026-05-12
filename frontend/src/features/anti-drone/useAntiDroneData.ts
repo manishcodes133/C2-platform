@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { classifySignal, type ClassificationResult } from "./classifySignal";
 
-export type DataMode = "DEMO" | "LIVE" | "SIMULATOR";
+export type DataMode = "LIVE" | "SIMULATOR";
 
 export interface DroneTarget {
   id: string;
@@ -90,9 +90,6 @@ const WS_BASE  = (typeof window !== "undefined" && window.location.hostname !== 
   ? `ws://${window.location.host}`
   : "ws://localhost:8000";
 
-function rand(a: number, b: number) { return a + Math.random() * (b - a); }
-function randInt(a: number, b: number) { return Math.floor(rand(a, b)); }
-
 const FREQ_MHZ: Record<string, number> = { "900MHz": 915, "2.4GHz": 2440, "5.8GHz": 5800 };
 const BW_MHZ:   Record<string, number> = { "900MHz": 12,  "2.4GHz": 22,   "5.8GHz": 38  };
 
@@ -110,43 +107,7 @@ function threatFromConf(confidence: number, dist: number, speed: number): { leve
   };
 }
 
-function freqMatches(targetFreq: string, jammerFreq: string): boolean {
-  return jammerFreq === "ALL BANDS" || targetFreq === jammerFreq;
-}
 
-function makeDrone(id: string): DroneTarget {
-  const angle = Math.random() * 2 * Math.PI;
-  const dist  = rand(0.5, 8);
-  const freq  = ["2.4GHz", "5.8GHz", "900MHz"][randInt(0, 3)];
-  const dbm   = rand(-95, -45);
-  const doa   = randInt(0, 360);
-  const hop   = randInt(0, 6);
-  const burst = Math.random() > 0.5;
-  const lat   = BASE_LAT + dist * 0.009 * Math.sin(angle);
-  const lon   = BASE_LON + dist * 0.009 * Math.cos(angle);
-  const cls   = classifySignal({ freqMhz: FREQ_MHZ[freq] ?? 2440, bandwidthMhz: BW_MHZ[freq] ?? 22, powerDbm: dbm, doaDeltaDeg: rand(0, 15), burstPattern: burst, hopCount: hop, durationSec: rand(1, 30) });
-  const t = threatFromConf(cls.confidence, dist, rand(20, 80));
-  return {
-    id, lat, lon,
-    speed: rand(20, 80), heading: randInt(0, 360), altitude: randInt(30, 400),
-    frequency: freq, signalDbm: dbm, doa, doaDelta: 0,
-    confidence: rand(0.55, 0.99),
-    sources: (["radar", "rf", "vision"] as string[]).filter(() => Math.random() > 0.3),
-    distance: dist, status: "TRACKING", path: [],
-    classification: cls, hopCount: hop, burstPattern: burst, jammed: false,
-    threatLevel: t.level, threatScore: t.score,
-  };
-}
-
-function threatFromTargets(targets: DroneTarget[]): ThreatLevel {
-  const active = targets.filter((t) => t.status !== "NEUTRALIZED");
-  if (!active.length) return { level: "LOW", score: 5 };
-  const maxScore = Math.max(...active.map((t) => t.threatScore));
-  return {
-    score: maxScore,
-    level: maxScore >= 80 ? "CRITICAL" : maxScore >= 60 ? "HIGH" : maxScore >= 35 ? "MEDIUM" : "LOW",
-  };
-}
 
 function logEntry(
   type: EventLog["type"],
@@ -232,45 +193,18 @@ export function useAntiDroneData() {
     threat: { level: "LOW", score: 5 },
     jammerActive: false, jammerFreq: "2.4GHz", jammerRadiusKm: 1.5,
     logs: [],  // Start empty
-    lockedTarget: null, history: [], mode: "DEMO",
+    lockedTarget: null, history: [], mode: "SIMULATOR",
     liveStatus: { fusion: "offline", rf: "offline", radar: "offline", cctv: "offline" },
   });
 
-  const tickRef  = useRef(0);
   const wsRefs   = useRef<Record<string, WebSocket | null>>({ fusion: null, rf: null, radar: null, cctv: null });
   const retryRef = useRef<Record<string, ReturnType<typeof setTimeout> | null>>({});
-  const modeRef  = useRef<DataMode>("DEMO");
+  const modeRef  = useRef<DataMode>("SIMULATOR");
   const lastDataTimestamp = useRef<number>(Date.now());  // 🔥 Track last data received
   const dataTimeoutRef = useRef<ReturnType<typeof setInterval> | null>(null);  // 🔥 Timeout checker
 
-  // ── Initialize demo data when in DEMO mode ─────────────────────────────────
-  useEffect(() => {
-    if (state.mode === "DEMO" && state.targets.length === 0) {
-      console.log("[INIT] Populating initial DEMO data");
-      setState((prev) => ({
-        ...prev,
-        targets: [makeDrone("DRONE_01"), makeDrone("DRONE_02")],
-        radar: { ...prev.radar, detectedCount: 2 },
-        threat: { level: "MEDIUM", score: 45 },
-        logs: [
-          logEntry("DETECTION", "DRONE_01 detected via radar + RF"),
-          logEntry("DETECTION", "DRONE_02 detected via vision")
-        ],
-      }));
-    }
-  }, [state.mode, state.targets.length]);
-
   // 🔥 DATA TIMEOUT MONITOR: Clear stale data in LIVE/SIMULATOR modes ─────────
   useEffect(() => {
-    // Only monitor timeout in LIVE or SIMULATOR modes
-    if (modeRef.current !== "LIVE" && modeRef.current !== "SIMULATOR") {
-      if (dataTimeoutRef.current) {
-        clearInterval(dataTimeoutRef.current);
-        dataTimeoutRef.current = null;
-      }
-      return;
-    }
-
     console.log("[DATA TIMEOUT] Starting timeout monitor for", modeRef.current, "mode");
     
     // Reset timestamp when mode changes
@@ -514,123 +448,6 @@ export function useAntiDroneData() {
     retryRef.current = {};
   }, []);
 
-  // ── Demo simulation tick ───────────────────────────────────────────────────
-  useEffect(() => {
-    const id = setInterval(() => {
-      tickRef.current += 1;
-      const tick = tickRef.current;
-
-      setState((prev) => {
-        // 🔥 STRICT MODE ISOLATION: Demo generator ONLY runs in DEMO mode
-        if (prev.mode !== "DEMO") return prev;
-
-        const newTargets = prev.targets.map((t) => {
-          const rad    = (t.heading * Math.PI) / 180;
-          const step   = (t.speed / 3600) * 0.8 * 0.009;
-          const newLat = t.lat + step * Math.cos(rad);
-          const newLon = t.lon + step * Math.sin(rad);
-          const newDoa = (t.doa + rand(-3, 3) + 360) % 360;
-          const doaDelta = Math.abs(newDoa - t.doa);
-          const newPath: [number, number][] = [...t.path.slice(-20), [newLat, newLon]];
-          const newDist = distKm(newLat, newLon);
-
-          const isJammed = prev.jammerActive && freqMatches(t.frequency, prev.jammerFreq) && newDist < prev.jammerRadiusKm;
-          const powerPenalty = isJammed ? rand(10, 30) : 0;
-          const confPenalty  = isJammed ? 0.3 : 0;
-          const newDbm  = Math.max(-115, Math.min(-30, t.signalDbm + rand(-2, 2) - powerPenalty));
-          const newConf = Math.max(0.05, Math.min(0.99, t.confidence + rand(-0.02, 0.03) - confPenalty));
-          const newHop  = t.hopCount + (Math.random() > 0.85 ? 1 : 0);
-          const cls     = classifySignal({ freqMhz: FREQ_MHZ[t.frequency] ?? 2440, bandwidthMhz: BW_MHZ[t.frequency] ?? 22, powerDbm: newDbm, doaDeltaDeg: doaDelta, burstPattern: t.burstPattern, hopCount: newHop, durationSec: tick * 0.6 });
-          const threat  = threatFromConf(newConf, newDist, t.speed);
-
-          return {
-            ...t, lat: newLat, lon: newLon, path: newPath, distance: newDist,
-            signalDbm: newDbm, doa: newDoa, doaDelta,
-            confidence: newConf, classification: cls, hopCount: newHop,
-            jammed: isJammed,
-            status: isJammed && newConf < 0.2 ? "NEUTRALIZED" : t.status,
-            threatLevel: threat.level, threatScore: threat.score,
-          };
-        });
-
-        let targets = newTargets;
-        const newLogs    = [...prev.logs];
-        const newHistory = [...prev.history];
-
-        if (tick % 15 === 0 && targets.length < 4) {
-          const nid = "SIG_" + String(tick).slice(-3);
-          const nd  = makeDrone(nid);
-          targets   = [...targets, nd];
-          if (!isDuplicate(newLogs, "DETECTION", nid)) {
-            newLogs.unshift(logEntry("DETECTION",
-              `${nid} [${nd.classification.signalType}] ${nd.frequency} conf ${(nd.classification.confidence * 100).toFixed(0)}%`,
-              { source: nd.sources.includes("rf") ? "RF" : "RADAR", targetId: nid, metadata: { frequency: nd.frequency, confidence: nd.classification.confidence } }
-            ));
-          }
-          newHistory.unshift(historyRecord(nd, "DETECTED", nd.sources.includes("rf") ? "rf" : "radar"));
-        }
-        if (tick % 22 === 0 && targets.length > 1) {
-          const removed = targets[targets.length - 1];
-          targets = targets.slice(0, -1);
-          if (!isDuplicate(newLogs, "CLEAR", removed.id)) {
-            newLogs.unshift(logEntry("CLEAR", `Signal lost: ${removed.id} (${removed.frequency})`, { source: "RF", targetId: removed.id }));
-          }
-          newHistory.unshift(historyRecord(removed, "LOST", "rf"));
-        }
-
-        const newThreat = threatFromTargets(targets);
-        if (newThreat.level !== prev.threat.level && !isDuplicate(newLogs, "THREAT")) {
-          newLogs.unshift(logEntry("THREAT",
-            `Threat level: ${prev.threat.level} → ${newThreat.level} (score ${newThreat.score})`,
-            { source: "FUSION", metadata: { prevLevel: prev.threat.level, newLevel: newThreat.level, score: newThreat.score } }
-          ));
-        }
-
-        if (prev.jammerActive) {
-          targets.filter((t) => t.jammed && t.status === "NEUTRALIZED" && !prev.targets.find((pt) => pt.id === t.id && pt.status === "NEUTRALIZED"))
-            .forEach((t) => {
-              if (!isDuplicate(newLogs, "JAMMER", t.id)) {
-                newLogs.unshift(logEntry("JAMMER", `${t.id} NEUTRALIZED on ${t.frequency}`, { source: "JAMMER", targetId: t.id }));
-              }
-            });
-        }
-
-        let lockedTarget = prev.lockedTarget;
-        const highConf = targets.find((t) => t.classification.isThreat && t.status !== "LOCKED" && t.status !== "NEUTRALIZED");
-        if (highConf && !lockedTarget) {
-          targets      = targets.map((t) => t.id === highConf.id ? { ...t, status: "LOCKED" } : t);
-          lockedTarget = highConf.id;
-          if (!isDuplicate(newLogs, "LOCK", highConf.id)) {
-            newLogs.unshift(logEntry("LOCK",
-              `AUTO-LOCK: ${highConf.id} DRONE conf ${(highConf.confidence * 100).toFixed(0)}% via ${highConf.sources.join("+")}`,
-              { source: "FUSION", targetId: highConf.id }
-            ));
-            if (highConf.sources.length >= 2) {
-              newLogs.unshift(logEntry("FUSION",
-                `CONFIRMED DRONE: ${highConf.id} via ${highConf.sources.join(" + ").toUpperCase()}`,
-                { source: "FUSION", targetId: highConf.id }
-              ));
-            }
-          }
-          newHistory.unshift(historyRecord(highConf, "LOCKED", "fusion"));
-        }
-
-        if (lockedTarget && targets.find((t) => t.id === lockedTarget && t.status === "NEUTRALIZED")) {
-          lockedTarget = null;
-        }
-
-        return {
-          ...prev, targets, lockedTarget,
-          radar: { ...prev.radar, sweepAngle: (prev.radar.sweepAngle + 4) % 360, detectedCount: targets.length },
-          threat: newThreat,
-          logs: newLogs.slice(0, 50),
-          history: newHistory.slice(0, 10000),
-        };
-      });
-    }, 600);
-    return () => clearInterval(id);
-  }, []);
-
   // ── Mode switching ─────────────────────────────────────────────────────────
   const setMode = useCallback(async (mode: DataMode) => {
     console.log(`[MODE SWITCH] ${modeRef.current} → ${mode}`);
@@ -663,17 +480,13 @@ export function useAntiDroneData() {
       console.error("[MODE SWITCH] Failed to set backend mode:", err);
     }
 
-    // 🔥 STEP 3: Connect WebSockets ONLY in LIVE or SIMULATOR mode
+    // 🔥 STEP 3: Connect WebSockets in LIVE or SIMULATOR mode
     if (mode === "LIVE" || mode === "SIMULATOR") {
       console.log(`[MODE SWITCH] Connecting WebSockets for ${mode} mode`);
       disconnectAll();  // Disconnect old connections first
       setTimeout(() => {
         (["fusion", "rf", "radar", "cctv"] as const).forEach((ch) => connectWS(ch));
       }, 100);
-    } else {
-      // DEMO mode: disconnect all WebSockets
-      console.log("[MODE SWITCH] Disconnecting all WebSockets for DEMO mode");
-      disconnectAll();
     }
   }, [connectWS, disconnectAll]);
 
@@ -699,7 +512,7 @@ export function useAntiDroneData() {
       return {
         ...prev, jammerActive: true, jammerFreq: freq, targets: suppressedTargets,
         logs: [logEntry("JAMMER", `JAMMER ACTIVATED on ${freq} — suppressing ${neutralized} target(s)`, { source: "JAMMER", metadata: { frequency: freq, affectedTargets: neutralized } }), ...prev.logs].slice(0, 50),
-        history: [{ id: "JAMMER", time: new Date().toLocaleTimeString(), timestamp: new Date().toISOString(), frequency: freq, signalType: "DRONE", confidence: 1, doa: 0, lat: BASE_LAT, lon: BASE_LON, altitude: 0, speed: 0, source: "jammer", status: "JAMMED" }, ...prev.history].slice(0, 10000),
+        history: [{ id: "JAMMER", time: new Date().toLocaleTimeString(), timestamp: new Date().toISOString(), frequency: freq, signalType: "DRONE", confidence: 1, doa: 0, lat: BASE_LAT, lon: BASE_LON, altitude: 0, speed: 0, source: "jammer", status: "JAMMED" as const }, ...prev.history].slice(0, 10000),
       };
     });
   }, []);

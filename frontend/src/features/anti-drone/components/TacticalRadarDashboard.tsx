@@ -171,7 +171,7 @@ function PanelHeader({ title, accent, right }: {
 // ── 1. TOP COMMAND BAR ────────────────────────────────────────────────────────
 function CommandBar({ targets, threat, mode, onMode, onNav }: {
   targets: DroneTarget[]; threat: { level: string; score: number };
-  mode: string; onMode: (m: "DEMO" | "LIVE" | "SIMULATOR") => void;
+  mode: string; onMode: (m: "LIVE" | "SIMULATOR") => void;
   onNav: (v: string) => void;
 }) {
   const now = useUtcClock();
@@ -243,7 +243,7 @@ function CommandBar({ targets, threat, mode, onMode, onNav }: {
 
       {/* Mode selector */}
       <div style={{ display: "flex", gap: 4 }}>
-        {(["DEMO", "LIVE", "SIMULATOR"] as const).map((m) => (
+        {(["LIVE", "SIMULATOR"] as const).map((m) => (
           <button key={m} onClick={() => onMode(m)} style={{
             padding: "5px 12px", borderRadius: 5, fontSize: 9, fontWeight: 700,
             cursor: "pointer", letterSpacing: "0.5px",

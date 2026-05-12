@@ -280,7 +280,7 @@ export default function TacticalMapView({ demoTargets, lockedTarget, onLockTarge
           }}>
             <div style={{ color: accent, fontWeight: 700, marginBottom: 4 }}>DEBUG</div>
             <div>Tracks: {tracks.size} | Hz: {updateHz}</div>
-            <div>WS: {status} | Mode: {isLive ? "LIVE" : "DEMO"}</div>
+            <div>WS: {status} | Mode: {isLive ? "LIVE" : "SIMULATOR"}</div>
             {[...tracks.values()].slice(0, 4).map((t) => (
               <div key={t.track_id} style={{ marginTop: 2, color: muted }}>
                 {t.track_id}: {t.lat.toFixed(4)},{t.lon.toFixed(4)} {t.threat_level}
