@@ -62,3 +62,4 @@ websockets==16.0
 win32_setctime==1.2.0
 wrapt==2.1.2
 xyzservices==2026.3.0
+psutil

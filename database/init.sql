@@ -497,3 +497,116 @@ CREATE TABLE asset_events (
     details JSONB DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- =============================================================================
+-- RADAR INTELLIGENCE TABLES
+-- High-performance time-series storage for Anti-Drone C4ISR
+-- =============================================================================
+
+-- ── radar_tracks: latest state per track (upserted, not appended) ─────────────
+CREATE TABLE IF NOT EXISTS radar_tracks (
+    track_id        VARCHAR(64)  PRIMARY KEY,
+    lat             DOUBLE PRECISION NOT NULL,
+    lon             DOUBLE PRECISION NOT NULL,
+    altitude        DOUBLE PRECISION DEFAULT 0,
+    speed_kmh       DOUBLE PRECISION DEFAULT 0,
+    heading         DOUBLE PRECISION DEFAULT 0,
+    signal_dbm      DOUBLE PRECISION,
+    drone_type      VARCHAR(64)  NOT NULL DEFAULT 'UNKNOWN',
+    status          VARCHAR(32)  NOT NULL DEFAULT 'TRACKED',
+    confidence      DOUBLE PRECISION,
+    threat_level    VARCHAR(16),
+    threat_score    DOUBLE PRECISION,
+    sources         JSONB        DEFAULT '[]'::jsonb,
+    distance_m      DOUBLE PRECISION,
+    is_approaching  BOOLEAN      DEFAULT FALSE,
+    in_restricted_zone BOOLEAN   DEFAULT FALSE,
+    anomalies       JSONB        DEFAULT '[]'::jsonb,
+    first_seen      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    last_updated    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    update_count    INTEGER      DEFAULT 1
+);
+
+CREATE INDEX IF NOT EXISTS idx_radar_tracks_status       ON radar_tracks(status);
+CREATE INDEX IF NOT EXISTS idx_radar_tracks_threat_level ON radar_tracks(threat_level);
+CREATE INDEX IF NOT EXISTS idx_radar_tracks_last_updated ON radar_tracks(last_updated);
+
+-- ── radar_track_history: time-series position log ────────────────────────────
+-- Partitioned by month for efficient range queries and retention cleanup.
+CREATE TABLE IF NOT EXISTS radar_track_history (
+    id          BIGSERIAL,
+    track_id    VARCHAR(64)      NOT NULL,
+    lat         DOUBLE PRECISION NOT NULL,
+    lon         DOUBLE PRECISION NOT NULL,
+    altitude    DOUBLE PRECISION,
+    speed_kmh   DOUBLE PRECISION,
+    heading     DOUBLE PRECISION,
+    signal_dbm  DOUBLE PRECISION,
+    drone_type  VARCHAR(64),
+    status      VARCHAR(32),
+    threat_level VARCHAR(16),
+    recorded_at TIMESTAMPTZ      NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (id, recorded_at)
+) PARTITION BY RANGE (recorded_at);
+
+-- Current + next month partitions
+CREATE TABLE IF NOT EXISTS radar_track_history_2026_04
+    PARTITION OF radar_track_history
+    FOR VALUES FROM ('2026-04-01') TO ('2026-05-01');
+
+CREATE TABLE IF NOT EXISTS radar_track_history_2026_05
+    PARTITION OF radar_track_history
+    FOR VALUES FROM ('2026-05-01') TO ('2026-06-01');
+
+CREATE TABLE IF NOT EXISTS radar_track_history_2026_06
+    PARTITION OF radar_track_history
+    FOR VALUES FROM ('2026-06-01') TO ('2026-07-01');
+
+CREATE TABLE IF NOT EXISTS radar_track_history_2026_07
+    PARTITION OF radar_track_history
+    FOR VALUES FROM ('2026-07-01') TO ('2026-08-01');
+
+CREATE INDEX IF NOT EXISTS idx_rth_track_id    ON radar_track_history_2026_04(track_id);
+CREATE INDEX IF NOT EXISTS idx_rth_recorded_at ON radar_track_history_2026_04(recorded_at);
+CREATE INDEX IF NOT EXISTS idx_rth_track_id_05 ON radar_track_history_2026_05(track_id);
+CREATE INDEX IF NOT EXISTS idx_rth_track_id_06 ON radar_track_history_2026_06(track_id);
+CREATE INDEX IF NOT EXISTS idx_rth_track_id_07 ON radar_track_history_2026_07(track_id);
+
+-- ── radar_events: intelligence event log ─────────────────────────────────────
+CREATE TABLE IF NOT EXISTS radar_events (
+    id          BIGSERIAL    PRIMARY KEY,
+    event_id    VARCHAR(32)  NOT NULL UNIQUE,
+    event_type  VARCHAR(32)  NOT NULL,
+    track_id    VARCHAR(64)  NOT NULL,
+    severity    VARCHAR(16)  NOT NULL DEFAULT 'LOW',
+    description TEXT,
+    detail      TEXT,
+    lat         DOUBLE PRECISION,
+    lon         DOUBLE PRECISION,
+    altitude    DOUBLE PRECISION,
+    speed_kmh   DOUBLE PRECISION,
+    drone_type  VARCHAR(64),
+    threat_level VARCHAR(16),
+    distance_m  DOUBLE PRECISION,
+    occurred_at TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_radar_events_track_id    ON radar_events(track_id);
+CREATE INDEX IF NOT EXISTS idx_radar_events_severity    ON radar_events(severity);
+CREATE INDEX IF NOT EXISTS idx_radar_events_event_type  ON radar_events(event_type);
+CREATE INDEX IF NOT EXISTS idx_radar_events_occurred_at ON radar_events(occurred_at);
+
+-- ── radar_system_metrics: pipeline health snapshots ──────────────────────────
+CREATE TABLE IF NOT EXISTS radar_system_metrics (
+    id              BIGSERIAL    PRIMARY KEY,
+    active_tracks   INTEGER      DEFAULT 0,
+    messages_per_sec DOUBLE PRECISION DEFAULT 0,
+    queue_depth     INTEGER      DEFAULT 0,
+    events_total    INTEGER      DEFAULT 0,
+    dropped_total   INTEGER      DEFAULT 0,
+    latency_ms      DOUBLE PRECISION,
+    recorded_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_rsm_recorded_at ON radar_system_metrics(recorded_at);
