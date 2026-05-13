@@ -31,6 +31,7 @@ import type { TcpClientStatus } from "../api/tcpListener";
 import type { CoveragePoint } from "../api/planning";
 import { useTheme } from "../context/ThemeContext";
 import RFHeatmap from "./RFHeatmap";
+import "leaflet-ellipse";
 
 import {
   ASSET_TYPE_ORDER,
@@ -1078,8 +1079,8 @@ function DFLines({
           triangulation.centroid.lon,
         ],
         [
-          ellipse.major_axis_m,
-          ellipse.minor_axis_m,
+          ellipse.major_axis_m/6,
+          ellipse.minor_axis_m/6,
         ],
         ellipse.angle_deg,
         {
@@ -1417,32 +1418,117 @@ export default function MapView({
       // -------------------------------------
       // CENTROID (strongest)
       // -------------------------------------
+//aditya1
+      // if (
+      //   triangulation.centroid
+      // ) {
+
+      //   points.push([
+      //     triangulation.centroid.lat,
+      //     triangulation.centroid.lon,
+      //     1.0,
+      //   ]);
+      // }
 
       if (
-        triangulation.centroid
-      ) {
+  triangulation.centroid &&
+  triangulation.ellipse
+) {
 
-        points.push([
-          triangulation.centroid.lat,
-          triangulation.centroid.lon,
-          1.0,
-        ]);
-      }
+  const centerLat =
+    triangulation.centroid.lat;
+
+  const centerLon =
+    triangulation.centroid.lon;
+
+  const semiMajor =
+    triangulation.ellipse.major_axis_m / 4;
+
+  const semiMinor =
+    triangulation.ellipse.minor_axis_m / 4;
+
+  const angleRad =
+    -triangulation.ellipse.angle_deg
+    * Math.PI
+    / 180;
+
+  // Generate heat points
+  for (let i = 0; i < 80; i++) {
+
+    // Gaussian-like distribution
+    const r =
+      Math.sqrt(Math.random());
+
+    const theta =
+      Math.random()
+      * 2
+      * Math.PI;
+
+    // Ellipse coordinates
+    let x =
+      r
+      * semiMajor
+      * Math.cos(theta);
+
+    let y =
+      r
+      * semiMinor
+      * Math.sin(theta);
+
+    // Rotate ellipse
+    const xr =
+      x * Math.cos(angleRad)
+      - y * Math.sin(angleRad);
+
+    const yr =
+      x * Math.sin(angleRad)
+      + y * Math.cos(angleRad);
+
+    // Convert meters → lat/lon
+    const lat =
+      centerLat
+      + (yr / 111320);
+
+    const lon =
+      centerLon
+      + (
+        xr /
+        (
+          111320
+          * Math.cos(
+              centerLat
+              * Math.PI
+              / 180
+            )
+        )
+      );
+
+    // Stronger in center
+    const intensity =
+      1 - r;
+
+    points.push([
+      lat,
+      lon,
+      intensity,
+    ]);
+  }
+}
 
       // -------------------------------------
       // INTERSECTIONS
       // -------------------------------------
 
-      triangulation.intersections?.forEach(
-        (p: any) => {
+      // triangulation.intersections?.forEach(
+      //   (p: any) => {
 
-          points.push([
-            p.lat,
-            p.lon,
-            0.7,
-          ]);
-        }
-      );
+      //     points.push([
+      //       p.lat,
+      //       p.lon,
+      //       0.7,
+      //     ]);
+      //   }
+      // );
 
       // -------------------------------------
       // STATIONS
