@@ -33,6 +33,8 @@ def update_station(data: dict):
         "lon": data["lon"],
         "DOA": data["DOA"],
         "freq": data.get("freq"),
+        "power": data.get("power"),
+        "snr": data.get("snr"),
         "timestamp": data["timestamp"],
     }
 

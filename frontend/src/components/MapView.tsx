@@ -30,6 +30,8 @@ import type { HeatCell, RFSignal, TriangulationResult } from "../api/rf";
 import type { TcpClientStatus } from "../api/tcpListener";
 import type { CoveragePoint } from "../api/planning";
 import { useTheme } from "../context/ThemeContext";
+import RFHeatmap from "./RFHeatmap";
+
 import {
   ASSET_TYPE_ORDER,
   ASSET_TYPE_SETTINGS,
@@ -1127,6 +1129,10 @@ function injectAnim() {
  
 //   return null;
 // }
+// const [heatPoints, setHeatPoints] = useState<
+//   [number, number, number][]
+// >([]);
+
 
 function DFLines({
   stations,
@@ -1223,7 +1229,7 @@ function DFLines({
         ellipse.angle_deg,
         {
           color: "#60a5fa",
-          weight: 2,
+          weight: 1,
           fillColor: "#60a5fa",
           fillOpacity: 0.15,
           dashArray: "12 8",
@@ -1504,8 +1510,14 @@ export default function MapView({
   const [triangulationData, setTriangulationData] =
   useState<BackendTriangulation | null>(null);
 
+  const [heatPoints, setHeatPoints] = useState<
+  [number, number, number][]
+>([]);
+
+
   useEffect(() => {
 
+ 
   const ws = new WebSocket(
     "ws://localhost:8000/ws/rf"
   );
@@ -1530,9 +1542,166 @@ export default function MapView({
 
       if (msg.type === "triangulation") {
 
-        setTriangulationData(msg.data);
+              const triangulation = msg.data;
 
+      // existing state
+      setTriangulationData(
+        triangulation
+      );
+
+      // =====================================
+      // HEATMAP POINTS
+      // =====================================
+
+      const points: [
+        number,
+        number,
+        number
+      ][] = [];
+
+      // -------------------------------------
+      // CENTROID (strongest)
+      // -------------------------------------
+
+      if (
+        triangulation.centroid
+      ) {
+
+        points.push([
+          triangulation.centroid.lat,
+          triangulation.centroid.lon,
+          1.0,
+        ]);
       }
+
+      // -------------------------------------
+      // INTERSECTIONS
+      // -------------------------------------
+
+      triangulation.intersections?.forEach(
+        (p: any) => {
+
+          points.push([
+            p.lat,
+            p.lon,
+            0.7,
+          ]);
+        }
+      );
+
+      // -------------------------------------
+      // STATIONS
+      // -------------------------------------
+
+    triangulation.stations?.forEach(
+  (s: any) => {
+
+    // =====================================
+    // Normalize power
+    // =====================================
+
+    const powerNorm =
+      Math.min(
+        1,
+        Math.max(
+          0,
+          (100 - Math.abs(s.power ?? -100))
+            / 40
+        )
+      );
+
+    // =====================================
+    // Normalize SNR
+    // =====================================
+
+    const snrNorm =
+      Math.min(
+        1,
+        (s.snr ?? 0) / 40
+      );
+
+    // =====================================
+    // Combined RF confidence
+    // =====================================
+
+    const intensity =
+      (powerNorm * 0.7)
+      + (snrNorm * 0.3);
+
+    points.push([
+      s.lat,
+      s.lon,
+      intensity,
+    ]);
+  }
+);
+
+      // =====================================
+      // APPEND HISTORY
+      // =====================================
+
+      setHeatPoints(prev => [
+
+        ...prev,
+
+        ...points,
+
+      ].slice(-500));
+      // setHeatPoints(points);
+    }
+
+    // =========================================
+    // DF READINGS
+    // =========================================
+
+    if (msg.type === "df_reading") {
+
+      const df = msg.data;
+
+      // optional:
+      // create live RF energy
+
+      const intensity =
+        Math.min(
+          1,
+          Math.abs(df.power) / 100
+        );
+
+      // setHeatPoints(prev => [
+
+      //   ...prev,
+
+      //   [
+      //     df.lat,
+      //     df.lon,
+      //     intensity,
+      //   ],
+
+      // ].slice(-500));
+      setHeatPoints(prev => {
+
+  const next: [
+    number,
+    number,
+    number
+  ][] = [
+
+    ...prev,
+
+    [
+      df.lat,
+      df.lon,
+      intensity,
+    ],
+  ];
+
+  return next.slice(-500);
+});
+    }
+
+      //   setTriangulationData(msg.data);
+
+      // }
 
     } catch (err) {
 
@@ -2137,7 +2306,12 @@ console.log("STATIONS:", stations);
   doubleClickZoom={true}
   touchZoom={true}
   style={{ height: "100%", width: "100%" }}
+  
 >
+
+    <RFHeatmap
+    points={heatPoints}
+  />
         <MapCenterController
           center={mapCenter}
           onZoomChange={setMapZoom}
