@@ -989,151 +989,6 @@ function injectAnim() {
  
 
 
-
-// function DFLines({
-//   stations,
-//   systemIds,
-// }: {
-//   stations: Station[];
-//   systemIds: string[];
-// }) {
-//   const map = useMap();
-//   const groupRef = useRef<L.LayerGroup | null>(null);
- 
-//   useEffect(() => {
-//     injectAnim();
-//     if (groupRef.current) map.removeLayer(groupRef.current);
-//     const group = L.layerGroup().addTo(map);
-//     groupRef.current = group;
- 
-//     // ── 1. Geodesic bearing lines per station ─────────────────────────────
-//     stations.forEach((st) => {
-//       if (isNaN(st.bearing)) return;
-//       const color = systemColor(st.system_id, systemIds);
-//       const coords = getBearingLine(st.lat, st.lon, st.bearing, 150);
- 
-//       const line = L.polyline(coords, {
-//         color,
-//         weight: 2.5,
-//         opacity: 0.9,
-//         dashArray: "8 5",
-//       });
-//       line.on("add", () => {
-//         const el = (line as any)._path as SVGPathElement | undefined;
-//         if (el) el.classList.add("df-line");
-//       });
-//       line.addTo(group);
-//     });
- 
-//     // ── 2. Triangulation ──────────────────────────────────────────────────
-//     const validStations = stations.filter((st) => !isNaN(st.bearing));
-//     if (validStations.length >= 2) {
-//       const { intersections, centroid } = triangulate(validStations);
- 
-//       // Yellow circle markers at each pairwise intersection
-//       intersections.forEach((pt) => {
-//         L.circleMarker([pt.lat, pt.lng], {
-//           radius: 6,
-//           color: "#facc15",
-//           fillColor: "#facc15",
-//           fillOpacity: 0.85,
-//           weight: 2,
-//         })
-//           .bindTooltip("Intersection", { className: "df-tooltip" })
-//           .addTo(group);
-//       });
- 
-//       if (centroid) {
-//         // Dashed lines from each station to centroid
-//         validStations.forEach((st) => {
-//           L.polyline(
-//             [
-//               [st.lat, st.lon],
-//               [centroid.lat, centroid.lng],
-//             ],
-//             {
-//               color: "#ef444466",
-//               weight: 1.5,
-//               dashArray: "4 6",
-//             },
-//           ).addTo(group);
-//         });
-
-//           // ==============================
-//   // RF ERROR ELLIPSE
-//   // ==============================
-
-//   if (intersections.length >= 2) {
-//     const lats = intersections.map((p) => p.lat);
-//     const lngs = intersections.map((p) => p.lng);
-
-//     const latSpread = Math.max(...lats) - Math.min(...lats);
-//     const lngSpread = Math.max(...lngs) - Math.min(...lngs);
-
-//     // Convert degrees → meters
-//     const majorAxis =
-//       Math.max(latSpread, lngSpread) * 111000 * 1.8;
-
-//     const minorAxis =
-//       Math.min(latSpread, lngSpread) * 111000 * 1.2;
-
-//     // Estimate orientation angle
-//     const dx = lngs[lngs.length - 1] - lngs[0];
-//     const dy = lats[lats.length - 1] - lats[0];
-
-//     const angle =
-//       (Math.atan2(dy, dx) * 180) / Math.PI;
-
-//     // @ts-ignore
-//     const ellipse = L.ellipse(
-//       [centroid.lat, centroid.lng],
-//       [majorAxis, minorAxis],
-//       angle,
-//       {
-//         color: "#60a5fa",
-//         weight: 2,
-//         fillColor: "#60a5fa",
-//         fillOpacity: 0.15,
-//         dashArray: "12 8",
-//       },
-//     );
-
-//     ellipse.on("add", () => {
-//       const el = (ellipse as any)._path as SVGPathElement;
-//       if (el) {
-//         el.classList.add("rf-ellipse");
-//       }
-//     });
-
-//     ellipse.addTo(group);
- 
-//         // Triangle polygon when 3 stations
-//         if (validStations.length >= 3 && intersections.length >= 3) {
-//           L.polygon(
-//             intersections.map((p) => [p.lat, p.lng] as [number, number]),
-//             {
-//               color: "#ef4444",
-//               weight: 1.5,
-//               fillColor: "#ef4444",
-//               fillOpacity: 0.07,
-//             },
-//           ).addTo(group);
-//         }
-//       }
-//     }
- 
-//     return () => {
-//       map.removeLayer(group);
-//     };
-//   }, [stations, systemIds, map]);
- 
-//   return null;
-// }
-// const [heatPoints, setHeatPoints] = useState<
-//   [number, number, number][]
-// >([]);
-
-
 function DFLines({
   stations,
   systemIds,
@@ -1593,48 +1448,48 @@ export default function MapView({
       // STATIONS
       // -------------------------------------
 
-    triangulation.stations?.forEach(
-  (s: any) => {
+//     triangulation.stations?.forEach(
+//   (s: any) => {
 
-    // =====================================
-    // Normalize power
-    // =====================================
+//     // =====================================
+//     // Normalize power
+//     // =====================================
 
-    const powerNorm =
-      Math.min(
-        1,
-        Math.max(
-          0,
-          (100 - Math.abs(s.power ?? -100))
-            / 40
-        )
-      );
+//     const powerNorm =
+//       Math.min(
+//         1,
+//         Math.max(
+//           0,
+//           (100 - Math.abs(s.power ?? -100))
+//             / 40
+//         )
+//       );
 
-    // =====================================
-    // Normalize SNR
-    // =====================================
+//     // =====================================
+//     // Normalize SNR
+//     // =====================================
 
-    const snrNorm =
-      Math.min(
-        1,
-        (s.snr ?? 0) / 40
-      );
+//     const snrNorm =
+//       Math.min(
+//         1,
+//         (s.snr ?? 0) / 40
+//       );
 
-    // =====================================
-    // Combined RF confidence
-    // =====================================
+//     // =====================================
+//     // Combined RF confidence
+//     // =====================================
 
-    const intensity =
-      (powerNorm * 0.7)
-      + (snrNorm * 0.3);
+//     const intensity =
+//       (powerNorm * 0.7)
+//       + (snrNorm * 0.3);
 
-    points.push([
-      s.lat,
-      s.lon,
-      intensity,
-    ]);
-  }
-);
+//     points.push([
+//       s.lat,
+//       s.lon,
+//       intensity,
+//     ]);
+//   }
+// );
 
       // =====================================
       // APPEND HISTORY
@@ -1654,50 +1509,63 @@ export default function MapView({
     // DF READINGS
     // =========================================
 
-    if (msg.type === "df_reading") {
+//     if (msg.type === "df_reading") {
 
-      const df = msg.data;
+//       const df = msg.data;
 
-      // optional:
-      // create live RF energy
+//       // optional:
+//       // create live RF energy
 
-      const intensity =
-        Math.min(
-          1,
-          Math.abs(df.power) / 100
-        );
+//       const intensity =
+//         Math.min(
+//           1,
+//           Math.abs(df.power) / 100
+//         );
 
-      // setHeatPoints(prev => [
+//       // setHeatPoints(prev => [
 
-      //   ...prev,
+//       //   ...prev,
 
-      //   [
-      //     df.lat,
-      //     df.lon,
-      //     intensity,
-      //   ],
+//       //   [
+//       //     df.lat,
+//       //     df.lon,
+//       //     intensity,
+//       //   ],
 
-      // ].slice(-500));
-      setHeatPoints(prev => {
+//       // ].slice(-500));
+//       setHeatPoints(prev => {
 
-  const next: [
-    number,
-    number,
-    number
-  ][] = [
+//   const next: [
+//     number,
+//     number,
+//     number
+//   ][] = [
 
-    ...prev,
+//     ...prev,
 
-    [
-      df.lat,
-      df.lon,
-      intensity,
-    ],
-  ];
+//     [
+//       df.lat,
+//       df.lon,
+//       intensity,
+//     ],
+//   ];
 
-  return next.slice(-500);
-});
-    }
+//   return next.slice(-500);
+// });
+//     }
+
+if (msg.type === "df_reading") {
+
+  const df = msg.data;
+
+  const intensity =
+    Math.min(
+      1,
+      Math.abs(df.power) / 100
+    );
+
+  // no heatmap update here
+}
 
       //   setTriangulationData(msg.data);
 
