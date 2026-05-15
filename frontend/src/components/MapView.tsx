@@ -1085,7 +1085,7 @@ function DFLines({
         ellipse.angle_deg,
         {
           color: "#60a5fa",
-          weight: 1,
+          weight: 0,  //dashed line
           fillColor: "#60a5fa",
           fillOpacity: 0.15,
           dashArray: "12 8",
@@ -1442,10 +1442,10 @@ export default function MapView({
     triangulation.centroid.lon;
 
   const semiMajor =
-    triangulation.ellipse.major_axis_m / 4;
+    triangulation.ellipse.major_axis_m / 6.5;
 
   const semiMinor =
-    triangulation.ellipse.minor_axis_m / 4;
+    triangulation.ellipse.minor_axis_m / 6.5;
 
   const angleRad =
     -triangulation.ellipse.angle_deg
