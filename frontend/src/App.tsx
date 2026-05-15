@@ -24,7 +24,9 @@ const DeviceSelectorPage = lazy(() => import("./pages/operator/DeviceSelectorPag
 const VehicleTrackingPage = lazy(() => import("./pages/operator/VehicleTrackingPage"));
 const ForbiddenPage = lazy(() => import("./pages/ForbiddenPage"));
 const AlertDashboard = lazy(() => import("./features/alertPanel/pages/AlertDashboard"));
-
+const ReportingDashboard = lazy(
+  () => import("./features/reporting/pages/ReportingDashboard")
+);
 
 function RouteFallback() {
   return <div style={{ minHeight: "100vh", background: "#071120" }} />;
@@ -205,6 +207,27 @@ export default function App() {
     </ProtectedRoute>
   }
 />
+
+
+<Route
+  path="/operator/reporting"
+  element={
+    <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+      <ReportingDashboard />
+    </ProtectedRoute>
+  }
+/>
+
+<Route
+  path="/admin/reporting"
+  element={
+    <ProtectedRoute requiredRoles={["ADMIN"]}>
+      <ReportingDashboard />
+    </ProtectedRoute>
+  }
+/>
+
+
             <Route
               path="/operator/tcp-client"
               element={

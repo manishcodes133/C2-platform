@@ -12,6 +12,7 @@ import {
   Signal,
   Antenna, Truck,
   Bell,
+  BarChart3,
 } from "lucide-react";
 
 type SidebarProps = {
@@ -249,6 +250,7 @@ export default function Sidebar({
             {navItem("/admin/users", "Identity & Access", Users)}
             {navItem("/admin/assets", "Assets & Systems", Database)}
             {navItem("/admin/geospatial", "Geospatial", Map)}
+            {navItem("/admin/reporting", "Reporting ", BarChart3)}
           </>
         )}
 
@@ -261,9 +263,10 @@ export default function Sidebar({
               LayoutDashboard
             )}
             {navItem("/operator/dashboard", "Operator Dashboard", Radio)}
-            {navItem("/operator/alerts", "Alerts", Bell, 5)}
+            {navItem("/operator/alerts", "Alerts", Bell)}
             {navItem("/operator/map", "Tactical Map", Map)}
             {navItem("/operator/signal-analyzer", "Signal Analyzer", Signal)}
+            {navItem("/operator/reporting", "Reporting Dashboard", BarChart3)}
           </>
         )}
 
