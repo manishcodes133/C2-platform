@@ -36,6 +36,7 @@ import {
 import { DFProvider } from "../../features/df-intelligence/context/DFContext";
 import { getLiveVehicles } from "../../api/vehicles";
 import { mapVehicleToAsset } from "../../features/vehicle-tracking/utils";
+import { getGeofences, type GeofenceRecord } from "../../api/geofences";
 
 // ============================================================================
 // DF BEARING UTILITIES & TYPES
@@ -253,6 +254,9 @@ export default function OperatorMapPage() {
 
   const [assets, setAssets] = useState<AssetRecord[]>([]);
   const [vehicleAssets, setVehicleAssets] = useState<AssetRecord[]>([]);
+  const [geofencePolygons, setGeofencePolygons] = useState<
+    { id: string; name: string; positions: [number, number][]; severity: string; zone_type: string }[]
+  >([]);
   const [jammerProfiles, setJammerProfiles] = useState<JammerProfileRecord[]>(
     [],
   );
@@ -601,6 +605,31 @@ export default function OperatorMapPage() {
         );
       } catch {
         // Non-fatal — vehicles simply won't appear on the tactical map
+      }
+
+      // Load persistent geofences from backend
+      try {
+        const gfRes = await getGeofences(true);
+        setGeofencePolygons(
+          gfRes.data
+            .filter((gf) => gf.boundary_geojson)
+            .map((gf) => {
+              const geo = JSON.parse(gf.boundary_geojson);
+              // GeoJSON coordinates are [lon, lat] — Leaflet needs [lat, lon]
+              const coords: [number, number][] = (geo.coordinates?.[0] ?? []).map(
+                (c: number[]) => [c[1], c[0]] as [number, number]
+              );
+              return {
+                id: gf.id,
+                name: gf.name,
+                positions: coords,
+                severity: gf.severity,
+                zone_type: gf.zone_type,
+              };
+            })
+        );
+      } catch {
+        // Non-fatal — geofences won't render but map still works
       }
     } catch (err: any) {
       if (err?.response?.status === 401) {
@@ -1327,6 +1356,7 @@ export default function OperatorMapPage() {
                 initialShowAlerts={false}
                 initialShowSignals={false}
                 mapHeight={OPERATOR_MAP_PANEL_HEIGHT}
+                geofencePolygons={geofencePolygons}
               />
             </DFProvider>
           </div>

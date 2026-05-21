@@ -36,7 +36,7 @@ export const metersToKmInput = (value: number | null | undefined) => {
 };
 
 export const kmInputToMeters = (value: string) => {
-  const trimmed = value.trim();
+  const trimmed = value.trim(); 
   if (!trimmed) {
     return undefined;
   }

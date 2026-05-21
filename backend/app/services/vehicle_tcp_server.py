@@ -33,6 +33,16 @@ _last_insert_lock = threading.Lock()
 _device_asset_cache: dict[str, str] = {}
 _cache_lock = threading.Lock()
 
+# Geofence state tracker: asset_id → set of geofence_ids the asset is currently inside
+# Used to detect ENTRY/EXIT transitions (only alert on state change, not every packet)
+_asset_geofence_state: dict[str, set[str]] = {}
+_geofence_state_lock = threading.Lock()
+
+# Throttle geofence checks: one check per asset per N seconds
+GEOFENCE_CHECK_INTERVAL_SECONDS = 3
+_last_geofence_check: dict[str, float] = {}
+_geofence_check_lock = threading.Lock()
+
 
 # ---------------------------------------------------------------------------
 # Background cleanup
@@ -183,6 +193,134 @@ def _handle_client(conn: socket.socket, addr) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Geofence realtime check (runs after live status upsert)
+# ---------------------------------------------------------------------------
+
+def _check_geofences(db, asset_id: str, lat: float, lon: float, asset_name: str) -> None:
+    """
+    Check if asset is inside any active geofence.
+    Compare with previous state to detect ENTRY/EXIT transitions.
+    Only fires alerts on state CHANGE — not on every packet.
+    """
+    now = time.monotonic()
+
+    # Throttle: don't check more than once per GEOFENCE_CHECK_INTERVAL_SECONDS
+    with _geofence_check_lock:
+        last_check = _last_geofence_check.get(asset_id, 0.0)
+        if (now - last_check) < GEOFENCE_CHECK_INTERVAL_SECONDS:
+            return
+        _last_geofence_check[asset_id] = now
+
+    try:
+        result = db.execute(
+            text("""
+                SELECT id, name, severity, alert_on_entry, alert_on_exit
+                FROM geofences
+                WHERE is_active = TRUE
+                  AND ST_Within(
+                      ST_SetSRID(ST_MakePoint(:lon, :lat), 4326),
+                      ST_SetSRID(boundary::geometry, 4326)
+                  )
+            """),
+            {"lat": lat, "lon": lon},
+        )
+        current_fences = {str(row.id): row for row in result.fetchall()}
+    except Exception as exc:
+        # Non-fatal — don't break telemetry flow
+        print(f"⚠️ Geofence check error: {exc}")
+        return
+
+    current_ids = set(current_fences.keys())
+
+    with _geofence_state_lock:
+        previous_ids = _asset_geofence_state.get(asset_id, set())
+
+        # Detect ENTRY (new fences the asset just entered)
+        entered = current_ids - previous_ids
+        # Detect EXIT (fences the asset just left)
+        exited = previous_ids - current_ids
+
+        # Update state
+        _asset_geofence_state[asset_id] = current_ids
+
+    # Fire alerts for transitions
+    from app.core.websocket_manager import manager
+
+    for fence_id in entered:
+        fence = current_fences[fence_id]
+        if fence.alert_on_entry:
+            alert = {
+                "type": "geofence_violation",
+                "data": {
+                    "asset_id": asset_id,
+                    "asset_name": asset_name,
+                    "geofence_id": fence_id,
+                    "geofence_name": fence.name,
+                    "violation_type": "ENTRY",
+                    "severity": fence.severity,
+                    "latitude": lat,
+                    "longitude": lon,
+                },
+            }
+            manager.send_from_thread(alert)
+            print(f"🚨 GEOFENCE ENTRY: {asset_name} → {fence.name}")
+
+            # Record violation in DB
+            try:
+                db.execute(
+                    text("""
+                        INSERT INTO geofence_violations
+                            (geofence_id, asset_id, violation_type, location, detected_at)
+                        VALUES (
+                            :gid, :aid, 'ENTRY',
+                            ST_MakePoint(:lon, :lat)::geography,
+                            NOW()
+                        )
+                    """),
+                    {"gid": fence_id, "aid": asset_id, "lon": lon, "lat": lat},
+                )
+                db.commit()
+            except Exception:
+                db.rollback()
+
+    for fence_id in exited:
+        # We don't have the fence row anymore (it's not in current_fences)
+        # but we can still record the exit
+        alert = {
+            "type": "geofence_violation",
+            "data": {
+                "asset_id": asset_id,
+                "asset_name": asset_name,
+                "geofence_id": fence_id,
+                "geofence_name": "Zone",
+                "violation_type": "EXIT",
+                "severity": "MEDIUM",
+                "latitude": lat,
+                "longitude": lon,
+            },
+        }
+        manager.send_from_thread(alert)
+        print(f"🚨 GEOFENCE EXIT: {asset_name} left zone {fence_id[:8]}")
+
+        try:
+            db.execute(
+                text("""
+                    INSERT INTO geofence_violations
+                        (geofence_id, asset_id, violation_type, location, detected_at)
+                    VALUES (
+                        :gid, :aid, 'EXIT',
+                        ST_MakePoint(:lon, :lat)::geography,
+                        NOW()
+                    )
+                """),
+                {"gid": fence_id, "aid": asset_id, "lon": lon, "lat": lat},
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+
+
+# ---------------------------------------------------------------------------
 # Packet processor
 # ---------------------------------------------------------------------------
 
@@ -285,6 +423,9 @@ def _process_packet(line: str) -> None:
         )
 
         db.commit()
+
+        # ── Geofence realtime check (after successful commit) ─────────────
+        _check_geofences(db, asset_id, latitude, longitude, device_code)
 
     except Exception as exc:
         db.rollback()

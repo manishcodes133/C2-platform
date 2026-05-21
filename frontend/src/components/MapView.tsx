@@ -149,6 +149,15 @@ type Props = {
     name: string;
     power: number;
   }[];
+
+  /** Persistent geofence polygons loaded from backend (separate from tactical drawings) */
+  geofencePolygons?: {
+    id: string;
+    name: string;
+    positions: [number, number][];
+    severity: string;
+    zone_type: string;
+  }[];
 };
 
 export type JammerControlConfig = {
@@ -1299,6 +1308,7 @@ export default function MapView({
   triangulation = null,
   dfBearingLines = [],
   dfSensorMarkers = [],
+  geofencePolygons = [],
   assetConnectionMode = "none",
   mapHeight = "500px",
   showOnlyDirectionFinders = false,
@@ -2980,6 +2990,30 @@ console.log("STATIONS:", stations);
                 </div>
               </Popup>
             </CircleMarker>
+          ))}
+
+        {/* ── PERSISTENT GEOFENCE POLYGONS (from backend, separate from tactical drawings) ── */}
+        {geofencePolygons &&
+          geofencePolygons.map((gf) => (
+            <Polygon
+              key={`geofence-${gf.id}`}
+              positions={gf.positions}
+              pathOptions={{
+                color: gf.severity === "CRITICAL" ? "#ef4444" : gf.severity === "HIGH" ? "#f97316" : "#eab308",
+                weight: 2.5,
+                dashArray: "8 4",
+                fillColor: gf.severity === "CRITICAL" ? "#ef4444" : gf.severity === "HIGH" ? "#f97316" : "#eab308",
+                fillOpacity: 0.08,
+              }}
+            >
+              <Popup>
+                <div style={{ color: "#f8fafc", background: "rgba(15,23,42,0.95)", padding: 8, borderRadius: 6 }}>
+                  <strong style={{ color: "#f97316" }}>{gf.name}</strong>
+                  <br />
+                  Type: {gf.zone_type} | Severity: {gf.severity}
+                </div>
+              </Popup>
+            </Polygon>
           ))}
       </MapContainer>
 

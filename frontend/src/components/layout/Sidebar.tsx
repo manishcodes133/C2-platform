@@ -249,6 +249,7 @@ export default function Sidebar({
             {navItem("/admin/users", "Identity & Access", Users)}
             {navItem("/admin/assets", "Assets & Systems", Database)}
             {navItem("/admin/geospatial", "Geospatial", Map)}
+            {navItem("/admin/geofences", "Geofences", Map)}
           </>
         )}
 
