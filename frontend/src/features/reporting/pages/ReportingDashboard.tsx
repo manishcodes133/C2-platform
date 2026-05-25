@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useState } from "react";
 import Sidebar from "../../../components/layout/Sidebar";
 import Topbar from "../../../components/layout/Topbar";
 import { ThemeContext } from "../../../context/ThemeContext";
-
+import { useNavigate } from "react-router-dom";
 import FilterBar from "../components/FilterBar";
 import SummaryCards from "../components/SummaryCards";
 import ModuleAlerts from "../components/ModuleAlerts";
@@ -27,6 +27,7 @@ export default function ReportingDashboard() {
   const [data, setData] = useState<ReportingDashboardResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [filters, setFilters] = useState<DashboardFilters>({});
+  const navigate = useNavigate();
 
   const loadDashboard = useCallback(
     async (appliedFilters: DashboardFilters = {}) => {
@@ -79,15 +80,17 @@ export default function ReportingDashboard() {
         <Sidebar isExpanded={isSidebarExpanded} />
       </aside>
 
-      <main
-        style={{
-          height: "100vh",
-          overflow: "hidden",
-          display: "flex",
-          flexDirection: "column",
-          minWidth: 0,
-        }}
-      >
+     <main
+  style={{
+    flex: 1,
+    width: "100%",
+    height: "100vh",
+    overflow: "hidden",
+    display: "flex",
+    flexDirection: "column",
+    minWidth: 0,
+  }}
+>
         <Topbar
           isSidebarVisible={isSidebarExpanded}
           onToggleSidebar={() => setSidebarExpanded((prev) => !prev)}
@@ -103,55 +106,81 @@ export default function ReportingDashboard() {
               : "linear-gradient(180deg, #f8fafc 0%, #eef4fb 100%)",
           }}
         >
-          <div
-            style={{
-              marginBottom: 18,
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "flex-start",
-              gap: 12,
-            }}
-          >
-            <div>
-              <h1
-                style={{
-                  margin: 0,
-                  fontSize: 24,
-                  fontWeight: 900,
-                  color: theme.colors.textPrimary,
-                  letterSpacing: "-0.4px",
-                }}
-              >
-                Reporting Dashboard
-              </h1>
+      <div
+  style={{
+    marginBottom: 18,
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 12,
+    width: "100%",
+  }}
+>
+  <div style={{ minWidth: 0 }}>
+    <h1
+      style={{
+        margin: 0,
+        fontSize: 24,
+        fontWeight: 900,
+        color: theme.colors.textPrimary,
+        letterSpacing: "-0.4px",
+      }}
+    >
+      Reporting Dashboard
+    </h1>
+  </div>
 
-              <p
-                style={{
-                  margin: "4px 0 0",
-                  color: theme.colors.textSecondary,
-                  fontSize: 13,
-                }}
-              ></p>
-            </div>
+  <div
+    style={{
+      display: "flex",
+      alignItems: "center",
+      gap: 12,
+      flexShrink: 0,
+    }}
+  >
+    <button
+      onClick={() => navigate("/operator/reporting/create")}
+      style={{
+        height: 44,
+        padding: "0 18px",
+        borderRadius: 12,
+        border: `1px solid ${theme.colors.primary}`,
+        background: `linear-gradient(135deg, ${theme.colors.primary}, rgba(37,99,235,0.85))`,
+        color: "#ffffff",
+        fontWeight: 900,
+        fontSize: 13,
+        cursor: "pointer",
+        whiteSpace: "nowrap",
+        boxShadow: isDark
+          ? `0 0 24px ${
+              theme.colors.primaryGlow || "rgba(17,193,202,0.35)"
+            }`
+          : "0 10px 24px rgba(37,99,235,0.18)",
+      }}
+    >
+      + Create Report
+    </button>
 
-            {loading && (
-              <div
-                style={{
-                  fontSize: 12,
-                  color: theme.colors.primary,
-                  fontWeight: 700,
-                  padding: "8px 12px",
-                  borderRadius: 999,
-                  border: `1px solid ${theme.colors.border}`,
-                  background: isDark
-                    ? "rgba(17,193,202,0.08)"
-                    : "rgba(255,255,255,0.8)",
-                }}
-              >
-                Syncing...
-              </div>
-            )}
-          </div>
+    {loading && (
+      <div
+        style={{
+          fontSize: 12,
+          color: theme.colors.primary,
+          fontWeight: 700,
+          padding: "8px 12px",
+          borderRadius: 999,
+          border: `1px solid ${theme.colors.border}`,
+          background: isDark
+            ? "rgba(17,193,202,0.08)"
+            : "rgba(255,255,255,0.8)",
+          whiteSpace: "nowrap",
+        }}
+      >
+        Syncing...
+      </div>
+    )}
+  </div>
+</div>
 
           <FilterBar
             filters={filters}

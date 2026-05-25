@@ -1,28 +1,57 @@
 import { useContext, useState } from "react";
 import { Download, FileText, FileSpreadsheet, CalendarDays } from "lucide-react";
 import { ThemeContext } from "../../../context/ThemeContext";
+import { exportReport, ExportFormat } from "../services/exportApi";
 
-type ExportFormat = "PDF" | "Excel" | "CSV";
+
+// type ExportFormat = "PDF" | "Excel" | "CSV";
 
 export default function ExportPanel() {
   const { theme, mode } = useContext(ThemeContext);
   const isDark = mode === "dark";
 
   const [format, setFormat] = useState<ExportFormat>("PDF");
-  const [fromDate, setFromDate] = useState("2025-05-22");
-  const [toDate, setToDate] = useState("2025-05-23");
+  const [fromDate, setFromDate] = useState("2026-05-22");
+  const [toDate, setToDate] = useState("2026-05-23");
 
   const formats: ExportFormat[] = ["PDF", "Excel", "CSV"];
 
-  const handleExport = () => {
-    console.log("Export Report:", {
-      format,
-      fromDate,
-      toDate,
-    });
+const handleExport = async () => {
+  try {
+    const blob = await exportReport({
+  format,
+  fromDate,
+  toDate,
+});
 
-    alert(`Export started: ${format} report from ${fromDate} to ${toDate}`);
-  };
+console.log({
+  format,
+  fromDate,
+  toDate,
+});
+    const url =
+      window.URL.createObjectURL(blob);
+
+    const a =
+      document.createElement("a");
+
+    a.href = url;
+
+    a.download = `report.${format.toLowerCase()}`;
+
+    document.body.appendChild(a);
+
+    a.click();
+
+    a.remove();
+
+    window.URL.revokeObjectURL(url);
+  } catch (error) {
+    console.error(error);
+
+    alert("Export failed");
+  }
+};
 
   return (
     <div

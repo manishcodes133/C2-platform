@@ -1,8 +1,16 @@
+/* =========================================================
+   SEVERITY
+========================================================= */
+
 export type Severity =
   | "critical"
   | "high"
   | "medium"
   | "low";
+
+/* =========================================================
+   ALERT STATUS
+========================================================= */
 
 export type AlertStatus =
   | "NEW"
@@ -11,11 +19,29 @@ export type AlertStatus =
   | "RESOLVED"
   | "CLOSED";
 
+/* =========================================================
+   REPORT STATUS
+========================================================= */
+
 export type ReportStatus =
-  | "Completed"
-  | "Running"
-  | "Failed"
-  | "Generated";
+  | "PENDING"
+  | "RUNNING"
+  | "GENERATED"
+  | "FAILED"
+  | "COMPLETED";
+
+/* =========================================================
+   REPORT FORMAT
+========================================================= */
+
+export type ReportFormat =
+  | "PDF"
+  | "EXCEL"
+  | "CSV";
+
+/* =========================================================
+   SUMMARY CARDS
+========================================================= */
 
 export type SummaryCardItem = {
   id: string;
@@ -25,11 +51,19 @@ export type SummaryCardItem = {
   color: string;
 };
 
+/* =========================================================
+   MODULE ALERTS
+========================================================= */
+
 export type ModuleAlertItem = {
   module: string;
   count: number;
   color: string;
 };
+
+/* =========================================================
+   SEVERITY CHART
+========================================================= */
 
 export type SeverityItem = {
   severity: Severity;
@@ -39,11 +73,19 @@ export type SeverityItem = {
   color: string;
 };
 
+/* =========================================================
+   TREND DATA
+========================================================= */
+
 export type TrendPoint = {
   time: string;
   total: number;
   critical: number;
 };
+
+/* =========================================================
+   ALERT FEED
+========================================================= */
 
 export type AlertFeedItem = {
   id: string;
@@ -56,13 +98,24 @@ export type AlertFeedItem = {
   status: AlertStatus;
 };
 
+/* =========================================================
+   REPORT LIST ITEM
+========================================================= */
+
 export type ReportItem = {
   id: string;
   name: string;
   type: string;
   generated: string;
   status: ReportStatus;
+  format?: ReportFormat;
+  createdBy?: string;
+  downloadUrl?: string;
 };
+
+/* =========================================================
+   MISSION OVERVIEW
+========================================================= */
 
 export type MissionItem = {
   id: string;
@@ -74,7 +127,7 @@ export type MissionItem = {
 };
 
 /* =========================================================
-   FILTER TYPES
+   DASHBOARD FILTERS
 ========================================================= */
 
 export type DashboardFilters = {
@@ -91,6 +144,7 @@ export type DashboardFilters = {
 
 export type ReportingMeta = {
   source: string;
+  generatedAt?: string;
 };
 
 /* =========================================================
@@ -106,4 +160,73 @@ export type ReportingDashboardResponse = {
   reports: ReportItem[];
   missions: MissionItem[];
   meta?: ReportingMeta;
+};
+
+/* =========================================================
+   CREATE REPORT PAYLOAD
+========================================================= */
+
+export type CreateReportPayload = {
+  name: string;
+  type: string;
+
+  description?: string;
+
+  module: string;
+
+  severity: string;
+
+  status: string;
+
+  sector: string;
+
+  fromDate: string;
+
+  toDate: string;
+
+  format: ReportFormat;
+
+  schedule: {
+    enabled: boolean;
+    frequency: string | null;
+    time: string | null;
+  };
+};
+
+/* =========================================================
+   GENERATED REPORT RESPONSE
+========================================================= */
+
+export type GeneratedReportResponse = {
+  reportId: string;
+
+  name: string;
+
+  type?: string;
+
+  status: ReportStatus;
+
+  format: ReportFormat;
+
+  generatedAt?: string;
+
+  createdBy?: string;
+
+  downloadUrl?: string;
+
+  message?: string;
+};
+
+/* =========================================================
+   REPORT PREVIEW RESPONSE
+========================================================= */
+
+export type ReportPreviewResponse = {
+  totalRecords: number;
+
+  previewRows: Record<string, any>[];
+
+  columns: string[];
+
+  generatedAt: string;
 };
