@@ -120,7 +120,7 @@ export default function FilterBar({
             )}
           >
             <RefreshCcw size={16} />
-            Refresh
+        
           </button>
 
           <button
@@ -138,8 +138,8 @@ export default function FilterBar({
             )}
 
             {isOpen
-              ? "Close Filters"
-              : "Open Filters"}
+              ? ""
+              : ""}
 
             <ChevronDown
               size={16}

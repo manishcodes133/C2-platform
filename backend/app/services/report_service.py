@@ -1,5 +1,24 @@
-from sqlalchemy import select, func, literal,text
+import os
+import csv
+import tempfile
+
+
+from datetime import datetime, time
+
+from sqlalchemy import select, func, literal, text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import landscape, A4
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import (
+    SimpleDocTemplate,
+    Table,
+    TableStyle,
+    Paragraph,
+    Spacer,
+)
+
 from app.models import (
     RFSignal,
     Alert,
@@ -10,6 +29,16 @@ from app.models import (
     AssetLiveStatus,
 )
 
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Border, Side, Alignment
+from openpyxl.utils import get_column_letter
+
+
+
+
+# =========================================================
+# STATISTICAL REPORT
+# =========================================================
 
 async def build_statistical_report(period_start, period_end, db: AsyncSession):
     base_query = select(RFSignal).where(
@@ -17,19 +46,24 @@ async def build_statistical_report(period_start, period_end, db: AsyncSession):
         RFSignal.detected_at <= period_end,
     )
 
-    total_signals = await db.scalar(select(func.count()).select_from(base_query.subquery()))
+    total_signals = await db.scalar(
+        select(func.count()).select_from(base_query.subquery())
+    )
+
     unique_modulations = await db.scalar(
         select(func.count(func.distinct(RFSignal.modulation))).where(
             RFSignal.detected_at >= period_start,
             RFSignal.detected_at <= period_end,
         )
     )
+
     avg_power = await db.scalar(
         select(func.avg(RFSignal.power_level)).where(
             RFSignal.detected_at >= period_start,
             RFSignal.detected_at <= period_end,
         )
     )
+
     max_frequency = await db.scalar(
         select(func.max(RFSignal.frequency)).where(
             RFSignal.detected_at >= period_start,
@@ -45,6 +79,10 @@ async def build_statistical_report(period_start, period_end, db: AsyncSession):
     }
 
 
+# =========================================================
+# EOB REPORT
+# =========================================================
+
 async def generate_eob(period_start, period_end, eob_type, db: AsyncSession):
     query = (
         select(
@@ -53,20 +91,32 @@ async def generate_eob(period_start, period_end, eob_type, db: AsyncSession):
             func.count(RFSignal.id).label("count_signals"),
             func.avg(RFSignal.confidence).label("avg_confidence"),
         )
-        .where(RFSignal.detected_at >= period_start, RFSignal.detected_at <= period_end)
+        .where(
+            RFSignal.detected_at >= period_start,
+            RFSignal.detected_at <= period_end,
+        )
         .group_by(RFSignal.modulation)
         .order_by(func.count(RFSignal.id).desc())
     )
+
     rows = (await db.execute(query)).all()
 
     entries = []
+
     for idx, row in enumerate(rows, start=1):
-        threat_level = "HIGH" if row.count_signals > 100 else "MEDIUM" if row.count_signals > 30 else "LOW"
+        threat_level = (
+            "HIGH"
+            if row.count_signals > 100
+            else "MEDIUM"
+            if row.count_signals > 30
+            else "LOW"
+        )
+
         entries.append(
             {
                 "emitter_designation": f"{eob_type}-EM-{idx:03d}",
-"assessed_capability": f"{row.modulation} / {round(row.avg_frequency or 0, 2)} Hz",
-"threat_level": threat_level,
+                "assessed_capability": f"{row.modulation} / {round(row.avg_frequency or 0, 2)} Hz",
+                "threat_level": threat_level,
                 "confidence": float(row.avg_confidence or 0.5),
             }
         )
@@ -74,23 +124,33 @@ async def generate_eob(period_start, period_end, eob_type, db: AsyncSession):
     return entries
 
 
+# =========================================================
+# REPORTING DASHBOARD DATA
+# =========================================================
+
 async def get_reporting_dashboard_data(db: AsyncSession):
     total_alerts = await db.scalar(select(func.count(Alert.id))) or 0
 
     critical_alerts = await db.scalar(
-        select(func.count(Alert.id)).where(func.lower(Alert.severity) == "critical")
+        select(func.count(Alert.id)).where(
+            func.lower(Alert.severity) == "critical"
+        )
     ) or 0
 
     active_incidents = await db.scalar(
         select(func.count(Alert.id)).where(
-            Alert.status.in_(["NEW", "ACKNOWLEDGED", "IN_PROGRESS", "ACTIVE", "Active"])
+            Alert.status.in_(
+                ["NEW", "ACKNOWLEDGED", "IN_PROGRESS", "ACTIVE", "Active"]
+            )
         )
     ) or 0
 
     connected_devices = await db.scalar(select(func.count(Asset.id))) or 0
 
     online_devices = await db.scalar(
-        select(func.count(AssetLiveStatus.asset_id)).where(AssetLiveStatus.online == True)
+        select(func.count(AssetLiveStatus.asset_id)).where(
+            AssetLiveStatus.online == True
+        )
     ) or 0
 
     active_missions = await db.scalar(
@@ -99,7 +159,11 @@ async def get_reporting_dashboard_data(db: AsyncSession):
         )
     ) or 0
 
-    system_health = round((online_devices / connected_devices) * 100, 1) if connected_devices else 0
+    system_health = (
+        round((online_devices / connected_devices) * 100, 1)
+        if connected_devices
+        else 0
+    )
 
     module_alerts = await get_module_alerts(db)
     severity_data = await get_severity_distribution(db)
@@ -110,12 +174,48 @@ async def get_reporting_dashboard_data(db: AsyncSession):
 
     return {
         "summaryCards": [
-            {"id": "total-alerts", "title": "Total Alerts", "value": str(total_alerts), "change": "Live DB", "color": "#ef4444"},
-            {"id": "critical-alerts", "title": "Critical Alerts", "value": str(critical_alerts), "change": "Live DB", "color": "#f97316"},
-            {"id": "active-incidents", "title": "Active Incidents", "value": str(active_incidents), "change": "Live DB", "color": "#8b5cf6"},
-            {"id": "active-missions", "title": "Active Missions", "value": str(active_missions), "change": "Live DB", "color": "#22c55e"},
-            {"id": "connected-devices", "title": "Connected Devices", "value": str(connected_devices), "change": f"{online_devices} online", "color": "#3b82f6"},
-            {"id": "system-health", "title": "System Health", "value": f"{system_health}%", "change": "From live status", "color": "#06b6d4"},
+            {
+                "id": "total-alerts",
+                "title": "Total Alerts",
+                "value": str(total_alerts),
+                "change": "Live DB",
+                "color": "#ef4444",
+            },
+            {
+                "id": "critical-alerts",
+                "title": "Critical Alerts",
+                "value": str(critical_alerts),
+                "change": "Live DB",
+                "color": "#f97316",
+            },
+            {
+                "id": "active-incidents",
+                "title": "Active Incidents",
+                "value": str(active_incidents),
+                "change": "Live DB",
+                "color": "#8b5cf6",
+            },
+            {
+                "id": "active-missions",
+                "title": "Active Missions",
+                "value": str(active_missions),
+                "change": "Live DB",
+                "color": "#22c55e",
+            },
+            {
+                "id": "connected-devices",
+                "title": "Connected Devices",
+                "value": str(connected_devices),
+                "change": f"{online_devices} online",
+                "color": "#3b82f6",
+            },
+            {
+                "id": "system-health",
+                "title": "System Health",
+                "value": f"{system_health}%",
+                "change": "From live status",
+                "color": "#06b6d4",
+            },
         ],
         "moduleAlerts": module_alerts,
         "severityData": severity_data,
@@ -127,22 +227,46 @@ async def get_reporting_dashboard_data(db: AsyncSession):
     }
 
 
+# =========================================================
+# MODULE ALERTS
+# =========================================================
+
 async def get_module_alerts(db: AsyncSession):
     query = (
-        select(Alert.alert_type.label("module"), func.count(Alert.id).label("count"))
+        select(
+            Alert.alert_type.label("module"),
+            func.count(Alert.id).label("count"),
+        )
         .group_by(Alert.alert_type)
         .order_by(func.count(Alert.id).desc())
         .limit(8)
     )
 
     rows = (await db.execute(query)).all()
-    colors = ["#ef4444", "#f97316", "#fb923c", "#8b5cf6", "#3b82f6", "#06b6d4", "#22c55e"]
+
+    colors_list = [
+        "#ef4444",
+        "#f97316",
+        "#fb923c",
+        "#8b5cf6",
+        "#3b82f6",
+        "#06b6d4",
+        "#22c55e",
+    ]
 
     return [
-        {"module": row.module or "Unknown", "count": row.count or 0, "color": colors[index % len(colors)]}
+        {
+            "module": row.module or "Unknown",
+            "count": row.count or 0,
+            "color": colors_list[index % len(colors_list)],
+        }
         for index, row in enumerate(rows)
     ]
 
+
+# =========================================================
+# SEVERITY DISTRIBUTION
+# =========================================================
 
 async def get_severity_distribution(db: AsyncSession):
     total_alerts = await db.scalar(select(func.count(Alert.id))) or 0
@@ -172,16 +296,24 @@ async def get_severity_distribution(db: AsyncSession):
             "severity": row.severity or "low",
             "label": (row.severity or "low").capitalize(),
             "count": row.count or 0,
-            "percentage": f"{round(((row.count or 0) / total_alerts) * 100, 1)}%"
-            if total_alerts
-            else "0%",
+            "percentage": (
+                f"{round(((row.count or 0) / total_alerts) * 100, 1)}%"
+                if total_alerts
+                else "0%"
+            ),
             "color": color_map.get(row.severity or "low", "#94a3b8"),
         }
         for row in rows
     ]
 
+
+# =========================================================
+# ALERT TREND
+# =========================================================
+
 async def get_alert_trend(db: AsyncSession):
-    query = text("""
+    query = text(
+        """
         SELECT
             to_char(bucket, 'HH24:00') AS time,
             total,
@@ -198,7 +330,8 @@ async def get_alert_trend(db: AsyncSession):
             ORDER BY bucket
             LIMIT 24
         ) trend
-    """)
+        """
+    )
 
     result = await db.execute(query)
     rows = result.mappings().all()
@@ -211,6 +344,12 @@ async def get_alert_trend(db: AsyncSession):
         }
         for row in rows
     ]
+
+
+# =========================================================
+# ALERT FEED
+# =========================================================
+
 async def get_alert_feed(db: AsyncSession):
     query = (
         select(
@@ -233,7 +372,9 @@ async def get_alert_feed(db: AsyncSession):
     return [
         {
             "id": str(row.id),
-            "time": row.created_at.strftime("%H:%M:%S") if row.created_at else "N/A",
+            "time": row.created_at.strftime("%H:%M:%S")
+            if row.created_at
+            else "N/A",
             "module": row.alert_type or "Unknown",
             "severity": row.severity.lower() if row.severity else "low",
             "alert": row.alert_name or "Alert",
@@ -245,8 +386,13 @@ async def get_alert_feed(db: AsyncSession):
     ]
 
 
+# =========================================================
+# RECENT REPORTS
+# =========================================================
+
 async def get_recent_reports(db: AsyncSession):
     query = select(Report).order_by(Report.generated_at.desc()).limit(5)
+
     reports = (await db.execute(query)).scalars().all()
 
     return [
@@ -254,22 +400,31 @@ async def get_recent_reports(db: AsyncSession):
             "id": str(report.id),
             "name": f"{report.report_type} Report",
             "type": report.report_type,
-            "generated": report.generated_at.strftime("%d %b %Y %H:%M") if report.generated_at else "N/A",
+            "generated": report.generated_at.strftime("%d %b %Y %H:%M")
+            if report.generated_at
+            else "N/A",
             "status": "Completed" if report.artifact_uri else "Generated",
         }
         for report in reports
     ]
 
 
+# =========================================================
+# MISSION / SOP OVERVIEW
+# =========================================================
+
 async def get_mission_overview(db: AsyncSession):
     query = select(SopInstance).order_by(SopInstance.launched_at.desc()).limit(5)
+
     missions = (await db.execute(query)).scalars().all()
 
     output = []
 
     for mission in missions:
         total_steps = await db.scalar(
-            select(func.count(SopStepInstance.id)).where(SopStepInstance.sop_id == mission.id)
+            select(func.count(SopStepInstance.id)).where(
+                SopStepInstance.sop_id == mission.id
+            )
         ) or 0
 
         completed_steps = await db.scalar(
@@ -286,10 +441,567 @@ async def get_mission_overview(db: AsyncSession):
                 "id": str(mission.id),
                 "name": mission.sop_code or "SOP Mission",
                 "sector": "Operational",
-                "startTime": mission.launched_at.strftime("%d %b %Y %H:%M") if mission.launched_at else "N/A",
+                "startTime": mission.launched_at.strftime("%d %b %Y %H:%M")
+                if mission.launched_at
+                else "N/A",
                 "status": mission.status,
                 "progress": progress,
             }
         )
 
     return output
+
+
+# =========================================================
+# EXPORT REPORTS
+# =========================================================
+
+async def generate_report_file(
+    db: AsyncSession,
+    format: str,
+    from_date: str,
+    to_date: str,
+):
+    rows = await fetch_export_rows(db, from_date, to_date)
+    export_format = format.lower()
+
+    if export_format == "pdf":
+        return generate_pdf_report(rows, from_date, to_date)
+
+    if export_format == "csv":
+        return generate_csv_report(rows, from_date, to_date)
+
+    if export_format in ["excel", "xlsx"]:
+        return generate_excel_report(rows, from_date, to_date)
+
+    return generate_csv_report(rows, from_date, to_date)
+
+# =========================================================
+# EXPORT ROWS
+# =========================================================
+
+async def fetch_export_rows(
+    db: AsyncSession,
+    from_date: str,
+    to_date: str,
+):
+    start_dt = datetime.combine(
+        datetime.fromisoformat(from_date).date(),
+        time.min,
+    )
+
+    end_dt = datetime.combine(
+        datetime.fromisoformat(to_date).date(),
+        time.max,
+    )
+
+    # 1. ALERT RECORDS
+    alert_query = (
+        select(
+            Alert.created_at,
+            Alert.alert_name,
+            Alert.alert_type,
+            Alert.severity,
+            Alert.status,
+            Asset.name.label("asset_name"),
+            Asset.device_code.label("device_code"),
+        )
+        .outerjoin(Asset, Asset.id == Alert.asset_id)
+        .where(Alert.created_at >= start_dt)
+        .where(Alert.created_at <= end_dt)
+        .order_by(Alert.created_at.desc())
+    )
+
+    alert_rows = (await db.execute(alert_query)).all()
+
+    export_rows = [
+        {
+            "date_time": row.created_at.strftime("%d/%m/%Y %H:%M")
+            if row.created_at
+            else "N/A",
+            "module": row.alert_type or "Alert",
+            "alert": row.alert_name or "Alert Detected",
+            "severity": row.severity or "low",
+            "status": row.status or "NEW",
+            "source": row.asset_name or row.device_code or "Unknown",
+        }
+        for row in alert_rows
+    ]
+
+    # 2. SOP / MISSION RECORDS
+    mission_query = (
+        select(
+            SopInstance.launched_at,
+            SopInstance.sop_code,
+            SopInstance.status,
+        )
+        .where(SopInstance.launched_at >= start_dt)
+        .where(SopInstance.launched_at <= end_dt)
+        .order_by(SopInstance.launched_at.desc())
+    )
+
+    mission_rows = (await db.execute(mission_query)).all()
+
+    export_rows.extend(
+        [
+            {
+                "date_time": row.launched_at.strftime("%d/%m/%Y %H:%M")
+                if row.launched_at
+                else "N/A",
+                "module": "SOP / Mission",
+                "alert": row.sop_code or "SOP Mission",
+                "severity": "medium",
+                "status": row.status or "IN_PROGRESS",
+                "source": "Operational",
+            }
+            for row in mission_rows
+        ]
+    )
+
+    print("EXPORT FROM:", start_dt)
+    print("EXPORT TO:", end_dt)
+    print("ALERT ROW COUNT:", len(alert_rows))
+    print("MISSION ROW COUNT:", len(mission_rows))
+    print("TOTAL EXPORT ROW COUNT:", len(export_rows))
+
+    return export_rows
+
+# =========================================================
+# PDF REPORT
+# =========================================================
+
+def generate_pdf_report(rows, from_date, to_date):
+    file_path = os.path.join(
+        tempfile.gettempdir(),
+        f"c4isr_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
+    )
+
+    doc = SimpleDocTemplate(
+        file_path,
+        pagesize=landscape(A4),
+        rightMargin=26,
+        leftMargin=26,
+        topMargin=26,
+        bottomMargin=32,
+    )
+
+    styles = getSampleStyleSheet()
+    elements = []
+
+    title = Paragraph(
+        """
+        <font color='#11C1CA' size='22'>
+        <b>C4ISR COMMAND & CONTROL REPORT</b>
+        </font>
+        """,
+        styles["Title"],
+    )
+
+    subtitle = Paragraph(
+        """
+        <font color='#64748b' size='10'>
+        REAL-TIME OPERATIONAL INTELLIGENCE EXPORT
+        </font>
+        """,
+        styles["Normal"],
+    )
+
+    classification = Paragraph(
+        """
+        <font color='#ef4444' size='11'>
+        <b>CLASSIFICATION: CONFIDENTIAL</b>
+        </font>
+        """,
+        styles["Normal"],
+    )
+
+    meta = Paragraph(
+        f"""
+        <br/>
+        <b>Generated:</b> {datetime.now().strftime('%d/%m/%Y %H:%M:%S')}
+        <br/>
+        <b>Records:</b> {len(rows)}
+        <br/>
+        <b>Reporting Period:</b> {from_date} → {to_date}
+        <br/>
+        <b>Generated By:</b> C4ISR Reporting Dashboard
+        """,
+        styles["Normal"],
+    )
+
+    elements.append(title)
+    elements.append(subtitle)
+    elements.append(Spacer(1, 8))
+    elements.append(classification)
+    elements.append(Spacer(1, 8))
+    elements.append(meta)
+    elements.append(Spacer(1, 18))
+
+    summary_data = [
+        ["Total Records", "Critical", "High", "Medium", "Low"],
+        [
+            str(len(rows)),
+            str(sum(1 for row in rows if str(row["severity"]).lower() == "critical")),
+            str(sum(1 for row in rows if str(row["severity"]).lower() == "high")),
+            str(sum(1 for row in rows if str(row["severity"]).lower() == "medium")),
+            str(sum(1 for row in rows if str(row["severity"]).lower() == "low")),
+        ],
+    ]
+
+    summary_table = Table(summary_data, colWidths=[130, 100, 100, 100, 100])
+
+    summary_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#11C1CA")),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
+                ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#f8fafc")),
+                ("FONTSIZE", (0, 0), (-1, -1), 9),
+            ]
+        )
+    )
+
+    elements.append(summary_table)
+    elements.append(Spacer(1, 18))
+
+    table_data = [
+        ["Date/Time", "Module", "Alert", "Severity", "Status", "Source"]
+    ]
+
+    if rows:
+        for row in rows:
+            table_data.append(
+                [
+                    row["date_time"],
+                    row["module"],
+                    row["alert"],
+                    row["severity"],
+                    row["status"],
+                    row["source"],
+                ]
+            )
+    else:
+        table_data.append(["No records found", "-", "-", "-", "-", "-"])
+
+    table = Table(
+        table_data,
+        repeatRows=1,
+        colWidths=[120, 90, 230, 80, 100, 150],
+    )
+
+    style = TableStyle(
+        [
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#11C1CA")),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 9),
+            ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("BOTTOMPADDING", (0, 0), (-1, 0), 10),
+            ("TOPPADDING", (0, 0), (-1, 0), 10),
+            ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#cbd5e1")),
+            ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+            ("FONTSIZE", (0, 1), (-1, -1), 8),
+            (
+                "ROWBACKGROUNDS",
+                (0, 1),
+                (-1, -1),
+                [
+                    colors.HexColor("#f8fafc"),
+                    colors.HexColor("#eef2f7"),
+                ],
+            ),
+        ]
+    )
+
+    for index, row in enumerate(rows, start=1):
+        severity = str(row["severity"]).lower()
+
+        if severity == "critical":
+            style.add(
+                "TEXTCOLOR",
+                (0, index),
+                (-1, index),
+                colors.HexColor("#ef4444"),
+            )
+            style.add(
+                "FONTNAME",
+                (0, index),
+                (-1, index),
+                "Helvetica-Bold",
+            )
+
+        elif severity == "high":
+            style.add(
+                "TEXTCOLOR",
+                (0, index),
+                (-1, index),
+                colors.HexColor("#f97316"),
+            )
+
+        elif severity == "medium":
+            style.add(
+                "TEXTCOLOR",
+                (0, index),
+                (-1, index),
+                colors.HexColor("#ca8a04"),
+            )
+
+        elif severity == "low":
+            style.add(
+                "TEXTCOLOR",
+                (0, index),
+                (-1, index),
+                colors.HexColor("#2563eb"),
+            )
+
+    table.setStyle(style)
+    elements.append(table)
+
+    doc.build(
+        elements,
+        onFirstPage=add_pdf_footer,
+        onLaterPages=add_pdf_footer,
+    )
+
+    return file_path
+
+
+# =========================================================
+# PDF FOOTER
+# =========================================================
+
+def add_pdf_footer(canvas, doc):
+    canvas.saveState()
+
+    width, height = landscape(A4)
+
+    canvas.setFont("Helvetica-Bold", 46)
+    canvas.setFillColor(colors.Color(0.7, 0.7, 0.7, alpha=0.16))
+    canvas.translate(width / 2, height / 2)
+    canvas.rotate(35)
+    canvas.drawCentredString(0, 0, "CONFIDENTIAL")
+
+    canvas.restoreState()
+
+    canvas.saveState()
+
+    canvas.setFont("Helvetica-Bold", 8)
+    canvas.setFillColor(colors.HexColor("#64748b"))
+    canvas.drawString(26, 18, "Generated from C4ISR Reporting Dashboard")
+
+    canvas.setFillColor(colors.HexColor("#ef4444"))
+    canvas.drawRightString(width - 26, 18, "CONFIDENTIAL")
+
+    canvas.restoreState()
+
+
+# =========================================================
+# CSV REPORT
+# =========================================================
+
+def generate_csv_report(rows, from_date, to_date):
+    file_path = os.path.join(
+        tempfile.gettempdir(),
+        f"c4isr_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+    )
+
+    total = len(rows)
+    critical = sum(1 for row in rows if str(row["severity"]).lower() == "critical")
+    high = sum(1 for row in rows if str(row["severity"]).lower() == "high")
+    medium = sum(1 for row in rows if str(row["severity"]).lower() == "medium")
+    low = sum(1 for row in rows if str(row["severity"]).lower() == "low")
+
+    with open(file_path, "w", newline="", encoding="utf-8-sig") as file:
+        writer = csv.writer(file)
+
+        writer.writerow(["============================================================"])
+        writer.writerow(["C4ISR COMMAND & CONTROL REPORT"])
+        writer.writerow(["REAL-TIME OPERATIONAL INTELLIGENCE EXPORT"])
+        writer.writerow(["CLASSIFICATION: CONFIDENTIAL"])
+        writer.writerow(["============================================================"])
+        writer.writerow([])
+
+        writer.writerow(["REPORT METADATA"])
+        writer.writerow(["Generated At", datetime.now().strftime("%d/%m/%Y %H:%M:%S")])
+        writer.writerow(["Reporting Period", f"{from_date} to {to_date}"])
+        writer.writerow(["Generated By", "C4ISR Reporting Dashboard"])
+        writer.writerow(["Total Records", total])
+        writer.writerow([])
+
+        writer.writerow(["SUMMARY"])
+        writer.writerow(["Metric", "Value"])
+        writer.writerow(["Total Records", total])
+        writer.writerow(["Critical Alerts", critical])
+        writer.writerow(["High Alerts", high])
+        writer.writerow(["Medium Alerts", medium])
+        writer.writerow(["Low Alerts", low])
+        writer.writerow([])
+
+        writer.writerow(["DETAILED RECORDS"])
+        writer.writerow(["S.No", "Date/Time", "Module", "Alert", "Severity", "Status", "Source"])
+
+        if rows:
+            for index, row in enumerate(rows, start=1):
+                writer.writerow(
+                    [
+                        index,
+                        row["date_time"],
+                        row["module"],
+                        row["alert"],
+                        row["severity"],
+                        row["status"],
+                        row["source"],
+                    ]
+                )
+        else:
+            writer.writerow([1, "No records found", "-", "-", "-", "-", "-"])
+
+        writer.writerow([])
+        writer.writerow(["============================================================"])
+        writer.writerow(["Generated from C4ISR Reporting Dashboard"])
+        writer.writerow(["CONFIDENTIAL"])
+        writer.writerow(["============================================================"])
+
+    return file_path
+def generate_excel_report(rows, from_date, to_date):
+    file_path = os.path.join(
+        tempfile.gettempdir(),
+        f"c4isr_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx",
+    )
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "C4ISR Report"
+
+    dark_fill = PatternFill("solid", fgColor="0F172A")
+    cyan_fill = PatternFill("solid", fgColor="11C1CA")
+    light_fill = PatternFill("solid", fgColor="F8FAFC")
+    alt_fill = PatternFill("solid", fgColor="EEF2F7")
+    red_fill = PatternFill("solid", fgColor="FEE2E2")
+
+    white_font = Font(color="FFFFFF", bold=True)
+    cyan_font = Font(color="11C1CA", bold=True)
+    red_font = Font(color="EF4444", bold=True)
+    title_font = Font(color="11C1CA", bold=True, size=18)
+    normal_bold = Font(bold=True)
+
+    thin_border = Border(
+        left=Side(style="thin", color="CBD5E1"),
+        right=Side(style="thin", color="CBD5E1"),
+        top=Side(style="thin", color="CBD5E1"),
+        bottom=Side(style="thin", color="CBD5E1"),
+    )
+
+    ws.merge_cells("A1:F1")
+    ws["A1"] = "C4ISR COMMAND & CONTROL REPORT"
+    ws["A1"].font = title_font
+    ws["A1"].alignment = Alignment(horizontal="center")
+
+    ws.merge_cells("A2:F2")
+    ws["A2"] = "REAL-TIME OPERATIONAL INTELLIGENCE EXPORT"
+    ws["A2"].font = Font(color="64748B", bold=True)
+    ws["A2"].alignment = Alignment(horizontal="center")
+
+    ws.merge_cells("A3:F3")
+    ws["A3"] = "CLASSIFICATION: CONFIDENTIAL"
+    ws["A3"].font = red_font
+    ws["A3"].alignment = Alignment(horizontal="center")
+
+    ws["A5"] = "Generated"
+    ws["B5"] = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+    ws["A6"] = "Reporting Period"
+    ws["B6"] = f"{from_date} → {to_date}"
+    ws["A7"] = "Generated By"
+    ws["B7"] = "C4ISR Reporting Dashboard"
+    ws["A8"] = "Total Records"
+    ws["B8"] = len(rows)
+
+    for row in range(5, 9):
+        ws[f"A{row}"].font = normal_bold
+
+    summary_start = 10
+    ws.append([])
+    ws.append(["Total Records", "Critical", "High", "Medium", "Low"])
+
+    ws.append([
+        len(rows),
+        sum(1 for r in rows if str(r["severity"]).lower() == "critical"),
+        sum(1 for r in rows if str(r["severity"]).lower() == "high"),
+        sum(1 for r in rows if str(r["severity"]).lower() == "medium"),
+        sum(1 for r in rows if str(r["severity"]).lower() == "low"),
+    ])
+
+    for cell in ws[summary_start + 1]:
+        cell.fill = dark_fill
+        cell.font = cyan_font
+        cell.border = thin_border
+        cell.alignment = Alignment(horizontal="center")
+
+    for cell in ws[summary_start + 2]:
+        cell.fill = light_fill
+        cell.border = thin_border
+        cell.alignment = Alignment(horizontal="center")
+
+    table_start = 15
+    headers = ["Date/Time", "Module", "Alert", "Severity", "Status", "Source"]
+
+    for col, header in enumerate(headers, start=1):
+        cell = ws.cell(row=table_start, column=col)
+        cell.value = header
+        cell.fill = dark_fill
+        cell.font = cyan_font
+        cell.border = thin_border
+        cell.alignment = Alignment(horizontal="center")
+
+    if rows:
+        for index, item in enumerate(rows, start=table_start + 1):
+            values = [
+                item["date_time"],
+                item["module"],
+                item["alert"],
+                item["severity"],
+                item["status"],
+                item["source"],
+            ]
+
+            for col, value in enumerate(values, start=1):
+                cell = ws.cell(row=index, column=col)
+                cell.value = value
+                cell.border = thin_border
+                cell.alignment = Alignment(vertical="center")
+
+                cell.fill = alt_fill if index % 2 == 0 else light_fill
+
+                if str(item["severity"]).lower() == "critical":
+                    cell.fill = red_fill
+                    cell.font = red_font
+    else:
+        ws.append(["No records found", "-", "-", "-", "-", "-"])
+
+    footer_row = ws.max_row + 3
+    ws.merge_cells(start_row=footer_row, start_column=1, end_row=footer_row, end_column=6)
+    ws.cell(row=footer_row, column=1).value = "Generated from C4ISR Reporting Dashboard | CONFIDENTIAL"
+    ws.cell(row=footer_row, column=1).font = red_font
+    ws.cell(row=footer_row, column=1).alignment = Alignment(horizontal="center")
+
+    column_widths = {
+        "A": 22,
+        "B": 18,
+        "C": 38,
+        "D": 16,
+        "E": 18,
+        "F": 26,
+    }
+
+    for col, width in column_widths.items():
+        ws.column_dimensions[col].width = width
+
+    ws.freeze_panes = "A16"
+
+    wb.save(file_path)
+
+    return file_path

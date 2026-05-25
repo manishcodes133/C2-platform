@@ -2,6 +2,7 @@ import { Suspense, lazy } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import ProtectedRoute from "./routes/ProtectedRoute";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+
 const LoginPage = lazy(() => import("./pages/LoginPage"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 const AdminCommandCenterPage = lazy(() => import("./pages/admin/AdminCommandCenterPage"));
@@ -35,6 +36,19 @@ const AlertDashboard = lazy(() => import("./features/alertPanel/pages/AlertDashb
 const ReportingDashboard = lazy(
   () => import("./features/reporting/pages/ReportingDashboard")
 );
+
+const CreateReportPage = lazy(
+  () => import("./features/reporting/pages/CreateReportPage")
+);
+
+const ReportPreviewPage = lazy(
+  () => import("./features/reporting/pages/ReportPreviewPage")
+);
+
+const ReportSuccessPage = lazy(
+  () => import("./features/reporting/pages/ReportSuccessPage")
+);
+
 
 function RouteFallback() {
   return <div style={{ minHeight: "100vh", background: "#071120" }} />;
@@ -235,6 +249,15 @@ export default function App() {
 />
 
 <Route
+  path="/operator/reporting/create"
+  element={
+    <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+      <CreateReportPage />
+    </ProtectedRoute>
+  }
+/>
+
+<Route
   path="/admin/reporting"
   element={
     <ProtectedRoute requiredRoles={["ADMIN"]}>
@@ -242,6 +265,34 @@ export default function App() {
     </ProtectedRoute>
   }
 />
+
+<Route
+  path="/admin/reporting/create"
+  element={
+    <ProtectedRoute requiredRoles={["ADMIN"]}>
+      <CreateReportPage />
+    </ProtectedRoute>
+  }
+/>
+
+<Route
+  path="/operator/reporting/preview"
+  element={
+    <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+      <ReportPreviewPage />
+    </ProtectedRoute>
+  }
+/>
+
+<Route
+  path="/operator/reporting/success"
+  element={
+    <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+      <ReportSuccessPage />
+    </ProtectedRoute>
+  }
+/>
+
 
 
             <Route
