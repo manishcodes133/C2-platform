@@ -44,7 +44,8 @@ from app.core.fault_tolerance import (
     interpolate_position,
     cb_fusion,
 )
-from app.radar.db_writer import buffer_track, buffer_event
+from app.services.radar.db_writer import buffer_track, buffer_event
+from app.services.radar.radar_processor import normalize_for_db
 
 # ── Configuration ─────────────────────────────────────────────────────────────
 LOST_WATCHDOG_INTERVAL = 2.0    # seconds between lost-track scans
@@ -97,8 +98,8 @@ def _normalize(raw: dict[str, Any]) -> dict[str, Any]:
 async def _process_one(raw: dict[str, Any]) -> None:
     """Full pipeline for one radar packet."""
     try:
-        # Step 1: Normalize
-        data = _normalize(raw)
+        # Step 1: Normalize (includes radar_id for DB + UI bucketing)
+        data = normalize_for_db(_normalize(raw))
         tid  = data["track_id"]
 
         # Step 2: Packet loss detection — update last-seen timestamp
@@ -187,6 +188,7 @@ async def _feed_fusion(enriched: dict[str, Any]) -> None:
             "signal_dbm": enriched.get("power_dbm") or enriched.get("signal_strength") or -80.0,
             "hop_count":  enriched.get("hop_count", 0),
             "burst":      enriched.get("burst", False),
+            "radar_id":   enriched.get("radar_id") or enriched.get("radar_id_tag"),
         }
         await fusion_engine.ingest_radar(det)
     except Exception as exc:

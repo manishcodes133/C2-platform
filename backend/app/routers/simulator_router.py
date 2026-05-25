@@ -55,7 +55,17 @@ class SimulatorConfigRequest(BaseModel):
 
 @router.post("/start")
 async def sim_start(req: SimulatorStartRequest) -> dict[str, Any]:
-    return await start_simulator(req.model_dump(exclude_none=True))
+    """
+    Internal demo simulator → LIVE radar TCP :5000 only.
+    Does NOT bind ports 9100–9103. For multi-radar use external
+    `python backend/tools/multi_radar_simulator.py` + SIMULATOR mode button.
+    """
+    result = await start_simulator(req.model_dump(exclude_none=True))
+    result["warning"] = (
+        "Not multi-radar. Ports 9100–9103 require external multi_radar_simulator.py; "
+        "use POST /mode/set {mode: SIMULATOR} for client ingestion only."
+    )
+    return result
 
 
 @router.post("/stop")

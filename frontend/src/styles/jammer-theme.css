@@ -1,0 +1,495 @@
+/* ==========================================================================
+   JAMMER EW CONTROL SYSTEM — CENTRALIZED THEME SYSTEM
+   Dual-mode: Dark (tactical military HUD) + Light (aerospace defense console)
+   All components MUST use these variables — NO hardcoded colors allowed.
+   ========================================================================== */
+
+/* ── DARK MODE (default) — Tactical Military HUD ─────────────────────── */
+:root,
+:root[data-theme="dark"] {
+  /* Backgrounds */
+  --j-bg-primary:        #06111f;
+  --j-bg-secondary:      #0b1728;
+  --j-panel-bg:          rgba(5, 13, 22, 0.97);
+  --j-panel-elevated:    rgba(13, 24, 37, 0.98);
+  --j-panel-secondary:   rgba(0, 0, 0, 0.30);
+  --j-overlay-light:     rgba(0, 213, 255, 0.06);
+  --j-overlay-dark:      rgba(0, 0, 0, 0.50);
+
+  /* Borders */
+  --j-border-primary:    rgba(0, 213, 255, 0.18);
+  --j-border-strong:     rgba(0, 213, 255, 0.28);
+  --j-border-subtle:     rgba(0, 213, 255, 0.10);
+
+  /* Text */
+  --j-text-primary:      #c8e6f5;
+  --j-text-secondary:    #8abcd4;
+  --j-text-muted:        #6a9ab8;
+
+  /* Accent colors */
+  --j-accent:            #00d5ff;
+  --j-accent-rgb:        0, 213, 255;
+  --j-accent-soft:       rgba(0, 213, 255, 0.12);
+  --j-accent-glow:       rgba(0, 213, 255, 0.35);
+
+  --j-orange:            #ff8a00;
+  --j-orange-rgb:        255, 138, 0;
+  --j-orange-soft:       rgba(255, 138, 0, 0.12);
+
+  --j-green:             #00ff88;
+  --j-green-rgb:         0, 255, 136;
+  --j-green-soft:        rgba(0, 255, 136, 0.12);
+
+  --j-red:               #ff3b3b;
+  --j-red-rgb:           255, 59, 59;
+  --j-red-soft:          rgba(255, 59, 59, 0.12);
+
+  /* Navigation / Header / Footer */
+  --j-nav-bg:            #040c16;
+  --j-header-bg:         #040c16;
+  --j-footer-bg:         #040c16;
+
+  /* Header */
+  --j-header-border:        rgba(0, 213, 255, 0.18);
+  --j-header-shadow:        0 1px 0 rgba(255,255,255,0.04);
+  --j-header-logo-glow:     0 0 18px rgba(0, 213, 255, 0.35);
+  --j-header-logo-icon-bg:  rgba(0, 0, 0, 0.30);
+  --j-header-logo-border:   rgba(0, 213, 255, 0.22);
+  --j-header-brand-primary: #00d5ff;
+  --j-header-brand-secondary: #3a6080;
+  --j-header-divider:       rgba(0, 213, 255, 0.18);
+
+  /* Status chips */
+  --j-chip-bg:     rgba(0, 0, 0, 0.30);
+  --j-chip-border: rgba(0, 213, 255, 0.10);
+  --j-chip-shadow: none;
+  --j-chip-text:   #c8e6f5;
+  --j-chip-muted:  #3a6080;
+
+  /* Live indicator */
+  --j-live-green:      #00ff88;
+  --j-live-green-glow: 0 0 8px rgba(0, 255, 136, 0.80);
+  --j-live-green-text: #00ff88;
+
+  /* Footer */
+  --j-footer-border: rgba(0, 213, 255, 0.18);
+  --j-footer-shadow: inset 0 1px 0 rgba(255,255,255,0.04);
+  --j-footer-text:   #c8e6f5;
+  --j-footer-muted:  #3a6080;
+
+  /* Charts — always dark tactical RF core */
+  --j-chart-bg:          linear-gradient(180deg, #030a12, #050d18);
+  --j-chart-bg-solid:    #030a12;
+  --j-chart-grid:        rgba(0, 213, 255, 0.10);
+  --j-chart-axis:        rgba(0, 213, 255, 0.22);
+  --j-chart-label:       #9fd8ff;
+
+  /* Graph canvas (waveform + FFT) — dark tactical */
+  --j-graph-bg-0:        #030a12;
+  --j-graph-bg-100:      #050d18;
+  --j-graph-grid:        rgba(0, 213, 255, 0.10);
+  --j-graph-axis:        rgba(0, 213, 255, 0.22);
+  --j-graph-label:       #9fd8ff;
+  --j-graph-border:      rgba(0, 213, 255, 0.18);
+
+  /* Sidebar navigation — dark tactical */
+  --j-sidenav-bg:            #06111f;
+  --j-sidenav-border:        rgba(0, 213, 255, 0.15);
+  --j-sidenav-text:          #a8dfff;
+  --j-sidenav-muted:         #6f9fbb;
+  --j-sidenav-hover-bg:      rgba(0, 217, 255, 0.08);
+  --j-sidenav-active-bg:     linear-gradient(90deg, rgba(0,217,255,0.18), rgba(0,217,255,0.05));
+  --j-sidenav-active-border: #00d9ff;
+  --j-sidenav-active-text:   #00d9ff;
+  --j-sidenav-icon-normal:   #7fcfff;
+  --j-sidenav-icon-active:   #00d9ff;
+
+  /* Radar canvas */
+  --j-radar-bg-0:        rgba(0, 40, 60, 0.95);
+  --j-radar-bg-65:       rgba(0, 20, 35, 0.97);
+  --j-radar-bg-100:      rgba(2, 8, 18, 0.99);
+  --j-radar-canvas-bg:   radial-gradient(circle at center, #071b29 0%, #020a12 100%);
+  --j-radar-wrap-shadow: inset 0 0 20px rgba(0, 0, 0, 0.28);
+  --j-radar-ring:        rgba(0, 213, 255, 0.12);
+  --j-radar-ring-strong: rgba(0, 213, 255, 0.25);
+  --j-radar-crosshair:   rgba(0, 213, 255, 0.15);
+  --j-radar-diag:        rgba(0, 213, 255, 0.08);
+  --j-radar-sweep:       #00d5ff;
+  --j-radar-sweep-rgb:   0, 213, 255;
+  --j-radar-sweep-shadow:#00d5ff;
+  --j-radar-center:      #00d5ff;
+  --j-radar-center-shadow:#00d5ff;
+  --j-radar-label:       rgba(90, 138, 170, 0.85);
+  --j-radar-border:      rgba(0, 213, 255, 0.12);
+  --j-radar-legend-bg:   rgba(4, 18, 32, 0.90);
+  --j-radar-legend-border: rgba(0, 213, 255, 0.08);
+  --j-radar-icon-bg:     rgba(0, 213, 255, 0.12);
+  --j-radar-icon-border: rgba(0, 213, 255, 0.22);
+  --j-radar-title:       #00d5ff;
+  --j-radar-scanning:    rgba(0, 213, 255, 0.90);
+
+  /* Threat pulse rings */
+  --j-threat-low:        rgba(0, 255, 136, 0.55);
+  --j-threat-medium:     rgba(255, 138, 0, 0.55);
+  --j-threat-high:       rgba(255, 59, 59, 0.65);
+
+  /* Shadows */
+  --j-shadow:            0 0 24px rgba(0, 0, 0, 0.55);
+  --j-shadow-card:       0 4px 20px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(255,255,255,0.02);
+  --j-shadow-glow-cyan:  0 0 12px rgba(0, 213, 255, 0.25);
+  --j-shadow-glow-orange:0 0 12px rgba(255, 138, 0, 0.25);
+
+  /* Panel radius */
+  --j-radius:            12px;
+  --j-radius-sm:         6px;
+  --j-radius-lg:         16px;
+
+  /* Slider */
+  --j-slider-track:      rgba(255, 255, 255, 0.08);
+  --j-slider-fill:       linear-gradient(90deg, #00aeef, #ff8a00);
+  --j-slider-thumb:      #ffffff;
+  --j-slider-thumb-border: rgba(0, 174, 239, 0.85);
+  --j-slider-thumb-shadow: 0 0 10px rgba(0, 210, 255, 0.65);
+
+  /* Toggle */
+  --j-toggle-off-bg:     rgba(255, 255, 255, 0.08);
+  --j-toggle-off-border: rgba(255, 255, 255, 0.12);
+  --j-toggle-on-bg:      rgba(0, 213, 255, 0.18);
+  --j-toggle-on-border:  rgba(0, 213, 255, 0.35);
+  --j-toggle-dot-off:    rgba(255, 255, 255, 0.65);
+  --j-toggle-dot-on:     #ffffff;
+
+  /* Skeleton shimmer */
+  --j-skeleton-bg:       rgba(0, 0, 0, 0.25);
+  --j-skeleton-border:   rgba(0, 213, 255, 0.06);
+  --j-skeleton-shimmer:  rgba(0, 213, 255, 0.04);
+
+  /* Band row */
+  --j-band-row-bg:       linear-gradient(180deg, #091522, #0e1d2c);
+  --j-band-row-border:   rgba(0, 213, 255, 0.12);
+  --j-band-inner-bg:     linear-gradient(180deg, #07131f, #0b1625);
+  --j-band-inner-border: rgba(0, 213, 255, 0.12);
+
+  /* Metric row */
+  --j-metric-row-bg:     rgba(5, 13, 22, 0.92);
+  --j-metric-row-border: rgba(0, 213, 255, 0.10);
+  --j-metric-label:      #5a8aaa;
+  --j-metric-unit:       rgba(90, 138, 170, 0.7);
+
+  /* Config panel */
+  --j-config-field-bg:   rgba(0, 0, 0, 0.30);
+  --j-config-input-color:#c8e6f5;
+  --j-config-select-bg:  transparent;
+
+  /* Scrollbar */
+  --j-scrollbar-track:   rgba(255, 255, 255, 0.03);
+  --j-scrollbar-thumb:   rgba(0, 213, 255, 0.25);
+  --j-scrollbar-hover:   rgba(0, 213, 255, 0.45);
+}
+
+/* ── LIGHT MODE — Aerospace Defense Operations Console ───────────────── */
+:root[data-theme="light"] {
+  /* Backgrounds */
+  --j-bg-primary:        #edf3f9;
+  --j-bg-secondary:      #f7fbff;
+  --j-panel-bg:          #ffffff;
+  --j-panel-elevated:    #f9fcff;
+  --j-panel-secondary:   rgba(0, 157, 255, 0.06);
+  --j-overlay-light:     rgba(0, 157, 255, 0.05);
+  --j-overlay-dark:      rgba(15, 35, 55, 0.06);
+
+  /* Borders */
+  --j-border-primary:    rgba(15, 35, 55, 0.10);
+  --j-border-strong:     rgba(15, 35, 55, 0.18);
+  --j-border-subtle:     rgba(15, 35, 55, 0.06);
+
+  /* Text */
+  --j-text-primary:      #102132;
+  --j-text-secondary:    #506070;
+  --j-text-muted:        #7a9ab0;
+
+  /* Accent colors */
+  --j-accent:            #009dff;
+  --j-accent-rgb:        0, 157, 255;
+  --j-accent-soft:       rgba(0, 157, 255, 0.10);
+  --j-accent-glow:       rgba(0, 157, 255, 0.20);
+
+  --j-orange:            #ff8a00;
+  --j-orange-rgb:        255, 138, 0;
+  --j-orange-soft:       rgba(255, 138, 0, 0.10);
+
+  --j-green:             #00b86b;
+  --j-green-rgb:         0, 184, 107;
+  --j-green-soft:        rgba(0, 184, 107, 0.10);
+
+  --j-red:               #ff4d5a;
+  --j-red-rgb:           255, 77, 90;
+  --j-red-soft:          rgba(255, 77, 90, 0.10);
+
+  /* Navigation / Header / Footer — stay tactical dark */
+  --j-nav-bg:            linear-gradient(180deg, #0c1e30, #0f2540);
+  --j-header-bg:         linear-gradient(90deg, #0c1e30, #0f2540);
+  --j-footer-bg:         linear-gradient(90deg, #0c1e30, #0f2540);
+
+  /* Header — LIGHT MODE: premium white aerospace command bar */
+  --j-header-border:        rgba(15, 35, 55, 0.08);
+  --j-header-shadow:        0 4px 16px rgba(15, 35, 55, 0.05);
+  --j-header-logo-glow:     0 2px 8px rgba(0, 157, 255, 0.12);
+  --j-header-logo-icon-bg:  rgba(0, 157, 255, 0.08);
+  --j-header-logo-border:   rgba(0, 157, 255, 0.20);
+  --j-header-brand-primary: #102132;
+  --j-header-brand-secondary: #607284;
+  --j-header-divider:       rgba(15, 35, 55, 0.08);
+
+  /* Status chips — LIGHT MODE: clean white elevated chips */
+  --j-chip-bg:     #ffffff;
+  --j-chip-border: rgba(15, 35, 55, 0.08);
+  --j-chip-shadow: 0 2px 8px rgba(15, 35, 55, 0.04);
+  --j-chip-text:   #102132;
+  --j-chip-muted:  #607284;
+
+  /* Live indicator — LIGHT MODE: reduced glow */
+  --j-live-green:      #00c16a;
+  --j-live-green-glow: 0 0 8px rgba(0, 193, 106, 0.18);
+  --j-live-green-text: #00a15a;
+
+  /* Footer — LIGHT MODE: clean operational status bar */
+  --j-footer-border: rgba(15, 35, 55, 0.08);
+  --j-footer-shadow: 0 -2px 10px rgba(15, 35, 55, 0.04);
+  --j-footer-text:   #33475b;
+  --j-footer-muted:  #6c7f92;
+
+  /* Charts — always dark tactical RF core even in light mode */
+  --j-chart-bg:          linear-gradient(180deg, #06111a, #0b1625);
+  --j-chart-bg-solid:    #06111a;
+  --j-chart-grid:        rgba(0, 157, 255, 0.10);
+  --j-chart-axis:        rgba(0, 157, 255, 0.22);
+  --j-chart-label:       rgba(100, 160, 200, 0.9);
+
+  /* Graph canvas (waveform + FFT) — LIGHT MODE: clean aerospace pale surface */
+  --j-graph-bg-0:        #f8fbff;
+  --j-graph-bg-100:      #eef5fb;
+  --j-graph-grid:        rgba(0, 120, 200, 0.08);
+  --j-graph-axis:        rgba(0, 120, 200, 0.14);
+  --j-graph-label:       #5c6f82;
+  --j-graph-border:      rgba(15, 35, 55, 0.08);
+
+  /* Sidebar navigation — LIGHT MODE: clean white aerospace nav */
+  --j-sidenav-bg:            #ffffff;
+  --j-sidenav-border:        rgba(15, 35, 55, 0.08);
+  --j-sidenav-text:          #33475b;
+  --j-sidenav-muted:         #6c7f92;
+  --j-sidenav-hover-bg:      rgba(0, 157, 255, 0.06);
+  --j-sidenav-active-bg:     rgba(0, 157, 255, 0.10);
+  --j-sidenav-active-border: #009dff;
+  --j-sidenav-active-text:   #009dff;
+  --j-sidenav-icon-normal:   #607284;
+  --j-sidenav-icon-active:   #009dff;
+
+  /* Radar canvas — LIGHT MODE: clean aerospace pale-blue surface */
+  --j-radar-bg-0:        rgba(247, 251, 255, 1.0);
+  --j-radar-bg-65:       rgba(237, 245, 251, 1.0);
+  --j-radar-bg-100:      rgba(224, 236, 248, 1.0);
+  --j-radar-canvas-bg:   radial-gradient(circle at center, #f7fbff 0%, #edf5fb 100%);
+  --j-radar-wrap-shadow: inset 0 0 16px rgba(0, 140, 255, 0.06), 0 0 0 1px rgba(0, 140, 255, 0.08);
+  --j-radar-ring:        rgba(0, 140, 255, 0.12);
+  --j-radar-ring-strong: rgba(0, 140, 255, 0.22);
+  --j-radar-crosshair:   rgba(0, 140, 255, 0.14);
+  --j-radar-diag:        rgba(0, 140, 255, 0.08);
+  --j-radar-sweep:       rgba(0, 170, 255, 0.85);
+  --j-radar-sweep-rgb:   0, 170, 255;
+  --j-radar-sweep-shadow:rgba(0, 170, 255, 0.40);
+  --j-radar-center:      #009dff;
+  --j-radar-center-shadow:rgba(0, 157, 255, 0.50);
+  --j-radar-label:       #5c6f82;
+  --j-radar-border:      rgba(0, 140, 255, 0.12);
+  --j-radar-legend-bg:   #ffffff;
+  --j-radar-legend-border: rgba(15, 35, 55, 0.10);
+  --j-radar-icon-bg:     rgba(0, 157, 255, 0.10);
+  --j-radar-icon-border: rgba(0, 157, 255, 0.22);
+  --j-radar-title:       #009dff;
+  --j-radar-scanning:    #009dff;
+
+  /* Threat pulse rings — light mode: more opaque for pale bg visibility */
+  --j-threat-low:        rgba(0, 184, 107, 0.70);
+  --j-threat-medium:     rgba(255, 138, 0, 0.70);
+  --j-threat-high:       rgba(255, 77, 90, 0.80);
+
+  /* Shadows */
+  --j-shadow:            0 2px 16px rgba(15, 35, 55, 0.10);
+  --j-shadow-card:       0 2px 12px rgba(15, 35, 55, 0.08), 0 0 0 1px rgba(15,35,55,0.06);
+  --j-shadow-glow-cyan:  0 0 10px rgba(0, 157, 255, 0.15);
+  --j-shadow-glow-orange:0 0 10px rgba(255, 138, 0, 0.15);
+
+  /* Panel radius */
+  --j-radius:            12px;
+  --j-radius-sm:         6px;
+  --j-radius-lg:         16px;
+
+  /* Slider */
+  --j-slider-track:      rgba(15, 35, 55, 0.10);
+  --j-slider-fill:       linear-gradient(90deg, #009dff, #ff8a00);
+  --j-slider-thumb:      #ffffff;
+  --j-slider-thumb-border: rgba(0, 157, 255, 0.85);
+  --j-slider-thumb-shadow: 0 0 8px rgba(0, 157, 255, 0.45);
+
+  /* Toggle */
+  --j-toggle-off-bg:     rgba(15, 35, 55, 0.08);
+  --j-toggle-off-border: rgba(15, 35, 55, 0.15);
+  --j-toggle-on-bg:      rgba(0, 157, 255, 0.15);
+  --j-toggle-on-border:  rgba(0, 157, 255, 0.40);
+  --j-toggle-dot-off:    rgba(80, 96, 112, 0.80);
+  --j-toggle-dot-on:     #ffffff;
+
+  /* Skeleton shimmer */
+  --j-skeleton-bg:       rgba(15, 35, 55, 0.04);
+  --j-skeleton-border:   rgba(15, 35, 55, 0.08);
+  --j-skeleton-shimmer:  rgba(0, 157, 255, 0.06);
+
+  /* Band row — light clean surface */
+  --j-band-row-bg:       #ffffff;
+  --j-band-row-border:   rgba(15, 35, 55, 0.08);
+  --j-band-inner-bg:     #f4f8fc;
+  --j-band-inner-border: rgba(15, 35, 55, 0.08);
+
+  /* Metric row */
+  --j-metric-row-bg:     #f4f8fc;
+  --j-metric-row-border: rgba(15, 35, 55, 0.08);
+  --j-metric-label:      #506070;
+  --j-metric-unit:       rgba(80, 96, 112, 0.75);
+
+  /* Config panel */
+  --j-config-field-bg:   rgba(15, 35, 55, 0.04);
+  --j-config-input-color:#102132;
+  --j-config-select-bg:  transparent;
+
+  /* Scrollbar */
+  --j-scrollbar-track:   rgba(15, 35, 55, 0.04);
+  --j-scrollbar-thumb:   rgba(0, 157, 255, 0.25);
+  --j-scrollbar-hover:   rgba(0, 157, 255, 0.45);
+}
+
+/* ── GLOBAL TRANSITIONS ──────────────────────────────────────────────── */
+.jammer-root,
+.jammer-root * {
+  transition:
+    background-color 0.3s ease,
+    border-color 0.3s ease,
+    color 0.3s ease,
+    box-shadow 0.3s ease;
+}
+
+/* ── SCROLLBAR ───────────────────────────────────────────────────────── */
+.jammer-root ::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.jammer-root ::-webkit-scrollbar-track {
+  background: var(--j-scrollbar-track);
+}
+.jammer-root ::-webkit-scrollbar-thumb {
+  background: var(--j-scrollbar-thumb);
+  border-radius: 3px;
+}
+.jammer-root ::-webkit-scrollbar-thumb:hover {
+  background: var(--j-scrollbar-hover);
+}
+
+/* ── PANEL BASE ──────────────────────────────────────────────────────── */
+.j-panel {
+  background: var(--j-panel-bg);
+  border: 1px solid var(--j-border-primary);
+  border-radius: var(--j-radius);
+  box-shadow: var(--j-shadow-card);
+  color: var(--j-text-primary);
+  transition: background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+/* ── SECTION LABEL ───────────────────────────────────────────────────── */
+.j-section-label {
+  font-size: 9px;
+  color: var(--j-accent);
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  font-weight: 800;
+}
+
+/* ── DIVIDER ─────────────────────────────────────────────────────────── */
+.j-divider {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--j-border-primary), transparent);
+}
+
+/* ── BADGE ───────────────────────────────────────────────────────────── */
+.j-badge {
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+/* ── BUTTON BASE ─────────────────────────────────────────────────────── */
+.j-btn {
+  border-radius: var(--j-radius-sm);
+  cursor: pointer;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  transition: all 0.2s ease;
+}
+
+/* ── ANIMATIONS ──────────────────────────────────────────────────────── */
+@keyframes j-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%       { opacity: 0.5; transform: scale(0.85); }
+}
+@keyframes j-blink {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.25; }
+}
+@keyframes j-shimmer {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(200%); }
+}
+@keyframes j-glow-pulse {
+  0%, 100% { box-shadow: 0 0 8px rgba(var(--j-accent-rgb), 0.25); }
+  50%       { box-shadow: 0 0 20px rgba(var(--j-accent-rgb), 0.55); }
+}
+@keyframes j-rf-flicker {
+  0%, 100% { opacity: 1; }
+  92%       { opacity: 0.85; }
+  95%       { opacity: 0.6; }
+  97%       { opacity: 0.9; }
+}
+@keyframes j-status-pulse {
+  0%, 100% {
+    box-shadow: 0 0 8px var(--j-green), 0 0 16px rgba(var(--j-green-rgb), 0.2);
+  }
+  50% {
+    box-shadow: 0 0 14px var(--j-green), 0 0 28px rgba(var(--j-green-rgb), 0.35);
+  }
+}
+@keyframes j-radar-pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.4; }
+}
+@keyframes j-mode-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%       { opacity: 0.45; transform: scale(0.7); }
+}
+@keyframes j-mode-strip {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.55; }
+}
+@keyframes j-health-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%       { opacity: 0.5; transform: scale(0.8); }
+}
+@keyframes j-health-warn {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.4; }
+}
+@keyframes j-power-pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.6; }
+}

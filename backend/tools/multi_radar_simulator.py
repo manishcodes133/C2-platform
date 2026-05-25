@@ -314,11 +314,21 @@ class RadarSimulator:
             await asyncio.sleep(max(0, self.interval - elapsed))
 
     async def run(self) -> None:
-        server = await asyncio.start_server(
-            self._handle_client,
-            "0.0.0.0",
-            self.profile.port,
-        )
+        try:
+            server = await asyncio.start_server(
+                self._handle_client,
+                "0.0.0.0",
+                self.profile.port,
+            )
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 10048 or exc.errno in (98, 10048):
+                print(
+                    f"[SIM ERROR] Port {self.profile.port} already in use for {self.profile.radar_id}.\n"
+                    f"  → Do NOT start a second simulator on this port.\n"
+                    f"  → Keep ONE multi_radar_simulator.py process running.\n"
+                    f"  → In the UI, click SIMULATOR to connect ingestion clients only."
+                )
+            raise
         addr = server.sockets[0].getsockname()
         print(f"[SIM] {self.profile.radar_id} listening on {addr[0]}:{addr[1]}")
         print(f"      {self.profile.description}")
@@ -369,11 +379,11 @@ def main() -> None:
         sys.exit(1)
 
     print("=" * 70)
-    print("🎯 MULTI-RADAR SIMULATOR")
+    print("MULTI-RADAR SIMULATOR")
     print("=" * 70)
     for rid in radar_ids:
         p = RADAR_PROFILES[rid]
-        print(f"  {rid:10s} → port {p.port}  |  {p.description}")
+        print(f"  {rid:10s} -> port {p.port}  |  {p.description}")
     print(f"\n  Update rate: {args.hz} Hz  |  Interval: {1/args.hz*1000:.0f} ms")
     print("=" * 70)
     print("  Connect backend simulator_client to each port.")

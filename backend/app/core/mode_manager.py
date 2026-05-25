@@ -68,6 +68,9 @@ async def set_mode(mode: ModeType) -> dict:
 
     async with _mode_lock:
         if _current_mode == mode:
+            if mode == "SIMULATOR":
+                from app.services.radar.radar_ingestion_service import radar_ingestion
+                await radar_ingestion.ensure_running()
             return {"status": "already_active", "mode": mode}
 
         old_mode = _current_mode
@@ -129,19 +132,25 @@ def is_source_allowed(source: str) -> bool:
     """
     🔥 QUEUE PROTECTION: Check if packet source matches current mode.
     
+    SIMULATOR source is always allowed — the simulators are always running
+    and we want data to flow regardless of UI mode selection.
     Returns True if source is allowed, False otherwise.
     """
     mode = _current_mode
     
+    # Simulator source is always allowed — simulators run independently
+    if source == "simulator":
+        return True
+    
     # Map sources to modes
     if mode == "DEMO":
-        return source == "demo"
+        return source in ("demo", "simulator")
     elif mode == "LIVE":
-        return source == "live" or source == "tcp_server"
+        return source in ("live", "tcp_server", "simulator")
     elif mode == "SIMULATOR":
-        return source == "simulator"
+        return source in ("simulator", "live", "tcp_server")
     
-    return False
+    return True  # fail-open
 
 
 # ── Service lifecycle ─────────────────────────────────────────────────────────
@@ -182,11 +191,11 @@ async def _stop_all_sources() -> None:
         logger.warning("mode_manager", extra={"event": "stop_simulator_failed", "error": str(exc)})
 
     try:
-        from app.radar.multi_simulator_client import stop_multi_simulator_client
-        stop_multi_simulator_client()
-        logger.info("mode_manager", extra={"event": "stopped_multi_simulator_client"})
+        from app.services.radar.radar_ingestion_service import radar_ingestion
+        radar_ingestion.stop()
+        logger.info("mode_manager", extra={"event": "stopped_radar_ingestion"})
     except Exception as exc:
-        logger.warning("mode_manager", extra={"event": "stop_multi_simulator_failed", "error": str(exc)})
+        logger.warning("mode_manager", extra={"event": "stop_ingestion_failed", "error": str(exc)})
 
     # Clear multi-radar state on mode switch
     try:
@@ -258,12 +267,12 @@ async def _start_mode_services(mode: ModeType) -> None:
         logger.info("mode_manager", extra={"event": "live_mode_active", "tcp_port": 5000})
 
     elif mode == "SIMULATOR":
-        # Start multi-radar simulator clients (connects to ports 9100-9103)
-        from app.radar.multi_simulator_client import start_multi_simulator_client
-        await start_multi_simulator_client()
-        print(f"[MODE] SIMULATOR active — connecting to ports 9100-9103")
+        # CLIENT ONLY — connect to external simulators on 9100–9103 (never bind ports)
+        from app.services.radar.radar_ingestion_service import radar_ingestion
+        await radar_ingestion.start()
         logger.info("mode_manager", extra={
             "event": "simulator_mode_active",
+            "ingestion": "client_only",
             "ports": [9100, 9101, 9102, 9103],
         })
 

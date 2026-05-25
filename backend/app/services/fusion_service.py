@@ -424,17 +424,7 @@ async def fusion_broadcast_loop() -> None:
                 "mode":   current_mode,
             }
 
-            # 🔥 Update multi-radar state (group tracks by radar_id)
-            try:
-                from app.routers.anti_drone_router import update_multi_radar_state
-                radar_buckets: dict[str, list] = {}
-                for t in tracks:
-                    rid = t.get("radar_id") or t.get("radar_id_tag") or "RADAR_1"
-                    radar_buckets.setdefault(rid, []).append(t)
-                for rid, bucket in radar_buckets.items():
-                    update_multi_radar_state(rid, bucket)
-            except Exception:
-                pass
+            # Multi-radar UI reads PostgreSQL via /ws/multi-radar (DB-backed)
 
             # Broadcast (frontend will filter by source)
             await manager.broadcast(payload)

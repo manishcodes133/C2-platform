@@ -113,6 +113,10 @@ async def redis_consumer_loop() -> None:
     Background task — subscribes to all Redis channels and
     forwards messages to the WebSocket channel_manager.
     Auto-reconnects on Redis failure.
+
+    NOTE: Redis is OPTIONAL for the radar pipeline.
+    If Redis is unavailable, the radar pipeline continues to work via
+    direct PostgreSQL → WebSocket path. This loop simply retries silently.
     """
     global _running
     _running = True
@@ -124,9 +128,8 @@ async def redis_consumer_loop() -> None:
     while _running:
         r = await _get_redis()
         if r is None:
-            # Redis not available — fall back to direct WebSocket broadcast
-            # (fusion_service already broadcasts directly; this is the Redis path)
-            await asyncio.sleep(5)
+            # Redis not available — radar pipeline works without it (DB-backed WS)
+            await asyncio.sleep(10)
             continue
 
         try:

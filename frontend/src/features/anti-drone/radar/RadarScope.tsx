@@ -21,12 +21,18 @@ const BASE_LON = 77.5946;
 // Sweep speed: degrees per millisecond
 const SWEEP_DEG_PER_MS = 360 / 4000; // full rotation in 4 seconds
 
+function safeRadius(value: number): number {
+  const radius = Number(value);
+  if (!Number.isFinite(radius)) return 1;
+  return Math.max(1, radius);
+}
+
 interface Props {
-  radar:        RadarState;
-  targets:      DroneTarget[];
+  radar: RadarState;
+  targets: DroneTarget[];
   lockedTarget: string | null;
-  onLock:       (id: string) => void;
-  isDark:       boolean;
+  onLock: (id: string) => void;
+  isDark: boolean;
 }
 
 // ── Convert DroneTarget → ScopeTarget ────────────────────────────────────────
@@ -41,38 +47,38 @@ function toScopeTarget(t: DroneTarget, maxRangeKm: number): ScopeTarget {
   const trail: [number, number][] = t.path.slice(-15).map(([lat, lon]) => {
     const dlat = lat - BASE_LAT;
     const dlon = lon - BASE_LON;
-    const az   = ((Math.atan2(dlon, dlat) * 180 / Math.PI) + 360) % 360;
+    const az = ((Math.atan2(dlon, dlat) * 180 / Math.PI) + 360) % 360;
     const dist = Math.sqrt(dlat ** 2 + dlon ** 2) / 0.009;
     return [az, dist];
   });
 
   return {
-    id:          t.id,
-    distKm:      t.distance,
-    azimuthDeg:  azDeg,
-    speedKmh:    t.speed,
-    heading:     t.heading,
-    altitude:    t.altitude,
-    confidence:  t.confidence,
+    id: t.id,
+    distKm: t.distance,
+    azimuthDeg: azDeg,
+    speedKmh: t.speed,
+    heading: t.heading,
+    altitude: t.altitude,
+    confidence: t.confidence,
     threatLevel: t.threatLevel,
-    status:      t.status,
-    signalDbm:   t.signalDbm,
-    sources:     t.sources,
+    status: t.status,
+    signalDbm: t.signalDbm,
+    sources: t.sources,
     trail,
-    jammed:      t.jammed,
+    jammed: t.jammed,
   };
 }
 
 const RANGE_OPTIONS = [5, 10, 15, 25];
 
 export default function RadarScope({ radar, targets, lockedTarget, onLock, isDark }: Props) {
-  const canvasRef  = useRef<HTMLCanvasElement>(null);
-  const wrapRef    = useRef<HTMLDivElement>(null);
-  const rafRef     = useRef<number | null>(null);
-  const sweepRef   = useRef(0);
-  const lastTsRef  = useRef<number | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const rafRef = useRef<number | null>(null);
+  const sweepRef = useRef(0);
+  const lastTsRef = useRef<number | null>(null);
   const targetsRef = useRef<ScopeTarget[]>([]);
-  const cfgRef     = useRef<ScopeConfig>({
+  const cfgRef = useRef<ScopeConfig>({
     maxRangeKm: 15,
     rings: [2, 5, 10, 15],
     sweepDeg: 0,
@@ -80,7 +86,7 @@ export default function RadarScope({ radar, targets, lockedTarget, onLock, isDar
     lockedId: lockedTarget,
   });
 
-  const [maxRange, setMaxRange]   = useState(15);
+  const [maxRange, setMaxRange] = useState(15);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [canvasSize, setCanvasSize] = useState({ w: 300, h: 300 });
 
@@ -113,6 +119,22 @@ export default function RadarScope({ radar, targets, lockedTarget, onLock, isDar
     return () => ro.disconnect();
   }, []);
 
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const width = Math.max(1, Math.floor(canvasSize.w * dpr));
+    const height = Math.max(1, Math.floor(canvasSize.h * dpr));
+    canvas.style.width = `${canvasSize.w}px`;
+    canvas.style.height = `${canvasSize.h}px`;
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+  }, [canvasSize]);
+
   // ── rAF animation loop ────────────────────────────────────────────────────
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -144,21 +166,21 @@ export default function RadarScope({ radar, targets, lockedTarget, onLock, isDar
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const mx   = (e.clientX - rect.left) * (canvas.width / rect.width);
-    const my   = (e.clientY - rect.top)  * (canvas.height / rect.height);
-    const cx   = canvas.width / 2;
-    const cy   = canvas.height / 2;
-    const R    = Math.min(cx, cy) - 18;
+    const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
+    const my = (e.clientY - rect.top) * (canvas.height / rect.height);
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    const R = safeRadius(Math.min(cx, cy) - 18);
 
     // Find closest target within 16px
     let closest: string | null = null;
     let minDist = 16;
     targetsRef.current.forEach((t: ScopeTarget) => {
       const frac = Math.min(t.distKm / cfgRef.current.maxRangeKm, 0.97);
-      const az   = (t.azimuthDeg - 90) * (Math.PI / 180);
-      const bx   = cx + R * frac * Math.cos(az);
-      const by   = cy + R * frac * Math.sin(az);
-      const d    = Math.sqrt((mx - bx) ** 2 + (my - by) ** 2);
+      const az = (t.azimuthDeg - 90) * (Math.PI / 180);
+      const bx = cx + R * frac * Math.cos(az);
+      const by = cy + R * frac * Math.sin(az);
+      const d = Math.sqrt((mx - bx) ** 2 + (my - by) ** 2);
       if (d < minDist) { minDist = d; closest = t.id; }
     });
 
@@ -176,13 +198,13 @@ export default function RadarScope({ radar, targets, lockedTarget, onLock, isDar
   // ── Scope targets for list ────────────────────────────────────────────────
   const scopeTargets = useMemo(() =>
     targets.map((t) => toScopeTarget(t, maxRange)),
-  [targets, maxRange]);
+    [targets, maxRange]);
 
   // ── Theme ─────────────────────────────────────────────────────────────────
-  const bg     = "var(--ad-panel)";
+  const bg = "var(--ad-panel)";
   const border = "var(--ad-border)";
-  const muted  = "var(--ad-text-muted)";
-  const text   = "var(--ad-text)";
+  const muted = "var(--ad-text-muted)";
+  const text = "var(--ad-text)";
   const accent = "var(--ad-accent)";
   const panelAlt = "var(--ad-panel-alt)";
 
@@ -222,10 +244,10 @@ export default function RadarScope({ radar, targets, lockedTarget, onLock, isDar
         {/* KPIs */}
         <div style={{ display: "flex", gap: 12 }}>
           {[
-            { label: "TRACKS",   value: targets.length,  color: accent },
-            { label: "CRITICAL", value: critCount,        color: "#ef4444" },
-            { label: "HIGH",     value: highCount,        color: "#f97316" },
-            { label: "LOCKED",   value: selectedId ? 1 : 0, color: "#ef4444" },
+            { label: "TRACKS", value: targets.length, color: accent },
+            { label: "CRITICAL", value: critCount, color: "#ef4444" },
+            { label: "HIGH", value: highCount, color: "#f97316" },
+            { label: "LOCKED", value: selectedId ? 1 : 0, color: "#ef4444" },
           ].map(({ label, value, color }) => (
             <div key={label} style={{ textAlign: "center" }}>
               <div style={{ fontSize: 13, fontWeight: 700, color, lineHeight: 1 }}>{value}</div>
@@ -285,12 +307,12 @@ export default function RadarScope({ radar, targets, lockedTarget, onLock, isDar
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "2px 10px", fontSize: 9, fontFamily: "monospace" }}>
                   {[
-                    ["FREQ",  t.frequency],
-                    ["CONF",  `${(t.confidence * 100).toFixed(0)}%`],
-                    ["DOA",   `${t.doa.toFixed(0)}°`],
+                    ["FREQ", t.frequency],
+                    ["CONF", `${(t.confidence * 100).toFixed(0)}%`],
+                    ["DOA", `${t.doa.toFixed(0)}°`],
                     ["SPEED", `${t.speed.toFixed(0)} km/h`],
-                    ["ALT",   `${t.altitude.toFixed(0)} m`],
-                    ["SRC",   t.sources.join("+").toUpperCase()],
+                    ["ALT", `${t.altitude.toFixed(0)} m`],
+                    ["SRC", t.sources.join("+").toUpperCase()],
                   ].map(([k, v]) => (
                     <span key={k} style={{ color: muted }}>
                       {k}: <span style={{ color: text }}>{v}</span>

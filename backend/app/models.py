@@ -6,6 +6,8 @@ from geoalchemy2 import Geography
 from app.database import Base
 from sqlalchemy.sql import func
 
+from sqlalchemy import text
+
 
 
 role_permissions = Table(
@@ -801,3 +803,71 @@ class VehicleProfile(Base):
     updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
 
     asset = relationship("Asset", backref="vehicle_profile")
+
+
+class RadarTrack(Base):
+    __tablename__ = "radar_tracks"
+
+    track_id = Column(String(64), primary_key=True)
+
+    radar_id = Column(String(16), nullable=True)
+
+    lat = Column(Float, nullable=False)
+    lon = Column(Float, nullable=False)
+
+    altitude = Column(Float, default=0)
+    speed_kmh = Column(Float, default=0)
+    heading = Column(Float, default=0)
+
+    signal_dbm = Column(Float, nullable=True)
+
+    drone_type = Column(String(64), nullable=False, default="UNKNOWN")
+
+    status = Column(String(32), nullable=False, default="TRACKED")
+
+    confidence = Column(Float, nullable=True)
+
+    threat_level = Column(String(16), nullable=True)
+    threat_score = Column(Float, nullable=True)
+
+    sources = Column(
+        JSONB,
+        nullable=False,
+        server_default=text("'[]'::jsonb"),
+    )
+
+    distance_m = Column(Float, nullable=True)
+
+    source_port = Column(Integer, nullable=True)
+
+    is_approaching = Column(Boolean, default=False)
+
+    in_restricted_zone = Column(Boolean, default=False)
+
+    anomalies = Column(
+        JSONB,
+        nullable=False,
+        server_default=text("'[]'::jsonb"),
+    )
+
+    first_seen = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    last_updated = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    update_count = Column(Integer, default=1)
+
+    source = Column(String(32), nullable=False, default="simulator")
+
+Index("idx_radar_tracks_radar_id", RadarTrack.radar_id)
+Index("idx_radar_tracks_last_updated", RadarTrack.last_updated)
+Index("idx_radar_tracks_status", RadarTrack.status)
+Index("idx_radar_tracks_drone_type", RadarTrack.drone_type)

@@ -3,33 +3,84 @@
 ========================================================================== */
 
 :root {
-  --bg: #06121f;
-  --surface: #0b1e2d;
-  --surface-alt: #0f2a3d;
-
-  --border: #1e3a5f;
+  --app-bg: #06121f;
+  --panel-bg: #0b1e2d;
+  --panel-secondary: #0f2a3d;
+  --panel-core-dark: rgba(5, 13, 22, 0.92);
+  --panel-border: rgba(0, 213, 255, 0.18);
+  --panel-overlay: rgba(0, 0, 0, 0.35);
+  --panel-overlay-soft: rgba(0, 0, 0, 0.2);
+  --panel-muted: rgba(255, 255, 255, 0.08);
+  --shadow: 0 0 14px rgba(0, 174, 239, 0.08);
 
   --text-primary: #d7f3ff;
   --text-secondary: #7fb3d5;
   --text-muted: #4f6b85;
 
   --cyan: #00e5ff;
-  --cyan-glow: rgba(0,229,255,0.4);
+  --cyan-rgb: 0, 229, 255;
+  --cyan-soft: rgba(0, 229, 255, 0.12);
+  --cyan-glow: rgba(0, 229, 255, 0.4);
 
+  --orange: #ff8a00;
+  --orange-rgb: 255, 138, 0;
+  --orange-soft: rgba(255, 138, 0, 0.12);
+
+  --success: #00ff9c;
+  --success-rgb: 0, 255, 156;
+  --danger: #ff3b3b;
+  --danger-rgb: 255, 59, 59;
+
+  --success: #00ff9c;
   --danger: #ff3b3b;
   --warning: #ffb020;
-  --success: #00ff9c;
+  --grid-line: rgba(0, 0, 0, 0.06);
+  --glow: rgba(0, 229, 255, 0.18);
+}
 
-  /* Anti-drone vars */
-  --ad-bg: #050b14;
-  --ad-panel: #060d1a;
-  --ad-panel-alt: #0b1a2e;
-  --ad-border: #0e2a45;
-  --ad-border-soft: #12344d;
-  --ad-text: #d1e8ff;
-  --ad-text-muted: #7a9ab8;
-  --ad-text-dim: #4a6a88;
-  --ad-accent: #00e5ff;
+:root[data-theme="light"] {
+  --app-bg: linear-gradient(180deg, #EEF4FA 0%, #E5EDF7 100%);
+  --panel-bg: linear-gradient(180deg, #FDFEFF 0%, #F4F8FC 100%);
+  --panel-secondary: #EDF3F8;
+  --panel-core-dark: rgba(4, 10, 18, 0.92);
+  --panel-border: rgba(0, 174, 239, 0.18);
+  --panel-overlay: rgba(255, 255, 255, 0.18);
+  --panel-overlay-soft: rgba(255, 255, 255, 0.12);
+  --panel-muted: rgba(13, 27, 42, 0.08);
+  --shadow: 0 0 14px rgba(0, 174, 239, 0.08);
+
+  --text-primary: #0D1B2A;
+  --text-secondary: #4F6982;
+  --text-muted: #4F6982;
+
+  --cyan: #00AEEF;
+  --cyan-rgb: 0, 174, 239;
+  --cyan-soft: rgba(0, 174, 239, 0.12);
+  --cyan-glow: rgba(0, 174, 239, 0.18);
+
+  --orange: #FF8A00;
+  --orange-rgb: 255, 138, 0;
+  --orange-soft: rgba(255, 138, 0, 0.12);
+
+  --success: #00D97E;
+  --success-rgb: 0, 217, 126;
+  --danger: #FF4D4F;
+  --danger-rgb: 255, 77, 79;
+  --warning: #FFB020;
+  --grid-line: rgba(0, 0, 0, 0.06);
+  --glow: rgba(0, 174, 239, 0.18);
+}
+
+/* Anti-drone vars */
+--ad-bg: #050b14;
+--ad-panel: #060d1a;
+--ad-panel-alt: #0b1a2e;
+--ad-border: #0e2a45;
+--ad-border-soft: #12344d;
+--ad-text: #d1e8ff;
+--ad-text-muted: #7a9ab8;
+--ad-text-dim: #4a6a88;
+--ad-accent: #00e5ff;
 }
 
 /* ==========================================================================
@@ -52,14 +103,14 @@ body,
     "Segoe UI",
     sans-serif;
 
-  background: var(--bg);
+  background: var(--app-bg);
   color: var(--text-primary);
 
   letter-spacing: 0.3px;
 
   background-image:
-    radial-gradient(circle at 20% 20%, rgba(0,229,255,0.06), transparent 40%),
-    radial-gradient(circle at 80% 80%, rgba(0,229,255,0.04), transparent 40%);
+    radial-gradient(circle at 20% 20%, var(--cyan-soft), transparent 40%),
+    radial-gradient(circle at 80% 80%, rgba(0, 174, 239, 0.04), transparent 40%);
 }
 
 * {
@@ -69,58 +120,61 @@ body,
 /* ── Anti-Drone Theme Variables ─────────────────────────────────────────── */
 :root {
   /* Dark mode (default — night ops) */
-  --ad-bg:          #050b14;
-  --ad-panel:       #060d1a;
-  --ad-panel-alt:   #0b1a2e;
-  --ad-border:      #0e2a45;
+  --ad-bg: #050b14;
+  --ad-panel: #060d1a;
+  --ad-panel-alt: #0b1a2e;
+  --ad-border: #0e2a45;
   --ad-border-soft: #12344d;
-  --ad-text:        #d1e8ff;
-  --ad-text-muted:  #7a9ab8;
-  --ad-text-dim:    #4a6a88;
-  --ad-accent:      #00e5ff;
-  --ad-header-bg:   rgba(0,229,255,0.04);
-  --ad-row-alt:     rgba(11,26,46,0.5);
-  --ad-shadow:      0 2px 12px rgba(0,0,0,0.6);
-  --ad-glow-cyan:   0 0 8px rgba(0,229,255,0.4);
-  --ad-radar-line:  #00ff88;
-  --ad-radar-bg:    #020810;
-  --ad-cctv-bg:     linear-gradient(135deg,#0a1a0a,#020802);
-  --ad-cctv-hud:    rgba(0,255,80,0.65);
-  --ad-fft-bg:      #020810;
-  --ad-fft-noise:   rgba(0,229,255,0.25);
+  --ad-text: #d1e8ff;
+  --ad-text-muted: #7a9ab8;
+  --ad-text-dim: #4a6a88;
+  --ad-accent: #00e5ff;
+  --ad-header-bg: rgba(0, 229, 255, 0.04);
+  --ad-row-alt: rgba(11, 26, 46, 0.5);
+  --ad-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+  --ad-glow-cyan: 0 0 8px rgba(0, 229, 255, 0.4);
+  --ad-radar-line: #00ff88;
+  --ad-radar-bg: #020810;
+  --ad-cctv-bg: linear-gradient(135deg, #0a1a0a, #020802);
+  --ad-cctv-hud: rgba(0, 255, 80, 0.65);
+  --ad-fft-bg: #020810;
+  --ad-fft-noise: rgba(0, 229, 255, 0.25);
 }
 
 /* Light mode — daylight command center */
 .ad-light {
-  --ad-bg:          #dce8f0;
-  --ad-panel:       #f0f6fa;
-  --ad-panel-alt:   #e2edf5;
-  --ad-border:      #b0c8dc;
+  --ad-bg: #dce8f0;
+  --ad-panel: #f0f6fa;
+  --ad-panel-alt: #e2edf5;
+  --ad-border: #b0c8dc;
   --ad-border-soft: #c5d8e8;
-  --ad-text:        #0b1e2d;
-  --ad-text-muted:  #3a5a78;
-  --ad-text-dim:    #6a8aa8;
-  --ad-accent:      #0077aa;
-  --ad-header-bg:   rgba(0,100,160,0.06);
-  --ad-row-alt:     rgba(180,210,230,0.35);
-  --ad-shadow:      0 2px 8px rgba(0,40,80,0.15);
-  --ad-glow-cyan:   0 0 6px rgba(0,100,160,0.25);
-  --ad-radar-line:  #005588;
-  --ad-radar-bg:    #e8f2f8;
-  --ad-cctv-bg:     linear-gradient(135deg,#d8e8f0,#c8dce8);
-  --ad-cctv-hud:    rgba(0,60,120,0.75);
-  --ad-fft-bg:      #e8f2f8;
-  --ad-fft-noise:   rgba(0,100,160,0.3);
+  --ad-text: #0b1e2d;
+  --ad-text-muted: #3a5a78;
+  --ad-text-dim: #6a8aa8;
+  --ad-accent: #0077aa;
+  --ad-header-bg: rgba(0, 100, 160, 0.06);
+  --ad-row-alt: rgba(180, 210, 230, 0.35);
+  --ad-shadow: 0 2px 8px rgba(0, 40, 80, 0.15);
+  --ad-glow-cyan: 0 0 6px rgba(0, 100, 160, 0.25);
+  --ad-radar-line: #005588;
+  --ad-radar-bg: #e8f2f8;
+  --ad-cctv-bg: linear-gradient(135deg, #d8e8f0, #c8dce8);
+  --ad-cctv-hud: rgba(0, 60, 120, 0.75);
+  --ad-fft-bg: #e8f2f8;
+  --ad-fft-noise: rgba(0, 100, 160, 0.3);
 }
 
 /* Smooth theme transition */
-.ad-light, :root {
+.ad-light,
+:root {
   transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;
 }
 
 /* ── Intelligence Dashboard Animations ─────────────────────────────────── */
 @keyframes pulse {
-  0%,100% {
+
+  0%,
+  100% {
     opacity: 1;
     box-shadow: 0 0 6px currentColor;
   }
@@ -144,35 +198,71 @@ body,
 }
 
 @keyframes glowPulse {
-  0%,100% {
-    box-shadow: 0 0 8px rgba(0,229,255,0.25);
+
+  0%,
+  100% {
+    box-shadow: 0 0 8px rgba(0, 229, 255, 0.25);
   }
 
   50% {
-    box-shadow: 0 0 25px rgba(0,229,255,0.7);
+    box-shadow: 0 0 25px rgba(0, 229, 255, 0.7);
   }
 }
 
 @keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @keyframes liveBlink {
-  0%,100% { opacity: 1; }
-  50% { opacity: 0.25; }
+
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.25;
+  }
 }
 
 @keyframes timelinePulse {
-  0% { transform: scale(1); opacity: 1; }
-  60% { transform: scale(2.2); opacity: 0; }
-  100% { transform: scale(2.2); opacity: 0; }
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+
+  60% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
 }
 
 @keyframes breathe {
-  0% { opacity: 0.4; transform: scale(0.9); }
-  50% { opacity: 1; transform: scale(1.1); }
-  100% { opacity: 0.4; transform: scale(0.9); }
+  0% {
+    opacity: 0.4;
+    transform: scale(0.9);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+
+  100% {
+    opacity: 0.4;
+    transform: scale(0.9);
+  }
 }
 
 /* ==========================================================================
@@ -201,16 +291,16 @@ body,
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(255,255,255,0.03);
+  background: rgba(255, 255, 255, 0.03);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(0,229,255,0.25);
+  background: rgba(0, 229, 255, 0.25);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(0,229,255,0.45);
+  background: rgba(0, 229, 255, 0.45);
 }
 
 /* ==========================================================================
@@ -240,7 +330,7 @@ body,
   pointer-events: none;
 }
 
-.leaflet-marker-pane > * {
+.leaflet-marker-pane>* {
   pointer-events: auto;
 }
 
@@ -271,11 +361,11 @@ body,
   padding: 10px 8px;
   border-radius: 18px;
 
-  background: rgba(30,41,59,0.9);
+  background: rgba(30, 41, 59, 0.9);
 
-  border: 1px solid rgba(56,189,248,0.2);
+  border: 1px solid rgba(56, 189, 248, 0.2);
 
-  box-shadow: 0 10px 28px rgba(2,8,23,0.45);
+  box-shadow: 0 10px 28px rgba(2, 8, 23, 0.45);
 
   backdrop-filter: blur(6px);
 }
@@ -384,7 +474,7 @@ body,
   transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.leaflet-control-zoom a + a {
+.leaflet-control-zoom a+a {
   border-top: 1px solid rgba(148, 163, 184, 0.25) !important;
 }
 
@@ -410,6 +500,7 @@ body,
   font-size: 16px;
   font-weight: 700;
 }
+
 /* 
 .leaflet-popup.jammer-flash-popup .leaflet-popup-content-wrapper {
   background: rgba(255, 255, 255, var(--jammer-popup-alpha, 0.5));
@@ -423,18 +514,21 @@ body,
 .leaflet-popup.jammer-flash-popup .leaflet-popup-content-wrapper {
   /* Darker base with alpha control */
   background: rgba(10, 15, 25, var(--jammer-popup-alpha, 0.8)) !important;
-  
+
   /* The Glass Effect */
   backdrop-filter: blur(12px) saturate(160%);
   -webkit-backdrop-filter: blur(12px) saturate(160%);
-  
+
   /* Tactical Border & Glow */
-  border: 1px solid rgba(56, 189, 248, 0.2); /* Subtle sky-blue edge */
-  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.8), 
-              inset 0 0 0 1px rgba(255, 255, 255, 0.05); /* Inner rim light */
-  
+  border: 1px solid rgba(56, 189, 248, 0.2);
+  /* Subtle sky-blue edge */
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.8),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  /* Inner rim light */
+
   border-radius: 12px;
-  color: #f1f5f9; /* Slate-100 text */
+  color: #f1f5f9;
+  /* Slate-100 text */
 }
 
 /* Match the Tip (The little triangle at the bottom) */
@@ -443,7 +537,8 @@ body,
   backdrop-filter: blur(12px);
   border-left: 1px solid rgba(56, 189, 248, 0.2);
   border-bottom: 1px solid rgba(56, 189, 248, 0.2);
-  box-shadow: none; /* Remove default leaflet shadow */
+  box-shadow: none;
+  /* Remove default leaflet shadow */
 }
 
 /* Fix text contrast for standard Leaflet elements inside */
@@ -454,7 +549,8 @@ body,
 
 /* Close Button Styling */
 .leaflet-popup.jammer-flash-popup .leaflet-popup-close-button {
-  color: #94a3b8 !important; /* slate-400 */
+  color: #94a3b8 !important;
+  /* slate-400 */
   top: 10px !important;
   right: 10px !important;
 }
@@ -488,23 +584,18 @@ body,
 .map-tiles-dark-filter {
   filter: brightness(0.65) saturate(0.8) contrast(1.1);
 }
+
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
 
 .panel {
-  background: linear-gradient(
-    145deg,
-    rgba(10, 25, 40, 0.9),
-    rgba(5, 15, 25, 0.95)
-  );
-
-  border: 1px solid var(--border);
-
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
   border-radius: 12px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
-  color: #f1f5f9;
+  box-shadow: 0 0 12px var(--glow), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
   padding: 0;
 }
 
@@ -514,13 +605,8 @@ body,
 }
 
 .sidebar {
-  background: linear-gradient(
-    180deg,
-    #050f1a 0%,
-    #081c2b 100%
-  );
-
-  border-right: 1px solid var(--border);
+  background: linear-gradient(180deg, #081421, #0C1C2C);
+  border-right: 1px solid rgba(0, 170, 255, 0.18);
 }
 
 .sidebar-item {
@@ -535,14 +621,27 @@ body,
 
 /* Hide scrollbar for IE, Edge and Firefox */
 .no-scrollbar {
-  -ms-overflow-style: none;  /* IE and Edge */
-  scrollbar-width: none;  /* Firefox */
+  -ms-overflow-style: none;
+  /* IE and Edge */
+  scrollbar-width: none;
+  /* Firefox */
 }
 
 @keyframes pulse {
-  0% { opacity: 0.4; transform: scale(0.8); }
-  50% { opacity: 1; transform: scale(1.2); }
-  100% { opacity: 0.4; transform: scale(0.8); }
+  0% {
+    opacity: 0.4;
+    transform: scale(0.8);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+
+  100% {
+    opacity: 0.4;
+    transform: scale(0.8);
+  }
 }
 
 
@@ -566,34 +665,42 @@ body,
 .ad-light [style*="background:#04080f"] {
   background: var(--ad-panel) !important;
 }
+
 .ad-light [style*="background: #060d1a"],
 .ad-light [style*="background:#060d1a"] {
   background: var(--ad-panel) !important;
 }
+
 .ad-light [style*="background: #0b1a2e"],
 .ad-light [style*="background:#0b1a2e"] {
   background: var(--ad-panel-alt) !important;
 }
+
 .ad-light [style*="background: rgba(11,26,46"],
 .ad-light [style*="background:rgba(11,26,46"] {
   background: var(--ad-row-alt) !important;
 }
+
 .ad-light [style*="border: 1px solid #0e2a45"],
 .ad-light [style*="border:1px solid #0e2a45"] {
   border-color: var(--ad-border) !important;
 }
+
 .ad-light [style*="color: #d0e8f8"],
 .ad-light [style*="color:#d0e8f8"] {
   color: var(--ad-text) !important;
 }
+
 .ad-light [style*="color: #e0f7ff"],
 .ad-light [style*="color:#e0f7ff"] {
   color: var(--ad-text) !important;
 }
+
 .ad-light [style*="color: #8ba3c0"],
 .ad-light [style*="color:#8ba3c0"] {
   color: var(--ad-text-muted) !important;
 }
+
 .ad-light [style*="color: #7a9ab8"],
 .ad-light [style*="color:#7a9ab8"] {
   color: var(--ad-text-muted) !important;
@@ -601,7 +708,7 @@ body,
 
 /* Panel card borders in light mode */
 .ad-light [style*="border-radius: 10px"] {
-  box-shadow: 0 1px 6px rgba(0,40,80,0.12);
+  box-shadow: 0 1px 6px rgba(0, 40, 80, 0.12);
 }
 
 /* Table header backgrounds */
@@ -623,32 +730,61 @@ body,
 }
 
 /* Scrollbar styling for light mode */
-.ad-light ::-webkit-scrollbar { width: 6px; height: 6px; }
-.ad-light ::-webkit-scrollbar-track { background: var(--ad-panel-alt); }
-.ad-light ::-webkit-scrollbar-thumb { background: var(--ad-border); border-radius: 3px; }
-.ad-light ::-webkit-scrollbar-thumb:hover { background: var(--ad-text-muted); }
+.ad-light ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.ad-light ::-webkit-scrollbar-track {
+  background: var(--ad-panel-alt);
+}
+
+.ad-light ::-webkit-scrollbar-thumb {
+  background: var(--ad-border);
+  border-radius: 3px;
+}
+
+.ad-light ::-webkit-scrollbar-thumb:hover {
+  background: var(--ad-text-muted);
+}
 
 /* Dark mode scrollbar */
-:root ::-webkit-scrollbar { width: 6px; height: 6px; }
-:root ::-webkit-scrollbar-track { background: #04080f; }
-:root ::-webkit-scrollbar-thumb { background: #0e2a45; border-radius: 3px; }
-:root ::-webkit-scrollbar-thumb:hover { background: #1a4060; }
+:root ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+:root ::-webkit-scrollbar-track {
+  background: #04080f;
+}
+
+:root ::-webkit-scrollbar-thumb {
+  background: #0e2a45;
+  border-radius: 3px;
+}
+
+:root ::-webkit-scrollbar-thumb:hover {
+  background: #1a4060;
+}
 
 /* ── Additional light mode overrides ───────────────────────────────────── */
 
 /* Panel header accent backgrounds */
 .ad-light [style*="rgba(0,229,255,0.04)"] {
-  background: rgba(0,80,140,0.06) !important;
+  background: rgba(0, 80, 140, 0.06) !important;
 }
+
 .ad-light [style*="rgba(239,68,68,0.04)"],
 .ad-light [style*="rgba(239,68,68,0.06)"] {
-  background: rgba(200,30,30,0.05) !important;
+  background: rgba(200, 30, 30, 0.05) !important;
 }
+
 .ad-light [style*="rgba(74,222,128,0.04)"] {
-  background: rgba(0,100,60,0.05) !important;
+  background: rgba(0, 100, 60, 0.05) !important;
 }
+
 .ad-light [style*="rgba(96,165,250,0.04)"] {
-  background: rgba(0,60,140,0.05) !important;
+  background: rgba(0, 60, 140, 0.05) !important;
 }
 
 /* Canvas backgrounds (radar, FFT, spectrogram) */
@@ -670,7 +806,7 @@ body,
 }
 
 /* Tactical header stripe — light mode gets a navy top border */
-.ad-light > div > div:first-child {
+.ad-light>div>div:first-child {
   border-top: 3px solid #0055aa !important;
 }
 
@@ -696,20 +832,25 @@ body,
 .ad-light [style*="rgba(4,8,15"] {
   background: var(--ad-panel-alt) !important;
 }
+
 .ad-light [style*="rgba(6,13,26"] {
   background: var(--ad-panel) !important;
 }
+
 .ad-light [style*="rgba(11,26,46,0.6)"] {
-  background: rgba(180,210,230,0.4) !important;
+  background: rgba(180, 210, 230, 0.4) !important;
 }
+
 .ad-light [style*="rgba(11,26,46,0.5)"] {
-  background: rgba(180,210,230,0.3) !important;
+  background: rgba(180, 210, 230, 0.3) !important;
 }
+
 .ad-light [style*="rgba(11,26,46,0.4)"] {
-  background: rgba(180,210,230,0.2) !important;
+  background: rgba(180, 210, 230, 0.2) !important;
 }
+
 .ad-light [style*="rgba(11,26,46,0.3)"] {
-  background: rgba(180,210,230,0.15) !important;
+  background: rgba(180, 210, 230, 0.15) !important;
 }
 
 /* Tactical mode label in light mode */
@@ -739,10 +880,12 @@ body,
 .ad-light [style*="background:#020810"] {
   background: var(--ad-fft-bg) !important;
 }
+
 .ad-light [style*="background: #0b1e2d"],
 .ad-light [style*="background:#0b1e2d"] {
   background: var(--ad-panel-alt) !important;
 }
+
 .ad-light [style*="background: #111827"],
 .ad-light [style*="background:#111827"] {
   background: var(--ad-panel-alt) !important;
@@ -752,16 +895,18 @@ body,
 .ad-light [style*="rgba(4,8,15,0.9"],
 .ad-light [style*="rgba(4,8,15,0.8"],
 .ad-light [style*="rgba(4,8,15,0.7"] {
-  background: rgba(220,235,245,0.95) !important;
+  background: rgba(220, 235, 245, 0.95) !important;
 }
+
 .ad-light [style*="rgba(6,13,26,0.9"],
 .ad-light [style*="rgba(6,13,26,0.8"],
 .ad-light [style*="rgba(6,13,26,0.7"] {
-  background: rgba(220,235,245,0.9) !important;
+  background: rgba(220, 235, 245, 0.9) !important;
 }
+
 .ad-light [style*="rgba(11,26,46,0.8"],
 .ad-light [style*="rgba(11,26,46,0.7"] {
-  background: rgba(200,220,235,0.5) !important;
+  background: rgba(200, 220, 235, 0.5) !important;
 }
 
 /* ── 4. All text colors ───────────────────────────────────────────────── */
@@ -773,10 +918,12 @@ body,
 .ad-light [style*="color:#e2f0ff"] {
   color: var(--ad-text) !important;
 }
+
 .ad-light [style*="color: #7dd3fc"],
 .ad-light [style*="color:#7dd3fc"] {
   color: #0066aa !important;
 }
+
 .ad-light [style*="color: #7a9ab8"],
 .ad-light [style*="color:#7a9ab8"],
 .ad-light [style*="color: #8ba3c0"],
@@ -785,6 +932,7 @@ body,
 .ad-light [style*="color:#8faec9"] {
   color: var(--ad-text-muted) !important;
 }
+
 .ad-light [style*="color: #4a6a88"],
 .ad-light [style*="color:#4a6a88"] {
   color: var(--ad-text-dim) !important;
@@ -796,10 +944,12 @@ body,
 .ad-light [style*="borderBottom: 1px solid #0e2a45"] {
   border-bottom-color: var(--ad-border) !important;
 }
+
 .ad-light [style*="border-top: 1px solid #0e2a45"],
 .ad-light [style*="border-top:1px solid #0e2a45"] {
   border-top-color: var(--ad-border) !important;
 }
+
 .ad-light [style*="rgba(14,42,69,0.4"],
 .ad-light [style*="rgba(14,42,69,0.5"] {
   border-color: var(--ad-border) !important;
@@ -808,27 +958,32 @@ body,
 /* ── 6. Signal Intel Panel ────────────────────────────────────────────── */
 .ad-light [style*="rgba(239,68,68,0.1)"],
 .ad-light [style*="rgba(239,68,68,0.08)"] {
-  background: rgba(239,68,68,0.08) !important;
+  background: rgba(239, 68, 68, 0.08) !important;
 }
+
 .ad-light [style*="rgba(74,222,128,0.1)"] {
-  background: rgba(74,222,128,0.08) !important;
+  background: rgba(74, 222, 128, 0.08) !important;
 }
+
 .ad-light [style*="rgba(96,165,250,0.1)"] {
-  background: rgba(96,165,250,0.08) !important;
+  background: rgba(96, 165, 250, 0.08) !important;
 }
+
 .ad-light [style*="rgba(139,163,192,0.08)"] {
-  background: rgba(100,130,160,0.06) !important;
+  background: rgba(100, 130, 160, 0.06) !important;
 }
 
 /* ── 7. Threat Assessment ─────────────────────────────────────────────── */
 .ad-light [style*="rgba(255,255,255,0.06)"] {
-  background: rgba(0,0,0,0.08) !important;
+  background: rgba(0, 0, 0, 0.08) !important;
 }
+
 .ad-light [style*="rgba(255,255,255,0.08)"] {
-  background: rgba(0,0,0,0.08) !important;
+  background: rgba(0, 0, 0, 0.08) !important;
 }
+
 .ad-light [style*="rgba(128,128,128,0.15)"] {
-  background: rgba(0,0,0,0.1) !important;
+  background: rgba(0, 0, 0, 0.1) !important;
 }
 
 /* ── 8. CCTV — keep video canvas dark, fix surrounding UI ────────────── */
@@ -836,6 +991,7 @@ body,
   /* Canvas stays dark for video realism */
   filter: none !important;
 }
+
 /* Snapshot thumbnail area */
 .ad-light [style*="border: 1px solid #0e2a45"] img {
   border-color: var(--ad-border) !important;
@@ -845,32 +1001,39 @@ body,
 .ad-light table {
   background: var(--ad-panel) !important;
 }
+
 .ad-light th {
   background: var(--ad-panel-alt) !important;
   color: var(--ad-text) !important;
   border-bottom-color: var(--ad-border) !important;
 }
+
 .ad-light td {
   color: var(--ad-text) !important;
   border-bottom-color: var(--ad-border) !important;
 }
+
 .ad-light tr:nth-child(even) td {
   background: var(--ad-row-alt) !important;
 }
 
 /* ── 10. Jammer Panel ─────────────────────────────────────────────────── */
 .ad-light [style*="rgba(251,191,36,0.12)"] {
-  background: rgba(180,120,0,0.1) !important;
+  background: rgba(180, 120, 0, 0.1) !important;
 }
+
 .ad-light [style*="rgba(239,68,68,0.15)"] {
-  background: rgba(200,30,30,0.1) !important;
+  background: rgba(200, 30, 30, 0.1) !important;
 }
+
 .ad-light [style*="rgba(239,68,68,0.1)"] {
-  background: rgba(200,30,30,0.08) !important;
+  background: rgba(200, 30, 30, 0.08) !important;
 }
+
 .ad-light [style*="rgba(74,222,128,0.1)"] {
-  background: rgba(0,140,60,0.08) !important;
+  background: rgba(0, 140, 60, 0.08) !important;
 }
+
 /* Jammer power slider */
 .ad-light input[type="range"] {
   accent-color: #cc2200;
@@ -878,38 +1041,43 @@ body,
 
 /* ── 11. Event Log ────────────────────────────────────────────────────── */
 .ad-light [style*="rgba(239,68,68,0.04)"] {
-  background: rgba(200,30,30,0.04) !important;
+  background: rgba(200, 30, 30, 0.04) !important;
 }
+
 .ad-light [style*="rgba(11,26,46,0.6)"] {
-  background: rgba(180,210,230,0.5) !important;
+  background: rgba(180, 210, 230, 0.5) !important;
 }
 
 /* ── 12. Detection History — filter buttons ───────────────────────────── */
 .ad-light button[style*="background: transparent"] {
   color: var(--ad-text-muted) !important;
 }
+
 .ad-light button[style*="rgba(0,229,255,0.15)"],
 .ad-light button[style*="rgba(0,229,255,0.12)"] {
-  background: rgba(0,80,160,0.12) !important;
+  background: rgba(0, 80, 160, 0.12) !important;
   color: #0055aa !important;
-  border-color: rgba(0,80,160,0.4) !important;
+  border-color: rgba(0, 80, 160, 0.4) !important;
 }
+
 .ad-light button[style*="rgba(251,191,36,0.12)"] {
-  background: rgba(160,100,0,0.1) !important;
+  background: rgba(160, 100, 0, 0.1) !important;
   color: #885500 !important;
-  border-color: rgba(160,100,0,0.3) !important;
+  border-color: rgba(160, 100, 0, 0.3) !important;
 }
+
 .ad-light button[style*="rgba(239,68,68,0.12)"],
 .ad-light button[style*="rgba(239,68,68,0.15)"] {
-  background: rgba(180,20,20,0.1) !important;
+  background: rgba(180, 20, 20, 0.1) !important;
   color: #aa1111 !important;
-  border-color: rgba(180,20,20,0.3) !important;
+  border-color: rgba(180, 20, 20, 0.3) !important;
 }
+
 .ad-light button[style*="rgba(74,222,128,0.12)"],
 .ad-light button[style*="rgba(74,222,128,0.1)"] {
-  background: rgba(0,120,50,0.1) !important;
+  background: rgba(0, 120, 50, 0.1) !important;
   color: #006630 !important;
-  border-color: rgba(0,120,50,0.3) !important;
+  border-color: rgba(0, 120, 50, 0.3) !important;
 }
 
 /* ── 13. Input fields ─────────────────────────────────────────────────── */
@@ -918,6 +1086,7 @@ body,
   color: var(--ad-text) !important;
   border-color: var(--ad-border) !important;
 }
+
 .ad-light input::placeholder {
   color: var(--ad-text-muted) !important;
 }
@@ -937,7 +1106,7 @@ body,
 /* ── 16. Confidence / progress bars track ────────────────────────────── */
 .ad-light [style*="background: rgba(255,255,255,0.06)"],
 .ad-light [style*="background:rgba(255,255,255,0.06)"] {
-  background: rgba(0,0,0,0.1) !important;
+  background: rgba(0, 0, 0, 0.1) !important;
 }
 
 /* ── 17. Popup / tooltip dark boxes ──────────────────────────────────── */
@@ -978,11 +1147,12 @@ body,
 /* ── 21. Glow effects — reduce in light mode ─────────────────────────── */
 .ad-light [style*="boxShadow: 0 0 6px #00e5ff"],
 .ad-light [style*="box-shadow: 0 0 6px #00e5ff"] {
-  box-shadow: 0 0 4px rgba(0,80,160,0.3) !important;
+  box-shadow: 0 0 4px rgba(0, 80, 160, 0.3) !important;
 }
+
 .ad-light [style*="boxShadow: 0 0 8px #4ade80"],
 .ad-light [style*="box-shadow: 0 0 8px #4ade80"] {
-  box-shadow: 0 0 4px rgba(0,140,60,0.3) !important;
+  box-shadow: 0 0 4px rgba(0, 140, 60, 0.3) !important;
 }
 
 /* ── 22. Ensure no white-on-white anywhere ────────────────────────────── */
@@ -991,6 +1161,7 @@ body,
 .ad-light p {
   /* Only override if color is explicitly set to a light value */
 }
+
 .ad-light [style*="color: white"],
 .ad-light [style*="color:white"],
 .ad-light [style*="color: #fff"],
@@ -1013,9 +1184,9 @@ body,
 /* Active frequency button */
 .ad-light [style*="rgba(251,191,36,0.12)"][style*="color: #fbbf24"],
 .ad-light [style*="rgba(251,191,36,0.12)"][style*="color:#fbbf24"] {
-  background: rgba(200,100,0,0.12) !important;
+  background: rgba(200, 100, 0, 0.12) !important;
   color: #884400 !important;
-  border-color: rgba(200,100,0,0.4) !important;
+  border-color: rgba(200, 100, 0, 0.4) !important;
 }
 
 /* ACTIVATE JAMMER button */
@@ -1024,7 +1195,7 @@ body,
   background: linear-gradient(135deg, #f97316, #ea580c) !important;
   color: #ffffff !important;
   border-color: #ea580c !important;
-  box-shadow: 0 2px 8px rgba(234,88,12,0.3) !important;
+  box-shadow: 0 2px 8px rgba(234, 88, 12, 0.3) !important;
 }
 
 /* CONFIRM ACTIVATE button */
@@ -1056,29 +1227,32 @@ body,
   height: 4px;
   border-radius: 2px;
 }
+
 .ad-light input[type="range"]::-webkit-slider-thumb {
   background: #ea580c !important;
   border: 2px solid #ffffff;
-  box-shadow: 0 0 4px rgba(234,88,12,0.4);
+  box-shadow: 0 0 4px rgba(234, 88, 12, 0.4);
 }
+
 .ad-light input[type="range"]::-moz-range-track {
   background: #e8f0f8;
   height: 4px;
 }
+
 .ad-light input[type="range"]::-moz-range-progress {
   background: #f97316;
 }
 
 /* Jammer active status box */
 .ad-light [style*="rgba(239,68,68,0.1)"][style*="border: 1px solid rgba(239,68,68,0.35)"] {
-  background: rgba(220,30,30,0.08) !important;
-  border-color: rgba(200,20,20,0.4) !important;
+  background: rgba(220, 30, 30, 0.08) !important;
+  border-color: rgba(200, 20, 20, 0.4) !important;
 }
 
 /* Warning confirmation box */
 .ad-light [style*="rgba(251,191,36,0.1)"][style*="border: 1px solid rgba(251,191,36,0.3)"] {
-  background: rgba(180,100,0,0.08) !important;
-  border-color: rgba(180,100,0,0.35) !important;
+  background: rgba(180, 100, 0, 0.08) !important;
+  border-color: rgba(180, 100, 0, 0.35) !important;
   color: #884400 !important;
 }
 
@@ -1112,7 +1286,7 @@ body,
 /* Panel header background strip */
 .ad-light [style*="background: rgba(0,229,255,0.04)"],
 .ad-light [style*="background:rgba(0,229,255,0.04)"] {
-  background: rgba(0,60,120,0.05) !important;
+  background: rgba(0, 60, 120, 0.05) !important;
 }
 
 /* ── CCTV: keep video canvas dark, fix header text ─────────────────────── */
@@ -1120,6 +1294,7 @@ body,
 .ad-light canvas {
   /* Do NOT override background here — canvas bg is set in JS */
 }
+
 /* CCTV status text in header */
 .ad-light [style*="DRONE DETECTED"],
 .ad-light [style*="NO THREAT"],
@@ -1138,6 +1313,7 @@ body,
 .ad-light span[style*="fontWeight: 700"][style*="fontSize: 9"] {
   /* Keep colored status badges as-is, only fix white text */
 }
+
 .ad-light [style*="color: var(--ad-accent)"][style*="fontWeight: 700"] {
   color: #0055aa !important;
 }
@@ -1147,7 +1323,7 @@ body,
 /* Panel outer border when jamming */
 .ad-light [style*="border: 1px solid #ef444440"],
 .ad-light [style*="border:1px solid #ef444440"] {
-  border-color: rgba(200,30,30,0.35) !important;
+  border-color: rgba(200, 30, 30, 0.35) !important;
 }
 
 /* Jammer header text */
@@ -1175,6 +1351,7 @@ body,
 .ad-light [style*="color: #fbbf24"][style*="fontWeight: 700"][style*="fontSize: 9"] {
   color: #885500 !important;
 }
+
 .ad-light [style*="color: #ef4444"][style*="fontWeight: 700"][style*="fontSize: 9"] {
   color: #aa1111 !important;
 }
@@ -1195,6 +1372,7 @@ body,
 .ad-light [style*="padding:8px 14px"] span {
   color: var(--ad-text);
 }
+
 /* But don't override explicitly colored status badges */
 .ad-light [style*="padding: 8px 14px"] span[style*="color: #ef4444"],
 .ad-light [style*="padding: 8px 14px"] span[style*="color: #4ade80"],

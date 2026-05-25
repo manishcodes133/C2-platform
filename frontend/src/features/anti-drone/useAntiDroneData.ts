@@ -55,19 +55,19 @@ export interface EventLog {
 }
 
 export interface HistoryRecord {
-  id:         string;
-  time:       string;
-  timestamp:  string;
-  frequency:  string;
+  id: string;
+  time: string;
+  timestamp: string;
+  frequency: string;
   signalType: string;
   confidence: number;
-  doa:        number;
-  lat:        number;
-  lon:        number;
-  altitude:   number;
-  speed:      number;
-  source:     string;
-  status:     "DETECTED" | "TRACKED" | "LOCKED" | "JAMMED" | "LOST" | "NEUTRALIZED";
+  doa: number;
+  lat: number;
+  lon: number;
+  altitude: number;
+  speed: number;
+  source: string;
+  status: "DETECTED" | "TRACKED" | "LOCKED" | "JAMMED" | "LOST" | "NEUTRALIZED";
 }
 
 export interface AntiDroneState {
@@ -86,18 +86,18 @@ export interface AntiDroneState {
 
 const BASE_LAT = 12.9716;
 const BASE_LON = 77.5946;
-const WS_BASE  = (typeof window !== "undefined" && window.location.hostname !== "localhost")
+const WS_BASE = (typeof window !== "undefined" && window.location.hostname !== "localhost")
   ? `ws://${window.location.host}`
   : "ws://localhost:8000";
 
 const FREQ_MHZ: Record<string, number> = { "900MHz": 915, "2.4GHz": 2440, "5.8GHz": 5800 };
-const BW_MHZ:   Record<string, number> = { "900MHz": 12,  "2.4GHz": 22,   "5.8GHz": 38  };
+const BW_MHZ: Record<string, number> = { "900MHz": 12, "2.4GHz": 22, "5.8GHz": 38 };
 
 function distKm(lat: number, lon: number) {
   return Math.sqrt((lat - BASE_LAT) ** 2 + (lon - BASE_LON) ** 2) / 0.009;
 }
 
-function threatFromConf(confidence: number, dist: number, speed: number): { level: "LOW"|"MEDIUM"|"HIGH"|"CRITICAL"; score: number } {
+function threatFromConf(confidence: number, dist: number, speed: number): { level: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL"; score: number } {
   const distFactor = dist < 1 ? 25 : dist < 3 ? 15 : dist < 6 ? 8 : 0;
   const speedFactor = speed > 50 ? 10 : speed > 25 ? 6 : 2;
   const score = Math.min(100, Math.round(confidence * 55 + distFactor + speedFactor));
@@ -144,10 +144,10 @@ function historyRecord(t: DroneTarget, status: HistoryRecord["status"], source =
 /** Convert a fusion track (from backend) to DroneTarget shape */
 function fusionTrackToTarget(ft: Record<string, unknown>): DroneTarget {
   const freq = (ft.frequency as string) ?? "2.4GHz";
-  const dbm  = (ft.signal_dbm as number) ?? -80;
+  const dbm = (ft.signal_dbm as number) ?? -80;
   const conf = (ft.confidence as number) ?? 0.5;
   const dist = distKm(ft.lat as number, ft.lon as number);
-  const cls  = classifySignal({
+  const cls = classifySignal({
     freqMhz: FREQ_MHZ[freq] ?? 2440,
     bandwidthMhz: BW_MHZ[freq] ?? 22,
     powerDbm: dbm,
@@ -162,27 +162,27 @@ function fusionTrackToTarget(ft: Record<string, unknown>): DroneTarget {
   };
   const t = threatFromConf(conf, dist, (ft.speed as number) ?? 0);
   return {
-    id:           (ft.track_id as string) ?? String(ft.id),
-    lat:          (ft.lat as number) ?? BASE_LAT,
-    lon:          (ft.lon as number) ?? BASE_LON,
-    speed:        (ft.speed as number) ?? 0,
-    heading:      (ft.heading as number) ?? 0,
-    altitude:     (ft.altitude as number) ?? 0,
-    frequency:    freq,
-    signalDbm:    dbm,
-    doa:          (ft.doa as number) ?? 0,
-    doaDelta:     (ft.doa_delta as number) ?? 0,
-    confidence:   conf,
-    sources:      (ft.sources as string[]) ?? ["rf"],
-    distance:     dist,
-    status:       stateMap[(ft.state as string) ?? "NEW"] ?? "TRACKING",
-    path:         ((ft.path as [number, number][]) ?? []).slice(-20),
+    id: (ft.track_id as string) ?? String(ft.id),
+    lat: (ft.lat as number) ?? BASE_LAT,
+    lon: (ft.lon as number) ?? BASE_LON,
+    speed: (ft.speed as number) ?? 0,
+    heading: (ft.heading as number) ?? 0,
+    altitude: (ft.altitude as number) ?? 0,
+    frequency: freq,
+    signalDbm: dbm,
+    doa: (ft.doa as number) ?? 0,
+    doaDelta: (ft.doa_delta as number) ?? 0,
+    confidence: conf,
+    sources: (ft.sources as string[]) ?? ["rf"],
+    distance: dist,
+    status: stateMap[(ft.state as string) ?? "NEW"] ?? "TRACKING",
+    path: ((ft.path as [number, number][]) ?? []).slice(-20),
     classification: cls,
-    hopCount:     (ft.hop_count as number) ?? 0,
+    hopCount: (ft.hop_count as number) ?? 0,
     burstPattern: (ft.burst as boolean) ?? false,
-    jammed:       (ft.state as string) === "JAMMED",
-    threatLevel:  (ft.threat_level as DroneTarget["threatLevel"]) ?? t.level,
-    threatScore:  (ft.threat_score as number) ?? t.score,
+    jammed: (ft.state as string) === "JAMMED",
+    threatLevel: (ft.threat_level as DroneTarget["threatLevel"]) ?? t.level,
+    threatScore: (ft.threat_score as number) ?? t.score,
   };
 }
 
@@ -197,47 +197,61 @@ export function useAntiDroneData() {
     liveStatus: { fusion: "offline", rf: "offline", radar: "offline", cctv: "offline" },
   });
 
-  const wsRefs   = useRef<Record<string, WebSocket | null>>({ fusion: null, rf: null, radar: null, cctv: null });
+  const wsRefs = useRef<Record<string, WebSocket | null>>({ fusion: null, rf: null, radar: null, cctv: null });
   const retryRef = useRef<Record<string, ReturnType<typeof setTimeout> | null>>({});
-  const modeRef  = useRef<DataMode>("SIMULATOR");
+  const modeRef = useRef<DataMode>("SIMULATOR");
   const lastDataTimestamp = useRef<number>(Date.now());  // 🔥 Track last data received
   const dataTimeoutRef = useRef<ReturnType<typeof setInterval> | null>(null);  // 🔥 Timeout checker
+
+  const updateLastDataTimestamp = useCallback(() => {
+    lastDataTimestamp.current = Date.now();
+    console.log("[DATA TIMEOUT] Last multi-radar DB data received");
+  }, []);
+
+  // Auto-connect WebSockets on mount in SIMULATOR mode
+  useEffect(() => {
+    // In SIMULATOR mode, only connect fusion (for threat summary)
+    // Track data comes from /anti-drone/ws/multi-radar via useMultiRadar hook
+    if (modeRef.current === "SIMULATOR") {
+      connectWS("fusion");
+    } else {
+      (["fusion", "rf", "radar", "cctv"] as const).forEach((ch) => connectWS(ch));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 🔥 DATA TIMEOUT MONITOR: Clear stale data in LIVE/SIMULATOR modes ─────────
   useEffect(() => {
     console.log("[DATA TIMEOUT] Starting timeout monitor for", modeRef.current, "mode");
-    
+
     // Reset timestamp when mode changes
     lastDataTimestamp.current = Date.now();
 
     // Check every 2 seconds if data is stale
     dataTimeoutRef.current = setInterval(() => {
       const timeSinceLastData = Date.now() - lastDataTimestamp.current;
-      // In SIMULATOR mode, use a longer timeout since data comes via /ws/multi-radar
-      // which updates lastDataTimestamp independently
-      const TIMEOUT_MS = modeRef.current === "SIMULATOR" ? 30000 : 3000;
+      const TIMEOUT_MS = 10000;
+
+      if (modeRef.current === "SIMULATOR") {
+        // SIMULATOR UI is driven by the DB-backed /anti-drone/ws/multi-radar stream.
+        // Do not clear the display solely because the live WebSocket path appears quiet.
+        return;
+      }
 
       if (timeSinceLastData > TIMEOUT_MS) {
         console.warn(`[DATA TIMEOUT] No data for ${(timeSinceLastData / 1000).toFixed(1)}s - CLEARING UI`);
-        
-        // In SIMULATOR mode, don't clear targets — data comes via /ws/multi-radar
-        // which is managed by useMultiRadar independently
-        if (modeRef.current === "SIMULATOR") {
-          console.log("[DATA TIMEOUT] SIMULATOR mode — skipping clear (multi-radar WS active)");
-          return;
-        }
-        
+
         setState((prev) => {
           // Only clear if we have data (avoid spam clearing)
           if (prev.targets.length === 0) return prev;
-          
+
           return {
             ...prev,
             targets: [],           // 🔥 CLEAR ALL TARGETS
             threat: { level: "LOW", score: 5 },
             radar: { ...prev.radar, detectedCount: 0 },
             logs: [
-              logEntry("ALERT", `⚠️ NO DATA SOURCE ACTIVE - Waiting for ${modeRef.current} data...`, { 
+              logEntry("ALERT", `⚠️ NO DATA SOURCE ACTIVE - Waiting for ${modeRef.current} data...`, {
                 source: "SYSTEM",
                 metadata: { timeout: true, timeSinceLastData }
               }),
@@ -263,11 +277,18 @@ export function useAntiDroneData() {
 
   // ── Live WebSocket connections ─────────────────────────────────────────────
   const connectWS = useCallback((channel: "fusion" | "rf" | "radar" | "cctv") => {
+    // In SIMULATOR mode, only fusion is needed (for threat summary).
+    // RF, CCTV, and old /ws/radar are disabled — data comes from /anti-drone/ws/multi-radar
+    if (modeRef.current === "SIMULATOR" && channel !== "fusion") {
+      setState((p) => ({ ...p, liveStatus: { ...p.liveStatus, [channel]: "offline" } }));
+      return;
+    }
+
     const urls: Record<string, string> = {
       fusion: `${WS_BASE}/anti-drone/ws/fusion`,
-      rf:     `${WS_BASE}/anti-drone/ws/rf`,
-      radar:  `${WS_BASE}/ws/radar`,
-      cctv:   `${WS_BASE}/anti-drone/ws/cctv`,
+      rf: `${WS_BASE}/anti-drone/ws/rf`,
+      radar: `${WS_BASE}/ws/radar`,
+      cctv: `${WS_BASE}/anti-drone/ws/cctv`,
     };
     const url = urls[channel];
     setState((p) => ({ ...p, liveStatus: { ...p.liveStatus, [channel]: "connecting" } }));
@@ -279,18 +300,12 @@ export function useAntiDroneData() {
     };
 
     ws.onmessage = (ev) => {
-      // 🔥 STRICT WEBSOCKET FILTERING: Only accept data in LIVE or SIMULATOR mode
+      // Accept data in LIVE or SIMULATOR mode
       if (modeRef.current !== "LIVE" && modeRef.current !== "SIMULATOR") {
-        console.warn(`[WS FILTER] Blocked ${channel} message in ${modeRef.current} mode`);
         return;
       }
       try {
         const msg = JSON.parse(ev.data as string);
-        // 🔥 SOURCE VALIDATION: Check if message source matches current mode
-        if (msg.source && msg.source !== modeRef.current.toLowerCase()) {
-          console.warn(`[WS FILTER] Blocked message from source '${msg.source}' (current mode: ${modeRef.current})`);
-          return;
-        }
         handleLiveMessage(channel, msg);
       } catch { /* ignore parse errors */ }
     };
@@ -301,40 +316,22 @@ export function useAntiDroneData() {
 
     ws.onclose = () => {
       setState((p) => ({ ...p, liveStatus: { ...p.liveStatus, [channel]: "offline" } }));
-      if (modeRef.current === "LIVE") {
-        retryRef.current[channel] = setTimeout(() => connectWS(channel), 3000);
-      }
+      // Always reconnect — simulator is always running
+      retryRef.current[channel] = setTimeout(() => connectWS(channel), 3000);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLiveMessage = useCallback((channel: string, msg: Record<string, unknown>) => {
     console.log(`[WS DATA] ${channel}:`, msg.type, `(mode: ${modeRef.current})`);
-    
+
     // 🔥 UPDATE LAST DATA TIMESTAMP
     lastDataTimestamp.current = Date.now();
     console.log(`[DATA TIMEOUT] Last data received at ${new Date().toLocaleTimeString()}`);
-    
-    // 🔥 CRITICAL: STRICT SOURCE VALIDATION
-    const msgSource = (msg.source as string)?.toUpperCase();
-    const msgMode = (msg.mode as string)?.toUpperCase();
-    const currentMode = modeRef.current.toUpperCase();
-    
-    // Block if source doesn't match current mode
-    if (msgSource && msgSource !== currentMode) {
-      console.warn(`[SOURCE FILTER] ❌ BLOCKED: Message source '${msgSource}' != current mode '${currentMode}'`);
-      return;
-    }
-    
-    // Block if mode tag doesn't match
-    if (msgMode && msgMode !== currentMode) {
-      console.warn(`[SOURCE FILTER] ❌ BLOCKED: Message mode '${msgMode}' != current mode '${currentMode}'`);
-      return;
-    }
-    
+
     // 🔥 VALIDATE DATA STRUCTURE
     if (channel === "fusion" && msg.type === "fusion_state") {
       const tracks = (msg.tracks as Record<string, unknown>[]) ?? [];
-      
+
       // Validate each track has required fields
       const validTracks = tracks.filter(t => {
         const hasId = t.track_id || t.id;
@@ -345,13 +342,13 @@ export function useAntiDroneData() {
         }
         return true;
       });
-      
+
       if (validTracks.length !== tracks.length) {
         console.warn(`[DATA VALIDATION] Filtered ${tracks.length - validTracks.length} invalid tracks`);
       }
-      
+
       const threat = msg.threat as { level: string; score: number } | undefined;
-      
+
       setState((prev) => {
         const newTargets = validTracks.map(fusionTrackToTarget);
         const newLogs = [...prev.logs];
@@ -370,9 +367,9 @@ export function useAntiDroneData() {
             newHistory.unshift(historyRecord(t, "DETECTED", t.sources[0] ?? "radar"));
           }
         });
-        
-        console.log(`[DATA UPDATE] ${newTargets.length} valid targets from ${currentMode} mode`);
-        
+
+        console.log(`[DATA UPDATE] ${newTargets.length} valid targets from ${modeRef.current} mode`);
+
         return {
           ...prev,
           targets: newTargets,
@@ -396,7 +393,7 @@ export function useAntiDroneData() {
         }
         return true;
       });
-      
+
       setState((prev) => {
         const newLogs = [...prev.logs];
         validSignals.filter((s) => s.signal_type === "DRONE").forEach((s) => {
@@ -424,7 +421,7 @@ export function useAntiDroneData() {
         }
         return true;
       });
-      
+
       setState((prev) => {
         const newLogs = [...prev.logs];
         validDets.filter((d) => d.label === "DRONE").forEach((d) => {
@@ -452,11 +449,11 @@ export function useAntiDroneData() {
   const setMode = useCallback(async (mode: DataMode) => {
     console.log(`[MODE SWITCH] ${modeRef.current} → ${mode}`);
     modeRef.current = mode;
-    
+
     // 🔥 RESET DATA TIMESTAMP
     lastDataTimestamp.current = Date.now();
     console.log("[DATA TIMEOUT] Reset timestamp on mode switch");
-    
+
     // 🔥 STEP 1: HARD RESET ALL STATE
     setState((prev) => ({
       ...prev,
@@ -480,15 +477,33 @@ export function useAntiDroneData() {
       console.error("[MODE SWITCH] Failed to set backend mode:", err);
     }
 
-    // 🔥 STEP 3: Connect WebSockets in LIVE or SIMULATOR mode
-    if (mode === "LIVE" || mode === "SIMULATOR") {
-      console.log(`[MODE SWITCH] Connecting WebSockets for ${mode} mode`);
-      disconnectAll();  // Disconnect old connections first
-      setTimeout(() => {
+    // 🔥 STEP 3: Connect WebSockets in any mode
+    // In SIMULATOR mode, only fusion WS is needed (threat summary)
+    // Actual track data comes from /anti-drone/ws/multi-radar via useMultiRadar
+    console.log(`[MODE SWITCH] Connecting WebSockets for ${mode} mode`);
+    disconnectAll();  // Disconnect old connections first
+    setTimeout(() => {
+      if (mode === "SIMULATOR") {
+        // Only connect fusion for threat summary; skip rf/cctv/radar
+        connectWS("fusion");
+        setState((p) => ({
+          ...p,
+          liveStatus: { ...p.liveStatus, rf: "offline", radar: "offline", cctv: "offline" },
+        }));
+      } else {
         (["fusion", "rf", "radar", "cctv"] as const).forEach((ch) => connectWS(ch));
-      }, 100);
-    }
+      }
+    }, 100);
   }, [connectWS, disconnectAll]);
+
+  // Sync backend mode on mount (SIMULATOR → client ingestion only, no TCP bind)
+  useEffect(() => {
+    import("../../api/radar").then(({ modeApi }) => {
+      modeApi.setMode(modeRef.current).catch((err) => {
+        console.warn("[MODE] Backend sync on mount failed:", err);
+      });
+    });
+  }, []);
 
   // Cleanup on unmount
   useEffect(() => () => disconnectAll(), [disconnectAll]);
@@ -543,5 +558,5 @@ export function useAntiDroneData() {
     }));
   }, []);
 
-  return { state, activateJammer, stopJammer, lockTarget, setMode };
+  return { state, activateJammer, stopJammer, lockTarget, setMode, updateLastDataTimestamp };
 }

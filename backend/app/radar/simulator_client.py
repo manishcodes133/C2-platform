@@ -40,7 +40,7 @@ from app.radar.queue import enqueue_nowait
 
 # ── Configuration (env-overridable) ──────────────────────────────────────────
 RADAR_SIM_ENABLED: bool = os.getenv("RADAR_SIM_ENABLED", "false").lower() == "true"
-RADAR_SIM_HOST:    str  = os.getenv("RADAR_SIM_HOST", "host.docker.internal")  # host machine from Docker
+RADAR_SIM_HOST:    str  = os.getenv("RADAR_SIM_HOST", "127.0.0.1")  # host machine (backend runs locally)
 RADAR_SIM_PORT:    int  = int(os.getenv("RADAR_SIM_PORT", "9100"))
 
 RECONNECT_DELAY_MIN = 3.0    # seconds before first retry
@@ -163,7 +163,6 @@ async def _client_loop() -> None:
             "event": "connecting",
             "host":  RADAR_SIM_HOST,
             "port":  RADAR_SIM_PORT,
-            "note":  "host.docker.internal resolves to host machine IP from inside Docker",
         })
 
         try:
