@@ -251,6 +251,7 @@ export default function Sidebar({
             {navItem("/admin/assets", "Assets & Systems", Database)}
             {navItem("/admin/geospatial", "Geospatial", Map)}
             {navItem("/admin/reporting", "Reporting ", BarChart3)}
+            {navItem("/admin/geofences", "Geofences", Map)}
           </>
         )}
 

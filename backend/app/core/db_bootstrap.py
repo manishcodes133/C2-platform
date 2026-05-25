@@ -75,7 +75,10 @@ SCHEMA_PATCH_STATEMENTS = [
 
 async def bootstrap_database(conn: AsyncConnection) -> None:
     # await conn.run_sync(Base.metadata.create_all)
-    await _apply_schema_patches(conn)
+    try:
+        await _apply_schema_patches(conn)
+    except Exception as exc:
+        print(f"[bootstrap] Schema patches had errors (non-fatal): {exc}")
     await _bootstrap_base_roles(conn)
     await _bootstrap_admin_user(conn)
     await _bootstrap_operator_user(conn)
@@ -83,7 +86,14 @@ async def bootstrap_database(conn: AsyncConnection) -> None:
 
 async def _apply_schema_patches(conn: AsyncConnection) -> None:
     for statement in SCHEMA_PATCH_STATEMENTS:
-        await conn.execute(text(statement))
+        try:
+            # Use a savepoint so one failure doesn't abort the entire transaction
+            await conn.execute(text("SAVEPOINT patch_sp"))
+            await conn.execute(text(statement))
+            await conn.execute(text("RELEASE SAVEPOINT patch_sp"))
+        except Exception as exc:
+            await conn.execute(text("ROLLBACK TO SAVEPOINT patch_sp"))
+            print(f"[bootstrap] SKIP patch (non-fatal): {str(exc)[:150]}")
 
 
 async def _bootstrap_admin_user(conn: AsyncConnection) -> None:

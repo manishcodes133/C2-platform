@@ -18,6 +18,7 @@ const ReportingCenterPage = lazy(() => import("./pages/ReportingCenterPage"));
 const CrfsLivePage = lazy(() => import("./pages/CrfsLivePage"));
 const JammerControlPage = lazy(() => import("./pages/JammerControlPage"));
 const GeospatialSourcesPage = lazy(() => import("./pages/admin/GeospatialSourcesPage"));
+const GeofenceManagementPage = lazy(() => import("./pages/admin/GeofenceManagementPage"));
 const TelecomIntelligencePage = lazy(() => import("./pages/TelecomIntelligencePage"));
 const DFIntelligencePage = lazy(() => import("./pages/operator/DFIntelligencePage"));
 const DeviceSelectorPage = lazy(() => import("./pages/operator/DeviceSelectorPage"));
@@ -123,6 +124,14 @@ export default function App() {
               element={
                 <ProtectedRoute requiredRoles={["ADMIN"]}>
                   <GeospatialSourcesPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/geofences"
+              element={
+                <ProtectedRoute requiredRoles={["ADMIN"]}>
+                  <GeofenceManagementPage />
                 </ProtectedRoute>
               }
             />
