@@ -69,6 +69,7 @@ export default function Topbar({}: TopbarProps) {
     if (p.includes("map")) return "TACTICAL MAP";
     if (p.includes("signal")) return "SIGNAL ANALYZER";
     if (p.includes("jammer")) return "JAMMER CONTROL";
+    if (p.includes("radar")) return "RADAR CONTROL";
     return "OPERATIONS";
   })();
 
