@@ -10,7 +10,11 @@ from app.schemas import (
 	CoverageSimulationRequest,
 	CoverageSimulationResponse,
 )
-from app.services.report_service import build_statistical_report, generate_eob
+from app.services.report_service import (
+	build_statistical_report,
+	generate_eob,
+	get_reporting_dashboard_data,
+)
 from app.services.planning_service import simulate_coverage
 
 router = APIRouter(prefix="/reports", tags=["reports"])
@@ -58,3 +62,18 @@ async def planning_coverage(
 	_require_admin(claims)
 	data = simulate_coverage(payload)
 	return CoverageSimulationResponse(**data)
+
+@router.get("/dashboard-summary")
+async def dashboard_summary(
+	db: AsyncSession = Depends(get_db),
+	# claims: dict = Depends(get_current_user_claims),
+):
+	# _require_operator_or_admin(claims)
+
+	try:
+		return await get_reporting_dashboard_data(db)
+	except Exception as e:
+		raise HTTPException(
+			status_code=500,
+			detail=str(e),
+		)
