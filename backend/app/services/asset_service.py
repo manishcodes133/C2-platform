@@ -3,7 +3,6 @@ from fastapi import HTTPException, status
 from sqlalchemy import select, func, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from geoalchemy2.elements import WKTElement
-from geoalchemy2 import Geometry
 from app.models import Asset, DirectionFinderProfile, JammerProfile
 
 
@@ -32,8 +31,8 @@ def _asset_projection():
             Asset.name,
             Asset.type,
             Asset.status,
-            func.ST_Y(Asset.location.cast(Geometry)).label("latitude"),
-            func.ST_X(Asset.location.cast(Geometry)).label("longitude"),
+            func.ST_Y(func.ST_GeomFromWKB(Asset.location)).label("latitude"),
+            func.ST_X(func.ST_GeomFromWKB(Asset.location)).label("longitude"),
             Asset.height_m,
             Asset.range_m,
             Asset.bearing_deg,

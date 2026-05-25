@@ -1,7 +1,10 @@
-from sqlalchemy import select
+import logging
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from geoalchemy2.elements import WKTElement
 from app.models import Asset, JammerProfile
+
+logger = logging.getLogger(__name__)
 
 
 async def create_jammer_profile(data, db: AsyncSession):
@@ -56,44 +59,84 @@ async def delete_jammer_profile(profile_id, db: AsyncSession):
 
 
 async def ensure_default_jammer(db: AsyncSession):
-    existing_asset_row = await db.execute(
-        select(Asset)
-        .where(Asset.type == "JAMMER")
-        .order_by(Asset.created_at.asc())
-    )
-    jammer_asset = existing_asset_row.scalars().first()
+    """
+    Seed a default jammer asset + profile if none exists.
 
-    if jammer_asset is None:
-        jammer_asset = Asset(
-            name="Vector Jammer Unit 1",
-            type="JAMMER",
-            status="ACTIVE",
-            location=WKTElement("POINT(77.5680 12.9480)", srid=4326),
+    Wrapped defensively so that schema mismatches (e.g. missing/mistyped
+    assets.location column due to incomplete Alembic migrations) never crash
+    the backend at startup.
+
+    TODO: Remove the try/except guard once the Alembic migration chain is
+          fully repaired and the assets.location geometry column is confirmed
+          to be geometry(Point,4326) as expected by GeoAlchemy2.
+    """
+    try:
+        # Pre-flight: verify the columns we depend on actually exist and are
+        # accessible before issuing a full ORM query that selects all columns.
+        probe = await db.execute(
+            text("SELECT id FROM assets WHERE type = 'JAMMER' LIMIT 1")
         )
-        db.add(jammer_asset)
-        await db.flush()
-
-    existing_profile_row = await db.execute(
-        select(JammerProfile).where(JammerProfile.asset_id == jammer_asset.id)
-    )
-    jammer_profile = existing_profile_row.scalars().first()
-
-    if jammer_profile is None:
-        jammer_profile = JammerProfile(
-            asset_id=jammer_asset.id,
-            manufacturer="Example Defense Systems Ltd",
-            model_number="XJ-4000",
-            serial_number="SN-XJ4-24-000198",
-            jammer_subtype="COMMUNICATIONS_JAMMER",
-            mission_domain="LAND",
-            platform_type="GROUND_VEHICLE",
-            ip_address="127.0.0.1",
-            port=5001,
-            rf_coverage_min_mhz=20.0,
-            rf_coverage_max_mhz=6000.0,
-            security_classification="SECRET",
-            lifecycle_state="ACTIVE_SERVICE",
+        _ = probe.fetchall()  # if this raises, schema is broken — bail safely
+    except Exception as exc:
+        logger.warning(
+            "[jammer_service] Schema pre-flight failed — skipping jammer "
+            "initialization. Backend will start without default jammer. "
+            "Fix the Alembic migration chain to restore this feature. "
+            "Error: %s",
+            exc,
         )
-        db.add(jammer_profile)
+        return
 
-    await db.commit()
+    try:
+        existing_asset_row = await db.execute(
+            select(Asset)
+            .where(Asset.type == "JAMMER")
+            .order_by(Asset.created_at.asc())
+        )
+        jammer_asset = existing_asset_row.scalars().first()
+
+        if jammer_asset is None:
+            jammer_asset = Asset(
+                name="Vector Jammer Unit 1",
+                type="JAMMER",
+                status="ACTIVE",
+                location=WKTElement("POINT(77.5680 12.9480)", srid=4326),
+            )
+            db.add(jammer_asset)
+            await db.flush()
+
+        existing_profile_row = await db.execute(
+            select(JammerProfile).where(JammerProfile.asset_id == jammer_asset.id)
+        )
+        jammer_profile = existing_profile_row.scalars().first()
+
+        if jammer_profile is None:
+            jammer_profile = JammerProfile(
+                asset_id=jammer_asset.id,
+                manufacturer="Example Defense Systems Ltd",
+                model_number="XJ-4000",
+                serial_number="SN-XJ4-24-000198",
+                jammer_subtype="COMMUNICATIONS_JAMMER",
+                mission_domain="LAND",
+                platform_type="GROUND_VEHICLE",
+                ip_address="127.0.0.1",
+                port=5001,
+                rf_coverage_min_mhz=20.0,
+                rf_coverage_max_mhz=6000.0,
+                security_classification="SECRET",
+                lifecycle_state="ACTIVE_SERVICE",
+            )
+            db.add(jammer_profile)
+
+        await db.commit()
+        logger.info("[jammer_service] Default jammer asset/profile ensured successfully.")
+
+    except Exception as exc:
+        await db.rollback()
+        logger.warning(
+            "[jammer_service] ensure_default_jammer failed — skipping jammer "
+            "initialization. Backend will start without default jammer. "
+            "TODO: Repair Alembic migrations (assets.location, assets.device_code) "
+            "to restore full jammer functionality. Error: %s",
+            exc,
+        )

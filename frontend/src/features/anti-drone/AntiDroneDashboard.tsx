@@ -13,22 +13,23 @@ import { useRadarHistory } from "./radar/useRadarHistory";
 import { useRadarFilter, RANGE_OPTIONS } from "./radar/useRadarFilter";
 import { useMultiRadar, RADAR_COLORS } from "./radar/useMultiRadar";
 import RadarSelector from "./radar/RadarSelector";
+import RadarGrid from "./radar/RadarGrid";
 import { AdThemeProvider, useAdTheme } from "./AntiDroneThemeContext";
 import Radar3D from "./radar/Radar3D";
 
 // ── Design tokens — driven by CSS variables so theme switch is instant ────────
 const C = {
-  bg:       "var(--ad-bg)",
-  panel:    "var(--ad-panel)",
-  border:   "var(--ad-border)",
-  cyan:     "var(--ad-accent)",
-  blue:     "#007BFF",
-  text:     "var(--ad-text)",
-  muted:    "var(--ad-text-muted)",
+  bg: "var(--ad-bg)",
+  panel: "var(--ad-panel)",
+  border: "var(--ad-border)",
+  cyan: "var(--ad-accent)",
+  blue: "#007BFF",
+  text: "var(--ad-text)",
+  muted: "var(--ad-text-muted)",
   friendly: "#00FF9C",
-  unknown:  "#FFD700",
-  hostile:  "#FF3B3B",
-  glow:     (col: string, r = 8) => `0 0 ${r}px ${col}`,
+  unknown: "#FFD700",
+  hostile: "#FF3B3B",
+  glow: (col: string, r = 8) => `0 0 ${r}px ${col}`,
 };
 
 const THREAT_C: Record<string, string> = {
@@ -123,7 +124,7 @@ function TopBar({ targets, threat, mode, onMode }: {
   mode: string; onMode: (m: "LIVE" | "SIMULATOR") => void;
 }) {
   const now = useUtcClock();
-  const tc  = THREAT_C[threat.level] ?? C.cyan;
+  const tc = THREAT_C[threat.level] ?? C.cyan;
   const drones = targets.filter((t) => t.classification.signalType === "DRONE").length;
   const { isDark, toggle: toggleTheme } = useAdTheme();
 
@@ -170,10 +171,10 @@ function TopBar({ targets, threat, mode, onMode }: {
       {/* KPIs */}
       <div style={{ display: "flex", gap: 18 }}>
         {[
-          { l: "TRACKS",  v: targets.length, c: C.cyan },
-          { l: "DRONES",  v: drones,          c: C.hostile },
-          { l: "THREAT",  v: threat.level,    c: tc },
-          { l: "SCORE",   v: threat.score,    c: tc },
+          { l: "TRACKS", v: targets.length, c: C.cyan },
+          { l: "DRONES", v: drones, c: C.hostile },
+          { l: "THREAT", v: threat.level, c: tc },
+          { l: "SCORE", v: threat.score, c: tc },
         ].map(({ l, v, c }) => (
           <div key={l} style={{ textAlign: "center" }}>
             <div style={{ fontSize: 16, fontWeight: 800, color: c, lineHeight: 1, fontFamily: "monospace" }}>{v}</div>
@@ -221,14 +222,14 @@ interface ControlPanelProps {
 }
 
 function ControlPanel({ radarSelectorSlot }: ControlPanelProps) {
-  const [gain,  setGain]  = useState(75);
+  const [gain, setGain] = useState(75);
   const [range, setRange] = useState(50);
-  const [freq,  setFreq]  = useState(9);
-  const [rpm,   setRpm]   = useState(12);
-  const [beam,  setBeam]  = useState(3);
+  const [freq, setFreq] = useState(9);
+  const [rpm, setRpm] = useState(12);
+  const [beam, setBeam] = useState(3);
   const [pulse, setPulse] = useState(5);
   const [sigProc, setSigProc] = useState(true);
-  const [noise,   setNoise]   = useState(true);
+  const [noise, setNoise] = useState(true);
   const [clutter, setClutter] = useState(true);
 
   return (
@@ -240,17 +241,17 @@ function ControlPanel({ radarSelectorSlot }: ControlPanelProps) {
       <PanelHead title="RADAR CONTROL" accent={C.blue} />
       <div style={{ padding: "12px 14px", flex: 1, overflowY: "auto" }}>
         <div style={{ fontSize: 8, color: C.muted, letterSpacing: "1px", marginBottom: 10, borderBottom: `1px solid ${C.border}`, paddingBottom: 6 }}>SIGNAL PARAMETERS</div>
-        <NeonSlider label="GAIN"       value={gain}  min={0}  max={100} unit="%" onChange={setGain} />
-        <NeonSlider label="RANGE"      value={range} min={1}  max={250} unit=" km" onChange={setRange} />
-        <NeonSlider label="FREQUENCY"  value={freq}  min={1}  max={18}  unit=" GHz" onChange={setFreq} />
-        <NeonSlider label="SCAN SPEED" value={rpm}   min={1}  max={60}  unit=" RPM" onChange={setRpm} />
-        <NeonSlider label="BEAM WIDTH" value={beam}  min={1}  max={10}  unit="°" onChange={setBeam} />
-        <NeonSlider label="PULSE LEN"  value={pulse} min={1}  max={20}  unit=" μs" onChange={setPulse} />
+        <NeonSlider label="GAIN" value={gain} min={0} max={100} unit="%" onChange={setGain} />
+        <NeonSlider label="RANGE" value={range} min={1} max={250} unit=" km" onChange={setRange} />
+        <NeonSlider label="FREQUENCY" value={freq} min={1} max={18} unit=" GHz" onChange={setFreq} />
+        <NeonSlider label="SCAN SPEED" value={rpm} min={1} max={60} unit=" RPM" onChange={setRpm} />
+        <NeonSlider label="BEAM WIDTH" value={beam} min={1} max={10} unit="°" onChange={setBeam} />
+        <NeonSlider label="PULSE LEN" value={pulse} min={1} max={20} unit=" μs" onChange={setPulse} />
 
         <div style={{ fontSize: 8, color: C.muted, letterSpacing: "1px", margin: "14px 0 10px", borderBottom: `1px solid ${C.border}`, paddingBottom: 6 }}>ADVANCED PROCESSING</div>
-        <Toggle label="SIGNAL PROCESSING → ENHANCED" value={sigProc}  onChange={setSigProc} />
-        <Toggle label="NOISE FILTER → ADAPTIVE"       value={noise}    onChange={setNoise} />
-        <Toggle label="CLUTTER SUPPRESSION"           value={clutter}  onChange={setClutter} />
+        <Toggle label="SIGNAL PROCESSING → ENHANCED" value={sigProc} onChange={setSigProc} />
+        <Toggle label="NOISE FILTER → ADAPTIVE" value={noise} onChange={setNoise} />
+        <Toggle label="CLUTTER SUPPRESSION" value={clutter} onChange={setClutter} />
 
         <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 14 }}>
           {["AUTO CALIBRATION", "MANUAL TUNE", "SYSTEM DIAGNOSTICS"].map((btn) => (
@@ -258,8 +259,8 @@ function ControlPanel({ radarSelectorSlot }: ControlPanelProps) {
               padding: "7px 0", borderRadius: 5, fontSize: 9, fontWeight: 700, cursor: "pointer",
               border: `1px solid ${C.border}`, background: "rgba(0,229,255,0.05)", color: C.cyan,
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.boxShadow = C.glow(C.cyan, 6))}
-            onMouseLeave={(e) => (e.currentTarget.style.boxShadow = "none")}
+              onMouseEnter={(e) => (e.currentTarget.style.boxShadow = C.glow(C.cyan, 6))}
+              onMouseLeave={(e) => (e.currentTarget.style.boxShadow = "none")}
             >{btn}</button>
           ))}
         </div>
@@ -271,7 +272,7 @@ function ControlPanel({ radarSelectorSlot }: ControlPanelProps) {
 // ── RADAR SCOPE ───────────────────────────────────────────────────────────────
 function toScope(t: DroneTarget, maxKm: number): ScopeTarget {
   const dLat = t.lat - BASE_LAT; const dLon = t.lon - BASE_LON;
-  const az   = ((Math.atan2(dLon, dLat) * 180 / Math.PI) + 360) % 360;
+  const az = ((Math.atan2(dLon, dLat) * 180 / Math.PI) + 360) % 360;
   const trail: [number, number][] = t.path.slice(-12).map(([la, lo]) => {
     const dl = la - BASE_LAT; const dn = lo - BASE_LON;
     return [((Math.atan2(dn, dl) * 180 / Math.PI) + 360) % 360, Math.sqrt(dl ** 2 + dn ** 2) / 0.009];
@@ -284,17 +285,17 @@ function RadarScopePanel({ targets, lockedTarget, onLock, display, mode, rangeKm
   display: DisplayState; mode: string;
   rangeKm: number; onRangeChange: (r: number) => void;
 }) {
-  const canvasRef  = useRef<HTMLCanvasElement>(null);
-  const wrapRef    = useRef<HTMLDivElement>(null);
-  const rafRef     = useRef<number | null>(null);
-  const sweepRef   = useRef(0);
-  const lastTsRef  = useRef<number | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const rafRef = useRef<number | null>(null);
+  const sweepRef = useRef(0);
+  const lastTsRef = useRef<number | null>(null);
   const targetsRef = useRef<ScopeTarget[]>([]);
-  const cfgRef     = useRef({
+  const cfgRef = useRef({
     maxRangeKm: rangeKm, rings: [5, 10, 15], sweepDeg: 0, isDark: true, lockedId: lockedTarget,
     showGrid: true, showRings: true, showTracks: true, showWeather: false,
   });
-  const [size, setSize]       = useState(400);
+  const [size, setSize] = useState(400);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const { isDark } = useAdTheme();
 
@@ -317,9 +318,9 @@ function RadarScopePanel({ targets, lockedTarget, onLock, display, mode, rangeKm
       sweepDeg: sweepRef.current,
       isDark: isDark,
       lockedId: hoverId ?? lockedTarget,
-      showGrid:    display.grid,
-      showRings:   display.rings,
-      showTracks:  display.tracks,
+      showGrid: display.grid,
+      showRings: display.rings,
+      showTracks: display.tracks,
       showWeather: display.weather,
     };
   }, [rangeKm, hoverId, lockedTarget, display]);
@@ -365,14 +366,14 @@ function RadarScopePanel({ targets, lockedTarget, onLock, display, mode, rangeKm
     const canvas = canvasRef.current; if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
     const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
-    const my = (e.clientY - rect.top)  * (canvas.height / rect.height);
+    const my = (e.clientY - rect.top) * (canvas.height / rect.height);
     const cx = canvas.width / 2; const cy = canvas.height / 2;
-    const R  = Math.min(cx, cy) - 18;
+    const R = Math.min(cx, cy) - 18;
     let closest: string | null = null; let minD = 18;
     targetsRef.current.forEach((t) => {
       const frac = Math.min(t.distKm / cfgRef.current.maxRangeKm, 0.97);
-      const az   = (t.azimuthDeg - 90) * (Math.PI / 180);
-      const d    = Math.sqrt((mx - (cx + R * frac * Math.cos(az))) ** 2 + (my - (cy + R * frac * Math.sin(az))) ** 2);
+      const az = (t.azimuthDeg - 90) * (Math.PI / 180);
+      const d = Math.sqrt((mx - (cx + R * frac * Math.cos(az))) ** 2 + (my - (cy + R * frac * Math.sin(az))) ** 2);
       if (d < minD) { minD = d; closest = t.id; }
     });
     return closest;
@@ -565,14 +566,14 @@ function TargetList({ targets, lockedTarget, onLock, rangeKm }: {
 // ── SYSTEM INFO ───────────────────────────────────────────────────────────────
 function SystemInfo() {
   const rows = [
-    { l: "RADAR STATUS",  v: "ACTIVE",    c: C.friendly },
-    { l: "ANTENNA",       v: "ROTATING",  c: C.cyan },
-    { l: "TRANSMITTER",   v: "ONLINE",    c: C.friendly },
-    { l: "RECEIVER",      v: "ONLINE",    c: C.friendly },
-    { l: "POWER SUPPLY",  v: "NOMINAL",   c: C.friendly },
-    { l: "TEMPERATURE",   v: "31.4°C",    c: C.friendly },
-    { l: "WIND SPEED",    v: "12 km/h",   c: C.text },
-    { l: "HUMIDITY",      v: "58%",       c: C.text },
+    { l: "RADAR STATUS", v: "ACTIVE", c: C.friendly },
+    { l: "ANTENNA", v: "ROTATING", c: C.cyan },
+    { l: "TRANSMITTER", v: "ONLINE", c: C.friendly },
+    { l: "RECEIVER", v: "ONLINE", c: C.friendly },
+    { l: "POWER SUPPLY", v: "NOMINAL", c: C.friendly },
+    { l: "TEMPERATURE", v: "31.4°C", c: C.friendly },
+    { l: "WIND SPEED", v: "12 km/h", c: C.text },
+    { l: "HUMIDITY", v: "58%", c: C.text },
   ];
   return (
     <Panel style={{ flex: 1, height: "100%" }}>
@@ -620,9 +621,9 @@ function SystemHealth() {
     v > 80 ? C.hostile : v > 50 ? C.unknown : C.friendly;
 
   const bars = [
-    { l: "CPU",     v: m.cpu,     c: metricColor(m.cpu) },
-    { l: "MEMORY",  v: m.memory,  c: metricColor(m.memory) },
-    { l: "DISK",    v: m.disk,    c: metricColor(m.disk) },
+    { l: "CPU", v: m.cpu, c: metricColor(m.cpu) },
+    { l: "MEMORY", v: m.memory, c: metricColor(m.memory) },
+    { l: "DISK", v: m.disk, c: metricColor(m.disk) },
     { l: "NETWORK", v: m.network, c: metricColor(m.network) },
   ];
 
@@ -686,11 +687,11 @@ function BottomBar({ display, onToggle }: {
   onToggle: (k: keyof DisplayState) => void;
 }) {
   const LABELS: { key: keyof DisplayState; label: string }[] = [
-    { key: "grid",    label: "GRID" },
-    { key: "rings",   label: "RINGS" },
-    { key: "tracks",  label: "TRACKS" },
+    { key: "grid", label: "GRID" },
+    { key: "rings", label: "RINGS" },
+    { key: "tracks", label: "TRACKS" },
     { key: "weather", label: "WEATHER" },
-    { key: "is3D",    label: "3D VIEW" },
+    { key: "is3D", label: "3D VIEW" },
     { key: "history", label: "HISTORY" },
   ];
   return (
@@ -721,15 +722,16 @@ export default function AntiDroneDashboard() {
 }
 
 function DashboardInner() {
-  const { state, lockTarget, setMode } = useAntiDroneData();
+  const { state, lockTarget, setMode, updateLastDataTimestamp } = useAntiDroneData();
   const { targets, threat, logs, lockedTarget, mode } = state;
+  const { isDark } = useAdTheme();
 
   // ── Multi-radar selection + data fusion ──────────────────────────────────
   const {
     radars, selectedIds, selMode,
     toggleRadar, selectAll, clearAll, setMode: setRadarMode,
     mergedTargets, radarData,
-  } = useMultiRadar(targets, mode);
+  } = useMultiRadar(targets, mode, updateLastDataTimestamp);
 
   // ── Single source of truth for range filtering ────────────────────────────
   // mergedTargets replaces raw targets — only selected radars contribute
@@ -794,8 +796,20 @@ function DashboardInner() {
         />
       } />
 
-      {/* Row 2 Col 2: Radar scope */}
-      <RadarScopePanel targets={visibleTargets} lockedTarget={lockedTarget} onLock={lockTarget} display={display} mode={mode} rangeKm={rangeKm} onRangeChange={setRangeKm} />
+      {/* Row 2 Col 2: Multi-Radar Grid */}
+      <RadarGrid
+        selectedRadarIds={selectedIds}
+        radars={radars}
+        targets={visibleTargets}
+        lockedTarget={lockedTarget}
+        onLock={lockTarget}
+        display={display}
+        mode={mode}
+        rangeKm={rangeKm}
+        onRangeChange={setRangeKm}
+        isDark={isDark}
+        radarData={radarData}
+      />
 
       {/* Row 2 Col 3: Right panel — all sections stacked, scrollable */}
       <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 6, minHeight: 0, overflowY: "auto", overflowX: "hidden" }}>

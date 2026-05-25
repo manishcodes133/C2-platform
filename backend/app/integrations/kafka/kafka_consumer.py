@@ -95,16 +95,22 @@ def save_to_db(data: dict):
 # Kafka Listener (ASYNC)
 # -------------------------------
 async def kafka_listener():
-    consumer = AIOKafkaConsumer(
-        TOPIC,
-        bootstrap_servers=KAFKA_BOOTSTRAP,
-        value_deserializer=lambda m: json.loads(m.decode("utf-8")),
-        auto_offset_reset="latest",
-    )
+    """Kafka consumer — silently skips if Kafka is not available."""
+    try:
+        consumer = AIOKafkaConsumer(
+            TOPIC,
+            bootstrap_servers=KAFKA_BOOTSTRAP,
+            value_deserializer=lambda m: json.loads(m.decode("utf-8")),
+            auto_offset_reset="latest",
+            request_timeout_ms=5000,
+            connections_max_idle_ms=10000,
+        )
+        await consumer.start()
+    except Exception as exc:
+        print(f"[KAFKA] Not available ({exc}) — skipping Kafka consumer")
+        return
 
-    await consumer.start()
     print("🚀 Kafka consumer started...")
-
     loop = asyncio.get_running_loop()
 
     try:
@@ -112,10 +118,8 @@ async def kafka_listener():
             data = msg.value
             print("🔥 Kafka Data:", data)
 
-            # 👉 Run DB operation in thread (non-blocking)
             result = await loop.run_in_executor(None, save_to_db, data)
 
-            # 👉 Broadcast to WebSocket clients
             if result:
                 await manager.broadcast({
                     "type": "df_reading",
@@ -123,41 +127,22 @@ async def kafka_listener():
                 })
 
             update_station(result)
-            # ----------------------------------------
-            # Run triangulation
-            # ----------------------------------------
-
             triangulation_result = triangulate()
-
             print("TRIANGULATION RESULT:", triangulation_result)
 
-
-            # ----------------------------------------
-            # Broadcast triangulation
-            # ----------------------------------------
-
             if triangulation_result:
-
                 await manager.broadcast({
                     "type": "triangulation",
                     "data": triangulation_result
                 })
-
-                print(
-                    "🎯 TRIANGULATION SENT:",
-                    triangulation_result
-                )
-
+                print("🎯 TRIANGULATION SENT:", triangulation_result)
                 create_triangulation_alert(triangulation_result)
 
-                # await manager.broadcast({
-                #     "type": "triangulation",
-                #     "data": triangulation_result
-                # })
-
     except Exception as e:
-        print("❌ Kafka error:", e)
-
+        print(f"[KAFKA] Consumer error: {e}")
     finally:
-        await consumer.stop()
+        try:
+            await consumer.stop()
+        except Exception:
+            pass
         print("🛑 Kafka consumer stopped")

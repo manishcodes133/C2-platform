@@ -24,6 +24,7 @@ const DeviceSelectorPage = lazy(() => import("./pages/operator/DeviceSelectorPag
 const VehicleTrackingPage = lazy(() => import("./pages/operator/VehicleTrackingPage"));
 const AntiDronePage = lazy(() => import("./pages/operator/AntiDronePage"));
 const TacticalRadarPage = lazy(() => import("./pages/operator/TacticalRadarPage"));
+const JammerPage = lazy(() => import("./pages/operator/JammerPage"));
 const RadarScreen   = lazy(() => import("./pages/operator/screens/RadarScreen"));
 const MapScreen     = lazy(() => import("./pages/operator/screens/MapScreen"));
 const EventsScreen  = lazy(() => import("./pages/operator/screens/EventsScreen"));
@@ -341,8 +342,18 @@ export default function App() {
             <Route
               path="/operator/radar"
               element={
-                <ProtectedRoute requiredPermission="crfs:read">
+                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                   <AntiDronePage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Jammer EW Control System */}
+            <Route
+              path="/operator/jammer"
+              element={
+                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                  <JammerPage />
                 </ProtectedRoute>
               }
             />

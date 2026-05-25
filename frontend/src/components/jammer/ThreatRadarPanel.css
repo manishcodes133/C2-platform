@@ -1,0 +1,129 @@
+/* ThreatRadarPanel.css — fully theme-aware via CSS custom properties
+   Dark:  tactical military HUD (deep navy/cyan)
+   Light: aerospace defense console (pale blue-white / clean)
+   NO hardcoded dark colors — all values come from jammer-theme.css vars.
+*/
+
+.jammer-threat-radar-panel {
+  background:    var(--jammer-radar-panel, var(--j-panel-bg));
+  border:        1px solid var(--jammer-radar-panel-border, var(--j-border-primary));
+  border-radius: var(--j-radius, 12px);
+  padding:       10px;
+  display:       flex;
+  flex-direction: column;
+  gap:           8px;
+  box-shadow:    var(--jammer-radar-panel-shadow, var(--j-shadow-card));
+  transition:    background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+  color:         var(--j-text-primary);
+}
+
+.jammer-threat-radar-header {
+  display:         flex;
+  justify-content: space-between;
+  align-items:     center;
+}
+
+.jammer-threat-radar-title-group {
+  display:     flex;
+  align-items: center;
+  gap:         7px;
+}
+
+.jammer-threat-radar-icon {
+  width:           20px;
+  height:          20px;
+  border-radius:   4px;
+  background:      var(--jammer-radar-icon-bg, var(--j-accent-soft));
+  border:          1px solid var(--jammer-radar-icon-border, var(--j-border-primary));
+  display:         flex;
+  align-items:     center;
+  justify-content: center;
+  transition:      background 0.3s ease, border-color 0.3s ease;
+}
+
+.jammer-threat-radar-title {
+  font-size:      9px;
+  color:          var(--jammer-radar-title, var(--j-accent));
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  font-weight:    800;
+  transition:     color 0.3s ease;
+}
+
+.jammer-threat-radar-scanning {
+  display:     flex;
+  align-items: center;
+  gap:         5px;
+}
+
+.jammer-threat-radar-scanning-led {
+  width:         5px;
+  height:        5px;
+  border-radius: 50%;
+  background:    var(--jammer-radar-scanning, var(--j-accent));
+  display:       inline-block;
+  animation:     jammer-radar-pulse 1s infinite;
+  box-shadow:    0 0 5px var(--jammer-radar-scanning, var(--j-accent));
+  transition:    background 0.3s ease, box-shadow 0.3s ease;
+}
+
+.jammer-threat-radar-scanning-label {
+  font-size:   8px;
+  color:       var(--jammer-radar-scanning, var(--j-accent));
+  font-weight: 700;
+  transition:  color 0.3s ease;
+}
+
+/* Canvas wrapper — background driven entirely by theme variable.
+   Dark:  deep navy radial gradient
+   Light: pale blue-white radial gradient (set via --jammer-radar-canvas-bg injected inline)
+   The inset shadow is theme-aware: dark gets a dark vignette, light gets a subtle blue tint. */
+.jammer-threat-radar-canvas-wrap {
+  background:    var(--jammer-radar-canvas-bg, var(--j-radar-canvas-bg));
+  border-radius: 12px;
+  padding:       8px;
+  box-shadow:    var(--j-radar-wrap-shadow, inset 0 0 20px rgba(0, 0, 0, 0.28));
+  transition:    background 0.3s ease, box-shadow 0.3s ease;
+  overflow:      hidden;
+  position:      relative;
+}
+
+.jammer-threat-radar-canvas {
+  width:         100%;
+  height:        220px;
+  border-radius: 10px;
+  display:       block;
+  /* Ensure canvas never clips or overflows its container */
+  max-width:     100%;
+  box-sizing:    border-box;
+}
+
+.jammer-threat-radar-legend {
+  display:         flex;
+  justify-content: space-between;
+  align-items:     center;
+  padding:         6px 8px;
+  background:      var(--jammer-radar-legend-bg, var(--j-radar-legend-bg));
+  border-radius:   6px;
+  border:          1px solid var(--jammer-radar-legend-border, var(--j-radar-legend-border));
+  transition:      background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+/* ── Light mode overrides ─────────────────────────────────────────────── */
+/* These override the canvas-wrap inset shadow for a clean aerospace look  */
+:root[data-theme="light"] .jammer-threat-radar-canvas-wrap {
+  box-shadow: inset 0 0 16px rgba(0, 140, 255, 0.06), 0 0 0 1px rgba(0, 140, 255, 0.08);
+}
+
+:root[data-theme="light"] .jammer-threat-radar-panel {
+  box-shadow: 0 4px 14px rgba(15, 35, 55, 0.06), 0 0 0 1px rgba(15, 35, 55, 0.06);
+}
+
+:root[data-theme="light"] .jammer-threat-radar-legend {
+  box-shadow: 0 1px 4px rgba(15, 35, 55, 0.06);
+}
+
+@keyframes jammer-radar-pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.4; }
+}

@@ -198,20 +198,6 @@ def _build_track(
         "distance_m":      round(range_m, 1),
     }
 
-    logger.info("sim_adapter", extra={
-        "event":    "SIM TARGET PROCESSED",
-        "track_id": track_id,
-        "lat":      lat,
-        "lon":      lon,
-        "speed":    speed,
-        "heading":  heading,
-        "doa":      doa,
-    })
-    logger.debug("sim_adapter", extra={
-        "event": f"DOA VALUE: {doa}",
-        "track_id": track_id,
-    })
-
     return track
 
 
@@ -239,7 +225,10 @@ def adapt_cartesian_frame(raw: dict[str, Any]) -> list[dict[str, Any]]:
         if not isinstance(t, dict):
             continue
 
-        # ── ID ────────────────────────────────────────────────────────────
+        # ── ID + radar ────────────────────────────────────────────────────
+        frame_radar = str(
+            raw.get("radar_id") or t.get("radar_id") or "RADAR_1"
+        )
         raw_id = (
             t.get("target_id")
             or t.get("id")
@@ -248,12 +237,17 @@ def adapt_cartesian_frame(raw: dict[str, Any]) -> list[dict[str, Any]]:
         )
         if raw_id is None:
             continue
-        track_id = f"SIM_{raw_id}"
+        rid_str = str(raw_id)
+        track_id = rid_str if rid_str.startswith(frame_radar) else f"{frame_radar}_{rid_str}"
 
-        # ── Position ──────────────────────────────────────────────────────
-        x_m = float(t.get("position_x_m") or t.get("x_m") or t.get("x") or 0.0)
-        y_m = float(t.get("position_y_m") or t.get("y_m") or t.get("y") or 0.0)
-        lat, lon = _xy_to_latlon(x_m, y_m)
+        # ── Position (lat/lon preferred — multi_radar_simulator format) ───
+        if t.get("lat") is not None and t.get("lon") is not None:
+            lat = float(t["lat"])
+            lon = float(t["lon"])
+        else:
+            x_m = float(t.get("position_x_m") or t.get("x_m") or t.get("x") or 0.0)
+            y_m = float(t.get("position_y_m") or t.get("y_m") or t.get("y") or 0.0)
+            lat, lon = _xy_to_latlon(x_m, y_m)
 
         # ── Kinematics ────────────────────────────────────────────────────
         speed   = float(t.get("velocity_mps") or t.get("speed") or t.get("velocity") or 0.0)
@@ -269,12 +263,11 @@ def adapt_cartesian_frame(raw: dict[str, Any]) -> list[dict[str, Any]]:
         )
 
         # ── Range ─────────────────────────────────────────────────────────
-        range_m = float(
-            t.get("range_m")
-            or t.get("distance_m")
-            or t.get("range")
-            or math.sqrt(x_m**2 + y_m**2)   # compute from position if missing
-        )
+        range_m = float(t.get("range_m") or t.get("distance_m") or t.get("range") or 0.0)
+        if range_m == 0.0:
+            dx = (lon - BASE_LON) * _M_PER_DEG_LAT * math.cos(math.radians(lat))
+            dy = (lat - BASE_LAT) * _M_PER_DEG_LAT
+            range_m = math.sqrt(dx**2 + dy**2)
 
         # ── Altitude ──────────────────────────────────────────────────────
         altitude = float(
@@ -298,10 +291,16 @@ def adapt_cartesian_frame(raw: dict[str, Any]) -> list[dict[str, Any]]:
             t.get("timestamp_utc") or t.get("timestamp") or t.get("ts") or frame_ts
         )
 
+        threat_level = str(
+            t.get("threat_level") or raw.get("threat_level") or "LOW"
+        ).upper()
+
         track = _build_track(
             track_id, lat, lon, altitude, speed, heading,
             signal_strength, drone_type, ts, doa, range_m,
         )
+        track["radar_id"] = frame_radar
+        track["threat_level"] = threat_level
         tracks.append(track)
 
     logger.info("sim_adapter", extra={
@@ -328,9 +327,10 @@ def adapt_flat_track(raw: dict[str, Any]) -> dict[str, Any] | None:
     if lat is None or lon is None:
         return None
 
+    frame_radar = str(raw.get("radar_id") or raw.get("radar_id_tag") or "RADAR_1")
     track_id = str(raw_id)
-    if not track_id.startswith("SIM_"):
-        track_id = f"SIM_{track_id}"
+    if not track_id.startswith(frame_radar):
+        track_id = f"{frame_radar}_{track_id}"
 
     speed   = float(raw.get("speed") or raw.get("velocity_mps") or raw.get("velocity") or 0.0)
     heading = _norm_heading(raw.get("heading") or raw.get("heading_deg") or raw.get("course"))
@@ -353,10 +353,13 @@ def adapt_flat_track(raw: dict[str, Any]) -> dict[str, Any] | None:
         dy = (float(lat) - BASE_LAT) * _M_PER_DEG_LAT
         range_m = math.sqrt(dx**2 + dy**2)
 
-    return _build_track(
+    track = _build_track(
         track_id, float(lat), float(lon), altitude, speed, heading,
         signal_strength, drone_type, ts, doa, range_m,
     )
+    track["radar_id"] = frame_radar
+    track["threat_level"] = str(raw.get("threat_level") or "LOW").upper()
+    return track
 
 
 # ── Universal entry point ─────────────────────────────────────────────────────

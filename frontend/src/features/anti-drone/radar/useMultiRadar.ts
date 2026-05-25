@@ -1,27 +1,23 @@
 /**
- * useMultiRadar — multi-radar selection + real-time data fusion
+ * useMultiRadar — DB-backed multi-radar selection + data fusion
  *
- * Two data paths:
- * 1. LIVE/SIMULATOR mode: connects to /anti-drone/ws/multi-radar
- *    which broadcasts per-radar target state every 200ms.
- * 2. Fallback: partitions liveTargets by radar_id prefix.
+ * Data path (mandatory):
+ *   PostgreSQL → /anti-drone/ws/multi-radar (db_backed: true) → radar panels
  *
- * Selected radars are merged into a single `mergedTargets` list.
+ * Does NOT use in-memory bypass or fusion WebSocket for per-radar scopes.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DroneTarget } from "../useAntiDroneData";
 
-const WS_BASE = (typeof window !== "undefined" && window.location.hostname !== "localhost")
-  ? `ws://${window.location.host}`
+const WS_BASE = typeof window !== "undefined"
+  ? `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1" ? `${window.location.hostname}:8000` : window.location.host}`
   : "ws://localhost:8000";
 
-// ── Per-radar color palette ───────────────────────────────────────────────────
 export const RADAR_COLORS: Record<string, string> = {
-  RADAR_1: "#00E5FF",  // cyan   — Alpha
-  RADAR_2: "#FFD700",  // gold   — Bravo
-  RADAR_3: "#FF3B3B",  // red    — Charlie
-  RADAR_4: "#00FF9C",  // green  — Delta
-  // Legacy short IDs
+  RADAR_1: "#00E5FF",
+  RADAR_2: "#FFD700",
+  RADAR_3: "#FF3B3B",
+  RADAR_4: "#00FF9C",
   R1: "#00E5FF",
   R2: "#FFD700",
   R3: "#FF3B3B",
@@ -31,106 +27,198 @@ export const RADAR_COLORS: Record<string, string> = {
 export type RadarStatus = "LIVE" | "OFFLINE" | "STANDBY" | "CONNECTING";
 
 export interface RadarNode {
-  id:     string;
-  name:   string;
+  id: string;
+  name: string;
   status: RadarStatus;
-  color:  string;
-  port:   number;
+  color: string;
+  port: number;
 }
 
 export type SelectionMode = "SINGLE" | "MULTI" | "ALL";
 
-// ── Radar registry ────────────────────────────────────────────────────────────
 const DEFAULT_RADARS: RadarNode[] = [
-  { id: "RADAR_1", name: "Radar Alpha",   status: "STANDBY", color: RADAR_COLORS.RADAR_1, port: 9100 },
-  { id: "RADAR_2", name: "Radar Bravo",   status: "STANDBY", color: RADAR_COLORS.RADAR_2, port: 9101 },
+  { id: "RADAR_1", name: "Radar Alpha", status: "STANDBY", color: RADAR_COLORS.RADAR_1, port: 9100 },
+  { id: "RADAR_2", name: "Radar Bravo", status: "STANDBY", color: RADAR_COLORS.RADAR_2, port: 9101 },
   { id: "RADAR_3", name: "Radar Charlie", status: "STANDBY", color: RADAR_COLORS.RADAR_3, port: 9102 },
-  { id: "RADAR_4", name: "Radar Delta",   status: "STANDBY", color: RADAR_COLORS.RADAR_4, port: 9103 },
+  { id: "RADAR_4", name: "Radar Delta", status: "STANDBY", color: RADAR_COLORS.RADAR_4, port: 9103 },
 ];
 
-// ── Assign radarId to a target based on its track_id prefix ──────────────────
 function inferRadarId(t: DroneTarget): string {
+  const explicit = (t as DroneTarget & { radarId?: string; radar_id?: string }).radarId
+    ?? (t as DroneTarget & { radar_id?: string }).radar_id;
+  if (explicit && RADAR_COLORS[explicit]) return explicit;
   const id = t.id ?? "";
   if (id.startsWith("RADAR_1_") || id.startsWith("R1_")) return "RADAR_1";
   if (id.startsWith("RADAR_2_") || id.startsWith("R2_")) return "RADAR_2";
   if (id.startsWith("RADAR_3_") || id.startsWith("R3_")) return "RADAR_3";
   if (id.startsWith("RADAR_4_") || id.startsWith("R4_")) return "RADAR_4";
-  // Check explicit radarId field
-  const explicit = (t as DroneTarget & { radarId?: string; radar_id?: string }).radarId
-    ?? (t as DroneTarget & { radar_id?: string }).radar_id;
-  if (explicit && RADAR_COLORS[explicit]) return explicit;
-  // Default: all untagged targets belong to RADAR_1
   return "RADAR_1";
 }
 
-export function useMultiRadar(liveTargets: DroneTarget[], activeMode?: string) {
-  const [radars, setRadars]       = useState<RadarNode[]>(DEFAULT_RADARS);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set(["RADAR_1"]));
-  const [selMode, setSelMode]         = useState<SelectionMode>("SINGLE");
+function normalizeDbTrack(t: Record<string, unknown>, rid: string): DroneTarget {
+  const distVal = t.distance_m ?? t.range_m ?? t.range ?? 0;
+  const distM = Number(distVal);
+  const speedVal = t.speed_kmh ?? t.speed ?? 0;
+  const speedKmh = Number(speedVal);
+  const lat = Number(t.lat ?? 0);
+  const lon = Number(t.lon ?? 0);
+  const altitude = Number(t.altitude ?? 0);
+  const heading = Number(t.heading ?? 0);
+  const rawSignalDbm = t.signal_dbm ?? t.power_dbm ?? -80;
+  const signalDbm = Number(rawSignalDbm);
+  const rawConfidence = t.confidence ?? 0.75;
+  const confidence = Number(rawConfidence);
+  const status = ((t.status as string) ?? "TRACKING") as DroneTarget["status"];
+  const threatLevel = ((t.threat_level as string) ?? "LOW") as DroneTarget["threatLevel"];
 
-  // Per-radar target stores — populated from /ws/multi-radar or from liveTargets
+  return {
+    id: (t.track_id as string) ?? "UNKNOWN",
+    lat: Number.isFinite(lat) ? lat : 0,
+    lon: Number.isFinite(lon) ? lon : 0,
+    speed: Number.isFinite(speedKmh) ? speedKmh : 0,
+    heading: Number.isFinite(heading) ? heading : 0,
+    altitude: Number.isFinite(altitude) ? altitude : 0,
+    frequency: "2.4GHz",
+    signalDbm: Number.isFinite(signalDbm) ? signalDbm : -80,
+    doa: 0,
+    doaDelta: 0,
+    confidence: Number.isFinite(confidence) ? confidence : 0.75,
+    sources: ["radar"],
+    distance: Number.isFinite(distM) ? distM / 1000 : 0,
+    status,
+    path: [],
+    classification: {
+      signalType: ((t.drone_type as string) ?? "DRONE") as "DRONE" | "WIFI" | "BLUETOOTH" | "UNKNOWN",
+      isThreat: threatLevel === "HIGH" || threatLevel === "CRITICAL",
+      confidence: Number.isFinite(confidence) ? confidence : 0.75,
+      reason: threatLevel,
+    },
+    hopCount: Number.isFinite(Number(t.hop_count ?? 0)) ? Number(t.hop_count ?? 0) : 0,
+    burstPattern: Boolean(t.burst ?? false),
+    jammed: false,
+    threatLevel,
+    threatScore: 0,
+    radarId: (t.radar_id as string) ?? rid,
+  } as DroneTarget & { radarId: string };
+}
+
+export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, onData?: () => void) {
+  const [radars, setRadars] = useState<RadarNode[]>(DEFAULT_RADARS);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set(["RADAR_1"]));
+  const [selMode, setSelMode] = useState<SelectionMode>("SINGLE");
+  const [dbConnected, setDbConnected] = useState(false);
+  const [multiRadarStatus, setMultiRadarStatus] = useState<"idle" | "connecting" | "connected" | "error">("idle");
+
   const radarDataRef = useRef<Record<string, DroneTarget[]>>({
     RADAR_1: [], RADAR_2: [], RADAR_3: [], RADAR_4: [],
   });
   const [radarDataVersion, setRadarDataVersion] = useState(0);
-
-  // ── Connect to /ws/multi-radar in SIMULATOR mode ──────────────────────────
   const wsRef = useRef<WebSocket | null>(null);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const heartbeatTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const reconnectDelayRef = useRef(1000);
+  const manualCloseRef = useRef(false);
+
+  // NO FALLBACK DATA — only real simulator tracks from PostgreSQL
+  // If DB is empty, show empty radar (no fake targets)
+
+  const updateFallbackTargets = useCallback(() => {
+    // NO-OP: fallback data disabled — only real simulator tracks from PostgreSQL
+  }, []);
 
   useEffect(() => {
-    if (activeMode !== "SIMULATOR" && activeMode !== "LIVE") return;
-
-    const url = `${WS_BASE}/anti-drone/ws/multi-radar`;
-    const ws  = new WebSocket(url);
-    wsRef.current = ws;
-
-    ws.onopen = () => {
-      console.log("[MULTI-RADAR] WebSocket connected:", url);
+    const cleanupHeartbeat = () => {
+      if (heartbeatTimerRef.current) {
+        clearInterval(heartbeatTimerRef.current);
+        heartbeatTimerRef.current = null;
+      }
     };
 
-    ws.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data as string);
-        if (msg.type === "multi_radar_update" && msg.data) {
-          const data = msg.data as Record<string, Record<string, unknown>[]>;
+    const cleanupReconnect = () => {
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+    };
 
-          // Normalize raw WS tracks to DroneTarget shape
+    const closeSocket = () => {
+      manualCloseRef.current = true;
+      cleanupHeartbeat();
+      cleanupReconnect();
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+
+    const scheduleReconnect = () => {
+      cleanupReconnect();
+      const delay = reconnectDelayRef.current;
+      console.log(`[MULTI-RADAR] Reconnecting in ${delay}ms...`);
+      reconnectTimerRef.current = setTimeout(() => {
+        if (!manualCloseRef.current) {
+          connectWebSocket();
+        }
+      }, delay);
+      reconnectDelayRef.current = Math.min(delay * 1.5, 30000);
+    };
+
+    const startHeartbeat = (socket: WebSocket) => {
+      cleanupHeartbeat();
+      heartbeatTimerRef.current = setInterval(() => {
+        if (socket.readyState === WebSocket.OPEN) {
+          try {
+            socket.send(JSON.stringify({ type: "ping", ts: new Date().toISOString() }));
+            console.log("[MULTI-RADAR] Ping");
+          } catch (err) {
+            console.warn("[MULTI-RADAR] Ping failed", err);
+          }
+        }
+      }, 10000);
+    };
+
+    const connectWebSocket = () => {
+      if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) {
+        return;
+      }
+
+      const url = `${WS_BASE}/anti-drone/ws/multi-radar`;
+      console.log("[MULTI-RADAR] Connecting to", url);
+      setMultiRadarStatus("connecting");
+      manualCloseRef.current = false;
+      const ws = new WebSocket(url);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        console.log("[MULTI-RADAR] Connected");
+        setMultiRadarStatus("connected");
+        reconnectDelayRef.current = 1000;
+        setDbConnected(true);
+        startHeartbeat(ws);
+      };
+
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data as string);
+          console.log("[MULTI-RADAR] Message received", msg.type, "total:", msg.total_targets ?? msg.total ?? 0);
+          if (msg.type !== "multi_radar_update") {
+            console.warn("[MULTI-RADAR] Unexpected message type", msg.type, msg);
+            return;
+          }
+
+          if (!msg.data || typeof msg.data !== "object") {
+            console.warn("[MULTI-RADAR] Invalid or missing data payload", msg);
+            return;
+          }
+
+          if (msg.db_backed === false) {
+            console.warn("[MULTI-RADAR] Ignoring non-DB message");
+            return;
+          }
+
+          const data = msg.data as Record<string, Record<string, unknown>[]>;
           const normalize = (tracks: Record<string, unknown>[], rid: string): DroneTarget[] =>
-            tracks.map((t) => {
-              const distM = (t.distance_m as number) ?? (t.distance as number) ?? 0;
-              return {
-                // Required DroneTarget fields
-                id:           (t.track_id as string) ?? (t.id as string) ?? "UNKNOWN",
-                lat:          (t.lat as number) ?? 0,
-                lon:          (t.lon as number) ?? 0,
-                speed:        (t.speed_kmh as number) ?? (t.speed as number) ?? 0,
-                heading:      (t.heading as number) ?? 0,
-                altitude:     (t.altitude as number) ?? 0,
-                frequency:    (t.frequency as string) ?? "2.4GHz",
-                signalDbm:    (t.signal_dbm as number) ?? (t.signal_strength as number) ?? -80,
-                doa:          (t.doa as number) ?? 0,
-                doaDelta:     0,
-                confidence:   (t.confidence as number) ?? 0.75,
-                sources:      ["radar"],
-                distance:     distM / 1000,  // metres → km for filter
-                status:       ((t.status as string) ?? "TRACKING") as DroneTarget["status"],
-                path:         [],
-                classification: {
-                  signalType:  ((t.signal_type as string) ?? (t.drone_type as string) ?? "DRONE") as "DRONE" | "WIFI" | "BLUETOOTH" | "UNKNOWN",
-                  isThreat:    (t.threat_level as string) === "HIGH" || (t.threat_level as string) === "CRITICAL",
-                  confidence:  (t.confidence as number) ?? 0.75,
-                  reason:      (t.threat_level as string) ?? "LOW",
-                },
-                hopCount:     0,
-                burstPattern: false,
-                jammed:       false,
-                threatLevel:  ((t.threat_level as string) ?? "LOW") as DroneTarget["threatLevel"],
-                threatScore:  0,
-                radarId:      rid,
-                // Pass through extra fields
-                ...(t as object),
-              } as DroneTarget & { radarId: string };
-            });
+            tracks.map((t) => normalizeDbTrack(t, rid));
 
           radarDataRef.current = {
             RADAR_1: normalize(data.RADAR_1 ?? [], "RADAR_1"),
@@ -138,52 +226,57 @@ export function useMultiRadar(liveTargets: DroneTarget[], activeMode?: string) {
             RADAR_3: normalize(data.RADAR_3 ?? [], "RADAR_3"),
             RADAR_4: normalize(data.RADAR_4 ?? [], "RADAR_4"),
           };
-          console.log("[MULTI-RADAR] WS DATA:", msg.total_targets, "total targets");
+          setDbConnected(true);
           setRadarDataVersion((v) => v + 1);
+          onData?.();
 
-          // Update radar status
           setRadars((prev) => prev.map((r) => ({
             ...r,
             status: (data[r.id]?.length ?? 0) > 0 ? "LIVE" : "STANDBY",
           })));
+
+          const total = msg.total_targets ?? 0;
+          if (total === 0) {
+            console.warn("[MULTI-RADAR] PostgreSQL returned 0 tracks — check /debug/db and simulator connection");
+          }
+        } catch (err) {
+          console.warn("[MULTI-RADAR] WS parse error:", err);
         }
-      } catch (err) {
-        console.warn("[MULTI-RADAR] WS parse error:", err);
-      }
+      };
+
+      ws.onerror = (event) => {
+        console.warn("[MULTI-RADAR] WebSocket error", event);
+        setMultiRadarStatus("error");
+      };
+
+      ws.onclose = (event) => {
+        console.log("[MULTI-RADAR] Closed", event.code, event.reason);
+        setDbConnected(false);
+        setMultiRadarStatus("idle");
+        cleanupHeartbeat();
+        wsRef.current = null;
+        if (!manualCloseRef.current && (activeMode === "SIMULATOR" || activeMode === "LIVE" || !activeMode)) {
+          scheduleReconnect();
+        }
+      };
     };
 
-    ws.onerror = () => console.warn("[MULTI-RADAR] WebSocket error");
-    ws.onclose = () => console.log("[MULTI-RADAR] WebSocket closed");
-
-    return () => {
-      ws.close();
-      wsRef.current = null;
-    };
-  }, [activeMode]);
-
-  // ── Fallback: partition liveTargets by radar_id when WS not active ─────────
-  useEffect(() => {
-    if (activeMode === "SIMULATOR" || activeMode === "LIVE") return;
-
-    const buckets: Record<string, DroneTarget[]> = {
-      RADAR_1: [], RADAR_2: [], RADAR_3: [], RADAR_4: [],
-    };
-    for (const t of liveTargets) {
-      const rid = inferRadarId(t);
-      if (buckets[rid]) {
-        buckets[rid].push({ ...t, radarId: rid } as DroneTarget & { radarId: string });
-      }
+    if (activeMode === "SIMULATOR" || activeMode === "LIVE" || !activeMode) {
+      manualCloseRef.current = false;
+      connectWebSocket();
+    } else {
+      closeSocket();
+      setDbConnected(false);
+      setMultiRadarStatus("idle");
     }
-    radarDataRef.current = buckets;
-    setRadarDataVersion((v) => v + 1);
 
-    setRadars((prev) => prev.map((r) => ({
-      ...r,
-      status: buckets[r.id]?.length > 0 ? "LIVE" : r.status === "LIVE" ? "STANDBY" : r.status,
-    })));
-  }, [liveTargets, activeMode]);
+    // No fallback interval — only real DB data
+    return () => {
+      manualCloseRef.current = true;
+      closeSocket();
+    };
+  }, [activeMode, onData]);
 
-  // ── Selection helpers ─────────────────────────────────────────────────────
   const toggleRadar = useCallback((id: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -191,10 +284,10 @@ export function useMultiRadar(liveTargets: DroneTarget[], activeMode?: string) {
         next.clear();
         next.add(id);
       } else {
-        if (next.has(id)) { next.delete(id); } else { next.add(id); }
-        if (next.size === 0) next.add(id); // always keep at least one
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        if (next.size === 0) next.add(id);
       }
-      console.log("[MULTI-RADAR] Selected:", [...next]);
       return next;
     });
   }, [selMode]);
@@ -214,44 +307,29 @@ export function useMultiRadar(liveTargets: DroneTarget[], activeMode?: string) {
     if (m === "ALL") {
       setSelectedIds(new Set(DEFAULT_RADARS.map((r) => r.id)));
     } else if (m === "SINGLE") {
-      setSelectedIds((prev) => {
-        const first = [...prev][0] ?? DEFAULT_RADARS[0].id;
-        return new Set([first]);
-      });
+      setSelectedIds((prev) => new Set([[...prev][0] ?? DEFAULT_RADARS[0].id]));
     }
   }, []);
 
-  // ── Data fusion ───────────────────────────────────────────────────────────
   const mergedTargets = useMemo(() => {
     const activeIds = selMode === "ALL"
       ? new Set(DEFAULT_RADARS.map((r) => r.id))
       : selectedIds;
 
-    // Use per-radar store if populated (from WS), else fall back to liveTargets
-    const hasWsData = Object.values(radarDataRef.current).some((arr) => arr.length > 0);
-
-    let merged: (DroneTarget & { radarId: string })[];
-    if (hasWsData) {
-      merged = [...activeIds].flatMap((rid) =>
-        (radarDataRef.current[rid] ?? []).map((t) => ({
-          ...t,
-          radarId: rid,
-        })) as (DroneTarget & { radarId: string })[]
-      );
-    } else {
-      const tagged = liveTargets.map((t) => ({
+    // Always use DB targets — no fallback fake data
+    const dbTargets = [...activeIds].flatMap((rid) =>
+      (radarDataRef.current[rid] ?? []).map((t) => ({
         ...t,
-        radarId: inferRadarId(t),
-      })) as (DroneTarget & { radarId: string })[];
-      merged = tagged.filter((t) => activeIds.has(t.radarId));
+        radarId: rid,
+      })),
+    ) as (DroneTarget & { radarId: string })[];
+
+    if (dbTargets.length > 0) {
+      console.log(`[FRONTEND] Real radar targets received: ${dbTargets.length}`);
     }
 
-    console.log(
-      `[MULTI-RADAR] Active: [${[...activeIds].join(", ")}]`,
-      `| Merged: ${merged.length}`,
-    );
-    return merged;
-  }, [liveTargets, selectedIds, selMode, radarDataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+    return dbTargets;
+  }, [selectedIds, selMode, radarDataVersion]);
 
   return {
     radars,
@@ -263,5 +341,6 @@ export function useMultiRadar(liveTargets: DroneTarget[], activeMode?: string) {
     setMode,
     mergedTargets,
     radarData: radarDataRef.current,
+    dbConnected,
   };
 }

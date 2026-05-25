@@ -4,7 +4,7 @@ from collections import defaultdict
 from typing import DefaultDict, List
 
 from fastapi import WebSocket
-
+from starlette.websockets import WebSocketState
 
 logger = logging.getLogger(__name__)
 
@@ -50,10 +50,16 @@ class ConnectionManager:
 
     async def broadcast(self, message: dict):
         for connection in list(self.active_connections):
+            if connection.client_state != WebSocketState.CONNECTED:
+                self.disconnect(connection)
+                continue
+
             try:
                 await connection.send_json(message)
             except Exception as exc:
-                logger.warning("WebSocket broadcast failed; disconnecting client: %s", exc)
+                logger.warning(
+                    "WebSocket broadcast failed; disconnecting client: %s", exc
+                )
                 self.disconnect(connection)
 
     def send_from_thread(self, message: dict):

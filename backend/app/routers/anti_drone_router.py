@@ -14,6 +14,7 @@ REST:
   GET  /anti-drone/threat
   GET  /anti-drone/health
 """
+
 import asyncio
 import json
 import math
@@ -23,6 +24,7 @@ from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
+from starlette.websockets import WebSocketState
 
 from app.core.websocket_manager import manager
 from app.services.fusion_service import fusion_engine
@@ -36,6 +38,7 @@ BASE_LON = 77.5946
 
 
 # ── REST ──────────────────────────────────────────────────────────────────────
+
 
 class JammerRequest(BaseModel):
     frequency: str  # "2.4GHz" | "5.8GHz" | "900MHz" | "ALL BANDS"
@@ -90,6 +93,7 @@ async def get_radar_tracks() -> list[dict[str, Any]]:
 
 # ── WebSocket: Fusion stream ──────────────────────────────────────────────────
 
+
 @router.websocket("/ws/fusion")
 async def ws_fusion(websocket: WebSocket) -> None:
     """
@@ -100,6 +104,7 @@ async def ws_fusion(websocket: WebSocket) -> None:
       - DEMO mode: broadcasts fusion state (fed by demo generators)
     """
     from app.core.mode_manager import get_mode
+
     await manager.connect(websocket)
     try:
         while True:
@@ -108,46 +113,54 @@ async def ws_fusion(websocket: WebSocket) -> None:
             # 🔥 SIMULATOR mode: only send data if at least one radar is connected
             if current_mode == "SIMULATOR":
                 from app.radar.multi_simulator_client import get_multi_client_status
+
                 multi_status = get_multi_client_status()
                 if multi_status.get("connected_count", 0) == 0:
                     # No radars connected — send empty state so UI clears
-                    await websocket.send_json({
-                        "type":   "fusion_state",
-                        "tracks": [],
-                        "threat": {"level": "LOW", "score": 0, "active_tracks": 0},
-                        "ts":     datetime.now(timezone.utc).isoformat(),
-                        "source": "simulator",
-                        "mode":   "SIMULATOR",
-                    })
+                    await websocket.send_json(
+                        {
+                            "type": "fusion_state",
+                            "tracks": [],
+                            "threat": {"level": "LOW", "score": 0, "active_tracks": 0},
+                            "ts": datetime.now(timezone.utc).isoformat(),
+                            "source": "simulator",
+                            "mode": "SIMULATOR",
+                        }
+                    )
                     await asyncio.sleep(0.5)
                     continue
 
             # 🔥 LIVE mode: only send data if TCP server has active connections
             if current_mode == "LIVE":
                 from app.radar.tcp_server import get_server_health
+
                 health = get_server_health()
                 if not health.get("active_connections", 0):
-                    await websocket.send_json({
-                        "type":   "fusion_state",
-                        "tracks": [],
-                        "threat": {"level": "LOW", "score": 0, "active_tracks": 0},
-                        "ts":     datetime.now(timezone.utc).isoformat(),
-                        "source": "live",
-                        "mode":   "LIVE",
-                    })
+                    await websocket.send_json(
+                        {
+                            "type": "fusion_state",
+                            "tracks": [],
+                            "threat": {"level": "LOW", "score": 0, "active_tracks": 0},
+                            "ts": datetime.now(timezone.utc).isoformat(),
+                            "source": "live",
+                            "mode": "LIVE",
+                        }
+                    )
                     await asyncio.sleep(0.5)
                     continue
 
             tracks = fusion_engine.snapshot()
             threat = fusion_engine.get_threat_summary()
-            await websocket.send_json({
-                "type":   "fusion_state",
-                "tracks": tracks,
-                "threat": threat,
-                "ts":     datetime.now(timezone.utc).isoformat(),
-                "source": current_mode.lower(),
-                "mode":   current_mode,
-            })
+            await websocket.send_json(
+                {
+                    "type": "fusion_state",
+                    "tracks": tracks,
+                    "threat": threat,
+                    "ts": datetime.now(timezone.utc).isoformat(),
+                    "source": current_mode.lower(),
+                    "mode": current_mode,
+                }
+            )
             await asyncio.sleep(0.5)
     except WebSocketDisconnect:
         manager.disconnect(websocket)
@@ -157,16 +170,17 @@ async def ws_fusion(websocket: WebSocket) -> None:
 
 # ── WebSocket: RF stream ──────────────────────────────────────────────────────
 
+
 def _rand(a: float, b: float) -> float:
     return a + random.random() * (b - a)
 
 
 _RF_PROFILES = [
-    {"freq": "2.4GHz", "mhz": 2440, "bw": 22, "type": "DRONE",     "weight": 30},
-    {"freq": "5.8GHz", "mhz": 5800, "bw": 38, "type": "DRONE",     "weight": 25},
-    {"freq": "900MHz", "mhz": 915,  "bw": 12, "type": "DRONE",     "weight": 15},
-    {"freq": "2.4GHz", "mhz": 2440, "bw": 22, "type": "WIFI",      "weight": 20},
-    {"freq": "2.4GHz", "mhz": 2440, "bw": 3,  "type": "BLUETOOTH", "weight": 10},
+    {"freq": "2.4GHz", "mhz": 2440, "bw": 22, "type": "DRONE", "weight": 30},
+    {"freq": "5.8GHz", "mhz": 5800, "bw": 38, "type": "DRONE", "weight": 25},
+    {"freq": "900MHz", "mhz": 915, "bw": 12, "type": "DRONE", "weight": 15},
+    {"freq": "2.4GHz", "mhz": 2440, "bw": 22, "type": "WIFI", "weight": 20},
+    {"freq": "2.4GHz", "mhz": 2440, "bw": 3, "type": "BLUETOOTH", "weight": 10},
 ]
 
 _rf_signals: list[dict[str, Any]] = []
@@ -180,28 +194,28 @@ def _rf_demo_tick() -> list[dict[str, Any]]:
     # Spawn new signals
     if _rf_tick % 8 == 0 and len(_rf_signals) < 12:
         profiles = _RF_PROFILES
-        weights  = [p["weight"] for p in profiles]
+        weights = [p["weight"] for p in profiles]
         p = random.choices(profiles, weights=weights)[0]
         angle = _rand(0, 2 * math.pi)
-        dist  = _rand(0.5, 8)
+        dist = _rand(0.5, 8)
         sig = {
-            "id":          f"RF_{_rf_tick:04d}",
-            "frequency":   p["freq"],
-            "freq_mhz":    p["mhz"],
+            "id": f"RF_{_rf_tick:04d}",
+            "frequency": p["freq"],
+            "freq_mhz": p["mhz"],
             "bandwidth_mhz": p["bw"],
-            "power_dbm":   _rand(-95, -45),
-            "snr_db":      _rand(5, 35),
-            "doa":         _rand(0, 360),
-            "doa_delta":   0.0,
-            "confidence":  _rand(0.5, 0.95),
+            "power_dbm": _rand(-95, -45),
+            "snr_db": _rand(5, 35),
+            "doa": _rand(0, 360),
+            "doa_delta": 0.0,
+            "confidence": _rand(0.5, 0.95),
             "signal_type": p["type"],
-            "hop_count":   random.randint(0, 5),
-            "burst":       random.random() > 0.6,
-            "lat":         BASE_LAT + dist * 0.009 * math.sin(angle),
-            "lon":         BASE_LON + dist * 0.009 * math.cos(angle),
-            "source":      "rf",
-            "sources":     ["rf"],
-            "_age":        0,
+            "hop_count": random.randint(0, 5),
+            "burst": random.random() > 0.6,
+            "lat": BASE_LAT + dist * 0.009 * math.sin(angle),
+            "lon": BASE_LON + dist * 0.009 * math.cos(angle),
+            "source": "rf",
+            "sources": ["rf"],
+            "_age": 0,
         }
         _rf_signals.append(sig)
 
@@ -209,18 +223,15 @@ def _rf_demo_tick() -> list[dict[str, Any]]:
     updated = []
     for s in _rf_signals:
         s["_age"] += 1
-        s["power_dbm"]  = max(-115, min(-30, s["power_dbm"] + _rand(-2, 2)))
-        s["doa_delta"]  = _rand(0, 8)
-        s["doa"]        = (s["doa"] + s["doa_delta"]) % 360
+        s["power_dbm"] = max(-115, min(-30, s["power_dbm"] + _rand(-2, 2)))
+        s["doa_delta"] = _rand(0, 8)
+        s["doa"] = (s["doa"] + s["doa_delta"]) % 360
         s["confidence"] = max(0.1, min(0.99, s["confidence"] + _rand(-0.02, 0.03)))
         if s["_age"] < 60:
             updated.append(s)
     _rf_signals = updated
 
-    return [
-        {k: v for k, v in s.items() if not k.startswith("_")}
-        for s in _rf_signals
-    ]
+    return [{k: v for k, v in s.items() if not k.startswith("_")} for s in _rf_signals]
 
 
 @router.websocket("/ws/rf")
@@ -233,6 +244,7 @@ async def ws_rf(websocket: WebSocket) -> None:
       - SIMULATOR mode: NO RF data (simulator has its own pipeline)
     """
     from app.core.mode_manager import get_mode
+
     await manager.connect(websocket)
     try:
         while True:
@@ -241,13 +253,15 @@ async def ws_rf(websocket: WebSocket) -> None:
             # 🔥 SIMULATOR mode: RF pipeline is COMPLETELY BLOCKED
             if current_mode == "SIMULATOR":
                 # Send empty signals — no RF data in simulator mode
-                await websocket.send_json({
-                    "type":    "rf_update",
-                    "signals": [],
-                    "ts":      datetime.now(timezone.utc).isoformat(),
-                    "source":  "simulator",
-                    "mode":    "SIMULATOR",
-                })
+                await websocket.send_json(
+                    {
+                        "type": "rf_update",
+                        "signals": [],
+                        "ts": datetime.now(timezone.utc).isoformat(),
+                        "source": "simulator",
+                        "mode": "SIMULATOR",
+                    }
+                )
                 await asyncio.sleep(1.0)
                 continue
 
@@ -255,13 +269,15 @@ async def ws_rf(websocket: WebSocket) -> None:
             if current_mode == "LIVE":
                 # Real RF data comes from the CRFS/RF ingest pipeline, not here
                 # Send empty until real data arrives via fusion
-                await websocket.send_json({
-                    "type":    "rf_update",
-                    "signals": [],
-                    "ts":      datetime.now(timezone.utc).isoformat(),
-                    "source":  "live",
-                    "mode":    "LIVE",
-                })
+                await websocket.send_json(
+                    {
+                        "type": "rf_update",
+                        "signals": [],
+                        "ts": datetime.now(timezone.utc).isoformat(),
+                        "source": "live",
+                        "mode": "LIVE",
+                    }
+                )
                 await asyncio.sleep(0.5)
                 continue
 
@@ -270,13 +286,15 @@ async def ws_rf(websocket: WebSocket) -> None:
             for sig in signals:
                 if sig.get("signal_type") == "DRONE":
                     asyncio.create_task(fusion_engine.ingest_rf(sig))
-            await websocket.send_json({
-                "type":    "rf_update",
-                "signals": signals,
-                "ts":      datetime.now(timezone.utc).isoformat(),
-                "source":  "demo",
-                "mode":    "DEMO",
-            })
+            await websocket.send_json(
+                {
+                    "type": "rf_update",
+                    "signals": signals,
+                    "ts": datetime.now(timezone.utc).isoformat(),
+                    "source": "demo",
+                    "mode": "DEMO",
+                }
+            )
             await asyncio.sleep(0.3)
     except WebSocketDisconnect:
         manager.disconnect(websocket)
@@ -295,15 +313,22 @@ def _cctv_demo_tick() -> list[dict[str, Any]]:
     _cctv_tick += 1
 
     if _cctv_tick % 15 == 0 and len(_cctv_targets) < 4:
-        _cctv_targets.append({
-            "id":         f"CAM_{_cctv_tick:04d}",
-            "track_id":   None,
-            "label":      random.choice(["DRONE", "BIRD", "DRONE", "DRONE"]),
-            "confidence": _rand(0.65, 0.98),
-            "bbox":       [_rand(0.1, 0.7), _rand(0.1, 0.7), _rand(0.05, 0.2), _rand(0.05, 0.2)],
-            "camera_id":  random.choice(["CAM_N", "CAM_S", "CAM_E", "CAM_W"]),
-            "_age":       0,
-        })
+        _cctv_targets.append(
+            {
+                "id": f"CAM_{_cctv_tick:04d}",
+                "track_id": None,
+                "label": random.choice(["DRONE", "BIRD", "DRONE", "DRONE"]),
+                "confidence": _rand(0.65, 0.98),
+                "bbox": [
+                    _rand(0.1, 0.7),
+                    _rand(0.1, 0.7),
+                    _rand(0.05, 0.2),
+                    _rand(0.05, 0.2),
+                ],
+                "camera_id": random.choice(["CAM_N", "CAM_S", "CAM_E", "CAM_W"]),
+                "_age": 0,
+            }
+        )
 
     updated = []
     for t in _cctv_targets:
@@ -316,7 +341,9 @@ def _cctv_demo_tick() -> list[dict[str, Any]]:
             updated.append(t)
     _cctv_targets = updated
 
-    return [{k: v for k, v in t.items() if not k.startswith("_")} for t in _cctv_targets]
+    return [
+        {k: v for k, v in t.items() if not k.startswith("_")} for t in _cctv_targets
+    ]
 
 
 @router.websocket("/ws/cctv")
@@ -329,6 +356,7 @@ async def ws_cctv(websocket: WebSocket) -> None:
       - SIMULATOR mode: NO CCTV data
     """
     from app.core.mode_manager import get_mode
+
     await manager.connect(websocket)
     try:
         while True:
@@ -336,25 +364,29 @@ async def ws_cctv(websocket: WebSocket) -> None:
 
             # 🔥 SIMULATOR mode: CCTV pipeline BLOCKED
             if current_mode == "SIMULATOR":
-                await websocket.send_json({
-                    "type":       "cctv_update",
-                    "detections": [],
-                    "ts":         datetime.now(timezone.utc).isoformat(),
-                    "source":     "simulator",
-                    "mode":       "SIMULATOR",
-                })
+                await websocket.send_json(
+                    {
+                        "type": "cctv_update",
+                        "detections": [],
+                        "ts": datetime.now(timezone.utc).isoformat(),
+                        "source": "simulator",
+                        "mode": "SIMULATOR",
+                    }
+                )
                 await asyncio.sleep(1.0)
                 continue
 
             # 🔥 LIVE mode: real CCTV data only — no demo generation
             if current_mode == "LIVE":
-                await websocket.send_json({
-                    "type":       "cctv_update",
-                    "detections": [],
-                    "ts":         datetime.now(timezone.utc).isoformat(),
-                    "source":     "live",
-                    "mode":       "LIVE",
-                })
+                await websocket.send_json(
+                    {
+                        "type": "cctv_update",
+                        "detections": [],
+                        "ts": datetime.now(timezone.utc).isoformat(),
+                        "source": "live",
+                        "mode": "LIVE",
+                    }
+                )
                 await asyncio.sleep(0.5)
                 continue
 
@@ -363,13 +395,15 @@ async def ws_cctv(websocket: WebSocket) -> None:
             for det in detections:
                 if det.get("label") == "DRONE":
                     asyncio.create_task(fusion_engine.ingest_cctv(det))
-            await websocket.send_json({
-                "type":       "cctv_update",
-                "detections": detections,
-                "ts":         datetime.now(timezone.utc).isoformat(),
-                "source":     "demo",
-                "mode":       "DEMO",
-            })
+            await websocket.send_json(
+                {
+                    "type": "cctv_update",
+                    "detections": detections,
+                    "ts": datetime.now(timezone.utc).isoformat(),
+                    "source": "demo",
+                    "mode": "DEMO",
+                }
+            )
             await asyncio.sleep(0.5)
     except WebSocketDisconnect:
         manager.disconnect(websocket)
@@ -379,63 +413,68 @@ async def ws_cctv(websocket: WebSocket) -> None:
 
 # ── WebSocket: Multi-radar aggregated stream ──────────────────────────────────
 
-# In-memory per-radar target store (updated by the multi_simulator_client pipeline)
-# Key: radar_id  Value: list of latest track dicts
-_multi_radar_state: dict[str, list[dict]] = {
-    "RADAR_1": [], "RADAR_2": [], "RADAR_3": [], "RADAR_4": [],
-}
-
 
 def update_multi_radar_state(radar_id: str, targets: list[dict]) -> None:
-    """Called by the processor when a packet with radar_id arrives."""
-    if radar_id in _multi_radar_state:
-        _multi_radar_state[radar_id] = targets
+    """Deprecated — multi-radar state is read from PostgreSQL only."""
+    pass
 
 
 @router.websocket("/ws/multi-radar")
 async def ws_multi_radar(websocket: WebSocket) -> None:
     """
-    Aggregated multi-radar stream — broadcasts per-radar target state every 200ms.
+    DB-backed multi-radar stream — reads radar_tracks from PostgreSQL every 500ms.
 
     Message format:
     {
       "type": "multi_radar_update",
-      "ts":   "ISO8601",
-      "data": {
-        "RADAR_1": [...targets],
-        "RADAR_2": [...targets],
-        "RADAR_3": [...targets],
-        "RADAR_4": [...targets]
-      },
-      "total_targets": 42
+      "db_backed": true,
+      "data": { "RADAR_1": [...], ... },
+      "total_targets": N
     }
-
-    Frontend connects to this single endpoint and handles selection/fusion client-side.
     """
+    from app.services.radar.radar_repository import radar_repository
+    from app.services.radar.multi_radar_fusion import log_fusion_metrics
+
     await manager.connect(websocket)
     try:
-        while True:
-            total = sum(len(v) for v in _multi_radar_state.values())
-            await websocket.send_json({
-                "type":          "multi_radar_update",
-                "ts":            datetime.now(timezone.utc).isoformat(),
-                "data":          _multi_radar_state,
-                "total_targets": total,
-            })
-            await asyncio.sleep(0.2)   # 5 Hz
+        while websocket.client_state == WebSocketState.CONNECTED:
+            buckets = await radar_repository.fetch_multi_radar_buckets()
+            total = sum(len(v) for v in buckets.values())
+            await log_fusion_metrics()
+            try:
+                await websocket.send_json(
+                    {
+                        "type": "multi_radar_update",
+                        "db_backed": True,
+                        "ts": datetime.now(timezone.utc).isoformat(),
+                        "data": buckets,
+                        "total_targets": total,
+                    }
+                )
+            except Exception as exc:
+                print(f"[WS MULTI-RADAR] send failed; disconnecting client: {exc}")
+                manager.disconnect(websocket)
+                break
+
+            if total:
+                print(f"[WS BROADCAST] sent={total}")
+            await asyncio.sleep(0.5)
     except WebSocketDisconnect:
         manager.disconnect(websocket)
-    except Exception:
+    except Exception as exc:
+        print(f"[WS MULTI-RADAR] unexpected error: {exc}")
         manager.disconnect(websocket)
 
 
 # ── WebSocket: DB-first multi-radar stream ────────────────────────────────────
 
+
 @router.websocket("/ws/radar-db")
 async def ws_radar_db(websocket: WebSocket) -> None:
     """
     DB-first multi-radar WebSocket.
-    Reads latest tracks from PostgreSQL every 1 second.
+    Reads latest tracks from PostgreSQL every 1 second via radar_repository
+    (reuses the shared session pool — no per-loop session creation).
     Groups by radar_id and broadcasts:
     {
       "type": "db_radar_update",
@@ -445,67 +484,41 @@ async def ws_radar_db(websocket: WebSocket) -> None:
     }
     Frontend connects here to get DB-backed data.
     """
-    from app.database import AsyncSessionLocal
-    from sqlalchemy import text as sql_text
+    from app.services.radar.radar_repository import radar_repository
 
     await manager.connect(websocket)
     try:
-        while True:
+        while websocket.client_state == WebSocketState.CONNECTED:
             try:
-                async with AsyncSessionLocal() as session:
-                    rows = await session.execute(sql_text("""
-                        SELECT
-                            track_id, lat, lon, altitude, speed_kmh, heading,
-                            signal_dbm, drone_type, status, threat_level,
-                            distance_m, last_updated
-                        FROM radar_tracks
-                        WHERE last_updated > NOW() - INTERVAL '10 seconds'
-                        ORDER BY last_updated DESC
-                        LIMIT 500
-                    """))
-                    cols = ["track_id", "lat", "lon", "altitude", "speed_kmh", "heading",
-                            "signal_dbm", "drone_type", "status", "threat_level",
-                            "distance_m", "last_updated"]
-                    all_tracks = [dict(zip(cols, r)) for r in rows.fetchall()]
+                # Reuse the shared repository method — single pooled session,
+                # no per-loop AsyncSessionLocal() that leaks file descriptors.
+                buckets = await radar_repository.fetch_multi_radar_buckets()
+                total = sum(len(v) for v in buckets.values())
 
-                # Group by radar_id (inferred from track_id prefix)
-                buckets: dict[str, list] = {
-                    "RADAR_1": [], "RADAR_2": [], "RADAR_3": [], "RADAR_4": [],
-                }
-                for t in all_tracks:
-                    tid = t.get("track_id", "")
-                    if tid.startswith("RADAR_1"):
-                        buckets["RADAR_1"].append(t)
-                    elif tid.startswith("RADAR_2"):
-                        buckets["RADAR_2"].append(t)
-                    elif tid.startswith("RADAR_3"):
-                        buckets["RADAR_3"].append(t)
-                    elif tid.startswith("RADAR_4"):
-                        buckets["RADAR_4"].append(t)
-                    else:
-                        buckets["RADAR_1"].append(t)  # default
-
-                    # Serialize datetime
-                    if t.get("last_updated"):
-                        t["last_updated"] = str(t["last_updated"])
-
-                await websocket.send_json({
-                    "type":    "db_radar_update",
-                    "RADAR_1": buckets["RADAR_1"],
-                    "RADAR_2": buckets["RADAR_2"],
-                    "RADAR_3": buckets["RADAR_3"],
-                    "RADAR_4": buckets["RADAR_4"],
-                    "total":   len(all_tracks),
-                    "ts":      datetime.now(timezone.utc).isoformat(),
-                })
-
+                await websocket.send_json(
+                    {
+                        "type": "db_radar_update",
+                        "RADAR_1": buckets.get("RADAR_1", []),
+                        "RADAR_2": buckets.get("RADAR_2", []),
+                        "RADAR_3": buckets.get("RADAR_3", []),
+                        "RADAR_4": buckets.get("RADAR_4", []),
+                        "total": total,
+                        "ts": datetime.now(timezone.utc).isoformat(),
+                    }
+                )
             except Exception as exc:
-                await websocket.send_json({
-                    "type":  "db_radar_update",
-                    "error": str(exc),
-                    "total": 0,
-                    "ts":    datetime.now(timezone.utc).isoformat(),
-                })
+                try:
+                    await websocket.send_json(
+                        {
+                            "type": "db_radar_update",
+                            "error": str(exc),
+                            "total": 0,
+                            "ts": datetime.now(timezone.utc).isoformat(),
+                        }
+                    )
+                except Exception:
+                    manager.disconnect(websocket)
+                    break
 
             await asyncio.sleep(1.0)
 

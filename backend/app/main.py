@@ -1,7 +1,19 @@
 import asyncio
+import sys
 import threading
 
-from fastapi import FastAPI, HTTPException ,WebSocket
+# NOTE:
+# WindowsProactorEventLoopPolicy must be set BEFORE uvicorn creates the loop.
+# Prefer starting the server via backend/run.py (which sets this at process start).
+# This block is kept as a safety net for cases where app.main is imported first.
+if sys.platform == "win32":
+    try:
+        asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+    except Exception:
+        pass
+
+
+from fastapi import FastAPI, HTTPException, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
 from slowapi.extension import _rate_limit_exceeded_handler
@@ -9,16 +21,20 @@ from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy import text
 
 
-
 import app.models
 import app.models_tracking  # register tracking tables
+import app.models_jammer  # register jammer EW tables
 from app.config import settings
-from app.core.app_lifecycle import initialize_runtime_services, shutdown_runtime_services
+from app.core.app_lifecycle import (
+    initialize_runtime_services,
+    shutdown_runtime_services,
+)
 from app.core.db_bootstrap import bootstrap_database
 from app.core.rate_limiter import limiter
 from app.core.websocket_manager import manager
 from app.core.signal_stream_hub import signal_stream_hub
 from app.database import engine
+from app.routers import radar_debug_router
 from app.routers import (
     alerts_router,
     sop_router,
@@ -53,20 +69,35 @@ from app.routers import ws_gateway
 from app.routers import radar_api
 from app.routers import simulator_router
 from app.services.fusion_service import fusion_broadcast_loop
-from app.radar.tcp_server import start_radar_tcp_server, stop_radar_tcp_server, get_server_health
+from app.radar.tcp_server import (
+    start_radar_tcp_server,
+    stop_radar_tcp_server,
+    get_server_health,
+)
 from app.radar.consumer import radar_queue_consumer
-from app.radar.processor import radar_stream_processor, stop_processor, get_processor_stats
+from app.radar.processor import (
+    radar_stream_processor,
+    stop_processor,
+    get_processor_stats,
+)
 from app.core.channel_manager import channel_manager
 from app.core.redis_pubsub import redis_consumer_loop
-from app.core.health_monitor import health_monitor_loop, stop_monitor, get_metrics_snapshot
+from app.core.health_monitor import (
+    health_monitor_loop,
+    stop_monitor,
+    get_metrics_snapshot,
+)
 from app.core.fault_tolerance import dlq, cb_redis, cb_database, cb_fusion
-from app.radar.db_writer import db_writer_loop, stop_writer, get_writer_stats
+from app.services.radar.db_writer import db_writer_loop, stop_writer, get_writer_stats
 from app.radar.simulator_client import (
-    start_simulator_client, stop_simulator_client,
-    get_client_status, update_client_config,
+    start_simulator_client,
+    stop_simulator_client,
+    get_client_status,
+    update_client_config,
 )
 from app.radar.multi_simulator_client import (
-    start_multi_simulator_client, stop_multi_simulator_client,
+    start_multi_simulator_client,
+    stop_multi_simulator_client,
     get_multi_client_status,
 )
 from app.services.tcp_server import start_tcp_server
@@ -75,7 +106,13 @@ from app.services.signal_analyzer_tcp_ingest import start_signal_analyzer_tcp_se
 from app.integrations.kafka.kafka_consumer import kafka_listener
 from app.core.vehicle_ws_manager import vehicle_ws_manager
 
-from app.routers import tactical_router # Import tactical_router for geofencing and device tracking endpoints
+from app.routers import (
+    tactical_router,
+)  # Import tactical_router for geofencing and device tracking endpoints
+from app.routers.jammer_ew_router import (
+    router as jammer_ew_router,
+    jammer_live_stream_handler,
+)
 
 app = FastAPI(title="C2 Platform")
 app.state.limiter = limiter
@@ -83,6 +120,7 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # 🔥 Set app instance in mode_manager for service access
 from app.core.mode_manager import set_app_instance
+
 set_app_instance(app)
 app.add_middleware(SlowAPIMiddleware)
 
@@ -120,9 +158,20 @@ app.include_router(signal_stream_router)
 app.include_router(cdr_router.router)
 app.include_router(signal_router.router)
 
-app.include_router(tactical_router.router) # Tactical endpoints for geofencing and device tracking
+app.include_router(
+    tactical_router.router
+)  # Tactical endpoints for geofencing and device tracking
+app.include_router(jammer_ew_router)
+
+
+@app.websocket("/ws/jammer/live")
+async def jammer_ws_live(websocket: WebSocket):
+    """Jammer EW live telemetry stream — 500ms updates."""
+    await jammer_live_stream_handler(websocket)
+
 
 from app.config import settings
+
 print(settings.DATABASE_URL)
 app.include_router(tracking_router.router)
 app.include_router(radar_router.router)
@@ -131,6 +180,7 @@ app.include_router(ws_gateway.router)
 app.include_router(radar_api.router)
 app.include_router(simulator_router.router)
 app.include_router(mode_router.router)
+app.include_router(radar_debug_router.router)
 
 
 @app.get("/healthz")
@@ -162,20 +212,29 @@ async def system_health() -> dict:
 @app.get("/system/metrics/host")
 async def host_metrics() -> dict:
     """Real OS metrics via psutil — CPU, memory, disk, network."""
+    import os
     import psutil
+
     # cpu_percent(interval=None) is non-blocking; first call may return 0.0
     # so we use a short interval for accuracy
     cpu = psutil.cpu_percent(interval=0.1)
     mem = psutil.virtual_memory().percent
-    disk = psutil.disk_usage("/").percent
+    # disk_usage("/") fails on Windows — use the root of the current drive instead
+    try:
+        disk_path = (
+            os.path.splitdrive(os.getcwd())[0] + "\\" if os.name == "nt" else "/"
+        )
+        disk = psutil.disk_usage(disk_path).percent
+    except Exception:
+        disk = 0.0
     # Network: bytes sent+recv since boot → express as % of a 1 Gbps baseline
     net = psutil.net_io_counters()
     net_bytes_per_sec = (net.bytes_sent + net.bytes_recv) / max(1, psutil.boot_time())
     net_pct = min(100.0, round(net_bytes_per_sec / (1_000_000_000 / 8) * 100, 1))
     return {
-        "cpu":     round(cpu, 1),
-        "memory":  round(mem, 1),
-        "disk":    round(disk, 1),
+        "cpu": round(cpu, 1),
+        "memory": round(mem, 1),
+        "disk": round(disk, 1),
         "network": net_pct,
     }
 
@@ -203,9 +262,9 @@ async def clear_dlq() -> dict:
 async def circuit_breakers() -> dict:
     """Circuit breaker states for all downstream services."""
     return {
-        "redis":    cb_redis.to_dict(),
+        "redis": cb_redis.to_dict(),
         "database": cb_database.to_dict(),
-        "fusion":   cb_fusion.to_dict(),
+        "fusion": cb_fusion.to_dict(),
     }
 
 
@@ -217,23 +276,8 @@ async def db_writer_status() -> dict:
 
 @app.post("/debug/force-flush")
 async def force_flush() -> dict:
-    """
-    Manually trigger a DB flush right now.
-    Use this to test if DB inserts work without waiting for the 2s cycle.
-    """
-    from app.database import AsyncSessionLocal
-    from sqlalchemy import text
-    from app.radar.db_writer import _flush_tracks, _flush_history, _track_buffer, _history_buffer
-    try:
-        async with AsyncSessionLocal() as session:
-            async with session.begin():
-                t = await _flush_tracks(session)
-                h = await _flush_history(session)
-        print(f"[FORCE FLUSH] tracks={t} history={h}")
-        return {"status": "ok", "tracks_flushed": t, "history_flushed": h}
-    except Exception as exc:
-        print(f"[FORCE FLUSH ERROR] {exc}")
-        return {"status": "error", "error": str(exc), "buffer_tracks": len(_track_buffer), "buffer_history": len(_history_buffer)}
+    """Return DB writer buffer stats (next flush within 500ms)."""
+    return {"status": "ok", "writer_stats": get_writer_stats()}
 
 
 @app.get("/system/sim-client")
@@ -250,16 +294,18 @@ async def multi_sim_status() -> dict:
 
 @app.post("/system/multi-sim/start")
 async def multi_sim_start() -> dict:
-    """Start all 4 radar simulator clients."""
-    await start_multi_simulator_client()
-    return {"status": "started", **get_multi_client_status()}
+    """Start ingestion clients only (connect to existing simulators on 9100–9103)."""
+    from app.services.radar.radar_ingestion_service import radar_ingestion
+
+    return await radar_ingestion.start()
 
 
 @app.post("/system/multi-sim/stop")
 async def multi_sim_stop() -> dict:
-    """Stop all radar simulator clients."""
-    stop_multi_simulator_client()
-    return {"status": "stopped"}
+    """Stop ingestion clients (external simulators keep running)."""
+    from app.services.radar.radar_ingestion_service import radar_ingestion
+
+    return radar_ingestion.stop()
 
 
 @app.post("/system/sim-client/config")
@@ -274,6 +320,7 @@ async def sim_client_config(host: str, port: int) -> dict:
 
 # ── Debug / verification endpoints ────────────────────────────────────────────
 
+
 @app.get("/debug/db-status")
 async def debug_db_status() -> dict:
     """
@@ -282,10 +329,13 @@ async def debug_db_status() -> dict:
     """
     from app.database import AsyncSessionLocal
     from sqlalchemy import text
+
     try:
         async with AsyncSessionLocal() as session:
             # Current database name
-            db_row = await session.execute(text("SELECT current_database(), current_schema()"))
+            db_row = await session.execute(
+                text("SELECT current_database(), current_schema()")
+            )
             db_name, schema = db_row.fetchone()
 
             # Table existence check
@@ -302,9 +352,11 @@ async def debug_db_status() -> dict:
             total = count_row.scalar()
 
             # Last insert timestamp
-            last_row = await session.execute(text(
-                "SELECT last_updated FROM radar_tracks ORDER BY last_updated DESC LIMIT 1"
-            ))
+            last_row = await session.execute(
+                text(
+                    "SELECT last_updated FROM radar_tracks ORDER BY last_updated DESC LIMIT 1"
+                )
+            )
             last_r = last_row.fetchone()
             last_insert = str(last_r[0]) if last_r else None
 
@@ -328,17 +380,21 @@ async def debug_db_status() -> dict:
             partitions = [r[0] for r in parts.fetchall()]
 
             return {
-                "status":       "ok",
-                "database":     db_name,
-                "schema":       schema,
+                "status": "ok",
+                "database": db_name,
+                "schema": schema,
                 "tables_found": tables,
                 "total_tracks": total,
-                "last_insert":  last_insert,
-                "partitions":   partitions,
+                "last_insert": last_insert,
+                "partitions": partitions,
                 "writer_stats": get_writer_stats(),
             }
     except Exception as exc:
-        return {"status": "error", "error": str(exc), "hint": "Check DATABASE_URL in .env"}
+        return {
+            "status": "error",
+            "error": str(exc),
+            "hint": "Check DATABASE_URL in .env",
+        }
 
 
 @app.get("/debug/radar-count")
@@ -349,25 +405,30 @@ async def debug_radar_count() -> dict:
     """
     from app.database import AsyncSessionLocal
     from sqlalchemy import text
+
     try:
         async with AsyncSessionLocal() as session:
             # radar_tracks uses track_id prefix to identify radar
             rows = await session.execute(text("""
                 SELECT
-                    CASE
-                        WHEN track_id LIKE 'RADAR_1%' THEN 'RADAR_1'
-                        WHEN track_id LIKE 'RADAR_2%' THEN 'RADAR_2'
-                        WHEN track_id LIKE 'RADAR_3%' THEN 'RADAR_3'
-                        WHEN track_id LIKE 'RADAR_4%' THEN 'RADAR_4'
-                        ELSE 'OTHER'
-                    END AS radar_id,
+                    COALESCE(radar_id,
+                        CASE
+                            WHEN track_id LIKE 'RADAR_1%' THEN 'RADAR_1'
+                            WHEN track_id LIKE 'RADAR_2%' THEN 'RADAR_2'
+                            WHEN track_id LIKE 'RADAR_3%' THEN 'RADAR_3'
+                            WHEN track_id LIKE 'RADAR_4%' THEN 'RADAR_4'
+                            ELSE 'OTHER'
+                        END
+                    ) AS radar_id,
                     COUNT(*)           AS track_count,
                     MAX(last_updated)  AS last_seen
                 FROM radar_tracks
                 GROUP BY 1
                 ORDER BY 1
             """))
-            per_radar = {r[0]: {"count": r[1], "last_seen": str(r[2])} for r in rows.fetchall()}
+            per_radar = {
+                r[0]: {"count": r[1], "last_seen": str(r[2])} for r in rows.fetchall()
+            }
 
             # History rows in last 60 seconds
             hist = await session.execute(text("""
@@ -377,10 +438,80 @@ async def debug_radar_count() -> dict:
             recent_history = hist.scalar()
 
             return {
-                "per_radar":      per_radar,
+                "per_radar": per_radar,
                 "recent_history": recent_history,
-                "writer_stats":   get_writer_stats(),
+                "writer_stats": get_writer_stats(),
             }
+    except Exception as exc:
+        return {"status": "error", "error": str(exc)}
+
+
+@app.get("/debug/radar-status")
+async def debug_radar_status() -> dict:
+    """TCP multi-simulator client + DB writer health."""
+    from app.services.radar.radar_ingestion_service import radar_ingestion
+
+    return radar_ingestion.status()
+
+
+@app.get("/debug/radar-connections")
+async def debug_radar_connections() -> dict:
+    """Per-radar TCP client connection state."""
+    from app.radar.multi_simulator_client import get_multi_client_status
+
+    return get_multi_client_status()
+
+
+@app.get("/debug/radar-db")
+async def debug_radar_db() -> dict:
+    """Database + per-radar counts."""
+    return await debug_db_status()
+
+
+@app.get("/debug/ws-status")
+async def debug_ws_status() -> dict:
+    """Mode + ingestion + WS data path summary."""
+    from app.core.mode_manager import get_mode_status
+    from app.services.radar.radar_repository import radar_repository
+
+    buckets = await radar_repository.fetch_multi_radar_buckets()
+    total = sum(len(v) for v in buckets.values())
+    return {
+        "mode": get_mode_status(),
+        "ws_endpoint": "/anti-drone/ws/multi-radar",
+        "db_backed": True,
+        "tracks_in_db_broadcast": total,
+        "per_radar": {k: len(v) for k, v in buckets.items()},
+    }
+
+
+@app.get("/debug/ingestion-status")
+async def debug_ingestion_status() -> dict:
+    """Full ingestion pipeline status."""
+    from app.services.radar.radar_ingestion_service import radar_ingestion
+
+    return radar_ingestion.status()
+
+
+@app.get("/debug/radar-counts")
+async def debug_radar_counts() -> dict:
+    """Alias: per-radar row counts in radar_tracks."""
+    return await debug_radar_count()
+
+
+@app.get("/debug/recent-tracks")
+async def debug_recent_tracks(limit: int = 50) -> dict:
+    """Latest tracks from PostgreSQL."""
+    from app.services.radar.radar_repository import radar_repository
+
+    try:
+        tracks = await radar_repository.fetch_recent_tracks(limit=limit)
+        counts = await radar_repository.count_by_radar()
+        return {
+            "tracks": tracks,
+            "counts_by_radar": counts,
+            "writer_stats": get_writer_stats(),
+        }
     except Exception as exc:
         return {"status": "error", "error": str(exc)}
 
@@ -393,6 +524,7 @@ async def debug_recent(limit: int = 20) -> dict:
     """
     from app.database import AsyncSessionLocal
     from sqlalchemy import text
+
     try:
         async with AsyncSessionLocal() as session:
             rows = await session.execute(text(f"""
@@ -404,9 +536,20 @@ async def debug_recent(limit: int = 20) -> dict:
                 ORDER BY last_updated DESC
                 LIMIT {min(limit, 100)}
             """))
-            cols = ["track_id", "lat", "lon", "altitude", "speed_kmh", "heading",
-                    "drone_type", "status", "threat_level", "distance_m",
-                    "last_updated", "update_count"]
+            cols = [
+                "track_id",
+                "lat",
+                "lon",
+                "altitude",
+                "speed_kmh",
+                "heading",
+                "drone_type",
+                "status",
+                "threat_level",
+                "distance_m",
+                "last_updated",
+                "update_count",
+            ]
             tracks = [dict(zip(cols, r)) for r in rows.fetchall()]
             for t in tracks:
                 if t.get("last_updated"):
@@ -424,6 +567,7 @@ async def debug_live(seconds: int = 10) -> dict:
     """
     from app.database import AsyncSessionLocal
     from sqlalchemy import text
+
     try:
         async with AsyncSessionLocal() as session:
             rows = await session.execute(text(f"""
@@ -432,15 +576,22 @@ async def debug_live(seconds: int = 10) -> dict:
                 WHERE last_updated > NOW() - INTERVAL '{int(seconds)} seconds'
                 ORDER BY last_updated DESC
             """))
-            cols = ["track_id", "lat", "lon", "speed_kmh", "threat_level", "last_updated"]
+            cols = [
+                "track_id",
+                "lat",
+                "lon",
+                "speed_kmh",
+                "threat_level",
+                "last_updated",
+            ]
             tracks = [dict(zip(cols, r)) for r in rows.fetchall()]
             for t in tracks:
                 if t.get("last_updated"):
                     t["last_updated"] = str(t["last_updated"])
             return {
                 "window_seconds": seconds,
-                "live_count":     len(tracks),
-                "tracks":         tracks,
+                "live_count": len(tracks),
+                "tracks": tracks,
             }
     except Exception as exc:
         return {"status": "error", "error": str(exc)}
@@ -451,10 +602,10 @@ async def debug_pipeline() -> dict:
     """
     ONE-SHOT pipeline health check.
     Shows exactly where data is being lost.
-    
+
     Check this URL after starting simulator:
     http://localhost:8000/debug/pipeline
-    
+
     Expected healthy output:
       mode: SIMULATOR
       queue.blocked_total: 0
@@ -467,56 +618,68 @@ async def debug_pipeline() -> dict:
     from app.radar.processor import get_processor_stats
     from app.radar.multi_simulator_client import get_multi_client_status
 
-    mode        = get_mode()
-    q_stats     = queue_stats()
-    proc_stats  = get_processor_stats()
-    sim_status  = get_multi_client_status()
-    writer      = get_writer_stats()
+    mode = get_mode()
+    q_stats = queue_stats()
+    proc_stats = get_processor_stats()
+    sim_status = get_multi_client_status()
+    writer = get_writer_stats()
 
     # Diagnose the problem
     diagnosis = []
     if mode != "SIMULATOR":
-        diagnosis.append(f"❌ MODE IS '{mode}' — must be SIMULATOR. Click SIMULATOR button in UI.")
+        diagnosis.append(
+            f"❌ MODE IS '{mode}' — must be SIMULATOR. Click SIMULATOR button in UI."
+        )
     if q_stats.get("blocked_total", 0) > 0 and q_stats.get("enqueued_total", 0) == 0:
-        diagnosis.append(f"❌ ALL PACKETS BLOCKED ({q_stats['blocked_total']}) — mode mismatch")
+        diagnosis.append(
+            f"❌ ALL PACKETS BLOCKED ({q_stats['blocked_total']}) — mode mismatch"
+        )
     if sim_status.get("connected_count", 0) == 0:
-        diagnosis.append("❌ NO SIMULATORS CONNECTED — run: python backend/tools/multi_radar_simulator.py")
+        diagnosis.append(
+            "❌ NO SIMULATORS CONNECTED — run: python backend/tools/multi_radar_simulator.py"
+        )
     if proc_stats.get("processed", 0) == 0 and q_stats.get("enqueued_total", 0) > 0:
-        diagnosis.append("❌ PROCESSOR NOT CONSUMING — check radar_stream_processor task")
+        diagnosis.append(
+            "❌ PROCESSOR NOT CONSUMING — check radar_stream_processor task"
+        )
     if writer.get("tracks_upserted", 0) == 0 and proc_stats.get("processed", 0) > 0:
         diagnosis.append("❌ DB WRITER NOT FLUSHING — check DATABASE_URL in .env")
     if not diagnosis:
         diagnosis.append("✅ Pipeline looks healthy")
 
     return {
-        "diagnosis":   diagnosis,
-        "mode":        mode,
+        "diagnosis": diagnosis,
+        "mode": mode,
         "mode_status": get_mode_status(),
-        "simulators":  {
+        "simulators": {
             "connected_count": sim_status.get("connected_count"),
-            "running":         sim_status.get("running"),
+            "running": sim_status.get("running"),
             "radars": {
-                rid: {"connected": s["connected"], "queued": s["packets_queued"], "dropped": s["packets_dropped"]}
+                rid: {
+                    "connected": s["connected"],
+                    "queued": s["packets_queued"],
+                    "dropped": s["packets_dropped"],
+                }
                 for rid, s in sim_status.get("radars", {}).items()
             },
         },
         "queue": {
-            "depth":          q_stats.get("depth"),
+            "depth": q_stats.get("depth"),
             "enqueued_total": q_stats.get("enqueued_total"),
-            "blocked_total":  q_stats.get("blocked_total"),
-            "dropped_total":  q_stats.get("dropped_total"),
+            "blocked_total": q_stats.get("blocked_total"),
+            "dropped_total": q_stats.get("dropped_total"),
         },
         "processor": {
-            "processed":    proc_stats.get("processed"),
-            "errors":       proc_stats.get("errors"),
+            "processed": proc_stats.get("processed"),
+            "errors": proc_stats.get("errors"),
             "active_tracks": proc_stats.get("tracks"),
         },
         "db_writer": {
-            "tracks_upserted":  writer.get("tracks_upserted"),
+            "tracks_upserted": writer.get("tracks_upserted"),
             "history_inserted": writer.get("history_inserted"),
-            "flush_errors":     writer.get("flush_errors"),
-            "buffer_tracks":    writer.get("buffer_tracks"),
-            "last_flush_at":    writer.get("last_flush_at"),
+            "flush_errors": writer.get("flush_errors"),
+            "buffer_tracks": writer.get("buffer_tracks"),
+            "last_flush_at": writer.get("last_flush_at"),
         },
     }
     return {"status": "updated", "host": host, "port": port}
@@ -538,14 +701,18 @@ async def readyz() -> dict[str, object]:
         running = bool(tcp_listener_service.get_health_snapshot().get("running"))
         checks["tcp_listener"] = "ok" if running else "not_running"
         if not running:
-            raise HTTPException(status_code=503, detail="TCP listener service not running")
+            raise HTTPException(
+                status_code=503, detail="TCP listener service not running"
+            )
 
     crfs_ingest_service = getattr(app.state, "crfs_ingest_service", None)
     if crfs_ingest_service is not None and crfs_ingest_service.enabled:
         running = bool(crfs_ingest_service.health_snapshot().get("running"))
         checks["crfs_ingest"] = "ok" if running else "not_running"
         if not running:
-            raise HTTPException(status_code=503, detail="CRFS ingest service not running")
+            raise HTTPException(
+                status_code=503, detail="CRFS ingest service not running"
+            )
 
     return {"status": "ready", "checks": checks}
 
@@ -557,6 +724,13 @@ async def startup_services() -> None:
 
     async with engine.begin() as conn:
         await bootstrap_database(conn)
+
+    # Seed Jammer EW defaults (idempotent)
+    from app.database import AsyncSessionLocal
+    from app.services.jammer_ew_service import seed_jammer_ew_defaults
+
+    async with AsyncSessionLocal() as _seed_db:
+        await seed_jammer_ew_defaults(_seed_db)
 
     await initialize_runtime_services(app)
     # threading.Thread(target=start_tcp_server, daemon=True).start()
@@ -571,14 +745,32 @@ async def startup_services() -> None:
     asyncio.create_task(health_monitor_loop())
     asyncio.create_task(db_writer_loop())
 
-    # 🔥 AUTO-START multi-radar ingestion — no UI click required
-    # Sets mode to SIMULATOR and connects to all 4 ports immediately
     try:
-        from app.radar.multi_simulator_client import start_multi_simulator_client
-        await start_multi_simulator_client()
-        print("[STARTUP] Multi-radar ingestion started automatically (ports 9100-9103)")
+        from app.services.radar.radar_repository import radar_repository
+
+        await radar_repository.ensure_schema()
+        print("[STARTUP] radar_tracks schema verified (radar_id, source)")
     except Exception as exc:
-        print(f"[STARTUP] Multi-radar auto-start failed (simulators may not be running): {exc}")
+        print(f"[STARTUP] radar schema ensure failed: {exc}")
+
+    # Auto-start SIMULATOR mode — connect to external simulators on 9100-9103
+    # This runs immediately so data flows without requiring UI interaction
+    try:
+        from app.core.mode_manager import set_mode as _set_mode
+
+        result = await _set_mode("SIMULATOR")
+        print(f"[STARTUP] Auto-started SIMULATOR mode: {result.get('status')}")
+    except Exception as exc:
+        print(f"[STARTUP] Auto-start SIMULATOR mode failed: {exc}")
+        # Fallback: start ingestion directly
+        try:
+            from app.services.radar.radar_ingestion_service import radar_ingestion
+
+            await radar_ingestion.start()
+            print("[STARTUP] Fallback: radar ingestion started directly")
+        except Exception as exc2:
+            print(f"[STARTUP] Fallback ingestion start failed: {exc2}")
+
 
 # @app.on_event("startup")
 # async def startup_services() -> None:
@@ -604,7 +796,6 @@ async def shutdown_services() -> None:
     stop_monitor()
     stop_writer()
     stop_simulator_client()
-
 
 
 # ===============================
@@ -633,8 +824,6 @@ async def websocket_rf(websocket: WebSocket):
         manager.disconnect(websocket)
 
 
-
-
 # ===============================
 # 🔥 NEW WEBSOCKET: ASSETS
 # ===============================
@@ -646,6 +835,7 @@ async def websocket_assets(websocket: WebSocket):
             await websocket.receive_text()
     except:
         manager.disconnect(websocket)
+
 
 # # ===============================
 # # 🔥 NEW WEBSOCKET: ASSETS
@@ -683,18 +873,22 @@ async def websocket_vehicles(websocket: WebSocket):
 
                 payload = [
                     {
-                        "asset_id":    str(r["asset_id"]),
-                        "name":        r["name"],
-                        "type":        r["type"],
-                        "lat":         r["lat"],
-                        "lon":         r["lon"],
-                        "speed_kmh":   r["speed_kmh"],
+                        "asset_id": str(r["asset_id"]),
+                        "name": r["name"],
+                        "type": r["type"],
+                        "lat": r["lat"],
+                        "lon": r["lon"],
+                        "speed_kmh": r["speed_kmh"],
                         "heading_deg": r["heading_deg"],
                         "battery_pct": r["battery_pct"],
-                        "ignition":    r["ignition"],
-                        "online":      r["online"],
-                        "last_seen":   r["last_seen"].isoformat() if r["last_seen"] else None,
-                        "updated_at":  r["updated_at"].isoformat() if r.get("updated_at") else None,
+                        "ignition": r["ignition"],
+                        "online": r["online"],
+                        "last_seen": (
+                            r["last_seen"].isoformat() if r["last_seen"] else None
+                        ),
+                        "updated_at": (
+                            r["updated_at"].isoformat() if r.get("updated_at") else None
+                        ),
                     }
                     for r in rows
                     if r["lat"] is not None and r["lon"] is not None

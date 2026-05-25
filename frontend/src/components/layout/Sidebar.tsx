@@ -11,7 +11,7 @@ import {
   Zap,
   Signal,
   Antenna, Truck,
-  Bell, Shield,
+  Bell, ScanLine, Crosshair,
 } from "lucide-react";
 
 type SidebarProps = {
@@ -275,8 +275,9 @@ export default function Sidebar({
 
         {navItem("/operator/vehicle-tracking", "Vehicle Tracking", Truck)}
 
-        {hasPermission("crfs:read") &&
-          navItem("/operator/radar", "(i)Radar", Shield)}
+        {navItem("/operator/radar", "Radar", ScanLine)}
+
+        {navItem("/operator/jammer", "(i) Jammer", Crosshair)}
 
         {hasPermission("jammer:write") &&
           navItem("/jammer/control", "Jammer Control", Zap)}

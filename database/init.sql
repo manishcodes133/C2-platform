@@ -506,6 +506,7 @@ CREATE TABLE asset_events (
 -- ── radar_tracks: latest state per track (upserted, not appended) ─────────────
 CREATE TABLE IF NOT EXISTS radar_tracks (
     track_id        VARCHAR(64)  PRIMARY KEY,
+    radar_id        VARCHAR(16),
     lat             DOUBLE PRECISION NOT NULL,
     lon             DOUBLE PRECISION NOT NULL,
     altitude        DOUBLE PRECISION DEFAULT 0,
@@ -519,14 +520,17 @@ CREATE TABLE IF NOT EXISTS radar_tracks (
     threat_score    DOUBLE PRECISION,
     sources         JSONB        DEFAULT '[]'::jsonb,
     distance_m      DOUBLE PRECISION,
+    source_port     INTEGER,
     is_approaching  BOOLEAN      DEFAULT FALSE,
     in_restricted_zone BOOLEAN   DEFAULT FALSE,
     anomalies       JSONB        DEFAULT '[]'::jsonb,
     first_seen      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     last_updated    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-    update_count    INTEGER      DEFAULT 1
+    update_count    INTEGER      DEFAULT 1,
+    source          VARCHAR(32)  NOT NULL DEFAULT 'simulator'
 );
 
+CREATE INDEX IF NOT EXISTS idx_radar_tracks_radar_id     ON radar_tracks(radar_id);
 CREATE INDEX IF NOT EXISTS idx_radar_tracks_status       ON radar_tracks(status);
 CREATE INDEX IF NOT EXISTS idx_radar_tracks_threat_level ON radar_tracks(threat_level);
 CREATE INDEX IF NOT EXISTS idx_radar_tracks_last_updated ON radar_tracks(last_updated);

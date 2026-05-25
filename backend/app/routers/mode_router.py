@@ -29,6 +29,9 @@ async def api_set_mode(req: SetModeRequest) -> dict:
     """
     Switch system mode.
     Body: { "mode": "DEMO" | "LIVE" | "SIMULATOR" }
+
+    SIMULATOR: starts TCP *clients* to ports 9100–9103 only.
+    Does not bind ports — run multi_radar_simulator.py separately.
     """
     result = await set_mode(req.mode)
     if result.get("status") == "error":
