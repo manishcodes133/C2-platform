@@ -18,11 +18,14 @@ MIN_CROSS_ANGLE_DEG = 10
 MAX_SIGNAL_AGE_SEC = 10
 
 
+STALE_TIMEOUT_SEC = 30
 # =========================================================
 # Store normalized station data
 # =========================================================
 
 def update_station(data: dict):
+
+    # latest_bearings = {}
 
     if "system_id" not in data:
         return
@@ -39,6 +42,33 @@ def update_station(data: dict):
     }
 
     latest_bearings[data["system_id"]] = normalized
+
+     # =====================================
+    # REMOVE STALE STATIONS
+    # =====================================
+
+    # now = datetime.now(timezone.utc)
+
+    # stale_keys = []
+
+    # for sid, station in latest_bearings.items():
+
+    #     try:
+
+    #         ts = datetime.fromisoformat(
+    #             station["timestamp"]
+    #         )
+
+    #         age = (now - ts).total_seconds()
+
+    #         if age > STALE_TIMEOUT_SEC:
+    #             stale_keys.append(sid)
+
+    #     except Exception:
+    #         stale_keys.append(sid)
+
+    # for sid in stale_keys:
+    #     del latest_bearings[sid]
 
     print("📡 UPDATED STATIONS:")
     print(latest_bearings)

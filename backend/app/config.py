@@ -83,7 +83,7 @@ class Settings(BaseSettings):
     bootstrap_servers: bool = True
     TCP_LISTENER_HOST: str = "0.0.0.0"
     TCP_LISTENER_PORT: int = 9300
-    TCP_LISTENER_IDLE_TIMEOUT_SECONDS: int = 30
+    TCP_LISTENER_IDLE_TIMEOUT_SECONDS: int = 2
     TCP_LISTENER_MAX_LINE_BYTES: int = 16384
     TCP_LISTENER_ENABLED: bool = True
 

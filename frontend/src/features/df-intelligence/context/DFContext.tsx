@@ -153,7 +153,8 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
             lat,
             lon,
             status:    det.status,
-            timestamp: det.timestamp ?? new Date().toISOString(),
+            // timestamp: det.timestamp ?? new Date().toISOString(),
+            timestamp: new Date().toISOString(),
           };
           pendingRef.current.push(rec);
         });

@@ -1017,7 +1017,11 @@ function DFLines({
   injectAnim();
 
   if (groupRef.current) {
-    map.removeLayer(groupRef.current);
+    // map.removeLayer(groupRef.current);
+
+    groupRef.current.clearLayers();
+  map.removeLayer(groupRef.current);
+  groupRef.current = null;
   }
 
   const group = L.layerGroup().addTo(map);
@@ -1122,6 +1126,7 @@ function DFLines({
   }
 
   return () => {
+     group.clearLayers();
     map.removeLayer(group);
   };
 
@@ -1159,6 +1164,12 @@ function isValidLatLng(lat: any, lng: any): lat is number {
   return Number.isFinite(lat) && Number.isFinite(lng);
 }
 
+type DFSystemRecord = {
+  lat: number;
+  lon: number;
+  doa: number;
+  lastUpdate?: number;
+};
 
 export default function MapView({
   assets = [],
@@ -1192,7 +1203,17 @@ export default function MapView({
   const [mousePosition, setMousePosition] = useState<[number, number] | null>(
     null,
   );
+  const [now, setNow] = useState(Date.now());
 
+  useEffect(() => {
+
+  const interval = setInterval(() => {
+    setNow(Date.now());
+  }, 1000);
+
+  return () => clearInterval(interval);
+
+}, []);
   
 
   const activeIds =
@@ -1200,8 +1221,21 @@ export default function MapView({
    
   const stations: Station[] = activeIds
   .map((sid) => {
-    const r = latestBySystem[sid];
+  
+
+    const r = latestBySystem[sid] ;
     if (!r) return null;
+
+     const ts = new Date(
+      r.timestamp ?? 0
+    ).getTime();
+
+    if (
+      !ts ||
+      now - ts > 1000
+    ) {
+      return null;
+    }
 
     const lat = Number(r.lat);
     const lon = Number(r.lon);
@@ -1380,7 +1414,8 @@ export default function MapView({
   [number, number, number][]
 >([]);
 
-
+const triangulationTimeout =
+  useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
 
  
@@ -1414,6 +1449,26 @@ export default function MapView({
       setTriangulationData(
         triangulation
       );
+
+        if (triangulationTimeout.current) {
+    clearTimeout(
+      triangulationTimeout.current
+    );
+  }
+
+  triangulationTimeout.current =
+    setTimeout(() => {
+
+      console.log(
+        "Clearing stale triangulation"
+      );
+
+      setTriangulationData(null);
+
+      setHeatPoints([]);
+
+    }, 3000);
+
 
       // =====================================
       // HEATMAP POINTS
@@ -1684,12 +1739,32 @@ if (msg.type === "df_reading") {
   };
 
   ws.onclose = () => {
-    console.warn(
-      "Triangulation websocket disconnected",
+     console.warn(
+    "Triangulation websocket disconnected",
+  );
+
+  setTriangulationData(null);
+
+  setHeatPoints([]);
+
+  if (triangulationTimeout.current) {
+    clearTimeout(
+      triangulationTimeout.current
     );
-  };
+  }
+};
 
   return () => {
+     if (triangulationTimeout.current) {
+    clearTimeout(
+      triangulationTimeout.current
+    );
+  }
+
+  setTriangulationData(null);
+
+  setHeatPoints([]);
+
     ws.close();
   };
 
