@@ -11,7 +11,7 @@ export default function ReportPreviewPage() {
   const previewData = location.state?.previewData;
 
   const [loading, setLoading] = useState(false);
-
+const [result, setResult] = useState<any>(null);
   if (!payload) {
     return (
       <div style={{ padding: 40, background: "#151618", minHeight: "100vh", color: "#fff" }}>
@@ -100,8 +100,8 @@ export default function ReportPreviewPage() {
 
         <main
           style={{
-            background: "#fff",
-            color: "#111827",
+            background: "#00122e",
+            color: "#49ecf2",
             borderRadius: 12,
             padding: 34,
             minHeight: 520,
@@ -161,29 +161,22 @@ export default function ReportPreviewPage() {
                 <th style={th}>Sector</th>
               </tr>
             </thead>
-            <tbody>
-              {[
-                ["08:40", "Radar Signal Lost", "Critical", "Resolved", "RADAR-01", payload.sector],
-                ["07:15", "Multiple Targets Detected", "Critical", "Resolved", "RADAR-02", payload.sector],
-                ["22:50", "Radar Interference", "Critical", "Resolved", "RADAR-03", payload.sector],
-              ].map((row, index) => (
-                <tr key={index}>
-                  {row.map((cell, i) => (
-                    <td
-                      key={i}
-                      style={{
-                        padding: 12,
-                        borderBottom: "1px solid #E5E7EB",
-                        color: i === 2 ? "#DC2626" : i === 3 ? "#16A34A" : "#111827",
-                        fontWeight: i === 2 || i === 3 ? 800 : 500,
-                      }}
-                    >
-                      {cell}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
+        <tbody>
+  {(previewData?.previewRows ?? []).map((row: any, index: number) => (
+    <tr key={index}>
+      <td style={td}>{new Date(row.date_time).toLocaleTimeString()}</td>
+      <td style={td}>{row.alert}</td>
+      <td style={{ ...td, color: getSeverityColor(row.severity), fontWeight: 800 }}>
+        {row.severity}
+      </td>
+      <td style={{ ...td, color: getStatusColor(row.status), fontWeight: 700 }}>
+        {row.status}
+      </td>
+      <td style={td}>{row.source}</td>
+      <td style={td}>{payload.sector}</td>
+    </tr>
+  ))}
+</tbody>
           </table>
         </main>
       </div>
@@ -197,7 +190,7 @@ export default function ReportPreviewPage() {
         </button>
 
         <div style={{ display: "flex", gap: 12 }}>
-          <button style={secondaryBtn}>Download Preview</button>
+          {/* <button style={secondaryBtn}>Download Preview</button> */}
           <button onClick={handleGenerate} disabled={loading} style={primaryBtn}>
             {loading ? "Generating..." : "Generate Report"}
           </button>
@@ -233,4 +226,29 @@ const primaryBtn: React.CSSProperties = {
   color: "#fff",
   cursor: "pointer",
   fontWeight: 900,
+};
+const td: React.CSSProperties = {
+  padding: 12,
+  borderBottom: "1px solid rgba(255,255,255,0.08)",
+  color: "#FFFFFF",
+  fontWeight: 500,
+};
+
+const getSeverityColor = (severity?: string) => {
+  switch (severity?.toLowerCase()) {
+    case "critical":
+      return "#DC2626";
+    case "high":
+      return "#EA580C";
+    case "medium":
+      return "#CA8A04";
+    case "low":
+      return "#16A34A";
+    default:
+      return "#FFFFFF";
+  }
+};
+
+const getStatusColor = (status?: string) => {
+  return status?.toLowerCase() === "resolved" ? "#16A34A" : "#2563EB";
 };

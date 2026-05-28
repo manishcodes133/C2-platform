@@ -139,8 +139,9 @@ export default function ReportSuccessPage() {
   style={primaryBtn}
 >
   Download Report
-</button>              <button style={secondaryBtn}>View Report</button>
-              <button style={secondaryBtn}>Share Report</button>
+</button>            
+  {/* <button style={secondaryBtn}>View Report</button>
+   <button style={secondaryBtn}>Share Report</button> */}
             </div>
           </div>
         </section>
