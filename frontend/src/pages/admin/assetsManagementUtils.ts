@@ -1,4 +1,5 @@
 export const ASSET_TYPE_OPTIONS = [
+  { label: "Radar",            value: "RADAR"            },
   { label: "C2 Node",          value: "C2_NODE"          },
   { label: "Direction Finder", value: "DIRECTION_FINDER" },
   { label: "Jammer",           value: "JAMMER"           },
@@ -19,6 +20,9 @@ export const normalizeAssetType = (value: string | null | undefined) => {
   }
   if (condensed === "JAMMER") {
     return "JAMMER";
+  }
+  if (condensed === "RADAR") {
+    return "RADAR";
   }
   // Any VEHICLE_* type maps to the "VEHICLE" tab
   if (normalized.startsWith("VEHICLE")) {

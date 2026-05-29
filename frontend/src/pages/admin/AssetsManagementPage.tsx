@@ -75,7 +75,7 @@ const FloatingInput = ({ label, value, onChange, type = "text" }) => {
 
 export default function AssetsManagementPage() {
   const { theme } = useTheme();
-  const [assetType, setAssetType] = useState<AssetTypeOption>("C2_NODE");
+  const [assetType, setAssetType] = useState<AssetTypeOption>("RADAR");
   const [assets, setAssets] = useState<AssetRecord[]>([]);
   const [directionFinderProfiles, setDirectionFinderProfiles] = useState<DirectionFinderProfileRecord[]>([]);
   const [jammerProfiles, setJammerProfiles] = useState<JammerProfileRecord[]>([]);
@@ -87,6 +87,7 @@ export default function AssetsManagementPage() {
   const isJammerSelected = assetType === "JAMMER";
   const isC2Selected = assetType === "C2_NODE";
   const isVehicleSelected = assetType === "VEHICLE";
+  const isRadarSelected = assetType === "RADAR";
 
   const [name, setName] = useState("");
   const [latitude, setLatitude] = useState("");
@@ -317,8 +318,13 @@ export default function AssetsManagementPage() {
       return;
     }
 
-    if (!isVehicleSelected && !validateRequired([rangeM])) {
+    if (!isVehicleSelected && !isRadarSelected && !validateRequired([rangeM])) {
       setError("Circle Range (km) is mandatory.");
+      return;
+    }
+
+    if (isRadarSelected && !validateRequired([rangeM])) {
+      setError("Circle Range (km) is mandatory for Radar.");
       return;
     }
 
@@ -358,17 +364,21 @@ export default function AssetsManagementPage() {
       }
 
       // ── NON-VEHICLE: existing flow (asset + optional profile) ──────────
-      const createdAsset = await createAsset({
+      const assetPayload = {
         name: name.trim(),
         type: assetType,
-        status: isC2Selected ? c2Status : "ACTIVE",
+        status: (isC2Selected || isRadarSelected) ? c2Status : "ACTIVE",
         latitude: Number(latitude),
         longitude: Number(longitude),
         height_m: isC2Selected ? Number(heightM) : undefined,
         range_m: kmInputToMeters(rangeM),
         bearing_deg: isC2Selected ? Number(bearingDeg) : undefined,
         fov_deg: isC2Selected ? Number(fovDeg) : undefined,
-      });
+      };
+      console.log("[ASSET PAYLOAD]", assetPayload);
+      const createdAsset = await createAsset(assetPayload);
+
+      console.log("[ASSET CREATED]", createdAsset.data);
 
       if (isDirectionFinderSelected) {
         try {
@@ -449,9 +459,9 @@ export default function AssetsManagementPage() {
     setEditingBearingDeg(String(asset.bearing_deg ?? ""));
     setEditingFovDeg(String(asset.fov_deg ?? ""));
     setEditingDfManufacturer(directionFinderProfile?.manufacturer ?? "");
-    setEditingdfNetworkNodeId(dfNetworkNodeId?.network_node_id ?? "");
-    setEditingdfIpv4(dfIpv4?.primary_ipv4 ?? "");
-    setEditingdfPort(dfPort?.port ?? "");
+    setEditingdfNetworkNodeId(directionFinderProfile?.network_node_id ?? "");
+    setEditingdfIpv4(directionFinderProfile?.primary_ipv4 ?? "");
+    setEditingdfPort(String(directionFinderProfile?.port ?? ""));
     setEditingDfModelNumber(directionFinderProfile?.model_number ?? "");
     setEditingDfSerialNumber(directionFinderProfile?.serial_number ?? "");
     setEditingDfPlatformClass(directionFinderProfile?.platform_class ?? "");
@@ -581,6 +591,7 @@ export default function AssetsManagementPage() {
         return;
       }
     } else if (
+      !isRadarSelected &&
       !validateRequired([
         editingHeightM,
         editingBearingDeg,
@@ -603,7 +614,7 @@ export default function AssetsManagementPage() {
       await updateAsset(assetId, {
         name: editingName.trim(),
         type: assetType,
-        status: isC2Selected ? editingC2Status : "ACTIVE",
+        status: (isC2Selected || isRadarSelected) ? editingC2Status : "ACTIVE",
         latitude: Number(editingLatitude),
         longitude: Number(editingLongitude),
         height_m: isC2Selected ? Number(editingHeightM) : undefined,
@@ -893,7 +904,7 @@ const secondaryBtn = (theme: any): React.CSSProperties => ({
     )}
 
     {/* ===================== C2 NODE ===================== */}
-    {!isDirectionFinderSelected && !isJammerSelected && !isVehicleSelected && (
+    {!isDirectionFinderSelected && !isJammerSelected && !isVehicleSelected && !isRadarSelected && (
       <>
         <select value={c2Status} onChange={(e) => setC2Status(e.target.value)} >
           <option value="ACTIVE">ACTIVE</option>
@@ -902,6 +913,16 @@ const secondaryBtn = (theme: any): React.CSSProperties => ({
         <FloatingInput type="number" label="Height*" value={heightM} onChange={(e) => setHeightM(e.target.value)}  />
         <FloatingInput type="number" label="Bearing*" value={bearingDeg} onChange={(e) => setBearingDeg(e.target.value)}  />
         <FloatingInput type="number" label="FOV*" value={fovDeg} onChange={(e) => setFovDeg(e.target.value)}  />
+      </>
+    )}
+
+    {/* ===================== RADAR ===================== */}
+    {isRadarSelected && (
+      <>
+        <select value={c2Status} onChange={(e) => setC2Status(e.target.value)} >
+          <option value="ACTIVE">ACTIVE</option>
+          <option value="INACTIVE">INACTIVE</option>
+        </select>
       </>
     )}
 

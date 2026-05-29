@@ -298,6 +298,9 @@ export default function OperatorMapPage() {
   });
   const hasInitializedSelectionsRef = useRef(false);
   const hasInitializedExpandedRef = useRef(false);
+  // Ref to always hold the latest `load` function — used by the WebSocket handler
+  // to avoid stale closure issues (WebSocket effect runs once with [] deps)
+  const loadRef = useRef<(() => void) | null>(null);
 
   // ✅ DF Bearings state
   const [dfDetections, setDfDetections] = useState<Record<string, DFDetection>>(
@@ -424,8 +427,17 @@ export default function OperatorMapPage() {
       ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);
+
+          // New asset created — trigger a full reload so all fields are populated
+          if (msg.type === "asset_created") {
+            console.log("[WS ASSETS] asset_created received, refreshing...");
+            loadRef.current?.();
+            return;
+          }
+
           if (msg.type !== "asset_position_update") return;
           const updated = msg.data;
+          console.log("[WS ASSETS] asset_position_update:", updated);
           // Deduplicated merge — update existing asset by id, never append duplicates
           setAssets((prev) => {
             const map = new Map(prev.map((a) => [a.id, a]));
@@ -563,6 +575,8 @@ export default function OperatorMapPage() {
 
       const loadedAssets = assetsRes.data;
 
+      console.log("[MAP ASSETS]", loadedAssets);
+
       const allTypes = Array.from(
         new Set(loadedAssets.map((asset) => normalizeType(asset.type))),
       ).sort();
@@ -642,6 +656,12 @@ export default function OperatorMapPage() {
       setLoading(false);
     }
   }, []);
+
+  // Keep loadRef in sync so the WebSocket handler (which runs once) can always
+  // call the latest version of load() without a stale closure.
+  useEffect(() => {
+    loadRef.current = load;
+  }, [load]);
 
   useEffect(() => {
     load();

@@ -15,7 +15,7 @@ services:
     env_file:
       - ./docker/.env
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql
@@ -58,15 +58,15 @@ services:
   frontend:
     build:
       context: ./frontend
-      dockerfile: Dockerfile.dev 
+      dockerfile: Dockerfile.dev
     container_name: c2_frontend
     restart: always
     ports:
       - "3000:3000"
 
     volumes:
-    - ./frontend:/app
-    - /app/node_modules
+      - ./frontend:/app
+      - /app/node_modules
     command: sh -c "npm install && npm run dev"
     # develop:
     #   watch:
@@ -91,7 +91,7 @@ services:
       - zookeeper
     ports:
       - "9092:9092"
-      - "29092:29092"  
+      - "29092:29092"
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
@@ -106,7 +106,6 @@ services:
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
 
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-
   # kafka-ui:
   #   image: provectuslabs/kafka-ui
   #   ports:
@@ -114,6 +113,6 @@ services:
   #   environment:
   #     KAFKA_CLUSTERS_0_NAME: local
   #     KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
-  
+
 volumes:
   postgres_data:

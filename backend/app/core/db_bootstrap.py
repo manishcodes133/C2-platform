@@ -22,6 +22,8 @@ SCHEMA_PATCH_STATEMENTS = [
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS fov_deg DOUBLE PRECISION",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS device_code VARCHAR(100)",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_assets_device_code ON assets(device_code) WHERE device_code IS NOT NULL",
+    # Add port column to direction_finder_profiles (was missing from original migration)
+    "ALTER TABLE direction_finder_profiles ADD COLUMN IF NOT EXISTS port INTEGER",
     "ALTER TABLE jammer_profiles ADD COLUMN IF NOT EXISTS ip_address VARCHAR(64)",
     "ALTER TABLE jammer_profiles ADD COLUMN IF NOT EXISTS port INTEGER",
     "UPDATE jammer_profiles SET ip_address = '127.0.0.1' WHERE ip_address IS NULL OR trim(ip_address) = ''",

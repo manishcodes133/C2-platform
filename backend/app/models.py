@@ -82,7 +82,9 @@ class Asset(Base):
     type = Column(String)
     status = Column(String)
     device_code = Column(String, unique=True, nullable=True, index=True)
-    location = Column(Geography("POINT", srid=4326))
+    # The actual DB uses plain lat/lon float columns (not PostGIS Geography)
+    lat = Column(Float)
+    lon = Column(Float)
     height_m = Column(Float)
     range_m = Column(Float)
     bearing_deg = Column(Float)
@@ -91,7 +93,7 @@ class Asset(Base):
     alerts = relationship("Alert", back_populates="asset")
     jammer_profile = relationship("JammerProfile", back_populates="asset", uselist=False)
     direction_finder_profile = relationship("DirectionFinderProfile", back_populates="asset", uselist=False)
-    device_history = relationship("DeviceHistory", back_populates="asset", cascade="all, delete-orphan") # Added cascade for automatic cleanup of history when asset is deleted
+    device_history = relationship("DeviceHistory", back_populates="asset", cascade="all, delete-orphan")
 
 
 class Alert(Base):
