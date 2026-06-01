@@ -118,7 +118,7 @@ INSERT INTO users (username, email, hashed_password, role_id)
 VALUES (
    'admin',
    'admin@c2.local',
-    '$2b$12$C6UzMDM.H6dfI/f/IKcEeO7nZ9YjRzCQXDpUe1koRaSPo6e7iT730', -- password: password  
+    '$2b$12$LMSACUSwlDOdTHWoCKcbHOZrltNRg3wwtdZhMR1x3NaO6SY9IpLNm', -- password
    1
 )
 ON CONFLICT (username) DO NOTHING;
@@ -129,7 +129,7 @@ INSERT INTO users (username, email, hashed_password, role_id)
 VALUES (
     'operator',
     'operator@c2.local',
-    '$2a$12$ZTlEKvENEiDs4iBTqGXfjOenwuYAk.XiOMvVh3pEVMvFSeOPDrCOC',
+    '$2a$12$ZTlEKvENEiDs4iBTqGXfjOenwuYAk.XiOMvVh3pEVMvFSeOPDrCOC',  --password
     2
 )
 ON CONFLICT (username) DO NOTHING;

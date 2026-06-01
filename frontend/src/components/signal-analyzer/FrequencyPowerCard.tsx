@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, memo } from "react";
 import Card from "../ui/Card";
 import { useTheme } from "../../context/ThemeContext";
 import type { SignalData } from "../../types/signalAnalyzer";
@@ -54,7 +54,7 @@ function BandwidthScale({ width, height, sampleRate }: { width: number; height: 
 // -----------------------------------------------------------------------------
 // FrequencyPowerCard
 // -----------------------------------------------------------------------------
-export default function FrequencyPowerCard({
+function FrequencyPowerCard({
   spectrum,
   powerRange,
 }: {
@@ -136,10 +136,10 @@ export default function FrequencyPowerCard({
 
   return (
     <Card>
-      <div style={{ display: "grid", gap: theme.spacing.md }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, height: "100%", minHeight: 0 }}>
         <div style={{ fontWeight: 800, color: theme.colors.primary }}>Power vs Frequency</div>
-        <div style={{ width: "100%", height: 400, position: "relative" }}>
-          <div ref={containerRef} style={{ width: "100%", height: "calc(100% - 30px)" }}>
+        <div style={{ width: "100%", height: 340, display: "flex", flexDirection: "column", minHeight: 0 }}>
+          <div ref={containerRef} style={{ width: "100%", flex: 1, minHeight: 0 }}>
             <canvas
               ref={canvasRef}
               style={{
@@ -159,4 +159,8 @@ export default function FrequencyPowerCard({
       </div>
     </Card>
   );
+
+  return content;
 }
+
+export default memo(FrequencyPowerCard);

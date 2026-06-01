@@ -95,9 +95,19 @@ async def initialize_runtime_services(app: FastAPI) -> None:
         app.state.tcp_listener_services.append(service)
 
     # ✅ Start all listeners concurrently
-    await asyncio.gather(*[
-        service.start() for service in app.state.tcp_listener_services
-    ])
+    results = await asyncio.gather(
+        *[service.start() for service in app.state.tcp_listener_services],
+        return_exceptions=True,
+    )
+
+    for service, result in zip(app.state.tcp_listener_services, results):
+        if isinstance(result, Exception):
+            logger.warning(
+                "TCP listener service on %s:%s failed to start: %s",
+                service.host,
+                service.port,
+                result,
+            )
 
 
 async def shutdown_runtime_services(app: FastAPI) -> None:

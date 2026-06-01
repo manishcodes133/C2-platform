@@ -12,8 +12,14 @@ export type AssetRecord = {
   bearing_deg?: number | null;
   fov_deg?: number | null;
   df_radius_m?: number | null;
+  signal_source?: string | null;
+  frequency?: number | null;
+  ip_address?: string | null;
+  port?: number | null;
+  operator_id?: number | null;
   created_at?: string | null;
 };
+
 
 export type AssetUpsertRequest = {
   name: string;
@@ -25,7 +31,15 @@ export type AssetUpsertRequest = {
   range_m?: number;
   bearing_deg?: number;
   fov_deg?: number;
+
+  // Signal Analyzer specific fields
+  signal_source?: string | null;
+  frequency?: number | null;
+  ip_address?: string | null;
+  port?: number | null;
+  operator_id?: number | null;
 };
+
 
 export type JammerProfileBase = {
   asset_id: string;

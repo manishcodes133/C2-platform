@@ -197,24 +197,62 @@ class AssetCreate(BaseModel):
     name: str
     type: str | None = None
     status: str = "ACTIVE"
+
+    # SIGNAL_ANALYZER specific fields
+    signal_source: str | None = None
+    frequency: float | None = Field(default=None, gt=0)
+    ip_address: str | None = None
+    port: int | None = Field(default=None, ge=1, le=65535)
+    operator_id: int | None = None
+
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
     height_m: float | None = Field(default=None, ge=0)
     range_m: float | None = Field(default=None, gt=0)
     bearing_deg: float | None = Field(default=None, ge=0, lt=360)
     fov_deg: float | None = Field(default=None, gt=0, le=360)
+
+    @model_validator(mode="after")
+    def validate_signal_analyzer_required(self):
+        if (self.type or "").upper().replace("-", "_") == "SIGNAL_ANALYZER":
+            required = {
+                "ip_address": self.ip_address,
+                "port": self.port,
+                "operator_id": self.operator_id,
+                "signal_source": self.signal_source,
+                "frequency": self.frequency,
+            }
+            missing = [k for k, v in required.items() if v is None or (isinstance(v, str) and not v.strip())]
+            if missing:
+                raise ValueError(f"Missing required Signal Analyzer fields: {', '.join(missing)}")
+        return self
+
+
+
 
 
 class AssetUpdate(BaseModel):
     name: str
+
     type: str | None = None
     status: str = "ACTIVE"
+
+    # SIGNAL_ANALYZER specific fields
+    signal_source: str | None = None
+    frequency: float | None = Field(default=None, gt=0)
+    ip_address: str | None = None
+    port: int | None = Field(default=None, ge=1, le=65535)
+    operator_id: int | None = None
+
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
     height_m: float | None = Field(default=None, ge=0)
     range_m: float | None = Field(default=None, gt=0)
     bearing_deg: float | None = Field(default=None, ge=0, lt=360)
     fov_deg: float | None = Field(default=None, gt=0, le=360)
+
+
+
 
 
 class AssetRead(BaseModel):
@@ -222,6 +260,16 @@ class AssetRead(BaseModel):
     name: str
     type: str | None = None
     status: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+    # SIGNAL_ANALYZER specific fields
+    signal_source: str | None = None
+    frequency: float | None = None
+    ip_address: str | None = None
+    port: int | None = None
+    operator_id: int | None = None
+
     latitude: float | None = None
     longitude: float | None = None
     height_m: float | None = None
@@ -230,6 +278,9 @@ class AssetRead(BaseModel):
     fov_deg: float | None = None
     df_radius_m: float | None = None
     created_at: datetime | None = None
+
+
+
 
 
 class RFSignalCreate(BaseModel):
@@ -848,6 +899,48 @@ class SmsAdapterIngestRequest(BaseModel):
 class SmsAdapterIngestResponse(BaseModel):
     accepted: int
     rejected: int
+
+
+class SignalAnalyzerResponse(BaseModel):
+    id: int
+    source_id: str
+    timestamp: datetime
+
+    frequency_hz: int
+    power_dbm: float | None = None
+    snr_db: float | None = None
+
+    modulation: str
+    classification: str | None = None
+    confidence: float
+
+    latitude: float | None = None
+    longitude: float | None = None
+    doa_deg: float | None = None
+
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SpectrumData(BaseModel):
+    frequencies: list[float]
+    powers: list[float]
+    timestamp: datetime
+
+
+class WaterfallData(BaseModel):
+    timestamp: datetime
+    frequencies: list[float]
+    powers: list[float]
+
+
+class SignalStream(BaseModel):
+    type: str
+
+    spectrum: SpectrumData | None = None
+    waterfall: WaterfallData | None = None
+    log: SignalAnalyzerResponse | None = None
     errors: list[str] = Field(default_factory=list)
     node_health: SmsNodeHealthRead
 

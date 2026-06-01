@@ -394,7 +394,7 @@ async def fusion_broadcast_loop() -> None:
     """Background task — broadcasts fused state every 500ms."""
     from app.core.channel_manager import channel_manager
     from app.core.redis_pubsub import publish_fusion
-    from app.core.mode_manager import mode_manager
+    import app.core.mode_manager as mode_manager
     
     while True:
         try:

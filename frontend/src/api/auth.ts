@@ -8,7 +8,7 @@ export type ChangePasswordRequest = {
 export type AuthSession = {
   id: string;
   username: string;
-  role: "ADMIN" | "OPERATOR";
+  role: "ADMIN" | "OPERATOR" | "OPERATOR2" | "SUPERVISOR";
   token?: string | null;
   permissions?: string[];
 };
@@ -29,7 +29,7 @@ export const loginRequest = (username: string, password: string) =>
   api.post<AuthSession>("/auth/login", { username, password });
 
 export const getCurrentSession = () =>
-  api.get<AuthSession>("/auth/me");
+  api.get<AuthSession>("/auth/me", { timeout: 10000 });
 
 export const logoutRequest = () =>
   api.post<{ message: string }>("/auth/logout");

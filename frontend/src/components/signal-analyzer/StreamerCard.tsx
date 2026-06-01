@@ -2,14 +2,10 @@ import { useState, useCallback, useRef, useMemo, useEffect } from "react";
 import Card from "../ui/Card";
 import MetricCard from "../ui/MetricCard";
 import WaterfallCard from "./WaterfallCard";
-import SpectrogramCard from "./SpectrogramCard";
 import { useTheme } from "../../context/ThemeContext";
 import { formatBytes } from "./utils";
-import {
-  computeSpectrum,
-  buildPlaceholderSpectrogramBand,
-  getNumber,
-} from "./signalProcessing";
+import { computeSpectrum, getNumber } from "./signalProcessing";
+import * as signalAnalyzerApi from "../../api/signalAnalyzer";
 import {
   StreamPacket,
   StreamStats,
@@ -235,11 +231,22 @@ function LiveTab({
   const [liveState, setLiveState] = useState<LiveState>("idle");
   const [ip, setIp] = useState("192.168.1.100");
   const [port, setPort] = useState("8000");
+  const [error, setError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const connectTimeoutRef = useRef<number | null>(null);
 
-  const handleConnect = useCallback(() => {
+  const handleConnect = useCallback(async () => {
+    if (disabled) return;
+    setError(null);
     setLiveState("connecting");
+
+    try {
+      await signalAnalyzerApi.liveConnect({ host: ip, port: Number(port) });
+    } catch (err) {
+      setError("Unable to connect live device to backend.");
+      setLiveState("failed");
+      return;
+    }
 
     const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
     const wsUrl = `${wsProto}://${ip}:${port}/ws/signal-analyzer`;
@@ -292,9 +299,14 @@ function LiveTab({
     } catch {
       setLiveState("failed");
     }
-  }, [ip, port, onChunk, liveState]);
+  }, [disabled, ip, port, onChunk, liveState]);
 
-  const handleStop = useCallback(() => {
+  const handleStop = useCallback(async () => {
+    try {
+      await signalAnalyzerApi.liveDisconnect();
+    } catch {
+      // continue to close client side in any case
+    }
     if (wsRef.current) {
       try { wsRef.current.close(); } catch { /* ignore */ }
       wsRef.current = null;
@@ -322,10 +334,8 @@ function LiveTab({
   const status = statusConfig[liveState];
 
   return (
-    <div style={{ display: "grid", gap: theme.spacing.md }}>
-      {disabled && (
-        <Banner type="warning" message="Another source is active. Stop it first." />
-      )}
+        <div style={{ display: "grid", gap: theme.spacing.md }}>
+          {/* Banner intentionally hidden when another source is active */}
 
       <div style={{ display: "grid", gap: theme.spacing.sm }}>
         <div style={{ display: "flex", gap: theme.spacing.md, flexWrap: "wrap" }}>
@@ -442,6 +452,7 @@ function LiveTab({
           message={`Device not found at ${ip}:${port}. Check IP and Port and retry.`}
         />
       )}
+      {error && <Banner type="error" message={error} />}
       {liveState === "connecting" && (
         <Banner type="info" message="Connecting to device... (timeout: 10s)" />
       )}
@@ -514,18 +525,31 @@ function WavTab({
       setPosition(0);
       chunkIndexRef.current = 0;
       setWavState("loaded");
+
+      try {
+        await signalAnalyzerApi.uploadWavFile(file);
+      } catch (uploadError) {
+        const message = uploadError instanceof Error ? uploadError.message : String(uploadError);
+        setError(`Upload failed: ${message}`);
+      }
     } catch {
       setError("WAV file can't be decoded. File may be corrupt.");
     }
   }, []);
 
-  const handlePlay = useCallback(() => {
+  const handlePlay = useCallback(async () => {
+    if (disabled) return;
     if (!samplesRef.current) return;
     if (!centerFreq.trim()) {
       setError("Give Center frequency value before playback.");
       return;
     }
     setError(null);
+    try {
+      await signalAnalyzerApi.playWav();
+    } catch {
+      // Continue local playback even if backend control endpoint fails.
+    }
     isCancelledRef.current = false;
     if (wavState !== "paused") {               // If not resuming from pause, reset to start
       chunkIndexRef.current = 0;
@@ -566,15 +590,25 @@ function WavTab({
       chunkIndexRef.current += 1;
       setPosition((chunkIndexRef.current * CHUNK_SIZE) / sampleRate);
     }, intervalMs);
-  }, [centerFreq, sampleRate, speed, onChunk, stopPlayback, wavState]); // Added WavState to dependencies to reset position when starting new playback
+  }, [disabled, centerFreq, sampleRate, speed, onChunk, stopPlayback, wavState]); // Added WavState to dependencies to reset position when starting new playback
 
-  const handlePause = useCallback(() => {
+  const handlePause = useCallback(async () => {
+    try {
+      await signalAnalyzerApi.pauseWav();
+    } catch {
+      // Continue local pause behavior even if backend control endpoint fails.
+    }
     isCancelledRef.current = true; // Set flag to prevent next chunk from playing
     stopPlayback();
     setWavState("paused");
   }, [stopPlayback]);
 
-  const handleStop = useCallback(() => {
+  const handleStop = useCallback(async () => {
+    try {
+      await signalAnalyzerApi.stopWav();
+    } catch {
+      // Continue local stop behavior even if backend control endpoint fails.
+    }
     stopPlayback();
     chunkIndexRef.current = 0;
     setPosition(0);
@@ -589,10 +623,8 @@ function WavTab({
   const progressPct = duration > 0 ? (position / duration) * 100 : 0;
 
   return (
-    <div style={{ display: "grid", gap: theme.spacing.md }}>
-      {disabled && (
-        <Banner type="warning" message="Another source is active. Stop it first." />
-      )}
+        <div style={{ display: "grid", gap: theme.spacing.md }}>
+          {/* Banner intentionally hidden when another source is active */}
 
       {/* Upload area */}
       {wavState === "idle" && (
@@ -852,8 +884,14 @@ function StreamerTab({
     }
   }, []);
 
-  const handleStart = useCallback(() => {
+  const handleStart = useCallback(async () => {
+    if (disabled) return;
     setIsActive(true);
+    try {
+      await signalAnalyzerApi.startSignalStream();
+    } catch {
+      // Continue local start even if control API call fails.
+    }
 
     // Try WebSocket first
     try {
@@ -938,9 +976,14 @@ function StreamerTab({
       };
       onChunk(chunk);
     }, 1000);
-  }, [onChunk, stopMock]);
+  }, [disabled, onChunk, stopMock]);
 
-  const handleStop = useCallback(() => {
+  const handleStop = useCallback(async () => {
+    try {
+      await signalAnalyzerApi.stopSignalStream();
+    } catch {
+      // Continue local stop even if control API call fails.
+    }
     setIsActive(false);
     stopMock();
     if (wsRef.current) {
@@ -957,10 +1000,8 @@ function StreamerTab({
   }, [handleStop]);
 
   return (
-    <div style={{ display: "grid", gap: theme.spacing.md }}>
-      {disabled && (
-        <Banner type="warning" message="Another source is active. Stop it first." />
-      )}
+        <div style={{ display: "grid", gap: theme.spacing.md }}>
+          {/* Banner intentionally hidden when another source is active */}
 
       <div style={{ fontSize: "0.88em", color: theme.colors.textSecondary, lineHeight: 1.6 }}>
         Will try to connect to WebSocket. If device is not found, it will generate mock data (sine waves + noise).
@@ -1022,15 +1063,26 @@ function StreamerTab({
 export default function StreamerCard({
   onSpectrumUpdate,
   onWaterfallUpdate,
+  onRunningChange,
 }: {
   onSpectrumUpdate: (spectrum: SignalData) => void;
   onWaterfallUpdate: (rows: number[][]) => void;
+  onRunningChange?: (isRunning: boolean) => void;
 }) {
   const { theme } = useTheme();
+
+  // Operator authentication (Signal Analyzer)
+  const [operatorIdInput, setOperatorIdInput] = useState<string>("");
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+
+  const canOperate = isAuthenticated;
 
   const [activeSource, setActiveSource] = useState<ActiveSource>("idle");
   const [activeTab, setActiveTab] = useState<"live" | "wav" | "streamer">("streamer");
   const [windowType, setWindowType] = useState<WindowType>("hann");
+
   const [streamData, setStreamData] = useState<StreamPacket[]>([]);
   const [streamStats, setStreamStats] = useState<StreamStats>({
     packetsReceived: 0,
@@ -1040,29 +1092,19 @@ export default function StreamerCard({
     averageAmplitude: 0,
   });
   const [selectedPacket, setSelectedPacket] = useState<StreamPacket | null>(null);
-  const [selectedSpectrogramHz, setSelectedSpectrogramHz] = useState<number | null>(null);
-  const [spectrogramRows, setSpectrogramRows] = useState<number[][]>([]);
-  const selectedSpectrogramHzRef = useRef<number | null>(null);
   const waterfallRowsRef = useRef<number[][]>([]);
 
   const handleSourceStop = useCallback(() => {
-  setActiveSource("idle");
-}, []); // Added to notify child tabs when live source is stopped
-  const powerRange = useMemo(() => ({ min: DEFAULT_POWER_MIN, max: DEFAULT_POWER_MAX }), []);
+    console.log("[StreamerCard] Stop called — setting activeSource to idle");
+    setActiveSource("idle");
+    // Explicitly notify parent to stop polling
+    if (onRunningChange) {
+      onRunningChange(false);
+      console.log("[StreamerCard] Called onRunningChange(false)");
+    }
+  }, [onRunningChange]); // Notify parent when source stops
 
-  const extractSpectrogramBand = useCallback(
-    (spectrum: SignalData, targetHz: number, halfWidthBins = 16) => {
-      if (!spectrum.frequencies.length) return [];
-      const idx = spectrum.frequencies.reduce((best, f, i) => {
-        const bestF = spectrum.frequencies[best] ?? 0;
-        return Math.abs(f - targetHz) < Math.abs(bestF - targetHz) ? i : best;
-      }, 0);
-      const start = Math.max(0, idx - halfWidthBins);
-      const end = Math.min(spectrum.power.length, idx + halfWidthBins);
-      return spectrum.power.slice(start, end);
-    },
-    [],
-  );
+  const powerRange = useMemo(() => ({ min: DEFAULT_POWER_MIN, max: DEFAULT_POWER_MAX }), []);
 
   // Common chunk handler — teeno sources yahan aate hain
   const handleChunk = useCallback(
@@ -1078,15 +1120,6 @@ export default function StreamerCard({
       const updated = [spectrum.power, ...waterfallRowsRef.current].slice(0, 200);
       waterfallRowsRef.current = updated;
       onWaterfallUpdate(updated);
-
-      // Update spectrogram band
-      const specHz = selectedSpectrogramHzRef.current;
-      if (specHz !== null) {
-        const band = extractSpectrogramBand(spectrum, specHz);
-        if (band.length > 0) {
-          setSpectrogramRows((prev) => [band, ...prev].slice(0, 200));
-        }
-      }
 
       // Build StreamPacket for table (backward compat)
       const packet: StreamPacket = {
@@ -1119,7 +1152,7 @@ export default function StreamerCard({
         averageAmplitude: spectrum.power.reduce((a, b) => a + b, 0) / (spectrum.power.length || 1),
       }));
     },
-    [windowType, onSpectrumUpdate, onWaterfallUpdate, extractSpectrogramBand],
+    [windowType, onSpectrumUpdate, onWaterfallUpdate],
   );
 
   const handleTabClick = useCallback(
@@ -1130,20 +1163,17 @@ export default function StreamerCard({
     [activeSource, activeTab],
   );
 
-  const selectSpectrogram = useCallback(
-    (hz: number) => {
-      setSelectedSpectrogramHz(hz);
-      selectedSpectrogramHzRef.current = hz;
-      setSpectrogramRows([buildPlaceholderSpectrogramBand()]);
-    },
-    [],
-  );
+  // Notify parent when stream starts/stops
+  useEffect(() => {
+    const isStreaming = activeSource !== "idle";
+    console.log(`[StreamerCard] activeSource changed to "${activeSource}" — isStreaming=${isStreaming}`);
+    if (onRunningChange) {
+      onRunningChange(isStreaming);
+      console.log(`[StreamerCard] Called onRunningChange(${isStreaming})`);
+    }
+  }, [activeSource, onRunningChange]);
 
-  const streamTableColumns = useMemo(() => {
-    const first = streamData[streamData.length - 1]?.metadata;
-    const freqs = Array.isArray(first?.frequencies) ? (first.frequencies as number[]) : [];
-    return freqs.slice(0, 8);
-  }, [streamData]);
+  const streamTableColumns = useMemo(() => [], []);
 
   const TABS: { key: "live" | "wav" | "streamer"; label: string }[] = [
     { key: "live", label: "Live" },
@@ -1153,7 +1183,7 @@ export default function StreamerCard({
 
   return (
     <Card>
-      <div style={{ display: "grid", gap: theme.spacing.lg, padding: theme.spacing.md }}>
+      <div style={{ display: "grid", gap: theme.spacing.md, padding: theme.spacing.md, minHeight: 0 }}>
 
         {/* Header */}
         <div
@@ -1171,8 +1201,70 @@ export default function StreamerCard({
             Signal Source
           </h4>
 
-          {/* Window selector */}
-          <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.sm }}>
+          {/* Operator ID + Window selector */}
+          <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.sm, flexWrap: "wrap" }}>
+            <span style={{ fontSize: "0.85em", color: theme.colors.textSecondary, fontWeight: 600 }}>
+              Operator ID:
+            </span>
+            <input
+              value={operatorIdInput}
+              onChange={(e) => {
+                setOperatorIdInput(e.target.value);
+                setAuthError(null);
+                setIsAuthenticated(false);
+              }}
+              placeholder="Enter operator id"
+              style={{
+                padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
+                border: `1px solid ${theme.colors.border}`,
+                borderRadius: theme.radius.sm,
+                background: theme.colors.surface,
+                color: theme.colors.textPrimary,
+                fontSize: "0.85em",
+                width: 140,
+              }}
+            />
+
+            <button
+              type="button"
+              onClick={async () => {
+                setAuthLoading(true);
+                setAuthError(null);
+                try {
+                  const opId = Number(operatorIdInput);
+                  if (!Number.isFinite(opId) || opId <= 0) {
+                    setAuthError("Operator ID must be a positive number.");
+                    return;
+                  }
+
+                  // NOTE: using direct axios/api client wrapper from signalAnalyzerApi
+                  // If this endpoint isn't wired yet, the UI will still render (auth will fail gracefully).
+                  await signalAnalyzerApi.authenticateOperatorForSignalAnalyzer({ operator_id: opId });
+                  setIsAuthenticated(true);
+                } catch (e: any) {
+                  setIsAuthenticated(false);
+                  const detail = e?.response?.data?.detail;
+                  setAuthError(typeof detail === "string" ? detail : "Authentication failed.");
+                } finally {
+                  setAuthLoading(false);
+                }
+              }}
+              disabled={authLoading}
+              style={{
+                padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
+                borderRadius: theme.radius.sm,
+                border: `1px solid ${theme.colors.border}`,
+                background: theme.colors.surface,
+                color: theme.colors.textPrimary,
+                fontSize: "0.85em",
+                cursor: authLoading ? "progress" : "pointer",
+                fontWeight: 700,
+              }}
+            >
+              {authLoading ? "Authenticating..." : "Authenticate"}
+            </button>
+
+            {/* Window dropdown */}
             <span style={{ fontSize: "0.85em", color: theme.colors.textSecondary, fontWeight: 600 }}>
               Window:
             </span>
@@ -1192,7 +1284,14 @@ export default function StreamerCard({
                 <option key={w.value} value={w.value}>{w.label}</option>
               ))}
             </select>
+
+            {authError && (
+              <span style={{ color: theme.colors.danger, fontSize: "0.8em", fontWeight: 600 }}>
+                {authError}
+              </span>
+            )}
           </div>
+
         </div>
 
         {/* Tabs */}
@@ -1233,26 +1332,26 @@ export default function StreamerCard({
           </div>
 
           {/* Tab Content */}
-          <div style={{ minHeight: 160 }}>
+          <div style={{ minHeight: 0 }}>
             {activeTab === "live" && (
               <LiveTab
                 onChunk={handleChunk}
                 onStop={handleSourceStop}  // live tab ke andar hi stop button hoga
-                disabled={activeSource !== "idle" && activeSource !== "live"}
+                disabled={!canOperate || (activeSource !== "idle" && activeSource !== "live")}
               />
             )}
             {activeTab === "wav" && (
               <WavTab
                 onChunk={handleChunk}
                 onStop={handleSourceStop}  // wav tab ke andar hi stop button hoga
-                disabled={activeSource !== "idle" && activeSource !== "wav"}
+                disabled={!canOperate || (activeSource !== "idle" && activeSource !== "wav")}
               />
             )}
             {activeTab === "streamer" && (
               <StreamerTab
                 onChunk={handleChunk}
                 onStop={handleSourceStop} // streamer tab ke andar hi stop button hoga
-                disabled={activeSource !== "idle" && activeSource !== "streamer"}
+                disabled={!canOperate || (activeSource !== "idle" && activeSource !== "streamer")}
               />
             )}
           </div>
@@ -1282,211 +1381,6 @@ export default function StreamerCard({
             }
           />
         </div>
-
-        {/* Packets Table */}
-        {streamData.length > 0 && (
-          <>
-            <div
-              style={{
-                padding: theme.spacing.sm,
-                backgroundColor: theme.colors.background,
-                border: `1px solid ${theme.colors.border}`,
-                borderRadius: theme.radius.sm,
-              }}
-            >
-              <h5 style={{ margin: `0 0 ${theme.spacing.sm} 0`, color: theme.colors.primary }}>
-                Stream Packets (latest {Math.min(streamData.length, STREAM_TABLE_ROWS)})
-              </h5>
-              <div style={{ overflowX: "auto", maxHeight: 400, overflowY: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                  <thead style={{ position: "sticky", top: 0, zIndex: 10, backgroundColor: theme.colors.surface }}>
-                    <tr>
-                      {["Time", "Source", "Center Freq", "Modulation", "Noise"].map((col) => (
-                        <th
-                          key={col}
-                          style={{
-                            textAlign: "left",
-                            padding: 10,
-                            borderBottom: `2px solid ${theme.colors.border}`,
-                            fontSize: "0.85em",
-                            backgroundColor: theme.colors.surface,
-                            position: "sticky",
-                            top: 0,
-                            zIndex: 10,
-                          }}
-                        >
-                          {col}
-                        </th>
-                      ))}
-                      {streamTableColumns.map((hz) => (
-                        <th
-                          key={hz}
-                          style={{
-                            textAlign: "left",
-                            padding: 10,
-                            borderBottom: `2px solid ${theme.colors.border}`,
-                            backgroundColor: theme.colors.surface,
-                            position: "sticky",
-                            top: 0,
-                            zIndex: 10,
-                          }}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => selectSpectrogram(hz)}
-                            style={{
-                              border: "none",
-                              background: "transparent",
-                              cursor: "pointer",
-                              color: theme.colors.primary,
-                              fontWeight: 900,
-                              fontSize: "0.85em",
-                            }}
-                            title="Click to plot spectrogram"
-                          >
-                            {typeof hz === "number" ? hz.toFixed(1) : hz} Hz
-                          </button>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {streamData
-                      .slice(-STREAM_TABLE_ROWS)
-                      .slice()
-                      .reverse()
-                      .map((packet) => {
-                        const meta = packet.metadata;
-                        const ts = getNumber(meta.timestamp, packet.receivedAt);
-                        const center = getNumber(meta.center_frequency, 0);
-                        const modulation = typeof meta.modulation === "string" ? meta.modulation : "—";
-                        const noise = getNumber(meta.noise_level, NaN);
-                        const source = typeof meta.source === "string" ? meta.source : "—";
-                        const isSelected = selectedPacket?.receivedAt === packet.receivedAt;
-                        const displayTimeMs = ts > 1e12 ? ts : ts * 1000;
-
-                        return (
-                          <tr
-                            key={packet.receivedAt}
-                            onClick={() => setSelectedPacket(packet)}
-                            style={{
-                              background: isSelected ? `${theme.colors.primary}15` : "transparent",
-                              cursor: "pointer",
-                            }}
-                          >
-                            <td style={{ padding: 10, borderBottom: `1px solid ${theme.colors.border}`, fontSize: "0.85em" }}>
-                              {new Date(displayTimeMs).toLocaleTimeString()}
-                              {isSelected && (
-                                <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 900, color: theme.colors.primary }}>
-                                  ✓
-                                </span>
-                              )}
-                            </td>
-                            <td style={{ padding: 10, borderBottom: `1px solid ${theme.colors.border}`, fontSize: "0.85em" }}>
-                              <span
-                                style={{
-                                  padding: "2px 6px",
-                                  borderRadius: 999,
-                                  fontSize: 11,
-                                  fontWeight: 700,
-                                  backgroundColor:
-                                    source === "live"
-                                      ? `${theme.colors.success}20`
-                                      : source === "wav"
-                                        ? `${theme.colors.info}20`
-                                        : `${theme.colors.primary}20`,
-                                  color:
-                                    source === "live"
-                                      ? theme.colors.success
-                                      : source === "wav"
-                                        ? theme.colors.info
-                                        : theme.colors.primary,
-                                }}
-                              >
-                                {source.toUpperCase()}
-                              </span>
-                            </td>
-                            <td style={{ padding: 10, borderBottom: `1px solid ${theme.colors.border}`, fontSize: "0.85em" }}>
-                              {center ? `${(center / 1e9).toFixed(6)} GHz` : "—"}
-                            </td>
-                            <td style={{ padding: 10, borderBottom: `1px solid ${theme.colors.border}`, fontSize: "0.85em" }}>
-                              {modulation}
-                            </td>
-                            <td style={{ padding: 10, borderBottom: `1px solid ${theme.colors.border}`, fontSize: "0.85em" }}>
-                              {Number.isFinite(noise) ? noise.toFixed(1) + " dB" : "—"}
-                            </td>
-                            {streamTableColumns.map((hz) => (
-                              <td
-                                key={`${packet.receivedAt}-${hz}`}
-                                style={{ padding: 10, borderBottom: `1px solid ${theme.colors.border}` }}
-                              >
-                                <button
-                                  type="button"
-                                  onClick={(e) => { e.stopPropagation(); selectSpectrogram(hz); }}
-                                  style={{
-                                    border: `1px solid ${theme.colors.border}`,
-                                    background: theme.colors.surfaceAlt,
-                                    color: theme.colors.textPrimary,
-                                    borderRadius: 999,
-                                    padding: "2px 8px",
-                                    cursor: "pointer",
-                                    fontWeight: 700,
-                                    fontSize: "0.8em",
-                                  }}
-                                >
-                                  Plot
-                                </button>
-                              </td>
-                            ))}
-                          </tr>
-                        );
-                      })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Spectrogram */}
-            {selectedSpectrogramHz !== null && (
-              <div
-                style={{
-                  padding: theme.spacing.sm,
-                  backgroundColor: theme.colors.background,
-                  border: `1px solid ${theme.colors.border}`,
-                  borderRadius: theme.radius.sm,
-                  display: "grid",
-                  gap: theme.spacing.md,
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                  <div style={{ fontWeight: 800, color: theme.colors.primary }}>
-                    Spectrogram (band around {selectedSpectrogramHz.toFixed(1)} Hz)
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedSpectrogramHz(null);
-                      selectedSpectrogramHzRef.current = null;
-                      setSpectrogramRows([]);
-                    }}
-                    style={{
-                      border: `1px solid ${theme.colors.border}`,
-                      borderRadius: theme.radius.md,
-                      background: theme.colors.surfaceAlt,
-                      color: theme.colors.textPrimary,
-                      padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                      cursor: "pointer",
-                      fontWeight: 700,
-                    }}
-                  >
-                    Clear
-                  </button>
-                </div>
-                <SpectrogramCard rows={spectrogramRows} powerRange={powerRange} />
-              </div>
-            )}
-          </>
-        )}
       </div>
     </Card>
   );

@@ -131,9 +131,13 @@ export default function ProtectedRoute({
   // if (requiredRole && user.role !== requiredRole) {
   //   return <Navigate to="/forbidden" replace />;
   // }
-  if (requiredRoles && !requiredRoles.includes(user.role)) {
-  return <Navigate to="/forbidden" replace />;
-}
+  if (requiredRoles) {
+    const normalizedUserRole = String(user.role).toUpperCase();
+    const normalizedRoles = requiredRoles.map((role) => role.toUpperCase());
+    if (!normalizedRoles.includes(normalizedUserRole)) {
+      return <Navigate to="/forbidden" replace />;
+    }
+  }
 
   if (requiredPermission) {
     const permissions = user.permissions ?? [];

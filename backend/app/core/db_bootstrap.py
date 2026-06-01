@@ -70,6 +70,10 @@ SCHEMA_PATCH_STATEMENTS = [
     "INSERT INTO permissions (resource, action, scope) VALUES ('tracking','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'ADMIN' AND (p.resource, p.action) IN (('tracking','read'),('tracking','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
     "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'OPERATOR' AND (p.resource, p.action) IN (('tracking','read'),('tracking','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
+    "INSERT INTO permissions (resource, action, scope) VALUES ('spectrum','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
+    "INSERT INTO permissions (resource, action, scope) VALUES ('spectrum','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
+    "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'ADMIN' AND (p.resource, p.action) IN (('spectrum','read'),('spectrum','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
+    "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'OPERATOR' AND (p.resource, p.action) IN (('spectrum','read'),('spectrum','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
 ]
 
 

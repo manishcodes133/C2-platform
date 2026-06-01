@@ -79,7 +79,18 @@ class Asset(Base):
     name = Column(String)
     type = Column(String)
     status = Column(String)
+
+    # Signal Analyzer (SIGNAL_ANALYZER) specific fields
+    signal_source = Column(String, nullable=True, index=True)
+    frequency = Column(Float, nullable=True, index=True)
+
+    # Admin "Signal Analyzer" integration fields
+    ip_address = Column(String, nullable=True, index=True)
+    port = Column(Integer, nullable=True, index=True)
+    operator_id = Column(Integer, nullable=True, index=True)
+
     device_code = Column(String, unique=True, nullable=True, index=True)
+
     location = Column(Geography("POINT", srid=4326))
     height_m = Column(Float)
     range_m = Column(Float)
@@ -90,6 +101,10 @@ class Asset(Base):
     jammer_profile = relationship("JammerProfile", back_populates="asset", uselist=False)
     direction_finder_profile = relationship("DirectionFinderProfile", back_populates="asset", uselist=False)
     device_history = relationship("DeviceHistory", back_populates="asset", cascade="all, delete-orphan") # Added cascade for automatic cleanup of history when asset is deleted
+
+
+
+
 
 
 class Alert(Base):
@@ -351,6 +366,46 @@ class SmsDetection(Base):
     doa_rmse_deg = Column(Float)
 
     raw_payload = Column(JSONB, default=dict)
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+
+
+class SignalAnalyzer(Base):
+    __tablename__ = "signal_analyzer"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+
+    # 🔵 Core Signal Info
+    source_id = Column(String, nullable=False, index=True)
+    timestamp = Column(TIMESTAMP(timezone=True), nullable=False, index=True)
+
+    # 📡 Frequency Info
+    frequency_hz = Column(BigInteger, nullable=False, index=True)
+    center_frequency_hz = Column(BigInteger)
+    bandwidth_hz = Column(Float)
+
+    # 📶 Signal Strength
+    power_dbm = Column(Float)
+    snr_db = Column(Float)
+
+    # 🧠 Signal Intelligence
+    modulation = Column(String, default="UNKNOWN")
+    classification = Column(String)
+    confidence = Column(Float, default=0.5)
+
+    # 📍 Location (NEW 🔥)
+    latitude = Column(Float)
+    longitude = Column(Float)
+
+    # 📡 Direction of Arrival (NEW 🔥)
+    doa_deg = Column(Float)
+
+    # 📊 Extra useful fields
+    sample_count = Column(BigInteger)
+
+    # 🛰️ Optional metadata
+    device_type = Column(String)
+
+    # ⏱️ System fields
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
 
 
