@@ -51,15 +51,31 @@ class TcpListenerService:
             logger.info("TCP listener disabled by configuration")
             return
 
-        print("kkkk")
-        self._server = await asyncio.start_server(
-            self._handle_client,
-            host=self.host,
-            port=self.port,
-            limit=self.max_line_bytes,
-        )
-        logger.info(f"TCP listener started on {self.host}:{self.port}")
-        print("@@@@@@@@@@@@@@")
+        try:
+            self._server = await asyncio.start_server(
+                self._handle_client,
+                host=self.host,
+                port=self.port,
+                limit=self.max_line_bytes,
+            )
+            logger.info(f"TCP listener started on {self.host}:{self.port}")
+        except OSError as exc:
+            logger.warning(
+                "TCP listener could not start on %s:%s: %s",
+                self.host,
+                self.port,
+                exc,
+            )
+            self._server = None
+            return
+        except Exception as exc:
+            logger.exception(
+                "Unexpected error starting TCP listener on %s:%s",
+                self.host,
+                self.port,
+            )
+            self._server = None
+            return
 
     async def stop(self) -> None:
         await self.disconnect_client()

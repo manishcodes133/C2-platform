@@ -394,7 +394,7 @@ async def fusion_broadcast_loop() -> None:
     """Background task — broadcasts fused state every 500ms."""
     from app.core.channel_manager import channel_manager
     from app.core.redis_pubsub import publish_fusion
-    from app.core.mode_manager import get_mode
+    import app.core.mode_manager as mode_manager
     
     while True:
         try:
@@ -402,7 +402,7 @@ async def fusion_broadcast_loop() -> None:
             threat = fusion_engine.get_threat_summary()
             
             # 🔥 GET CURRENT MODE - ONLY BROADCAST IF MODE ALLOWS DATA
-            current_mode = get_mode()
+            current_mode = mode_manager.get_mode()
             
             # 🔥 STRICT MODE FILTERING
             # DEMO mode: Don't broadcast (UI generates its own data)

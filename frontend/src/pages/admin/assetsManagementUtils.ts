@@ -3,6 +3,7 @@ export const ASSET_TYPE_OPTIONS = [
   { label: "Direction Finder", value: "DIRECTION_FINDER" },
   { label: "Jammer",           value: "JAMMER"           },
   { label: "Vehicle",          value: "VEHICLE"          },
+  { label: "Signal Analyzer",  value: "SIGNAL_ANALYZER"            },
 ] as const;
 
 export type AssetTypeOption = (typeof ASSET_TYPE_OPTIONS)[number]["value"];

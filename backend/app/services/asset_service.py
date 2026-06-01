@@ -3,6 +3,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select, func, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from geoalchemy2.elements import WKTElement
+from geoalchemy2 import Geometry
 from app.models import Asset, DirectionFinderProfile, JammerProfile
 
 
@@ -31,8 +32,14 @@ def _asset_projection():
             Asset.name,
             Asset.type,
             Asset.status,
-            func.ST_Y(func.ST_GeomFromWKB(Asset.location)).label("latitude"),
-            func.ST_X(func.ST_GeomFromWKB(Asset.location)).label("longitude"),
+            Asset.signal_source.label("signal_source"),
+            Asset.frequency.label("frequency"),
+            Asset.ip_address.label("ip_address"),
+            Asset.port.label("port"),
+            Asset.operator_id.label("operator_id"),
+
+            func.ST_Y(Asset.location.cast(Geometry)).label("latitude"),
+            func.ST_X(Asset.location.cast(Geometry)).label("longitude"),
             Asset.height_m,
             Asset.range_m,
             Asset.bearing_deg,
@@ -44,17 +51,25 @@ def _asset_projection():
     )
 
 
+
 async def create_asset(data, db: AsyncSession):
     asset = Asset(
         name=data.name,
         type=_normalize_asset_type(data.type),
         status=data.status,
+        signal_source=data.signal_source,
+        frequency=data.frequency,
+        ip_address=getattr(data, "ip_address", None),
+        port=getattr(data, "port", None),
+        operator_id=getattr(data, "operator_id", None),
+
         location=WKTElement(f"POINT({data.longitude} {data.latitude})", srid=4326),
         height_m=data.height_m,
         range_m=data.range_m,
         bearing_deg=data.bearing_deg,
         fov_deg=data.fov_deg,
     )
+
     db.add(asset)
     await db.commit()
     await db.refresh(asset)
@@ -74,11 +89,19 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
     asset.name = data.name
     asset.type = _normalize_asset_type(data.type)
     asset.status = data.status
+    asset.signal_source = data.signal_source
+    asset.frequency = data.frequency
+    asset.ip_address = getattr(data, "ip_address", None)
+    asset.port = getattr(data, "port", None)
+    asset.operator_id = getattr(data, "operator_id", None)
+
     asset.location = WKTElement(f"POINT({data.longitude} {data.latitude})", srid=4326)
+
     asset.height_m = data.height_m
     asset.range_m = data.range_m
     asset.bearing_deg = data.bearing_deg
     asset.fov_deg = data.fov_deg
+
 
     await db.commit()
 

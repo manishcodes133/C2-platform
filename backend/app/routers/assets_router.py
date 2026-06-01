@@ -26,8 +26,15 @@ def _to_asset_read(row):
 		range_m=row.range_m,
 		bearing_deg=row.bearing_deg,
 		fov_deg=getattr(row, "fov_deg", None),
+		signal_source=getattr(row, "signal_source", None),
+		frequency=getattr(row, "frequency", None),
+		ip_address=getattr(row, "ip_address", None),
+		port=getattr(row, "port", None),
+		operator_id=getattr(row, "operator_id", None),
 		df_radius_m=getattr(row, "df_radius_m", None),
+
 		created_at=row.created_at,
+
 	)
 
 

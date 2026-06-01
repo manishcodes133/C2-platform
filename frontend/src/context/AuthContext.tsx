@@ -1,11 +1,11 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from "react";
+import api from "../api/axios";
 import { AuthSession, getCurrentSession, loginRequest, logoutRequest } from "../api/auth";
-import axios from "axios";
 
 interface User {
   id: string;
   username: string;
-  role: "ADMIN" | "OPERATOR";
+  role: "ADMIN" | "OPERATOR" | "OPERATOR2" | "SUPERVISOR";
   permissions?: string[];
 }
 
@@ -74,30 +74,38 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 useEffect(() => {
   let isMounted = true;
 
-  const storedUser = localStorage.getItem("user");
-  const storedToken = localStorage.getItem("token");
+  const loadSession = async () => {
+    console.log("[AuthContext] Validating session...");
 
-  //  If data exists in localStorage
-  if (storedUser) {
-    setUser(JSON.parse(storedUser));
+    const storedUser = localStorage.getItem("user");
+    const storedToken = localStorage.getItem("token");
 
-    //  Attach token to axios 
-    if (storedToken) {
-      axios.defaults.headers.common["Authorization"] = `Bearer ${storedToken}`;
+    if (storedUser) {
+      try {
+        const parsedUser = JSON.parse(storedUser) as User;
+        setUser(parsedUser);
+        console.log("[AuthContext] Loaded stored user from localStorage", parsedUser);
+        if (isMounted) {
+          setLoading(false);
+        }
+      } catch (error) {
+        console.error("[AuthContext] Invalid stored user JSON", error);
+        localStorage.removeItem("user");
+        localStorage.removeItem("token");
+        delete api.defaults.headers.common["Authorization"];
+        setUser(null);
+      }
     }
 
-    setLoading(false);
-    return;
-  }
+    if (storedToken) {
+      api.defaults.headers.common["Authorization"] = `Bearer ${storedToken}`;
+    }
 
-  //  Fallback to API session
-  const loadSession = async () => {
     try {
       const response = await getCurrentSession();
       if (!isMounted) return;
 
       const session = response.data as AuthSession;
-
       const userData = {
         id: session.id,
         username: session.username,
@@ -106,21 +114,23 @@ useEffect(() => {
       };
 
       setUser(userData);
-
-      //  Store user
       localStorage.setItem("user", JSON.stringify(userData));
 
-      //  Store token AND attach it
       if ((session as any).token) {
         const token = (session as any).token;
-
         localStorage.setItem("token", token);
-
-        axios.defaults.headers.common["Authorization"] = `Bearer ${token}`;
+        api.defaults.headers.common["Authorization"] = `Bearer ${token}`;
       }
 
-    } catch {
-      if (isMounted) setUser(null);
+      console.log("[AuthContext] Session validated", userData);
+    } catch (error) {
+      console.error("[AuthContext] Session validation failed:", error);
+      if (isMounted) {
+        setUser(null);
+      }
+      localStorage.removeItem("user");
+      localStorage.removeItem("token");
+      delete api.defaults.headers.common["Authorization"];
     } finally {
       if (isMounted) setLoading(false);
     }
@@ -134,53 +144,39 @@ useEffect(() => {
 }, []);
 
 
-const login = async (username: string, password: string): Promise<User> => {
-  const response = await loginRequest(username, password);
+  const login = async (username: string, password: string): Promise<User> => {
+    const response = await loginRequest(username, password);
 
-  const loggedUser = {
-    id: response.data.id,
-    username: response.data.username,
-    role: response.data.role,
-    permissions: response.data.permissions ?? [],
-  } as User;
+    const loggedUser = {
+      id: response.data.id,
+      username: response.data.username,
+      role: response.data.role,
+      permissions: response.data.permissions ?? [],
+    } as User;
 
-  const token = response.data.token;
+    const token = response.data.token;
 
-  if (token) {
-    localStorage.setItem("token", token);
+    if (token) {
+      localStorage.setItem("token", token);
+      api.defaults.headers.common["Authorization"] = `Bearer ${token}`;
+    }
 
-   
-    axios.defaults.headers.common["Authorization"] = `Bearer ${token}`;
-  }
+    localStorage.setItem("user", JSON.stringify(loggedUser));
+    setUser(loggedUser);
 
-  localStorage.setItem("user", JSON.stringify(loggedUser));
-
-  setUser(loggedUser);
-
-  return loggedUser;
-};
-
-
-  // const logout = async () => {
-  //   try {
-  //     await logoutRequest();
-  //   } finally {
-  //     setUser(null);
-  //   }
-  // };
-
+    return loggedUser;
+  };
 
   const logout = async () => {
-  try {
-    await logoutRequest();
-  } finally {
-    //  REMOVE FROM LOCALSTORAGE
-    localStorage.removeItem("user");
-    localStorage.removeItem("token");
-
-    setUser(null);
-  }
-};
+    try {
+      await logoutRequest();
+    } finally {
+      localStorage.removeItem("user");
+      localStorage.removeItem("token");
+      delete api.defaults.headers.common["Authorization"];
+      setUser(null);
+    }
+  };
 
   return (
     <AuthContext.Provider value={{ user, loading, login, logout }}>

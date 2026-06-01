@@ -62,6 +62,9 @@ from app.routers import (
 )
 from app.routers.websocket_router import router as websocket_router
 from app.routers.signal_stream_router import router as signal_stream_router
+from app.api.routes.signal_analyzer import router as signal_analyzer_api_router
+from app.api.routes.signal_analyzer_auth import router as signal_analyzer_auth_router
+
 from app.routers import tracking_router
 from app.routers import radar_router
 from app.routers import anti_drone_router
@@ -155,6 +158,10 @@ app.include_router(geospatial_router.router)
 app.include_router(crfs_router.router)
 app.include_router(websocket_router)
 app.include_router(signal_stream_router)
+app.include_router(signal_analyzer_api_router)
+app.include_router(signal_analyzer_auth_router)
+
+
 app.include_router(cdr_router.router)
 app.include_router(signal_router.router)
 
@@ -180,7 +187,20 @@ app.include_router(ws_gateway.router)
 app.include_router(radar_api.router)
 app.include_router(simulator_router.router)
 app.include_router(mode_router.router)
-app.include_router(radar_debug_router.router)
+
+
+def _background_task_done(task: asyncio.Task, name: str) -> None:
+    if task.cancelled():
+        return
+
+    exc = task.exception()
+    if exc is not None:
+        print(f"[BACKGROUND TASK] {name} failed: {exc}")
+
+
+def _start_background_task(coro: asyncio.coroutines, name: str) -> None:
+    task = asyncio.create_task(coro, name=name)
+    task.add_done_callback(lambda t: _background_task_done(t, name))
 
 
 @app.get("/healthz")
@@ -722,8 +742,13 @@ async def startup_services() -> None:
     manager.loop = asyncio.get_running_loop()
     signal_stream_hub.loop = asyncio.get_running_loop()
 
-    async with engine.begin() as conn:
-        await bootstrap_database(conn)
+    # 🔥 Database bootstrap with graceful error handling
+    try:
+        async with engine.begin() as conn:
+            await bootstrap_database(conn)
+    except Exception as exc:
+        print(f"[STARTUP] ⚠️  Database bootstrap failed: {exc}")
+        print(f"[STARTUP] Application will continue without database - some features may be unavailable")
 
     # Seed Jammer EW defaults (idempotent)
     from app.database import AsyncSessionLocal
@@ -732,18 +757,30 @@ async def startup_services() -> None:
     async with AsyncSessionLocal() as _seed_db:
         await seed_jammer_ew_defaults(_seed_db)
 
-    await initialize_runtime_services(app)
-    # threading.Thread(target=start_tcp_server, daemon=True).start()
-    threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
-    threading.Thread(target=start_vehicle_tcp_server, daemon=True).start()
-
-    asyncio.create_task(kafka_listener())
-    asyncio.create_task(fusion_broadcast_loop())
-    asyncio.create_task(radar_stream_processor())
-    asyncio.create_task(channel_manager.heartbeat_loop())
-    asyncio.create_task(redis_consumer_loop())
-    asyncio.create_task(health_monitor_loop())
-    asyncio.create_task(db_writer_loop())
+    try:
+        await initialize_runtime_services(app)
+    except Exception as exc:
+        print(f"[STARTUP] ⚠️  Runtime service initialization failed: {exc}")
+    
+    # 🔥 START TCP servers as daemon threads (non-blocking)
+    try:
+        threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
+    except Exception as exc:
+        print(f"[STARTUP] ⚠️  Signal analyzer TCP server failed to start: {exc}")
+    
+    try:
+        threading.Thread(target=start_vehicle_tcp_server, daemon=True).start()
+    except Exception as exc:
+        print(f"[STARTUP] ⚠️  Vehicle TCP server failed to start: {exc}")
+    
+    # 🔥 START background tasks (continue even if some fail)
+    _start_background_task(kafka_listener(), "kafka_listener")
+    _start_background_task(fusion_broadcast_loop(), "fusion_broadcast_loop")
+    _start_background_task(radar_stream_processor(), "radar_stream_processor")
+    _start_background_task(channel_manager.heartbeat_loop(), "channel_manager_heartbeat")
+    _start_background_task(redis_consumer_loop(), "redis_consumer_loop")
+    _start_background_task(health_monitor_loop(), "health_monitor_loop")
+    _start_background_task(db_writer_loop(), "db_writer_loop")
 
     try:
         from app.services.radar.radar_repository import radar_repository
@@ -761,15 +798,9 @@ async def startup_services() -> None:
         result = await _set_mode("SIMULATOR")
         print(f"[STARTUP] Auto-started SIMULATOR mode: {result.get('status')}")
     except Exception as exc:
-        print(f"[STARTUP] Auto-start SIMULATOR mode failed: {exc}")
-        # Fallback: start ingestion directly
-        try:
-            from app.services.radar.radar_ingestion_service import radar_ingestion
+        print(f"[STARTUP] Multi-radar auto-start failed (simulators may not be running): {exc}")
 
-            await radar_ingestion.start()
-            print("[STARTUP] Fallback: radar ingestion started directly")
-        except Exception as exc2:
-            print(f"[STARTUP] Fallback ingestion start failed: {exc2}")
+    print("[STARTUP] ✅ Application startup complete (some services may be degraded)")
 
 
 # @app.on_event("startup")

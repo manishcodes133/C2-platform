@@ -6,6 +6,7 @@ import time
 from typing import Any
 
 from app.core.signal_stream_hub import signal_stream_hub
+from app.services.signal_analyzer_service import append_samples, save_signal_record_from_tcp
 
 
 HOST = "0.0.0.0"
@@ -60,6 +61,12 @@ def _handle_client(conn: socket.socket, addr: tuple[str, int]) -> None:
                 "received_at": time.time(),
             }
             signal_stream_hub.send_from_thread(payload)
+
+            try:
+                append_samples(samples, float(meta.get("sample_rate") or 1.0))
+                save_signal_record_from_tcp(meta, samples)
+            except Exception:
+                pass
     except Exception:
         # swallow per-connection errors; client can reconnect
         pass
