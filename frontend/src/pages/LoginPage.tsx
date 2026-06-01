@@ -327,7 +327,7 @@ export default function LoginPage() {
       <div style={{ width: '100%', maxWidth: '450px', padding: '40px', borderRadius: '20px', background: cardBackground, boxShadow: isDark ? '0 20px 50px rgba(0,0,0,0.7)' : '0 20px 50px rgba(0,0,0,0.15)', display: 'flex', flexDirection: 'column', gap: '20px', borderTop: `6px solid ${primaryColor}`, transition: 'all 0.3s' }}>
 
         <div style={{ textAlign: 'center' }}>
-          <h1 style={{ margin: 0, color: primaryColor }}>C2 Platform</h1>
+          <h1 style={{ margin: 0, color: primaryColor }}> intell (l) </h1>
           <p style={{ margin: '8px 0', color: theme.colors.textSecondary }}>Sign in to start your session</p>
         </div>
 

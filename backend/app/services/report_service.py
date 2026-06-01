@@ -5,8 +5,11 @@ import tempfile
 
 from datetime import datetime, time
 
-from sqlalchemy import select, func, literal, text
+from sqlalchemy import select, func, literal, text ,case
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from datetime import datetime, timedelta
+from app.models import Alert
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import landscape, A4
@@ -128,104 +131,66 @@ async def generate_eob(period_start, period_end, eob_type, db: AsyncSession):
 # REPORTING DASHBOARD DATA
 # =========================================================
 
-async def get_reporting_dashboard_data(db: AsyncSession):
-    total_alerts = await db.scalar(select(func.count(Alert.id))) or 0
-
-    critical_alerts = await db.scalar(
-        select(func.count(Alert.id)).where(
-            func.lower(Alert.severity) == "critical"
-        )
-    ) or 0
-
-    active_incidents = await db.scalar(
-        select(func.count(Alert.id)).where(
-            Alert.status.in_(
-                ["NEW", "ACKNOWLEDGED", "IN_PROGRESS", "ACTIVE", "Active"]
-            )
-        )
-    ) or 0
-
-    connected_devices = await db.scalar(select(func.count(Asset.id))) or 0
-
-    online_devices = await db.scalar(
-        select(func.count(AssetLiveStatus.asset_id)).where(
-            AssetLiveStatus.online == True
-        )
-    ) or 0
-
-    active_missions = await db.scalar(
-        select(func.count(SopInstance.id)).where(
-            SopInstance.status.in_(["IN_PROGRESS", "ACTIVE", "Active"])
-        )
-    ) or 0
-
-    system_health = (
-        round((online_devices / connected_devices) * 100, 1)
-        if connected_devices
-        else 0
+async def get_reporting_dashboard_data(
+    db,
+    module: str | None = None,
+    severity: str | None = None,
+    status: str | None = None,
+    from_date=None,
+    to_date=None,
+):
+    filters = []
+ 
+    if module:
+        filters.append(Alert.alert_type == module)
+ 
+    if severity:
+        filters.append(Alert.severity == severity)
+ 
+    if status:
+        filters.append(Alert.status == status)
+ 
+    if from_date:
+        filters.append(Alert.created_at >= from_date)
+ 
+    if to_date:
+        filters.append(Alert.created_at <= to_date)
+ 
+    result = await db.execute(
+        select(
+            func.count(Alert.id).label("total_alerts"),
+            func.sum(case((Alert.severity == "CRITICAL", 1), else_=0)).label("critical_alerts"),
+            func.sum(case((Alert.status != "RESOLVED", 1), else_=0)).label("active_incidents"),
+        ).where(*filters)
     )
-
-    module_alerts = await get_module_alerts(db)
-    severity_data = await get_severity_distribution(db)
-    trend_data = await get_alert_trend(db)
-    alert_feed = await get_alert_feed(db)
-    reports = await get_recent_reports(db)
-    missions = await get_mission_overview(db)
-
+ 
+    row = result.one()
+ 
+    by_module_result = await db.execute(
+        select(Alert.alert_type, func.count(Alert.id))
+        .where(*filters)
+        .group_by(Alert.alert_type)
+    )
+ 
+    by_severity_result = await db.execute(
+        select(Alert.severity, func.count(Alert.id))
+        .where(*filters)
+        .group_by(Alert.severity)
+    )
+ 
     return {
-        "summaryCards": [
-            {
-                "id": "total-alerts",
-                "title": "Total Alerts",
-                "value": str(total_alerts),
-                "change": "Live DB",
-                "color": "#ef4444",
-            },
-            {
-                "id": "critical-alerts",
-                "title": "Critical Alerts",
-                "value": str(critical_alerts),
-                "change": "Live DB",
-                "color": "#f97316",
-            },
-            {
-                "id": "active-incidents",
-                "title": "Active Incidents",
-                "value": str(active_incidents),
-                "change": "Live DB",
-                "color": "#8b5cf6",
-            },
-            {
-                "id": "active-missions",
-                "title": "Active Missions",
-                "value": str(active_missions),
-                "change": "Live DB",
-                "color": "#22c55e",
-            },
-            {
-                "id": "connected-devices",
-                "title": "Connected Devices",
-                "value": str(connected_devices),
-                "change": f"{online_devices} online",
-                "color": "#3b82f6",
-            },
-            {
-                "id": "system-health",
-                "title": "System Health",
-                "value": f"{system_health}%",
-                "change": "From live status",
-                "color": "#06b6d4",
-            },
+        "totalAlerts": row.total_alerts or 0,
+        "criticalAlerts": row.critical_alerts or 0,
+        "activeIncidents": row.active_incidents or 0,
+        "alertsByModule": [
+            {"module": item[0], "count": item[1]}
+            for item in by_module_result.all()
         ],
-        "moduleAlerts": module_alerts,
-        "severityData": severity_data,
-        "trendData": trend_data,
-        "alertFeed": alert_feed,
-        "reports": reports,
-        "missions": missions,
-        "meta": {"source": "database"},
+        "alertsBySeverity": [
+            {"severity": item[0], "count": item[1]}
+            for item in by_severity_result.all()
+        ],
     }
-
 
 # =========================================================
 # MODULE ALERTS
@@ -385,6 +350,62 @@ async def get_alert_feed(db: AsyncSession):
         for row in rows
     ]
 
+
+#alerts Trends 
+async def get_alert_trend_data(
+    db,
+    module: str | None = None,
+    severity: str | None = None,
+    status: str | None = None,
+    from_date=None,
+    to_date=None,
+):
+    filters = []
+
+    # Apply date filter ONLY when user selects date
+    if from_date:
+        filters.append(Alert.created_at >= from_date)
+
+    if to_date:
+        filters.append(Alert.created_at <= to_date)
+
+    # Apply other filters ONLY when selected
+    if module:
+        filters.append(Alert.alert_type == module)
+
+    if severity:
+        filters.append(Alert.severity == severity)
+
+    if status:
+        filters.append(Alert.status == status)
+
+    # Group by day for all data
+    bucket = func.date_trunc("day", Alert.created_at).label("bucket")
+
+    query = (
+        select(
+            bucket,
+            func.count(Alert.id).label("total"),
+            func.sum(
+                case((Alert.severity == "CRITICAL", 1), else_=0)
+            ).label("critical"),
+        )
+        .where(*filters)
+        .group_by(bucket)
+        .order_by(bucket)
+    )
+
+    result = await db.execute(query)
+    rows = result.all()
+
+    return [
+        {
+            "time": row.bucket.strftime("%d %b") if row.bucket else "-",
+            "total": row.total or 0,
+            "critical": row.critical or 0,
+        }
+        for row in rows
+    ]
 
 # =========================================================
 # RECENT REPORTS

@@ -152,14 +152,23 @@ export type ReportingMeta = {
 ========================================================= */
 
 export type ReportingDashboardResponse = {
-  summaryCards: SummaryCardItem[];
+ summaryCards: SummaryCardItem[];
   moduleAlerts: ModuleAlertItem[];
   severityData: SeverityItem[];
   trendData: TrendPoint[];
   alertFeed: AlertFeedItem[];
   reports: ReportItem[];
   missions: MissionItem[];
+
+  totalAlerts?: number;
+  criticalAlerts?: number;
+  activeIncidents?: number;
+
+  alertsByModule?: any[];
+  alertsBySeverity?: any[];
+
   meta?: ReportingMeta;
+
 };
 
 /* =========================================================
@@ -230,3 +239,4 @@ export type ReportPreviewResponse = {
 
   generatedAt: string;
 };
+

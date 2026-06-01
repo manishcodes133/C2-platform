@@ -1,118 +1,282 @@
-import { mockReportingDashboardData } from "../data/mockReportingData";
-
 import {
   DashboardFilters,
   ReportingDashboardResponse,
-  CreateReportPayload,
-  GeneratedReportResponse,
 } from "../types/reporting.types";
 
-const USE_MOCK_DATA = false;
+const API_BASE_URL = "http://localhost:8000";
 
-const API_BASE_URL ="http://127.0.0.1:8000";
+function getAuthHeaders() {
+  const token =
+    localStorage.getItem("token") ||
+    localStorage.getItem("access_token") ||
+    localStorage.getItem("authToken");
 
-const REPORTING_ENDPOINTS = {
-  dashboardSummary: `${API_BASE_URL}/reports/dashboard-summary`,
-  previewReport: `${API_BASE_URL}/reports/preview`,
-  generateReport: `${API_BASE_URL}/reports/generate`,
-  reportHistory: `${API_BASE_URL}/reports/history`,
-  downloadReport: (reportId: string) =>
-    `${API_BASE_URL}/reports/${reportId}/download`,
-};
+  return {
+    Accept: "application/json",
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
 
-async function fetchJson<T>(
-  url: string,
-  options: RequestInit = {}
-): Promise<T> {
-  const response = await fetch(url, {
+function normalizeModule(module?: string) {
+  if (!module) return "";
+
+  const map: Record<string, string> = {
+    Radar: "RADAR",
+    RF: "RF_SIGNAL",
+    DF: "DIRECTION_FINDER",
+    Jammer: "JAMMER",
+    Vehicle: "VEHICLE",
+    Geofence: "GEOFENCE",
+  };
+
+  return map[module] || module.toUpperCase();
+}
+
+function normalizeSeverity(severity?: string) {
+  return severity ? severity.toUpperCase() : "";
+}
+
+function normalizeStatus(status?: string) {
+  return status ? status.toUpperCase() : "";
+}
+
+function buildDashboardQuery(filters: DashboardFilters = {}) {
+  const params = new URLSearchParams();
+
+  const module = normalizeModule(filters.module);
+  const severity = normalizeSeverity(filters.severity);
+  const status = normalizeStatus(filters.status);
+
+  if (module) params.append("module", module);
+  if (severity) params.append("severity", severity);
+  if (status) params.append("status", status);
+  if (filters.fromDate) params.append("from_date", filters.fromDate);
+  if (filters.toDate) params.append("to_date", filters.toDate);
+
+  return params.toString();
+}
+
+function getDefaultFromDate() {
+  const d = new Date();
+  d.setDate(d.getDate() - 30);
+  return d.toISOString().slice(0, 10);
+}
+
+function getDefaultToDate() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+async function fetchAlertFeed(filters: DashboardFilters) {
+  const fromDate = filters.fromDate || getDefaultFromDate();
+  const toDate = filters.toDate || getDefaultToDate();
+
+  const res = await fetch(`${API_BASE_URL}/reports/preview`, {
+    method: "POST",
+    headers: getAuthHeaders(),
     credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...(options.headers || {}),
-    },
-    ...options,
+    body: JSON.stringify({
+      fromDate,
+      toDate,
+      module: normalizeModule(filters.module),
+      severity: normalizeSeverity(filters.severity),
+      status: normalizeStatus(filters.status),
+    }),
   });
 
-  if (!response.ok) {
-    let message = `API Error: ${response.status} ${response.statusText}`;
+  if (!res.ok) return [];
 
-    try {
-      const errorData = await response.json();
-      message = errorData?.detail || errorData?.message || message;
-    } catch {
-      // ignore non-json error
-    }
+  const data = await res.json();
 
-    throw new Error(message);
-  }
-
-  return response.json() as Promise<T>;
+  return (data.previewRows || []).map((row: any, index: number) => ({
+    id: String(index + 1),
+    time: row.date_time || row.created_at || "-",
+    module: row.module || row.alert_type || "-",
+    severity: String(row.severity || "low").toLowerCase(),
+    alert: row.alert || row.alert_name || "-",
+    source: row.source || row.source_device || "-",
+    sector: row.sector || "A1",
+    status: row.status || "NEW",
+  }));
 }
+
+async function fetchReportHistory() {
+  const res = await fetch(`${API_BASE_URL}/reports/history`, {
+    method: "GET",
+    headers: getAuthHeaders(),
+    credentials: "include",
+  });
+
+  if (!res.ok) return [];
+
+  const data = await res.json();
+
+  return (data || []).slice(0, 6).map((report: any) => ({
+    id: report.reportId,
+    name: report.name || "Operational Report",
+    type: report.type || "Report",
+    generated: report.generatedAt || "-",
+    status: report.status || "GENERATED",
+    format: report.format || "PDF",
+    createdBy: "Operator",
+    downloadUrl: report.downloadUrl,
+  }));
+}
+
+function getSeverityColor(severity?: string) {
+  const key = severity?.toLowerCase();
+  if (key === "critical") return "#EF4444";
+  if (key === "high") return "#F97316";
+  if (key === "medium") return "#FACC15";
+  if (key === "low") return "#22C55E";
+  return "#11C1CA";
+}
+
+function getModuleColor(index: number) {
+  const colors = ["#11C1CA", "#EF4444", "#F97316", "#8B5CF6", "#22C55E"];
+  return colors[index % colors.length];
+}
+
+async function fetchAlertTrend(filters: DashboardFilters) {
+  const query = buildDashboardQuery(filters);
+
+  const url = query
+    ? `${API_BASE_URL}/reports/alert-trend?${query}`
+    : `${API_BASE_URL}/reports/alert-trend`;
+
+  const res = await fetch(url, {
+    method: "GET",
+    headers: getAuthHeaders(),
+    credentials: "include",
+  });
+
+  if (!res.ok) return [];
+
+  return res.json();
+}
+
 
 export async function getReportingDashboardData(
   filters: DashboardFilters = {}
 ): Promise<ReportingDashboardResponse> {
-  if (USE_MOCK_DATA) {
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    return mockReportingDashboardData;
-  }
+  const query = buildDashboardQuery(filters);
 
-  const query = new URLSearchParams();
+  const url = query
+    ? `${API_BASE_URL}/reports/dashboard-summary?${query}`
+    : `${API_BASE_URL}/reports/dashboard-summary`;
 
-  if (filters.module) query.append("module", filters.module);
-  if (filters.severity) query.append("severity", filters.severity);
-  if (filters.status) query.append("status", filters.status);
-  if (filters.fromDate) query.append("fromDate", filters.fromDate);
-  if (filters.toDate) query.append("toDate", filters.toDate);
+  console.log("📊 REPORTING DASHBOARD API:", url);
 
-  const url = query.toString()
-    ? `${REPORTING_ENDPOINTS.dashboardSummary}?${query.toString()}`
-    : REPORTING_ENDPOINTS.dashboardSummary;
-
-  return fetchJson<ReportingDashboardResponse>(url, {
+const [summaryRes, alertFeed, reports, trendData] = await Promise.all([
+  fetch(url, {
     method: "GET",
-  });
-}
-
-export async function previewReport(
-  payload: CreateReportPayload
-): Promise<any> {
-  return fetchJson<any>(REPORTING_ENDPOINTS.previewReport, {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function generateReport(
-  payload: CreateReportPayload
-): Promise<GeneratedReportResponse> {
-  return fetchJson<GeneratedReportResponse>(
-    REPORTING_ENDPOINTS.generateReport,
-    {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }
-  );
-}
-
-export async function getReportHistory(): Promise<GeneratedReportResponse[]> {
-  return fetchJson<GeneratedReportResponse[]>(
-    REPORTING_ENDPOINTS.reportHistory,
-    {
-      method: "GET",
-    }
-  );
-}
-
-export async function downloadReport(reportId: string): Promise<Blob> {
-  const response = await fetch(REPORTING_ENDPOINTS.downloadReport(reportId), {
-    method: "GET",
+    headers: getAuthHeaders(),
     credentials: "include",
-  });
+  }),
+  fetchAlertFeed(filters),
+  fetchReportHistory(),
+  fetchAlertTrend(filters),
+]);
 
-  if (!response.ok) {
-    throw new Error(`Download failed: ${response.status}`);
+  if (!summaryRes.ok) {
+    const errorText = await summaryRes.text();
+    console.error("❌ Reporting dashboard API error:", errorText);
+    throw new Error(`Failed to fetch reporting dashboard: ${summaryRes.status}`);
   }
 
-  return response.blob();
+  const data = await summaryRes.json();
+
+  const totalAlerts = data.totalAlerts || 0;
+  const criticalAlerts = data.criticalAlerts || 0;
+  const activeIncidents = data.activeIncidents || 0;
+
+  const moduleAlerts = (data.alertsByModule || []).map(
+    (item: any, index: number) => ({
+      module: item.module || item.alert_type || "UNKNOWN",
+      count: Number(item.count || 0),
+      color: getModuleColor(index),
+    })
+  );
+
+  const severityData = (data.alertsBySeverity || []).map((item: any) => {
+    const count = Number(item.count || 0);
+    const severity = String(item.severity || "low").toLowerCase();
+
+    return {
+      severity,
+      label: String(item.severity || "LOW").toUpperCase(),
+      count,
+      percentage:
+        totalAlerts > 0 ? `${Math.round((count / totalAlerts) * 100)}%` : "0%",
+      color: getSeverityColor(severity),
+    };
+  });
+
+ return {
+  summaryCards: [
+    {
+      id: "total-alerts",
+      title: "Total Alerts",
+      value: String(totalAlerts),
+      change: "Live DB",
+      color: "#EF4444",
+    },
+    {
+      id: "critical-alerts",
+      title: "Critical Alerts",
+      value: String(criticalAlerts),
+      change: "Live DB",
+      color: "#F97316",
+    },
+    {
+      id: "active-incidents",
+      title: "Active Incidents",
+      value: String(activeIncidents),
+      change: "Live DB",
+      color: "#8B5CF6",
+    },
+    {
+      id: "active-missions",
+      title: "Active Missions",
+      value: "0",
+      change: "Not connected",
+      color: "#22C55E",
+    },
+    {
+      id: "connected-devices",
+      title: "Connected Devices",
+      value: "0",
+      change: "Not connected",
+      color: "#3B82F6",
+    },
+    {
+      id: "system-health",
+      title: "System Health",
+      value: "0.0%",
+      change: "Not connected",
+      color: "#06B6D4",
+    },
+  ],
+
+  moduleAlerts,
+  severityData,
+
+  trendData,
+
+  alertFeed,
+  reports,
+  missions: [],
+
+  totalAlerts,
+  criticalAlerts,
+  activeIncidents,
+  alertsByModule: data.alertsByModule || [],
+  alertsBySeverity: data.alertsBySeverity || [],
+
+  meta: {
+    source: "Live DB",
+    generatedAt: new Date().toISOString(),
+  },
+};
 }
+
