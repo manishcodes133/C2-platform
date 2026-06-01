@@ -281,31 +281,157 @@ const result = await generateReport(payload);
             </div>
           </section>
 
-          <section style={cardStyle}>
-            <SectionTitle number={3} title="Time Range" />
+      <section style={cardStyle}>
+  <SectionTitle number={3} title=" Date & Time Range" />
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 18 }}>
-              <div>
-                <div style={labelStyle}>From Date</div>
-                <input
-                  type="date"
-                  style={inputStyle}
-                  value={form.fromDate}
-                  onChange={(e) => updateForm("fromDate", e.target.value)}
-                />
-              </div>
+  <div
+    style={{
+      display: "grid",
+      gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))",
+      gap: 20,
+      marginTop: 18,
+    }}
+  >
+    {/* FROM DATE */}
+    <div>
+      <div
+        style={{
+          ...labelStyle,
+          marginBottom: 8,
+          color: "#CFE8F3",
+          fontWeight: 600,
+          fontSize: 13,
+        }}
+      >
+        From Date & Time
+      </div>
 
-              <div>
-                <div style={labelStyle}>To Date</div>
-                <input
-                  type="date"
-                  style={inputStyle}
-                  value={form.toDate}
-                  onChange={(e) => updateForm("toDate", e.target.value)}
-                />
-              </div>
-            </div>
-          </section>
+      <input
+        type="datetime-local"
+        value={form.fromDate}
+        onChange={(e) => updateForm("fromDate", e.target.value)}
+        style={{
+          ...inputStyle,
+          width: "100%",
+          background: "rgba(255,255,255,0.05)",
+          border: "1px solid rgba(17,193,202,0.35)",
+          color: "#FFFFFF",
+          height: 52,
+          borderRadius: 12,
+          padding: "0 14px",
+          fontSize: 14,
+          fontWeight: 500,
+          outline: "none",
+          boxSizing: "border-box",
+          backdropFilter: "blur(10px)",
+          WebkitBackdropFilter: "blur(10px)",
+          boxShadow: "0 0 12px rgba(17,193,202,0.08)",
+          transition: "all 0.25s ease",
+          cursor: "pointer",
+          colorScheme: "dark",
+          appearance: "none",
+          WebkitAppearance: "none",
+        }}
+      />
+    </div>
+
+    {/* TO DATE */}
+    <div>
+      <div
+        style={{
+          ...labelStyle,
+          marginBottom: 8,
+          color: "#CFE8F3",
+          fontWeight: 600,
+          fontSize: 13,
+        }}
+      >
+        To Date & Time
+      </div>
+
+      <input
+        type="datetime-local"
+        value={form.toDate}
+        onChange={(e) => updateForm("toDate", e.target.value)}
+        style={{
+          ...inputStyle,
+          width: "100%",
+          background: "rgba(255,255,255,0.05)",
+          border: "1px solid rgba(17,193,202,0.35)",
+          color: "#FFFFFF",
+          height: 52,
+          borderRadius: 12,
+          padding: "0 14px",
+          fontSize: 14,
+          fontWeight: 500,
+          outline: "none",
+          boxSizing: "border-box",
+          backdropFilter: "blur(10px)",
+          WebkitBackdropFilter: "blur(10px)",
+          boxShadow: "0 0 12px rgba(17,193,202,0.08)",
+          transition: "all 0.25s ease",
+          cursor: "pointer",
+          colorScheme: "dark",
+          appearance: "none",
+          WebkitAppearance: "none",
+        }}
+      />
+    </div>
+  </div>
+
+  {/* QUICK FILTERS */}
+  <div
+    style={{
+      display: "flex",
+      gap: 12,
+      marginTop: 22,
+      flexWrap: "wrap",
+    }}
+  >
+    {[
+      { label: "Last 1 Hour", hours: 1 },
+      { label: "Last 6 Hours", hours: 6 },
+      { label: "Last 24 Hours", hours: 24 },
+      { label: "Last 7 Days", hours: 168 },
+    ].map((item) => (
+      <button
+        key={item.label}
+        type="button"
+        onClick={() => {
+          const now = new Date();
+
+          const past = new Date(
+            now.getTime() - item.hours * 60 * 60 * 1000
+          );
+
+          updateForm(
+            "fromDate",
+            past.toISOString().slice(0, 16)
+          );
+
+          updateForm(
+            "toDate",
+            now.toISOString().slice(0, 16)
+          );
+        }}
+        style={{
+          padding: "10px 16px",
+          borderRadius: 10,
+          border: "1px solid rgba(17,193,202,0.25)",
+          background: "rgba(17,193,202,0.08)",
+          color: "#11C1CA",
+          cursor: "pointer",
+          fontWeight: 700,
+          fontSize: 12,
+          transition: "all 0.25s ease",
+          boxShadow: "0 0 10px rgba(17,193,202,0.08)",
+        }}
+      >
+        {item.label}
+      </button>
+    ))}
+  </div>
+</section>
 
           <section style={cardStyle}>
             <SectionTitle number={4} title="Output Format" />
@@ -344,7 +470,7 @@ const result = await generateReport(payload);
             </div>
           </section>
 
-          <section style={cardStyle}>
+          {/* <section style={cardStyle}>
             <SectionTitle number={5} title="Schedule Report" />
 
             <div style={{ display: "grid", gridTemplateColumns: "180px 1fr 1fr", gap: 18 }}>
@@ -382,7 +508,7 @@ const result = await generateReport(payload);
                 />
               </div>
             </div>
-          </section>
+          </section> */}
 
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 14 }}>
             <button

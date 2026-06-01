@@ -24,6 +24,7 @@ from app.services.report_service import (
     generate_eob,
     get_reporting_dashboard_data,
     generate_report_file,
+    get_alert_trend_data,
     fetch_export_rows,
 )
 
@@ -79,14 +80,47 @@ async def planning_coverage(
 
 @router.get("/dashboard-summary")
 async def dashboard_summary(
+    module: str | None = None,
+    severity: str | None = None,
+    status: str | None = None,
+    from_date: datetime | None = None,
+    to_date: datetime | None = None,
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        return await get_reporting_dashboard_data(db)
+        return await get_reporting_dashboard_data(
+            db=db,
+            module=module,
+            severity=severity,
+            status=status,
+            from_date=from_date,
+            to_date=to_date,
+        )
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-	
-	
+   
+
+@router.get("/alert-trend")
+async def alert_trend(
+    module: str | None = None,
+    severity: str | None = None,
+    status: str | None = None,
+    from_date: datetime | None = None,
+    to_date: datetime | None = None,
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await get_alert_trend_data(
+            db=db,
+            module=module,
+            severity=severity,
+            status=status,
+            from_date=from_date,
+            to_date=to_date,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 
 @router.post("/export")
 async def export_report(
