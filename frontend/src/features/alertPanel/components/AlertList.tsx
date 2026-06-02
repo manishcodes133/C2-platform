@@ -4,14 +4,33 @@ import { useContext, useMemo, useState } from "react";
 import { Alert } from "../types/alert.types";
 import { ThemeContext } from "../../../context/ThemeContext";
 
-const tabs = ["ALL", "NEW", "ACK", "IN PROGRESS"] as const;
+// const tabs = ["ALL", "NEW", "ACK", "IN PROGRESS"] as const;
+const tabs = ["ALL", "NEW", "ACK", "IN PROGRESS", "RESOLVED"] as const;
 type TabType = (typeof tabs)[number];
+
+const severityTabs = [
+  "ALL",
+  "CRITICAL",
+  "HIGH",
+  "MEDIUM",
+  "LOW",
+] as const;
+
+type SeverityTabType = (typeof severityTabs)[number];
+
 type SortType = "priority" | "time" | "severity";
 
 type AlertListProps = {
   alerts: Alert[];
   selectedAlertId?: string;
   onSelectAlert: (alert: Alert) => void;
+};
+
+const statusRank: Record<string, number> = {
+  new: 4,
+  ack: 3,
+  "in-progress": 2,
+  resolved: 1,
 };
 
 const severityRank: Record<string, number> = {
@@ -32,8 +51,10 @@ const statusColor: Record<string, string> = {
   new: "#ef4444",
   acknowledged: "#f59e0b",
   ack: "#f59e0b",
-  "in-progress": "#22c55e",
-  in_progress: "#22c55e",
+  // "in-progress": "#22c55e",
+  "in-progress": "#2294c5",
+  // in_progress: "#22c55e",
+  in_progress: "#2294c5",
   resolved: "#22c55e",
   closed: "#64748b",
 };
@@ -51,6 +72,9 @@ export default function AlertList({
   const ui = getUI(isDark);
 
   const [activeTab, setActiveTab] = useState<TabType>("ALL");
+
+  const [activeSeverityTab, setActiveSeverityTab] = useState<SeverityTabType>("ALL");
+  
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<SortType>("priority");
   const [visibleCount, setVisibleCount] = useState(6);
@@ -75,6 +99,17 @@ export default function AlertList({
       "IN PROGRESS": normalizedAlerts.filter(
         (a) => a.status === "in-progress"
       ).length,
+      RESOLVED: normalizedAlerts.filter((a) => a.status === "resolved").length, // New tab added
+    };
+  }, [normalizedAlerts]);
+
+  const severityTabCounts = useMemo(() => {
+    return {
+      ALL: normalizedAlerts.length,
+      CRITICAL: normalizedAlerts.filter((a) => a.severity === "critical").length,
+      HIGH: normalizedAlerts.filter((a) => a.severity === "high").length,
+      MEDIUM: normalizedAlerts.filter((a) => a.severity === "medium").length,
+      LOW: normalizedAlerts.filter((a) => a.severity === "low").length,
     };
   }, [normalizedAlerts]);
 
@@ -91,6 +126,26 @@ export default function AlertList({
 
     if (activeTab === "IN PROGRESS") {
       result = result.filter((a) => a.status === "in-progress");
+    }
+
+    if (activeTab === "RESOLVED") {
+      result = result.filter((a) => a.status === "resolved");
+    }
+
+    if (activeSeverityTab === "CRITICAL") {
+      result = result.filter((a) => a.severity === "critical");
+    }
+
+    if (activeSeverityTab === "HIGH") {
+      result = result.filter((a) => a.severity === "high");
+    }
+
+    if (activeSeverityTab === "MEDIUM") {
+      result = result.filter((a) => a.severity === "medium");
+    }
+
+    if (activeSeverityTab === "LOW") {
+      result = result.filter((a) => a.severity === "low");
     }
 
     if (search.trim()) {
@@ -110,12 +165,19 @@ export default function AlertList({
     result.sort((a, b) => {
       if (sortBy === "priority") {
         return (
-          (severityRank[b.severity] || 0) - (severityRank[a.severity] || 0)
+          (statusRank[b.status] || 0) - (statusRank[a.status] || 0) ||
+          (severityRank[b.severity] || 0) - (severityRank[a.severity] || 0) ||
+          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
         );
       }
 
       if (sortBy === "severity") {
-        return a.severity.localeCompare(b.severity);
+        // return a.severity.localeCompare(b.severity);
+        return (
+          (severityRank[b.severity] || 0) - (severityRank[a.severity] || 0) ||
+          (statusRank[b.status] || 0) - (statusRank[a.status] || 0) ||
+          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+        );
       }
 
       return (
@@ -124,7 +186,8 @@ export default function AlertList({
     });
 
     return result;
-  }, [normalizedAlerts, activeTab, search, sortBy]);
+  // }, [normalizedAlerts, activeTab, search, sortBy]);
+  }, [normalizedAlerts, activeTab, activeSeverityTab, search, sortBy]);
 
   const visibleAlerts = filteredAlerts.slice(0, visibleCount);
 
@@ -177,6 +240,27 @@ export default function AlertList({
             );
           })}
         </div>
+
+        <div style={tabContainer}>
+          {severityTabs.map((tab) => {
+            const active =
+              activeSeverityTab === tab;
+
+            return (
+              <button
+                key={tab}
+                onClick={() => {
+                  setActiveSeverityTab(tab);
+                  setVisibleCount(6);
+                }}
+                style={tabStyle(active, ui)}
+              >
+                {tab} ({severityTabCounts[tab]})
+              </button>
+            );
+          })}
+        </div>
+
 
         <div style={sortLabel(ui)}>Sort by: Priority (High → Low)</div>
 
@@ -418,7 +502,8 @@ const selectBox = (ui: ReturnType<typeof getUI>) => ({
 
 const tabContainer = {
   display: "grid",
-  gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+  // gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+  gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
   gap: 8,
   marginBottom: 14,
 };

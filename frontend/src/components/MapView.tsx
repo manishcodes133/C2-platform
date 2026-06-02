@@ -1199,6 +1199,17 @@ export default function MapView({
   const defaultCenter = DELHI_CENTER;
   const [blinkOn, setBlinkOn] = useState(true);
   const [highlightedAssetId, setHighlightedAssetId] = useState<string | null>(null);
+
+  const [openPopupAlertIds, setOpenPopupAlertIds] = useState<Set<string>>(new Set());
+
+  const [alertPopupScreenPos, setAlertPopupScreenPos] = useState<{x: number, y: number} | null>(null);
+
+  const [topAlertId, setTopAlertId] = useState<string | null>(null);
+  
+  const [activeLocationKey, setActiveLocationKey] = useState<string | null>(null);
+
+  const popupRefs = useRef<Map<string, L.Popup>>(new Map());
+
   const [mapZoom, setMapZoom] = useState(13);
   const [mousePosition, setMousePosition] = useState<[number, number] | null>(
     null,
@@ -1863,14 +1874,110 @@ const [savedView, setSavedView] = useState<SavedMapView | null>(() => {
     [],
   );
 
+  const normalizeStatus = (s: string) => {
+    const up = s.toUpperCase().replace(/-/g, "_");
+    if (up === "ACK") return "ACKNOWLEDGED";
+    return up;
+  };
+
+  const displayStatus = (s: string) => {
+    const norm = normalizeStatus(s);
+    const map: Record<string, string> = {
+      NEW: "New",
+      ACKNOWLEDGED: "Acknowledged",
+      IN_PROGRESS: "In Progress",
+      RESOLVED: "Resolved",
+    };
+    return map[norm] ?? norm;
+  };
+
+  const displaySeverity = (s: string) => {
+    const norm = s.toUpperCase().trim();
+    const map: Record<string, string> = {
+      CRITICAL: "Critical",
+      HIGH: "High",
+      MEDIUM: "Medium",
+      LOW: "Low",
+    };
+    return map[norm] ?? norm;
+  };
+
+  const displayAlertType = (s: string) => {
+    return (s ?? "")
+      .replace(/_/g, " ")
+      .toLowerCase()
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+  };
+
+  const displayCreatedAt = (s: string) => {
+    if (!s) return "—";
+    const d = new Date(s);
+    if (isNaN(d.getTime())) return s;
+    return d.toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    });
+  };
+
   const alertMarkers = alerts.filter((alert) => {
-    const status = String(alert.status ?? "").toUpperCase();
+    // const status = String(alert.status ?? "").toUpperCase();
+    const status = normalizeStatus(String(alert.status ?? ""));
     return (
-      (status === "NEW" || status === "ACKNOWLEDGED") &&
+      // (status === "NEW" || status === "ACKNOWLEDGED") &&
+      (status === "NEW" || status === "ACKNOWLEDGED" || status === "IN_PROGRESS" || status === "RESOLVED") &&
+
       typeof alert.latitude === "number" &&
       typeof alert.longitude === "number"
     );
   });
+
+  const STATUS_PRIORITY = ["NEW", "ACKNOWLEDGED", "IN_PROGRESS", "RESOLVED"];
+const SEVERITY_PRIORITY = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
+
+const alertsByLocation = useMemo(() => {
+  const map = new Map<string, AlertRecord[]>();
+  alertMarkers.forEach(alert => {
+    const key = `${Number(alert.latitude).toFixed(5)}_${Number(alert.longitude).toFixed(5)}`;
+    const existing = map.get(key) ?? [];
+    existing.push(alert);
+    map.set(key, existing);
+  });
+  return map;
+}, [alertMarkers]);
+
+const topAlertByLocation = useMemo(() => {
+  const result = new Map<string, { topAlert: AlertRecord; locationAlerts: AlertRecord[] }>();
+  alertsByLocation.forEach((alerts, key) => {
+    const highestStatusIndex = Math.min(
+      ...alerts.map(a => {
+        // const idx = STATUS_PRIORITY.indexOf(String(a.status ?? "").toUpperCase());
+        const idx = STATUS_PRIORITY.indexOf(normalizeStatus(String(a.status ?? "")));
+        return idx === -1 ? 99 : idx;
+      })
+    );
+    const highestStatus = STATUS_PRIORITY[highestStatusIndex];
+    // const alertsAtTopStatus = alerts.filter(
+    //   a => String(a.status ?? "").toUpperCase() === highestStatus
+    // );
+    const alertsAtTopStatus = alerts.filter(
+      a => normalizeStatus(String(a.status ?? "")) === highestStatus
+    );
+    
+    const topAlert = alertsAtTopStatus.sort((a, b) => {
+      const ai = SEVERITY_PRIORITY.indexOf(String(a.severity ?? "").toUpperCase());
+      const bi = SEVERITY_PRIORITY.indexOf(String(b.severity ?? "").toUpperCase());
+      return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
+    })[0];
+    result.set(key, { topAlert, locationAlerts: alerts });
+  });
+  return result;
+}, [alertsByLocation]);
+
   const directionFinderAssets = visibleAssets.filter(
     (asset) => (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER",
   );
@@ -2545,6 +2652,30 @@ console.log("STATIONS:", stations);
                           </span>
                         </div>
 
+
+                        <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
+                          <span style={{ color: "#94a3b8" }}>Lat:</span>
+                          <span style={{ color: "#e2e8f0" }}>{asset.latitude?.toFixed(6) ?? "—"}</span>
+                        </div>
+
+                        <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
+                          <span style={{ color: "#94a3b8" }}>Lon:</span>
+                          <span style={{ color: "#e2e8f0" }}>{asset.longitude?.toFixed(6) ?? "—"}</span>
+                        </div>
+
+                        <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
+                          <span style={{ color: "#94a3b8" }}>FOV:</span>
+                          <span style={{ color: "#e2e8f0" }}>{asset.fov_deg != null ? `${asset.fov_deg}°` : "—"}</span>
+                        </div>
+
+                        <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
+                          <span style={{ color: "#94a3b8" }}>Created:</span>
+                          <span style={{ color: "#e2e8f0" }}>
+                            {asset.created_at ? new Date(asset.created_at).toLocaleString() : "—"}
+                          </span>
+                        </div>
+
+
                         {isJammer && (
                           <div
                             style={{
@@ -2864,7 +2995,7 @@ console.log("STATIONS:", stations);
           ))} */}
 
  <Pane name="alerts-pane" style={{ zIndex: 650 }}>
-  {showAlerts &&
+  {/* {showAlerts &&
     alertMarkers.map((alert) => {
       const status = String(alert.status ?? "").toUpperCase();
       const severity = String(alert.severity ?? "").toUpperCase();
@@ -2963,7 +3094,316 @@ console.log("STATIONS:", stations);
           </Popup>
         </CircleMarker>
       );
-    })}
+    })} */}
+
+  {showAlerts &&
+  Array.from(topAlertByLocation.entries()).map(([locationKey, { topAlert, locationAlerts }]) => {
+    const topStatus = String(topAlert.status ?? "").toUpperCase();
+    const topSeverity = String(topAlert.severity ?? "").toUpperCase();
+
+    const severityColor =
+      topSeverity === "CRITICAL" ? "#ef4444"
+      : topSeverity === "HIGH" ? "#f97316"
+      // : topSeverity === "MEDIUM" ? "#f59e0b"
+      : topSeverity === "MEDIUM" ? "#eab308"
+      : topSeverity === "LOW" ? "#84cc16"
+      : "#94a3b8";
+
+    // const isNew = topStatus === "NEW";
+    // const radius = isNew ? (blinkOn ? 13 : 7) : 8;
+
+    const isNew = topStatus === "NEW";
+    const isAck = topStatus === "ACKNOWLEDGED";
+    const isInProgress = topStatus === "IN_PROGRESS";
+    const isResolved = topStatus === "RESOLVED";
+
+    // const radius = isNew
+    //   ? (blinkOn ? 13 : 7)
+    //   : isInProgress
+    //     ? (blinkOn ? 10 : 8)
+    //     : 8;
+    const radius = isNew ? (blinkOn ? 13 : 7) : 8;
+
+    // return (
+    //   <CircleMarker
+    //     key={locationKey}
+    //     pane="alerts-pane"
+    //     center={[Number(topAlert.latitude), Number(topAlert.longitude)]}
+    //     radius={radius}
+    //     interactive={true}
+    //     bubblingMouseEvents={false}
+    //     // pathOptions={{
+    //     //   color: severityColor,
+    //     //   fillColor: severityColor,
+    //     //   fillOpacity: isNew ? 0.75 : 0.5,
+    //     //   weight: isNew ? 2.5 : 1.5,
+    //     // }}
+    //     pathOptions={{
+    //       color: severityColor,
+    //       fillColor: isResolved ? "transparent" : severityColor,
+    //       fillOpacity: isResolved ? 0 : isNew ? 0.75 : 0.5,
+    //       weight: isNew ? 2.5 : isResolved ? 2 : 1.5,
+    //       dashArray: isResolved ? "4 3" : isInProgress ? "6 3" : undefined,
+    //     }}
+
+    //     eventHandlers={{
+    //       click: (e) => {
+    //         e.originalEvent.stopPropagation();
+    //         setHighlightedAssetId(topAlert.asset_id ?? null);
+    //         e.target.openPopup();
+    //       },
+    //     }}
+    //   >
+    //     <Popup autoClose={false} closeOnClick={false}>
+    //       <div style={{
+    //         minWidth: 220,
+    //         color: "#f8fafc",
+    //         background: "rgba(15,23,42,0.96)",
+    //         padding: "12px",
+    //         borderRadius: "10px",
+    //       }}>
+    //         {locationAlerts.map((alert, index) => {
+    //           const alertSeverityColor =
+    //             String(alert.severity).toUpperCase() === "CRITICAL" ? "#ef4444"
+    //             : String(alert.severity).toUpperCase() === "HIGH" ? "#f97316"
+    //             : String(alert.severity).toUpperCase() === "MEDIUM" ? "#f59e0b"
+    //             : String(alert.severity).toUpperCase() === "LOW" ? "#84cc16"
+    //             : "#94a3b8";
+
+    //           return (
+    //             <div key={alert.id} style={{
+    //               marginBottom: index < locationAlerts.length - 1 ? 12 : 0,
+    //               paddingBottom: index < locationAlerts.length - 1 ? 12 : 0,
+    //               borderBottom: index < locationAlerts.length - 1 ? "1px solid rgba(255,255,255,0.1)" : "none",
+    //             }}>
+    //               <div style={{ fontWeight: 700, color: alertSeverityColor, marginBottom: 6 }}>
+    //                 {alert.alert_name ?? "ALERT"}
+    //               </div>
+    //               <div style={{ fontSize: 12 }}>Severity: {alert.severity}</div>
+    //               <div style={{ fontSize: 12 }}>Status: {alert.status}</div>
+    //               <div style={{ fontSize: 12 }}>Type: {alert.alert_type}</div>
+    //               <div style={{ fontSize: 12 }}>Lat: {Number(alert.latitude).toFixed(5)}</div>
+    //               <div style={{ fontSize: 12 }}>Lon: {Number(alert.longitude).toFixed(5)}</div>
+    //             </div>
+    //           );
+    //         })}
+    //       </div>
+    //     </Popup>
+    //   </CircleMarker>
+    // );
+
+    return (
+      <Fragment key={locationKey}>
+        <CircleMarker
+          pane="alerts-pane"
+          center={[Number(topAlert.latitude), Number(topAlert.longitude)]}
+          radius={radius}
+          interactive={true}
+          bubblingMouseEvents={false}
+          pathOptions={{
+            color: severityColor,
+            fillColor: isResolved ? "transparent" : severityColor,
+            // fillOpacity: isResolved ? 0 : isNew ? 0.75 : 0.5,
+            // fillOpacity: isResolved ? 0 : isInProgress ? 0 : isNew ? 0.75 : 0.55,
+            // fillOpacity: isResolved ? 0 : isInProgress ? 0 : isNew ? 0.75 : isAck ? 0.55 : 0.55,
+            fillOpacity: isResolved ? 0 : isInProgress ? 0.55 : isNew ? 0.75 : isAck ? 0.75 : 0.75,
+            
+            weight: isNew ? 2.5 : isResolved ? 2 : 1.5,
+            dashArray: isResolved ? "4 3" : isInProgress ? "6 3" : undefined,
+          }}
+          // eventHandlers={{
+          //   click: (e) => {
+          //     e.originalEvent.stopPropagation();
+          //     setHighlightedAssetId(topAlert.asset_id ?? null);
+          //   },
+          // }}
+          // eventHandlers={{
+          //   click: (e) => {
+          //     e.originalEvent.stopPropagation();
+          //     setOpenPopupAlertIds(prev => {
+          //       const next = new Set(prev);
+          //       const anyOpen = locationAlerts.some(a => prev.has(a.id));
+          //       if (anyOpen) {
+          //         locationAlerts.forEach(a => next.delete(a.id));
+          //       } else {
+          //         locationAlerts.forEach(a => next.add(a.id));
+          //       }
+          //       return next;
+          //     });
+          //   },
+          // }}
+
+          // eventHandlers={{
+          //   click: (e) => {
+          //     e.originalEvent.stopPropagation();
+          //     const anyOpen = locationAlerts.some(a => openPopupAlertIds.has(a.id));
+          //     if (anyOpen) {
+          //       setOpenPopupAlertIds(prev => {
+          //         const next = new Set(prev);
+          //         locationAlerts.forEach(a => next.delete(a.id));
+          //         return next;
+          //       });
+          //     } else {
+          //       setOpenPopupAlertIds(prev => {
+          //         const next = new Set(prev);
+          //         locationAlerts.forEach(a => next.add(a.id));
+          //         return next;
+          //       });
+                // Explicitly open all popups
+                // setTimeout(() => {
+                //   locationAlerts.forEach(a => {
+                //     popupRefs.current.get(a.id)?.openOn(mapRef.current!);
+                //   });
+                // }, 50);
+                // setTimeout(() => {
+                //   locationAlerts.forEach(a => {
+                //     const popup = popupRefs.current.get(a.id);
+                //     if (popup && mapRef.current) {
+                //       popup.openOn(mapRef.current);
+                //     }
+                //   });
+                // }, 100);
+          eventHandlers={{
+            click: (e) => {
+              e.originalEvent.stopPropagation();
+              if (activeLocationKey === locationKey) {
+                setActiveLocationKey(null);
+                setAlertPopupScreenPos(null);
+                setOpenPopupAlertIds(new Set());
+              } else {
+                const map = mapRef.current;
+                if (map) {
+                  const point = map.latLngToContainerPoint([
+                    Number(topAlert.latitude),
+                    Number(topAlert.longitude),
+                  ]);
+                  setAlertPopupScreenPos({ x: point.x, y: point.y });
+                }
+                setActiveLocationKey(locationKey);
+                setOpenPopupAlertIds(new Set(locationAlerts.map(a => a.id)));     
+                  }
+                },
+              }}
+
+        />
+        {/* {locationAlerts.map((alert) => {
+          if (!openPopupAlertIds.has(alert.id)) return null;
+          const alertSeverityColor =
+            String(alert.severity).toUpperCase() === "CRITICAL" ? "#ef4444"
+            : String(alert.severity).toUpperCase() === "HIGH" ? "#f97316"
+            // : String(alert.severity).toUpperCase() === "MEDIUM" ? "#f59e0b"
+            : String(alert.severity).toUpperCase() === "MEDIUM" ? "#eab308"
+            : String(alert.severity).toUpperCase() === "LOW" ? "#84cc16"
+            : "#94a3b8";
+          return (
+            <CircleMarker
+              key={alert.id}
+              pane="alerts-pane"
+              center={[Number(alert.latitude), Number(alert.longitude)]}
+              // // radius={0}
+              // radius={1}
+              // // interactive={false}
+              // interactive={true}
+              // pathOptions={{ opacity: 0, fillOpacity: 0 }}
+              radius={1}
+              interactive={true}
+              bubblingMouseEvents={false}
+              pathOptions={{ opacity: 0, fillOpacity: 0 }}
+            > */}
+              {/* <Popup autoClose={false} closeOnClick={false}>
+              <Popup
+                ref={(popup) => {
+                  if (popup) popupRefs.current.set(alert.id, popup);
+                }}
+                autoClose={false}
+                closeOnClick={false}
+              >
+                <div style={{
+                  minWidth: 200,
+                  color: "#f8fafc",
+                  background: "rgba(15,23,42,0.96)",
+                  padding: "12px",
+                  borderRadius: "10px",
+                  border: `1px solid ${alertSeverityColor}44`,
+                }}>
+                  <div style={{ fontWeight: 700, color: alertSeverityColor, marginBottom: 8 }}>
+                    {alert.alert_name ?? "ALERT"}
+                  </div>
+                  <div style={{ fontSize: 12 }}>Severity: {alert.severity}</div>
+                  <div style={{ fontSize: 12 }}>Status: {alert.status}</div>
+                  <div style={{ fontSize: 12 }}>Type: {alert.alert_type}</div>
+                  <div style={{ fontSize: 12 }}>Lat: {Number(alert.latitude).toFixed(5)}</div>
+                  <div style={{ fontSize: 12 }}>Lon: {Number(alert.longitude).toFixed(5)}</div>
+                </div>
+              </Popup>
+            </CircleMarker>
+          );
+        })} */}
+        {/* {locationAlerts.map((alert, index) => {
+          if (!openPopupAlertIds.has(alert.id)) return null;
+          const alertSeverityColor =
+            String(alert.severity).toUpperCase() === "CRITICAL" ? "#ef4444"
+            : String(alert.severity).toUpperCase() === "HIGH" ? "#f97316"
+            : String(alert.severity).toUpperCase() === "MEDIUM" ? "#eab308"
+            : String(alert.severity).toUpperCase() === "LOW" ? "#84cc16"
+            : "#94a3b8";
+          return (
+            <CircleMarker
+              key={`popup-${alert.id}`}
+              pane="alerts-pane"
+              center={[
+                Number(topAlert.latitude) + (index + 1) * 0.0002,
+                Number(topAlert.longitude) + (index + 1) * 0.0002,
+              ]}
+              radius={6}
+              interactive={true}
+              bubblingMouseEvents={false}
+              pathOptions={{
+                color: alertSeverityColor,
+                fillColor: alertSeverityColor,
+                fillOpacity: 0.85,
+                weight: 1.5,
+              }}
+            >
+              <Popup
+                autoClose={false}
+                closeOnClick={false}
+                eventHandlers={{
+                  remove: () => {
+                    setOpenPopupAlertIds(prev => {
+                      const next = new Set(prev);
+                      next.delete(alert.id);
+                      return next;
+                    });
+                  },
+                }}
+              >
+                <div style={{
+                  minWidth: 200,
+                  color: "#f8fafc",
+                  background: "rgba(15,23,42,0.96)",
+                  padding: "12px",
+                  borderRadius: "10px",
+                  border: `1px solid ${alertSeverityColor}44`,
+                }}>
+                  <div style={{ fontWeight: 700, color: alertSeverityColor, marginBottom: 8 }}>
+                    {alert.alert_name ?? "ALERT"}
+                  </div>
+                  <div style={{ fontSize: 12 }}>Severity: {alert.severity}</div>
+                  <div style={{ fontSize: 12 }}>Status: {alert.status}</div>
+                  <div style={{ fontSize: 12 }}>Type: {alert.alert_type}</div>
+                  <div style={{ fontSize: 12 }}>Lat: {Number(alert.latitude).toFixed(5)}</div>
+                  <div style={{ fontSize: 12 }}>Lon: {Number(alert.longitude).toFixed(5)}</div>
+                </div>
+              </Popup>
+            </CircleMarker>
+          );
+        })} */}
+
+      </Fragment>
+    );
+  })}
+  
 </Pane>
 
         {showSignals &&
@@ -3220,6 +3660,170 @@ console.log("STATIONS:", stations);
           ))}
       </MapContainer>
 
+      {/* {activeLocationKey && alertPopupScreenPos && (() => {
+        const entry = topAlertByLocation.get(activeLocationKey);
+        if (!entry) return null;
+        const { locationAlerts } = entry;
+        const visibleAlerts = locationAlerts.filter(a => openPopupAlertIds.has(a.id));
+        return (
+          // <div style={{
+          //   position: "absolute",
+          //   left: alertPopupScreenPos.x + 16,
+          //   top: alertPopupScreenPos.y - visibleAlerts.length * 20,
+          //   zIndex: 2000,
+          //   display: "flex",
+          //   flexDirection: "column",
+          //   gap: 6,
+          //   pointerEvents: "auto",
+          // }}>
+          <div style={{
+            position: "absolute",
+            left: alertPopupScreenPos.x + 16,
+            top: Math.min(
+              alertPopupScreenPos.y - visibleAlerts.length * 20,
+              window.innerHeight - 420
+            ),
+            zIndex: 2000,
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+            pointerEvents: "auto",
+            maxHeight: "70vh",
+            overflowY: "auto",
+            overflowX: "visible",
+            paddingRight: 4,
+          }}>
+            {visibleAlerts.map((alert) => {
+              const c =
+                String(alert.severity).toUpperCase() === "CRITICAL" ? "#ef4444"
+                : String(alert.severity).toUpperCase() === "HIGH" ? "#f97316"
+                : String(alert.severity).toUpperCase() === "MEDIUM" ? "#eab308"
+                : String(alert.severity).toUpperCase() === "LOW" ? "#84cc16"
+                : "#94a3b8";
+              return (
+                <div key={alert.id} style={{
+                  minWidth: 200,
+                  background: "rgba(15,23,42,0.97)",
+                  border: `1px solid ${c}66`,
+                  borderRadius: 10,
+                  padding: "10px 12px",
+                  color: "#f8fafc",
+                  fontSize: 12,
+                  position: "relative",
+                }}>
+                  <button
+                    onClick={() => setOpenPopupAlertIds(prev => {
+                      const next = new Set(prev);
+                      next.delete(alert.id);
+                      if (next.size === 0) {
+                        setActiveLocationKey(null);
+                        setAlertPopupScreenPos(null);
+                      }
+                      return next;
+                    })}
+                    style={{
+                      position: "absolute", top: 6, right: 8,
+                      background: "none", border: "none",
+                      color: "#64748b", cursor: "pointer", fontSize: 14,
+                    }}
+                  >✕</button>
+                  <div style={{ fontWeight: 700, color: c, marginBottom: 6 }}>
+                    {alert.alert_name ?? "ALERT"}
+                  </div>
+                  <div>Severity: {alert.severity}</div>
+                  <div>Status: {alert.status}</div>
+                  <div>Type: {alert.alert_type}</div>
+                  <div>Lat: {Number(alert.latitude).toFixed(5)}</div>
+                  <div>Lon: {Number(alert.longitude).toFixed(5)}</div>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()} */}
+      {activeLocationKey && alertPopupScreenPos && (() => {
+        const entry = topAlertByLocation.get(activeLocationKey);
+        if (!entry) return null;
+        const { locationAlerts } = entry;
+        const visibleAlerts = locationAlerts.filter(a => openPopupAlertIds.has(a.id));
+        // const [topAlertId, setTopAlertId] = useState<string | null>
+        (
+          visibleAlerts[0]?.id ?? null
+        );
+        return (
+          <div style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none", zIndex: 2000 }}>
+            {visibleAlerts.map((alert, index) => {
+              const c =
+                String(alert.severity).toUpperCase() === "CRITICAL" ? "#ef4444"
+                : String(alert.severity).toUpperCase() === "HIGH" ? "#f97316"
+                : String(alert.severity).toUpperCase() === "MEDIUM" ? "#eab308"
+                : String(alert.severity).toUpperCase() === "LOW" ? "#84cc16"
+                : "#94a3b8";
+              const isTop = topAlertId === alert.id;
+              const offset = index * 22;
+              return (
+                <div
+                  key={alert.id}
+                  onClick={() => setTopAlertId(alert.id)}
+                  style={{
+                    position: "absolute",
+                    left: alertPopupScreenPos.x + 16 + offset,
+                    top: alertPopupScreenPos.y - 180 + offset,
+                    width: 210,
+                    background: "rgba(15,23,42,0.97)",
+                    border: `1px solid ${c}66`,
+                    borderRadius: 10,
+                    padding: "10px 12px",
+                    color: "#f8fafc",
+                    fontSize: 12,
+                    pointerEvents: "auto",
+                    zIndex: isTop ? 100 : (visibleAlerts.length - index),
+                    cursor: isTop ? "default" : "pointer",
+                    userSelect: "none",
+                    boxShadow: isTop ? `0 0 0 1px ${c}` : "none",
+                  }}
+                >
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOpenPopupAlertIds(prev => {
+                        const next = new Set(prev);
+                        next.delete(alert.id);
+                        if (next.size === 0) {
+                          setActiveLocationKey(null);
+                          setAlertPopupScreenPos(null);
+                        }
+                        return next;
+                      });
+                    }}
+                    style={{
+                      position: "absolute", top: 6, right: 8,
+                      background: "none", border: "none",
+                      color: "#64748b", cursor: "pointer", fontSize: 14,
+                    }}
+                  >✕</button>
+                  <div style={{ fontWeight: 700, color: c, marginBottom: 6 }}>
+                    {alert.alert_name ?? "ALERT"}
+                  </div>
+                  {/* {isTop && ( */}
+                    <>
+                      {/* <div>Severity: {alert.severity}</div>
+                      <div>Status: {alert.status}</div> */}
+                      <div>Severity: {displaySeverity(String(alert.severity ?? ""))}</div>
+                      <div>Status: {displayStatus(String(alert.status ?? ""))}</div>
+                      <div>Type: {displayAlertType(String(alert.alert_type ?? ""))}</div>
+                      <div>Lat: {Number(alert.latitude).toFixed(5)}</div>
+                      <div>Lon: {Number(alert.longitude).toFixed(5)}</div>
+                      <div>Created: {displayCreatedAt(String(alert.created_at ?? ""))}</div>
+                    </>
+                  {/* )} */}
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
+
       {/* --- TACTICAL GLASS TOOLBAR (TOP HORIZONTAL) --- */}
       <div
         style={{
@@ -3265,6 +3869,13 @@ console.log("STATIONS:", stations);
             active: showRangeOverlays,
             color: "#38bdf8",
           },
+          // {
+          //   icon: CircleIcon,
+          //   title: "Coverage",
+          //   onClick: () => setShowRangeOverlays(!showRangeOverlays),
+          //   active: showRangeOverlays,
+          //   color: "#38bdf8",
+          // },
           {
             icon: Radio,
             title: "Signals",
@@ -3283,7 +3894,12 @@ console.log("STATIONS:", stations);
           {
             icon: AlertTriangle,
             title: "Alerts",
-            onClick: () => setShowAlerts(!showAlerts),
+            // onClick: () => setShowAlerts(!showAlerts),
+            onClick: () => {
+              setShowAlerts(!showAlerts);
+              setHighlightedAssetId(null);
+            },
+
             active: showAlerts,
             color: "#fb7185",
           },
