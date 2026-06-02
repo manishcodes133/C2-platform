@@ -287,7 +287,7 @@ class TcpListenerService:
             "timestamp": payload.get("timestamp"),
         }
 
-        print("🚀 Sending to Kafka:", kafka_message)
+        print("🚀 Sending to Kafkaa:", kafka_message)
 
         await asyncio.to_thread(send_to_kafka, kafka_message)
 

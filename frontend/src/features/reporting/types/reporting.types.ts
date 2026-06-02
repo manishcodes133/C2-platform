@@ -207,24 +207,19 @@ export type CreateReportPayload = {
 ========================================================= */
 
 export type GeneratedReportResponse = {
-  reportId: string;
-
-  name: string;
-
+  reportId?: string;
+  name?: string;
   type?: string;
-
-  status: ReportStatus;
-
-  format: ReportFormat;
-
+  status?: ReportStatus;
+  format?: ReportFormat;
   generatedAt?: string;
-
   createdBy?: string;
-
   downloadUrl?: string;
-
+  fileUrl?: string;
+  fileName?: string;
   message?: string;
 };
+ 
 
 /* =========================================================
    REPORT PREVIEW RESPONSE
