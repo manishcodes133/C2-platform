@@ -18,8 +18,13 @@ import uuid as _uuid
 from fastapi import HTTPException, status
 from sqlalchemy import select, text, delete
 from sqlalchemy.ext.asyncio import AsyncSession
+from geoalchemy2.elements import WKTElement
 
 from app.models import Asset, VehicleProfile
+
+
+def _make_point(lat: float, lon: float) -> WKTElement:
+    return WKTElement(f"POINT({lon} {lat})", srid=4326)
 
 
 VEHICLE_TYPES = [
@@ -43,8 +48,8 @@ async def list_vehicles(db: AsyncSession) -> list[dict]:
             a.type,
             a.status,
             a.device_code,
-            ST_Y(COALESCE(s.location, ST_SetSRID(ST_MakePoint(a.lon, a.lat), 4326))::geometry) AS latitude,
-            ST_X(COALESCE(s.location, ST_SetSRID(ST_MakePoint(a.lon, a.lat), 4326))::geometry) AS longitude,
+            ST_Y(COALESCE(s.location, a.location)::geometry) AS latitude,
+            ST_X(COALESCE(s.location, a.location)::geometry) AS longitude,
             s.speed_kmh,
             s.heading_deg,
             s.battery_pct,
@@ -84,8 +89,8 @@ async def get_vehicle(asset_id: _uuid.UUID, db: AsyncSession) -> dict:
             a.type,
             a.status,
             a.device_code,
-            ST_Y(COALESCE(s.location, ST_SetSRID(ST_MakePoint(a.lon, a.lat), 4326))::geometry) AS latitude,
-            ST_X(COALESCE(s.location, ST_SetSRID(ST_MakePoint(a.lon, a.lat), 4326))::geometry) AS longitude,
+            ST_Y(COALESCE(s.location, a.location)::geometry) AS latitude,
+            ST_X(COALESCE(s.location, a.location)::geometry) AS longitude,
             s.speed_kmh,
             s.heading_deg,
             s.battery_pct,
@@ -136,8 +141,10 @@ async def create_vehicle(data: dict, db: AsyncSession) -> dict:
         type=vtype,
         status="ACTIVE",
         device_code=data.get("device_code") or data.get("vehicle_number"),
-        lat=data.get("latitude", 28.614),
-        lon=data.get("longitude", 77.209),
+        location=_make_point(
+            data.get("latitude", 28.614),
+            data.get("longitude", 77.209),
+        ) if data.get("latitude") and data.get("longitude") else None,
     )
     db.add(asset)
     await db.flush()  # get asset.id without committing
@@ -176,8 +183,7 @@ async def update_vehicle(asset_id: _uuid.UUID, data: dict, db: AsyncSession) -> 
     if "type" in data:
         asset.type = data["type"]
     if data.get("latitude") and data.get("longitude"):
-        asset.lat = data["latitude"]
-        asset.lon = data["longitude"]
+        asset.location = _make_point(data["latitude"], data["longitude"])
 
     # Update or create profile
     profile = (

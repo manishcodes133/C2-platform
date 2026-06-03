@@ -108,20 +108,32 @@ def _resolve_or_create_asset(db, device_code: str, vehicle_type: str) -> str:
     if not normalised_type.startswith("VEHICLE_"):
         normalised_type = "VEHICLE_PATROL"   # safe default
 
-    db.execute(
-        text("""
-            INSERT INTO assets (id, name, type, status, device_code)
-            VALUES (:id, :name, :type, 'ACTIVE', :device_code)
-            ON CONFLICT (device_code) DO NOTHING
-        """),
-        {
-            "id":          new_id,
-            "name":        display_name,
-            "type":        normalised_type,
-            "device_code": device_code,
-        },
-    )
-    db.commit()
+    print(f"[ASSET CREATE] Inserting new asset: device_code={device_code!r} "
+          f"name={display_name!r} type={normalised_type} id={new_id}")
+
+    try:
+        # ON CONFLICT ON CONSTRAINT requires a full UNIQUE constraint (not a
+        # partial index). The constraint uq_assets_device_code was created by
+        # migration a1b2c3d4e5f6 and is verified at startup.
+        db.execute(
+            text("""
+                INSERT INTO assets (id, name, type, status, device_code)
+                VALUES (:id, :name, :type, 'ACTIVE', :device_code)
+                ON CONFLICT ON CONSTRAINT uq_assets_device_code DO NOTHING
+            """),
+            {
+                "id":          new_id,
+                "name":        display_name,
+                "type":        normalised_type,
+                "device_code": device_code,
+            },
+        )
+        db.commit()
+        print(f"[ASSET CREATE] Committed: device_code={device_code!r}")
+    except Exception as exc:
+        db.rollback()
+        print(f"[ASSET CREATE] ERROR inserting device_code={device_code!r}: {exc}")
+        # Fall through to re-fetch — another thread may have inserted concurrently
 
     # Re-fetch in case ON CONFLICT DO NOTHING fired (race condition)
     row = db.execute(
@@ -130,7 +142,7 @@ def _resolve_or_create_asset(db, device_code: str, vehicle_type: str) -> str:
     ).fetchone()
 
     asset_id = str(row.id) if row else str(new_id)
-    print(f"✅ Auto-created asset '{display_name}' ({normalised_type}) for device_code={device_code!r}")
+    print(f"[ASSET CREATE] Resolved asset_id={asset_id} for device_code={device_code!r}")
 
     with _cache_lock:
         _device_asset_cache[device_code] = asset_id

@@ -21,7 +21,9 @@ SCHEMA_PATCH_STATEMENTS = [
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS bearing_deg DOUBLE PRECISION",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS fov_deg DOUBLE PRECISION",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS device_code VARCHAR(100)",
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_assets_device_code ON assets(device_code) WHERE device_code IS NOT NULL",
+    # Ensure the proper full UNIQUE constraint exists (not a partial index).
+    # ON CONFLICT (device_code) requires a full constraint, not a partial index.
+    "ALTER TABLE assets ADD CONSTRAINT IF NOT EXISTS uq_assets_device_code UNIQUE (device_code)",
     # Add port column to direction_finder_profiles (was missing from original migration)
     "ALTER TABLE direction_finder_profiles ADD COLUMN IF NOT EXISTS port INTEGER",
     "ALTER TABLE jammer_profiles ADD COLUMN IF NOT EXISTS ip_address VARCHAR(64)",
@@ -81,6 +83,7 @@ async def bootstrap_database(conn: AsyncConnection) -> None:
         await _apply_schema_patches(conn)
     except Exception as exc:
         print(f"[bootstrap] Schema patches had errors (non-fatal): {exc}")
+    await _validate_critical_constraints(conn)
     await _bootstrap_base_roles(conn)
     await _bootstrap_admin_user(conn)
     await _bootstrap_operator_user(conn)
@@ -96,6 +99,53 @@ async def _apply_schema_patches(conn: AsyncConnection) -> None:
         except Exception as exc:
             await conn.execute(text("ROLLBACK TO SAVEPOINT patch_sp"))
             print(f"[bootstrap] SKIP patch (non-fatal): {str(exc)[:150]}")
+
+
+async def _validate_critical_constraints(conn: AsyncConnection) -> None:
+    """
+    Log whether critical DB constraints exist at startup.
+    Catches schema drift early — visible in uvicorn logs.
+    """
+    checks = [
+        (
+            "uq_assets_device_code",
+            """
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'assets'
+              AND constraint_name = 'uq_assets_device_code'
+              AND constraint_type = 'UNIQUE'
+            """,
+            "assets.device_code UNIQUE constraint — required for ON CONFLICT (device_code)",
+        ),
+        (
+            "direction_finder_profiles.port",
+            """
+            SELECT 1 FROM information_schema.columns
+            WHERE table_name = 'direction_finder_profiles'
+              AND column_name = 'port'
+            """,
+            "direction_finder_profiles.port column",
+        ),
+    ]
+
+    all_ok = True
+    for name, query, description in checks:
+        try:
+            r = await conn.execute(text(query))
+            exists = r.fetchone() is not None
+            status = "OK" if exists else "MISSING"
+            if not exists:
+                all_ok = False
+            print(f"[bootstrap] constraint check [{status}] {description}")
+        except Exception as exc:
+            print(f"[bootstrap] constraint check [ERROR] {description}: {exc}")
+            all_ok = False
+
+    if all_ok:
+        print("[bootstrap] All critical constraints verified OK.")
+    else:
+        print("[bootstrap] WARNING: Some constraints are missing — "
+              "run fix_device_code_constraint.py to repair.")
 
 
 async def _bootstrap_admin_user(conn: AsyncConnection) -> None:

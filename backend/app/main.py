@@ -722,18 +722,40 @@ async def startup_services() -> None:
     manager.loop = asyncio.get_running_loop()
     signal_stream_hub.loop = asyncio.get_running_loop()
 
-    async with engine.begin() as conn:
-        await bootstrap_database(conn)
+    # ── Step 1: verify DB is reachable with retry + backoff ───────────────────
+    # Handles WinError 10054 (connection reset by remote host) which asyncpg
+    # can surface on the first connection attempt on Windows / Docker Desktop.
+    from app.database import connect_with_retry
+    db_ok = await connect_with_retry(max_attempts=5, base_delay=1.0)
+    if not db_ok:
+        print("[STARTUP] WARNING: Database unreachable after retries — "
+              "bootstrap will be skipped. Check PostgreSQL service.")
 
-    # Seed Jammer EW defaults (idempotent)
+    # ── Step 2: schema bootstrap (patches + constraint validation) ────────────
+    if db_ok:
+        try:
+            async with engine.begin() as conn:
+                await bootstrap_database(conn)
+        except Exception as exc:
+            print(f"[STARTUP] bootstrap_database failed (non-fatal): {exc}")
+
+    # ── Step 3: seed Jammer EW defaults ──────────────────────────────────────
     from app.database import AsyncSessionLocal
     from app.services.jammer_ew_service import seed_jammer_ew_defaults
 
-    async with AsyncSessionLocal() as _seed_db:
-        await seed_jammer_ew_defaults(_seed_db)
+    try:
+        async with AsyncSessionLocal() as _seed_db:
+            await seed_jammer_ew_defaults(_seed_db)
+    except Exception as exc:
+        print(f"[STARTUP] seed_jammer_ew_defaults failed (non-fatal): {exc}")
 
-    await initialize_runtime_services(app)
-    # threading.Thread(target=start_tcp_server, daemon=True).start()
+    # ── Step 4: runtime services ──────────────────────────────────────────────
+    try:
+        await initialize_runtime_services(app)
+    except Exception as exc:
+        print(f"[STARTUP] initialize_runtime_services failed (non-fatal): {exc}")
+
+    # ── Step 5: background threads + tasks ───────────────────────────────────
     threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
     threading.Thread(target=start_vehicle_tcp_server, daemon=True).start()
 
@@ -747,25 +769,20 @@ async def startup_services() -> None:
 
     try:
         from app.services.radar.radar_repository import radar_repository
-
         await radar_repository.ensure_schema()
         print("[STARTUP] radar_tracks schema verified (radar_id, source)")
     except Exception as exc:
         print(f"[STARTUP] radar schema ensure failed: {exc}")
 
     # Auto-start SIMULATOR mode — connect to external simulators on 9100-9103
-    # This runs immediately so data flows without requiring UI interaction
     try:
         from app.core.mode_manager import set_mode as _set_mode
-
         result = await _set_mode("SIMULATOR")
         print(f"[STARTUP] Auto-started SIMULATOR mode: {result.get('status')}")
     except Exception as exc:
         print(f"[STARTUP] Auto-start SIMULATOR mode failed: {exc}")
-        # Fallback: start ingestion directly
         try:
             from app.services.radar.radar_ingestion_service import radar_ingestion
-
             await radar_ingestion.start()
             print("[STARTUP] Fallback: radar ingestion started directly")
         except Exception as exc2:

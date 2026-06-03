@@ -4,17 +4,16 @@ from app.schemas import AssetCreate, AssetUpdate
 
 from sqlalchemy import select, func, delete
 from sqlalchemy.ext.asyncio import AsyncSession
+from geoalchemy2.elements import WKTElement
 from app.models import Asset, DirectionFinderProfile, JammerProfile
 
 
 def _normalize_asset_type(raw_type: str | None) -> str | None:
     if raw_type is None:
         return None
-
     normalized = raw_type.strip().upper().replace("-", "_").replace(" ", "_")
     while "__" in normalized:
         normalized = normalized.replace("__", "_")
-
     condensed = normalized.replace("_", "")
     if condensed in {"DF", "DIRECTIONFINDER"}:
         return "DIRECTION_FINDER"
@@ -28,15 +27,17 @@ def _normalize_asset_type(raw_type: str | None) -> str | None:
 def _asset_projection():
     """
     Select assets joined with DF profiles.
-    Uses plain lat/lon float columns — no PostGIS required.
+    Extracts lat/lon from the PostGIS Geography column via ST_X / ST_Y.
+    WKB bytes are cast to geometry first so the accessor functions work on
+    both Geography and Geometry column types.
     """
     return select(
         Asset.id,
         Asset.name,
         Asset.type,
         Asset.status,
-        Asset.lat.label("latitude"),
-        Asset.lon.label("longitude"),
+        func.ST_Y(func.ST_GeomFromWKB(Asset.location)).label("latitude"),
+        func.ST_X(func.ST_GeomFromWKB(Asset.location)).label("longitude"),
         Asset.height_m,
         Asset.range_m,
         Asset.bearing_deg,
@@ -46,13 +47,20 @@ def _asset_projection():
     ).outerjoin(DirectionFinderProfile, DirectionFinderProfile.asset_id == Asset.id)
 
 
+def _make_point(latitude: float, longitude: float) -> WKTElement:
+    """Convert lat/lon float pair to a PostGIS WKT Geography point."""
+    return WKTElement(f"POINT({longitude} {latitude})", srid=4326)
+
+
 async def create_asset(data: AssetCreate, db: AsyncSession):
+    print(f"[ASSET CREATE] name={data.name!r} type={data.type!r} "
+          f"lat={data.latitude} lon={data.longitude} range_m={data.range_m}")
+
     asset = Asset(
         name=data.name,
         type=_normalize_asset_type(data.type),
         status=data.status,
-        lat=data.latitude,
-        lon=data.longitude,
+        location=_make_point(data.latitude, data.longitude),
         height_m=data.height_m,
         range_m=data.range_m,
         bearing_deg=data.bearing_deg,
@@ -66,7 +74,8 @@ async def create_asset(data: AssetCreate, db: AsyncSession):
     row = await db.execute(_asset_projection().where(Asset.id == asset.id))
     result = row.one()
 
-    print(f"[DB INSERT] Asset created: {result.name} (type={result.type}, lat={result.latitude}, lon={result.longitude})")
+    print(f"[DB INSERT] Asset saved: {result.name} (type={result.type}, "
+          f"lat={result.latitude}, lon={result.longitude})")
 
     from app.core.websocket_manager import manager
 
@@ -85,7 +94,6 @@ async def create_asset(data: AssetCreate, db: AsyncSession):
 
     # Operator tactical map merges position updates in real-time
     await manager.broadcast({"type": "asset_position_update", "data": payload})
-
     # Triggers a full reload on the operator map for new assets
     await manager.broadcast({"type": "asset_created", "data": payload})
 
@@ -105,8 +113,7 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
     asset.name = data.name
     asset.type = _normalize_asset_type(data.type)
     asset.status = data.status
-    asset.lat = data.latitude
-    asset.lon = data.longitude
+    asset.location = _make_point(data.latitude, data.longitude)
     asset.height_m = data.height_m
     asset.range_m = data.range_m
     asset.bearing_deg = data.bearing_deg

@@ -81,10 +81,11 @@ class Asset(Base):
     name = Column(String)
     type = Column(String)
     status = Column(String)
-    device_code = Column(String, unique=True, nullable=True, index=True)
-    # The actual DB uses plain lat/lon float columns (not PostGIS Geography)
-    lat = Column(Float)
-    lon = Column(Float)
+    device_code = Column(String, unique=True, nullable=True, index=False)
+    # PostGIS Geography point — canonical coordinate storage.
+    # lat/lon are accepted by the API layer and converted via WKTElement on write,
+    # and extracted via ST_X/ST_Y on read. No separate lat/lon DB columns.
+    location = Column(Geography("POINT", srid=4326))
     height_m = Column(Float)
     range_m = Column(Float)
     bearing_deg = Column(Float)

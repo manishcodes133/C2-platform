@@ -1,6 +1,7 @@
 import logging
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from geoalchemy2.elements import WKTElement
 from app.models import Asset, JammerProfile
 
 logger = logging.getLogger(__name__)
@@ -99,8 +100,7 @@ async def ensure_default_jammer(db: AsyncSession):
                 name="Vector Jammer Unit 1",
                 type="JAMMER",
                 status="ACTIVE",
-                lat=12.9480,
-                lon=77.5680,
+                location=WKTElement("POINT(77.5680 12.9480)", srid=4326),
             )
             db.add(jammer_asset)
             await db.flush()
