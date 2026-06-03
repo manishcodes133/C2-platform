@@ -750,12 +750,15 @@ async def startup_services() -> None:
         print(f"[STARTUP] ⚠️  Database bootstrap failed: {exc}")
         print(f"[STARTUP] Application will continue without database - some features may be unavailable")
 
-    # Seed Jammer EW defaults (idempotent)
+    # ── Step 3: seed Jammer EW defaults ──────────────────────────────────────
     from app.database import AsyncSessionLocal
     from app.services.jammer_ew_service import seed_jammer_ew_defaults
 
-    async with AsyncSessionLocal() as _seed_db:
-        await seed_jammer_ew_defaults(_seed_db)
+    try:
+        async with AsyncSessionLocal() as _seed_db:
+            await seed_jammer_ew_defaults(_seed_db)
+    except Exception as exc:
+        print(f"[STARTUP] seed_jammer_ew_defaults failed (non-fatal): {exc}")
 
     try:
         await initialize_runtime_services(app)
@@ -784,23 +787,24 @@ async def startup_services() -> None:
 
     try:
         from app.services.radar.radar_repository import radar_repository
-
         await radar_repository.ensure_schema()
         print("[STARTUP] radar_tracks schema verified (radar_id, source)")
     except Exception as exc:
         print(f"[STARTUP] radar schema ensure failed: {exc}")
 
     # Auto-start SIMULATOR mode — connect to external simulators on 9100-9103
-    # This runs immediately so data flows without requiring UI interaction
     try:
         from app.core.mode_manager import set_mode as _set_mode
-
         result = await _set_mode("SIMULATOR")
         print(f"[STARTUP] Auto-started SIMULATOR mode: {result.get('status')}")
     except Exception as exc:
-        print(f"[STARTUP] Multi-radar auto-start failed (simulators may not be running): {exc}")
-
-    print("[STARTUP] ✅ Application startup complete (some services may be degraded)")
+        print(f"[STARTUP] Auto-start SIMULATOR mode failed: {exc}")
+        try:
+            from app.services.radar.radar_ingestion_service import radar_ingestion
+            await radar_ingestion.start()
+            print("[STARTUP] Fallback: radar ingestion started directly")
+        except Exception as exc2:
+            print(f"[STARTUP] Fallback ingestion start failed: {exc2}")
 
 
 # @app.on_event("startup")

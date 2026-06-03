@@ -3057,6 +3057,60 @@ console.log("STATIONS:", stations);
           })}
 
         {/* Shapes & Overlays */}
+
+        {/* ── RADAR coverage rings ─────────────────────────────────────── */}
+        {showAssets &&
+          showRangeOverlays &&
+          visibleAssets
+            .filter((asset) => (asset.type ?? "").trim().toUpperCase() === "RADAR")
+            .map((asset) => {
+              const radiusM = getAssetCircleRadiusMeters(asset);
+              if (!radiusM) return null;
+              const center: [number, number] = [asset.latitude, asset.longitude];
+              const radarColor = "#00e5ff";
+              return (
+                <Fragment key={`radar-overlay-${asset.id}`}>
+                  {/* Outer coverage boundary */}
+                  <Circle
+                    center={center}
+                    radius={radiusM}
+                    pathOptions={{
+                      color: radarColor,
+                      weight: 2,
+                      dashArray: "6 4",
+                      fillColor: radarColor,
+                      fillOpacity: 0.04,
+                      opacity: blinkOn ? 0.9 : 0.55,
+                    }}
+                  />
+                  {/* Inner defence ring 1 — 66% */}
+                  <Circle
+                    center={center}
+                    radius={radiusM * 0.66}
+                    pathOptions={{
+                      color: radarColor,
+                      weight: 1,
+                      dashArray: "4 6",
+                      fillOpacity: 0,
+                      opacity: 0.35,
+                    }}
+                  />
+                  {/* Inner defence ring 2 — 33% */}
+                  <Circle
+                    center={center}
+                    radius={radiusM * 0.33}
+                    pathOptions={{
+                      color: radarColor,
+                      weight: 1,
+                      dashArray: "3 7",
+                      fillOpacity: 0,
+                      opacity: 0.25,
+                    }}
+                  />
+                </Fragment>
+              );
+            })}
+
         {showAssets &&
           showRangeOverlays &&
           directionFinderAssets.map((asset) => {

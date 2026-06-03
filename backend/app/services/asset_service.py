@@ -1,5 +1,7 @@
 import uuid
 from fastapi import HTTPException, status
+from app.schemas import AssetCreate, AssetUpdate
+
 from sqlalchemy import select, func, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from geoalchemy2.elements import WKTElement
@@ -10,11 +12,9 @@ from app.models import Asset, DirectionFinderProfile, JammerProfile
 def _normalize_asset_type(raw_type: str | None) -> str | None:
     if raw_type is None:
         return None
-
     normalized = raw_type.strip().upper().replace("-", "_").replace(" ", "_")
     while "__" in normalized:
         normalized = normalized.replace("__", "_")
-
     condensed = normalized.replace("_", "")
     if condensed in {"DF", "DIRECTIONFINDER"}:
         return "DIRECTION_FINDER"
@@ -70,16 +70,44 @@ async def create_asset(data, db: AsyncSession):
         fov_deg=data.fov_deg,
     )
 
+
     db.add(asset)
     await db.commit()
     await db.refresh(asset)
 
     row = await db.execute(_asset_projection().where(Asset.id == asset.id))
-    return row.one()
+    result = row.one()
+
+    print(f"[DB INSERT] Asset saved: {result.name} (type={result.type}, "
+          f"lat={result.latitude}, lon={result.longitude})")
+
+    from app.core.websocket_manager import manager
+
+    payload = {
+        "id": str(result.id),
+        "name": result.name,
+        "type": result.type,
+        "status": result.status,
+        "latitude": result.latitude,
+        "longitude": result.longitude,
+        "height_m": result.height_m,
+        "range_m": result.range_m,
+        "bearing_deg": result.bearing_deg,
+        "fov_deg": result.fov_deg,
+    }
+
+    # Operator tactical map merges position updates in real-time
+    await manager.broadcast({"type": "asset_position_update", "data": payload})
+    # Triggers a full reload on the operator map for new assets
+    await manager.broadcast({"type": "asset_created", "data": payload})
+
+    return result
 
 
 async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
-    asset = (await db.execute(select(Asset).where(Asset.id == asset_id))).scalar_one_or_none()
+    asset = (
+        await db.execute(select(Asset).where(Asset.id == asset_id))
+    ).scalar_one_or_none()
     if asset is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -106,57 +134,46 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
     await db.commit()
 
     row = await db.execute(_asset_projection().where(Asset.id == asset_id))
-
-    # from app.core.websocket_manager import manager
-
-    # await manager.broadcast({
-    #     "type": "asset_position_update",
-    #     "data": {
-    #         "id": str(asset_id),
-    #         "name": asset.name,
-    #         "type": asset.type,
-    #         "status": asset.status,
-    #         "latitude": row.latitude,
-    #         "longitude": row.longitude,
-    #         "height_m": asset.height_m,
-    #         "range_m": asset.range_m,
-    #         "bearing_deg": asset.bearing_deg,
-    #         "fov_deg": asset.fov_deg,
-    #     }
-    # })
-
-    # return row.one()
     result = row.one()
 
     from app.core.websocket_manager import manager
-    await manager.broadcast({
-        "type": "asset_position_update",
-        "data": {
-            "id": str(asset_id),
-            "name": result.name,
-            "type": result.type,
-            "status": result.status,
-            "latitude": result.latitude,
-            "longitude": result.longitude,
-            "height_m": result.height_m,
-            "range_m": result.range_m,
-            "bearing_deg": result.bearing_deg,
-            "fov_deg": result.fov_deg,
+
+    await manager.broadcast(
+        {
+            "type": "asset_position_update",
+            "data": {
+                "id": str(asset_id),
+                "name": result.name,
+                "type": result.type,
+                "status": result.status,
+                "latitude": result.latitude,
+                "longitude": result.longitude,
+                "height_m": result.height_m,
+                "range_m": result.range_m,
+                "bearing_deg": result.bearing_deg,
+                "fov_deg": result.fov_deg,
+            },
         }
-    })
+    )
 
     return result
 
 
 async def delete_asset(asset_id: uuid.UUID, db: AsyncSession):
-    asset = (await db.execute(select(Asset).where(Asset.id == asset_id))).scalar_one_or_none()
+    asset = (
+        await db.execute(select(Asset).where(Asset.id == asset_id))
+    ).scalar_one_or_none()
     if asset is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Asset not found",
         )
 
-    await db.execute(delete(DirectionFinderProfile).where(DirectionFinderProfile.asset_id == asset_id))
+    await db.execute(
+        delete(DirectionFinderProfile).where(
+            DirectionFinderProfile.asset_id == asset_id
+        )
+    )
     await db.execute(delete(JammerProfile).where(JammerProfile.asset_id == asset_id))
     await db.delete(asset)
     await db.commit()

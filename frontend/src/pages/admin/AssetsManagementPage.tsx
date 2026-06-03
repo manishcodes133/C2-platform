@@ -81,7 +81,7 @@ const FloatingInput = ({
 
 export default function AssetsManagementPage() {
   const { theme } = useTheme();
-  const [assetType, setAssetType] = useState<AssetTypeOption>("C2_NODE");
+  const [assetType, setAssetType] = useState<AssetTypeOption>("RADAR");
 
   const [name, setName] = useState("");
 
@@ -97,6 +97,7 @@ export default function AssetsManagementPage() {
   const isJammerSelected = assetType === "JAMMER";
   const isC2Selected = assetType === "C2_NODE";
   const isVehicleSelected = assetType === "VEHICLE";
+  const isRadarSelected = assetType === "RADAR";
   const isSignalAnalyzerSelected = assetType === "SIGNAL_ANALYZER";
 
   // Signal Analyzer specific fields
@@ -337,8 +338,13 @@ export default function AssetsManagementPage() {
       }
     }
 
-    if (!isVehicleSelected && !isSignalAnalyzerSelected && !validateRequired([rangeM])) {
+    if (!isVehicleSelected && !isSignalAnalyzerSelected && !isRadarSelected && !validateRequired([rangeM])) {
       setError("Circle Range (km) is mandatory.");
+      return;
+    }
+
+    if (isRadarSelected && !validateRequired([rangeM])) {
+      setError("Circle Range (km) is mandatory for Radar.");
       return;
     }
 
@@ -376,10 +382,10 @@ export default function AssetsManagementPage() {
         return;
       }
 
-      const createdAsset = await createAsset({
+      const assetPayload = {
         name: name.trim(),
         type: assetType,
-        status: isSignalAnalyzerSelected ? signalAnalyzerStatus : isC2Selected ? c2Status : "ACTIVE",
+        status: isSignalAnalyzerSelected ? signalAnalyzerStatus : (isC2Selected || isRadarSelected) ? c2Status : "ACTIVE",
         latitude: Number(latitude),
         longitude: Number(longitude),
         height_m: isC2Selected ? Number(heightM) : undefined,
@@ -391,7 +397,11 @@ export default function AssetsManagementPage() {
         ip_address: isSignalAnalyzerSelected ? ipAddress : undefined,
         port: isSignalAnalyzerSelected ? Number(port) : undefined,
         operator_id: isSignalAnalyzerSelected ? Number(operatorId) : undefined,
-      });
+      };
+      console.log("[ASSET PAYLOAD]", assetPayload);
+      const createdAsset = await createAsset(assetPayload);
+
+      console.log("[ASSET CREATED]", createdAsset.data);
 
       if (isDirectionFinderSelected) {
         try {
@@ -616,6 +626,17 @@ export default function AssetsManagementPage() {
       setError("Height, Bearing, and FOV are mandatory for C2 Node.");
       return;
     }
+      else if (
+      !isRadarSelected &&
+      !validateRequired([
+        editingHeightM,
+        editingBearingDeg,
+        editingFovDeg,
+      ])
+    ) {
+      setError("Height, Bearing, and FOV are mandatory for C2 Node.");
+      return;
+    }
 
     if (!validateRequired([editingRangeM])) {
       setError("Circle Range (km) is mandatory.");
@@ -630,7 +651,7 @@ export default function AssetsManagementPage() {
       await updateAsset(assetId, {
         name: editingName.trim(),
         type: assetType,
-        status: isC2Selected ? editingC2Status : "ACTIVE",
+        status: (isC2Selected || isRadarSelected) ? editingC2Status : "ACTIVE",
         latitude: Number(editingLatitude),
         longitude: Number(editingLongitude),
         height_m: isC2Selected ? Number(editingHeightM) : undefined,
@@ -936,6 +957,16 @@ export default function AssetsManagementPage() {
                       <option value="3">3</option>
                     </select>
                   </div>
+                </>
+              )}
+
+                 {/* ===================== RADAR ===================== */}
+              {isRadarSelected && (
+                <>
+                  <select value={c2Status} onChange={(e) => setC2Status(e.target.value)} >
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="INACTIVE">INACTIVE</option>
+                  </select>
                 </>
               )}
 
