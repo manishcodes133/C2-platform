@@ -126,6 +126,8 @@ async def kafka_listener():
                     "data": result
                 })
 
+            print("reeee", result)
+
             update_station(result)
             triangulation_result = triangulate()
             print("TRIANGULATION RESULT:", triangulation_result)

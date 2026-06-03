@@ -18,14 +18,14 @@ MIN_CROSS_ANGLE_DEG = 10
 MAX_SIGNAL_AGE_SEC = 10
 
 
-STALE_TIMEOUT_SEC = 30
+STALE_TIMEOUT_SEC = 2
 # =========================================================
 # Store normalized station data
 # =========================================================
 
 def update_station(data: dict):
 
-    # latest_bearings = {}
+    global latest_bearings
 
     if "system_id" not in data:
         return
@@ -72,6 +72,8 @@ def update_station(data: dict):
 
     print("📡 UPDATED STATIONS:")
     print(latest_bearings)
+
+    return latest_bearings
 
 
 # =========================================================
@@ -197,6 +199,33 @@ def centroid_changed(new_centroid):
 # =========================================================
 
 def triangulate():
+    # latest_bearings = update_station()
+
+    print("CACHE BEFORE CLEANUP:", latest_bearings)
+
+    now = datetime.now(timezone.utc)
+
+    for sid in list(latest_bearings.keys()):
+        station = latest_bearings[sid]
+
+        try:
+            ts = datetime.fromisoformat(station["timestamp"])
+
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+
+            age = (now - ts).total_seconds()
+
+            print(f"⏱ {sid} age = {age}")
+
+            if age > STALE_TIMEOUT_SEC:
+                print(f"🗑 Removing stale station: {sid}")
+                del latest_bearings[sid]
+
+        except Exception as e:
+            print("❌ CLEANUP ERROR:", e)
+
+    print("CACHE AFTER CLEANUP:", latest_bearings)
 
     stations = list(latest_bearings.values())
 

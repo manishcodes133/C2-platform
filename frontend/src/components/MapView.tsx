@@ -999,6 +999,160 @@ function injectAnim() {
  
 
 
+// function DFLines({
+//   stations,
+//   systemIds,
+//   triangulation,
+//    showOverlay,
+// }: {
+//   stations: Station[];
+//   systemIds: string[];
+//   triangulation: BackendTriangulation | null;
+//   showOverlay: boolean;
+// }) {
+//   const map = useMap();
+//   const groupRef = useRef<L.LayerGroup | null>(null);
+
+//  useEffect(() => {
+//   injectAnim();
+
+//   // if (groupRef.current) {
+//   //   // map.removeLayer(groupRef.current);
+
+//   //   groupRef.current.clearLayers();
+//   // map.removeLayer(groupRef.current);
+//   // groupRef.current = null;
+//   // }
+//   //  if (groupRef.current) {
+//   //   map.removeLayer(groupRef.current);
+//   // }
+
+//   // const group = L.layerGroup().addTo(map);
+//   // groupRef.current = group;
+
+//   if (!groupRef.current) {
+//   groupRef.current = L.layerGroup().addTo(map);
+// }
+
+// const group = groupRef.current;
+
+// // clear existing drawings
+// group.clearLayers();
+
+//   // ONLY DRAW WHEN ENABLED
+//   if (showOverlay) {
+
+//     // -----------------------------------
+//     // Bearing Lines
+//     // -----------------------------------
+
+//     stations.forEach((st) => {
+//       if (isNaN(st.bearing)) return;
+
+//       const color = systemColor(st.system_id, systemIds);
+
+//       const coords = getBearingLine(
+//         st.lat,
+//         st.lon,
+//         st.bearing,
+//         150,
+//       );
+
+//       const line = L.polyline(coords, {
+//         color,
+//         weight: 2.5,
+//         opacity: 0.9,
+//         dashArray: "8 5",
+//       });
+
+//       line.on("add", () => {
+//         const el = (line as any)._path as SVGPathElement;
+
+//         if (el) {
+//           el.classList.add("df-line");
+//         }
+//       });
+
+//       line.addTo(group);
+//     });
+
+//     // -----------------------------------
+//     // Triangulation
+//     // -----------------------------------
+
+//     if (triangulation) {
+
+//       triangulation.intersections.forEach((pt) => {
+
+//         L.circleMarker([pt.lat, pt.lon], {
+//           radius: 6,
+//           color: "#facc15",
+//           fillColor: "#facc15",
+//           fillOpacity: 0.9,
+//           weight: 2,
+//         })
+//           .bindTooltip("RF Intersection")
+//           .addTo(group);
+//       });
+
+//       const ellipse = triangulation.ellipse;
+
+//       // @ts-ignore
+//       const rfEllipse = L.ellipse(
+//         [
+//           triangulation.centroid.lat,
+//           triangulation.centroid.lon,
+//         ],
+//         [
+//           ellipse.major_axis_m/6,
+//           ellipse.minor_axis_m/6,
+//         ],
+//         ellipse.angle_deg,
+//         {
+//           color: "#60a5fa",
+//           weight: 0,  //dashed line
+//           fillColor: "#60a5fa",
+//           fillOpacity: 0.15,
+//           dashArray: "12 8",
+//         },
+//       );
+
+//       rfEllipse.addTo(group);
+
+//       if (triangulation.intersections.length >= 3) {
+
+//         L.polygon(
+//           triangulation.intersections.map((p) => [
+//             p.lat,
+//             p.lon,
+//           ]),
+//           {
+//             color: "#ef4444",
+//             weight: 1.5,
+//             fillColor: "#ef4444",
+//             fillOpacity: 0.07,
+//           },
+//         ).addTo(group);
+//       }
+//     }
+//   }
+
+//   return () => {
+//     //  group.clearLayers();
+//     // map.removeLayer(group);
+//   };
+
+// }, [
+//   stations,
+//   systemIds,
+//   triangulation,
+//   showOverlay,
+//   map,
+// ]);
+
+// return null;
+// }
+
 function DFLines({
   stations,
   systemIds,
@@ -1017,11 +1171,7 @@ function DFLines({
   injectAnim();
 
   if (groupRef.current) {
-    // map.removeLayer(groupRef.current);
-
-    groupRef.current.clearLayers();
-  map.removeLayer(groupRef.current);
-  groupRef.current = null;
+    map.removeLayer(groupRef.current);
   }
 
   const group = L.layerGroup().addTo(map);
@@ -1092,13 +1242,13 @@ function DFLines({
           triangulation.centroid.lon,
         ],
         [
-          ellipse.major_axis_m/6,
-          ellipse.minor_axis_m/6,
+          ellipse.major_axis_m,
+          ellipse.minor_axis_m,
         ],
         ellipse.angle_deg,
         {
           color: "#60a5fa",
-          weight: 0,  //dashed line
+          weight: 1,
           fillColor: "#60a5fa",
           fillOpacity: 0.15,
           dashArray: "12 8",
@@ -1126,7 +1276,6 @@ function DFLines({
   }
 
   return () => {
-     group.clearLayers();
     map.removeLayer(group);
   };
 
@@ -1243,7 +1392,7 @@ export default function MapView({
 
     if (
       !ts ||
-      now - ts > 1000
+      now - ts > 2000
     ) {
       return null;
     }
