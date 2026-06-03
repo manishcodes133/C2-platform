@@ -23,25 +23,31 @@ export default function ModuleAlerts({
   );
 
   return (
-    <div
-      style={{
-        borderRadius: 16,
-        border: `1px solid ${theme.colors.border}`,
-        background: isDark
-          ? "linear-gradient(180deg, rgba(15,30,48,0.96), rgba(8,20,34,0.96))"
-          : theme.colors.surface,
-        padding: 16,
-        minHeight: 300,
-      }}
-    >
+  <div
+ style={{
+  height: "100%",
+  display: "flex",
+  flexDirection: "column",
+  overflow: "hidden",
+  borderRadius: 16,
+  border: `1px solid ${theme.colors.border}`,
+  background: isDark
+    ? "linear-gradient(180deg, rgba(15,30,48,0.96), rgba(8,20,34,0.96))"
+    : theme.colors.surface,
+  padding: 16,
+}}
+>
       {/* HEADER */}
       <div
         style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: 18,
-        }}
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "center",
+  marginBottom: 12,
+  paddingBottom: 12,
+  borderBottom: `1px solid ${theme.colors.border}`,
+  flexShrink: 0,
+}}
       >
         <div>
           <div
@@ -99,12 +105,20 @@ export default function ModuleAlerts({
       </div>
 
       {/* MODULE CARDS */}
-      <div
-        style={{
-          display: "grid",
-          gap: 12,
-        }}
-      >
+<div
+  className="tactical-scroll"
+  style={{
+    flex: 1,
+    minHeight: 0,
+    overflowY: "auto",
+    overflowX: "hidden",
+    paddingRight: 6,
+    display: "grid",
+    gap: 12,
+    alignContent: "start",
+    scrollbarWidth: "thin",
+  }}
+>
         {safeData.map((item) => {
           const percentage =
             totalAlerts > 0
@@ -124,14 +138,17 @@ export default function ModuleAlerts({
               }}
             >
               {/* TOP ROW */}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: 8,
-                }}
-              >
+            <div
+  style={{
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 12,
+    paddingBottom: 12,
+    borderBottom: `1px solid ${theme.colors.border}`,
+    flexShrink: 0,
+  }}
+>
                 <div
                   style={{
                     display: "flex",

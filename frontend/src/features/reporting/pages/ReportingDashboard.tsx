@@ -1,8 +1,10 @@
-import { useCallback, useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+
 import Sidebar from "../../../components/layout/Sidebar";
 import Topbar from "../../../components/layout/Topbar";
 import { ThemeContext } from "../../../context/ThemeContext";
-import { useNavigate } from "react-router-dom";
+
 import FilterBar from "../components/FilterBar";
 import SummaryCards from "../components/SummaryCards";
 import ModuleAlerts from "../components/ModuleAlerts";
@@ -13,7 +15,12 @@ import ReportsList from "../components/ReportsList";
 import MissionOverview from "../components/MissionOverview";
 import ExportPanel from "../components/ExportPanel";
 
-import { getReportingDashboardData } from "../services/reportingApi";
+import {
+  getAlertTrendData,
+  getReportHistory,
+  getReportingDashboardData,
+} from "../services/reportingApi";
+
 import {
   DashboardFilters,
   ReportingDashboardResponse,
@@ -22,33 +29,86 @@ import {
 export default function ReportingDashboard() {
   const { theme, mode } = useContext(ThemeContext);
   const isDark = mode === "dark";
-
-  const [isSidebarExpanded, setSidebarExpanded] = useState(false); //   const [activeRange, setActiveRange] = useState<TimeRange>("Last 24H");
-  const [data, setData] = useState<ReportingDashboardResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [filters, setFilters] = useState<DashboardFilters>({});
   const navigate = useNavigate();
+
+  const [isSidebarExpanded, setSidebarExpanded] = useState(false);
+  const [data, setData] = useState<ReportingDashboardResponse | null>(null);
+  const [filters, setFilters] = useState<DashboardFilters>({});
+  const [loading, setLoading] = useState(false);
+
+  const styles = useMemo(() => {
+    const panelBg = isDark
+      ? "linear-gradient(180deg, rgba(15,30,48,0.96), rgba(8,20,34,0.96))"
+      : "rgba(255,255,255,0.94)";
+
+    const pageBg = isDark
+      ? "radial-gradient(circle at top left, rgba(17,193,202,0.09), transparent 30%), linear-gradient(180deg, #071120 0%, #06101d 100%)"
+      : "linear-gradient(180deg, #f8fafc 0%, #eef4fb 100%)";
+
+    const cardShell = {
+      borderRadius: 18,
+      border: `1px solid ${theme.colors.border}`,
+      background: panelBg,
+      boxShadow: isDark
+        ? "0 18px 45px rgba(0,0,0,0.28)"
+        : "0 14px 36px rgba(15,23,42,0.08)",
+      overflow: "hidden",
+      minWidth: 0,
+    } as const;
+
+    return {
+      pageBg,
+      cardShell,
+      scrollableCard: {
+        ...cardShell,
+        height: 430,
+        minHeight: 430,
+        maxHeight: 430,
+      } as const,
+     chartCard: {
+  ...cardShell,
+  height: 390,
+  minHeight: 390,
+  maxHeight: 390,
+  overflow: "hidden",
+} as const,
+    };
+  }, [isDark, theme.colors.border]);
 
   const loadDashboard = useCallback(
     async (appliedFilters: DashboardFilters = {}) => {
       try {
         setLoading(true);
 
-        const response = await getReportingDashboardData(appliedFilters);
+        const [dashboardResponse, trendResponse, reportsResponse] =
+          await Promise.all([
+            getReportingDashboardData(appliedFilters),
+            getAlertTrendData(appliedFilters),
+            getReportHistory(),
+          ]);
 
-        setData(response);
+        setData({
+          ...dashboardResponse,
+          trendData: trendResponse || [],
+          reports: reportsResponse || [],
+        });
       } catch (error) {
         console.error("Dashboard Load Error:", error);
       } finally {
         setLoading(false);
       }
     },
-    [],
+    []
   );
 
   useEffect(() => {
     loadDashboard({});
   }, [loadDashboard]);
+
+  const handleApplyFilters = (newFilters: DashboardFilters) => {
+    setFilters(newFilters);
+    loadDashboard(newFilters);
+  };
 
   return (
     <div
@@ -59,7 +119,6 @@ export default function ReportingDashboard() {
         background: theme.colors.background,
         color: theme.colors.textPrimary,
         overflow: "hidden",
-        transition: "background 0.25s ease, color 0.25s ease",
       }}
     >
       <aside
@@ -80,17 +139,16 @@ export default function ReportingDashboard() {
         <Sidebar isExpanded={isSidebarExpanded} />
       </aside>
 
-     <main
-  style={{
-    flex: 1,
-    width: "100%",
-    height: "100vh",
-    overflow: "hidden",
-    display: "flex",
-    flexDirection: "column",
-    minWidth: 0,
-  }}
->
+      <main
+        style={{
+          flex: 1,
+          height: "100vh",
+          overflow: "hidden",
+          display: "flex",
+          flexDirection: "column",
+          minWidth: 0,
+        }}
+      >
         <Topbar
           isSidebarVisible={isSidebarExpanded}
           onToggleSidebar={() => setSidebarExpanded((prev) => !prev)}
@@ -100,94 +158,101 @@ export default function ReportingDashboard() {
           style={{
             flex: 1,
             overflowY: "auto",
+            scrollbarWidth: "thin",
             padding: "18px 22px 28px",
-            background: isDark
-              ? "radial-gradient(circle at top left, rgba(17,193,202,0.09), transparent 30%), linear-gradient(180deg, #071120 0%, #06101d 100%)"
-              : "linear-gradient(180deg, #f8fafc 0%, #eef4fb 100%)",
+            background: styles.pageBg,
           }}
         >
-      <div
-  style={{
-    marginBottom: 18,
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 12,
-    width: "100%",
-  }}
->
-  <div style={{ minWidth: 0 }}>
-    <h1
-      style={{
-        margin: 0,
-        fontSize: 24,
-        fontWeight: 900,
-        color: theme.colors.textPrimary,
-        letterSpacing: "-0.4px",
-      }}
-    >
-      Reporting Dashboard
-    </h1>
-  </div>
+          <header
+            style={{
+              marginBottom: 18,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 14,
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <h1
+                style={{
+                  margin: 0,
+                  fontSize: 24,
+                  fontWeight: 900,
+                  color: theme.colors.textPrimary,
+                  letterSpacing: "-0.4px",
+                }}
+              >
+                Reporting Dashboard
+              </h1>
 
-  <div
-    style={{
-      display: "flex",
-      alignItems: "center",
-      gap: 12,
-      flexShrink: 0,
-    }}
-  >
-    <button
-      onClick={() => navigate("/operator/reporting/create")}
-      style={{
-        height: 44,
-        padding: "0 18px",
-        borderRadius: 12,
-        border: `1px solid ${theme.colors.primary}`,
-        background: `linear-gradient(135deg, ${theme.colors.primary}, rgba(37,99,235,0.85))`,
-        color: "#ffffff",
-        fontWeight: 900,
-        fontSize: 13,
-        cursor: "pointer",
-        whiteSpace: "nowrap",
-        boxShadow: isDark
-          ? `0 0 24px ${
-              theme.colors.primaryGlow || "rgba(17,193,202,0.35)"
-            }`
-          : "0 10px 24px rgba(37,99,235,0.18)",
-      }}
-    >
-      + Create Report
-    </button>
+              <p
+                style={{
+                  margin: "6px 0 0",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  color: theme.colors.textSecondary,
+                }}
+              >
+                Live operational reports, alerts, severity and trend analytics.
+              </p>
+            </div>
 
-    {loading && (
-      <div
-        style={{
-          fontSize: 12,
-          color: theme.colors.primary,
-          fontWeight: 700,
-          padding: "8px 12px",
-          borderRadius: 999,
-          border: `1px solid ${theme.colors.border}`,
-          background: isDark
-            ? "rgba(17,193,202,0.08)"
-            : "rgba(255,255,255,0.8)",
-          whiteSpace: "nowrap",
-        }}
-      >
-        Syncing...
-      </div>
-    )}
-  </div>
-</div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 12,
+                flexShrink: 0,
+              }}
+            >
+              {loading && (
+                <div
+                  style={{
+                    fontSize: 12,
+                    color: theme.colors.primary,
+                    fontWeight: 800,
+                    padding: "8px 12px",
+                    borderRadius: 999,
+                    border: `1px solid ${theme.colors.border}`,
+                    background: isDark
+                      ? "rgba(17,193,202,0.08)"
+                      : "rgba(255,255,255,0.85)",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Syncing...
+                </div>
+              )}
+
+              <button
+                onClick={() => navigate("/operator/reporting/create")}
+                style={{
+                  height: 44,
+                  padding: "0 18px",
+                  borderRadius: 12,
+                  border: `1px solid ${theme.colors.primary}`,
+                  background: `linear-gradient(135deg, ${theme.colors.primary}, rgba(37,99,235,0.85))`,
+                  color: "#ffffff",
+                  fontWeight: 900,
+                  fontSize: 13,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  boxShadow: isDark
+                    ? `0 0 24px ${
+                        theme.colors.primaryGlow || "rgba(17,193,202,0.35)"
+                      }`
+                    : "0 10px 24px rgba(37,99,235,0.18)",
+                }}
+              >
+                + Create Report
+              </button>
+            </div>
+          </header>
 
           <FilterBar
             filters={filters}
-            onApplyFilters={(newFilters) => {
-              setFilters(newFilters);
-              loadDashboard(newFilters);
-            }}
+            onApplyFilters={handleApplyFilters}
             onRefresh={() => loadDashboard(filters)}
           />
 
@@ -195,49 +260,77 @@ export default function ReportingDashboard() {
             <div
               style={{
                 height: 360,
-                borderRadius: 16,
+                borderRadius: 18,
                 border: `1px solid ${theme.colors.border}`,
                 background: theme.colors.surface,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
                 color: theme.colors.textSecondary,
-                fontWeight: 700,
+                fontWeight: 800,
               }}
             >
               Loading Reporting Dashboard...
             </div>
           ) : (
-            <>
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               <SummaryCards cards={data.summaryCards} />
+
               <div
                 style={{
                   display: "grid",
                   gridTemplateColumns:
-                    "minmax(280px, 1.1fr) minmax(280px, 1fr) minmax(420px, 1.7fr)",
-                  gap: 14,
-                  marginBottom: 14,
+                    "repeat(auto-fit, minmax(320px, 1fr))",
+                  gap: 16,
+                  alignItems: "stretch",
                 }}
               >
-                <ModuleAlerts data={data.moduleAlerts} />
-                <SeverityChart data={data.severityData} />
-                <AlertTrend data={data.trendData} />
+                <div style={styles.chartCard}>
+                  <ModuleAlerts data={data.moduleAlerts} />
+                </div>
+
+                <div style={styles.chartCard}>
+                  <SeverityChart data={data.severityData} />
+                </div>
+
+                <div style={styles.chartCard}>
+                  <AlertTrend data={data.trendData} />
+                </div>
               </div>
+
               <div
                 style={{
                   display: "grid",
                   gridTemplateColumns:
-                    "minmax(520px, 1.45fr) minmax(360px, 1fr)",
-                  gap: 14,
-                  marginBottom: 14,
+                    "minmax(520px, 1.35fr) minmax(380px, 1fr)",
+                  gap: 16,
+                  alignItems: "stretch",
                 }}
               >
-                <AlertFeed data={data.alertFeed} />
-                <ReportsList data={data.reports} />
+                <div style={styles.scrollableCard}>
+                  <AlertFeed data={data.alertFeed} />
+                </div>
+
+                <div style={styles.scrollableCard}>
+                  <ReportsList data={data.reports} />
+                </div>
               </div>
-              <MissionOverview data={data.missions} />
-              <ExportPanel />
-            </>
+
+              <div
+                style={{
+                  ...styles.cardShell,
+                  height: 340,
+                  minHeight: 340,
+                  maxHeight: 340,
+                }}
+              >
+                <MissionOverview data={data.missions} />
+              </div>
+
+              <div style={styles.cardShell}>
+                <ExportPanel />
+              </div>
+            </div>
           )}
         </section>
       </main>

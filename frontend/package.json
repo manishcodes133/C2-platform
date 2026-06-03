@@ -44,9 +44,9 @@
   "devDependencies": {
     "@types/leaflet": "^1.9.21",
     "@types/plotly.js": "^3.0.10",
-    "@types/react": "^18.3.28",
+    "@types/react": "18.3.28",
     "@types/react-datepicker": "^6.2.0",
-    "@types/react-dom": "^18.2.19",
+    "@types/react-dom": "18.2.19",
     "@types/react-plotly.js": "^2.6.4",
     "@vitejs/plugin-react": "^5.2.0",
     "typescript": "^5.9.3",

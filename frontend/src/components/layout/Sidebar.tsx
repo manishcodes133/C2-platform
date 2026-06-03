@@ -173,7 +173,7 @@ export default function Sidebar({
     ) : null;
 
   return (
-    <div
+  <div
       style={{
         width: isExpanded ? 260 : 68,
         height: "100%",
@@ -187,53 +187,31 @@ export default function Sidebar({
         borderRight: `1px solid ${theme.colors.border}`,
       }}
     >
-      <div
-        style={{
-          padding: isExpanded ? "20px" : "16px 8px",
-          borderBottom: `1px solid ${theme.colors.border}`,
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: 10,
-          minHeight: isExpanded ? 104 : 72,
-          boxSizing: "border-box",
-        }}
-      >
-        <img
-          src={branding.sidebarLogoSrc}
-          alt={branding.logoAlt}
-          style={{
-            height: isExpanded ? 44 : 34,
-            maxWidth: isExpanded ? 120 : 42,
-            objectFit: "contain",
-            filter: "drop-shadow(0 0 8px rgba(17,193,202,0.6))",
-            transition: "all 0.25s ease",
-          }}
-        />
-
-        {isExpanded && (
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 18,
-              height: 18,
-              borderRadius: "50%",
-              border: `1px solid ${ACCENT}`,
-              color: ACCENT,
-              fontSize: 10,
-              fontWeight: 700,
-              textShadow: "0 0 6px rgba(17,193,202,0.6)",
-              boxShadow: "0 0 6px rgba(17,193,202,0.5)",
-              background: "rgba(17,193,202,0.08)",
-            }}
-          >
-            i
-          </span>
-        )}
-      </div>
-
+  <div
+  style={{
+    padding: isExpanded ? "20px 16px" : "12px 6px",
+    borderBottom: `1px solid ${theme.colors.border}`,
+    display: "flex",
+    justifyContent: "center",
+    alignItems: "center",
+    minHeight: isExpanded ? 110 : 80,
+    boxSizing: "border-box",
+  }}
+>
+  <img
+    src="/s3tel_logo_original.png"
+    alt="S3Tel Logo"
+    style={{
+      width: isExpanded ? "90%" : 52,
+      height: "auto",
+      maxWidth: "220px",
+      objectFit: "contain",
+      filter: "drop-shadow(0 0 8px rgba(17,193,202,0.6))",
+      transition: "all 0.25s ease",
+    }}
+  />
+</div>
+ 
       <div
         style={{
           flex: 1,
@@ -254,7 +232,7 @@ export default function Sidebar({
             {navItem("/admin/geofences", "Geofences", Map)}
           </>
         )}
-
+ 
         {user?.role === "OPERATOR" && (
           <>
             {sectionTitle("OPERATOR")}
@@ -270,19 +248,19 @@ export default function Sidebar({
             {navItem("/operator/reporting", "Reporting Dashboard", BarChart3)}
           </>
         )}
-
+ 
         {hasPermission("crfs:read") &&
           navItem("/cellular/interception", "Cellular Interception", Signal)}
-
+ 
         {hasPermission("crfs:read") &&
           navItem("/operator/df-intelligence", "DF Intelligence", Antenna)}
-
+ 
         {navItem("/operator/vehicle-tracking", "Vehicle Tracking", Truck)}
-
+ 
         {navItem("/operator/radar", "Radar", ScanLine)}
-
+ 
         {navItem("/operator/jammer", "(i) Jammer", Crosshair)}
-
+ 
         {hasPermission("jammer:write") &&
           navItem("/jammer/control", "Jammer Control", Zap)}
       </div>
