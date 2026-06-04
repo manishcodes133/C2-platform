@@ -224,7 +224,7 @@ export default function ModuleAlerts({
                     color: theme.colors.textSecondary,
                   }}
                 >
-                  Alert 
+                  Alert Share
                 </span>
 
                 <span
