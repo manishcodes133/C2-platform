@@ -11,6 +11,11 @@ from app.integrations.tcp_listener.models import TcpIncomingMessage
 from app.logging_config import logger
 from app.models import Alert
 
+
+from sqlalchemy import update, select
+from app.models import Asset, DirectionFinderProfile
+
+
 from app.integrations.kafka.kafka_producer import send_to_kafka
 
 
@@ -225,7 +230,35 @@ class TcpListenerService:
             self._client_reader = None
             self._client_writer = None
 
+
+    
+    async def set_df_status(self, system_id: str, status: str):
+        async with AsyncSessionLocal() as db:
+
+            asset_id = await db.scalar(
+                select(DirectionFinderProfile.asset_id)
+                .where(
+                    DirectionFinderProfile.network_node_id == system_id
+                )
+            )
+
+            if not asset_id:
+                print(f"No asset mapped to {system_id}")
+                return
+
+            await db.execute(
+                update(Asset)
+                .where(Asset.id == asset_id)
+                .values(status=status)
+            )
+
+            await db.commit()
+
+            print(f"{system_id} -> {status}.*****************")
+
+
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        last_system_id = None
         print("checkkk")
         peer = writer.get_extra_info("peername")
         conn_id = f"{peer[0]}:{peer[1]}" if peer else "unknown"
@@ -246,6 +279,13 @@ class TcpListenerService:
                     break
 
                 line = raw.decode("utf-8", errors="replace").strip()
+
+                try:
+                    payload = json.loads(line)
+                    last_system_id = payload.get("system_id")
+                except Exception:
+                    pass
+
                 if not line:
                     continue
 
@@ -262,6 +302,9 @@ class TcpListenerService:
                 await writer.wait_closed()
             except Exception:
                 pass
+            
+            if last_system_id:
+                await self.set_df_status(last_system_id, "DEACTIVE")
             logger.info(f"TCP client disconnected: {conn_id}")
 
 
@@ -269,6 +312,12 @@ class TcpListenerService:
         try:
             payload = json.loads(line)
             print("🔥 TCP payload:", payload)
+
+
+            system_id = payload.get("system_id")
+
+            if system_id:
+                await self.set_df_status(system_id, "ACTIVE")
         except Exception as e:
             print("❌ JSON error:", e)
             return

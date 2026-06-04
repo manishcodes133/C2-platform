@@ -799,8 +799,10 @@ async def startup_services() -> None:
         print(f"[STARTUP] Auto-started SIMULATOR mode: {result.get('status')}")
     except Exception as exc:
         print(f"[STARTUP] Auto-start SIMULATOR mode failed: {exc}")
+        # Fallback: start ingestion directly
         try:
             from app.services.radar.radar_ingestion_service import radar_ingestion
+
             await radar_ingestion.start()
             print("[STARTUP] Fallback: radar ingestion started directly")
         except Exception as exc2:

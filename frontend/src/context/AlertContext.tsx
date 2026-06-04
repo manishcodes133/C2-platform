@@ -64,7 +64,7 @@ export function AlertsProvider({
     // Poll every second
     const interval = setInterval(() => {
       loadAlerts();
-    }, 1000);
+    }, 50);
 
     return () => {
       mounted = false;
