@@ -130,7 +130,7 @@ async def generate_eob(period_start, period_end, eob_type, db: AsyncSession):
 # =========================================================
 # REPORTING DASHBOARD DATA
 # =========================================================
-
+ 
 async def get_reporting_dashboard_data(
     db,
     module: str | None = None,
@@ -178,20 +178,135 @@ async def get_reporting_dashboard_data(
         .group_by(Alert.severity)
     )
  
+    # ✅ Alert Trend Data
+    # ✅ Alert Trend Data
+    bucket_subquery = (
+    select(
+        func.date_trunc("day", Alert.created_at).label("bucket"),
+        Alert.id.label("alert_id"),
+        Alert.severity.label("severity"),
+    )
+    .where(*filters)
+    .subquery()
+)
+
+    trend_result = await db.execute(
+    select(
+        bucket_subquery.c.bucket.label("bucket"),
+        func.count(bucket_subquery.c.alert_id).label("total"),
+        func.sum(
+            case(
+                (bucket_subquery.c.severity == "CRITICAL", 1),
+                else_=0,
+            )
+        ).label("critical"),
+    )
+    .group_by(bucket_subquery.c.bucket)
+    .order_by(bucket_subquery.c.bucket)
+)
+
+    trend_data = [
+    {
+        "time": row.bucket.strftime("%d %b") if row.bucket else "-",
+        "total": row.total or 0,
+        "critical": row.critical or 0,
+    }
+    for row in trend_result.all()
+]
+
+
+# ✅ Recent Reports From DB
+    reports_result = await db.execute(
+    select(Report)
+    .order_by(Report.generated_at.desc())
+    .limit(5)
+)
+
+    report_rows = reports_result.scalars().all()
+
+    reports = [
+    {
+        "id": str(report.id),
+        "reportId": str(report.id),
+        "name": report.parameters.get("name", report.report_type)
+        if report.parameters else report.report_type,
+        "type": report.report_type,
+        "status": "GENERATED" if report.artifact_uri else "FAILED",
+        "format": report.parameters.get("format", "PDF")
+        if report.parameters else "PDF",
+        "generatedAt": report.generated_at.isoformat()
+        if report.generated_at else None,
+        "downloadUrl": f"/reports/download/{report.id}",
+    }
+    for report in report_rows
+]
+
+    trend_result = await db.execute(
+    select(
+        bucket_subquery.c.bucket.label("date"),
+        func.count(bucket_subquery.c.alert_id).label("count"),
+    )
+    .group_by(bucket_subquery.c.bucket)
+    .order_by(bucket_subquery.c.bucket)
+) 
+    trend_data = [
+        {
+            "date": item.date.strftime("%d %b") if item.date else "",
+            "count": item.count,
+        }
+        for item in trend_result.all()
+    ]
+ 
+    # ✅ Unified Alert Feed records
+    alert_feed_result = await db.execute(
+        select(Alert)
+        .where(*filters)
+        .order_by(Alert.created_at.desc())
+        .limit(10)
+    )
+ 
+    alerts = alert_feed_result.scalars().all()
+ 
+    alert_feed = [
+        {
+            "id": str(alert.id),
+            "title": getattr(alert, "title", None) or getattr(alert, "alert_type", "Alert"),
+            "module": getattr(alert, "alert_type", "UNKNOWN"),
+            "severity": getattr(alert, "severity", "LOW"),
+            "status": getattr(alert, "status", "NEW"),
+            "source": getattr(alert, "source_device", None) or getattr(alert, "source", "N/A"),
+            "time": alert.created_at.isoformat() if alert.created_at else None,
+        }
+        for alert in alerts
+    ]
+ 
+    # ✅ Recent Reports
+    # For now this is empty because Report model/table is not connected here.
+    # Once you share your Report model, we can connect it to DB.
+    reports = []
+ 
     return {
         "totalAlerts": row.total_alerts or 0,
         "criticalAlerts": row.critical_alerts or 0,
         "activeIncidents": row.active_incidents or 0,
+ 
         "alertsByModule": [
             {"module": item[0], "count": item[1]}
             for item in by_module_result.all()
         ],
+ 
         "alertsBySeverity": [
             {"severity": item[0], "count": item[1]}
             for item in by_severity_result.all()
         ],
+ 
+        "alertFeed": alert_feed,
+        "reports": reports,
+        "trendData": trend_data,
+        "missions": [],
     }
-
+ 
+ 
 # =========================================================
 # MODULE ALERTS
 # =========================================================

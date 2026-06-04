@@ -97,8 +97,9 @@ async def dashboard_summary(
             to_date=to_date,
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-   
+        import traceback
+        traceback.print_exc()   # <-- add this
+        raise HTTPException(status_code=500, detail=str(e)) 
 
 @router.get("/alert-trend")
 async def alert_trend(
