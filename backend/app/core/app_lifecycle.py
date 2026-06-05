@@ -101,15 +101,6 @@ async def initialize_runtime_services(app: FastAPI) -> None:
                 select(DirectionFinderProfile.port)
                 .where(DirectionFinderProfile.port.isnot(None))
             )
-            # result = await session.execute(
-            #     select(DirectionFinderProfile.port)
-            #     .join(Asset, DirectionFinderProfile.asset_id == Asset.id)
-            #     .where(
-            #         DirectionFinderProfile.port.isnot(None),
-            #         Asset.status == "DEACTIVE",
-            #         Asset.type == "DIRECTION_FINDER"
-            #     )
-            # )
             ports = [row[0] for row in result.fetchall()]
         else:
             logger.warning(
