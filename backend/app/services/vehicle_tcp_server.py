@@ -92,6 +92,8 @@ def _resolve_or_create_asset(db, device_code: str, vehicle_type: str) -> str:
         {"code": device_code},
     ).fetchone()
 
+    print("$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$")
+
     if row:
         asset_id = str(row.id)
         with _cache_lock:
@@ -120,7 +122,7 @@ def _resolve_or_create_asset(db, device_code: str, vehicle_type: str) -> str:
             text("""
                 INSERT INTO assets (id, name, type, status, device_code)
                 VALUES (:id, :name, :type, 'ACTIVE', :device_code)
-                ON CONFLICT ON CONSTRAINT uq_assets_device_code DO NOTHING
+                ON CONFLICT (device_code) DO NOTHING
             """),
             {
                 "id":          new_id,
@@ -466,6 +468,8 @@ def _process_packet(line: str) -> None:
     try:
         # Resolve (or auto-create) the asset
         asset_id = _resolve_or_create_asset(db, device_code, vehicle_type)
+
+        print("^^^^^^^^", asset_id)
 
         now = time.monotonic()
 
