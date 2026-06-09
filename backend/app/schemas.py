@@ -196,7 +196,7 @@ class CoordinateConvertResponse(BaseModel):
 class AssetCreate(BaseModel):
     name: str
     type: str | None = None
-    status: str = "ACTIVE"
+    status: str = "DEACTIVE"
 
     # SIGNAL_ANALYZER specific fields
     signal_source: str | None = None

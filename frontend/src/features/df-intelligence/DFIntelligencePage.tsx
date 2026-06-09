@@ -2,11 +2,12 @@
 import { DFProvider, useDFContext } from "./context/DFContext";
 // import DFDevicePanel, { DF_REMOTES } from "./components/DFDevicePanel";
 import DFDevicePanel from "./components/DFDevicePanel";
-import MapView from "./components/MapView";
+// import MapView from "./components/MapView";  --old map
 import SpectrumChart from "./components/SpectrumChart";
 import WaterfallChart from "./components/WaterfallChart";
 import FrequencyTable from "./components/FrequencyTable";
 import { useTheme } from "../../context/ThemeContext";
+import MapView from "../../components/MapView";
  
 function iframeGridStyle(count: number): React.CSSProperties {
   if (count === 1)
@@ -287,12 +288,19 @@ const closeDF = (id: string) =>
             zIndex: 9999,
           }
         : {
+            // background: BG,
+            // display: "flex",
+            // flexDirection: "column",
+            // height: "100%",
+            // padding: 14,
+            // gap: 12,
             background: BG,
             display: "flex",
             flexDirection: "column",
-            height: "100%",
+            height: "calc(100vh - 28px)",
             padding: 14,
             gap: 12,
+            minHeight: 0,
           }
     }
   >
@@ -415,12 +423,20 @@ const closeDF = (id: string) =>
  
         {/* ================= MAIN GRID ================= */}
         <div
+          // style={{
+          //   flex: 1,
+          //   display: "grid",
+          //   gridTemplateColumns: "220px 1fr 300px",
+          //   gap: 12,
+          // }}
           style={{
-            flex: 1,
-            display: "grid",
-            gridTemplateColumns: "220px 1fr 300px",
-            gap: 12,
-          }}
+          flex: 1,
+          display: "grid",
+          gridTemplateColumns: "220px minmax(0,1fr) 300px",
+          gap: 12,
+          minHeight: 0,
+          overflow: "hidden",
+        }}
         >
           {/* LEFT PANEL */}
           <DFDevicePanel
@@ -435,19 +451,21 @@ const closeDF = (id: string) =>
               border: `1px solid ${BORDER}`,
               borderRadius: 10,
               overflow: "hidden",
+              display: "flex",
+              minHeight: 0,
             }}
           >
             {showRemote ? (
               <RemotePanel
                 activeDFs={activeDFs}
                 onClose={closeDF}
-                isFullScreen={false}
+                isFullScreen={true}
                 setIsFullScreen={setIsFullScreen}
               />
             ) : (
               // <DFProvider>
               <MapView />
-              // </DFProvider>
+              //  </DFProvider>
             )}
           </div>
           

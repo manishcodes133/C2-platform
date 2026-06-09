@@ -13,3 +13,5 @@ venv/
 
 docker/.env
 backend/.env
+
+backend/alembic/versions/

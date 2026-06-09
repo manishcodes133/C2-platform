@@ -12,7 +12,8 @@ import json
 import socket
 import threading
 import time
-import uuid as _uuid
+import uuid as _uuid 
+from uuid import uuid4
 
 from sqlalchemy import text
 
@@ -90,6 +91,8 @@ def _resolve_or_create_asset(db, device_code: str, vehicle_type: str) -> str:
         {"code": device_code},
     ).fetchone()
 
+    print("$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$")
+
     if row:
         asset_id = str(row.id)
         with _cache_lock:
@@ -118,7 +121,7 @@ def _resolve_or_create_asset(db, device_code: str, vehicle_type: str) -> str:
             text("""
                 INSERT INTO assets (id, name, type, status, device_code)
                 VALUES (:id, :name, :type, 'ACTIVE', :device_code)
-                ON CONFLICT ON CONSTRAINT uq_assets_device_code DO NOTHING
+                ON CONFLICT (device_code) DO NOTHING
             """),
             {
                 "id":          new_id,
@@ -290,6 +293,52 @@ def _check_geofences(db, asset_id: str, lat: float, lon: float, asset_name: str)
                     """),
                     {"gid": fence_id, "aid": asset_id, "lon": lon, "lat": lat},
                 )
+
+                db.execute(
+                    text("""
+                        INSERT INTO alerts (
+                            id,
+                            asset_id,
+                            alert_name,
+                            alert_type,
+                            severity,
+                            status,
+                            description,
+                            location,
+                            other,
+                            created_at
+                        )
+                        VALUES (
+                            :id,
+                            :asset_id,
+                            :alert_name,
+                            :alert_type,
+                            :severity,
+                            'NEW',
+                            :description,
+                            ST_MakePoint(:lon, :lat)::geography,
+                            CAST(:other AS jsonb),
+                            NOW()
+                        )
+                    """),
+                    {
+                        "id": str(uuid4()),
+                        "asset_id": asset_id,
+                        "alert_name": f"Geofence Entry - {fence.name}",
+                        "alert_type": "GEOFENCE_ENTRY",
+                        "severity": fence.severity,
+                        "description": (
+                            f"Asset '{asset_name}' entered geofence '{fence.name}'"
+                        ),
+                        "lon": lon,
+                        "lat": lat,
+                        "other": json.dumps({
+                            "geofence_id": str(fence_id),
+                            "geofence_name": fence.name,
+                            "violation_type": "ENTRY",
+                        }),
+                    },
+                )
                 db.commit()
             except Exception:
                 db.rollback()
@@ -326,6 +375,51 @@ def _check_geofences(db, asset_id: str, lat: float, lon: float, asset_name: str)
                 """),
                 {"gid": fence_id, "aid": asset_id, "lon": lon, "lat": lat},
             )
+            db.execute(
+                    text("""
+                        INSERT INTO alerts (
+                            id,
+                            asset_id,
+                            alert_name,
+                            alert_type,
+                            severity,
+                            status,
+                            description,
+                            location,
+                            other,
+                            created_at
+                        )
+                        VALUES (
+                            :id,
+                            :asset_id,
+                            :alert_name,
+                            :alert_type,
+                            :severity,
+                            'NEW',
+                            :description,
+                            ST_MakePoint(:lon, :lat)::geography,
+                            CAST(:other AS jsonb),
+                            NOW()
+                        )
+                    """),
+                    {
+                        "id": str(uuid4()),
+                        "asset_id": asset_id,
+                        "alert_name": f"Geofence Entry - {fence.name}",
+                        "alert_type": "GEOFENCE_EXIT",
+                        "severity": fence.severity,
+                        "description": (
+                            f"Asset '{asset_name}' entered geofence '{fence.name}'"
+                        ),
+                        "lon": lon,
+                        "lat": lat,
+                        "other": json.dumps({
+                            "geofence_id": str(fence_id),
+                            "geofence_name": fence.name,
+                            "violation_type": "EXIT",
+                        }),
+                    },
+                )
             db.commit()
         except Exception:
             db.rollback()
@@ -373,6 +467,8 @@ def _process_packet(line: str) -> None:
     try:
         # Resolve (or auto-create) the asset
         asset_id = _resolve_or_create_asset(db, device_code, vehicle_type)
+
+        print("^^^^^^^^", asset_id)
 
         now = time.monotonic()
 

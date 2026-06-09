@@ -6,7 +6,7 @@ from aiokafka import AIOKafkaConsumer
 from sqlalchemy.orm import Session
 
 from app.database_sync import SessionLocal
-from app.models import DfReadings, DirectionFinderProfile
+from app.models import DfReadings, DirectionFinderProfile, Asset
 from app.core.websocket_manager import manager
 
 
@@ -47,6 +47,17 @@ def save_to_db(data: dict):
         if not profile:
             print("❌ No matching profile for:", data["system_id"])
             return None
+        
+
+        asset = session.query(Asset).filter(
+            Asset.id == profile.asset_id
+        ).first()
+
+        if asset:
+            asset.status = "ACTIVE"
+        else:
+            asset.status = "DEACTIVE"
+
 
         reading = DfReadings(
             df_profile_id=profile.id,
@@ -63,6 +74,8 @@ def save_to_db(data: dict):
             longitude=data["longitude"],
             raw_payload=data,
         )
+
+        print("rr: ", reading.df_profile_id)
 
         session.add(reading)
         session.commit()
@@ -126,7 +139,7 @@ async def kafka_listener():
                     "data": result
                 })
 
-            print("reeee", result)
+            # print("reeee", result)
 
             update_station(result)
             triangulation_result = triangulate()

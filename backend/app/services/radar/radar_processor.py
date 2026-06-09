@@ -58,6 +58,7 @@ def normalize_for_db(raw: dict[str, Any]) -> dict[str, Any]:
     speed in raw is m/s from validator; speed_kmh computed here.
     """
     data = dict(raw)
+    print("$$$$$$$", data)
     radar_id = resolve_radar_id(data)
 
     tid = data.get("track_id") or data.get("id")
