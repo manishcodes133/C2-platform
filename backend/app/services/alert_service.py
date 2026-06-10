@@ -512,17 +512,17 @@ async def simulate_alerts_batch(db: AsyncSession, count: int = 50):
     #     }
     # )
     for alert in created_alerts:
-    await db.refresh(alert)
-    alert_data = await get_alert_by_id(db, alert.id)
-    await manager.broadcast({
-        "event": "alert_created",
-        "alert": alert_data,
-    })
+        await db.refresh(alert)
+        alert_data = await get_alert_by_id(db, alert.id)
+        await manager.broadcast({
+            "event": "alert_created",
+            "alert": alert_data,
+        })
 
-    return {
-        "created": bounded_count,
-        "event": "alerts_simulated",
-    }
+        return {
+            "created": bounded_count,
+            "event": "alerts_simulated",
+        }
 
 
 from uuid import uuid4
