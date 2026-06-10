@@ -13,7 +13,8 @@ from app.core.websocket_manager import manager
 
 VALID_TRANSITIONS = {
     "NEW": ["ACKNOWLEDGED"],
-    "ACKNOWLEDGED": ["RESOLVED"],
+    "ACKNOWLEDGED": ["IN_PROGRESS"],
+    "IN_PROGRESS": ["RESOLVED"],
     "RESOLVED": [],
 }
 
@@ -25,7 +26,7 @@ def normalize_severity(severity: str | None) -> str:
 
 
 def normalize_status(status: str | None) -> str:
-    allowed = {"NEW", "ACKNOWLEDGED", "RESOLVED"}
+    allowed = {"NEW", "ACKNOWLEDGED", "IN_PROGRESS", "RESOLVED"}
     value = (status or "NEW").upper()
     return value if value in allowed else "NEW"
 
@@ -194,7 +195,63 @@ async def acknowledge_alert(db: AsyncSession, alert_id, user_id):
     return alert_data
 
 
+# async def clear_alert(db: AsyncSession, alert_id):
+#     async with db.begin():
+#         result = await db.execute(
+#             select(Alert).where(Alert.id == alert_id).with_for_update()
+#         )
+#         alert = result.scalar_one_or_none()
+
+#         if not alert:
+#             raise HTTPException(status_code=404, detail="Alert not found")
+
+#         if alert.status != "ACKNOWLEDGED":
+#             raise HTTPException(
+#                 status_code=400,
+#                 detail="Only ACKNOWLEDGED alerts can be cleared",
+#             )
+
+#         alert.status = "RESOLVED"
+
+#     alert_data = await get_alert_by_id(db, alert_id)
+
+#     await manager.broadcast(
+#         {
+#             "event": "alert_cleared",
+#             "alert": alert_data,
+#         }
+#     )
+
+#     return alert_data
+
 async def clear_alert(db: AsyncSession, alert_id):
+    async with db.begin():
+        result = await db.execute(
+            select(Alert).where(Alert.id == alert_id).with_for_update()
+        )
+        alert = result.scalar_one_or_none()
+
+        if not alert:
+            raise HTTPException(status_code=404, detail="Alert not found")
+
+        if alert.status != "IN_PROGRESS":
+            raise HTTPException(
+                status_code=400,
+                detail="Only IN_PROGRESS alerts can be resolved",
+            )
+
+        alert.status = "RESOLVED"
+
+    alert_data = await get_alert_by_id(db, alert_id)
+
+    await manager.broadcast({
+        "event": "alert_cleared",
+        "alert": alert_data,
+    })
+
+    return alert_data
+    
+async def progress_alert(db: AsyncSession, alert_id):
     async with db.begin():
         result = await db.execute(
             select(Alert).where(Alert.id == alert_id).with_for_update()
@@ -207,22 +264,19 @@ async def clear_alert(db: AsyncSession, alert_id):
         if alert.status != "ACKNOWLEDGED":
             raise HTTPException(
                 status_code=400,
-                detail="Only ACKNOWLEDGED alerts can be cleared",
+                detail="Only ACKNOWLEDGED alerts can be moved to IN_PROGRESS",
             )
 
-        alert.status = "RESOLVED"
+        alert.status = "IN_PROGRESS"
 
     alert_data = await get_alert_by_id(db, alert_id)
 
-    await manager.broadcast(
-        {
-            "event": "alert_cleared",
-            "alert": alert_data,
-        }
-    )
+    await manager.broadcast({
+        "event": "alert_in_progress",
+        "alert": alert_data,
+    })
 
     return alert_data
-
 
 async def create_df_alert(db: AsyncSession, df_data):
     return await create_module_alert(
@@ -451,12 +505,19 @@ async def simulate_alerts_batch(db: AsyncSession, count: int = 50):
     for alert in created_alerts:
         await db.refresh(alert)
 
-    await manager.broadcast(
-        {
-            "event": "alerts_simulated",
-            "count": bounded_count,
-        }
-    )
+    # await manager.broadcast(
+    #     {
+    #         "event": "alerts_simulated",
+    #         "count": bounded_count,
+    #     }
+    # )
+    for alert in created_alerts:
+    await db.refresh(alert)
+    alert_data = await get_alert_by_id(db, alert.id)
+    await manager.broadcast({
+        "event": "alert_created",
+        "alert": alert_data,
+    })
 
     return {
         "created": bounded_count,

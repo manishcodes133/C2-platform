@@ -585,19 +585,19 @@ export default function AssetsManagementPage() {
     if (isDirectionFinderSelected) {
       if (
         !validateRequired([
-          editingDfManufacturer,
+          // editingDfManufacturer,
           editingdfNetworkNodeId,
           editingdfIpv4,
           editdfPort,
-          editingDfModelNumber,
-          editingDfSerialNumber,
-          editingDfPlatformClass,
-          editingDfMobilityClass,
-          editingDfMissionDomain,
-          editingDfAntennaArrayType,
-          editingDfRfMinMhz,
-          editingDfRfMaxMhz,
-          editingDfSecurityClassification,
+          // editingDfModelNumber,
+          // editingDfSerialNumber,
+          // editingDfPlatformClass,
+          // editingDfMobilityClass,
+          // editingDfMissionDomain,
+          // editingDfAntennaArrayType,
+          // editingDfRfMinMhz,
+          // editingDfRfMaxMhz,
+          // editingDfSecurityClassification,
         ])
       ) {
         setError("Direction Finder fields are mandatory.");
@@ -1052,6 +1052,10 @@ export default function AssetsManagementPage() {
                         <th style={thStyle(theme)}>Manufacturer</th>
                         <th style={thStyle(theme)}>Model</th>
                         <th style={thStyle(theme)}>Serial</th>
+                        <th style={thStyle(theme)}>Mission Domain</th>
+                        <th style={thStyle(theme)}>Network Node ID</th>
+                        <th style={thStyle(theme)}>IP Address</th>
+                        <th style={thStyle(theme)}>Port</th>
                         <th style={thStyle(theme)}>RF Min MHz</th>
                         <th style={thStyle(theme)}>RF Max MHz</th>
                         <th style={thStyle(theme)}>Security</th>
@@ -1105,6 +1109,10 @@ export default function AssetsManagementPage() {
                           <td style={tdStyle(theme)}>{directionFinderProfileByAssetId[asset.id]?.manufacturer ?? "-"}</td>
                           <td style={tdStyle(theme)}>{directionFinderProfileByAssetId[asset.id]?.model_number ?? "-"}</td>
                           <td style={tdStyle(theme)}>{directionFinderProfileByAssetId[asset.id]?.serial_number ?? "-"}</td>
+                          <td style={tdStyle(theme)}>{directionFinderProfileByAssetId[asset.id]?.mission_domain ?? "-"}</td>
+                          <td style={tdStyle(theme)}>{directionFinderProfileByAssetId[asset.id]?.network_node_id ?? "-"}</td>
+                          <td style={tdStyle(theme)}>{directionFinderProfileByAssetId[asset.id]?.primary_ipv4 ?? "-"}</td>
+                          <td style={tdStyle(theme)}>{directionFinderProfileByAssetId[asset.id]?.port ?? "-"}</td>
                           <td style={tdStyle(theme)}>{directionFinderProfileByAssetId[asset.id]?.rf_min_mhz ?? "-"}</td>
                           <td style={tdStyle(theme)}>{directionFinderProfileByAssetId[asset.id]?.rf_max_mhz ?? "-"}</td>
                           <td style={tdStyle(theme)}>{directionFinderProfileByAssetId[asset.id]?.security_classification ?? "-"}</td>
@@ -1178,7 +1186,91 @@ export default function AssetsManagementPage() {
                 <FloatingInput value={editingName} onChange={(e: any) => setEditingName(e.target.value)} label="Name*" />
                 <FloatingInput value={editingLatitude} onChange={(e: any) => setEditingLatitude(e.target.value)} label="Lat*" type="number" />
                 <FloatingInput value={editingLongitude} onChange={(e: any) => setEditingLongitude(e.target.value)} label="Long*" type="number" />
-                <FloatingInput value={editingRangeM} onChange={(e: any) => setEditingRangeM(e.target.value)} label="Range*" />
+                {/* <FloatingInput value={editingRangeM} onChange={(e: any) => setEditingRangeM(e.target.value)} label="Range*" /> */}
+                {!isSignalAnalyzerSelected && (
+                  <FloatingInput value={editingRangeM} onChange={(e: any) => setEditingRangeM(e.target.value)} label="Circle Range (km)*" />
+                )}
+
+                {/* DIRECTION FINDER */}
+                {isDirectionFinderSelected && (
+                  <>
+                    <FloatingInput label="Manufacturer" value={editingDfManufacturer} onChange={(e: any) => setEditingDfManufacturer(e.target.value)} />
+                    <FloatingInput label="Network Node Id*" value={editingdfNetworkNodeId} onChange={(e: any) => setEditingdfNetworkNodeId(e.target.value)} />
+                    <FloatingInput label="IP Address*" value={editingdfIpv4} onChange={(e: any) => setEditingdfIpv4(e.target.value)} />
+                    <FloatingInput label="Port*" value={editdfPort} onChange={(e: any) => setEditingdfPort(e.target.value)} />
+                    <FloatingInput label="Model Number" value={editingDfModelNumber} onChange={(e: any) => setEditingDfModelNumber(e.target.value)} />
+                    <FloatingInput label="Serial Number" value={editingDfSerialNumber} onChange={(e: any) => setEditingDfSerialNumber(e.target.value)} />
+                    <FloatingInput label="Platform Class" value={editingDfPlatformClass} onChange={(e: any) => setEditingDfPlatformClass(e.target.value)} />
+                    <FloatingInput label="Mobility Class" value={editingDfMobilityClass} onChange={(e: any) => setEditingDfMobilityClass(e.target.value)} />
+                    <FloatingInput label="Mission Domain" value={editingDfMissionDomain} onChange={(e: any) => setEditingDfMissionDomain(e.target.value)} />
+                    <FloatingInput label="Antenna Array Type" value={editingDfAntennaArrayType} onChange={(e: any) => setEditingDfAntennaArrayType(e.target.value)} />
+                    <FloatingInput type="number" label="RF Min MHz*" value={editingDfRfMinMhz} onChange={(e: any) => setEditingDfRfMinMhz(e.target.value)} />
+                    <FloatingInput type="number" label="RF Max MHz*" value={editingDfRfMaxMhz} onChange={(e: any) => setEditingDfRfMaxMhz(e.target.value)} />
+                    <FloatingInput label="Security Classification" value={editingDfSecurityClassification} onChange={(e: any) => setEditingDfSecurityClassification(e.target.value)} />
+                  </>
+                )}
+
+                {/* JAMMER */}
+                {isJammerSelected && (
+                  <>
+                    <FloatingInput label="Manufacturer*" value={editingJammerManufacturer} onChange={(e: any) => setEditingJammerManufacturer(e.target.value)} />
+                    <FloatingInput label="Model Number*" value={editingJammerModelNumber} onChange={(e: any) => setEditingJammerModelNumber(e.target.value)} />
+                    <FloatingInput label="Serial Number*" value={editingJammerSerialNumber} onChange={(e: any) => setEditingJammerSerialNumber(e.target.value)} />
+                    <FloatingInput label="Jammer Subtype*" value={editingJammerSubtype} onChange={(e: any) => setEditingJammerSubtype(e.target.value)} />
+                    <FloatingInput label="Mission Domain*" value={editingJammerMissionDomain} onChange={(e: any) => setEditingJammerMissionDomain(e.target.value)} />
+                    <FloatingInput label="Platform Type*" value={editingJammerPlatformType} onChange={(e: any) => setEditingJammerPlatformType(e.target.value)} />
+                    <FloatingInput label="IP Address*" value={editingJammerIpAddress} onChange={(e: any) => setEditingJammerIpAddress(e.target.value)} />
+                    <FloatingInput type="number" label="Port*" value={editingJammerPort} onChange={(e: any) => setEditingJammerPort(e.target.value)} />
+                    <FloatingInput type="number" label="RF Min MHz*" value={editingJammerRfMinMhz} onChange={(e: any) => setEditingJammerRfMinMhz(e.target.value)} />
+                    <FloatingInput type="number" label="RF Max MHz*" value={editingJammerRfMaxMhz} onChange={(e: any) => setEditingJammerRfMaxMhz(e.target.value)} />
+                    <FloatingInput label="Security Classification*" value={editingJammerSecurityClassification} onChange={(e: any) => setEditingJammerSecurityClassification(e.target.value)} />
+                  </>
+                )}
+
+                {/* C2 NODE */}
+                {isC2Selected && (
+                  <>
+                    <select value={editingC2Status} onChange={(e) => setEditingC2Status(e.target.value)}
+                      style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface }}>
+                      <option value="ACTIVE">ACTIVE</option>
+                      <option value="INACTIVE">INACTIVE</option>
+                    </select>
+                    <FloatingInput type="number" label="Height*" value={editingHeightM} onChange={(e: any) => setEditingHeightM(e.target.value)} />
+                    <FloatingInput type="number" label="Bearing*" value={editingBearingDeg} onChange={(e: any) => setEditingBearingDeg(e.target.value)} />
+                    <FloatingInput type="number" label="FOV*" value={editingFovDeg} onChange={(e: any) => setEditingFovDeg(e.target.value)} />
+                  </>
+                )}
+
+                {/* RADAR */}
+                {isRadarSelected && (
+                  <select value={editingC2Status} onChange={(e) => setEditingC2Status(e.target.value)}
+                    style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface }}>
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="INACTIVE">INACTIVE</option>
+                  </select>
+                )}
+
+                {/* SIGNAL ANALYZER */}
+                {isSignalAnalyzerSelected && (
+                  <>
+                    <FloatingInput label="Signal Source*" value={signalSource} onChange={(e: any) => setSignalSource(e.target.value)} />
+                    <FloatingInput type="number" label="Frequency*" value={String(frequency)} onChange={(e: any) => setFrequency(Number(e.target.value))} />
+                    <FloatingInput label="IP Address*" value={ipAddress} onChange={(e: any) => setIpAddress(e.target.value)} />
+                    <FloatingInput type="number" label="Port*" value={port} onChange={(e: any) => setPort(e.target.value)} />
+                    <select value={signalAnalyzerStatus} onChange={(e) => setSignalAnalyzerStatus(e.target.value)}
+                      style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface }}>
+                      <option value="ACTIVE">ACTIVE</option>
+                      <option value="INACTIVE">INACTIVE</option>
+                    </select>
+                    <select value={operatorId} onChange={(e) => setOperatorId(e.target.value)}
+                      style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface }}>
+                      <option value="">Operator ID*</option>
+                      <option value="1">1</option>
+                      <option value="2">2</option>
+                      <option value="3">3</option>
+                    </select>
+                  </>
+                )}
               </div>
 
               <div style={{ display: "flex", gap: 10 }}>
