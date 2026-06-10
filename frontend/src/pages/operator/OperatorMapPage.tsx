@@ -211,13 +211,13 @@ function extractApiErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-// const resolveAlertsWsUrl = () => {
-//   if (typeof window === "undefined") {
-//     return "ws://localhost:8000/ws/alerts";
-//   }
-//   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-//   return `${wsProtocol}//${window.location.hostname}:8000/ws/alerts`;
-// };
+const resolveAlertsWsUrl = () => {
+  if (typeof window === "undefined") {
+    return "ws://localhost:8000/ws/alerts";
+  }
+  const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${wsProtocol}//${window.location.hostname}:8000/ws/alerts`;
+};
 
 const resolveAssetsWsUrl = () => {
   if (typeof window === "undefined") {
@@ -251,6 +251,9 @@ export default function OperatorMapPage() {
 
   const assetsWsRef = useRef<WebSocket | null>(null);
   const assetsReconnectRef = useRef<NodeJS.Timeout | null>(null);
+
+  const alertsWsRef = useRef<WebSocket | null>(null);
+  const alertsReconnectRef = useRef<NodeJS.Timeout | null>(null);
 
   const [assets, setAssets] = useState<AssetRecord[]>([]);
   const [vehicleAssets, setVehicleAssets] = useState<AssetRecord[]>([]);
@@ -473,6 +476,51 @@ export default function OperatorMapPage() {
         assetsWsRef.current.close();
         assetsWsRef.current = null;
       }
+    };
+  }, []);
+
+  useEffect(() => {
+    const connect = () => {
+      const ws = new WebSocket(resolveAlertsWsUrl());
+      alertsWsRef.current = ws;
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+
+          if (msg.event === "alert_created" && msg.alert) {
+            setAlerts(prev => [msg.alert, ...prev]);
+          } else if (
+            (
+              msg.event === "alert_acknowledged" ||
+              msg.event === "alert_in_progress" ||
+              msg.event === "alert_cleared"
+            ) && msg.alert
+          ) {
+            setAlerts(prev =>
+              prev.map(a => a.id === msg.alert.id ? msg.alert : a)
+            );
+          }
+        } catch {}
+      };
+
+      ws.onclose = () => {
+        alertsWsRef.current = null;
+        if (!alertsReconnectRef.current) {
+          alertsReconnectRef.current = setTimeout(() => {
+            alertsReconnectRef.current = null;
+            connect();
+          }, 3000);
+        }
+      };
+      ws.onerror = () => {};
+    };
+
+    connect();
+
+    return () => {
+      if (alertsReconnectRef.current) clearTimeout(alertsReconnectRef.current);
+      alertsWsRef.current?.close();
     };
   }, []);
 
