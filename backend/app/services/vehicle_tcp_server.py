@@ -18,7 +18,6 @@ from uuid import uuid4
 from sqlalchemy import text
 
 from app.database import SessionLocal
-
 HOST = "0.0.0.0"
 PORT = 5001
 
