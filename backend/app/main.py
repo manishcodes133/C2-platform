@@ -170,6 +170,10 @@ app.include_router(
 )  # Tactical endpoints for geofencing and device tracking
 app.include_router(jammer_ew_router)
 
+# VMS Module
+from app.modules.vms.api.router import router as vms_router
+app.include_router(vms_router)
+
 
 @app.websocket("/ws/jammer/live")
 async def jammer_ws_live(websocket: WebSocket):
