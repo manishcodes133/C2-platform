@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import AsyncSessionLocal
 from app.services.alert_service import (
     acknowledge_alert,
+    progress_alert,
     clear_alert,
     list_alerts,
     simulate_alerts_batch,
@@ -54,3 +55,10 @@ async def clear_alert_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     return await clear_alert(db, alert_id)
+
+@router.post("/{alert_id}/progress")
+async def progress_alert_endpoint(
+    alert_id: str,
+    db: AsyncSession = Depends(get_db),
+):
+    return await progress_alert(db, alert_id)

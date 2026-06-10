@@ -510,6 +510,8 @@ export default function OperatorMapPage() {
           alertsReconnectRef.current = setTimeout(() => {
             alertsReconnectRef.current = null;
             connect();
+            load();
+            
           }, 3000);
         }
       };
@@ -716,7 +718,7 @@ export default function OperatorMapPage() {
     // const ws = new WebSocket(resolveAlertsWsUrl());
     // ws.onmessage = () => load();
 
-    const interval = setInterval(load, 15000);
+    // const interval = setInterval(load, 15000);
     const tcpInterval = setInterval(() => {
       refreshTcpStatus();
     }, TCP_STATUS_REFRESH_MS);
@@ -736,7 +738,7 @@ export default function OperatorMapPage() {
     }, 3000);
 
     return () => {
-      clearInterval(interval);
+      // clearInterval(interval);
       clearInterval(tcpInterval);
       clearInterval(vehicleInterval);
       // ws.close();

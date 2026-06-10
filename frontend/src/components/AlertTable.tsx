@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { acknowledgeAlert, clearAlert, getAlerts, type AlertRecord } from "../api/alerts";
+import { acknowledgeAlert, progressAlert, clearAlert, getAlerts, type AlertRecord } from "../api/alerts";
 import { getAssets } from "../api/assets";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
@@ -71,6 +71,8 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [ackInProgressId, setAckInProgressId] = useState<string | null>(null);
   const [clearInProgressId, setClearInProgressId] = useState<string | null>(null);
+  const [progressInProgressId, setProgressInProgressId] = useState<string | null>(null);
+  
   const [bulkActionInProgress, setBulkActionInProgress] = useState<"ack" | "clear" | null>(null);
   const [pdfExportInProgress, setPdfExportInProgress] = useState(false);
   const [assetNameById, setAssetNameById] = useState<Record<string, string>>({});
@@ -390,19 +392,75 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
     }
   }, []);
 
+  // useEffect(() => {
+  //   loadAlerts();
+  //   const ws = new WebSocket(resolveAlertsWsUrl());
+  //   ws.onmessage = () => {
+  //     loadAlerts();
+  //   };
+
+  //   const interval = setInterval(loadAlerts, 2 * 60 * 1000);
+  //   return () => {
+  //     clearInterval(interval);
+  //     ws.close();
+  //   };
+  // }, [loadAlerts]);
+
   useEffect(() => {
     loadAlerts();
-    const ws = new WebSocket(resolveAlertsWsUrl());
-    ws.onmessage = () => {
-      loadAlerts();
+
+    const connect = () => {
+      const ws = new WebSocket(resolveAlertsWsUrl());
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+
+          if (msg.event === "alert_created" && msg.alert) {
+            setAlerts(prev => [msg.alert, ...prev]);
+          } else if (
+            (
+              msg.event === "alert_acknowledged" ||
+              msg.event === "alert_in_progress" ||
+              msg.event === "alert_cleared"
+            ) && msg.alert
+          ) {
+            setAlerts(prev =>
+              prev.map(a => a.id === msg.alert.id ? msg.alert : a)
+            );
+          }
+        } catch {}
+      };
+
+      // ws.onclose = () => {
+      //   setTimeout(connect, 3000);
+      // };
+      ws.onclose = () => {
+        setTimeout(() => {
+          connect();
+          loadAlerts();
+        }, 3000);
+      };
+
+      ws.onerror = () => {};
+
+      return ws;
     };
 
-    const interval = setInterval(loadAlerts, 2 * 60 * 1000);
+    // const ws = connect();
+    // const interval = setInterval(loadAlerts, 2 * 60 * 1000);
+
+    // return () => {
+    //   clearInterval(interval);
+    //   ws.close();
+    // };
+    const ws = connect();
+
     return () => {
-      clearInterval(interval);
       ws.close();
     };
   }, [loadAlerts]);
+
 
   useEffect(() => {
     const warmPdfDepsTimer = window.setTimeout(() => {
@@ -414,12 +472,36 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
     };
   }, []);
 
+  // const handleAcknowledge = async (id: string) => {
+  //   if (!user) return;
+  //   try {
+  //     setAckInProgressId(id);
+  //     await acknowledgeAlert(id, user.id);
+  //     await loadAlerts();
+  //   } catch {
+  //     setError("Failed to acknowledge alert.");
+  //   } finally {
+  //     setAckInProgressId(null);
+  //   }
+  // };
+
+  // const handleClear = async (id: string) => {
+  //   try {
+  //     setClearInProgressId(id);
+  //     await clearAlert(id);
+  //     await loadAlerts();
+  //   } catch {
+  //     setError("Failed to clear alert.");
+  //   } finally {
+  //     setClearInProgressId(null);
+  //   }
+  // };
+
   const handleAcknowledge = async (id: string) => {
     if (!user) return;
     try {
       setAckInProgressId(id);
       await acknowledgeAlert(id, user.id);
-      await loadAlerts();
     } catch {
       setError("Failed to acknowledge alert.");
     } finally {
@@ -431,11 +513,21 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
     try {
       setClearInProgressId(id);
       await clearAlert(id);
-      await loadAlerts();
     } catch {
       setError("Failed to clear alert.");
     } finally {
       setClearInProgressId(null);
+    }
+  };
+
+  const handleProgress = async (id: string) => {
+    try {
+      setProgressInProgressId(id);
+      await progressAlert(id);
+    } catch {
+      setError("Failed to move alert to in progress.");
+    } finally {
+      setProgressInProgressId(null);
     }
   };
 
@@ -457,9 +549,13 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
   };
 
   const handleClearAll = async () => {
+    // const targetIds = sortedAlerts
+    //   .filter((alert) => alert.status === "ACKNOWLEDGED")
+    //   .map((alert) => alert.id);
     const targetIds = sortedAlerts
-      .filter((alert) => alert.status === "ACKNOWLEDGED")
+      .filter((alert) => alert.status === "IN_PROGRESS")
       .map((alert) => alert.id);
+
     if (targetIds.length === 0) return;
 
     try {
@@ -978,15 +1074,33 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
                   >
                     {ackInProgressId === alert.id ? "Acknowledging..." : "Ack"}
                   </button>
+                // ) : alert.status === "ACKNOWLEDGED" ? (
+                //   <button
+                //     style={{ border: "none", borderRadius: theme.radius.md, background: theme.colors.warning, color: "#fff", cursor: "pointer", padding: `${theme.spacing.xs} ${theme.spacing.sm}` }}
+                //     disabled={clearInProgressId === alert.id}
+                //     onClick={() => handleClear(alert.id)}
+                //   >
+                //     {clearInProgressId === alert.id ? "Clearing..." : "Clear"}
+                //   </button>
+                // ) : alert.acknowledged_at ? "Acknowledged" : "-"}
                 ) : alert.status === "ACKNOWLEDGED" ? (
                   <button
                     style={{ border: "none", borderRadius: theme.radius.md, background: theme.colors.warning, color: "#fff", cursor: "pointer", padding: `${theme.spacing.xs} ${theme.spacing.sm}` }}
+                    disabled={progressInProgressId === alert.id}
+                    onClick={() => handleProgress(alert.id)}
+                  >
+                    {progressInProgressId === alert.id ? "Moving..." : "In Progress"}
+                  </button>
+                ) : alert.status === "IN_PROGRESS" ? (
+                  <button
+                    style={{ border: "none", borderRadius: theme.radius.md, background: theme.colors.danger, color: "#fff", cursor: "pointer", padding: `${theme.spacing.xs} ${theme.spacing.sm}` }}
                     disabled={clearInProgressId === alert.id}
                     onClick={() => handleClear(alert.id)}
                   >
-                    {clearInProgressId === alert.id ? "Clearing..." : "Clear"}
+                    {clearInProgressId === alert.id ? "Resolving..." : "Resolve"}
                   </button>
-                ) : alert.acknowledged_at ? "Acknowledged" : "-"}
+                ) : alert.status === "RESOLVED" ? "Resolved" : "-"}
+                
               </td>
               <td style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>{renderOthers(alert)}</td>
             </tr>
