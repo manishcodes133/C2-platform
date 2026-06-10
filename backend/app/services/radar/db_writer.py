@@ -145,7 +145,7 @@ async def _write_metrics_snapshot(session: Any) -> None:
             "queue_depth": q.get("depth", 0),
             "events_total": stats.get("events_total", 0),
             "dropped_total": q.get("dropped_total", 0),
-            "recorded_at": datetime.now(timezone.utc).isoformat(),
+            "recorded_at": datetime.now(timezone.utc),
         },
     )
 

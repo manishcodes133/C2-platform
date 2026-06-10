@@ -259,7 +259,6 @@ class TcpListenerService:
 
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         last_system_id = None
-        print("checkkk")
         peer = writer.get_extra_info("peername")
         conn_id = f"{peer[0]}:{peer[1]}" if peer else "unknown"
         self._writers.add(writer)
@@ -269,7 +268,6 @@ class TcpListenerService:
         try:
             while True:
                 raw = await asyncio.wait_for(reader.readline(), timeout=self.idle_timeout_seconds)
-                print("rawwww", raw)
                 if not raw:
                     break
 
