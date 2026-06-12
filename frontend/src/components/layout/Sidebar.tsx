@@ -230,6 +230,7 @@ export default function Sidebar({
             {navItem("/admin/geospatial", "Geospatial", Map)}
             {navItem("/admin/reporting", "Reporting ", BarChart3)}
             {navItem("/admin/geofences", "Geofences", Map)}
+            {navItem("/vms/dashboard", "Video Management", Radio)}
           </>
         )}
  
@@ -246,6 +247,7 @@ export default function Sidebar({
             {navItem("/operator/map", "Tactical Map", Map)}
             {navItem("/operator/signal-analyzer", "Signal Analyzer", Signal)}
             {navItem("/operator/reporting", "Reporting Dashboard", BarChart3)}
+            {navItem("/vms/dashboard", "Video Management", Radio)}
           </>
         )}
  

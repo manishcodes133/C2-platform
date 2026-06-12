@@ -32,6 +32,7 @@ const MapScreen     = lazy(() => import("./pages/operator/screens/MapScreen"));
 const EventsScreen  = lazy(() => import("./pages/operator/screens/EventsScreen"));
 const ThreatScreen  = lazy(() => import("./pages/operator/screens/ThreatScreen"));
 const ForbiddenPage = lazy(() => import("./pages/ForbiddenPage"));
+const VMSDashboardPage = lazy(() => import("./modules/vms/pages/VMSDashboardPage"));
 const AlertDashboard = lazy(() => import("./features/alertPanel/pages/AlertDashboard"));
 const ReportingDashboard = lazy(
   () => import("./features/reporting/pages/ReportingDashboard")
@@ -146,6 +147,14 @@ export default function App() {
               element={
                 <ProtectedRoute requiredRoles={["ADMIN"]}>
                   <GeofenceManagementPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/vms/dashboard"
+              element={
+                 <ProtectedRoute requiredRoles={["ADMIN", "OPERATOR"]}>
+                  <VMSDashboardPage />
                 </ProtectedRoute>
               }
             />
