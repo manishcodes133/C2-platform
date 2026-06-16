@@ -117,6 +117,9 @@ from app.routers.jammer_ew_router import (
     jammer_live_stream_handler,
 )
 
+from app.database import AsyncSessionLocal
+from app.services.radar.radar_registry import load_radar_cache
+
 app = FastAPI(title="C2 Platform")
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
@@ -351,7 +354,7 @@ async def debug_db_status() -> dict:
     Verify database connectivity and radar_tracks table health.
     Run this first when diagnosing pgAdmin visibility issues.
     """
-    from app.database import AsyncSessionLocal
+    
     from sqlalchemy import text
 
     try:
@@ -764,6 +767,14 @@ async def startup_services() -> None:
     except Exception as exc:
         print(f"[STARTUP] seed_jammer_ew_defaults failed (non-fatal): {exc}")
 
+
+    try :
+        async with AsyncSessionLocal() as session:
+            await load_radar_cache(session)
+    except Exception as exc:
+        print(f"[STARTUP] ⚠️  Failed to load radar cache: {exc}")
+
+        
     try:
         await initialize_runtime_services(app)
     except Exception as exc:
@@ -779,6 +790,9 @@ async def startup_services() -> None:
         threading.Thread(target=start_vehicle_tcp_server, daemon=True).start()
     except Exception as exc:
         print(f"[STARTUP] ⚠️  Vehicle TCP server failed to start: {exc}")
+
+
+    
     
     # 🔥 START background tasks (continue even if some fail)
     _start_background_task(kafka_listener(), "kafka_listener")

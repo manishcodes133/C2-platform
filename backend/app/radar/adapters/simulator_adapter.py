@@ -77,9 +77,17 @@ from typing import Any
 
 from app.logging_config import logger
 
+from app.services.radar.radar_registry import RADAR_CACHE, get_radar_origin
+
+# RADAR_ORIGINS = {
+#     "RADAR_2": (12.9716, 77.5946),  # Bangalore
+#     "RADAR_1": (18.5204, 73.8567),  # Pune
+#     "RADAR_3": (19.0760, 72.8777),  # Mumbai
+# }
+
 # ── Reference origin ──────────────────────────────────────────────────────────
-BASE_LAT: float = float(os.getenv("RADAR_BASE_LAT", "12.9716"))
-BASE_LON: float = float(os.getenv("RADAR_BASE_LON", "77.5946"))
+# BASE_LAT: float = float(os.getenv("RADAR_BASE_LAT", "12.9716"))
+# BASE_LON: float = float(os.getenv("RADAR_BASE_LON", "77.5946"))
 _M_PER_DEG_LAT: float = 111_320.0
 
 # ── RF frequency pool (realistic drone bands) ─────────────────────────────────
@@ -88,6 +96,12 @@ _FREQ_POOL = [
     ("5.8GHz", 5800, 38),
     ("900MHz",  915, 12),
 ]
+
+
+
+origin = get_radar_origin("RADAR1")
+
+print("0000000000000000000000", RADAR_CACHE)
 
 # Per-track frequency assignment (stable across updates)
 _track_freq: dict[str, tuple[str, int, int]] = {}
@@ -102,12 +116,72 @@ def _assign_freq(track_id: str) -> tuple[str, int, int]:
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
-def _xy_to_latlon(x_m: float, y_m: float) -> tuple[float, float]:
-    """Radar-local Cartesian (x=East, y=North) metres → WGS-84."""
-    lat = BASE_LAT + (y_m / _M_PER_DEG_LAT)
-    lon = BASE_LON + (x_m / (_M_PER_DEG_LAT * math.cos(math.radians(lat))))
+# def _xy_to_latlon(x_m: float, y_m: float) -> tuple[float, float]:
+#     """Radar-local Cartesian (x=East, y=North) metres → WGS-84."""
+#     lat = BASE_LAT + (y_m / _M_PER_DEG_LAT)
+#     lon = BASE_LON + (x_m / (_M_PER_DEG_LAT * math.cos(math.radians(lat))))
+#     return round(lat, 6), round(lon, 6)
+
+# def _xy_to_latlon(x_m: float, y_m: float, radar_id: str):
+#     base_lat, base_lon = RADAR_ORIGINS.get(
+#         radar_id,
+#         (12.9716, 77.5946)  # default
+#     )
+
+#     lat = base_lat + (y_m / _M_PER_DEG_LAT)
+#     lon = base_lon + (
+#         x_m / (_M_PER_DEG_LAT * math.cos(math.radians(lat)))
+#     )
+
+#     return round(lat, 6), round(lon, 6)
+
+def _xy_to_latlon(x_m: float, y_m: float, radar_id: str):
+
+    origin = get_radar_origin("RADAR1")
+
+    print("111111111111111111111",  origin)
+
+    # if not origin:
+    #     origin = (BASE_LAT, BASE_LON)
+
+    base_lat, base_lon = origin
+
+    lat = base_lat + (y_m / _M_PER_DEG_LAT)
+
+    lon = (
+        base_lon
+        + x_m
+        / (_M_PER_DEG_LAT * math.cos(math.radians(lat)))
+    )
+
     return round(lat, 6), round(lon, 6)
 
+
+def _calculate_range(
+    lat: float,
+    lon: float,
+    radar_id: str
+) -> float:
+
+    origin = get_radar_origin("RADAR1")
+
+    # if not origin:
+    #     origin = (BASE_LAT, BASE_LON)
+
+    base_lat, base_lon = origin
+
+    dx = (
+        (lon - base_lon)
+        * _M_PER_DEG_LAT
+        * math.cos(math.radians(lat))
+    )
+
+    dy = (
+        (lat - base_lat)
+        * _M_PER_DEG_LAT
+    )
+
+    return math.sqrt(dx**2 + dy**2)
 
 def _norm_heading(deg: Any) -> float:
     """Normalise any heading value to [0, 360)."""
@@ -227,7 +301,7 @@ def adapt_cartesian_frame(raw: dict[str, Any]) -> list[dict[str, Any]]:
 
         # ── ID + radar ────────────────────────────────────────────────────
         frame_radar = str(
-            raw.get("radar_id") or t.get("radar_id") or "RADAR_1"
+            raw.get("radar_id") or t.get("radar_id") or "RADAR1"
         )
         raw_id = (
             t.get("target_id")
@@ -247,7 +321,7 @@ def adapt_cartesian_frame(raw: dict[str, Any]) -> list[dict[str, Any]]:
         else:
             x_m = float(t.get("position_x_m") or t.get("x_m") or t.get("x") or 0.0)
             y_m = float(t.get("position_y_m") or t.get("y_m") or t.get("y") or 0.0)
-            lat, lon = _xy_to_latlon(x_m, y_m)
+            lat, lon = _xy_to_latlon(x_m, y_m, frame_radar)
 
         # ── Kinematics ────────────────────────────────────────────────────
         speed   = float(t.get("velocity_mps") or t.get("speed") or t.get("velocity") or 0.0)
@@ -265,9 +339,11 @@ def adapt_cartesian_frame(raw: dict[str, Any]) -> list[dict[str, Any]]:
         # ── Range ─────────────────────────────────────────────────────────
         range_m = float(t.get("range_m") or t.get("distance_m") or t.get("range") or 0.0)
         if range_m == 0.0:
-            dx = (lon - BASE_LON) * _M_PER_DEG_LAT * math.cos(math.radians(lat))
-            dy = (lat - BASE_LAT) * _M_PER_DEG_LAT
-            range_m = math.sqrt(dx**2 + dy**2)
+            range_m = _calculate_range(
+                lat,
+                lon,
+                frame_radar,
+            )
 
         # ── Altitude ──────────────────────────────────────────────────────
         altitude = float(
@@ -327,7 +403,7 @@ def adapt_flat_track(raw: dict[str, Any]) -> dict[str, Any] | None:
     if lat is None or lon is None:
         return None
 
-    frame_radar = str(raw.get("radar_id") or raw.get("radar_id_tag") or "RADAR_1")
+    frame_radar = str(raw.get("radar_id") or raw.get("radar_id_tag") or "RADAR1")
     track_id = str(raw_id)
     if not track_id.startswith(frame_radar):
         track_id = f"{frame_radar}_{track_id}"
@@ -348,10 +424,17 @@ def adapt_flat_track(raw: dict[str, Any]) -> dict[str, Any] | None:
 
     # Range: compute from lat/lon if not provided
     range_m = float(raw.get("range_m") or raw.get("distance_m") or 0.0)
+    # if range_m == 0.0:
+    #     dx = (float(lon) - BASE_LON) * _M_PER_DEG_LAT * math.cos(math.radians(float(lat)))
+    #     dy = (float(lat) - BASE_LAT) * _M_PER_DEG_LAT
+    #     range_m = math.sqrt(dx**2 + dy**2)
+
     if range_m == 0.0:
-        dx = (float(lon) - BASE_LON) * _M_PER_DEG_LAT * math.cos(math.radians(float(lat)))
-        dy = (float(lat) - BASE_LAT) * _M_PER_DEG_LAT
-        range_m = math.sqrt(dx**2 + dy**2)
+        range_m = _calculate_range(
+            float(lat),
+            float(lon),
+            frame_radar,
+        )
 
     track = _build_track(
         track_id, float(lat), float(lon), altitude, speed, heading,
@@ -369,6 +452,8 @@ def adapt(raw: dict[str, Any]) -> list[dict[str, Any]]:
     Detect format and return list of fully-normalised track dicts.
     Handles Cartesian frames and flat single-track dicts.
     """
+
+    print("aaaaaaaaaaaaaaaaaaaaaaaaaaaa",get_radar_origin("RADAR1"))
     if is_cartesian_frame(raw):
         return adapt_cartesian_frame(raw)
 

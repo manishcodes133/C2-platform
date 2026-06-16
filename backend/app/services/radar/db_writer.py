@@ -100,6 +100,18 @@ async def _flush_events(session: Any) -> int:
         ON CONFLICT (event_id) DO NOTHING
     """)
     for ev in rows:
+
+        ts = ev.get("timestamp")
+
+        if isinstance(ts, str):
+            try:
+                ts = datetime.fromisoformat(ts)
+            except ValueError:
+                ts = datetime.now(timezone.utc)
+
+        if ts is None:
+            ts = datetime.now(timezone.utc)
+        
         await session.execute(
             insert_sql,
             {
@@ -116,8 +128,9 @@ async def _flush_events(session: Any) -> int:
                 "drone_type": ev.get("drone_type"),
                 "threat_level": ev.get("threat_level"),
                 "distance_m": ev.get("distance_m"),
-                "occurred_at": ev.get("timestamp")
-                or datetime.now(timezone.utc).isoformat(),
+                # "occurred_at": ev.get("timestamp")
+                # or datetime.now(timezone.utc)
+                "occurred_at": ts,
             },
         )
     return len(rows)
@@ -234,7 +247,7 @@ async def db_writer_loop() -> None:
             _stats["tracks_upserted"] += t
             _stats["history_inserted"] += h
             _stats["events_inserted"] += e
-            _stats["last_flush_at"] = datetime.now(timezone.utc).isoformat()
+            _stats["last_flush_at"] = datetime.now(timezone.utc)
 
             if t or h:
                 print(f"[DB INSERT] radar_tracks updated={t}")
