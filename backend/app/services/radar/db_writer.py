@@ -73,8 +73,8 @@ def buffer_simulator_track(validated: dict[str, Any]) -> None:
     rid = data.get("radar_id", "RADAR_1")
     log_buffer(rid, tid)
     print(f"[BUFFER ADD] radar_id={rid} track_id={tid}")
-    print("!!!!!!!!!",_track_buffer[tid])
-    print("@@@@@@",data)
+    # print("!!!!!!!!!",_track_buffer[tid])
+    # print("@@@@@@",data)
 
 
 def buffer_event(event: dict[str, Any]) -> None:

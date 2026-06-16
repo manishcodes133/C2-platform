@@ -77,7 +77,7 @@ from typing import Any
 
 from app.logging_config import logger
 
-from app.services.radar.radar_registry import RADAR_CACHE, get_radar_origin
+from app.services.radar.radar_registry import RADAR_CACHE1, get_radar_origin
 
 # RADAR_ORIGINS = {
 #     "RADAR_2": (12.9716, 77.5946),  # Bangalore
@@ -99,9 +99,9 @@ _FREQ_POOL = [
 
 
 
-origin = get_radar_origin("RADAR1")
+# origin = get_radar_origin("RADAR1")
 
-print("0000000000000000000000", RADAR_CACHE)
+# print("0000000000000000000000", RADAR_CACHE)
 
 # Per-track frequency assignment (stable across updates)
 _track_freq: dict[str, tuple[str, int, int]] = {}
@@ -137,12 +137,8 @@ def _assign_freq(track_id: str) -> tuple[str, int, int]:
 
 def _xy_to_latlon(x_m: float, y_m: float, radar_id: str):
 
-    origin = get_radar_origin("RADAR1")
-
-    print("111111111111111111111",  origin)
-
-    # if not origin:
-    #     origin = (BASE_LAT, BASE_LON)
+    origin = get_radar_origin(radar_id)
+    print("3333333333333333333333", origin)
 
     base_lat, base_lon = origin
 
@@ -163,7 +159,8 @@ def _calculate_range(
     radar_id: str
 ) -> float:
 
-    origin = get_radar_origin("RADAR1")
+    # origin = get_radar_origin("RADAR1")
+    origin = get_radar_origin(radar_id)
 
     # if not origin:
     #     origin = (BASE_LAT, BASE_LON)
@@ -301,8 +298,10 @@ def adapt_cartesian_frame(raw: dict[str, Any]) -> list[dict[str, Any]]:
 
         # ── ID + radar ────────────────────────────────────────────────────
         frame_radar = str(
-            raw.get("radar_id") or t.get("radar_id") or "RADAR1"
-        )
+            # raw.get("radar_id") or t.get("radar_id") 
+            raw.get("radar_id")
+        ).lower()
+        
         raw_id = (
             t.get("target_id")
             or t.get("id")
@@ -312,8 +311,8 @@ def adapt_cartesian_frame(raw: dict[str, Any]) -> list[dict[str, Any]]:
         if raw_id is None:
             continue
         rid_str = str(raw_id)
-        track_id = rid_str if rid_str.startswith(frame_radar) else f"{frame_radar}_{rid_str}"
-
+        track_id = rid_str if rid_str.startswith(frame_radar) else f"{frame_radar}{rid_str}"
+        
         # ── Position (lat/lon preferred — multi_radar_simulator format) ───
         if t.get("lat") is not None and t.get("lon") is not None:
             lat = float(t["lat"])
@@ -358,7 +357,7 @@ def adapt_cartesian_frame(raw: dict[str, Any]) -> list[dict[str, Any]]:
         # ── Drone type ────────────────────────────────────────────────────
         drone_type = str(
             t.get("drone_type") or t.get("type") or t.get("classification") or "DRONE"
-        ).upper()
+        )
         if drone_type in ("UNKNOWN", ""):
             drone_type = "DRONE"
 
@@ -403,7 +402,7 @@ def adapt_flat_track(raw: dict[str, Any]) -> dict[str, Any] | None:
     if lat is None or lon is None:
         return None
 
-    frame_radar = str(raw.get("radar_id") or raw.get("radar_id_tag") or "RADAR1")
+    frame_radar = str(raw.get("radar_id") or raw.get("radar_id_tag") )
     track_id = str(raw_id)
     if not track_id.startswith(frame_radar):
         track_id = f"{frame_radar}_{track_id}"
@@ -453,7 +452,7 @@ def adapt(raw: dict[str, Any]) -> list[dict[str, Any]]:
     Handles Cartesian frames and flat single-track dicts.
     """
 
-    print("aaaaaaaaaaaaaaaaaaaaaaaaaaaa",get_radar_origin("RADAR1"))
+
     if is_cartesian_frame(raw):
         return adapt_cartesian_frame(raw)
 

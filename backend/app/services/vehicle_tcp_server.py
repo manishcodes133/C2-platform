@@ -91,8 +91,6 @@ def _resolve_or_create_asset(db, device_code: str, vehicle_type: str) -> str:
         {"code": device_code},
     ).fetchone()
 
-    print("$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$")
-
     if row:
         asset_id = str(row.id)
         with _cache_lock:

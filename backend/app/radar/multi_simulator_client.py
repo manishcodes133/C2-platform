@@ -357,6 +357,7 @@ async def start_multi_simulator_client(
 
     for node in active_nodes:
         rid, host, port = node["radar_id"], node["host"], node["port"]
+        print(rid,"kkkkkkkkkkkkk")
         print(f"[INGEST] Client task {rid} -> {host}:{port}")
         _tasks.append(
             asyncio.create_task(

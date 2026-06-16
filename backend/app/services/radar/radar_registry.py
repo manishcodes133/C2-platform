@@ -1,10 +1,10 @@
 from sqlalchemy import text
 
-RADAR_CACHE: dict[str, tuple[float, float]] = {}
+RADAR_CACHE1: dict[str, tuple[float, float]] = {}
 
 
 async def load_radar_cache(session):
-    global RADAR_CACHE
+    global RADAR_CACHE1
 
     result = await session.execute(
         text("""
@@ -18,16 +18,19 @@ async def load_radar_cache(session):
         """)
     )
 
-    RADAR_CACHE = {
-        row.name.upper(): (
+    RADAR_CACHE1 = {
+        row.name: (
             float(row.lat),
             float(row.lon),
         )
         for row in result
     }
-    
-    print("RADAR_CACHE =", RADAR_CACHE) 
+
+    print("RADAR_CACHE1 =", RADAR_CACHE1) 
+    # b = next(iter(RADAR_CACHE1))
+    # print("111111111111111111",b)
 
 def get_radar_origin(radar_id: str):
-    print("2222222222222222", radar_id)
-    return RADAR_CACHE.get(radar_id.upper())
+    print("LOOKUP1 =", radar_id)
+    print("CACHE1 =", RADAR_CACHE1)
+    return RADAR_CACHE1.get(radar_id)
