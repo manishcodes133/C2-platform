@@ -6,6 +6,8 @@ RADAR_CACHE1: dict[str, tuple[float, float]] = {}
 async def load_radar_cache(session):
     global RADAR_CACHE1
 
+    RADAR_CACHE1.clear()
+
     result = await session.execute(
         text("""
             SELECT
