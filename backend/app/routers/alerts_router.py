@@ -7,6 +7,7 @@ from app.services.alert_service import (
     clear_alert,
     list_alerts,
     simulate_alerts_batch,
+     get_alert_calendar_data,
 )
 from app.schemas import AlertAcknowledgeRequest, AlertRead
 from app.deps import get_current_user_claims
@@ -54,3 +55,18 @@ async def clear_alert_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     return await clear_alert(db, alert_id)
+
+
+@router.get("/calendar")
+async def get_alert_calendar(
+    view: str,
+    year: int | None = None,
+    month: int | None = None,
+    db: AsyncSession = Depends(get_db),
+):
+    return await get_alert_calendar_data(
+        db=db,
+        view=view,
+        year=year,
+        month=month,
+    )
