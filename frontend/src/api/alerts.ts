@@ -22,6 +22,9 @@ export const getAlerts = (status?: string) =>
 export const acknowledgeAlert = (alertId: string, userId: string) =>
   api.post(`/alerts/${alertId}/ack`, { user_id: userId });
 
+export const progressAlert = (alertId: string) =>
+  api.post(`/alerts/${alertId}/progress`);
+
 export const clearAlert = (alertId: string) =>
   api.post(`/alerts/${alertId}/clear`);
 
