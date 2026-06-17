@@ -37,6 +37,8 @@ import { DFProvider } from "../../features/df-intelligence/context/DFContext";
 import { getLiveVehicles } from "../../api/vehicles";
 import { mapVehicleToAsset } from "../../features/vehicle-tracking/utils";
 import { getGeofences, type GeofenceRecord } from "../../api/geofences";
+import { useMultiRadar } from "../../features/anti-drone/radar/useMultiRadar";
+// (path apne project structure ke hisab se adjust karo)
 
 // ============================================================================
 // DF BEARING UTILITIES & TYPES
@@ -97,6 +99,7 @@ type BearingLine = {
   power: number;
   timestamp: string;
 };
+
 
 // ============================================================================
 // CONSTANTS
@@ -327,9 +330,20 @@ export default function OperatorMapPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loadWarnings, setLoadWarnings] = useState<string[]>([]);
+  // const [simulationMode, setSimulationMode] = useState(false);
+  // const [simulationSnapshot, setSimulationSnapshot] =
+  //   useState<DashboardSimulationSnapshot | null>(null);
+
+
+  // ← YAHAN pehle simulationMode
   const [simulationMode, setSimulationMode] = useState(false);
   const [simulationSnapshot, setSimulationSnapshot] =
     useState<DashboardSimulationSnapshot | null>(null);
+
+  const { mergedTargets: radarTracks } = useMultiRadar(
+    [],
+    simulationMode ? "SIMULATOR" : "LIVE",
+  );
 
   // =========================================================================
   // DF WEBSOCKET SETUP (IMPROVED - SEPARATE FROM ALERTS)
@@ -1427,6 +1441,7 @@ export default function OperatorMapPage() {
                 initialShowSignals={false}
                 mapHeight={OPERATOR_MAP_PANEL_HEIGHT}
                 geofencePolygons={geofencePolygons}
+                radarTracks={radarTracks}
               />
             </DFProvider>
           </div>

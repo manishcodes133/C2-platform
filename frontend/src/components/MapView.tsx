@@ -114,6 +114,15 @@ import {
   type Station
 } from "../features/df-intelligence/utils/triangulation";
 
+import type { DroneTarget } from "../features/anti-drone/useAntiDroneData";
+// // ...
+// type Props = {
+//   // ... existing props ...
+//   radarTracks?: (DroneTarget & { radarId?: string })[];
+// };
+
+import { RADAR_COLORS } from "../features/anti-drone/radar/useMultiRadar";
+
 const ASSET_ICON_COLOR_OVERRIDES_KEY =
   "ui.operator.map.assetIconColorOverrides";
 
@@ -122,6 +131,7 @@ type Props = {
   alerts?: AlertRecord[];
   // signals?: RFSignal[];
   tcpRecentMessages?: TcpClientStatus["recent_messages"];
+  radarTracks?: (DroneTarget & { radarId?: string })[];
   // heatCells?: HeatCell[];
   coveragePoints?: CoveragePoint[];
   // triangulation?: TriangulationResult | null;
@@ -1331,6 +1341,7 @@ export default function MapView({
   dfBearingLines = [],
   dfSensorMarkers = [],
   geofencePolygons = [],
+  radarTracks = [],
   assetConnectionMode = "none",
   mapHeight = "500px",
   showOnlyDirectionFinders = false,
@@ -3861,6 +3872,70 @@ console.log("STATIONS:", stations);
               </Popup>
             </Polygon>
           ))}
+
+          {/* ── RADAR TRACKS (live drone positions from multi-radar) ── */}
+          {radarTracks
+            .filter(t => Number.isFinite(t.lat) && Number.isFinite(t.lon) && t.lat !== 0 && t.lon !== 0)
+            .map((track) => {
+              const threat = (track.threatLevel ?? "LOW").toUpperCase();
+              const radarId = (track as any).radarId ?? "RADAR_1";
+              const color =
+                threat === "CRITICAL" ? "#ef4444"
+                : threat === "HIGH"   ? "#f97316"
+                : threat === "MEDIUM" ? "#eab308"
+                : RADAR_COLORS[radarId] ?? "#00e5ff";
+
+              // Heading line endpoint
+              const headingRad = ((track.heading ?? 0) - 90) * Math.PI / 180;
+              const lineEnd: [number, number] = [
+                track.lat + Math.cos(headingRad) * 0.002,
+                track.lon + Math.sin(headingRad) * 0.002,
+              ];
+
+              return (
+                <Fragment key={`radar-track-${track.id}`}>
+                  <CircleMarker
+                    center={[track.lat, track.lon]}
+                    radius={7}
+                    pathOptions={{
+                      color,
+                      fillColor: color,
+                      fillOpacity: 0.85,
+                      weight: 2,
+                    }}
+                  >
+                    <Popup>
+                      <div style={{
+                        minWidth: 180,
+                        color: "#f8fafc",
+                        background: "rgba(15,23,42,0.96)",
+                        padding: "10px 12px",
+                        borderRadius: 8,
+                        border: `1px solid ${color}55`,
+                      }}>
+                        <div style={{ fontWeight: 700, color, marginBottom: 6, fontSize: 13 }}>
+                          {track.id}
+                        </div>
+                        <div style={{ fontSize: 11 }}>Radar: {radarId}</div>
+                        <div style={{ fontSize: 11 }}>Type: {track.classification?.signalType ?? "DRONE"}</div>
+                        <div style={{ fontSize: 11 }}>Threat: {threat}</div>
+                        <div style={{ fontSize: 11 }}>Speed: {track.speed?.toFixed(1)} km/h</div>
+                        <div style={{ fontSize: 11 }}>Alt: {track.altitude?.toFixed(0)} m</div>
+                        <div style={{ fontSize: 11 }}>Confidence: {((track.confidence ?? 0) * 100).toFixed(0)}%</div>
+                        <div style={{ fontSize: 11 }}>Lat: {track.lat.toFixed(5)}</div>
+                        <div style={{ fontSize: 11 }}>Lon: {track.lon.toFixed(5)}</div>
+                      </div>
+                    </Popup>
+                  </CircleMarker>
+
+                  {/* Heading indicator */}
+                  <Polyline
+                    positions={[[track.lat, track.lon], lineEnd]}
+                    pathOptions={{ color, weight: 2, opacity: 0.8 }}
+                  />
+                </Fragment>
+              );
+            })}
       </MapContainer>
 
       {/* {activeLocationKey && alertPopupScreenPos && (() => {
