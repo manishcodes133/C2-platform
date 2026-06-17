@@ -334,8 +334,6 @@ export default function OperatorMapPage() {
   // const [simulationSnapshot, setSimulationSnapshot] =
   //   useState<DashboardSimulationSnapshot | null>(null);
 
-
-  // ← YAHAN pehle simulationMode
   const [simulationMode, setSimulationMode] = useState(false);
   const [simulationSnapshot, setSimulationSnapshot] =
     useState<DashboardSimulationSnapshot | null>(null);
