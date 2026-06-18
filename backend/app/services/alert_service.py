@@ -10,6 +10,8 @@ from geoalchemy2.elements import WKTElement
 from app.models import Alert, User
 from app.core.websocket_manager import manager
 
+from sqlalchemy import text
+
 
 VALID_TRANSITIONS = {
     "NEW": ["ACKNOWLEDGED"],
@@ -411,6 +413,7 @@ async def create_crfs_event_alert(db: AsyncSession, event):
     )
 
 
+
 async def simulate_alerts_batch(db: AsyncSession, count: int = 50):
     bounded_count = max(1, min(count, 200))
 
@@ -647,3 +650,187 @@ def create_triangulation_alert(triangulation: dict):
 
     finally:
         session.close()
+
+async def get_alert_calendar_data(
+    db: AsyncSession,
+    view: str,
+    year: int | None = None,
+    month: int | None = None,
+):
+    """
+    Returns alert counts for:
+
+    WEEK  -> heatmap matrix (day vs 4-hour slot)
+    MONTH -> alert count per date
+    YEAR  -> alert count per month
+    """
+
+    # ==========================
+    # WEEK VIEW
+    # ==========================
+    if view.lower() == "week":
+
+        query = text("""
+            SELECT
+                EXTRACT(ISODOW FROM created_at) AS day_no,
+
+                CASE
+                    WHEN EXTRACT(HOUR FROM created_at) < 4 THEN 0
+                    WHEN EXTRACT(HOUR FROM created_at) < 8 THEN 1
+                    WHEN EXTRACT(HOUR FROM created_at) < 12 THEN 2
+                    WHEN EXTRACT(HOUR FROM created_at) < 16 THEN 3
+                    WHEN EXTRACT(HOUR FROM created_at) < 20 THEN 4
+                    ELSE 5
+                END AS slot_no,
+
+                COUNT(*) AS count
+
+            FROM alerts
+
+            WHERE created_at >= date_trunc('week', now())
+              AND created_at < date_trunc('week', now()) + interval '7 days'
+
+            GROUP BY day_no, slot_no
+            ORDER BY day_no, slot_no
+        """)
+
+        result = await db.execute(query)
+        rows = result.mappings().all()
+
+        # 6 rows (time slots) x 7 cols (Mon-Sun)
+        matrix = [[0 for _ in range(7)] for _ in range(6)]
+
+        for row in rows:
+            day_index = int(row["day_no"]) - 1
+            slot_index = int(row["slot_no"])
+
+            matrix[slot_index][day_index] = row["count"]
+
+        return {
+            "view": "week",
+            "labels": [
+                "00:00 - 04:00",
+                "04:00 - 08:00",
+                "08:00 - 12:00",
+                "12:00 - 16:00",
+                "16:00 - 20:00",
+                "20:00 - 24:00",
+            ],
+            "days": [
+                "Mon",
+                "Tue",
+                "Wed",
+                "Thu",
+                "Fri",
+                "Sat",
+                "Sun",
+            ],
+            "matrix": matrix,
+        }
+
+    # ==========================
+    # MONTH VIEW
+    # ==========================
+    elif view.lower() == "month":
+
+        if not year or not month:
+            return {
+                "view": "month",
+                "data": [],
+                "message": "year and month are required"
+            }
+
+        query = text("""
+            SELECT
+                DATE(created_at) AS day,
+                COUNT(*) AS count
+            FROM alerts
+            WHERE EXTRACT(YEAR FROM created_at) = :year
+              AND EXTRACT(MONTH FROM created_at) = :month
+            GROUP BY DATE(created_at)
+            ORDER BY day
+        """)
+
+        result = await db.execute(
+            query,
+            {
+                "year": year,
+                "month": month,
+            },
+        )
+
+        rows = result.mappings().all()
+
+        return {
+            "view": "month",
+            "data": [
+                {
+                    "day": str(row["day"]),
+                    "count": row["count"],
+                }
+                for row in rows
+            ],
+        }
+
+    # ==========================
+    # YEAR VIEW
+    # ==========================
+    elif view.lower() == "year":
+
+        if not year:
+            return {
+                "view": "year",
+                "data": [],
+                "message": "year is required"
+            }
+
+        query = text("""
+            SELECT
+                EXTRACT(MONTH FROM created_at) AS month_no,
+                COUNT(*) AS count
+            FROM alerts
+            WHERE EXTRACT(YEAR FROM created_at) = :year
+            GROUP BY month_no
+            ORDER BY month_no
+        """)
+
+        result = await db.execute(
+            query,
+            {
+                "year": year,
+            },
+        )
+
+        rows = result.mappings().all()
+
+        month_names = {
+            1: "Jan",
+            2: "Feb",
+            3: "Mar",
+            4: "Apr",
+            5: "May",
+            6: "Jun",
+            7: "Jul",
+            8: "Aug",
+            9: "Sep",
+            10: "Oct",
+            11: "Nov",
+            12: "Dec",
+        }
+
+        return {
+            "view": "year",
+            "data": [
+                {
+                    "month": month_names[int(row["month_no"])],
+                    "monthNo": int(row["month_no"]),
+                    "count": row["count"],
+                }
+                for row in rows
+            ],
+        }
+
+    return {
+        "view": view,
+        "data": [],
+    }

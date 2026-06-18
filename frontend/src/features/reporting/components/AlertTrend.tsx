@@ -93,7 +93,7 @@ export default function AlertTrend({ data = [] }: { data: TrendPoint[] }) {
               fontWeight: 900,
             }}
           >
-            Alerts Over Time
+            Alerts Trend 
           </div>
 
           <div

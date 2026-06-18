@@ -14,7 +14,7 @@ import AlertFeed from "../components/AlertFeed";
 import ReportsList from "../components/ReportsList";
 import MissionOverview from "../components/MissionOverview";
 import ExportPanel from "../components/ExportPanel";
-
+import AlertTimeHeatmap from "../components/AlertTimeHeatmap";
 import {
   getAlertTrendData,
   getReportHistory,
@@ -316,16 +316,39 @@ export default function ReportingDashboard() {
                 </div>
               </div>
 
-              <div
-                style={{
-                  ...styles.cardShell,
-                  height: 340,
-                  minHeight: 340,
-                  maxHeight: 340,
-                }}
-              >
-                <MissionOverview data={data.missions} />
-              </div>
+         <div
+  style={{
+    display: "grid",
+    gridTemplateColumns: "1.6fr 1fr",
+    gap: 16,
+    alignItems: "stretch",
+  }}
+>
+  {/* Active Missions */}
+  <div
+    style={{
+      ...styles.cardShell,
+      height: 340,
+      minHeight: 340,
+      maxHeight: 340,
+    }}
+  >
+    <MissionOverview data={data.missions} />
+  </div>
+
+  {/* Alert Calendar */}
+ <div
+  style={{
+    ...styles.cardShell,
+    height: 420,
+    minHeight: 420,
+    maxHeight: 420,
+    overflow: "hidden",
+  }}
+>
+  <AlertTimeHeatmap />
+</div>
+</div>
 
               <div style={styles.cardShell}>
                 <ExportPanel />
