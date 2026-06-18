@@ -3874,9 +3874,26 @@ console.log("STATIONS:", stations);
           ))}
 
           {/* ── RADAR TRACKS (live drone positions from multi-radar) ── */}
-          {radarTracks
-            .filter(t => Number.isFinite(t.lat) && Number.isFinite(t.lon) && t.lat !== 0 && t.lon !== 0)
-            .map((track) => {
+          {(() => {
+            const radarAssets = visibleAssets.filter(
+              a => (a.type ?? "").toUpperCase() === "RADAR" &&
+                  Number.isFinite(a.latitude) &&
+                  Number.isFinite(a.longitude) &&
+                  (a.range_m ?? 0) > 0
+            );
+
+            return radarTracks
+              .filter(t => {
+                if (!Number.isFinite(t.lat) || !Number.isFinite(t.lon) || t.lat === 0 || t.lon === 0) return false;
+                if (radarAssets.length === 0) return false;
+                return radarAssets.some(radar => {
+                  const dx = (t.lon - radar.longitude) * 111320 * Math.cos(radar.latitude * Math.PI / 180);
+                  const dy = (t.lat - radar.latitude) * 111320;
+                  const dist = Math.sqrt(dx * dx + dy * dy);
+                  return dist <= (radar.range_m ?? 0);
+                });
+              })
+              .map((track) => {
               const threat = (track.threatLevel ?? "LOW").toUpperCase();
               const radarId = (track as any).radarId ?? "RADAR_1";
               const color =
@@ -3935,7 +3952,8 @@ console.log("STATIONS:", stations);
                   />
                 </Fragment>
               );
-            })}
+            });
+          })()}
       </MapContainer>
 
       {/* {activeLocationKey && alertPopupScreenPos && (() => {
