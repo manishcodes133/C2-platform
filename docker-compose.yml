@@ -112,6 +112,29 @@ services:
   #     KAFKA_CLUSTERS_0_NAME: local
   #     KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
 
+  mediamtx:
+    image: bluenviron/mediamtx:latest
+    container_name: mediamtx
+    restart: unless-stopped
+
+    ports:
+      - "8554:8554"
+      - "8888:8888"
+      - "8889:8889"
+      - "8189:8189/udp"
+      - "9997:9997"
+
+    environment:
+      MTX_LOGLEVEL: info
+      MTX_API: "yes"
+
+      # Test camera
+      MTX_PATHS_WORKSHOP_ENTRY_SOURCE: "rtsp://admin:tcil%40132@43.225.161.237/Streaming/Channels/101"
+      MTX_PATHS_WORKSHOP_ENTRY_SOURCEONDEMAND: "yes"
+
+    depends_on:
+      - frontend
+
 volumes:
   postgres_data:
   frontend_node_modules:

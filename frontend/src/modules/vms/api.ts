@@ -382,3 +382,76 @@ export const vmsProviderReset = () =>
  */
 export const vmsProviderConfig = () =>
   axios.get<VMSProviderConfig>("/api/vms/provider/config");
+
+// ─── MediaMTX Management (NEW) ───────────────────────────────────────────────
+
+export type MediaMTXPath = {
+  name: string;
+  source: string;
+  ready: boolean;
+  readers: number;
+  bytes_received: number;
+  webrtc_url: string;
+  whep_url: string;
+  hls_url: string;
+};
+
+export type MediaMTXHealth = {
+  status: "healthy" | "unreachable" | "error" | "disabled";
+  enabled: boolean;
+  api_url?: string;
+  webrtc_url?: string;
+  total_paths?: number;
+  ready_paths?: number;
+  total_readers?: number;
+  error?: string;
+};
+
+/**
+ * Get MediaMTX server health status.
+ */
+export const vmsMediaMTXHealth = () =>
+  axios.get<MediaMTXHealth>("/api/vms/mediamtx/health");
+
+/**
+ * List all registered MediaMTX paths.
+ */
+export const vmsMediaMTXPaths = () =>
+  axios.get<{ paths: MediaMTXPath[]; total: number; ready: number }>("/api/vms/mediamtx/paths");
+
+/**
+ * Add a new stream path to MediaMTX.
+ */
+export const vmsMediaMTXAddPath = (name: string, source: string, onDemand: boolean = true) =>
+  axios.post("/api/vms/mediamtx/paths", null, {
+    params: { name, source, on_demand: onDemand },
+  });
+
+/**
+ * Remove a stream path from MediaMTX.
+ */
+export const vmsMediaMTXRemovePath = (name: string) =>
+  axios.delete(`/api/vms/mediamtx/paths/${name}`);
+
+/**
+ * Get details of a specific MediaMTX path.
+ */
+export const vmsMediaMTXGetPath = (name: string) =>
+  axios.get<MediaMTXPath>(`/api/vms/mediamtx/paths/${name}`);
+
+/**
+ * Test a MediaMTX path.
+ */
+export const vmsMediaMTXTestPath = (name: string) =>
+  axios.post<{
+    name: string;
+    ready: boolean;
+    readers: number;
+    test_urls: {
+      webrtc_player: string;
+      whep_endpoint: string;
+      hls_playlist: string;
+      rtsp_stream: string;
+    };
+    hint: string;
+  }>(`/api/vms/mediamtx/paths/${name}/test`);

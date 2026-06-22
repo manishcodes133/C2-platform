@@ -203,7 +203,8 @@ class MediaMTXManager:
         try:
             client = await self._get_client()
             
-            response = await client.delete(f"/v3/config/paths/delete/{name}")
+            # MediaMTX v1.19+ uses POST for delete
+            response = await client.post(f"/v3/config/paths/delete/{name}")
             
             if response.status_code in (200, 404):
                 logger.info(f"MediaMTX path removed: {name}")

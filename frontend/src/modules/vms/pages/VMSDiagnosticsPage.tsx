@@ -15,16 +15,11 @@ import {
   CheckCircle,
   XCircle,
   AlertTriangle,
-  Server,
-  Video,
-  Wifi,
-  Database,
-  Activity,
 } from "lucide-react";
 import AppLayout from "../../../components/layout/AppLayout";
 import PageContainer from "../../../components/layout/PageContainer";
 import { useTheme } from "../../../context/ThemeContext";
-import { vmsTestConnection, vmsHealth, vmsCameras, vmsStreamsHealth, vmsProviderStatus, vmsProviderConfig, vmsProviderReset } from "../api";
+import { vmsCameras, vmsProviderStatus, vmsProviderConfig, vmsProviderReset, vmsMediaMTXHealth, vmsMediaMTXPaths } from "../api";
 
 interface DiagnosticResult {
   name: string;
@@ -201,22 +196,52 @@ export default function VMSDiagnosticsPage() {
     
     // Test MediaMTX
     try {
-      const res = await vmsStreamsHealth();
-      const data = res.data;
+      const healthRes = await vmsMediaMTXHealth();
+      const pathsRes = await vmsMediaMTXPaths();
+      const health = healthRes.data;
+      const paths = pathsRes.data;
       
-      setMediamtxDiag({
-        name: "MediaMTX Streaming",
-        status: data?.status === "healthy" ? "ok" : "warning",
-        message: data?.status === "healthy"
-          ? `MediaMTX healthy (${data?.active_streams || 0} active streams)`
-          : "MediaMTX not configured or offline",
-        details: data,
-      });
+      if (health.status === "disabled") {
+        setMediamtxDiag({
+          name: "MediaMTX Streaming",
+          status: "warning",
+          message: "MediaMTX is disabled in configuration",
+          details: { enabled: false },
+        });
+      } else if (health.status === "healthy") {
+        setMediamtxDiag({
+          name: "MediaMTX Streaming",
+          status: "ok",
+          message: `MediaMTX healthy (${paths.total} paths, ${paths.ready} ready, ${health.total_readers || 0} readers)`,
+          details: {
+            api_url: health.api_url,
+            webrtc_url: health.webrtc_url,
+            total_paths: paths.total,
+            ready_paths: paths.ready,
+            total_readers: health.total_readers,
+            paths: paths.paths.slice(0, 5).map(p => ({
+              name: p.name,
+              ready: p.ready,
+              readers: p.readers,
+            })),
+          },
+        });
+      } else {
+        setMediamtxDiag({
+          name: "MediaMTX Streaming",
+          status: "error",
+          message: health.error || "MediaMTX connection failed",
+          details: health,
+        });
+      }
     } catch (err) {
       setMediamtxDiag({
         name: "MediaMTX Streaming",
         status: "warning",
-        message: "MediaMTX not available (run docker-compose -f docker-compose.mediamtx.yml up -d)",
+        message: "MediaMTX not available (run: docker compose -f docker/docker-compose.mediamtx.yml up -d)",
+        details: {
+          hint: "Ensure MediaMTX container is running",
+        },
       });
     }
     

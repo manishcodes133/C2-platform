@@ -1,0 +1,51 @@
+# MediaMTX Docker Compose for C2/VMS Platform
+# 
+# Usage:
+#   docker compose -f docker/docker-compose.mediamtx.yml up -d
+#
+# Verify:
+#   curl http://localhost:9997/v3/paths/list
+#
+# Test WebRTC:
+#   Open browser: http://localhost:8889/<path_name>
+
+services:
+  mediamtx:
+    image: bluenviron/mediamtx:1.11.3-ffmpeg
+    container_name: mediamtx
+    restart: unless-stopped
+    
+    # Mount config file
+    volumes:
+      - ./mediamtx/mediamtx.yml:/mediamtx.yml:ro
+    
+    ports:
+      # RTSP server
+      - "8554:8554"
+      # HLS server  
+      - "8888:8888"
+      # WebRTC server (HTTP for WHEP/WHIP)
+      - "8889:8889"
+      # WebRTC UDP (for media)
+      - "8189:8189/udp"
+      # API server
+      - "9997:9997"
+    
+    environment:
+      # Override log level if needed
+      MTX_LOGLEVEL: info
+    
+    # Health check
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9997/v3/paths/list"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    
+    networks:
+      - c2-network
+
+networks:
+  c2-network:
+    driver: bridge

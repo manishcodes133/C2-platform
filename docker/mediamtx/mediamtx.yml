@@ -1,0 +1,158 @@
+# MediaMTX Configuration for C2/VMS Platform
+# Version: Compatible with MediaMTX v1.19.x
+# Documentation: https://github.com/bluenviron/mediamtx
+
+###############################################
+# Global settings
+###############################################
+
+# Logging level (debug, info, warn, error)
+logLevel: info
+logDestinations:
+  - stdout
+
+###############################################
+# API (for dynamic path management)
+###############################################
+
+api: yes
+apiAddress: :9997
+
+# CRITICAL: Disable API authentication for internal use
+# Set credentials if exposing externally
+apiReadOnly: no
+apiEncryption: no
+
+# API authentication - leave empty to disable auth
+apiServerKey: ""
+apiServerCert: ""
+apiAllowOrigin: "*"
+
+# Disable API auth completely (v1.19+)
+apiTrustedProxies: []
+
+###############################################
+# RTSP Server
+###############################################
+
+rtsp: yes
+rtspAddress: :8554
+rtspEncryption: "no"
+rtspServerKey: ""
+rtspServerCert: ""
+
+# RTSP authentication - disabled for internal proxy
+rtspAuthMethods: []
+
+# Allow anyone to read/publish (for internal use)
+# Will be controlled at path level
+
+###############################################
+# RTMP Server (optional, disabled)
+###############################################
+
+rtmp: no
+rtmpAddress: :1935
+
+###############################################
+# HLS Server (for browser fallback)
+###############################################
+
+hls: yes
+hlsAddress: :8888
+hlsEncryption: no
+hlsServerKey: ""
+hlsServerCert: ""
+hlsAlwaysRemux: no
+hlsVariant: lowLatency
+hlsSegmentCount: 7
+hlsSegmentDuration: 1s
+hlsPartDuration: 200ms
+hlsSegmentMaxSize: 50M
+hlsAllowOrigin: "*"
+hlsTrustedProxies: []
+
+###############################################
+# WebRTC Server (primary browser playback)
+###############################################
+
+webrtc: yes
+webrtcAddress: :8889
+webrtcEncryption: no
+webrtcServerKey: ""
+webrtcServerCert: ""
+webrtcAllowOrigin: "*"
+webrtcTrustedProxies: []
+
+# ICE/STUN configuration
+webrtcICEServers2: []
+webrtcICEHostNAT1To1IPs: []
+webrtcICEUDPMuxAddress: ""
+webrtcICETCPMuxAddress: ""
+
+# Local UDP port range for WebRTC
+webrtcLocalUDPAddress: :8189
+
+###############################################
+# SRT Server (optional, disabled)
+###############################################
+
+srt: no
+
+###############################################
+# Recording (optional, disabled)
+###############################################
+
+record: no
+
+###############################################
+# Path Defaults
+###############################################
+
+pathDefaults:
+  # Source settings
+  source: publisher
+  sourceFingerprint: ""
+  sourceOnDemand: no
+  sourceOnDemandStartTimeout: 10s
+  sourceOnDemandCloseAfter: 10s
+  
+  # Limit max readers per path (0 = unlimited)
+  maxReaders: 0
+  
+  # Recording (disabled by default)
+  record: no
+  
+  # Authentication - disabled for all paths
+  # (control access at network/proxy level)
+  publishUser: ""
+  publishPass: ""
+  publishIPs: []
+  readUser: ""
+  readPass: ""
+  readIPs: []
+
+###############################################
+# Paths
+# 
+# Paths can be:
+# 1. Static (defined here)
+# 2. Dynamic (created via API)
+# 3. On-demand (created when first accessed)
+#
+# For VMS integration, use the API to register
+# cameras dynamically from FastAPI backend.
+###############################################
+
+paths:
+  # Allow any path to be created dynamically
+  # This is a wildcard that accepts any path name
+  all_others:
+    # Empty config means accept defaults
+    
+  # Example static camera (for testing)
+  # workshop_entry:
+  #   source: rtsp://admin:tcil%40132@43.225.161.237/Streaming/Channels/101
+  #   sourceOnDemand: yes
+  #   sourceOnDemandStartTimeout: 10s
+  #   sourceOnDemandCloseAfter: 60s
