@@ -227,9 +227,9 @@ _SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"]
 _STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED"]
 
 
-def _generate_incidents(
-    count: int = 15,
-) -> list[dict]:
+# def _generate_incidents(
+#         count: int = 15,
+#     ) -> list[dict]:
 
 def _generate_incidents(count: int = 15) -> list[dict]:
     """Generate mock incidents."""
