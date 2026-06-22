@@ -1,4 +1,12 @@
+/**
+ * VMS API
+ * =======
+ * API client for Video Management System endpoints.
+ */
+
 import axios from "../../api/axios";
+
+// ─── Types ───────────────────────────────────────────────────────────────────
 
 export type VMSCamera = {
   id: string;
@@ -6,12 +14,17 @@ export type VMSCamera = {
   group_id: string;
   group_name: string;
   location: string;
-  status: "online" | "offline";
+  status: "online" | "offline" | "error" | "unknown";
   recording: boolean;
   stream_url: string;
   resolution: string;
   codec: string;
   ptz_capable: boolean;
+  has_audio?: boolean;
+  lat?: number;
+  lon?: number;
+  provider?: string;
+  provider_camera_id?: string;
 };
 
 export type VMSEvent = {
@@ -38,8 +51,16 @@ export type VMSIncident = {
   created_at: string;
 };
 
+export type VMSGroup = {
+  id: string;
+  name: string;
+  location?: string;
+  description?: string;
+};
+
 export type VMSDashboard = {
   status: string;
+  provider?: string;
   total_cameras: number;
   cameras_online: number;
   cameras_offline: number;
@@ -51,9 +72,313 @@ export type VMSDashboard = {
   recent_events: VMSEvent[];
 };
 
-export const vmsDashboard = () => axios.get<VMSDashboard>("/api/vms/dashboard");
-export const vmsCameras = () => axios.get<VMSCamera[]>("/api/vms/cameras");
-export const vmsEvents = (limit = 50) => axios.get<VMSEvent[]>("/api/vms/events", { params: { limit } });
-export const vmsIncidents = () => axios.get<VMSIncident[]>("/api/vms/incidents");
-export const vmsGroups = () => axios.get<{ id: string; name: string }[]>("/api/vms/groups");
-export const vmsHealth = () => axios.get("/api/vms/health");
+export type VMSStreamInfo = {
+  camera_id: string;
+  path: string;
+  webrtc_url: string;
+  whep_url: string;
+  hls_url: string;
+  protocol: string;
+};
+
+export type VMSSnapshot = {
+  camera_id: string;
+  snapshot_url?: string;
+  captured_at: string;
+  format: string;
+  base64?: string;
+};
+
+export type PTZPreset = {
+  id: string;
+  name: string;
+  is_home?: boolean;
+};
+
+export type VMSExport = {
+  id: string;
+  camera_id: string;
+  status: string;
+  progress_percent?: string;
+  export_url?: string;
+  error?: string;
+};
+
+export type VMSHierarchy = {
+  [serverId: string]: {
+    name: string;
+    type?: string;
+    cameras: VMSCamera[];
+  };
+};
+
+// ─── Dashboard & Health ──────────────────────────────────────────────────────
+
+export const vmsDashboard = () => 
+  axios.get<VMSDashboard>("/api/vms/dashboard");
+
+export const vmsHealth = () => 
+  axios.get("/api/vms/health");
+
+export const vmsStreamsHealth = () => 
+  axios.get("/api/vms/streams/health");
+
+// ─── Cameras ─────────────────────────────────────────────────────────────────
+
+export const vmsCameras = (params?: { group_id?: string; status?: string }) =>
+  axios.get<VMSCamera[]>("/api/vms/cameras", { params });
+
+export const vmsCamera = (cameraId: string) =>
+  axios.get<VMSCamera>(`/api/vms/cameras/${cameraId}`);
+
+export const vmsCameraStatus = (cameraId: string) =>
+  axios.get(`/api/vms/cameras/${cameraId}/status`);
+
+// ─── Groups & Hierarchy ──────────────────────────────────────────────────────
+
+export const vmsGroups = () => 
+  axios.get<VMSGroup[]>("/api/vms/groups");
+
+export const vmsHierarchy = () =>
+  axios.get<VMSHierarchy>("/api/vms/hierarchy");
+
+export const vmsManagementServers = () =>
+  axios.get<VMSHierarchy>("/api/vms/hierarchy/management-servers");
+
+export const vmsRecordingServers = () =>
+  axios.get<VMSHierarchy>("/api/vms/hierarchy/recording-servers");
+
+// ─── Streaming ───────────────────────────────────────────────────────────────
+
+export const vmsLiveStream = (cameraId: string, streamType: number = 0) =>
+  axios.post(`/api/vms/cameras/${cameraId}/live`, null, {
+    params: { stream_type: streamType },
+  });
+
+export const vmsStreamUrls = (cameraId: string) =>
+  axios.get<VMSStreamInfo>(`/api/vms/cameras/${cameraId}/stream`);
+
+export const vmsWebRTCSession = (cameraId: string) =>
+  axios.post<{
+    session_id: string;
+    whep_url: string;
+    webrtc_url: string;
+    ice_servers: RTCIceServer[];
+  }>(`/api/vms/cameras/${cameraId}/stream/webrtc`);
+
+export const vmsStreamHealth = (cameraId: string) =>
+  axios.get(`/api/vms/cameras/${cameraId}/stream/health`);
+
+// ─── Snapshots ───────────────────────────────────────────────────────────────
+
+export const vmsSnapshot = (cameraId: string, format: 'url' | 'base64' | 'raw' = 'url') =>
+  axios.get<VMSSnapshot>(`/api/vms/cameras/${cameraId}/snapshot`, {
+    params: { format },
+    ...(format === 'raw' ? { responseType: 'blob' } : {}),
+  });
+
+// ─── Recordings & Playback ───────────────────────────────────────────────────
+
+export const vmsRecordings = (cameraId: string, start?: string, end?: string) =>
+  axios.get(`/api/vms/cameras/${cameraId}/recordings`, {
+    params: { start, end },
+  });
+
+export const vmsPlaybackUrl = (cameraId: string, start: string, end: string) =>
+  axios.post(`/api/vms/cameras/${cameraId}/playback`, null, {
+    params: { start, end },
+  });
+
+// ─── Export ──────────────────────────────────────────────────────────────────
+
+export const vmsCreateExport = (
+  cameraId: string,
+  start: string,
+  end: string,
+  format: 'mp4' | 'avi' | 'mkv' = 'mp4'
+) =>
+  axios.post<VMSExport>("/api/vms/exports", null, {
+    params: { camera_id: cameraId, start, end, format },
+  });
+
+export const vmsExportStatus = (exportId: string) =>
+  axios.get<VMSExport>(`/api/vms/exports/${exportId}`);
+
+export const vmsCancelExport = (exportId: string) =>
+  axios.delete(`/api/vms/exports/${exportId}`);
+
+// ─── PTZ Control ─────────────────────────────────────────────────────────────
+
+export const vmsPTZ = (cameraId: string, action: string, params?: Record<string, unknown>) =>
+  axios.post(`/api/vms/cameras/${cameraId}/ptz`, {
+    action,
+    ...params,
+  });
+
+export const vmsPTZDirection = (cameraId: string, direction: string) =>
+  axios.post(`/api/vms/cameras/${cameraId}/ptz/${direction}`);
+
+export const vmsPTZStop = (cameraId: string) =>
+  axios.post(`/api/vms/cameras/${cameraId}/ptz/stop`);
+
+export const vmsPTZZoom = (cameraId: string, direction: 'in' | 'out') =>
+  axios.post(`/api/vms/cameras/${cameraId}/ptz/zoom-${direction}`);
+
+export const vmsPTZZoomStop = (cameraId: string) =>
+  axios.post(`/api/vms/cameras/${cameraId}/ptz/zoom-stop`);
+
+export const vmsPTZHome = (cameraId: string) =>
+  axios.post(`/api/vms/cameras/${cameraId}/ptz/home`);
+
+export const vmsPTZPresets = (cameraId: string) =>
+  axios.get<PTZPreset[]>(`/api/vms/cameras/${cameraId}/ptz/presets`);
+
+export const vmsPTZGoToPreset = (cameraId: string, presetId: string) =>
+  axios.post(`/api/vms/cameras/${cameraId}/ptz/preset/${presetId}`);
+
+export const vmsPTZStatus = (cameraId: string) =>
+  axios.get(`/api/vms/cameras/${cameraId}/ptz/status`);
+
+// ─── Events ──────────────────────────────────────────────────────────────────
+
+export const vmsEvents = (params?: {
+  limit?: number;
+  camera_id?: string;
+  event_type?: string;
+  severity?: string;
+  acknowledged?: boolean;
+} | number) => {
+  // Support both old signature (just limit number) and new object signature
+  const queryParams = typeof params === 'number' 
+    ? { limit: params } 
+    : params;
+  return axios.get<VMSEvent[]>("/api/vms/events", { params: queryParams });
+};
+
+export const vmsAcknowledgeEvent = (eventId: string, userId: string = "system") =>
+  axios.post(`/api/vms/events/${eventId}/acknowledge`, null, {
+    params: { user_id: userId },
+  });
+
+export const vmsGenerateEvent = (
+  cameraId: string,
+  eventType: string,
+  title: string,
+  severity: string = "INFO",
+  message?: string
+) =>
+  axios.post("/api/vms/events", null, {
+    params: { camera_id: cameraId, event_type: eventType, title, severity, message },
+  });
+
+// ─── Incidents ───────────────────────────────────────────────────────────────
+
+export const vmsIncidents = (params?: { status?: string; severity?: string; limit?: number }) =>
+  axios.get<VMSIncident[]>("/api/vms/incidents", { params });
+
+export const vmsIncident = (incidentId: string) =>
+  axios.get<VMSIncident>(`/api/vms/incidents/${incidentId}`);
+
+export const vmsCreateIncident = (data: {
+  title: string;
+  description?: string;
+  severity: string;
+  camera_ids?: string[];
+}) =>
+  axios.post("/api/vms/incidents", data);
+
+export const vmsUpdateIncident = (incidentId: string, data: Record<string, unknown>) =>
+  axios.patch(`/api/vms/incidents/${incidentId}`, data);
+
+// ─── Sync ────────────────────────────────────────────────────────────────────
+
+export const vmsSyncCameras = () =>
+  axios.post("/api/vms/sync");
+
+export const vmsTestConnection = () =>
+  axios.get<{
+    provider: string;
+    status: string;
+    message: string;
+    details: Record<string, unknown>;
+  }>("/api/vms/test-connection");
+
+// ─── Provider Status (NEW) ───────────────────────────────────────────────────
+
+export type VMSProviderStatus = {
+  configured_provider: string;
+  env_var_raw: string;
+  initialized: boolean;
+  initialization_error: string | null;
+  active_provider: string | null;
+  provider_class?: string;
+  provider_details: {
+    base_url?: string;
+    https_url?: string;
+    http_url?: string;
+    rtsp_host?: string;
+    rtsp_port?: number;
+    username?: string;
+    ssl_verify?: boolean;
+    mode?: string;
+    cameras?: string;
+  };
+  connected?: boolean;
+  camera_count?: number;
+  sample_cameras?: { id: string; name: string }[];
+  connection_error?: string;
+};
+
+export type VMSProviderConfig = {
+  provider: string;
+  i2v: {
+    https_url: string;
+    http_url: string;
+    base_url: string;
+    rtsp_host: string;
+    rtsp_port: number;
+    username: string;
+    password_set: boolean;
+    verify_ssl: boolean;
+    timeout: number;
+  };
+  mediamtx: {
+    api_url: string;
+    webrtc_url: string;
+    hls_url: string;
+    enabled: boolean;
+    auto_register: boolean;
+  };
+  sync: {
+    interval_seconds: number;
+    auto_sync_on_startup: boolean;
+  };
+  validation: {
+    valid: boolean;
+    provider: string;
+    i2v_url: string;
+    errors: string[];
+    warnings: string[];
+  };
+};
+
+/**
+ * Get current VMS provider status.
+ * Use this to verify which provider is active and if it's connected.
+ */
+export const vmsProviderStatus = () =>
+  axios.get<VMSProviderStatus>("/api/vms/provider");
+
+/**
+ * Reset the VMS provider instance.
+ * Call this after changing .env configuration.
+ */
+export const vmsProviderReset = () =>
+  axios.post<{ status: string; message: string }>("/api/vms/provider/reset");
+
+/**
+ * Get current VMS configuration (non-sensitive).
+ * Useful for debugging .env loading issues.
+ */
+export const vmsProviderConfig = () =>
+  axios.get<VMSProviderConfig>("/api/vms/provider/config");

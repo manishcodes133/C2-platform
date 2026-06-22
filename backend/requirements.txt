@@ -23,6 +23,7 @@ greenlet==3.4.0
 grpcio==1.80.0
 grpcio-tools==1.80.0
 h11==0.16.0
+httpx==0.28.1
 httptools==0.7.1
 idna==3.13
 Jinja2==3.1.6

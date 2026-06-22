@@ -2,6 +2,7 @@
  * CameraTile
  * ==========
  * Individual camera tile for the live grid with:
+ * - WebRTC video streaming via VideoPlayer
  * - Status badges (live/offline, recording, health)
  * - Pin/priority stars
  * - Toolbar actions on hover (fullscreen, snapshot, record, PTZ, playback, quality)
@@ -9,7 +10,7 @@
  * - Drag handle (visual only — parent handles drag logic)
  */
 
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import {
   Star,
   Maximize2,
@@ -27,6 +28,9 @@ import {
 import { useTheme } from "../../../context/ThemeContext";
 import type { VMSCamera } from "../api";
 import { useVmsStore, StreamQuality } from "../store/vmsStore";
+import VideoPlayer from "./VideoPlayer";
+import { vmsSnapshot } from "../api";
+import type { WebRTCStatus } from "../hooks/useWebRTC";
 
 const QUALITY_OPTIONS: { value: StreamQuality; label: string }[] = [
   { value: "auto", label: "Auto" },
@@ -69,11 +73,20 @@ export default function CameraTile({
   const isMuted = mutedCameras[camera.id];
   const quality = streamQuality[camera.id] ?? "auto";
   const isOnline = camera.status === "online";
+  const [streamStatus, setStreamStatus] = useState<WebRTCStatus>("idle");
 
-  const handleSnapshot = () => {
-    console.log(`Snapshot: ${camera.id}`);
-    // Mock — would capture current frame
-  };
+  const handleSnapshot = useCallback(async () => {
+    try {
+      const response = await vmsSnapshot(camera.id, 'url');
+      const url = response.data?.snapshot_url;
+      if (url) {
+        // Open snapshot in new tab
+        window.open(url, '_blank');
+      }
+    } catch (err) {
+      console.error(`Snapshot failed for ${camera.id}:`, err);
+    }
+  }, [camera.id]);
 
   const handleFullscreen = () => {
     // For demo, just maximize
@@ -99,60 +112,39 @@ export default function CameraTile({
         boxShadow: isPriority ? "0 0 12px rgba(255,176,32,0.3)" : undefined,
       }}
     >
-      {/* Video placeholder */}
-      {/* <div
+      {/* Video player */}
+      <div
         style={{
           position: "absolute",
           inset: 0,
-          background: isOnline
-            ? "linear-gradient(135deg, #0a1628 0%, #1a2a3a 100%)"
-            : "linear-gradient(135deg, #1a1a1a 0%, #2a2020 100%)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
         }}
       >
-        {!isOnline && <AlertTriangle size={28} color="#FF3B3B" style={{ opacity: 0.5 }} />}
-        {isOnline && <span style={{ fontSize: 28, opacity: 0.2 }}>📹</span>}
-      </div> */}
-
-      {/* Live Stream */}
-<div
-  style={{
-    position: "absolute",
-    inset: 0,
-    overflow: "hidden",
-  }}
->
-  {isOnline ? (
-    <iframe
-      src="http://localhost:8889/camera1/"
-      width="100%"
-      height="100%"
-      allow="autoplay; fullscreen"
-      style={{
-        border: "none",
-      }}
-    />
-  ) : (
-    <div
-      style={{
-        position: "absolute",
-        inset: 0,
-        background: "linear-gradient(135deg, #1a1a1a 0%, #2a2020 100%)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <AlertTriangle
-        size={28}
-        color="#FF3B3B"
-        style={{ opacity: 0.5 }}
-      />
-    </div>
-  )}
-</div>
+        {isOnline ? (
+          <VideoPlayer
+            cameraId={camera.id}
+            autoPlay={true}
+            muted={isMuted}
+            onStatusChange={setStreamStatus}
+            style={{
+              width: "100%",
+              height: "100%",
+            }}
+          />
+        ) : (
+          <div
+            style={{
+              width: "100%",
+              height: "100%",
+              background: "linear-gradient(135deg, #1a1a1a 0%, #2a2020 100%)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <AlertTriangle size={28} color="#FF3B3B" style={{ opacity: 0.5 }} />
+          </div>
+        )}
+      </div>
 
       {/* Drag handle */}
       {draggable && hover && (

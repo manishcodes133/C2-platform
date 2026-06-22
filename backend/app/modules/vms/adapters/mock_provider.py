@@ -1,6 +1,16 @@
 """
 MockVMSProvider — Development/demo VMS provider.
 
+Provides a fully functional mock VMS for development and demos:
+- 50 cameras across 5 sectors
+- Simulated events (motion, offline, alerts)
+- Incidents for testing
+- PTZ simulation for 10 cameras
+- Recording segments for playback testing
+
+UI is fully usable without any external VMS integration.
+MockVMSProvider — Development/demo VMS provider.
+
 Features:
 - 50 cameras
 - 5 operational sectors
@@ -14,13 +24,19 @@ Features:
 import random
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Optional
+
 
 from .provider import VMSProvider
 
 
-# ──────────────────────────────────────────────────────────────
+
+# ──────────────────────────────────────────────────────────────────────────────
+#────────────────────────────────────────────────────────────
 # Groups / Sectors
+# ────────────────/ Sectors
 # ──────────────────────────────────────────────────────────────
+
 
 GROUPS = [
     {
@@ -49,6 +65,7 @@ GROUPS = [
     #     "location": "Eastern Sector E",
     # },
 ]
+
 
 
 _CAMERA_TYPES = [
@@ -193,120 +210,154 @@ def _generate_events(
 _EVENTS = _generate_events()
 
 
-# ──────────────────────────────────────────────────────────────
-# Incidents
-# ──────────────────────────────────────────────────────────────
+# ──────────────────────────────────────────────────────────────────────────────
+# Generate Incidents
+# ──────────────────────────────────────────────────────────────────────────────
 
-_SEVERITIES = [
-    "CRITICAL",
-    "HIGH",
-    "MEDIUM",
-    "LOW",
+_INCIDENT_TYPES = [
+    "Perimeter Breach",
+    "Suspicious Activity",
+    "Unauthorized Access",
+    "Equipment Tampering",
+    "Vehicle Intrusion",
+    "Communication Loss",
 ]
 
-_STATUSES = [
-    "OPEN",
-    "IN_PROGRESS",
-    "RESOLVED",
-]
+_SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"]
+_STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED"]
 
 
 def _generate_incidents(
     count: int = 15,
 ) -> list[dict]:
 
+def _generate_incidents(count: int = 15) -> list[dict]:
+    """Generate mock incidents."""
     now = datetime.now(timezone.utc)
 
     incidents = []
-
+    
     for i in range(count):
-
-        camera = random.choice(
-            _CAMERAS
-        )
-
+        camera = random.choice(_CAMERAS)
+        
         incidents.append({
-            "id": f"INC-{1000+i}",
-            "severity": random.choice(
-                _SEVERITIES
-            ),
+            "id": f"INC-{1000 + i}",
+            "severity": random.choice(_SEVERITIES),
             "camera_id": camera["id"],
             "camera_name": camera["name"],
             "location": camera["location"],
-            "title": random.choice([
-                "Perimeter Breach",
-                "Suspicious Activity",
-                "Equipment Tampering",
-                "Communication Loss",
-            ]),
-            "status": random.choice(
-                _STATUSES
-            ),
-            "assigned_to": random.choice([
-                "Operator 01",
-                "Operator 02",
-                None,
-            ]),
-            "created_at": (
-                now
-                - timedelta(hours=i * 2)
-            ).isoformat(),
+            "title": random.choice(_INCIDENT_TYPES),
+            "status": random.choice(_STATUSES),
+            "assigned_to": random.choice(["Operator 01", "Operator 02", "Supervisor", None]),
+            "created_at": (now - timedelta(hours=i * 2 + random.randint(0, 10))).isoformat(),
         })
-
+    
     return incidents
 
 
 _INCIDENTS = _generate_incidents()
 
 
-# ──────────────────────────────────────────────────────────────
+# ──────────────────────────────────────────────────────────────────────────────
+# PTZ Presets
+# ──────────────────────────────────────────────────────────────────────────────
+
+_PTZ_PRESETS = {
+    "cam-001": [
+        {"id": "preset-1", "name": "Home", "is_home": True},
+        {"id": "preset-2", "name": "Gate View", "is_home": False},
+        {"id": "preset-3", "name": "Perimeter Scan", "is_home": False},
+    ],
+    "cam-011": [
+        {"id": "preset-1", "name": "Home", "is_home": True},
+        {"id": "preset-2", "name": "Parking Overview", "is_home": False},
+    ],
+}
+
+
+# ──────────────────────────────────────────────────────────────────────────────
 # Provider Implementation
-# ──────────────────────────────────────────────────────────────
+# ──────────────────────────────────────────────────────────────────────────────
 
 class MockVMSProvider(VMSProvider):
-
-    async def get_cameras(self):
+    """
+    Mock VMS provider for development and demos.
+    
+    Provides 50 cameras, events, incidents, and simulated PTZ.
+    No external dependencies - fully functional offline.
+    """
+    
+    provider_name = "mock"
+    
+    # ─── Camera Management ────────────────────────────────────────────────────
+    
+    async def get_cameras(self) -> list[dict]:
+        """Return all 50 mock cameras."""
         return _CAMERAS
-
-    async def get_camera(
-        self,
-        camera_id: str,
-    ):
-
+    
+    async def get_camera(self, camera_id: str) -> dict | None:
+        """Return single camera by ID."""
         return next(
-            (
-                c
-                for c in _CAMERAS
-                if c["id"] == camera_id
-            ),
-            None,
+            (c for c in _CAMERAS if c["id"] == camera_id),
+            None
         )
-
-    async def get_live_stream(
-        self,
-        camera_id: str,
-    ):
-
-        camera = await self.get_camera(
-            camera_id
-        )
-
+    
+    async def get_camera_status(self, camera_id: str) -> dict:
+        """Return real-time status of a camera."""
+        camera = await self.get_camera(camera_id)
+        
         if not camera:
-
             return {
-                "error":
-                "Camera not found"
+                "camera_id": camera_id,
+                "status": "unknown",
+                "is_recording": False,
+                "is_connected": False,
             }
-
+        
         return {
             "camera_id": camera_id,
-            "stream_url":
-                camera["stream_url"],
+            "status": camera["status"],
+            "is_recording": camera.get("recording", False),
+            "is_connected": camera["status"] == "online",
+            "last_seen": datetime.now(timezone.utc).isoformat(),
+            "fps": camera.get("fps", 0),
+            "bitrate_kbps": random.randint(2000, 8000) if camera["status"] == "online" else 0,
+        }
+    
+    # ─── Live Streaming ───────────────────────────────────────────────────────
+    
+    async def get_live_stream(self, camera_id: str) -> dict:
+        """Return mock stream URL."""
+        camera = await self.get_camera(camera_id)
+        
+        if not camera:
+            return {"error": "Camera not found"}
+        
+        return {
+            "camera_id": camera_id,
+            "stream_url": camera["stream_url"],
             "protocol": "HLS",
             "token":
                 str(uuid.uuid4()),
             "expires_in": 3600,
         }
+    
+    async def get_snapshot(self, camera_id: str) -> bytes:
+        """Return a placeholder image bytes (mock)."""
+        # In real implementation, this would fetch actual snapshot
+        # For mock, we return empty bytes (UI would show placeholder)
+        return b""
+    
+    # ─── Playback & Recordings ────────────────────────────────────────────────
+    
+    async def get_recordings(
+        self,
+        camera_id: str,
+        start: datetime,
+        end: datetime,
+    ) -> list[dict]:
+        """Generate mock recording segments."""
+        segments = []
 
     async def get_recordings(
         self,

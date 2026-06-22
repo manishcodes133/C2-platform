@@ -1,0 +1,61 @@
+version: '3.8'
+
+# MediaMTX Streaming Server for VMS
+# 
+# This provides RTSP to WebRTC/HLS transcoding for browser-based video playback.
+# 
+# Architecture:
+#   i2V RTSP Streams → MediaMTX → WebRTC → React Frontend
+#
+# Usage:
+#   docker-compose -f docker-compose.mediamtx.yml up -d
+#
+# Ports:
+#   - 8554: RTSP server (receive streams)
+#   - 8889: WebRTC server (browser playback)
+#   - 8888: HLS server (fallback)
+#   - 9997: API server (management)
+
+services:
+  mediamtx:
+    image: bluenviron/mediamtx:latest
+    container_name: mediamtx
+    restart: unless-stopped
+    ports:
+      # RTSP server - receives streams from i2V
+      - "8554:8554"
+      # RTSP over TCP
+      - "8555:8555"
+      # WebRTC server - browser playback
+      - "8889:8889"
+      # WebRTC UDP ports
+      - "8189:8189/udp"
+      # HLS server - fallback for older browsers
+      - "8888:8888"
+      # API server - management
+      - "9997:9997"
+    environment:
+      # Enable all protocols
+      MTX_PROTOCOLS: tcp,udp
+      # API configuration
+      MTX_API: "yes"
+      MTX_APIADDRESS: ":9997"
+      # WebRTC configuration
+      MTX_WEBRTC: "yes"
+      MTX_WEBRTCADDRESS: ":8889"
+      # HLS configuration
+      MTX_HLS: "yes"
+      MTX_HLSADDRESS: ":8888"
+      # RTSP configuration
+      MTX_RTSP: "yes"
+      MTX_RTSPADDRESS: ":8554"
+      # Logging
+      MTX_LOGLEVEL: info
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+    networks:
+      - vms-network
+
+networks:
+  vms-network:
+    driver: bridge

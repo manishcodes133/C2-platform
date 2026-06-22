@@ -49,6 +49,15 @@ export default defineConfig({
     port: 3000,
     watch: {
       usePolling: true   // 🔥 IMPORTANT for Docker
-    }
+    },
+    proxy: {
+      // Proxy API requests to FastAPI backend
+      '/api': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+        // WebSocket support
+        ws: true,
+      },
+    },
   },
 });
