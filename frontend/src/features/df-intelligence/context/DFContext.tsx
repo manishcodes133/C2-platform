@@ -220,3 +220,21 @@ export function useDFContext(): DFState {
   if (!ctx) throw new Error("useDFContext must be used inside DFProvider");
   return ctx;
 }
+
+export function useDFContextSafe(): DFState {
+  const ctx = useContext(DFContext);
+  if (!ctx) {
+    return {
+      rfData: {},
+      systemIds: [],
+      selectedSystems: [],
+      wsStatus: "offline",
+      toggleSystem: () => {},
+      selectAll: () => {},
+      clearSelection: () => {},
+      filteredRecords: [],
+      latestBySystem: {},
+    };
+  }
+  return ctx;
+}

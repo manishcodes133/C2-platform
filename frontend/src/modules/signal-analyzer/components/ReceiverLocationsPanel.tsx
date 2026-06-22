@@ -28,19 +28,17 @@ export default function ReceiverLocationsPanel() {
   }));
 
   return (
-    <Card style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, height: "100%", overflow: "hidden" }}>
+    <Card style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, height: "100%", overflow: "hidden", boxSizing: "border-box" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div style={{ fontWeight: 800, color: theme.colors.primary }}>Receiver Locations</div>
         <div style={{ color: theme.colors.textSecondary, fontSize: 12 }}>{`(${locations.length})`}</div>
       </div>
 
-      {/* <div style={{ flex: 1, minHeight: 0 }}>
-        {loading ? (
-          <div style={{ padding: theme.spacing.md, color: theme.colors.textSecondary }}>Loading receiver locations...</div>
-        ) : error ? (
-          <div style={{ padding: theme.spacing.md, color: theme.colors.danger }}>{String(error)}</div>
-        ) : (
-          <div style={{ height: "100%" }}>
+      <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
+        {loading && <div style={{ position: "absolute", inset: 0, padding: theme.spacing.md, color: theme.colors.textSecondary, display: "flex", alignItems: "center", justifyContent: "center" }}>Loading receiver locations...</div>}
+        {error && <div style={{ position: "absolute", inset: 0, padding: theme.spacing.md, color: theme.colors.danger, display: "flex", alignItems: "center", justifyContent: "center" }}>{String(error)}</div>}
+        {!loading && !error && (
+          <div style={{ position: "absolute", inset: 0 }}>
             <MapView
               dfSensorMarkers={dfSensorMarkers}
               onDfSensorClick={(id) => select(id)}
@@ -50,7 +48,7 @@ export default function ReceiverLocationsPanel() {
             />
           </div>
         )}
-      </div> */}
+      </div>
     </Card>
   );
 }

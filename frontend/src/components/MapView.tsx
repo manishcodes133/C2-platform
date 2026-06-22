@@ -105,8 +105,7 @@ import "leaflet-ellipse";
 //   getBearingLine,
 //   systemColor,type Station } from "../features/df-intelligence/utils/triangulation";
 
-// import { useDFContext } from "../context/DFContext";
- import { useDFContext } from "../features/df-intelligence/context/DFContext";
+import { useDFContextSafe as useDFContext } from "../features/df-intelligence/context/DFContext";
 
 import {
   getBearingLine,
