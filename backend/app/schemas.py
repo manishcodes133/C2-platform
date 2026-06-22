@@ -518,6 +518,15 @@ class JammerProfileUpdate(BaseModel):
     peak_power_draw_w: float | None = None
     battery_backup_present: bool | None = None
     battery_backup_duration_min: int | None = None
+
+
+class ReceiverLocationRead(BaseModel):
+    id: str
+    name: str
+    latitude: float
+    longitude: float
+    status: str
+
     mtbf_hours: float | None = None
     built_in_test_level: str | None = None
     secure_boot_supported: bool | None = None

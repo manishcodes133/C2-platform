@@ -132,8 +132,8 @@ export default function ProtectedRoute({
   //   return <Navigate to="/forbidden" replace />;
   // }
   if (requiredRoles) {
-    const normalizedUserRole = String(user.role).toUpperCase();
-    const normalizedRoles = requiredRoles.map((role) => role.toUpperCase());
+    const normalizedUserRole = String(user.role).trim().toUpperCase();
+    const normalizedRoles = requiredRoles.map((role) => String(role).trim().toUpperCase());
     if (!normalizedRoles.includes(normalizedUserRole)) {
       return <Navigate to="/forbidden" replace />;
     }

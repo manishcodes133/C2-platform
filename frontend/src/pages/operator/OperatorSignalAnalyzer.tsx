@@ -15,14 +15,24 @@ import { useTheme } from "../../context/ThemeContext";
 //import OperationModeCard from "../../components/signal-analyzer/OperationModeCard";
 //import LicenseOptionsCard from "../../components/signal-analyzer/LicenseOptionsCard";
 //import DeviceControlCard from "../../components/signal-analyzer/DeviceControlCard";
-import FrequencyPowerCard from "../../components/signal-analyzer/FrequencyPowerCard";
-import WaterfallCard from "../../components/signal-analyzer/WaterfallCard";
 // import ProtocolStatsCard from "../../components/signal-analyzer/ProtocolStatsCard";
 // import RecentMessagesCard from "../../components/signal-analyzer/RecentMessagesCard";
 import StreamerCard from "../../components/signal-analyzer/StreamerCard";
 import Card from "../../components/ui/Card";
-
+import SignalFiltersPanel from "../../modules/signal-analyzer/components/SignalFiltersPanel";
+import SignalSummaryCards from "../../modules/signal-analyzer/components/SignalSummaryCards";
+import RealTimeSpectrumPanel from "../../modules/signal-analyzer/components/RealTimeSpectrumPanel";
+import ReceiverLocationsPanel from "../../modules/signal-analyzer/components/ReceiverLocationsPanel";
+import LocationListPanel from "../../modules/signal-analyzer/components/LocationListPanel";
+import DetectedSignalsTable from "../../modules/signal-analyzer/components/DetectedSignalsTable";
+import SignalDetailsPanel from "../../modules/signal-analyzer/components/SignalDetailsPanel";
+import SignalWaveformPanel from "../../modules/signal-analyzer/components/SignalWaveformPanel";
+// NOTE: Injected CSS block is added in the JSX below to avoid CSS module import typing issues.
+import SignalAnalyticsRow from "../../modules/signal-analyzer/components/SignalAnalyticsRow";
+import useSignalFilters from "../../modules/signal-analyzer/hooks/useSignalFilters";
+import useDisplayMode, { type DisplayMode } from "../../modules/signal-analyzer/hooks/useDisplayMode";
 import type { SignalData } from "../../types/signalAnalyzer";
+import type { DetectedSignal, SignalSummary } from "../../modules/signal-analyzer/types/signalAnalyzer.types";
 
 const REFRESH_MS = 5000;
 const DEFAULT_POWER_MIN = -120;
@@ -35,6 +45,17 @@ const EMPTY_SPECTRUM: SignalData = {
   frequencies: [],
   power: [],
   sampleRate: DEFAULT_SAMPLE_RATE,
+};
+
+const SIGNAL_SUMMARY: SignalSummary = {
+  knownSignals: 1248,
+  unknownSignals: 842,
+  droneSignals: 156,
+  pmrUsage: 64,
+  tetraSignals: 98,
+  loraSignals: 112,
+  hfSignals: 205,
+  totalDetections: 2725,
 };
 
 type SignalLogEntry = {
@@ -54,6 +75,19 @@ type SignalLogEntry = {
 export default function OperatorSignalAnalyzerPage() {
   const { theme } = useTheme();
   const mountedRef = useRef(true);
+  const {
+    filters,
+    applyFilters,
+    resetFilters,
+    setFrequencyRange,
+    setSignalStrength,
+    setStartTime,
+    setEndTime,
+    setModulation,
+    setLocation,
+    toggleBand,
+    toggleSignalType,
+  } = useSignalFilters();
 
 
   // TCP Listener state
@@ -64,15 +98,22 @@ export default function OperatorSignalAnalyzerPage() {
 
   // Controlled streaming state
   const [isRunning, setIsRunning] = useState(false);
+  const [paused, setPaused] = useState(false);
 
   // Chart state — updated from /signal/spectrum
   const [latestSpectrum, setLatestSpectrum] = useState<SignalData>(EMPTY_SPECTRUM);
   const [waterfallRows, setWaterfallRows] = useState<number[][]>([[]]);
+  const [displaySpectrum, setDisplaySpectrum] = useState<SignalData>(EMPTY_SPECTRUM);
+  const [displayWaterfallRows, setDisplayWaterfallRows] = useState<number[][]>([[]]);
   const [signalLogs, setSignalLogs] = useState<SignalLogEntry[]>([]);
   const [logsLoading, setLogsLoading] = useState(true);
   const [logsError, setLogsError] = useState<string | null>(null);
   const [spectrumLoading, setSpectrumLoading] = useState(true);
   const [spectrumError, setSpectrumError] = useState<string | null>(null);
+  const { displayMode, setDisplayMode } = useDisplayMode();
+
+  // Selected signal for details + waveform panels
+  const [selectedSignal, setSelectedSignal] = useState<DetectedSignal | null>(null);
 
   // powerRange — shared by FrequencyPowerCard + WaterfallCard (fixed scale)
   const powerRange = useMemo(() => {
@@ -149,6 +190,10 @@ export default function OperatorSignalAnalyzerPage() {
       if (!mountedRef.current) return;
       setLatestSpectrum(spectrum);
       setWaterfallRows((prev: number[][]) => [spectrum.power, ...prev].slice(0, MAX_WATERFALL_ROWS));
+      if (!paused) {
+        setDisplaySpectrum(spectrum);
+        setDisplayWaterfallRows((prev: number[][]) => [spectrum.power, ...prev].slice(0, MAX_WATERFALL_ROWS));
+      }
       console.log("[SignalAnalyzer] chart update", spectrum);
     } catch (err: unknown) {
       if (!mountedRef.current) return;
@@ -164,7 +209,14 @@ export default function OperatorSignalAnalyzerPage() {
       if (!mountedRef.current) return;
       setSpectrumLoading(false);
     }
-  }, []);
+  }, [paused]);
+
+  useEffect(() => {
+    if (!paused) {
+      setDisplaySpectrum(latestSpectrum);
+      setDisplayWaterfallRows(waterfallRows);
+    }
+  }, [paused, latestSpectrum, waterfallRows]);
 
   const fetchSignalLogs = useCallback(async () => {
     try {
@@ -243,223 +295,337 @@ export default function OperatorSignalAnalyzerPage() {
       <PageContainer title="SIGNAL ANALYZER">
         <div
           style={{
-            display: "flex",
-            alignItems: "flex-start",
+            display: "grid",
+            gridTemplateColumns: "280px 1fr",
             gap: theme.spacing.lg,
             width: "100%",
             minHeight: "100%",
-            height: "100%",
-            flexWrap: "wrap",
+            alignItems: "start",
           }}
+          className="osa-layout-grid"
         >
+          <div style={{ position: "sticky", top: 24 }}>
+          <SignalFiltersPanel
+            filters={filters}
+            onApply={applyFilters}
+            onReset={resetFilters}
+            onRangeChange={setFrequencyRange}
+            onSignalStrengthChange={setSignalStrength}
+            onStartTimeChange={setStartTime}
+            onEndTimeChange={setEndTime}
+            onModulationChange={setModulation}
+            onLocationChange={setLocation}
+            onToggleBand={toggleBand}
+            onToggleSignalType={toggleSignalType}
+          />
+          </div>
+
           <div
             style={{
-              flex: "2 1 700px",
-              minWidth: 320,
-              display: "grid",
+              flex: 1,
+              minWidth: 0,
+              display: "flex",
+              flexDirection: "column",
               gap: theme.spacing.lg,
               minHeight: 0,
             }}
           >
-            <FrequencyPowerCard spectrum={latestSpectrum} powerRange={powerRange} />
-            <WaterfallCard
-              rows={waterfallRows}
-              powerRange={powerRange}
-              sampleRate={latestSpectrum.sampleRate ?? DEFAULT_SAMPLE_RATE}
-            />
-            {!spectrumLoading && spectrumError ? (
-              <div style={{ color: theme.colors.danger, fontSize: "0.95em" }}>
-                {spectrumError}
+            <style>{`
+.osa-layout-grid{
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: ${theme.spacing.lg};
+  width: 100%;
+  align-items: start;
+}
+.osa-row-2-grid{
+  display: grid;
+  grid-template-columns: 50% 1fr;
+  gap: ${theme.spacing.lg};
+  width: 100%;
+  align-items: stretch;
+  box-sizing: border-box;
+}
+.osa-col{
+  display: flex;
+  flex-direction: column;
+  gap: ${theme.spacing.lg};
+  min-height: 0;
+}
+.osa-col > *{
+  height: 100%;
+}
+.osa-col.right-panel{
+  display: grid;
+  grid-template-columns: 1fr 180px;
+  gap: ${theme.spacing.lg};
+  align-items: stretch;
+}
+.osa-col.right-panel > *{
+  height: 100%;
+}
+.osa-signals-row{
+  display: grid;
+  grid-template-columns: 60% 20% 20%;
+  gap: ${theme.spacing.lg};
+  width: 100%;
+  align-items: stretch;
+  box-sizing: border-box;
+  height: 440px;
+}
+@media (max-width: 1280px) {
+  .osa-layout-grid{ grid-template-columns: 260px 1fr; }
+}
+@media (max-width: 1024px) {
+  .osa-layout-grid{ grid-template-columns: 1fr; }
+  .osa-row-2-grid{ grid-template-columns: 1fr; }
+  .osa-col.right-panel{ grid-template-columns: 1fr 160px; }
+  .osa-signals-row{ grid-template-columns: 55% 1fr; }
+  .osa-signals-row > *:nth-child(3){ grid-column: 2; grid-row: 2; }
+}
+@media (max-width: 600px){
+  .osa-row-2-grid{ grid-template-columns: 1fr; }
+  .osa-col.right-panel{ grid-template-columns: 1fr; }
+  .osa-signals-row{ grid-template-columns: 1fr; }
+}
+.osa-analytics-row{
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1fr 1fr 1fr;
+  gap: ${theme.spacing.lg};
+  width: 100%;
+  align-items: stretch;
+}
+@media (max-width: 1024px){
+  .osa-analytics-row{ grid-template-columns: 1fr 1fr 1fr; }
+}
+@media (max-width: 600px){
+  .osa-analytics-row{ grid-template-columns: 1fr; }
+}
+`}</style>
+            <SignalSummaryCards summary={SIGNAL_SUMMARY} />
+
+            <div className="osa-row-2-grid">
+              {/* Left: Real-Time Spectrum */}
+              <div className="osa-col left">
+                <RealTimeSpectrumPanel
+                  spectrum={displaySpectrum}
+                  waterfallRows={displayWaterfallRows}
+                  powerRange={powerRange}
+                  displayMode={displayMode}
+                  setDisplayMode={setDisplayMode}
+                  paused={paused}
+                  setPaused={setPaused}
+                  minFrequencyMhz={filters.minFrequencyMhz}
+                  maxFrequencyMhz={filters.maxFrequencyMhz}
+                />
+                {!spectrumLoading && spectrumError ? (
+                  <div style={{ color: theme.colors.danger, fontSize: "0.95em" }}>
+                    {spectrumError}
+                  </div>
+                ) : !spectrumLoading && !hasSpectrumData ? (
+                  <div style={{ color: theme.colors.textSecondary, fontSize: "0.95em" }}>
+                    No spectrum data available.
+                  </div>
+                ) : null}
               </div>
-            ) : !spectrumLoading && !hasSpectrumData ? (
-              <div style={{ color: theme.colors.textSecondary, fontSize: "0.95em" }}>
-                No spectrum data available.
+
+              {/* Right: Receiver Locations (map) + Location List side-by-side filling full area */}
+              <div className="osa-col right-panel">
+                <ReceiverLocationsPanel />
+                <LocationListPanel />
               </div>
-            ) : null}
+            </div>
+
+            {/* ── NEW ROW 1: Detected Signals / Signal Details / Signal Waveform ── */}
+            <div className="osa-signals-row">
+              <DetectedSignalsTable
+                onSelectSignal={setSelectedSignal}
+                selectedId={selectedSignal?.id ?? null}
+              />
+              <SignalDetailsPanel signal={selectedSignal} />
+              <SignalWaveformPanel signal={selectedSignal} />
+            </div>
+
+            {/* ── Analytics Row: Band / Frequencies / Classification / Incidents / Stats ── */}
+            <SignalAnalyticsRow />
+
+            {/* Signal Source — full-width row below detected signals */}
             <StreamerCard
               onSpectrumUpdate={setLatestSpectrum}
               onWaterfallUpdate={setWaterfallRows}
               onRunningChange={setIsRunning}
             />
-          </div>
 
-          <div
-            style={{
-              flex: "1 1 360px",
-              minWidth: 320,
-              display: "grid",
-              gap: theme.spacing.lg,
-              minHeight: 0,
-            }}
-          >
-            <Card style={{ display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden" }}>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: theme.spacing.sm,
-                  paddingBottom: theme.spacing.sm,
-                  borderBottom: `1px solid ${theme.colors.border}`,
-                }}
-              >
-                <div style={{ fontWeight: 800, color: theme.colors.primary }}>Signal Logs</div>
-                <div style={{ color: theme.colors.textSecondary, fontSize: "0.9em" }}>
-                  Latest {LOG_LIMIT}
+            {/* Signal Logs - full width below the signals row */}
+            <div style={{ width: "100%", display: "grid", gap: theme.spacing.lg }}>
+              <Card style={{ display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginBottom: theme.spacing.sm,
+                    paddingBottom: theme.spacing.sm,
+                    borderBottom: `1px solid ${theme.colors.border}`,
+                  }}
+                >
+                  <div style={{ fontWeight: 800, color: theme.colors.primary }}>Signal Logs</div>
+                  <div style={{ color: theme.colors.textSecondary, fontSize: "0.9em" }}>
+                    Latest {LOG_LIMIT}
+                  </div>
                 </div>
-              </div>
 
-              {logsLoading ? (
-                <div style={{ padding: theme.spacing.md, color: theme.colors.textSecondary }}>Loading logs...</div>
-              ) : logsError ? (
-                <div style={{ padding: theme.spacing.md, color: theme.colors.danger }}>{logsError}</div>
-              ) : signalLogs.length === 0 ? (
-                <div style={{ padding: theme.spacing.md, color: theme.colors.textSecondary }}>No signal logs available.</div>
-              ) : (
-                <div style={{ overflowX: "auto", overflowY: "auto", minHeight: 0, flex: 1 }}>
-                  <table
-                    style={{
-                      width: "100%",
-                      borderCollapse: "collapse",
-                      fontSize: "0.85em",
-                    }}
-                  >
-
-                    <thead style={{ position: "sticky", top: 0, zIndex: 10 }}>
-                      <tr style={{ backgroundColor: theme.colors.surface }}>
-                        <th
-                          style={{
-                            textAlign: "left",
-                            padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                            borderBottom: `2px solid ${theme.colors.border}`,
-                            fontWeight: 700,
-                            color: theme.colors.primary,
-                          }}
-                        >
-                          S.No
-                        </th>
-                        <th
-                          style={{
-                            textAlign: "left",
-                            padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                            borderBottom: `2px solid ${theme.colors.border}`,
-                            fontWeight: 700,
-                            color: theme.colors.primary,
-                          }}
-                        >
-                          Time
-                        </th>
-                        <th
-                          style={{
-                            textAlign: "left",
-                            padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                            borderBottom: `2px solid ${theme.colors.border}`,
-                            fontWeight: 700,
-                            color: theme.colors.primary,
-                          }}
-                        >
-                          Source
-                        </th>
-                        <th
-                          style={{
-                            textAlign: "left",
-                            padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                            borderBottom: `2px solid ${theme.colors.border}`,
-                            fontWeight: 700,
-                            color: theme.colors.primary,
-                          }}
-                        >
-                          Freq (GHz)
-                        </th>
-                        <th
-                          style={{
-                            textAlign: "left",
-                            padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                            borderBottom: `2px solid ${theme.colors.border}`,
-                            fontWeight: 700,
-                            color: theme.colors.primary,
-                          }}
-                        >
-                          Power (dBm)
-                        </th>
-                        <th
-                          style={{
-                            textAlign: "left",
-                            padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                            borderBottom: `2px solid ${theme.colors.border}`,
-                            fontWeight: 700,
-                            color: theme.colors.primary,
-                          }}
-                        >
-                          Modulation
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {signalLogs.slice().reverse().map((log) => (
-                        <tr key={log.id} style={{ borderBottom: `1px solid ${theme.colors.border}` }}>
-                          <td
+                {logsLoading ? (
+                  <div style={{ padding: theme.spacing.md, color: theme.colors.textSecondary }}>Loading logs...</div>
+                ) : logsError ? (
+                  <div style={{ padding: theme.spacing.md, color: theme.colors.danger }}>{logsError}</div>
+                ) : signalLogs.length === 0 ? (
+                  <div style={{ padding: theme.spacing.md, color: theme.colors.textSecondary }}>No signal logs available.</div>
+                ) : (
+                  <div style={{ overflowX: "auto", overflowY: "auto", minHeight: 0, flex: 1 }}>
+                    <table
+                      style={{
+                        width: "100%",
+                        borderCollapse: "collapse",
+                        fontSize: "0.85em",
+                      }}
+                    >
+                      <thead style={{ position: "sticky", top: 0, zIndex: 10 }}>
+                        <tr style={{ backgroundColor: theme.colors.surface }}>
+                          <th
                             style={{
+                              textAlign: "left",
                               padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                              color: theme.colors.textPrimary,
+                              borderBottom: `2px solid ${theme.colors.border}`,
+                              fontWeight: 700,
+                              color: theme.colors.primary,
                             }}
                           >
-                            {log.id}
-                          </td>
-                          <td
+                            S.No
+                          </th>
+                          <th
                             style={{
+                              textAlign: "left",
                               padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                              color: theme.colors.textPrimary,
-                              whiteSpace: "nowrap",
+                              borderBottom: `2px solid ${theme.colors.border}`,
+                              fontWeight: 700,
+                              color: theme.colors.primary,
                             }}
                           >
-                            {log.timestamp
-                              ? new Date(log.timestamp).toLocaleTimeString()
-                              : "—"}
-                          </td>
-                          <td
+                            Time
+                          </th>
+                          <th
                             style={{
+                              textAlign: "left",
                               padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                              color: theme.colors.textSecondary,
+                              borderBottom: `2px solid ${theme.colors.border}`,
+                              fontWeight: 700,
+                              color: theme.colors.primary,
                             }}
                           >
-                            {log.source_id ?? "—"}
-                          </td>
-                          <td
+                            Source
+                          </th>
+                          <th
                             style={{
+                              textAlign: "left",
                               padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                              color: theme.colors.textPrimary,
+                              borderBottom: `2px solid ${theme.colors.border}`,
+                              fontWeight: 700,
+                              color: theme.colors.primary,
                             }}
                           >
-                            {log.frequency_hz != null
-                              ? (log.frequency_hz / 1e9).toFixed(3)
-                              : "—"}
-                          </td>
-                          <td
+                            Freq (GHz)
+                          </th>
+                          <th
                             style={{
+                              textAlign: "left",
                               padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                              color: theme.colors.textPrimary,
+                              borderBottom: `2px solid ${theme.colors.border}`,
+                              fontWeight: 700,
+                              color: theme.colors.primary,
                             }}
                           >
-                            {log.power_dbm != null
-                              ? log.power_dbm.toFixed(1)
-                              : "—"}
-                          </td>
-                          <td
+                            Power (dBm)
+                          </th>
+                          <th
                             style={{
+                              textAlign: "left",
                               padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                              color: theme.colors.textSecondary,
+                              borderBottom: `2px solid ${theme.colors.border}`,
+                              fontWeight: 700,
+                              color: theme.colors.primary,
                             }}
                           >
-                            {log.modulation ?? "—"}
-                          </td>
+                            Modulation
+                          </th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Card>
+                      </thead>
+                      <tbody>
+                        {signalLogs.slice().reverse().map((log: SignalLogEntry) => (
+                          <tr key={log.id} style={{ borderBottom: `1px solid ${theme.colors.border}` }}>
+                            <td
+                              style={{
+                                padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
+                                color: theme.colors.textPrimary,
+                              }}
+                            >
+                              {log.id}
+                            </td>
+                            <td
+                              style={{
+                                padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
+                                color: theme.colors.textPrimary,
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {log.timestamp
+                                ? new Date(log.timestamp).toLocaleTimeString()
+                                : "—"}
+                            </td>
+                            <td
+                              style={{
+                                padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
+                                color: theme.colors.textSecondary,
+                              }}
+                            >
+                              {log.source_id ?? "—"}
+                            </td>
+                            <td
+                              style={{
+                                padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
+                                color: theme.colors.textPrimary,
+                              }}
+                            >
+                              {log.frequency_hz != null
+                                ? (log.frequency_hz / 1e9).toFixed(3)
+                                : "—"}
+                            </td>
+                            <td
+                              style={{
+                                padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
+                                color: theme.colors.textPrimary,
+                              }}
+                            >
+                              {log.power_dbm != null
+                                ? log.power_dbm.toFixed(1)
+                                : "—"}
+                            </td>
+                            <td
+                              style={{
+                                padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
+                                color: theme.colors.textSecondary,
+                              }}
+                            >
+                              {log.modulation ?? "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
+            </div>
           </div>
         </div>
       </PageContainer>

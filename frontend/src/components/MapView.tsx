@@ -152,6 +152,9 @@ type Props = {
     name: string;
     power: number;
   }[];
+  onDfSensorClick?: (id: string) => void;
+  highlightedDfSensorId?: string | null;
+  focusLocation?: { lat: number; lng: number; zoom?: number } | null;
 
   /** Persistent geofence polygons loaded from backend (separate from tactical drawings) */
   geofencePolygons?: {
@@ -194,7 +197,7 @@ function MapCenterController({
   onZoomChange,
   shouldFollowCenter,
 }: {
-  center: [number, number] | undefined;
+  center: [number, number] | undefined | null;
   onZoomChange: (zoom: number) => void;
   shouldFollowCenter: boolean;
 }) {
@@ -218,7 +221,7 @@ function MapCenterController({
     }
 
     map.setView([lat, lng], map.getZoom());
-  }, [center, map, shouldFollowCenter]); // ✅ FIXED
+  }, [center, map, shouldFollowCenter]);
 
   useEffect(() => {
     onZoomChange(map.getZoom());
@@ -1339,6 +1342,9 @@ export default function MapView({
   onJammerToggle,
   initialShowAlerts = true,
   initialShowSignals = true,
+  focusLocation = null,
+  onDfSensorClick,
+  highlightedDfSensorId = null,
 }: Props) {
 
   
@@ -2313,7 +2319,9 @@ const topAlertByLocation = useMemo(() => {
   }, [mapZoom]);
   const mapCenter: [number, number] = useMemo(
     () =>
-      triangulationCentroid
+      // If parent requested a focus location, prefer that
+      (focusLocation ? [focusLocation.lat, focusLocation.lng] as [number, number] :
+      (triangulationCentroid
         ? triangulationCentroid
         : hasAlertMarkers
           ? [
@@ -2328,8 +2336,9 @@ const topAlertByLocation = useMemo(() => {
                 ? [heatCells[0].latitude_bucket, heatCells[0].longitude_bucket]
                 : hasCoverage
                   ? [coveragePoints[0].latitude, coveragePoints[0].longitude]
-                  : defaultCenter,
+                  : defaultCenter)),
     [
+      focusLocation,
       triangulationCentroid,
       hasAlertMarkers,
       hasAssets,
@@ -3820,12 +3829,19 @@ console.log("STATIONS:", stations);
             <CircleMarker
               key={sensor.id}
               center={[sensor.latitude, sensor.longitude]}
-              radius={6}
+              radius={highlightedDfSensorId === sensor.id ? 8 : 6}
               pathOptions={{
-                color: "#22c55e",
-                fillColor: "#22c55e",
-                fillOpacity: 0.5,
-                weight: 2,
+                color: highlightedDfSensorId === sensor.id ? "#ff6b6b" : "#22c55e",
+                fillColor: highlightedDfSensorId === sensor.id ? "#ff6b6b" : "#22c55e",
+                fillOpacity: highlightedDfSensorId === sensor.id ? 0.8 : 0.5,
+                weight: highlightedDfSensorId === sensor.id ? 3 : 2,
+              }}
+              eventHandlers={{
+                click: () => {
+                  if (onDfSensorClick) {
+                    onDfSensorClick(sensor.id);
+                  }
+                },
               }}
             >
               <Popup>

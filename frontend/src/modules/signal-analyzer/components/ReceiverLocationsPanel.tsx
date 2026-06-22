@@ -1,0 +1,56 @@
+import React, { useEffect } from "react";
+import Card from "../../../components/ui/Card";
+import { useTheme } from "../../../context/ThemeContext";
+import MapView from "../../../components/MapView";
+import useReceiverLocations from "../hooks/useReceiverLocations";
+
+export default function ReceiverLocationsPanel() {
+  const { theme } = useTheme();
+
+  const locations = useReceiverLocations((s) => s.locations);
+  const loading = useReceiverLocations((s) => s.loading);
+  const error = useReceiverLocations((s) => s.error);
+  const selectedId = useReceiverLocations((s) => s.selectedId);
+  const fetch = useReceiverLocations((s) => s.fetch);
+  const select = useReceiverLocations((s) => s.select);
+  const focusLocation = useReceiverLocations((s) => s.focusLocation);
+
+  useEffect(() => {
+    fetch();
+  }, [fetch]);
+
+  const dfSensorMarkers = locations.map((l) => ({
+    id: l.id,
+    name: l.name,
+    latitude: l.latitude,
+    longitude: l.longitude,
+    power: 0,
+  }));
+
+  return (
+    <Card style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, height: "100%", overflow: "hidden" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ fontWeight: 800, color: theme.colors.primary }}>Receiver Locations</div>
+        <div style={{ color: theme.colors.textSecondary, fontSize: 12 }}>{`(${locations.length})`}</div>
+      </div>
+
+      {/* <div style={{ flex: 1, minHeight: 0 }}>
+        {loading ? (
+          <div style={{ padding: theme.spacing.md, color: theme.colors.textSecondary }}>Loading receiver locations...</div>
+        ) : error ? (
+          <div style={{ padding: theme.spacing.md, color: theme.colors.danger }}>{String(error)}</div>
+        ) : (
+          <div style={{ height: "100%" }}>
+            <MapView
+              dfSensorMarkers={dfSensorMarkers}
+              onDfSensorClick={(id) => select(id)}
+              highlightedDfSensorId={selectedId}
+              mapHeight="100%"
+              focusLocation={focusLocation ? { lat: focusLocation.center[0], lng: focusLocation.center[1], zoom: focusLocation.zoom } : null}
+            />
+          </div>
+        )}
+      </div> */}
+    </Card>
+  );
+}

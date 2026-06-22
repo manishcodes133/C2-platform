@@ -64,6 +64,7 @@ from app.routers.websocket_router import router as websocket_router
 from app.routers.signal_stream_router import router as signal_stream_router
 from app.api.routes.signal_analyzer import router as signal_analyzer_api_router
 from app.api.routes.signal_analyzer_auth import router as signal_analyzer_auth_router
+from app.routers import receiver_location_router
 
 from app.routers import tracking_router
 from app.routers import radar_router
@@ -160,6 +161,7 @@ app.include_router(websocket_router)
 app.include_router(signal_stream_router)
 app.include_router(signal_analyzer_api_router)
 app.include_router(signal_analyzer_auth_router)
+app.include_router(receiver_location_router.router)
 
 
 app.include_router(cdr_router.router)

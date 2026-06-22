@@ -80,25 +80,20 @@ useEffect(() => {
     const storedUser = localStorage.getItem("user");
     const storedToken = localStorage.getItem("token");
 
-    if (storedUser) {
-      try {
-        const parsedUser = JSON.parse(storedUser) as User;
-        setUser(parsedUser);
-        console.log("[AuthContext] Loaded stored user from localStorage", parsedUser);
-        if (isMounted) {
-          setLoading(false);
-        }
-      } catch (error) {
-        console.error("[AuthContext] Invalid stored user JSON", error);
-        localStorage.removeItem("user");
-        localStorage.removeItem("token");
-        delete api.defaults.headers.common["Authorization"];
-        setUser(null);
-      }
-    }
-
     if (storedToken) {
       api.defaults.headers.common["Authorization"] = `Bearer ${storedToken}`;
+      if (storedUser) {
+        try {
+          const parsedUser = JSON.parse(storedUser) as User;
+          setUser(parsedUser);
+          console.log("[AuthContext] Loaded stored user from localStorage", parsedUser);
+        } catch (error) {
+          console.error("[AuthContext] Invalid stored user JSON", error);
+          localStorage.removeItem("user");
+        }
+      }
+    } else {
+      delete api.defaults.headers.common["Authorization"];
     }
 
     try {
@@ -106,21 +101,16 @@ useEffect(() => {
       if (!isMounted) return;
 
       const session = response.data as AuthSession;
+      const normalizedRole = String(session.role ?? "").trim().toUpperCase();
       const userData = {
         id: session.id,
         username: session.username,
-        role: session.role,
+        role: normalizedRole as User["role"],
         permissions: session.permissions ?? [],
       };
 
       setUser(userData);
       localStorage.setItem("user", JSON.stringify(userData));
-
-      if ((session as any).token) {
-        const token = (session as any).token;
-        localStorage.setItem("token", token);
-        api.defaults.headers.common["Authorization"] = `Bearer ${token}`;
-      }
 
       console.log("[AuthContext] Session validated", userData);
     } catch (error) {
@@ -147,10 +137,11 @@ useEffect(() => {
   const login = async (username: string, password: string): Promise<User> => {
     const response = await loginRequest(username, password);
 
+    const normalizedRole = String(response.data.role ?? "").trim().toUpperCase();
     const loggedUser = {
       id: response.data.id,
       username: response.data.username,
-      role: response.data.role,
+      role: normalizedRole as User["role"],
       permissions: response.data.permissions ?? [],
     } as User;
 
