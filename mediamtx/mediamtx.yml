@@ -1,8 +1,141 @@
+###############################################
+# MediaMTX Configuration
+###############################################
+
+logLevel: info
+logDestinations:
+  - stdout
+
+###############################################
+# API
+###############################################
+
+api: yes
+apiAddress: :9997
+
+###############################################
+# RTSP
+###############################################
+
+rtsp: yes
+rtspAddress: :8554
+
+rtspEncryption: "no"
+
+# MUST NOT BE EMPTY
+rtspAuthMethods:
+  - basic
+
+###############################################
+# RTMP
+###############################################
+
+rtmp: no
+
+###############################################
+# HLS
+###############################################
+hlsAllowOrigins:
+  - "*"
+
+webrtcAllowOrigins:
+  - "*"
+
+webrtcAdditionalHosts: []
+
+# remove top-level
+record: no
+
+hls: yes
+hlsAddress: :8888
+
+hlsEncryption: no
+
+hlsAlwaysRemux: no
+
+hlsVariant: lowLatency
+
+hlsSegmentCount: 7
+hlsSegmentDuration: 1s
+hlsPartDuration: 200ms
+
+
+
+###############################################
+# WebRTC
+###############################################
+
+webrtc: yes
+webrtcAddress: :8889
+
+webrtcEncryption: no
+
+# webrtcAllowOrigin: "*"
+
+# Local Docker deployment
+webrtcICEServers2: []
+
+# webrtcICEHostNAT1To1IPs: []
+
+webrtcLocalUDPAddress: :8189
+
+###############################################
+# SRT
+###############################################
+
+srt: no
+
+###############################################
+# Recording
+###############################################
+
+# record: no
+
+###############################################
+# Authentication
+###############################################
+
+authMethod: internal
+
+authInternalUsers:
+  - user: any
+    permissions:
+      - action: read
+      - action: publish
+      - action: api
+
+###############################################
+# Path defaults
+###############################################
+
+pathDefaults:
+  source: publisher
+
+  sourceOnDemand: no
+
+  sourceOnDemandStartTimeout: 10s
+
+  sourceOnDemandCloseAfter: 10s
+
+  maxReaders: 0
+
+  # record: no
+
+###############################################
+# Paths
+###############################################
+
+# paths:
+#   all_others: {}
+
 paths:
   camera1:
-    source: rtsp://admin:admin@203.190.139.10:8801/3
+    source: rtsp://admin:tcil@132@45.250.224.19/Streaming/Channels/501
     sourceOnDemand: yes
 
-  camera2:
-    source: rtsp://admin:locpmcl%4012@103.208.174.98:1755/cam/realmonitor?channel=1&subtype=00&unicast=true
-    sourceOnDemand: yes
+  # Example camera
+  # workshop_entry:
+  #   source: rtsp://admin:tcil%40132@43.225.161.237/Streaming/Channels/101
+  #   sourceOnDemand: yes
+  #   sourceOnDemandStartTimeout: 10s
+  #   sourceOnDemandCloseAfter: 60s

@@ -865,6 +865,165 @@ async def get_provider_config():
     }
 
 
+# ─── MediaMTX Management Endpoints ────────────────────────────────────────────
+
+@router.get("/mediamtx/health")
+async def mediamtx_health():
+    """
+    Get MediaMTX server health status.
+    
+    Returns:
+    - Connection status
+    - Number of registered paths
+    - Number of active streams
+    """
+    mediamtx = get_mediamtx_manager()
+    return await mediamtx.health_check()
+
+
+@router.get("/mediamtx/paths")
+async def list_mediamtx_paths():
+    """
+    List all registered MediaMTX paths.
+    
+    Returns list of paths with:
+    - name: Path name
+    - source: RTSP source URL
+    - ready: Whether stream is active
+    - readers: Number of connected viewers
+    """
+    mediamtx = get_mediamtx_manager()
+    paths = await mediamtx.list_paths()
+    
+    return {
+        "paths": [
+            {
+                "name": p.name,
+                "source": p.source,
+                "ready": p.ready,
+                "readers": p.readers,
+                "bytes_received": p.bytes_received,
+                "webrtc_url": mediamtx.get_webrtc_url(p.name),
+                "whep_url": mediamtx.get_whep_url(p.name),
+                "hls_url": mediamtx.get_hls_url(p.name),
+            }
+            for p in paths
+        ],
+        "total": len(paths),
+        "ready": sum(1 for p in paths if p.ready),
+    }
+
+
+@router.post("/mediamtx/paths")
+async def add_mediamtx_path(
+    name: str = Query(..., description="Path name (e.g., 'camera_101')"),
+    source: str = Query(..., description="RTSP source URL"),
+    on_demand: bool = Query(default=True, description="Start source on first reader"),
+):
+    """
+    Add a new stream path to MediaMTX.
+    
+    This registers an RTSP source that MediaMTX will proxy.
+    
+    Example:
+        POST /api/vms/mediamtx/paths?name=camera_101&source=rtsp://admin:pass@192.168.1.100/stream
+    """
+    mediamtx = get_mediamtx_manager()
+    
+    if not mediamtx.enabled:
+        raise HTTPException(status_code=503, detail="MediaMTX is disabled")
+    
+    success = await mediamtx.add_path(name, source, source_on_demand=on_demand)
+    
+    if success:
+        return {
+            "status": "created",
+            "path": name,
+            "source": source,
+            "webrtc_url": mediamtx.get_webrtc_url(name),
+            "whep_url": mediamtx.get_whep_url(name),
+            "hls_url": mediamtx.get_hls_url(name),
+        }
+    else:
+        raise HTTPException(status_code=500, detail="Failed to add path to MediaMTX")
+
+
+@router.delete("/mediamtx/paths/{name}")
+async def remove_mediamtx_path(name: str):
+    """
+    Remove a stream path from MediaMTX.
+    """
+    mediamtx = get_mediamtx_manager()
+    
+    if not mediamtx.enabled:
+        raise HTTPException(status_code=503, detail="MediaMTX is disabled")
+    
+    success = await mediamtx.remove_path(name)
+    
+    return {
+        "status": "removed" if success else "not_found",
+        "path": name,
+    }
+
+
+@router.get("/mediamtx/paths/{name}")
+async def get_mediamtx_path(name: str):
+    """
+    Get details of a specific MediaMTX path.
+    """
+    mediamtx = get_mediamtx_manager()
+    
+    if not mediamtx.enabled:
+        raise HTTPException(status_code=503, detail="MediaMTX is disabled")
+    
+    path = await mediamtx.get_path(name)
+    
+    if not path:
+        raise HTTPException(status_code=404, detail=f"Path '{name}' not found")
+    
+    return {
+        "name": path.name,
+        "source": path.source,
+        "ready": path.ready,
+        "readers": path.readers,
+        "bytes_received": path.bytes_received,
+        "webrtc_url": mediamtx.get_webrtc_url(path.name),
+        "whep_url": mediamtx.get_whep_url(path.name),
+        "hls_url": mediamtx.get_hls_url(path.name),
+    }
+
+
+@router.post("/mediamtx/paths/{name}/test")
+async def test_mediamtx_path(name: str):
+    """
+    Test a MediaMTX path by checking if it's ready.
+    
+    Returns stream URLs and readiness status.
+    """
+    mediamtx = get_mediamtx_manager()
+    
+    if not mediamtx.enabled:
+        raise HTTPException(status_code=503, detail="MediaMTX is disabled")
+    
+    path = await mediamtx.get_path(name)
+    
+    if not path:
+        raise HTTPException(status_code=404, detail=f"Path '{name}' not found")
+    
+    return {
+        "name": path.name,
+        "ready": path.ready,
+        "readers": path.readers,
+        "test_urls": {
+            "webrtc_player": f"http://localhost:8889/{path.name}",
+            "whep_endpoint": mediamtx.get_whep_url(path.name),
+            "hls_playlist": mediamtx.get_hls_url(path.name),
+            "rtsp_stream": f"rtsp://localhost:8554/{path.name}",
+        },
+        "hint": "Open webrtc_player URL in browser to test playback",
+    }
+
+
 # ─── WebSocket ────────────────────────────────────────────────────────────────
 
 @router.websocket("/ws/events")

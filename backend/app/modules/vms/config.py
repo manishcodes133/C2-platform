@@ -155,6 +155,8 @@ def get_vms_config() -> VMSConfig:
     logger.info(f"  MediaMTX Enabled: {config.mediamtx.enabled}")
     logger.info("═══════════════════════════════════════════════════════════════")
     
+
+    print("^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^", config)
     return config
 
 

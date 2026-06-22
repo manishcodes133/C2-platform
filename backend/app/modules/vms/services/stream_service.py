@@ -216,6 +216,8 @@ class StreamService:
         )
         
         self._sessions[session_id] = session
+
+        print("@@@@@@@@@@@")
         
         return {
             "session_id": session_id,
