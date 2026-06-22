@@ -4,12 +4,13 @@
  * Professional VMS dashboard similar to Milestone XProtect with:
  * - Statistics cards
  * - Live camera grid (1×1 to 5×5 layouts, maximize, drag reorder)
- * - Camera list sidebar
- * - PTZ floating panel
+ * - Hierarchical camera tree sidebar
+ * - PTZ floating panel with real API
  * - Playback drawer
  * - Enhanced alerts panel
  * - System status
  * - Video wall layout save/load
+ * - WebRTC streaming via MediaMTX
  */
 
 import { useEffect, useState, useMemo, useCallback } from "react";
@@ -23,6 +24,8 @@ import {
   Save,
   RotateCw,
   ChevronDown,
+  AlertCircle,
+  RefreshCw,
 } from "lucide-react";
 import AppLayout from "../../../components/layout/AppLayout";
 import PageContainer from "../../../components/layout/PageContainer";
@@ -32,15 +35,20 @@ import {
   vmsCameras,
   vmsGroups,
   vmsEvents,
+  vmsHierarchy,
+  vmsSyncCameras,
+  vmsTestConnection,
   type VMSDashboard,
   type VMSCamera,
   type VMSEvent,
+  type VMSHierarchy,
 } from "../api";
 import { useVmsStore, GridLayout } from "../store/vmsStore";
 import CameraTile from "../components/CameraTile";
-import CameraListPanel from "../components/CameraListPanel";
+import CameraTree from "../components/CameraTree";
 import PTZPanel from "../components/PTZPanel";
 import PlaybackDrawer from "../components/PlaybackDrawer";
+import { useVMSWebSocket } from "../hooks/useVMSWebSocket";
 
 const LAYOUTS: { value: GridLayout; icon: React.ReactNode; cols: number }[] = [
   { value: "1x1", icon: <Square size={16} />, cols: 1 },
@@ -50,15 +58,36 @@ const LAYOUTS: { value: GridLayout; icon: React.ReactNode; cols: number }[] = [
   { value: "5x5", icon: <LayoutGrid size={16} />, cols: 5 },
 ];
 
+// Default empty dashboard data to prevent null errors
+const DEFAULT_DASHBOARD: VMSDashboard = {
+  status: "unknown",
+  provider: "unknown",
+  total_cameras: 0,
+  cameras_online: 0,
+  cameras_offline: 0,
+  recording_active: 0,
+  recording_servers: { status: "unknown", count: 0 },
+  storage: { total_tb: 0, used_tb: 0, percent: 0 },
+  incidents_active: 0,
+  events_unacked: 0,
+  recent_events: [],
+};
+
 export default function VMSDashboardPage() {
   const { theme } = useTheme();
 
   // Data
-  const [data, setData] = useState<VMSDashboard | null>(null);
+  const [data, setData] = useState<VMSDashboard>(DEFAULT_DASHBOARD);
   const [cameras, setCameras] = useState<VMSCamera[]>([]);
   const [groups, setGroups] = useState<{ id: string; name: string }[]>([]);
   const [events, setEvents] = useState<VMSEvent[]>([]);
+  const [hierarchy, setHierarchy] = useState<VMSHierarchy>({});
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+
+  // WebSocket for real-time events
+  const { events: wsEvents, connected: wsConnected } = useVMSWebSocket({ autoConnect: true });
 
   // Store
   const layout = useVmsStore((s) => s.layout);
@@ -82,27 +111,99 @@ export default function VMSDashboardPage() {
   const setAutoRotate = useVmsStore((s) => s.setAutoRotate);
   const autoRotateInterval = useVmsStore((s) => s.autoRotateInterval);
 
-  // Fetch data
-  useEffect(() => {
-    Promise.all([vmsDashboard(), vmsCameras(), vmsGroups(), vmsEvents(50)])
-      .then(([d, c, g, e]) => {
-        setData(d.data);
-        setCameras(c.data);
-        setGroups(g.data);
-        setEvents(e.data);
-        // Initialize camera order if empty
-        if (cameraOrder.length === 0) {
-          setCameraOrder(c.data.map((cam: VMSCamera) => cam.id));
-        }
-      })
-      .finally(() => setLoading(false));
+  // Fetch data with error handling
+  const fetchData = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true);
+    setError(null);
+    
+    try {
+      const [dashboardRes, camerasRes, groupsRes, eventsRes, hierarchyRes] = await Promise.all([
+        vmsDashboard().catch(() => ({ data: DEFAULT_DASHBOARD })),
+        vmsCameras().catch(() => ({ data: [] })),
+        vmsGroups().catch(() => ({ data: [] })),
+        vmsEvents({ limit: 50 }).catch(() => ({ data: [] })),
+        vmsHierarchy().catch(() => ({ data: {} })),
+      ]);
+      
+      // Safely extract data with fallbacks
+      const dashboardData = dashboardRes?.data ?? DEFAULT_DASHBOARD;
+      const camerasData = Array.isArray(camerasRes?.data) ? camerasRes.data : [];
+      const groupsData = Array.isArray(groupsRes?.data) ? groupsRes.data : [];
+      const eventsData = Array.isArray(eventsRes?.data) ? eventsRes.data : [];
+      const hierarchyData = hierarchyRes?.data ?? {};
+      
+      setData({ ...DEFAULT_DASHBOARD, ...dashboardData });
+      setCameras(camerasData);
+      setGroups(groupsData);
+      setEvents(eventsData);
+      setHierarchy(hierarchyData);
+      
+      // Initialize camera order if empty
+      if (cameraOrder.length === 0 && camerasData.length > 0) {
+        setCameraOrder(camerasData.map((cam: VMSCamera) => cam.id));
+      }
+    } catch (err) {
+      console.error("Failed to fetch VMS data:", err);
+      setError(err instanceof Error ? err.message : "Failed to load VMS data");
+    } finally {
+      setLoading(false);
+    }
+  }, [cameraOrder.length, setCameraOrder]);
 
+  // Initial fetch
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  // Periodic refresh
+  useEffect(() => {
     const interval = setInterval(() => {
-      vmsDashboard().then((r) => setData(r.data));
-      vmsEvents(50).then((r) => setEvents(r.data));
+      fetchData(false);
     }, 10000);
     return () => clearInterval(interval);
-  }, []);
+  }, [fetchData]);
+
+  // Sync cameras from provider
+  const handleSync = async () => {
+    setSyncing(true);
+    try {
+      await vmsSyncCameras();
+      await fetchData(false);
+    } catch (err) {
+      console.error("Sync failed:", err);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  // Merge WebSocket events into local events list
+  useEffect(() => {
+    if (wsEvents.length > 0) {
+      // Transform WebSocket events to VMSEvent format
+      const newEvents = wsEvents.map((e) => ({
+        id: e.id,
+        type: e.payload.event_type || e.type,
+        title: e.payload.title || e.type,
+        severity: e.payload.severity || "INFO",
+        camera_id: e.payload.camera_id || "",
+        camera_name: e.payload.camera_name || "",
+        location: "",
+        timestamp: e.payload.timestamp || new Date().toISOString(),
+        acknowledged: false,
+      }));
+      
+      setEvents((prev) => {
+        const combined = [...newEvents, ...prev];
+        // Deduplicate by id
+        const seen = new Set<string>();
+        return combined.filter((e) => {
+          if (seen.has(e.id)) return false;
+          seen.add(e.id);
+          return true;
+        }).slice(0, 100);
+      });
+    }
+  }, [wsEvents]);
 
   // Auto-rotate layouts
   useEffect(() => {
@@ -154,7 +255,7 @@ export default function VMSDashboardPage() {
     }
   };
 
-  if (loading || !data) {
+  if (loading) {
     return (
       <AppLayout>
         <PageContainer title="VMS">
@@ -164,14 +265,25 @@ export default function VMSDashboardPage() {
     );
   }
 
+  if (error) {
+    return (
+      <AppLayout>
+        <PageContainer title="VMS">
+          <ErrorDisplay error={error} onRetry={() => fetchData()} theme={theme} />
+        </PageContainer>
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout>
       <PageContainer title="Video Management System">
         <div style={{ display: "flex", height: "calc(100vh - 120px)", gap: 0 }}>
-          {/* Left: Camera List */}
-          <CameraListPanel
+          {/* Left: Camera Tree */}
+          <CameraTree
             cameras={cameras}
             groups={groups}
+            hierarchy={hierarchy}
             onSelectCamera={(cam) => {
               // Add to grid or open playback
               if (!cameraOrder.includes(cam.id)) {
@@ -188,7 +300,14 @@ export default function VMSDashboardPage() {
               <StatCard icon="🚨" label="ACTIVE ALERTS" value={data.events_unacked} sub={`${Math.max(0, data.events_unacked - 3)} Critical`} color="#ef4444" theme={theme} />
               <StatCard icon="⏺" label="RECORDING" value={data.recording_active} sub={`${data.recording_active} Recording`} color="#22c55e" theme={theme} />
               <StatCard icon="⚠️" label="ACTIVE INCIDENTS" value={data.incidents_active} sub={`${Math.min(2, data.incidents_active)} High Priority`} color="#f97316" theme={theme} />
-              <StatCard icon="💾" label="STORAGE STATUS" value={`${data.storage.percent}%`} sub={`${data.storage.used_tb} TB / ${data.storage.total_tb} TB Used`} color="#8b5cf6" theme={theme} />
+              <StatCard 
+                icon="🔌" 
+                label="PROVIDER" 
+                value={data.provider || "mock"} 
+                sub={`● ${data.status === "healthy" ? "Connected" : data.status}`} 
+                color={data.status === "healthy" ? "#22c55e" : "#f97316"} 
+                theme={theme} 
+              />
             </div>
 
             {/* Live View + Right panels */}
@@ -300,6 +419,39 @@ export default function VMSDashboardPage() {
                     >
                       <RotateCw size={14} />
                     </button>
+                    {/* Sync cameras */}
+                    <button
+                      onClick={handleSync}
+                      disabled={syncing}
+                      title="Sync cameras from provider"
+                      style={{
+                        width: 30,
+                        height: 28,
+                        borderRadius: 6,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        cursor: syncing ? "wait" : "pointer",
+                        background: "transparent",
+                        border: `1px solid ${theme.colors.border}`,
+                        color: syncing ? "#00E5FF" : theme.colors.textMuted,
+                        opacity: syncing ? 0.6 : 1,
+                      }}
+                    >
+                      <RefreshCw size={14} className={syncing ? "animate-spin" : ""} style={syncing ? { animation: "spin 1s linear infinite" } : {}} />
+                    </button>
+                    {/* WebSocket indicator */}
+                    <div
+                      title={wsConnected ? "Real-time events connected" : "Real-time events disconnected"}
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: "50%",
+                        background: wsConnected ? "#00FF9C" : "#FF3B3B",
+                        boxShadow: `0 0 6px ${wsConnected ? "#00FF9C" : "#FF3B3B"}`,
+                        marginLeft: 4,
+                      }}
+                    />
                     {/* Fullscreen grid (escape maximized) */}
                     {maximizedCameraId && (
                       <button
@@ -445,7 +597,42 @@ export default function VMSDashboardPage() {
 function LoadingSkeleton({ theme }: { theme: any }) {
   return (
     <div style={{ padding: 40, textAlign: "center", color: theme.colors.textMuted }}>
-      Loading VMS...
+      <RefreshCw size={24} style={{ animation: "spin 1s linear infinite", marginBottom: 12 }} />
+      <div>Loading VMS...</div>
+      <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+    </div>
+  );
+}
+
+function ErrorDisplay({ error, onRetry, theme }: { error: string; onRetry: () => void; theme: any }) {
+  return (
+    <div style={{ padding: 40, textAlign: "center" }}>
+      <AlertCircle size={48} color="#FF3B3B" style={{ marginBottom: 16 }} />
+      <div style={{ fontSize: 16, fontWeight: 600, color: theme.colors.textPrimary, marginBottom: 8 }}>
+        Failed to load VMS data
+      </div>
+      <div style={{ fontSize: 13, color: theme.colors.textMuted, marginBottom: 20 }}>
+        {error}
+      </div>
+      <button
+        onClick={onRetry}
+        style={{
+          padding: "10px 24px",
+          borderRadius: 8,
+          background: "rgba(0,229,255,0.15)",
+          border: "1px solid #00E5FF",
+          color: "#00E5FF",
+          fontSize: 13,
+          fontWeight: 600,
+          cursor: "pointer",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 8,
+        }}
+      >
+        <RefreshCw size={14} />
+        Retry
+      </button>
     </div>
   );
 }

@@ -1,0 +1,83 @@
+###############################################
+# MediaMTX Configuration for VMS Integration
+###############################################
+
+# Logging level (debug, info, warn, error)
+logLevel: info
+logDestinations: [stdout]
+
+# API server (for dynamic path management)
+api: yes
+apiAddress: :9997
+
+# Metrics (optional)
+metrics: no
+
+# RTSP server (receive streams from i2V)
+rtsp: yes
+rtspAddress: :8554
+rtspEncryption: "no"
+
+# RTSP over TCP
+rtsps: no
+
+# RTMP (not needed for this use case)
+rtmp: no
+
+# HLS server (fallback for browsers without WebRTC)
+hls: yes
+hlsAddress: :8888
+hlsAlwaysRemux: no
+hlsSegmentCount: 3
+hlsSegmentDuration: 1s
+hlsPartDuration: 200ms
+
+# WebRTC server (primary browser playback method)
+webrtc: yes
+webrtcAddress: :8889
+webrtcEncryption: no
+webrtcICEServers2:
+  - url: stun:stun.l.google.com:19302
+
+# Path defaults (applied to all paths)
+pathDefaults:
+  # Source configuration
+  source: publisher
+  sourceOnDemand: yes
+  sourceOnDemandStartTimeout: 10s
+  sourceOnDemandCloseAfter: 10s
+  
+  # Recording (disabled - i2V handles recording)
+  record: no
+  
+  # Max readers (viewers)
+  maxReaders: 0  # unlimited
+  
+  # Read authentication (optional)
+  # readUser: viewer
+  # readPass: viewer123
+  
+  # Run on demand (stream starts when someone views)
+  runOnDemand: ""
+  runOnDemandRestart: no
+  runOnDemandStartTimeout: 10s
+  runOnDemandCloseAfter: 10s
+
+# Paths configuration
+# Paths can be added dynamically via the API:
+#   POST /v3/config/paths/add/{name}
+#
+# Example i2V camera path:
+#   POST /v3/config/paths/add/camera_81
+#   Body: { "source": "rtsp://203.190.139.10:8801/81" }
+#
+# The paths section below is for any static paths needed.
+paths:
+  # Catch-all for proxy paths (cameras added via API)
+  all:
+    # Allow any path
+    
+  # Example static path (commented out)
+  # camera_81:
+  #   source: rtsp://203.190.139.10:8801/81
+  #   sourceOnDemand: yes

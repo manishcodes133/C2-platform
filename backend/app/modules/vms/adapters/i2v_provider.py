@@ -1,0 +1,817 @@
+"""
+I2VProvider — i2V VMS Integration Provider.
+
+Full implementation of the VMSProvider interface for i2V VMS REST API.
+
+i2V Server Configuration:
+- HTTP API Port: 8800
+- HTTPS API Port: 9090
+- RTSP Port: 8801
+
+API Base Path: /RestService/server/
+
+Supported APIs:
+- Camera Discovery: GetAllCameras, GetAllCameraBasicInfo
+- Camera Grouping: GetAllCamerasManagementServerWise, GetAllCamerasRecordingServerWise
+- Status: GetStatusofAllDevices, IsDeviceConnected
+- Snapshots: GetSnapshot, GetSnapshotbase64format, GetRecordingSnapshotByTime
+- PTZ: PtzUp/Down/Left/Right, PtzUpLeft/UpRight/DownLeft/DownRight, PtzStop
+- PTZ: PtzZoomIn/ZoomOut/ZoomStop, FetchPreset, GoToPreset, GetPtzStatus
+- Streaming: LiveUrl (types 0-7)
+- Playback: EventPlaybackUrl
+- Export: GetExportVideoUrl, GetExportVideoStatus, CancelVideoExport
+- Events: GenerateEvent
+"""
+
+import base64
+import logging
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from .provider import VMSProvider
+from .i2v_client import I2VClient, I2VClientError, get_i2v_client
+from ..config import I2VConfig, get_i2v_config
+
+logger = logging.getLogger(__name__)
+
+
+class I2VProvider(VMSProvider):
+    """
+    i2V VMS integration provider.
+    
+    Implements full i2V REST API integration for:
+    - Camera discovery and management
+    - Live streaming (RTSP URLs)
+    - PTZ control (all 12 movements + presets)
+    - Playback and recording
+    - Snapshots
+    - Event generation
+    
+    The provider maps i2V data structures to the generic VMS format
+    used by the rest of the application.
+    """
+    
+    provider_name = "i2v"
+    
+    # i2V API endpoints
+    API_BASE = "/RestService/server"
+    
+    # LiveUrl type constants
+    LIVE_RTSP_TCP = 0
+    LIVE_RTSP = 1
+    LIVE_DIRECT_CAMERA = 2
+    RECORDING_RTSP_TCP = 3
+    RECORDING_RTSP = 4
+    RECORDING_DIRECT_CAMERA = 5
+    RECORDING_HTTP = 6
+    LIVE_HTTP = 7
+    
+    def __init__(
+        self,
+        base_url: Optional[str] = None,
+        username: Optional[str] = None,
+        password: Optional[str] = None,
+        timeout: int = 30,
+        config: Optional[I2VConfig] = None,
+    ):
+        """
+        Initialize I2V provider.
+        
+        Args:
+            base_url: i2V server URL (deprecated, use config)
+            username: API username (deprecated, use config)
+            password: API password (deprecated, use config)
+            timeout: Request timeout in seconds
+            config: I2VConfig instance (preferred)
+        """
+        self.config = config or get_i2v_config()
+        
+        # Override config with explicit parameters if provided (backwards compatibility)
+        if base_url:
+            self.config.https_url = base_url
+        if username:
+            self.config.username = username
+        if password:
+            self.config.password = password
+        if timeout:
+            self.config.timeout = timeout
+        
+        self._client: Optional[I2VClient] = None
+        logger.info(f"I2VProvider initialized: {self.config.base_url}")
+    
+    @property
+    def client(self) -> I2VClient:
+        """Get i2V HTTP client."""
+        if self._client is None:
+            self._client = I2VClient(self.config)
+        return self._client
+    
+    async def close(self) -> None:
+        """Close HTTP client."""
+        if self._client:
+            await self._client.close()
+            self._client = None
+    
+    # ─── Camera Management ────────────────────────────────────────────────────
+    
+    async def get_cameras(self) -> list[dict]:
+        """
+        Get all cameras from i2V.
+        
+        Calls: GET /RestService/server/GetAllCameras
+        
+        Returns list of cameras mapped to generic format.
+        """
+        try:
+            data = await self.client.get(f"{self.API_BASE}/GetAllCameras")
+            
+            if not isinstance(data, list):
+                logger.warning(f"Unexpected response type from GetAllCameras: {type(data)}")
+                return []
+            
+            cameras = []
+            for item in data:
+                cameras.append(self._map_camera(item))
+            
+            logger.info(f"Retrieved {len(cameras)} cameras from i2V")
+            return cameras
+            
+        except I2VClientError as e:
+            logger.error(f"Failed to get cameras from i2V: {e}")
+            return []
+    
+    async def get_cameras_with_details(self) -> list[dict]:
+        """
+        Get cameras with detailed info (stream URLs, credentials).
+        
+        Calls: GET /RestService/server/GetAllCameraBasicInfo
+        
+        Returns cameras with additional stream configuration.
+        """
+        try:
+            data = await self.client.get(f"{self.API_BASE}/GetAllCameraBasicInfo")
+            
+            if not isinstance(data, list):
+                return []
+            
+            cameras = []
+            for item in data:
+                camera = self._map_camera(item)
+                # Add detailed stream info
+                camera.update({
+                    "camera_stream_1": item.get("CameraStream1"),
+                    "camera_stream_2": item.get("CameraStream2"),
+                    "server_stream_1": item.get("ServerStream1"),
+                    "server_stream_2": item.get("ServerStream2"),
+                    "resource_username": item.get("ResourceUsername"),
+                    "resource_password": item.get("ResourcePassword"),
+                    "camera_category_type": item.get("CameraCategoryType"),
+                })
+                cameras.append(camera)
+            
+            return cameras
+            
+        except I2VClientError as e:
+            logger.error(f"Failed to get camera details from i2V: {e}")
+            return []
+    
+    async def get_camera(self, camera_id: str) -> Optional[dict]:
+        """Get single camera by ResourceId."""
+        cameras = await self.get_cameras()
+        return next((c for c in cameras if c["id"] == camera_id), None)
+    
+    async def get_camera_status(self, camera_id: str) -> dict:
+        """
+        Get real-time status of a camera.
+        
+        Calls: GET /RestService/server/IsDeviceConnected
+        """
+        try:
+            params = {"ResourceId": camera_id}
+            data = await self.client.get(
+                f"{self.API_BASE}/IsDeviceConnected",
+                params=params,
+            )
+            
+            # Parse response - i2V returns boolean or status object
+            is_connected = data if isinstance(data, bool) else data.get("IsConnected", False)
+            
+            return {
+                "camera_id": camera_id,
+                "status": "online" if is_connected else "offline",
+                "is_recording": True,  # Assume recording if connected
+                "is_connected": is_connected,
+                "last_seen": datetime.now(timezone.utc).isoformat() if is_connected else None,
+            }
+            
+        except I2VClientError as e:
+            logger.error(f"Failed to get status for camera {camera_id}: {e}")
+            return {
+                "camera_id": camera_id,
+                "status": "unknown",
+                "is_recording": False,
+                "is_connected": False,
+            }
+    
+    async def get_all_status(self) -> list[dict]:
+        """
+        Get status of all cameras.
+        
+        Calls: GET /RestService/server/GetStatusofAllDevices
+        """
+        try:
+            data = await self.client.get(f"{self.API_BASE}/GetStatusofAllDevices")
+            
+            if not isinstance(data, list):
+                return []
+            
+            statuses = []
+            for item in data:
+                statuses.append({
+                    "camera_id": str(item.get("ResourceId", item.get("DeviceId"))),
+                    "status": "online" if item.get("IsConnected", item.get("Status") == "Online") else "offline",
+                    "is_recording": item.get("IsRecording", True),
+                    "is_connected": item.get("IsConnected", False),
+                })
+            
+            return statuses
+            
+        except I2VClientError as e:
+            logger.error(f"Failed to get all camera statuses: {e}")
+            return []
+    
+    # ─── Camera Hierarchy ─────────────────────────────────────────────────────
+    
+    async def get_cameras_by_management_server(self) -> dict:
+        """
+        Get cameras grouped by management server.
+        
+        Calls: GET /RestService/server/GetAllCamerasManagementServerWise
+        
+        Returns hierarchical structure:
+        {
+            "server_id": {
+                "name": "...",
+                "cameras": [...]
+            }
+        }
+        """
+        try:
+            data = await self.client.get(f"{self.API_BASE}/GetAllCamerasManagementServerWise")
+            return self._parse_hierarchy(data, "management")
+        except I2VClientError as e:
+            logger.error(f"Failed to get cameras by management server: {e}")
+            return {}
+    
+    async def get_cameras_by_recording_server(self) -> dict:
+        """
+        Get cameras grouped by recording server.
+        
+        Calls: GET /RestService/server/GetAllCamerasRecordingServerWise
+        """
+        try:
+            data = await self.client.get(f"{self.API_BASE}/GetAllCamerasRecordingServerWise")
+            return self._parse_hierarchy(data, "recording")
+        except I2VClientError as e:
+            logger.error(f"Failed to get cameras by recording server: {e}")
+            return {}
+    
+    # ─── Live Streaming ───────────────────────────────────────────────────────
+    
+    async def get_live_stream(self, camera_id: str, stream_type: int = 0) -> dict:
+        """
+        Get live stream URL for a camera.
+        
+        Calls: GET /RestService/server/LiveUrl
+        
+        Args:
+            camera_id: i2V ResourceId
+            stream_type: URL type (0=Live RTSP TCP, 1=Live RTSP, etc.)
+            
+        Returns:
+            Stream info including RTSP URL
+        """
+        try:
+            params = {
+                "ResourceId": camera_id,
+                "Type": stream_type,
+            }
+            data = await self.client.get(f"{self.API_BASE}/LiveUrl", params=params)
+            
+            # Response may be string URL or object
+            stream_url = data if isinstance(data, str) else data.get("Url", data.get("LiveUrl"))
+            
+            return {
+                "camera_id": camera_id,
+                "stream_url": stream_url,
+                "protocol": "RTSP",
+                "stream_type": stream_type,
+                "expires_in": 3600,
+            }
+            
+        except I2VClientError as e:
+            logger.error(f"Failed to get live stream for camera {camera_id}: {e}")
+            # Fallback to constructed RTSP URL
+            return {
+                "camera_id": camera_id,
+                "stream_url": self.client.build_rtsp_url(camera_id),
+                "protocol": "RTSP",
+                "stream_type": stream_type,
+                "error": str(e),
+            }
+    
+    async def get_snapshot(self, camera_id: str) -> bytes:
+        """
+        Capture current frame as JPEG bytes.
+        
+        Calls: GET /RestService/server/GetSnapshot
+        """
+        try:
+            params = {"ResourceId": camera_id}
+            return await self.client.get_raw(f"{self.API_BASE}/GetSnapshot", params=params)
+        except I2VClientError as e:
+            logger.error(f"Failed to get snapshot for camera {camera_id}: {e}")
+            raise
+    
+    async def get_snapshot_base64(self, camera_id: str) -> str:
+        """
+        Capture current frame as base64-encoded string.
+        
+        Calls: GET /RestService/server/GetSnapshotbase64format
+        """
+        try:
+            params = {"ResourceId": camera_id}
+            data = await self.client.get(f"{self.API_BASE}/GetSnapshotbase64format", params=params)
+            
+            # Response may be string or object with base64 field
+            if isinstance(data, str):
+                return data
+            return data.get("Base64", data.get("Image", ""))
+            
+        except I2VClientError as e:
+            logger.error(f"Failed to get base64 snapshot for camera {camera_id}: {e}")
+            # Fallback: get binary and encode
+            try:
+                image_bytes = await self.get_snapshot(camera_id)
+                return base64.b64encode(image_bytes).decode("utf-8")
+            except Exception:
+                return ""
+    
+    async def get_recording_snapshot(
+        self,
+        camera_id: str,
+        timestamp: datetime,
+    ) -> bytes:
+        """
+        Get snapshot from recording at specific time.
+        
+        Calls: GET /RestService/server/GetRecordingSnapshotByTime
+        """
+        try:
+            params = {
+                "ResourceId": camera_id,
+                "Time": timestamp.isoformat(),
+            }
+            return await self.client.get_raw(
+                f"{self.API_BASE}/GetRecordingSnapshotByTime",
+                params=params,
+            )
+        except I2VClientError as e:
+            logger.error(f"Failed to get recording snapshot: {e}")
+            raise
+    
+    # ─── Playback & Recordings ────────────────────────────────────────────────
+    
+    async def get_recordings(
+        self,
+        camera_id: str,
+        start: datetime,
+        end: datetime,
+    ) -> list[dict]:
+        """
+        Get recording segments for a time range.
+        
+        Note: i2V may not have a direct "list recordings" API.
+        This implementation returns a single segment for the requested range.
+        """
+        # i2V typically provides playback URL directly, not segment list
+        # Return synthetic segment for the requested range
+        return [{
+            "id": f"{camera_id}_{start.timestamp()}_{end.timestamp()}",
+            "camera_id": camera_id,
+            "start": start.isoformat(),
+            "end": end.isoformat(),
+            "has_motion": True,
+        }]
+    
+    async def get_playback_url(
+        self,
+        camera_id: str,
+        start: datetime,
+        end: datetime,
+    ) -> str:
+        """
+        Get playback stream URL for a time range.
+        
+        Calls: GET /RestService/server/EventPlaybackUrl
+        """
+        try:
+            params = {
+                "ResourceId": camera_id,
+                "StartTime": start.isoformat(),
+                "EndTime": end.isoformat(),
+            }
+            data = await self.client.get(f"{self.API_BASE}/EventPlaybackUrl", params=params)
+            
+            if isinstance(data, str):
+                return data
+            return data.get("Url", data.get("PlaybackUrl", ""))
+            
+        except I2VClientError as e:
+            logger.error(f"Failed to get playback URL: {e}")
+            return ""
+    
+    async def export_recording(
+        self,
+        camera_id: str,
+        start: datetime,
+        end: datetime,
+        format: str = "mp4",
+    ) -> dict:
+        """
+        Start a recording export job.
+        
+        Calls: GET /RestService/server/GetExportVideoUrl
+        """
+        try:
+            params = {
+                "ResourceId": camera_id,
+                "StartTime": start.isoformat(),
+                "EndTime": end.isoformat(),
+                "Format": format,
+            }
+            data = await self.client.get(f"{self.API_BASE}/GetExportVideoUrl", params=params)
+            
+            export_id = data.get("ExportId", data.get("JobId", f"export_{camera_id}_{start.timestamp()}"))
+            
+            return {
+                "id": str(export_id),
+                "camera_id": camera_id,
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "format": format,
+                "status": "processing",
+                "export_url": data.get("Url"),
+            }
+            
+        except I2VClientError as e:
+            logger.error(f"Failed to start export: {e}")
+            return {
+                "id": f"export_{camera_id}_{start.timestamp()}",
+                "camera_id": camera_id,
+                "status": "failed",
+                "error": str(e),
+            }
+    
+    async def get_export_status(self, export_id: str) -> dict:
+        """
+        Get status of an export job.
+        
+        Calls: GET /RestService/server/GetExportVideoStatus
+        """
+        try:
+            params = {"ExportId": export_id}
+            data = await self.client.get(f"{self.API_BASE}/GetExportVideoStatus", params=params)
+            
+            return {
+                "id": export_id,
+                "status": data.get("Status", "unknown"),
+                "progress_percent": data.get("Progress", 0),
+                "export_url": data.get("Url"),
+                "error": data.get("Error"),
+            }
+            
+        except I2VClientError as e:
+            logger.error(f"Failed to get export status: {e}")
+            return {"id": export_id, "status": "unknown", "error": str(e)}
+    
+    async def cancel_export(self, export_id: str) -> bool:
+        """
+        Cancel an export job.
+        
+        Calls: POST /RestService/server/CancelVideoExport
+        """
+        try:
+            await self.client.post(
+                f"{self.API_BASE}/CancelVideoExport",
+                params={"ExportId": export_id},
+            )
+            return True
+        except I2VClientError as e:
+            logger.error(f"Failed to cancel export: {e}")
+            return False
+    
+    # ─── PTZ Control ──────────────────────────────────────────────────────────
+    
+    async def ptz(self, camera_id: str, action: str, **kwargs) -> dict:
+        """
+        Execute PTZ command.
+        
+        Supported actions:
+        - up, down, left, right
+        - up-left, up-right, down-left, down-right
+        - stop
+        - zoom-in, zoom-out, zoom-stop
+        - home
+        - preset (requires preset_id)
+        """
+        # Map action to i2V endpoint
+        action_map = {
+            "up": "PtzUp",
+            "down": "PtzDown",
+            "left": "PtzLeft",
+            "right": "PtzRight",
+            "up-left": "PtzUpLeft",
+            "up-right": "PtzUpRight",
+            "down-left": "PtzDownLeft",
+            "down-right": "PtzDownRight",
+            "stop": "PtzStop",
+            "zoom-in": "PtzZoomIn",
+            "zoom-out": "PtzZoomOut",
+            "zoom-stop": "PtzZoomStop",
+            "home": "GoToPreset",  # Home is typically preset 1
+        }
+        
+        if action == "preset":
+            return await self._ptz_goto_preset(camera_id, kwargs.get("preset_id", "1"))
+        
+        endpoint = action_map.get(action)
+        if not endpoint:
+            return {"error": f"Unknown PTZ action: {action}"}
+        
+        # Special case for home - go to preset 1
+        if action == "home":
+            return await self._ptz_goto_preset(camera_id, "1")
+        
+        return await self._ptz_command(camera_id, endpoint)
+    
+    async def _ptz_command(self, camera_id: str, endpoint: str) -> dict:
+        """Execute simple PTZ command."""
+        try:
+            params = {"ResourceId": camera_id}
+            await self.client.get(f"{self.API_BASE}/{endpoint}", params=params)
+            
+            return {
+                "camera_id": camera_id,
+                "action": endpoint,
+                "status": "ok",
+            }
+            
+        except I2VClientError as e:
+            logger.error(f"PTZ command failed: {e}")
+            return {
+                "camera_id": camera_id,
+                "action": endpoint,
+                "status": "error",
+                "error": str(e),
+            }
+    
+    async def _ptz_goto_preset(self, camera_id: str, preset_id: str) -> dict:
+        """Go to PTZ preset."""
+        try:
+            params = {
+                "ResourceId": camera_id,
+                "PresetId": preset_id,
+            }
+            await self.client.get(f"{self.API_BASE}/GoToPreset", params=params)
+            
+            return {
+                "camera_id": camera_id,
+                "action": "preset",
+                "preset_id": preset_id,
+                "status": "ok",
+            }
+            
+        except I2VClientError as e:
+            logger.error(f"PTZ preset command failed: {e}")
+            return {"error": str(e)}
+    
+    async def ptz_get_presets(self, camera_id: str) -> list[dict]:
+        """
+        Get PTZ presets for a camera.
+        
+        Calls: GET /RestService/server/FetchPreset
+        """
+        try:
+            params = {"ResourceId": camera_id}
+            data = await self.client.get(f"{self.API_BASE}/FetchPreset", params=params)
+            
+            if not isinstance(data, list):
+                return []
+            
+            presets = []
+            for item in data:
+                presets.append({
+                    "id": str(item.get("PresetId", item.get("Id"))),
+                    "name": item.get("PresetName", item.get("Name", f"Preset {item.get('PresetId')}")),
+                    "is_home": item.get("IsHome", False) or str(item.get("PresetId")) == "1",
+                })
+            
+            return presets
+            
+        except I2VClientError as e:
+            logger.error(f"Failed to get PTZ presets: {e}")
+            return []
+    
+    async def ptz_get_status(self, camera_id: str) -> dict:
+        """
+        Get current PTZ status/position.
+        
+        Calls: GET /RestService/server/GetPtzStatus
+        """
+        try:
+            params = {"ResourceId": camera_id}
+            data = await self.client.get(f"{self.API_BASE}/GetPtzStatus", params=params)
+            
+            return {
+                "camera_id": camera_id,
+                "pan": data.get("Pan"),
+                "tilt": data.get("Tilt"),
+                "zoom": data.get("Zoom"),
+                "is_moving": data.get("IsMoving", False),
+            }
+            
+        except I2VClientError as e:
+            logger.error(f"Failed to get PTZ status: {e}")
+            return {"camera_id": camera_id, "error": str(e)}
+    
+    async def ptz_save_preset(self, camera_id: str, preset_name: str) -> dict:
+        """Save current PTZ position as a preset (if supported)."""
+        # i2V may not support saving presets via API
+        logger.warning("PTZ preset saving may not be supported by i2V API")
+        return {"error": "PTZ preset saving not supported"}
+    
+    # ─── Events ───────────────────────────────────────────────────────────────
+    
+    async def get_events(self, limit: int = 50) -> list[dict]:
+        """
+        Get recent events.
+        
+        Note: i2V event retrieval may require polling or subscription.
+        This implementation returns empty list - events should be
+        fetched via separate event service.
+        """
+        # i2V doesn't have a simple "get events" API
+        # Events are typically received via callback/subscription
+        logger.debug("i2V get_events called - events should be fetched via event subscription")
+        return []
+    
+    async def acknowledge_event(self, event_id: str, user_id: str) -> dict:
+        """Acknowledge an event."""
+        # Store acknowledgment locally - i2V may not have event ack API
+        return {
+            "id": event_id,
+            "acknowledged": True,
+            "by": user_id,
+        }
+    
+    async def generate_event(
+        self,
+        camera_id: str,
+        event_type: str,
+        severity: str,
+        title: str,
+        message: Optional[str] = None,
+    ) -> dict:
+        """
+        Generate a custom event.
+        
+        Calls: POST /RestService/server/GenerateEvent
+        """
+        try:
+            data = {
+                "EventName": event_type,
+                "DeviceId": camera_id,
+                "Snapshot": False,
+                "UnixTime": int(datetime.now(timezone.utc).timestamp()),
+            }
+            
+            if message:
+                data["Properties"] = {"Message": message, "Title": title}
+            
+            result = await self.client.post(f"{self.API_BASE}/GenerateEvent", data=data)
+            
+            return {
+                "id": result.get("EventId", f"event_{camera_id}_{datetime.now().timestamp()}"),
+                "type": event_type,
+                "title": title,
+                "severity": severity,
+                "camera_id": camera_id,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "acknowledged": False,
+            }
+            
+        except I2VClientError as e:
+            logger.error(f"Failed to generate event: {e}")
+            return {"error": str(e)}
+    
+    # ─── Health & Diagnostics ─────────────────────────────────────────────────
+    
+    async def health_check(self) -> dict:
+        """Get i2V system health status."""
+        try:
+            # Get cameras and status to build health info
+            cameras = await self.get_cameras()
+            statuses = await self.get_all_status()
+            
+            status_map = {s["camera_id"]: s for s in statuses}
+            
+            online = sum(1 for c in cameras if status_map.get(c["id"], {}).get("is_connected", False))
+            recording = sum(1 for c in cameras if status_map.get(c["id"], {}).get("is_recording", False))
+            
+            return {
+                "status": "healthy" if online > 0 else "degraded",
+                "provider": "i2v",
+                "server_url": self.config.base_url,
+                "total_cameras": len(cameras),
+                "cameras_online": online,
+                "cameras_offline": len(cameras) - online,
+                "recording_active": recording,
+                "recording_servers": {
+                    "status": "online",
+                    "count": 1,  # i2V typically has one recording server
+                },
+                "storage": {
+                    "total_tb": 0,  # Not available from i2V API
+                    "used_tb": 0,
+                    "percent": 0,
+                },
+                "incidents_active": 0,
+                "events_unacked": 0,
+            }
+            
+        except I2VClientError as e:
+            logger.error(f"i2V health check failed: {e}")
+            return {
+                "status": "error",
+                "provider": "i2v",
+                "error": str(e),
+            }
+    
+    # ─── Mapping Helpers ──────────────────────────────────────────────────────
+    
+    def _map_camera(self, data: dict) -> dict:
+        """
+        Map i2V camera response to generic format.
+        
+        i2V fields:
+        - ResourceId: Camera ID
+        - ResourceName: Display name
+        - IsPtz: PTZ capability
+        - LiveViewUrl: RTSP URL
+        """
+        resource_id = str(data.get("ResourceId", data.get("Id", "")))
+        
+        # Parse RTSP URL if available
+        live_url = data.get("LiveViewUrl", "")
+        
+        return {
+            "id": resource_id,
+            "name": data.get("ResourceName", data.get("Name", f"Camera {resource_id}")),
+            "group_id": data.get("GroupId"),
+            "group_name": data.get("GroupName"),
+            "location": data.get("Location", ""),
+            "status": "online" if data.get("IsConnected", True) else "offline",
+            "recording": data.get("IsRecording", True),
+            "stream_url": live_url or self.client.build_rtsp_url(resource_id),
+            "resolution": data.get("Resolution"),
+            "codec": data.get("Codec", "H.264"),
+            "ptz_capable": data.get("IsPtz", False),
+            "has_audio": data.get("HasAudio", False),
+            "lat": data.get("Latitude"),
+            "lon": data.get("Longitude"),
+            # Preserve original i2V data
+            "i2v_data": data,
+        }
+    
+    def _parse_hierarchy(self, data: Any, server_type: str) -> dict:
+        """Parse hierarchical camera grouping from i2V."""
+        if not data:
+            return {}
+        
+        # Handle various response formats
+        if isinstance(data, list):
+            result = {}
+            for item in data:
+                server_id = str(item.get("ServerId", item.get("Id", "")))
+                result[server_id] = {
+                    "name": item.get("ServerName", item.get("Name", f"Server {server_id}")),
+                    "type": server_type,
+                    "cameras": [
+                        self._map_camera(c)
+                        for c in item.get("Cameras", [])
+                    ],
+                }
+            return result
+        
+        return {}
