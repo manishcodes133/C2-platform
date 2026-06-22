@@ -33,21 +33,21 @@ GROUPS = [
         "name": "Sector Bravo",
         "location": "Eastern Sector B",
     },
-    {
-        "id": "grp-3",
-        "name": "Sector Charlie",
-        "location": "Eastern Sector C",
-    },
-    {
-        "id": "grp-4",
-        "name": "Sector Delta",
-        "location": "Eastern Sector D",
-    },
-    {
-        "id": "grp-5",
-        "name": "Sector Echo",
-        "location": "Eastern Sector E",
-    },
+    # {
+    #     "id": "grp-3",
+    #     "name": "Sector Charlie",
+    #     "location": "Eastern Sector C",
+    # },
+    # {
+    #     "id": "grp-4",
+    #     "name": "Sector Delta",
+    #     "location": "Eastern Sector D",
+    # },
+    # {
+    #     "id": "grp-5",
+    #     "name": "Sector Echo",
+    #     "location": "Eastern Sector E",
+    # },
 ]
 
 
@@ -72,7 +72,7 @@ def _generate_cameras() -> list[dict]:
 
     for group in GROUPS:
 
-        for i in range(10):
+        for i in range(3):
 
             camera_type = _CAMERA_TYPES[
                 i % len(_CAMERA_TYPES)

@@ -112,6 +112,17 @@ services:
   #     KAFKA_CLUSTERS_0_NAME: local
   #     KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
 
+  mediamtx:
+    image: bluenviron/mediamtx:latest
+    container_name: c2_mediamtx
+    restart: always
+    ports:
+      - "8554:8554"      # RTSP
+      - "8889:8889"      # WebRTC HTTP/WHEP
+      - "8189:8189/udp"  # WebRTC ICE
+    volumes:
+      - ./mediamtx/mediamtx.yml:/mediamtx.yml
+
 volumes:
   postgres_data:
   frontend_node_modules:

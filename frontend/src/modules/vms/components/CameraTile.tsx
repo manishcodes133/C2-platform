@@ -100,7 +100,7 @@ export default function CameraTile({
       }}
     >
       {/* Video placeholder */}
-      <div
+      {/* <div
         style={{
           position: "absolute",
           inset: 0,
@@ -114,7 +114,45 @@ export default function CameraTile({
       >
         {!isOnline && <AlertTriangle size={28} color="#FF3B3B" style={{ opacity: 0.5 }} />}
         {isOnline && <span style={{ fontSize: 28, opacity: 0.2 }}>📹</span>}
-      </div>
+      </div> */}
+
+      {/* Live Stream */}
+<div
+  style={{
+    position: "absolute",
+    inset: 0,
+    overflow: "hidden",
+  }}
+>
+  {isOnline ? (
+    <iframe
+      src="http://localhost:8889/camera1/"
+      width="100%"
+      height="100%"
+      allow="autoplay; fullscreen"
+      style={{
+        border: "none",
+      }}
+    />
+  ) : (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        background: "linear-gradient(135deg, #1a1a1a 0%, #2a2020 100%)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <AlertTriangle
+        size={28}
+        color="#FF3B3B"
+        style={{ opacity: 0.5 }}
+      />
+    </div>
+  )}
+</div>
 
       {/* Drag handle */}
       {draggable && hover && (
