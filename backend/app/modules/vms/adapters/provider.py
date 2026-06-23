@@ -59,6 +59,10 @@ class VMSProvider(ABC):
         ...
 
     @abstractmethod
+    async def get_cameras_with_details(self) -> list[dict]:
+        pass
+
+    @abstractmethod
     async def get_camera(self, camera_id: str) -> dict | None:
         """
         Get single camera details by ID.

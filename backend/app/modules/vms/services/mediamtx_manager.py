@@ -70,6 +70,8 @@ class MediaMTXManager:
         """
         self.config = config or get_mediamtx_config()
         self._client: Optional[httpx.AsyncClient] = None
+
+        self.path_counter = 0
     
     @property
     def enabled(self) -> bool:
@@ -92,7 +94,7 @@ class MediaMTXManager:
             self._client = None
     
     # ─── Path Management ──────────────────────────────────────────────────────
-    
+    # i=0
     async def add_path(
         self,
         name: str,
@@ -114,8 +116,13 @@ class MediaMTXManager:
             logger.warning("MediaMTX is disabled, skipping path add")
             return False
         
+        # i=0
+        
         try:
             client = await self._get_client()
+
+            source = source.replace("rtsptcp://", "rtsp://")
+            source = source.replace("rtspstcp://", "rtsp://")
             
             path_config = {
                 "source": source,
@@ -126,11 +133,20 @@ class MediaMTXManager:
             if self.config.read_user:
                 path_config["readUser"] = self.config.read_user
                 path_config["readPass"] = self.config.read_pass
+
+
+            print(
+                f"REGISTERING PATH={name} SOURCE={source},, {self.path_counter}"
+            ) 
+
+            self.path_counter += 1
+
+            if self.path_counter < 5:
+                response = await client.post(
+                    f"/v3/config/paths/add/{name}",
+                    json=path_config,
+                )
             
-            response = await client.post(
-                f"/v3/config/paths/add/{name}",
-                json=path_config,
-            )
             
             if response.status_code in (200, 201):
                 logger.info(f"MediaMTX path added: {name} -> {source}")
@@ -231,6 +247,10 @@ class MediaMTXManager:
             client = await self._get_client()
             
             response = await client.get("/v3/paths/list")
+
+        #     logger.info(
+        #     f"REGISTERING PATH={name} SOURCE={source}"
+        # )
             
             if response.status_code != 200:
                 logger.error(f"Failed to list MediaMTX paths: {response.status_code}")
@@ -404,7 +424,7 @@ class MediaMTXManager:
         
         for camera in cameras:
             camera_id = camera.get("id")
-            stream_url = camera.get("stream_url")
+            stream_url = camera.get("server_stream_1")
             
             if not camera_id or not stream_url:
                 stats["skipped"] += 1
@@ -422,6 +442,43 @@ class MediaMTXManager:
         
         logger.info(f"MediaMTX camera registration: {stats}")
         return stats
+
+    # async def register_cameras(self, cameras: list[dict]) -> dict:
+    #     stats = {"registered": 0, "failed": 0, "skipped": 0}
+
+    #     if not self.enabled or not self.config.auto_register:
+    #         stats["skipped"] = len(cameras)
+    #         return stats
+
+    #     ALLOWED_CAMERAS = {"1312", "1313"}
+
+    #     for camera in cameras:
+    #         camera_id = str(camera.get("id"))
+
+    #         # Register only selected cameras
+    #         if camera_id not in ALLOWED_CAMERAS:
+    #             stats["skipped"] += 1
+    #             continue
+
+    #         stream_url = camera.get("stream_url")
+
+    #         if not stream_url:
+    #             stats["skipped"] += 1
+    #             continue
+
+    #         path_name = f"camera_{camera_id}"
+
+    #         print(f"REGISTERING ONLY: {path_name}")
+
+    #         success = await self.add_path(path_name, stream_url)
+
+    #         if success:
+    #             stats["registered"] += 1
+    #         else:
+    #             stats["failed"] += 1
+
+    #     logger.info(f"MediaMTX camera registration: {stats}")
+    #     return stats
     
     async def unregister_cameras(self, camera_ids: list[str]) -> int:
         """

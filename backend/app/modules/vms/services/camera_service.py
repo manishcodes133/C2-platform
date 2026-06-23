@@ -269,6 +269,7 @@ class CameraService:
                     codec=cam_data.get("codec"),
                     lat=cam_data.get("lat"),
                     lon=cam_data.get("lon"),
+                    is_connected=cam_data.get("is_connected"),
                     extra_data=cam_data,
                     last_seen=datetime.now(timezone.utc),
                 )

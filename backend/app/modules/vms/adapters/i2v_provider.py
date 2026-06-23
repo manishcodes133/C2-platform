@@ -166,6 +166,7 @@ class I2VProvider(VMSProvider):
                     "resource_username": item.get("ResourceUsername"),
                     "resource_password": item.get("ResourcePassword"),
                     "camera_category_type": item.get("CameraCategoryType"),
+                    # "is_connected": item.get("IsConnected"),
                 })
                 cameras.append(camera)
             
@@ -278,7 +279,7 @@ class I2VProvider(VMSProvider):
     
     # ─── Live Streaming ───────────────────────────────────────────────────────
     
-    async def get_live_stream(self, camera_id: str, stream_type: int = 0) -> dict:
+    async def get_live_stream(self, camera_id: str, stream_type: int = 1) -> dict:
         """
         Get live stream URL for a camera.
         
@@ -300,6 +301,11 @@ class I2VProvider(VMSProvider):
             
             # Response may be string URL or object
             stream_url = data if isinstance(data, str) else data.get("Url", data.get("LiveUrl"))
+
+            if stream_url:
+                stream_url = stream_url.replace("rtsptcp://", "rtsp://")
+
+            print("@@@@@@@@@@@@@@@", stream_url)
             
             return {
                 "camera_id": camera_id,
@@ -790,6 +796,7 @@ class I2VProvider(VMSProvider):
             "has_audio": data.get("HasAudio", False),
             "lat": data.get("Latitude"),
             "lon": data.get("Longitude"),
+            "is_connected": data.get("IsConnected"),
             # Preserve original i2V data
             "i2v_data": data,
         }

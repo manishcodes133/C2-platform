@@ -125,13 +125,13 @@ pathDefaults:
 # Paths
 ###############################################
 
-# paths:
-#   all_others: {}
-
 paths:
-  camera1:
-    source: rtsp://admin:tcil@132@45.250.224.19/Streaming/Channels/501
-    sourceOnDemand: yes
+  all_others: {}
+
+# paths:
+#   camera1:
+#     source: rtsp://admin:tcil@132@45.250.224.19/Streaming/Channels/601
+#     sourceOnDemand: yes
 
   # Example camera
   # workshop_entry:

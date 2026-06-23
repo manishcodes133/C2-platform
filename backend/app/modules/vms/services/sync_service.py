@@ -76,7 +76,7 @@ class SyncService:
         try:
             # Get cameras from provider
             logger.info(f"Syncing cameras from {provider.provider_name}")
-            cameras = await provider.get_cameras()
+            cameras = await provider.get_cameras_with_details()
             
             if not cameras:
                 logger.warning("No cameras returned from provider")
@@ -87,12 +87,12 @@ class SyncService:
             # Sync to database
             db_stats = await camera_service.sync_from_provider(
                 provider_name=provider.provider_name,
-                provider_cameras=cameras,
+                provider_cameras=cameras[:4],
             )
             stats["cameras"] = db_stats
             
             # Register with MediaMTX
-            stream_stats = await stream_service.mediamtx.register_cameras(cameras)
+            stream_stats = await stream_service.mediamtx.register_cameras(cameras[:4])
             stats["streams"] = stream_stats
             
             logger.info(f"Camera sync complete: {stats}")

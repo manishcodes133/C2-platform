@@ -100,16 +100,34 @@ async def list_cameras(
         provider = get_vms_provider()
         logger.info(f"Fetching cameras from provider: {getattr(provider, 'provider_name', 'unknown')}")
         
-        cameras = await provider.get_cameras()
-        logger.info(f"Retrieved {len(cameras)} cameras")
+        # cameras = await provider.get_cameras()
+        cameras = await provider.get_cameras_with_details()
+        # logger.info(f"Retrieved {len(cameras)} cameras")
         
-        # Apply filters if provided
-        if group_id:
-            cameras = [c for c in cameras if c.get("group_id") == group_id]
+        # # Apply filters if provided
+        # if group_id:
+        #     cameras = [c for c in cameras if c.get("group_id") == group_id]
+        # if status:
+        #     cameras = [c for c in cameras if c.get("status") == status]
+        
+        # return cameras
+
+        # TEMP: only return these two cameras
+        # cameras = [
+        #     c for c in cameras
+        #     if str(c.get("id")) in ["1312", "1313"]
+        # ]
+
+        # if group_id:
+        #     cameras = [c for c in cameras if c.get("group_id") == group_id]
+
         if status:
-            cameras = [c for c in cameras if c.get("status") == status]
-        
-        return cameras
+            cameras = [c for c in cameras if c.get("is_connected") == True]
+            print("uuuuuuuuuuu", [c.get("is_connected") for c in cameras])
+
+        print("cameras", cameras[:4])
+
+        return cameras[:4]
     
     except VMSProviderError as e:
         logger.error(f"VMS Provider Error: {e}")
@@ -1068,16 +1086,20 @@ async def sync_cameras(
     stream_service = get_stream_service()
     
     # Get cameras from provider
-    provider_cameras = await provider.get_cameras()
+    # provider_cameras = await provider.get_cameras()
+
+    provider_cameras = await provider.get_cameras_with_details()
+
+    print("***********",provider_cameras[:4])
     
     # Sync to database
     db_stats = await service.sync_from_provider(
         provider_name=getattr(provider, 'provider_name', 'mock'),
-        provider_cameras=provider_cameras,
+        provider_cameras=provider_cameras[:4],
     )
     
     # Register with MediaMTX
-    stream_stats = await stream_service.mediamtx.register_cameras(provider_cameras)
+    stream_stats = await stream_service.mediamtx.register_cameras(provider_cameras[:4])
     
     return {
         "status": "success",
