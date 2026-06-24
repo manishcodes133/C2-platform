@@ -240,7 +240,7 @@ import RightPanel from "../components/RightPanel";
 import MetricsBar from "../components/MetricsBar";
 import { Alert } from "../types/alert.types";
 import SOCMapView from "../components/SOCMapView";
-import AlertOverviewDashboard from "../pages/AlertOverviewDashboard.tsx";
+import AlertOverviewDashboard from "../pages/AlertOverviewDashboard";
 
 /* ================= UI THEME ================= */
 
