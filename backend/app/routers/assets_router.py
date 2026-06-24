@@ -10,6 +10,13 @@ from app.services.asset_service import (
     update_asset,
     delete_asset,
 )
+from app.services.asset_service import (
+    create_asset,
+    list_assets,
+    update_asset,
+    delete_asset,
+    get_asset_count,   # <-- add this
+)
 
 router = APIRouter(prefix="/assets", tags=["assets"])
 
@@ -78,3 +85,14 @@ async def list_all(
 ):
     rows = await list_assets(db)
     return [_to_asset_read(row) for row in rows]
+
+@router.get("/count")
+async def asset_count(
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("assets", "read")),
+):
+    total_assets = await get_asset_count(db)
+
+    return {
+        "total_assets": total_assets
+    }

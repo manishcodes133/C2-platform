@@ -143,7 +143,7 @@ export default function AlertFeed({ data }: { data: AlertFeedItem[] }) {
             fontWeight: 800,
           }}
         >
-          Unified Alert Feed
+          Recent Alert Feed
         </div>
 
         <button

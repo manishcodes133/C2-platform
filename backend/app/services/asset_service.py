@@ -7,6 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from geoalchemy2.elements import WKTElement
 from geoalchemy2 import Geometry
 from app.models import Asset, DirectionFinderProfile, JammerProfile
+from sqlalchemy import select, func
+from app.models import Asset
 
 
 def _normalize_asset_type(raw_type: str | None) -> str | None:
@@ -182,3 +184,9 @@ async def delete_asset(asset_id: uuid.UUID, db: AsyncSession):
 async def list_assets(db: AsyncSession):
     result = await db.execute(_asset_projection())
     return result.all()
+
+async def get_asset_count(db):
+    result = await db.execute(
+        select(func.count(Asset.id))
+    )
+    return result.scalar() or 0

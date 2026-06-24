@@ -1,0 +1,132 @@
+import { useMemo } from "react";
+import { Alert } from "../types/alert.types";
+
+type Props = {
+  alerts: Alert[];
+};
+
+export default function AlertLocationTable({ alerts }: Props) {
+  const groupedData = useMemo(() => {
+    const map = new Map<
+      string,
+      { count: number; lat?: number; lon?: number }
+    >();
+
+    alerts.forEach((alert) => {
+      const key =
+        typeof alert.location === "string"
+          ? alert.location
+          : "Unknown";
+
+      const existing = map.get(key);
+
+      map.set(key, {
+        count: (existing?.count || 0) + 1,
+        lat:
+          typeof alert.location === "object"
+            ? alert.location.lat
+            : existing?.lat,
+        lon:
+          typeof alert.location === "object"
+            ? alert.location.lon
+            : existing?.lon,
+      });
+    });
+
+    return Array.from(map.entries())
+      .map(([location, data]) => ({
+        location,
+        ...data,
+      }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8);
+  }, [alerts]);
+
+  return (
+    <div
+      style={{
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+      }}
+    >
+      {/* HEADER */}
+      <div
+        style={{
+          padding: 14,
+          borderBottom: "1px solid rgba(0,229,255,0.12)",
+          fontWeight: 700,
+          color: "#00e5ff",
+          fontSize: 14,
+        }}
+      >
+        Alerts By Location
+      </div>
+
+      {/* TABLE */}
+      <div style={{ padding: 12, overflowY: "auto" }}>
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 13,
+          }}
+        >
+          <thead>
+            <tr>
+              <th style={thStyle}>Location</th>
+              <th style={thStyle}>Alerts</th>
+              <th style={thStyle}>Lat</th>
+              <th style={thStyle}>Lon</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {groupedData.map((item) => (
+              <tr key={item.location}>
+                <td style={tdStyle}>{item.location}</td>
+                <td style={tdStyleCount}>{item.count}</td>
+                <td style={tdStyleMuted}>
+                  {item.lat ? item.lat.toFixed(3) : "-"}
+                </td>
+                <td style={tdStyleMuted}>
+                  {item.lon ? item.lon.toFixed(3) : "-"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/* ================= STYLES ================= */
+
+const thStyle: React.CSSProperties = {
+  textAlign: "left",
+  padding: "10px 8px",
+  color: "#94a3b8",
+  fontWeight: 600,
+  fontSize: 12,
+  borderBottom: "1px solid rgba(255,255,255,0.06)",
+};
+
+const tdStyle: React.CSSProperties = {
+  padding: "10px 8px",
+  color: "#e5eefc",
+  borderBottom: "1px solid rgba(255,255,255,0.04)",
+};
+
+const tdStyleCount: React.CSSProperties = {
+  padding: "10px 8px",
+  color: "#00e5ff",
+  fontWeight: 700,
+  borderBottom: "1px solid rgba(255,255,255,0.04)",
+};
+
+const tdStyleMuted: React.CSSProperties = {
+  padding: "10px 8px",
+  color: "#94a3b8",
+  borderBottom: "1px solid rgba(255,255,255,0.04)",
+};

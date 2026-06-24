@@ -135,7 +135,12 @@ export async function getReportingDashboardData(
       color: getSeverityColor(severity),
     };
   });
- 
+ console.log("RAW DASHBOARD API RESPONSE", data);
+
+const trendData = data.trendData || [];
+
+console.log("TREND DATA FROM API", trendData);
+
   return {
     summaryCards: [
       {
@@ -185,7 +190,8 @@ export async function getReportingDashboardData(
     moduleAlerts,
     severityData,
  
-    trendData: data.trendData || [],
+    // trendData: data.trendData || [],
+    trendData,
     alertFeed: data.alertFeed || [],
     reports: data.reports || [],
     missions: data.missions || [],
@@ -354,6 +360,23 @@ export async function getReportHistory() {
     const errorText = await res.text();
     console.error("❌ Report history API error:", errorText);
     throw new Error(`Failed to fetch report history: ${res.status}`);
+  }
+
+  return res.json();
+}
+
+export async function getAssetCount() {
+  const res = await fetch(
+    "http://localhost:8000/assets/count",
+    {
+      method: "GET",
+      headers: getAuthHeaders(),
+      credentials: "include",
+    }
+  );
+
+  if (!res.ok) {
+    throw new Error("Failed to fetch asset count");
   }
 
   return res.json();
