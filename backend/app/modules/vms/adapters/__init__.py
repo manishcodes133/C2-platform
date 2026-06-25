@@ -41,7 +41,7 @@ import os
 from typing import Optional
 
 from .provider import VMSProvider
-from .mock_provider import MockVMSProvider
+# from .mock_provider import MockVMSProvider
 from .i2v_provider import I2VProvider
 from .milestone_provider import MilestoneProvider
 from .i2v_client import I2VClient, I2VClientError, get_i2v_client, close_i2v_client
@@ -125,14 +125,14 @@ def get_vms_provider() -> VMSProvider:
             logger.info("  ✅ MILESTONE PROVIDER INITIALIZED")
             logger.info(f"  Active VMS Provider: milestone")
         
-        elif provider_type == "mock":
-            logger.info("═══════════════════════════════════════════════════════════════")
-            logger.warning("  INITIALIZING MOCK PROVIDER (development mode)")
-            logger.info("═══════════════════════════════════════════════════════════════")
-            logger.warning("  ⚠️  Set VMS_PROVIDER=i2v in .env for production")
+        # elif provider_type == "mock":
+        #     logger.info("═══════════════════════════════════════════════════════════════")
+        #     logger.warning("  INITIALIZING MOCK PROVIDER (development mode)")
+        #     logger.info("═══════════════════════════════════════════════════════════════")
+        #     logger.warning("  ⚠️  Set VMS_PROVIDER=i2v in .env for production")
             
-            _provider_instance = MockVMSProvider()
-            logger.info(f"  Active VMS Provider: mock")
+        #     _provider_instance = MockVMSProvider()
+        #     logger.info(f"  Active VMS Provider: mock")
         
         else:
             # Unknown provider - fail explicitly
@@ -219,7 +219,7 @@ def reset_provider() -> None:
 
 __all__ = [
     "VMSProvider",
-    "MockVMSProvider",
+    # "MockVMSProvider",
     "I2VProvider",
     "MilestoneProvider",
     "I2VClient",

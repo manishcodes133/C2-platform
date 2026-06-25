@@ -794,13 +794,13 @@ async def startup_services() -> None:
         print(f"[STARTUP] ⚠️  Vehicle TCP server failed to start: {exc}")
 
 
-    async with AsyncSessionLocal() as session:
+    # async with AsyncSessionLocal() as session:
 
-        sync_service = SyncService(session)
+    #     sync_service = SyncService(session)
 
-        result = await sync_service.sync_cameras()
+    #     result = await sync_service.sync_cameras()
 
-        print("Initial camera sync:", result)
+    #     print("Initial camera sync:", result)
 
 
     

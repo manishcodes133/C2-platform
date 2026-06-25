@@ -348,7 +348,7 @@ class MediaMTXManager:
         Returns:
             WHEP endpoint URL for WebRTC negotiation
         """
-        print("$$$$$$$$$$$$$$$")
+        print("$$$$$$$$$$$$$$$", f"{self.config.webrtc_url}/{path}/whep")
         return f"{self.config.webrtc_url}/{path}/whep"
     
     # ─── Health ───────────────────────────────────────────────────────────────

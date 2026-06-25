@@ -227,7 +227,8 @@ export default function PlaybackDrawer({
           }}
         >
           <iframe
-            src="http://localhost:8889/camera1/"
+            // src="http://localhost:8889/camera1/"
+            src={`http://localhost:8889/camera_${camera.id}/`}
             width="100%"
             height="100%"
             allow="autoplay; fullscreen"

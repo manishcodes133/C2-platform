@@ -206,8 +206,11 @@ class StreamService:
         
         # Ensure camera is registered
         if camera_id not in self._registered_cameras:
+            print("AUTO REGISTERING", camera_id)
             await self._auto_register_camera(camera_id)
-        
+
+        print("REGISTERED =", self._registered_cameras)
+
         session = StreamSession(
             session_id=session_id,
             camera_id=camera_id,
@@ -217,7 +220,7 @@ class StreamService:
         
         self._sessions[session_id] = session
 
-        print("@@@@@@@@@@@")
+        print("@@@@@@@@@@@", path_name)
         
         return {
             "session_id": session_id,
@@ -306,16 +309,27 @@ class StreamService:
         provider = get_vms_provider()
         
         try:
-            camera = await provider.get_camera(camera_id)
+            cameras = await provider.get_cameras_with_details()
+
+            if cameras:
+                print(cameras[0])
+
+            camera = next(
+                (c for c in cameras if str(c.get("id")) == str(camera_id)),
+                None
+            )
             if not camera:
                 logger.warning(f"Camera {camera_id} not found in provider")
                 return False
             
-            stream_url = camera.get("stream_url")
-            if not stream_url:
-                # Try to get live stream URL
-                stream_info = await provider.get_live_stream(camera_id)
-                stream_url = stream_info.get("stream_url")
+            # stream_url = camera.get("stream_url")
+            stream_url = camera.get("server_stream_1")
+            # if not stream_url:
+            #     # Try to get live stream URL
+            #     stream_info = await provider.get_live_stream(camera_id)
+            #     stream_url = stream_info.get("server_stream_1")
+
+                # stream_url = camera.get("server_stream_1")
             
             if not stream_url:
                 logger.warning(f"No stream URL for camera {camera_id}")

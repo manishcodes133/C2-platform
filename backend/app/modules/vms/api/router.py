@@ -83,65 +83,103 @@ def get_incident_service(db: AsyncSession = Depends(get_db)) -> IncidentService:
 
 # ─── Camera Endpoints ─────────────────────────────────────────────────────────
 
+# @router.get("/cameras")
+# async def list_cameras(
+#     group_id: Optional[str] = Query(default=None),
+#     status: Optional[str] = Query(default=None),
+#     db: AsyncSession = Depends(get_db),
+# ):
+#     """
+#     Get all cameras.
+    
+#     Returns cameras from the configured VMS provider.
+#     """
+#     _log_provider_startup()  # Log provider on first camera request
+    
+#     try:
+#         provider = get_vms_provider()
+#         logger.info(f"Fetching cameras from provider: {getattr(provider, 'provider_name', 'unknown')}")
+        
+#         # cameras = await provider.get_cameras()
+#         cameras = await provider.get_cameras_with_details()
+#         # logger.info(f"Retrieved {len(cameras)} cameras")
+        
+#         # # Apply filters if provided
+#         # if group_id:
+#         #     cameras = [c for c in cameras if c.get("group_id") == group_id]
+#         # if status:
+#         #     cameras = [c for c in cameras if c.get("status") == status]
+        
+#         # return cameras
+
+#         # TEMP: only return these two cameras
+#         # cameras = [
+#         #     c for c in cameras
+#         #     if str(c.get("id")) in ["1312", "1313"]
+#         # ]
+
+#         # if group_id:
+#         #     cameras = [c for c in cameras if c.get("group_id") == group_id]
+
+#         if status:
+#             cameras = [c for c in cameras if c.get("is_connected") == True]
+#             print("uuuuuuuuuuu", [c.get("is_connected") for c in cameras])
+
+#         # print("cameras", cameras[:4])
+
+#         return cameras[:4]
+    
+    # except VMSProviderError as e:
+    #     logger.error(f"VMS Provider Error: {e}")
+    #     raise HTTPException(
+    #         status_code=503,
+    #         detail={
+    #             "error": "VMS provider initialization failed",
+    #             "message": str(e),
+    #             "provider": get_provider_status().get("configured_provider"),
+    #         }
+    #     )
+    # except Exception as e:
+    #     logger.error(f"Failed to fetch cameras: {e}")
+    #     raise HTTPException(status_code=500, detail=f"Failed to fetch cameras: {str(e)}")
+
+
+import time
+from fastapi import Depends, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+
+CAMERA_CACHE = []
+CAMERA_CACHE_TIME = 0
+CACHE_TTL = 30  # seconds
+
+
 @router.get("/cameras")
 async def list_cameras(
-    group_id: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    Get all cameras.
-    
-    Returns cameras from the configured VMS provider.
-    """
-    _log_provider_startup()  # Log provider on first camera request
-    
-    try:
+    global CAMERA_CACHE, CAMERA_CACHE_TIME
+
+    now = time.time()
+
+    # Return cached data
+    if CAMERA_CACHE and (now - CAMERA_CACHE_TIME) < CACHE_TTL:
+        cameras = CAMERA_CACHE
+    else:
         provider = get_vms_provider()
-        logger.info(f"Fetching cameras from provider: {getattr(provider, 'provider_name', 'unknown')}")
-        
-        # cameras = await provider.get_cameras()
+
         cameras = await provider.get_cameras_with_details()
-        # logger.info(f"Retrieved {len(cameras)} cameras")
-        
-        # # Apply filters if provided
-        # if group_id:
-        #     cameras = [c for c in cameras if c.get("group_id") == group_id]
-        # if status:
-        #     cameras = [c for c in cameras if c.get("status") == status]
-        
-        # return cameras
 
-        # TEMP: only return these two cameras
-        # cameras = [
-        #     c for c in cameras
-        #     if str(c.get("id")) in ["1312", "1313"]
-        # ]
+        CAMERA_CACHE = cameras
+        CAMERA_CACHE_TIME = now
 
-        # if group_id:
-        #     cameras = [c for c in cameras if c.get("group_id") == group_id]
+    if status:
+        cameras = [
+            c for c in cameras
+            if c.get("is_connected") is True
+        ]
 
-        if status:
-            cameras = [c for c in cameras if c.get("is_connected") == True]
-            print("uuuuuuuuuuu", [c.get("is_connected") for c in cameras])
-
-        print("cameras", cameras[:4])
-
-        return cameras[:4]
-    
-    except VMSProviderError as e:
-        logger.error(f"VMS Provider Error: {e}")
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error": "VMS provider initialization failed",
-                "message": str(e),
-                "provider": get_provider_status().get("configured_provider"),
-            }
-        )
-    except Exception as e:
-        logger.error(f"Failed to fetch cameras: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to fetch cameras: {str(e)}")
+    return cameras[:4]
 
 
 @router.get("/cameras/{camera_id}")
@@ -165,38 +203,152 @@ async def get_camera_status(camera_id: str):
 
 # ─── Streaming Endpoints ──────────────────────────────────────────────────────
 
+# @router.post("/cameras/{camera_id}/live")
+# async def get_live_stream(
+#     camera_id: str,
+#     stream_type: int = Query(default=0, ge=0, le=7, description="i2V stream type (0=RTSP TCP, 7=HTTP)"),
+# ):
+#     """
+#     Get live stream URL for a camera.
+    
+#     Returns stream URL and authentication token.
+#     For i2V, supports stream types 0-7:
+#     - 0: Live RTSP TCP
+#     - 1: Live RTSP
+#     - 2: Live Direct Camera
+#     - 3: Recording RTSP TCP
+#     - 4: Recording RTSP
+#     - 5: Recording Direct Camera
+#     - 6: Recording HTTP
+#     - 7: Live HTTP
+#     """
+#     provider = get_vms_provider()
+    
+#     # Try provider-specific live stream
+#     if hasattr(provider, 'get_live_stream'):
+#         result = await provider.get_live_stream(camera_id, stream_type)
+#     else:
+#         result = await provider.get_live_stream(camera_id)
+    
+#     if "error" in result:
+#         raise HTTPException(status_code=404, detail=result["error"])
+    
+#     return result
+
+
 @router.post("/cameras/{camera_id}/live")
 async def get_live_stream(
     camera_id: str,
-    stream_type: int = Query(default=0, ge=0, le=7, description="i2V stream type (0=RTSP TCP, 7=HTTP)"),
+    db: AsyncSession = Depends(get_db),
 ):
     """
-    Get live stream URL for a camera.
-    
-    Returns stream URL and authentication token.
-    For i2V, supports stream types 0-7:
-    - 0: Live RTSP TCP
-    - 1: Live RTSP
-    - 2: Live Direct Camera
-    - 3: Recording RTSP TCP
-    - 4: Recording RTSP
-    - 5: Recording Direct Camera
-    - 6: Recording HTTP
-    - 7: Live HTTP
+    Get live stream URL directly from DB.
     """
-    provider = get_vms_provider()
-    
-    # Try provider-specific live stream
-    if hasattr(provider, 'get_live_stream'):
-        result = await provider.get_live_stream(camera_id, stream_type)
-    else:
-        result = await provider.get_live_stream(camera_id)
-    
-    if "error" in result:
-        raise HTTPException(status_code=404, detail=result["error"])
-    
-    return result
 
+    result = await db.execute(
+        text("""
+            SELECT
+                id,
+                name,
+                stream_url,
+                server_stream_1,
+                server_stream_2,
+                resource_username,
+                resource_password
+            FROM vms_cameras
+            WHERE id = :camera_id
+        """),
+        {"camera_id": camera_id},
+    )
+
+    camera = result.mappings().first()
+
+    if not camera:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Camera {camera_id} not found"
+        )
+
+
+    print("CAMERA DATA:", camera)
+
+    stream_url = (
+        camera["server_stream_1"]
+        or camera["stream_url"]
+    )
+
+    if not stream_url:
+        raise HTTPException(
+            status_code=404,
+            detail="No stream URL available"
+        )
+
+    return {
+        "camera_id": str(camera["id"]),
+        "camera_name": camera["name"],
+        "stream_url": stream_url,
+        "protocol": "RTSP",
+        "token": None,
+        "expires_in": None,
+    }
+
+# @router.post("/cameras/{camera_id}/live")
+# async def get_live_stream(camera_id: str):
+
+#     provider = get_vms_provider()
+
+#     try:
+#         cameras = await provider.get_cameras_with_details()
+
+#         camera = next(
+#             (
+#                 c for c in cameras
+#                 if str(c.get("id")) == str(camera_id)
+#             ),
+#             None,
+#         )
+
+#         if not camera:
+#             raise HTTPException(
+#                 status_code=404,
+#                 detail=f"Camera {camera_id} not found",
+#             )
+
+#         extra_data = camera.get("extra_data", {})
+
+#         stream_url = (
+#             camera.get("server_stream_1")
+#             or extra_data.get("server_stream_1")
+#             or camera.get("camera_stream_1")
+#             or extra_data.get("camera_stream_1")
+#             or camera.get("stream_url")
+#         )
+
+#         print("CAMERA =", camera_id)
+#         print("STREAM URL =", stream_url)
+
+#         if not stream_url:
+#             raise HTTPException(
+#                 status_code=404,
+#                 detail=f"No stream URL available for camera {camera_id}",
+#             )
+
+#         stream_url = stream_url.replace("rtsptcp://", "rtsp://")
+
+#         return {
+#             "camera_id": camera_id,
+#             "stream_url": stream_url,
+#             "protocol": "RTSP",
+#         }
+
+#     except HTTPException:
+#         raise
+
+#     except Exception as e:
+#         raise HTTPException(
+#             status_code=500,
+#             detail=str(e),
+#         )
 
 @router.get("/cameras/{camera_id}/stream")
 async def get_stream_urls(camera_id: str):

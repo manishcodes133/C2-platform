@@ -305,7 +305,7 @@ class I2VProvider(VMSProvider):
             if stream_url:
                 stream_url = stream_url.replace("rtsptcp://", "rtsp://")
 
-            print("@@@@@@@@@@@@@@@", stream_url)
+            print("!!!!!!!!!!!!!!", stream_url,"*****",stream_type)
             
             return {
                 "camera_id": camera_id,
