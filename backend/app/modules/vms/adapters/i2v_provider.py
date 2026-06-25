@@ -146,41 +146,41 @@ class I2VProvider(VMSProvider):
             logger.error(f"Failed to get cameras from i2V: {e}")
             return []
     
-    # async def get_cameras_with_details(self) -> list[dict]:
-    #     """
-    #     Get cameras with detailed info (stream URLs, credentials).
+    async def get_cameras_with_details2(self) -> list[dict]:
+        """
+        Get cameras with detailed info (stream URLs, credentials).
         
-    #     Calls: GET /RestService/server/GetAllCameraBasicInfo
+        Calls: GET /RestService/server/GetAllCameraBasicInfo
         
-    #     Returns cameras with additional stream configuration.
-    #     """
-    #     try:
-    #         data = await self.client.get(f"{self.API_BASE}/GetAllCameraBasicInfo")
+        Returns cameras with additional stream configuration.
+        """
+        try:
+            data = await self.client.get(f"{self.API_BASE}/GetAllCameraBasicInfo")
             
-    #         if not isinstance(data, list):
-    #             return []
+            if not isinstance(data, list):
+                return []
             
-    #         cameras = []
-    #         for item in data:
-    #             camera = self._map_camera(item)
-    #             # Add detailed stream info
-    #             camera.update({
-    #                 "camera_stream_1": item.get("CameraStream1"),
-    #                 "camera_stream_2": item.get("CameraStream2"),
-    #                 "server_stream_1": item.get("ServerStream1"),
-    #                 "server_stream_2": item.get("ServerStream2"),
-    #                 "resource_username": item.get("ResourceUsername"),
-    #                 "resource_password": item.get("ResourcePassword"),
-    #                 "camera_category_type": item.get("CameraCategoryType"),
-    #                 # "is_connected": item.get("IsConnected"),
-    #             })
-    #             cameras.append(camera)
+            cameras = []
+            for item in data:
+                camera = self._map_camera(item)
+                # Add detailed stream info
+                camera.update({
+                    "camera_stream_1": item.get("CameraStream1"),
+                    "camera_stream_2": item.get("CameraStream2"),
+                    "server_stream_1": item.get("ServerStream1"),
+                    "server_stream_2": item.get("ServerStream2"),
+                    "resource_username": item.get("ResourceUsername"),
+                    "resource_password": item.get("ResourcePassword"),
+                    "camera_category_type": item.get("CameraCategoryType"),
+                    # "is_connected": item.get("IsConnected"),
+                })
+                cameras.append(camera)
             
-    #         return cameras
+            return cameras
             
-    #     except I2VClientError as e:
-    #         logger.error(f"Failed to get camera details from i2V: {e}")
-    #         return []
+        except I2VClientError as e:
+            logger.error(f"Failed to get camera details from i2V: {e}")
+            return []
 
 
     async def get_cameras_with_details(

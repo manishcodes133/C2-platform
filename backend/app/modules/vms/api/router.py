@@ -1224,6 +1224,7 @@ async def vms_events_websocket(websocket: WebSocket):
 @router.post("/sync")
 async def sync_cameras(
     service: CameraService = Depends(get_camera_service),
+    # db: AsyncSession = Depends(get_db),
 ):
     """
     Sync cameras from provider to database and MediaMTX.
@@ -1236,11 +1237,13 @@ async def sync_cameras(
     """
     provider = get_vms_provider()
     stream_service = get_stream_service()
+
+    # print(",,,",stream_service)
     
     # Get cameras from provider
     # provider_cameras = await provider.get_cameras()
 
-    provider_cameras = await provider.get_cameras_with_details()
+    provider_cameras = await provider.get_cameras_with_details2()
 
     print("***********",provider_cameras[:4])
     
