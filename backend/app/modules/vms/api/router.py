@@ -168,7 +168,7 @@ async def list_cameras(
     else:
         provider = get_vms_provider()
 
-        cameras = await provider.get_cameras_with_details()
+        cameras = await provider.get_cameras_with_details(db)
 
         CAMERA_CACHE = cameras
         CAMERA_CACHE_TIME = now

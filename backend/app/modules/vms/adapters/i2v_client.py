@@ -128,7 +128,7 @@ class I2VClient:
             logger.error(f"i2V connection error: {e}")
             raise I2VConnectionError(f"Failed to connect to i2V server: {e}") from e
         except httpx.TimeoutException as e:
-            logger.error(f"i2V timeout: {e}")
+            logger.error(f"i2V timeout get: {e}")
             raise I2VConnectionError(f"i2V request timeout: {e}") from e
     
     async def post(

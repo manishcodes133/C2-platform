@@ -28,6 +28,12 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from sqlalchemy import select
+
+from app.models import VMSCamera
+
+from app.database import AsyncSession
+
 from .provider import VMSProvider
 from .i2v_client import I2VClient, I2VClientError, get_i2v_client
 from ..config import I2VConfig, get_i2v_config
@@ -140,41 +146,73 @@ class I2VProvider(VMSProvider):
             logger.error(f"Failed to get cameras from i2V: {e}")
             return []
     
-    async def get_cameras_with_details(self) -> list[dict]:
-        """
-        Get cameras with detailed info (stream URLs, credentials).
+    # async def get_cameras_with_details(self) -> list[dict]:
+    #     """
+    #     Get cameras with detailed info (stream URLs, credentials).
         
-        Calls: GET /RestService/server/GetAllCameraBasicInfo
+    #     Calls: GET /RestService/server/GetAllCameraBasicInfo
         
-        Returns cameras with additional stream configuration.
-        """
-        try:
-            data = await self.client.get(f"{self.API_BASE}/GetAllCameraBasicInfo")
+    #     Returns cameras with additional stream configuration.
+    #     """
+    #     try:
+    #         data = await self.client.get(f"{self.API_BASE}/GetAllCameraBasicInfo")
             
-            if not isinstance(data, list):
-                return []
+    #         if not isinstance(data, list):
+    #             return []
             
-            cameras = []
-            for item in data:
-                camera = self._map_camera(item)
-                # Add detailed stream info
-                camera.update({
-                    "camera_stream_1": item.get("CameraStream1"),
-                    "camera_stream_2": item.get("CameraStream2"),
-                    "server_stream_1": item.get("ServerStream1"),
-                    "server_stream_2": item.get("ServerStream2"),
-                    "resource_username": item.get("ResourceUsername"),
-                    "resource_password": item.get("ResourcePassword"),
-                    "camera_category_type": item.get("CameraCategoryType"),
-                    # "is_connected": item.get("IsConnected"),
-                })
-                cameras.append(camera)
+    #         cameras = []
+    #         for item in data:
+    #             camera = self._map_camera(item)
+    #             # Add detailed stream info
+    #             camera.update({
+    #                 "camera_stream_1": item.get("CameraStream1"),
+    #                 "camera_stream_2": item.get("CameraStream2"),
+    #                 "server_stream_1": item.get("ServerStream1"),
+    #                 "server_stream_2": item.get("ServerStream2"),
+    #                 "resource_username": item.get("ResourceUsername"),
+    #                 "resource_password": item.get("ResourcePassword"),
+    #                 "camera_category_type": item.get("CameraCategoryType"),
+    #                 # "is_connected": item.get("IsConnected"),
+    #             })
+    #             cameras.append(camera)
             
-            return cameras
+    #         return cameras
             
-        except I2VClientError as e:
-            logger.error(f"Failed to get camera details from i2V: {e}")
-            return []
+    #     except I2VClientError as e:
+    #         logger.error(f"Failed to get camera details from i2V: {e}")
+    #         return []
+
+
+    async def get_cameras_with_details(
+        self,
+        db: AsyncSession,
+    ) -> list[dict]:
+
+        result = await db.execute(
+            select(VMSCamera)
+            .where(VMSCamera.provider == "i2v")
+        )
+
+        cameras = result.scalars().all()
+
+        return [
+            {
+                "id": str(camera.provider_camera_id),
+                "provider_camera_id": camera.provider_camera_id,
+                "name": camera.name,
+                "status": camera.status,
+                "stream_url": camera.stream_url,
+
+                "camera_stream_1": camera.extra_data.get("CameraStream1"),
+                "camera_stream_2": camera.extra_data.get("CameraStream2"),
+                "server_stream_1": camera.extra_data.get("ServerStream1"),
+                "server_stream_2": camera.extra_data.get("ServerStream2"),
+                "resource_username": camera.extra_data.get("ResourceUsername"),
+                "resource_password": camera.extra_data.get("ResourcePassword"),
+                "camera_category_type": camera.extra_data.get("CameraCategoryType"),
+            }
+            for camera in cameras
+        ]
     
     async def get_camera(self, camera_id: str) -> Optional[dict]:
         """Get single camera by ResourceId."""
