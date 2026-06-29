@@ -422,9 +422,11 @@ class MediaMTXManager:
             stats["skipped"] = len(cameras)
             return stats
         
+        print("REGISTERING CAMERAS WITH MediaMTX:", cameras)
+        
         for camera in cameras:
             camera_id = camera.get("id")
-            stream_url = camera.get("server_stream_1")
+            stream_url = camera.get("server_stream_1") or camera.get("camera_stream_1")
             
             if not camera_id or not stream_url:
                 stats["skipped"] += 1

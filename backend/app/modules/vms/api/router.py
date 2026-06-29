@@ -1235,6 +1235,7 @@ async def sync_cameras(
     3. Creates camera groups as needed
     4. Registers streams with MediaMTX
     """
+    print("Syncing cameras from provider...")
     provider = get_vms_provider()
     stream_service = get_stream_service()
 
@@ -1250,17 +1251,17 @@ async def sync_cameras(
     # Sync to database
     db_stats = await service.sync_from_provider(
         provider_name=getattr(provider, 'provider_name', 'mock'),
-        provider_cameras=provider_cameras[:4],
+        provider_cameras=provider_cameras,
     )
     
     # Register with MediaMTX
-    stream_stats = await stream_service.mediamtx.register_cameras(provider_cameras[:4])
+    stream_stats = await stream_service.mediamtx.register_cameras(provider_cameras)
     
     return {
         "status": "success",
         "provider": getattr(provider, 'provider_name', 'mock'),
         "database": db_stats,
-        "streams": stream_stats,
+        "streams1": stream_stats,
     }
 
 
