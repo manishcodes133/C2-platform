@@ -6,9 +6,9 @@ from aiokafka import AIOKafkaConsumer
 from sqlalchemy.orm import Session
 
 from app.database_sync import SessionLocal
-from app.models import DfReadings, DirectionFinderProfile, Asset
+from app.models import DfReadings, DirectionFinderProfile, Asset, RadarTrack, RadarTrackHistory
 from app.core.websocket_manager import manager
-
+from datetime import datetime, timezone
 
 from app.services.triangulation_service import (
     update_station,
@@ -161,3 +161,129 @@ async def kafka_listener():
         except Exception:
             pass
         print("🛑 Kafka consumer stopped")
+
+
+
+
+RADAR_TOPIC = "radar_events"
+
+def save_radar_to_db(data):
+    session = SessionLocal()
+
+    try:
+        track = session.query(RadarTrack).filter(
+            RadarTrack.track_id == data["id"]
+        ).first()
+
+        if track is None:
+            track = RadarTrack(
+                track_id=data["id"],
+                update_count=0,
+            )
+            session.add(track)
+
+        track.radar_id = data.get("radar_id")
+        track.lat = data["lat"]
+        track.lon = data["lon"]
+        track.altitude = data.get("altitude", 0)
+        track.speed_kmh = data.get("speed", 0)
+        track.heading = data.get("heading", 0)
+        track.signal_dbm = data.get("signal_dbm", -75)
+        track.drone_type = data.get("drone_type", "UNKNOWN")
+        track.status = data.get("status", "TRACKED")
+        track.confidence = data.get("confidence")
+        track.threat_level = data.get("threat", "LOW")
+        track.last_updated = datetime.now(timezone.utc)
+
+        track.update_count = (track.update_count or 0) + 1
+
+        # Save history
+        history = RadarTrackHistory(
+            track_id=data["id"],
+            lat=data["lat"],
+            lon=data["lon"],
+            altitude=data.get("altitude", 0),
+            speed_kmh=data.get("speed", 0),
+            heading=data.get("heading", 0),
+            signal_dbm=data.get("signal_dbm", -75),
+            drone_type=data.get("drone_type", "UNKNOWN"),
+            status=data.get("status", "TRACKED"),
+            threat_level=data.get("threat", "LOW"),
+            recorded_at=datetime.now(timezone.utc),
+        )
+
+        session.add(history)
+
+        session.commit()
+
+        return {
+            "track_id": track.track_id,
+            "radar_id": track.radar_id,
+            "lat": track.lat,
+            "lon": track.lon,
+            "altitude": track.altitude,
+            "speed": track.speed_kmh,
+            "heading": track.heading,
+            "drone_type": track.drone_type,
+            "status": track.status,
+            "confidence": track.confidence,
+            "threat": track.threat_level,
+            "last_updated": track.last_updated.isoformat(),
+        }
+
+    except Exception as e:
+        session.rollback()
+        print("[RADAR DB ERROR]", e)
+        return None
+
+    finally:
+        session.close()
+
+async def radar_listener():
+    """Kafka consumer for radar events — silently skips if Kafka is not available."""
+    try:
+        consumer = AIOKafkaConsumer(
+            RADAR_TOPIC,
+            bootstrap_servers=KAFKA_BOOTSTRAP,
+            value_deserializer=lambda m: json.loads(m.decode("utf-8")),
+            auto_offset_reset="latest",
+            request_timeout_ms=5000,
+            connections_max_idle_ms=10000,
+        )
+        await consumer.start()
+    except Exception as exc:
+        print(f"[RADAR KAFKA] Not available ({exc}) — skipping radar Kafka consumer")
+        return
+
+    print("🚀 Radar Kafka consumer started...")
+    loop = asyncio.get_running_loop()
+
+    try:
+        async for msg in consumer:
+            data = msg.value
+            print("📡 Radar Kafka Data:", data)
+
+            result = await loop.run_in_executor(
+                None,
+                save_radar_to_db,
+                data
+            )
+
+            # Here you can process radar data as needed
+            # For example, you might want to broadcast it to WebSocket clients
+            if result:
+                await manager.broadcast({
+                    "type": "radar_event",
+                    "data": data
+                })
+
+                # create_radar_alert(result)
+
+    except Exception as e:
+        print(f"[RADAR KAFKA] Consumer error: {e}")
+    finally:
+        try:
+            await consumer.stop()
+        except Exception:
+            pass
+        print("🛑 Radar Kafka consumer stopped")

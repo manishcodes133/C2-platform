@@ -1029,3 +1029,39 @@ class VMSCamera(Base):
     
     def __repr__(self):
         return f"<VMSCamera(id={self.id}, name={self.name}, provider={self.provider}, status={self.status})>"
+
+
+
+
+
+class RadarTrackHistory(Base):
+    __tablename__ = "radar_track_history"
+
+    id = Column(BigInteger, primary_key=True)
+
+    track_id = Column(String(128))
+
+    lat = Column(Float)
+
+    lon = Column(Float)
+
+    altitude = Column(Float)
+
+    speed_kmh = Column(Float)
+
+    heading = Column(Float)
+
+    signal_dbm = Column(Float)
+
+    drone_type = Column(String(64))
+
+    status = Column(String(32))
+
+    threat_level = Column(String(16))
+
+    recorded_at = Column(
+        DateTime(timezone=True),
+        primary_key=True,          # <-- Required
+        nullable=False,
+        server_default=func.now()
+    )
