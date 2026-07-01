@@ -449,7 +449,7 @@ export default function OperatorSignalAnalyzerPage() {
         // Include the entire minute to prevent seconds truncation from excluding the newest records
         filterEnd.setSeconds(59);
         filterEnd.setMilliseconds(999);
-        
+
         const now = new Date();
         // If filters.endTime is close to "now" (e.g. within 5 minutes) or is the default page load time / future time,
         // slide it to now so that REST polling can fetch absolute latest records.
@@ -518,7 +518,7 @@ export default function OperatorSignalAnalyzerPage() {
       const backendRecord = data.record;
       if (!backendRecord) return;
       const mapped = mapBackendSignalToFrontend(backendRecord);
-      
+
       setSignals((prev) => {
         const index = prev.findIndex((s) => s.id === mapped.id);
         if (index > -1) {
@@ -653,19 +653,19 @@ export default function OperatorSignalAnalyzerPage() {
           className="osa-layout-grid"
         >
           <div style={{ position: "sticky", top: 24 }}>
-          <SignalFiltersPanel
-            filters={filters}
-            onApply={applyFilters}
-            onReset={resetFilters}
-            onRangeChange={setFrequencyRange}
-            onSignalStrengthChange={setSignalStrength}
-            onStartTimeChange={setStartTime}
-            onEndTimeChange={setEndTime}
-            onModulationChange={setModulation}
-            onLocationChange={setLocation}
-            onToggleBand={toggleBand}
-            onToggleSignalType={toggleSignalType}
-          />
+            <SignalFiltersPanel
+              filters={filters}
+              onApply={applyFilters}
+              onReset={resetFilters}
+              onRangeChange={setFrequencyRange}
+              onSignalStrengthChange={setSignalStrength}
+              onStartTimeChange={setStartTime}
+              onEndTimeChange={setEndTime}
+              onModulationChange={setModulation}
+              onLocationChange={setLocation}
+              onToggleBand={toggleBand}
+              onToggleSignalType={toggleSignalType}
+            />
           </div>
 
           <div
@@ -702,6 +702,12 @@ export default function OperatorSignalAnalyzerPage() {
 }
 .osa-col > *{
   height: 100%;
+}
+.osa-left-col{
+  display: flex;
+  flex-direction: column;
+  gap: ${theme.spacing.lg};
+  min-height: 0;
 }
 .osa-col.right-panel{
   display: grid;
@@ -757,9 +763,9 @@ export default function OperatorSignalAnalyzerPage() {
 
             <div className="osa-row-2-grid">
               {/* Left: Real-Time Spectrum */}
-              <div className="osa-col left">
+              <div className="osa-left-col">
                 <RealTimeSpectrumPanel
-                  plotsContainerRef={leftPanelRef}
+                  cardRef={leftPanelRef}
                   spectrum={displaySpectrum}
                   waterfallRows={displayWaterfallRows}
                   powerRange={powerRange}

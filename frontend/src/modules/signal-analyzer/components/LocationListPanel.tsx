@@ -71,7 +71,7 @@ export default function LocationListPanel({ height }: { height?: number | null }
                       {isOnline ? "ONLINE" : "OFFLINE"}
                     </div>
                   </div>
-                  
+
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8em", color: theme.colors.textSecondary }}>
                     <div>{loc.receiver_type || "UNKNOWN"}</div>
                     <div>{loc.latitude.toFixed(4)}°, {loc.longitude.toFixed(4)}°</div>

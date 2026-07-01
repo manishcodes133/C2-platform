@@ -56,7 +56,7 @@ interface RealTimeSpectrumPanelProps {
   setPaused: (paused: boolean) => void;
   minFrequencyMhz: number;
   maxFrequencyMhz: number;
-  plotsContainerRef?: React.RefObject<HTMLDivElement | null>;
+  cardRef?: React.RefObject<HTMLDivElement | null>;
 }
 
 function RealTimeSpectrumPanel({
@@ -69,7 +69,7 @@ function RealTimeSpectrumPanel({
   setPaused,
   minFrequencyMhz,
   maxFrequencyMhz,
-  plotsContainerRef,
+  cardRef,
 }: RealTimeSpectrumPanelProps) {
   const { theme } = useTheme();
   const { centerText: initialCenterText, spanText: initialSpanText } = useMemo(
@@ -89,115 +89,117 @@ function RealTimeSpectrumPanel({
   );
 
   return (
-    <Card style={{ display: "flex", flexDirection: "column", gap: theme.spacing.lg, minHeight: 0 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: theme.spacing.lg }}>
-        <div>
-          <div style={{ fontWeight: 800, color: theme.colors.primary, marginBottom: theme.spacing.xs }}>
-            REAL-TIME VIEW
+    <div ref={cardRef} style={{ display: "flex", flexDirection: "column", minHeight: 0 }}>
+      <Card style={{ display: "flex", flexDirection: "column", gap: theme.spacing.lg, minHeight: 0 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: theme.spacing.lg }}>
+          <div>
+            <div style={{ fontWeight: 800, color: theme.colors.primary, marginBottom: theme.spacing.xs }}>
+              REAL-TIME VIEW
+            </div>
+            <div style={{ color: theme.colors.textSecondary, fontSize: 14 }}>
+              Visualizing signal activity across selected frequency range
+            </div>
           </div>
-          <div style={{ color: theme.colors.textSecondary, fontSize: 14 }}>
-            Visualizing signal activity across selected frequency range
+
+          {/* Right: editable Center / Span stacked */}
+          <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, alignItems: "flex-end", minWidth: 200 }}>
+            <div style={{ display: "flex", gap: theme.spacing.sm, alignItems: "center" }}>
+              <AdaptiveInput label="Center Freq" value={centerFreq} onChange={(v) => setCenterFreq(v)} width="140px" />
+              <div style={{ color: theme.colors.textSecondary, fontSize: 12 }}>MHz</div>
+            </div>
+            <div style={{ display: "flex", gap: theme.spacing.sm, alignItems: "center" }}>
+              <AdaptiveInput label="Span" value={spanFreq} onChange={(v) => setSpanFreq(v)} width="110px" />
+              <div style={{ color: theme.colors.textSecondary, fontSize: 12 }}>MHz</div>
+            </div>
           </div>
         </div>
 
-        {/* Right: editable Center / Span stacked */}
-        <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, alignItems: "flex-end", minWidth: 200 }}>
-          <div style={{ display: "flex", gap: theme.spacing.sm, alignItems: "center" }}>
-            <AdaptiveInput label="Center Freq" value={centerFreq} onChange={(v) => setCenterFreq(v)} width="140px" />
-            <div style={{ color: theme.colors.textSecondary, fontSize: 12 }}>MHz</div>
-          </div>
-          <div style={{ display: "flex", gap: theme.spacing.sm, alignItems: "center" }}>
-            <AdaptiveInput label="Span" value={spanFreq} onChange={(v) => setSpanFreq(v)} width="110px" />
-            <div style={{ color: theme.colors.textSecondary, fontSize: 12 }}>MHz</div>
-          </div>
+        <div style={{ display: "grid", gap: theme.spacing.lg, minHeight: 0 }}>
+          {displayMode !== "waterfall" && (
+            <div style={{ minHeight: 320, position: "relative" }}>
+              <FrequencyPowerCard spectrum={spectrum} powerRange={powerRange} />
+              {paused && (
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    background: "rgba(0, 0, 0, 0.35)",
+                    color: theme.colors.surface,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontWeight: 700,
+                    fontSize: 16,
+                    borderRadius: theme.radius.sm,
+                    pointerEvents: "none",
+                  }}
+                >
+                  Paused
+                </div>
+              )}
+            </div>
+          )}
+          {displayMode !== "spectrum" && (
+            <div style={{ minHeight: 320, position: "relative" }}>
+              <WaterfallCard rows={waterfallRows} powerRange={powerRange} sampleRate={spectrum.sampleRate ?? 1024} />
+              {paused && (
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    background: "rgba(0, 0, 0, 0.35)",
+                    color: theme.colors.surface,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontWeight: 700,
+                    fontSize: 16,
+                    borderRadius: theme.radius.sm,
+                    pointerEvents: "none",
+                  }}
+                >
+                  Paused
+                </div>
+              )}
+            </div>
+          )}
         </div>
-      </div>
 
-      <div ref={plotsContainerRef} style={{ display: "grid", gap: theme.spacing.lg, minHeight: 0 }}>
-        {displayMode !== "waterfall" && (
-          <div style={{ minHeight: 320, position: "relative" }}>
-            <FrequencyPowerCard spectrum={spectrum} powerRange={powerRange} />
-            {paused && (
-              <div
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  background: "rgba(0, 0, 0, 0.35)",
-                  color: theme.colors.surface,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontWeight: 700,
-                  fontSize: 16,
-                  borderRadius: theme.radius.sm,
-                  pointerEvents: "none",
-                }}
+        <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm }}>
+          {/* <div style={{ fontWeight: 700, color: theme.colors.primary }}>Signal Intensity (dBm)</div>
+          <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.sm }}>
+            <div style={{ flex: 1, height: 12, borderRadius: theme.radius.sm, ...intensityGradient }} />
+            <div style={{ display: "flex", gap: theme.spacing.sm, color: theme.colors.textSecondary, fontSize: 12 }}>
+              {INTENSITY_STOPS.map((stop) => (
+                <span key={stop.label}>{stop.label}</span>
+              ))}
+            </div>
+          </div> */}
+
+          <div>
+            {/* <div style={{ fontWeight: 700, color: theme.colors.primary, marginBottom: theme.spacing.sm }}>Display Mode</div> */}
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" onClick={() => setDisplayMode("waterfall")} style={buttonStyle(displayMode === "waterfall", theme)}>
+                Waterfall
+              </button>
+              <button type="button" onClick={() => setDisplayMode("spectrum")} style={buttonStyle(displayMode === "spectrum", theme)}>
+                Spectrum
+              </button>
+              <button type="button" onClick={() => setDisplayMode("both")} style={buttonStyle(displayMode === "both", theme)}>
+                Both
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaused(!paused)}
+                style={statusButtonStyle(paused, theme)}
               >
-                Paused
-              </div>
-            )}
-          </div>
-        )}
-        {displayMode !== "spectrum" && (
-          <div style={{ minHeight: 320, position: "relative" }}>
-            <WaterfallCard rows={waterfallRows} powerRange={powerRange} sampleRate={spectrum.sampleRate ?? 1024} />
-            {paused && (
-              <div
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  background: "rgba(0, 0, 0, 0.35)",
-                  color: theme.colors.surface,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontWeight: 700,
-                  fontSize: 16,
-                  borderRadius: theme.radius.sm,
-                  pointerEvents: "none",
-                }}
-              >
-                Paused
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm }}>
-        {/* <div style={{ fontWeight: 700, color: theme.colors.primary }}>Signal Intensity (dBm)</div>
-        <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.sm }}>
-          <div style={{ flex: 1, height: 12, borderRadius: theme.radius.sm, ...intensityGradient }} />
-          <div style={{ display: "flex", gap: theme.spacing.sm, color: theme.colors.textSecondary, fontSize: 12 }}>
-            {INTENSITY_STOPS.map((stop) => (
-              <span key={stop.label}>{stop.label}</span>
-            ))}
-          </div>
-        </div> */}
-
-        <div>
-          {/* <div style={{ fontWeight: 700, color: theme.colors.primary, marginBottom: theme.spacing.sm }}>Display Mode</div> */}
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" onClick={() => setDisplayMode("waterfall")} style={buttonStyle(displayMode === "waterfall", theme)}>
-              Waterfall
-            </button>
-            <button type="button" onClick={() => setDisplayMode("spectrum")} style={buttonStyle(displayMode === "spectrum", theme)}>
-              Spectrum
-            </button>
-            <button type="button" onClick={() => setDisplayMode("both")} style={buttonStyle(displayMode === "both", theme)}>
-              Both
-            </button>
-            <button
-              type="button"
-              onClick={() => setPaused(!paused)}
-              style={statusButtonStyle(paused, theme)}
-            >
-              {paused ? "▶ Resume" : "⏸ Pause"}
-            </button>
+                {paused ? "▶ Resume" : "⏸ Pause"}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-    </Card>
+      </Card>
+    </div>
   );
 }
 
