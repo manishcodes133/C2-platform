@@ -15,14 +15,33 @@ import { useTheme } from "../../context/ThemeContext";
 //import OperationModeCard from "../../components/signal-analyzer/OperationModeCard";
 //import LicenseOptionsCard from "../../components/signal-analyzer/LicenseOptionsCard";
 //import DeviceControlCard from "../../components/signal-analyzer/DeviceControlCard";
-import FrequencyPowerCard from "../../components/signal-analyzer/FrequencyPowerCard";
-import WaterfallCard from "../../components/signal-analyzer/WaterfallCard";
 // import ProtocolStatsCard from "../../components/signal-analyzer/ProtocolStatsCard";
 // import RecentMessagesCard from "../../components/signal-analyzer/RecentMessagesCard";
 import StreamerCard from "../../components/signal-analyzer/StreamerCard";
 import Card from "../../components/ui/Card";
-
-import type { SignalData } from "../../types/signalAnalyzer";
+import SignalFiltersPanel from "../../modules/signal-analyzer/components/SignalFiltersPanel";
+import SignalSummaryCards from "../../modules/signal-analyzer/components/SignalSummaryCards";
+import RealTimeSpectrumPanel from "../../modules/signal-analyzer/components/RealTimeSpectrumPanel";
+import ReceiverLocationsPanel from "../../modules/signal-analyzer/components/ReceiverLocationsPanel";
+import LocationListPanel from "../../modules/signal-analyzer/components/LocationListPanel";
+import DetectedSignalsTable from "../../modules/signal-analyzer/components/DetectedSignalsTable";
+import SignalDetailsPanel from "../../modules/signal-analyzer/components/SignalDetailsPanel";
+import SignalWaveformPanel from "../../modules/signal-analyzer/components/SignalWaveformPanel";
+// NOTE: Injected CSS block is added in the JSX below to avoid CSS module import typing issues.
+import SignalAnalyticsRow from "../../modules/signal-analyzer/components/SignalAnalyticsRow";
+import useSignalFilters from "../../modules/signal-analyzer/hooks/useSignalFilters";
+import useDisplayMode, { type DisplayMode } from "../../modules/signal-analyzer/hooks/useDisplayMode";
+import useReceiverLocations from "../../modules/signal-analyzer/hooks/useReceiverLocations";
+import { BAND_OPTIONS, SIGNAL_TYPE_OPTIONS } from "../../modules/signal-analyzer/constants/filterOptions";
+import type { SignalData, ActiveSource } from "../../types/signalAnalyzer";
+import type { DetectedSignal, SignalSummary } from "../../modules/signal-analyzer/types/signalAnalyzer.types";
+import type {
+  BandUtilizationItem,
+  TopFrequencyItem,
+  ClassificationItem,
+  IncidentItem,
+  SignalStats,
+} from "../../modules/signal-analyzer/hooks/useSignalAnalytics";
 
 const REFRESH_MS = 5000;
 const DEFAULT_POWER_MIN = -120;
@@ -36,6 +55,120 @@ const EMPTY_SPECTRUM: SignalData = {
   power: [],
   sampleRate: DEFAULT_SAMPLE_RATE,
 };
+
+const DEFAULT_SUMMARY: SignalSummary = {
+  knownSignals: 0,
+  unknownSignals: 0,
+  droneSignals: 0,
+  pmrUsage: 0,
+  tetraSignals: 0,
+  loraSignals: 0,
+  hfSignals: 0,
+  totalDetections: 0,
+};
+
+const DEFAULT_BAND_UTILIZATION: BandUtilizationItem[] = [
+  { band: "VHF", pct: 0, color: "#22c55e" },
+  { band: "UHF", pct: 0, color: "#3b82f6" },
+  { band: "HF", pct: 0, color: "#ef4444" },
+];
+
+const DEFAULT_INCIDENTS: IncidentItem[] = [
+  { label: "Drone Intrusions", count: 0, icon: "🚁", color: "#a855f7" },
+  { label: "PMR Radio Usage", count: 0, icon: "📻", color: "#f43f5e" },
+  { label: "TETRA Activity", count: 0, icon: "📡", color: "#22c55e" },
+  { label: "HF Communications", count: 0, icon: "📶", color: "#facc15" },
+];
+
+const DEFAULT_STATS: SignalStats = {
+  totalDetections: 0,
+  totalUniqueSignals: 0,
+  activeSignals: 0,
+  avgStrengthDbm: 0,
+  strongestDbm: 0,
+  weakestDbm: 0,
+};
+
+function mapBackendSignalToFrontend(sig: any): DetectedSignal {
+  let frequency = "—";
+  if (sig.frequency_hz != null) {
+    if (sig.frequency_hz >= 1e9) {
+      frequency = `${(sig.frequency_hz / 1e9).toFixed(3)} GHz`;
+    } else {
+      frequency = `${(sig.frequency_hz / 1e6).toFixed(3)} MHz`;
+    }
+  }
+
+  let bandwidth = "—";
+  if (sig.bandwidth_hz != null) {
+    if (sig.bandwidth_hz >= 1e6) {
+      bandwidth = `${(sig.bandwidth_hz / 1e6).toFixed(1)} MHz`;
+    } else if (sig.bandwidth_hz >= 1e3) {
+      bandwidth = `${(sig.bandwidth_hz / 1e3).toFixed(1)} kHz`;
+    } else {
+      bandwidth = `${sig.bandwidth_hz.toFixed(0)} Hz`;
+    }
+  }
+
+  const strengthDbm = sig.power_dbm != null ? Math.round(sig.power_dbm) : -120;
+  const strength = sig.power_dbm != null ? `${strengthDbm} dBm` : "—";
+
+  let time = "—";
+  if (sig.timestamp) {
+    time = new Date(sig.timestamp).toLocaleTimeString();
+  }
+
+  let gpsCoordinates = "—";
+  if (sig.latitude != null && sig.longitude != null) {
+    const latDir = sig.latitude >= 0 ? "N" : "S";
+    const lonDir = sig.longitude >= 0 ? "E" : "W";
+    gpsCoordinates = `${Math.abs(sig.latitude).toFixed(4)}° ${latDir}, ${Math.abs(sig.longitude).toFixed(4)}° ${lonDir}`;
+  }
+
+  return {
+    id: String(sig.id),
+    time,
+    type: sig.signal_type || "Unknown",
+    band: sig.band || "UHF",
+    frequency,
+    bandwidth,
+    modulation: sig.modulation || "UNKNOWN",
+    identification: sig.identification || "Unidentified Signal",
+    receiver: sig.receiver_name || sig.receiver_name_snapshot || "Unknown System",
+    strength,
+    strengthDbm,
+    gpsCoordinates,
+    audioDurationMs: sig.audio_duration_ms ?? undefined,
+    timestamp: sig.timestamp,
+  };
+}
+
+function mapBackendIncidentsToFrontend(backendIncidents: any[]): IncidentItem[] {
+  let drones = 0;
+  let pmr = 0;
+  let tetra = 0;
+  let hf = 0;
+
+  for (const inc of backendIncidents) {
+    const type = (inc.incident_type || "").toLowerCase();
+    if (type.includes("drone")) {
+      drones++;
+    } else if (type.includes("pmr")) {
+      pmr++;
+    } else if (type.includes("tetra")) {
+      tetra++;
+    } else if (type.includes("hf")) {
+      hf++;
+    }
+  }
+
+  return [
+    { label: "Drone Intrusions", count: drones, icon: "🚁", color: "#a855f7" },
+    { label: "PMR Radio Usage", count: pmr, icon: "📻", color: "#f43f5e" },
+    { label: "TETRA Activity", count: tetra, icon: "📡", color: "#22c55e" },
+    { label: "HF Communications", count: hf, icon: "📶", color: "#facc15" },
+  ];
+}
 
 type SignalLogEntry = {
   id: number;
@@ -51,9 +184,43 @@ type SignalLogEntry = {
 };
 
 
+function parseLocalDatetime(str: string): Date {
+  if (!str) return new Date();
+  const [datePart, timePart] = str.split("T");
+  if (!datePart || !timePart) return new Date(str);
+  const [year, month, day] = datePart.split("-").map(Number);
+  const [hour, minute, second = 0] = timePart.split(":").map(Number);
+  return new Date(year, month - 1, day, hour, minute, second);
+}
+
+
 export default function OperatorSignalAnalyzerPage() {
   const { theme } = useTheme();
+  const fetchLocations = useReceiverLocations((s) => s.fetch);
   const mountedRef = useRef(true);
+
+  const leftPanelRef = useRef<HTMLDivElement>(null);
+  const [leftPanelHeight, setLeftPanelHeight] = useState<number | null>(null);
+  const [isDesktop, setIsDesktop] = useState(window.innerWidth > 1024);
+  const signalsRef = useRef<DetectedSignal[]>([]);
+  const pageLoadTimeRef = useRef(new Date());
+  const isFetchingDashboardRef = useRef(false);
+  const isFetchingSpectrumRef = useRef(false);
+  const isFetchingLogsRef = useRef(false);
+
+  const {
+    filters,
+    applyFilters,
+    resetFilters,
+    setFrequencyRange,
+    setSignalStrength,
+    setStartTime,
+    setEndTime,
+    setModulation,
+    setLocation,
+    toggleBand,
+    toggleSignalType,
+  } = useSignalFilters();
 
 
   // TCP Listener state
@@ -64,15 +231,36 @@ export default function OperatorSignalAnalyzerPage() {
 
   // Controlled streaming state
   const [isRunning, setIsRunning] = useState(false);
+  const [paused, setPaused] = useState(false);
 
   // Chart state — updated from /signal/spectrum
   const [latestSpectrum, setLatestSpectrum] = useState<SignalData>(EMPTY_SPECTRUM);
   const [waterfallRows, setWaterfallRows] = useState<number[][]>([[]]);
+  const [displaySpectrum, setDisplaySpectrum] = useState<SignalData>(EMPTY_SPECTRUM);
+  const [displayWaterfallRows, setDisplayWaterfallRows] = useState<number[][]>([[]]);
   const [signalLogs, setSignalLogs] = useState<SignalLogEntry[]>([]);
   const [logsLoading, setLogsLoading] = useState(true);
   const [logsError, setLogsError] = useState<string | null>(null);
   const [spectrumLoading, setSpectrumLoading] = useState(true);
   const [spectrumError, setSpectrumError] = useState<string | null>(null);
+  const { displayMode, setDisplayMode } = useDisplayMode();
+  const [activeSource, setActiveSource] = useState<ActiveSource>("idle");
+
+  // Selected signal for details + waveform panels
+  const [selectedSignal, setSelectedSignal] = useState<DetectedSignal | null>(null);
+
+  // Live Dashboard API states
+  const [summary, setSummary] = useState<SignalSummary>(DEFAULT_SUMMARY);
+  const [signals, setSignals] = useState<DetectedSignal[]>([]);
+
+  useEffect(() => {
+    signalsRef.current = signals;
+  }, [signals]);
+  const [bandUtilization, setBandUtilization] = useState<BandUtilizationItem[]>(DEFAULT_BAND_UTILIZATION);
+  const [topFrequencies, setTopFrequencies] = useState<TopFrequencyItem[]>([]);
+  const [classification, setClassification] = useState<ClassificationItem[]>([]);
+  const [incidents, setIncidents] = useState<IncidentItem[]>(DEFAULT_INCIDENTS);
+  const [stats, setStats] = useState<SignalStats>(DEFAULT_STATS);
 
   // powerRange — shared by FrequencyPowerCard + WaterfallCard (fixed scale)
   const powerRange = useMemo(() => {
@@ -127,6 +315,8 @@ export default function OperatorSignalAnalyzerPage() {
 
 
   const fetchSpectrum = useCallback(async () => {
+    if (isFetchingSpectrumRef.current) return;
+    isFetchingSpectrumRef.current = true;
     try {
       setSpectrumError(null);
       setSpectrumLoading(true);
@@ -149,6 +339,10 @@ export default function OperatorSignalAnalyzerPage() {
       if (!mountedRef.current) return;
       setLatestSpectrum(spectrum);
       setWaterfallRows((prev: number[][]) => [spectrum.power, ...prev].slice(0, MAX_WATERFALL_ROWS));
+      if (!paused) {
+        setDisplaySpectrum(spectrum);
+        setDisplayWaterfallRows((prev: number[][]) => [spectrum.power, ...prev].slice(0, MAX_WATERFALL_ROWS));
+      }
       console.log("[SignalAnalyzer] chart update", spectrum);
     } catch (err: unknown) {
       if (!mountedRef.current) return;
@@ -161,12 +355,23 @@ export default function OperatorSignalAnalyzerPage() {
       );
       // IMPORTANT: keep last known spectrum to prevent UI blinking on poll restarts.
     } finally {
-      if (!mountedRef.current) return;
-      setSpectrumLoading(false);
+      isFetchingSpectrumRef.current = false;
+      if (mountedRef.current) {
+        setSpectrumLoading(false);
+      }
     }
-  }, []);
+  }, [paused]);
+
+  useEffect(() => {
+    if (!paused) {
+      setDisplaySpectrum(latestSpectrum);
+      setDisplayWaterfallRows(waterfallRows);
+    }
+  }, [paused, latestSpectrum, waterfallRows]);
 
   const fetchSignalLogs = useCallback(async () => {
+    if (isFetchingLogsRef.current) return;
+    isFetchingLogsRef.current = true;
     try {
       setLogsError(null);
       setLogsLoading(true);
@@ -190,52 +395,247 @@ export default function OperatorSignalAnalyzerPage() {
       );
       // IMPORTANT: keep last known logs to prevent UI blinking on poll restarts.
     } finally {
-      if (!mountedRef.current) return;
-      setLogsLoading(false);
+      isFetchingLogsRef.current = false;
+      if (mountedRef.current) {
+        setLogsLoading(false);
+      }
     }
   }, []);
+
+  const fetchDashboardData = useCallback(async () => {
+    if (isFetchingDashboardRef.current) return;
+    isFetchingDashboardRef.current = true;
+    try {
+      const params: any = {};
+      if (filters.minFrequencyMhz > 0) params.min_freq_hz = filters.minFrequencyMhz * 1e6;
+      if (filters.maxFrequencyMhz > 0) params.max_freq_hz = filters.maxFrequencyMhz * 1e6;
+      const allBands = BAND_OPTIONS;
+      if (filters.bands.length > 0 && filters.bands.length !== allBands.length) {
+        params.band = filters.bands[0];
+      }
+      const allSignalTypes = SIGNAL_TYPE_OPTIONS;
+      if (filters.signalTypes.length > 0 && filters.signalTypes.length !== allSignalTypes.length) {
+        const typeMap: Record<string, string> = {
+          "Drone Signals": "Drone Signal",
+          "PMR Radios": "PMR",
+          "TETRA": "TETRA",
+          "LoRa / LoRaWAN": "LoRa/LoRaWAN",
+        };
+        const selectedType = filters.signalTypes[0];
+        params.signal_type = typeMap[selectedType] || selectedType;
+      }
+
+      // Check if the newest signal in current state is newer than filters.endTime.
+      // If so, update the filter to include it.
+      let effectiveEndTime = filters.endTime;
+      const currentSignals = signalsRef.current;
+      if (currentSignals.length > 0 && filters.endTime) {
+        const newestSig = currentSignals[0];
+        if (newestSig.timestamp) {
+          const newestTs = new Date(newestSig.timestamp).getTime();
+          const filterEndTs = parseLocalDatetime(filters.endTime).getTime();
+          if (newestTs > filterEndTs) {
+            console.log(`[SignalAnalyzer] Newest record (${newestSig.timestamp}) is newer than filters.endTime (${filters.endTime}). Auto-fixing filter.`);
+            const formatted = new Date(newestTs - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+            effectiveEndTime = formatted;
+            setEndTime(formatted);
+          }
+        }
+      }
+
+      if (filters.startTime) params.start_time = parseLocalDatetime(filters.startTime).toISOString();
+      if (!isRunning && effectiveEndTime) {
+        const filterEnd = parseLocalDatetime(effectiveEndTime);
+        // Include the entire minute to prevent seconds truncation from excluding the newest records
+        filterEnd.setSeconds(59);
+        filterEnd.setMilliseconds(999);
+
+        const now = new Date();
+        // If filters.endTime is close to "now" (e.g. within 5 minutes) or is the default page load time / future time,
+        // slide it to now so that REST polling can fetch absolute latest records.
+        const isDefaultOrFuture = filterEnd.getTime() >= pageLoadTimeRef.current.getTime() - 60000;
+        const isCloseToNow = now.getTime() - filterEnd.getTime() < 300000;
+        if (isDefaultOrFuture || isCloseToNow) {
+          params.end_time = now.toISOString();
+        } else {
+          params.end_time = filterEnd.toISOString();
+        }
+      }
+
+      const [
+        summaryRes,
+        signalsRes,
+        bandRes,
+        freqRes,
+        classRes,
+        incidentRes,
+        statsRes
+      ] = await Promise.all([
+        api.get<SignalSummary>("/api/signal-analyzer/summary"),
+        api.get<any[]>("/api/signal-analyzer/signals", { params }),
+        api.get<BandUtilizationItem[]>("/api/signal-analyzer/band-utilization"),
+        api.get<TopFrequencyItem[]>("/api/signal-analyzer/top-frequencies"),
+        api.get<ClassificationItem[]>("/api/signal-analyzer/classification"),
+        api.get<any[]>("/api/signal-analyzer/incidents"),
+        api.get<SignalStats>("/api/signal-analyzer/statistics"),
+      ]);
+
+      if (!mountedRef.current) return;
+
+      if (summaryRes.data) setSummary(summaryRes.data);
+      if (signalsRes.data) {
+        const mapped = signalsRes.data.map(mapBackendSignalToFrontend);
+        setSignals(mapped);
+      }
+      if (bandRes.data) setBandUtilization(bandRes.data);
+      if (freqRes.data) setTopFrequencies(freqRes.data);
+      if (classRes.data) setClassification(classRes.data);
+      if (incidentRes.data) {
+        setIncidents(mapBackendIncidentsToFrontend(incidentRes.data));
+      }
+      if (statsRes.data) setStats(statsRes.data);
+    } catch (err) {
+      console.error("[SignalAnalyzer] Failed to fetch dashboard API data", err);
+    } finally {
+      isFetchingDashboardRef.current = false;
+    }
+  }, [filters, isRunning]);
+
+  const handleSelectSignal = useCallback(async (sig: DetectedSignal) => {
+    setSelectedSignal(sig);
+    try {
+      const response = await api.get<any>(`/api/signal-analyzer/signals/${sig.id}`);
+      if (response.data && mountedRef.current) {
+        setSelectedSignal(mapBackendSignalToFrontend(response.data));
+      }
+    } catch (err) {
+      console.error(`[SignalAnalyzer] Failed to fetch signal detail for ID ${sig.id}`, err);
+    }
+  }, []);
+
+  const handleWebSocketMessage = useCallback((type: string, data: any) => {
+    if (type === "signal_record") {
+      const backendRecord = data.record;
+      if (!backendRecord) return;
+      const mapped = mapBackendSignalToFrontend(backendRecord);
+
+      setSignals((prev) => {
+        const index = prev.findIndex((s) => s.id === mapped.id);
+        if (index > -1) {
+          const next = [...prev];
+          next[index] = mapped;
+          return next;
+        } else {
+          return [mapped, ...prev];
+        }
+      });
+
+      setSelectedSignal((prev) => {
+        if (prev && prev.id === mapped.id) {
+          return mapped;
+        }
+        return prev;
+      });
+
+      void fetchDashboardData();
+    } else if (type === "receiver_status") {
+      void fetchDashboardData();
+    }
+  }, [fetchDashboardData]);
 
   useEffect(() => {
     console.log("[SignalAnalyzer] mount");
     mountedRef.current = true;
 
-    // Initial load — fetch TCP data only
+    // Initial load — fetch TCP data and dashboard APIs
     fetchData();
+    fetchDashboardData();
+    void fetchLocations();
 
     return () => {
       mountedRef.current = false;
       console.log("[SignalAnalyzer] unmount");
     };
-  }, [fetchData]);
+  }, [fetchData, fetchDashboardData, fetchLocations]);
 
-  // Controlled polling based on isRunning state
+  // Synchronize desktop status
   useEffect(() => {
-    // When isRunning is false, don't set up any polling and freeze UI.
-    if (!isRunning) {
-      console.log("[SignalAnalyzer] isRunning = false — polling STOPPED");
-      return;
-    }
+    const handleResize = () => {
+      if (mountedRef.current) {
+        setIsDesktop(window.innerWidth > 1024);
+      }
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
 
-    console.log("[SignalAnalyzer] isRunning = true — polling STARTED");
+  // ResizeObserver to track Real-Time View height as single source of truth
+  useEffect(() => {
+    const element = leftPanelRef.current;
+    if (!element) return;
 
-    // Fetch data immediately on start
+    const observer = new ResizeObserver((entries) => {
+      if (!entries || entries.length === 0) return;
+      const rect = entries[0].contentRect;
+      const entry = entries[0];
+      const height = entry.borderBoxSize?.[0]?.blockSize ?? rect.height;
+      if (mountedRef.current) {
+        setLeftPanelHeight(height);
+      }
+    });
+
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  // Fetch when filters update
+  useEffect(() => {
     if (mountedRef.current) {
-      void fetchSpectrum();
-      void fetchSignalLogs();
+      fetchDashboardData();
+    }
+  }, [filters, fetchDashboardData]);
+
+  // Controlled polling
+  useEffect(() => {
+    // 1. If running (live, wav, streamer), poll spectrum and logs
+    let runIntervalId: number | null = null;
+    if (isRunning) {
+      console.log("[SignalAnalyzer] isRunning = true — live/source polling STARTED");
+      if (mountedRef.current) {
+        void fetchSpectrum();
+        void fetchSignalLogs();
+        void fetchLocations();
+      }
+      runIntervalId = window.setInterval(() => {
+        if (!mountedRef.current) return;
+        void fetchSpectrum();
+        void fetchSignalLogs();
+        void fetchLocations();
+      }, REFRESH_MS);
     }
 
-    const intervalId = window.setInterval(() => {
-      // Single source of truth: only update while running
-      if (!mountedRef.current || !isRunning) return;
-      void fetchSpectrum();
-      void fetchSignalLogs();
-    }, REFRESH_MS);
+    // 2. If NOT receiving live WebSocket data, poll dashboard data via REST
+    let dbIntervalId: number | null = null;
+    const isLiveWS = activeSource === "live" || activeSource === "streamer";
+    if (!isLiveWS) {
+      console.log("[SignalAnalyzer] Not live WebSocket — REST dashboard polling STARTED");
+      if (mountedRef.current) {
+        void fetchDashboardData();
+      }
+      dbIntervalId = window.setInterval(() => {
+        if (!mountedRef.current) return;
+        void fetchDashboardData();
+      }, REFRESH_MS);
+    }
 
     return () => {
-      window.clearInterval(intervalId);
-      console.log("[SignalAnalyzer] Polling cleanup — interval cleared");
+      if (runIntervalId) window.clearInterval(runIntervalId);
+      if (dbIntervalId) window.clearInterval(dbIntervalId);
+      console.log("[SignalAnalyzer] Polling cleanup — intervals cleared");
     };
-  }, [isRunning, fetchSpectrum, fetchSignalLogs]);
+  }, [isRunning, activeSource, fetchSpectrum, fetchSignalLogs, fetchDashboardData, fetchLocations]);
 
 
   return (
@@ -243,223 +643,187 @@ export default function OperatorSignalAnalyzerPage() {
       <PageContainer title="SIGNAL ANALYZER">
         <div
           style={{
-            display: "flex",
-            alignItems: "flex-start",
+            display: "grid",
+            gridTemplateColumns: "280px 1fr",
             gap: theme.spacing.lg,
             width: "100%",
             minHeight: "100%",
-            height: "100%",
-            flexWrap: "wrap",
+            alignItems: "start",
           }}
+          className="osa-layout-grid"
         >
-          <div
-            style={{
-              flex: "2 1 700px",
-              minWidth: 320,
-              display: "grid",
-              gap: theme.spacing.lg,
-              minHeight: 0,
-            }}
-          >
-            <FrequencyPowerCard spectrum={latestSpectrum} powerRange={powerRange} />
-            <WaterfallCard
-              rows={waterfallRows}
-              powerRange={powerRange}
-              sampleRate={latestSpectrum.sampleRate ?? DEFAULT_SAMPLE_RATE}
-            />
-            {!spectrumLoading && spectrumError ? (
-              <div style={{ color: theme.colors.danger, fontSize: "0.95em" }}>
-                {spectrumError}
-              </div>
-            ) : !spectrumLoading && !hasSpectrumData ? (
-              <div style={{ color: theme.colors.textSecondary, fontSize: "0.95em" }}>
-                No spectrum data available.
-              </div>
-            ) : null}
-            <StreamerCard
-              onSpectrumUpdate={setLatestSpectrum}
-              onWaterfallUpdate={setWaterfallRows}
-              onRunningChange={setIsRunning}
+          <div style={{ position: "sticky", top: 24 }}>
+            <SignalFiltersPanel
+              filters={filters}
+              onApply={applyFilters}
+              onReset={resetFilters}
+              onRangeChange={setFrequencyRange}
+              onSignalStrengthChange={setSignalStrength}
+              onStartTimeChange={setStartTime}
+              onEndTimeChange={setEndTime}
+              onModulationChange={setModulation}
+              onLocationChange={setLocation}
+              onToggleBand={toggleBand}
+              onToggleSignalType={toggleSignalType}
             />
           </div>
 
           <div
             style={{
-              flex: "1 1 360px",
-              minWidth: 320,
-              display: "grid",
+              flex: 1,
+              minWidth: 0,
+              display: "flex",
+              flexDirection: "column",
               gap: theme.spacing.lg,
               minHeight: 0,
             }}
           >
-            <Card style={{ display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden" }}>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: theme.spacing.sm,
-                  paddingBottom: theme.spacing.sm,
-                  borderBottom: `1px solid ${theme.colors.border}`,
-                }}
-              >
-                <div style={{ fontWeight: 800, color: theme.colors.primary }}>Signal Logs</div>
-                <div style={{ color: theme.colors.textSecondary, fontSize: "0.9em" }}>
-                  Latest {LOG_LIMIT}
-                </div>
+            <style>{`
+.osa-layout-grid{
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: ${theme.spacing.lg};
+  width: 100%;
+  align-items: start;
+}
+.osa-row-2-grid{
+  display: grid;
+  grid-template-columns: 50% 1fr;
+  gap: ${theme.spacing.lg};
+  width: 100%;
+  align-items: stretch;
+  box-sizing: border-box;
+}
+.osa-col{
+  display: flex;
+  flex-direction: column;
+  gap: ${theme.spacing.lg};
+  min-height: 0;
+}
+.osa-col > *{
+  height: 100%;
+}
+.osa-left-col{
+  display: flex;
+  flex-direction: column;
+  gap: ${theme.spacing.lg};
+  min-height: 0;
+}
+.osa-col.right-panel{
+  display: grid;
+  grid-template-columns: 1fr 180px;
+  gap: ${theme.spacing.lg};
+  align-items: stretch;
+  min-height: 0;
+  height: 100%;
+}
+.osa-col.right-panel > *{
+  height: 100%;
+  min-height: 0;
+}
+.osa-signals-row{
+  display: grid;
+  grid-template-columns: 60% 20% 20%;
+  gap: ${theme.spacing.lg};
+  width: 100%;
+  align-items: stretch;
+  box-sizing: border-box;
+  height: 440px;
+}
+@media (max-width: 1280px) {
+  .osa-layout-grid{ grid-template-columns: 260px 1fr; }
+}
+@media (max-width: 1024px) {
+  .osa-layout-grid{ grid-template-columns: 1fr; }
+  .osa-row-2-grid{ grid-template-columns: 1fr; }
+  .osa-col.right-panel{ grid-template-columns: 1fr 160px; }
+  .osa-signals-row{ grid-template-columns: 55% 1fr; }
+  .osa-signals-row > *:nth-child(3){ grid-column: 2; grid-row: 2; }
+}
+@media (max-width: 600px){
+  .osa-row-2-grid{ grid-template-columns: 1fr; }
+  .osa-col.right-panel{ grid-template-columns: 1fr; }
+  .osa-signals-row{ grid-template-columns: 1fr; }
+}
+.osa-analytics-row{
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1fr 1fr 1fr;
+  gap: ${theme.spacing.lg};
+  width: 100%;
+  align-items: stretch;
+}
+@media (max-width: 1024px){
+  .osa-analytics-row{ grid-template-columns: 1fr 1fr 1fr; }
+}
+@media (max-width: 600px){
+  .osa-analytics-row{ grid-template-columns: 1fr; }
+}
+`}</style>
+            <SignalSummaryCards summary={summary} />
+
+            <div className="osa-row-2-grid">
+              {/* Left: Real-Time Spectrum */}
+              <div className="osa-left-col">
+                <RealTimeSpectrumPanel
+                  cardRef={leftPanelRef}
+                  spectrum={displaySpectrum}
+                  waterfallRows={displayWaterfallRows}
+                  powerRange={powerRange}
+                  displayMode={displayMode}
+                  setDisplayMode={setDisplayMode}
+                  paused={paused}
+                  setPaused={setPaused}
+                  minFrequencyMhz={filters.minFrequencyMhz}
+                  maxFrequencyMhz={filters.maxFrequencyMhz}
+                />
+                {!spectrumLoading && spectrumError ? (
+                  <div style={{ color: theme.colors.danger, fontSize: "0.95em" }}>
+                    {spectrumError}
+                  </div>
+                ) : !spectrumLoading && !hasSpectrumData ? (
+                  <div style={{ color: theme.colors.textSecondary, fontSize: "0.95em" }}>
+                    No spectrum data available.
+                  </div>
+                ) : null}
               </div>
 
-              {logsLoading ? (
-                <div style={{ padding: theme.spacing.md, color: theme.colors.textSecondary }}>Loading logs...</div>
-              ) : logsError ? (
-                <div style={{ padding: theme.spacing.md, color: theme.colors.danger }}>{logsError}</div>
-              ) : signalLogs.length === 0 ? (
-                <div style={{ padding: theme.spacing.md, color: theme.colors.textSecondary }}>No signal logs available.</div>
-              ) : (
-                <div style={{ overflowX: "auto", overflowY: "auto", minHeight: 0, flex: 1 }}>
-                  <table
-                    style={{
-                      width: "100%",
-                      borderCollapse: "collapse",
-                      fontSize: "0.85em",
-                    }}
-                  >
+              {/* Right: Receiver Locations (map) + Location List side-by-side filling full area */}
+              <div className="osa-col right-panel">
+                <ReceiverLocationsPanel height={isDesktop ? leftPanelHeight : null} />
+                <LocationListPanel height={isDesktop ? leftPanelHeight : null} />
+              </div>
+            </div>
 
-                    <thead style={{ position: "sticky", top: 0, zIndex: 10 }}>
-                      <tr style={{ backgroundColor: theme.colors.surface }}>
-                        <th
-                          style={{
-                            textAlign: "left",
-                            padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                            borderBottom: `2px solid ${theme.colors.border}`,
-                            fontWeight: 700,
-                            color: theme.colors.primary,
-                          }}
-                        >
-                          S.No
-                        </th>
-                        <th
-                          style={{
-                            textAlign: "left",
-                            padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                            borderBottom: `2px solid ${theme.colors.border}`,
-                            fontWeight: 700,
-                            color: theme.colors.primary,
-                          }}
-                        >
-                          Time
-                        </th>
-                        <th
-                          style={{
-                            textAlign: "left",
-                            padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                            borderBottom: `2px solid ${theme.colors.border}`,
-                            fontWeight: 700,
-                            color: theme.colors.primary,
-                          }}
-                        >
-                          Source
-                        </th>
-                        <th
-                          style={{
-                            textAlign: "left",
-                            padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                            borderBottom: `2px solid ${theme.colors.border}`,
-                            fontWeight: 700,
-                            color: theme.colors.primary,
-                          }}
-                        >
-                          Freq (GHz)
-                        </th>
-                        <th
-                          style={{
-                            textAlign: "left",
-                            padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                            borderBottom: `2px solid ${theme.colors.border}`,
-                            fontWeight: 700,
-                            color: theme.colors.primary,
-                          }}
-                        >
-                          Power (dBm)
-                        </th>
-                        <th
-                          style={{
-                            textAlign: "left",
-                            padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                            borderBottom: `2px solid ${theme.colors.border}`,
-                            fontWeight: 700,
-                            color: theme.colors.primary,
-                          }}
-                        >
-                          Modulation
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {signalLogs.slice().reverse().map((log) => (
-                        <tr key={log.id} style={{ borderBottom: `1px solid ${theme.colors.border}` }}>
-                          <td
-                            style={{
-                              padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                              color: theme.colors.textPrimary,
-                            }}
-                          >
-                            {log.id}
-                          </td>
-                          <td
-                            style={{
-                              padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                              color: theme.colors.textPrimary,
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {log.timestamp
-                              ? new Date(log.timestamp).toLocaleTimeString()
-                              : "—"}
-                          </td>
-                          <td
-                            style={{
-                              padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                              color: theme.colors.textSecondary,
-                            }}
-                          >
-                            {log.source_id ?? "—"}
-                          </td>
-                          <td
-                            style={{
-                              padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                              color: theme.colors.textPrimary,
-                            }}
-                          >
-                            {log.frequency_hz != null
-                              ? (log.frequency_hz / 1e9).toFixed(3)
-                              : "—"}
-                          </td>
-                          <td
-                            style={{
-                              padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                              color: theme.colors.textPrimary,
-                            }}
-                          >
-                            {log.power_dbm != null
-                              ? log.power_dbm.toFixed(1)
-                              : "—"}
-                          </td>
-                          <td
-                            style={{
-                              padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                              color: theme.colors.textSecondary,
-                            }}
-                          >
-                            {log.modulation ?? "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Card>
+            {/* ── NEW ROW 1: Detected Signals / Signal Details / Signal Waveform ── */}
+            <div className="osa-signals-row">
+              <DetectedSignalsTable
+                onSelectSignal={handleSelectSignal}
+                selectedId={selectedSignal?.id ?? null}
+                signals={signals}
+              />
+              <SignalDetailsPanel signal={selectedSignal} />
+              <SignalWaveformPanel signal={selectedSignal} />
+            </div>
+
+            {/* ── Analytics Row: Band / Frequencies / Classification / Incidents / Stats ── */}
+            <SignalAnalyticsRow
+              bandUtilization={bandUtilization}
+              topFrequencies={topFrequencies}
+              classification={classification}
+              incidents={incidents}
+              stats={stats}
+            />
+
+            {/* Signal Source — full-width row below detected signals */}
+            <StreamerCard
+              onSpectrumUpdate={setLatestSpectrum}
+              onWaterfallUpdate={setWaterfallRows}
+              onRunningChange={setIsRunning}
+              onWebSocketMessage={handleWebSocketMessage}
+              onSourceChange={setActiveSource}
+            />
+
+
           </div>
         </div>
       </PageContainer>

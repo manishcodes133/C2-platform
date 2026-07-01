@@ -107,7 +107,7 @@ export type SignalChunk = {
 // -----------------------------------------------------------------------------
 // Live Tab states
 // -----------------------------------------------------------------------------
-export type LiveState = "idle" | "connecting" | "connected" | "failed";
+export type LiveState = "idle" | "connecting" | "connected" | "reconnecting" | "failed";
 
 // -----------------------------------------------------------------------------
 // WAV Tab states

@@ -105,8 +105,7 @@ import "leaflet-ellipse";
 //   getBearingLine,
 //   systemColor,type Station } from "../features/df-intelligence/utils/triangulation";
 
-// import { useDFContext } from "../context/DFContext";
- import { useDFContext } from "../features/df-intelligence/context/DFContext";
+import { useDFContextSafe as useDFContext } from "../features/df-intelligence/context/DFContext";
 
 import {
   getBearingLine,
@@ -161,7 +160,11 @@ type Props = {
     longitude: number;
     name: string;
     power: number;
+    status?: string;
   }[];
+  onDfSensorClick?: (id: string) => void;
+  highlightedDfSensorId?: string | null;
+  focusLocation?: { lat: number; lng: number; zoom?: number } | null;
 
   /** Persistent geofence polygons loaded from backend (separate from tactical drawings) */
   geofencePolygons?: {
@@ -204,7 +207,7 @@ function MapCenterController({
   onZoomChange,
   shouldFollowCenter,
 }: {
-  center: [number, number] | undefined;
+  center: [number, number] | undefined | null;
   onZoomChange: (zoom: number) => void;
   shouldFollowCenter: boolean;
 }) {
@@ -228,7 +231,7 @@ function MapCenterController({
     }
 
     map.setView([lat, lng], map.getZoom());
-  }, [center, map, shouldFollowCenter]); // ✅ FIXED
+  }, [center, map, shouldFollowCenter]);
 
   useEffect(() => {
     onZoomChange(map.getZoom());
@@ -1350,6 +1353,9 @@ export default function MapView({
   onJammerToggle,
   initialShowAlerts = true,
   initialShowSignals = true,
+  focusLocation = null,
+  onDfSensorClick,
+  highlightedDfSensorId = null,
 }: Props) {
 
   
@@ -2324,7 +2330,9 @@ const topAlertByLocation = useMemo(() => {
   }, [mapZoom]);
   const mapCenter: [number, number] = useMemo(
     () =>
-      triangulationCentroid
+      // If parent requested a focus location, prefer that
+      (focusLocation ? [focusLocation.lat, focusLocation.lng] as [number, number] :
+      (triangulationCentroid
         ? triangulationCentroid
         : hasAlertMarkers
           ? [
@@ -2339,8 +2347,9 @@ const topAlertByLocation = useMemo(() => {
                 ? [heatCells[0].latitude_bucket, heatCells[0].longitude_bucket]
                 : hasCoverage
                   ? [coveragePoints[0].latitude, coveragePoints[0].longitude]
-                  : defaultCenter,
+                  : defaultCenter)),
     [
+      focusLocation,
       triangulationCentroid,
       hasAlertMarkers,
       hasAssets,
@@ -3827,27 +3836,40 @@ console.log("STATIONS:", stations);
           })}
         {/* 🔥 DF SENSOR MARKERS */}
         {dfSensorMarkers &&
-          dfSensorMarkers.map((sensor) => (
-            <CircleMarker
-              key={sensor.id}
-              center={[sensor.latitude, sensor.longitude]}
-              radius={6}
-              pathOptions={{
-                color: "#22c55e",
-                fillColor: "#22c55e",
-                fillOpacity: 0.5,
-                weight: 2,
-              }}
-            >
-              <Popup>
-                <div>
-                  <strong>{sensor.name}</strong>
-                  <br />
-                  Power: {sensor.power.toFixed(1)} dBm
-                </div>
-              </Popup>
-            </CircleMarker>
-          ))}
+          dfSensorMarkers.map((sensor) => {
+            const isOnline = sensor.status === "ONLINE" || sensor.status === "CONNECTED";
+            const markerColor = highlightedDfSensorId === sensor.id ? "#ff6b6b" : (isOnline ? "#22c55e" : "#94a3b8");
+            return (
+              <CircleMarker
+                key={sensor.id}
+                center={[sensor.latitude, sensor.longitude]}
+                radius={highlightedDfSensorId === sensor.id ? 8 : 6}
+                pathOptions={{
+                  color: markerColor,
+                  fillColor: markerColor,
+                  fillOpacity: highlightedDfSensorId === sensor.id ? 0.8 : 0.5,
+                  weight: highlightedDfSensorId === sensor.id ? 3 : 2,
+                }}
+                eventHandlers={{
+                  click: () => {
+                    if (onDfSensorClick) {
+                      onDfSensorClick(sensor.id);
+                    }
+                  },
+                }}
+              >
+                <Popup>
+                  <div>
+                    <strong>{sensor.name}</strong>
+                    <br />
+                    Status: {sensor.status || "UNKNOWN"}
+                    <br />
+                    Power: {sensor.power.toFixed(1)} dBm
+                  </div>
+                </Popup>
+              </CircleMarker>
+            );
+          })}
 
         {/* ── PERSISTENT GEOFENCE POLYGONS (from backend, separate from tactical drawings) ── */}
         {geofencePolygons &&

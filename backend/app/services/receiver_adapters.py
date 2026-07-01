@@ -1,0 +1,134 @@
+from abc import ABC, abstractmethod
+import logging
+from typing import Any
+from app.services.signal_control_service import signal_control_state
+from app.services.external_simulator_client import ExternalSignalAnalyzerClient
+from app.database import AsyncSessionLocal
+from app.services.signal_analyzer_service import save_external_signal_record, enrich_external_signal_record
+
+logger = logging.getLogger(__name__)
+
+async def handle_external_simulator_message(message: dict[str, Any]) -> None:
+    command = message.get("command")
+    async with AsyncSessionLocal() as db:
+        try:
+            if command == "modifyStream":
+                await save_external_signal_record(db, message)
+            elif command == "callInfo":
+                await enrich_external_signal_record(db, message)
+            else:
+                logger.debug(f"Ignored unknown simulator command: {command}")
+        except Exception as exc:
+            logger.error(f"Error processing external simulator message: {exc}", exc_info=True)
+
+
+class BaseReceiverAdapter(ABC):
+    @abstractmethod
+    async def connect(self, host: str | None, port: int | None) -> None:
+        """Connect to the signal source."""
+        pass
+
+    @abstractmethod
+    async def disconnect(self) -> None:
+        """Disconnect from the signal source."""
+        pass
+
+
+class SimulatorAdapter(BaseReceiverAdapter):
+    async def connect(self, host: str | None, port: int | None) -> None:
+        logger.info("Connecting to Simulator source (starting internal simulator stream)...")
+        await signal_control_state.start_stream()
+
+    async def disconnect(self) -> None:
+        logger.info("Disconnecting from Simulator source (stopping internal simulator stream)...")
+        await signal_control_state.stop_stream()
+
+
+class USRPAdapter(BaseReceiverAdapter):
+    async def connect(self, host: str | None, port: int | None) -> None:
+        logger.info("Connecting USRP hardware (No-op placeholder)...")
+
+    async def disconnect(self) -> None:
+        logger.info("Disconnecting USRP hardware (No-op placeholder)...")
+
+
+class GNURadioAdapter(BaseReceiverAdapter):
+    async def connect(self, host: str | None, port: int | None) -> None:
+        logger.info("Connecting to GNU Radio sink (No-op placeholder)...")
+
+    async def disconnect(self) -> None:
+        logger.info("Disconnecting from GNU Radio sink (No-op placeholder)...")
+
+
+class DecodioAdapter(BaseReceiverAdapter):
+    async def connect(self, host: str | None, port: int | None) -> None:
+        logger.info("Connecting to Decodio system (No-op placeholder)...")
+
+    async def disconnect(self) -> None:
+        logger.info("Disconnecting from Decodio system (No-op placeholder)...")
+
+
+class ExternalSimulatorAdapter(BaseReceiverAdapter):
+    def __init__(self) -> None:
+        self.client = ExternalSignalAnalyzerClient(on_message=handle_external_simulator_message)
+
+    async def connect(self, host: str | None, port: int | None) -> None:
+        if not host or port is None:
+            raise ValueError("Host and port must be specified for external simulator")
+        logger.info(f"Connecting to External Simulator at {host}:{port}...")
+        from app.services.signal_analyzer_service import clear_logged_device_ids
+        clear_logged_device_ids()
+        await self.client.start(host, port)
+
+    async def disconnect(self) -> None:
+        logger.info("Disconnecting from External Simulator...")
+        await self.client.stop()
+        
+        async with AsyncSessionLocal() as db:
+            try:
+                from sqlalchemy import update
+                from app.models import Receiver
+                await db.execute(
+                    update(Receiver)
+                    .filter(Receiver.receiver_type == "EXTERNAL_SIMULATOR")
+                    .values(status="DISCONNECTED", connection_status="OFFLINE")
+                )
+                await db.commit()
+                logger.info("Updated EXTERNAL_SIMULATOR receiver status to OFFLINE in database.")
+            except Exception as exc:
+                logger.error(f"Failed to update receiver status to OFFLINE on disconnect: {exc}")
+
+
+class ReceiverSessionManager:
+    def __init__(self) -> None:
+        self.adapters: dict[str, BaseReceiverAdapter] = {
+            "simulator": SimulatorAdapter(),
+            "usrp": USRPAdapter(),
+            "gnuradio": GNURadioAdapter(),
+            "decodio": DecodioAdapter(),
+            "external_simulator": ExternalSimulatorAdapter(),
+        }
+        self.active_adapter: BaseReceiverAdapter | None = None
+
+    async def connect_session(self, connection_type: str, host: str | None, port: int | None) -> None:
+        adapter = self.adapters.get(connection_type.lower())
+        if not adapter:
+            raise ValueError(f"Unsupported connection type: {connection_type}")
+        
+        # If another adapter is active, disconnect it first
+        if self.active_adapter:
+            try:
+                await self.active_adapter.disconnect()
+            except Exception as exc:
+                logger.error("Failed to disconnect existing adapter: %s", exc)
+
+        self.active_adapter = adapter
+        await adapter.connect(host, port)
+
+    async def disconnect_session(self) -> None:
+        if self.active_adapter:
+            await self.active_adapter.disconnect()
+            self.active_adapter = None
+
+
+receiver_session_manager = ReceiverSessionManager()

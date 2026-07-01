@@ -3,6 +3,7 @@ import logging
 import math
 import random
 import time
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 
@@ -121,6 +122,19 @@ async def _persist_stream_record(
 
         try:
             await db.commit()
+            await db.refresh(analyzer)
+
+            # Broadcast the signal record to WebSockets
+            from app.schemas import SignalAnalyzerResponse
+            try:
+                response_data = SignalAnalyzerResponse.model_validate(analyzer).model_dump(mode="json")
+                ws_payload = {
+                    "type": "signal_record",
+                    "record": response_data
+                }
+                await signal_stream_hub.broadcast(ws_payload)
+            except Exception as ws_exc:
+                logger.debug("Failed to broadcast stream record: %s", ws_exc)
         except Exception as exc:
             await db.rollback()
             logger.exception("Failed to persist stream signal record: %s", exc)
@@ -135,6 +149,15 @@ class SignalControlState:
         self._stream_task: asyncio.Task[Any] | None = None
         self._wav_task: asyncio.Task[Any] | None = None
         self._live_task: asyncio.Task[Any] | None = None
+
+        # Receiver Session variables
+        self.session_id: str | None = None
+        self.receiver_id: uuid.UUID | None = None
+        self.connection_type: str | None = None
+        self.session_status: str = "disconnected"
+        self.host: str | None = None
+        self.port: int | None = None
+        self.connected_at: datetime | None = None
 
     async def start_stream(self) -> None:
         async with self._lock:
@@ -187,6 +210,7 @@ class SignalControlState:
                 logger.debug("Live device already connected")
                 return
             self.live_connected = True
+            self._disconnect_checks = 0
             logger.info("Live device connection started")
             self._live_task = asyncio.create_task(self._live_monitor(), name="signal_live_monitor")
 
@@ -259,9 +283,122 @@ class SignalControlState:
 
     async def _live_monitor(self) -> None:
         try:
+            health_check_counter = 0
             while self.live_connected:
-                logger.debug("Live device connection background monitor heartbeat")
-                await asyncio.sleep(5)
+                # Stream FFT/waterfall data continuously if connected
+                from app.services.receiver_adapters import receiver_session_manager
+                from app.services.signal_control_service import _create_stream_samples
+                adapter = receiver_session_manager.active_adapter
+                
+                if adapter is not None and hasattr(adapter, "client") and adapter.client.connected:
+                    # Generate spectrum/FFT data
+                    samples = _create_stream_samples(sample_rate=1024.0, chunk_size=1024)
+                    append_samples(samples, 1024.0)
+                    spectrum = generate_spectrum(samples, 1024.0)
+                    
+                    # Cache/broadcast FFT/Waterfall data
+                    ts = datetime.now(timezone.utc)
+                    rec_id = self.receiver_id
+                    
+                    # Cache ingested FFT so GET /api/signal-analyzer/spectrum is populated
+                    from app.services.signal_analyzer_service import cache_ingested_fft
+                    if rec_id:
+                        # Resolve UUID
+                        if isinstance(rec_id, str):
+                            try:
+                                rec_uuid = uuid.UUID(rec_id)
+                            except Exception:
+                                rec_uuid = None
+                        else:
+                            rec_uuid = rec_id
+                        
+                        if rec_uuid:
+                            cache_ingested_fft(
+                                receiver_id=rec_uuid,
+                                timestamp=ts,
+                                center_frequency_hz=2400000000,
+                                span_hz=20000000.0,
+                                fft_bins=spectrum.powers
+                            )
+                    
+                    ws_payload = {
+                        "type": "fft_data",
+                        "frequencies": spectrum.frequencies,
+                        "powers": spectrum.powers,
+                        "timestamp": ts.isoformat()
+                    }
+                    await signal_stream_hub.broadcast(ws_payload)
+
+                await asyncio.sleep(0.5)
+
+                health_check_counter += 1
+                if health_check_counter >= 10:  # Every 10 * 0.5s = 5s, check health
+                    health_check_counter = 0
+                    if adapter is not None and hasattr(adapter, "client"):
+                        if adapter.client.connected:
+                            self._disconnect_checks = 0
+                        else:
+                            self._disconnect_checks = getattr(self, "_disconnect_checks", 0) + 1
+                            logger.warning(f"Live connection check: client not connected ({self._disconnect_checks}/6)")
+                            if self._disconnect_checks >= 6:  # 6 checks * 5s = 30 seconds of persistent disconnection
+                                logger.warning("Live connection heartbeat failed: client disconnected for 30s")
+
+                                rec_id = self.receiver_id
+
+                                # 1. Update database status of the receiver
+                                if rec_id:
+                                    try:
+                                        from sqlalchemy import select
+                                        async with AsyncSessionLocal() as db:
+                                            from app.models import Receiver
+                                            if isinstance(rec_id, str):
+                                                import uuid
+                                                try:
+                                                    rec_uuid = uuid.UUID(rec_id)
+                                                except Exception:
+                                                    rec_uuid = None
+                                            else:
+                                                rec_uuid = rec_id
+
+                                            if rec_uuid:
+                                                result = await db.execute(select(Receiver).filter(Receiver.id == rec_uuid))
+                                                receiver = result.scalar_one_or_none()
+                                                if receiver:
+                                                    receiver.connection_status = "OFFLINE"
+                                                    receiver.status = "DISCONNECTED"
+                                                    await db.commit()
+                                                    logger.info(f"Marked receiver {rec_id} as OFFLINE in database.")
+                                    except Exception as db_exc:
+                                        logger.exception("Failed to update receiver status to OFFLINE: %s", db_exc)
+
+                                # 2. Broadcast status update to frontend WebSocket clients
+                                if rec_id:
+                                    try:
+                                        status_payload = {
+                                            "type": "receiver_status",
+                                            "receiver_id": str(rec_id),
+                                            "status": "OFFLINE"
+                                        }
+                                        await signal_stream_hub.broadcast(status_payload)
+                                    except Exception as ws_exc:
+                                        logger.error("Failed to broadcast receiver OFFLINE status: %s", ws_exc)
+
+                                # 3. Disconnect adapter session
+                                try:
+                                    await receiver_session_manager.disconnect_session()
+                                except Exception as close_exc:
+                                    logger.error("Error disconnecting session: %s", close_exc)
+
+                                # 4. Update control state
+                                self.session_id = None
+                                self.receiver_id = None
+                                self.connection_type = None
+                                self.session_status = "disconnected"
+                                self.host = None
+                                self.port = None
+                                self.connected_at = None
+                                self.live_connected = False
+                                break
         except asyncio.CancelledError:
             logger.debug("Live device monitor cancelled")
         finally:

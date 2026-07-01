@@ -518,6 +518,18 @@ class JammerProfileUpdate(BaseModel):
     peak_power_draw_w: float | None = None
     battery_backup_present: bool | None = None
     battery_backup_duration_min: int | None = None
+
+
+class ReceiverLocationRead(BaseModel):
+    id: uuid.UUID
+    name: str
+    latitude: float
+    longitude: float
+    status: str
+    receiver_type: str | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
     mtbf_hours: float | None = None
     built_in_test_level: str | None = None
     secure_boot_supported: bool | None = None
@@ -905,19 +917,153 @@ class SignalAnalyzerResponse(BaseModel):
     id: int
     source_id: str
     timestamp: datetime
+    signal_uuid: uuid.UUID | None = None
+    receiver_id: uuid.UUID | None = None
+    receiver_name_snapshot: str | None = None
+    receiver_name: str | None = None
 
     frequency_hz: int
+    center_frequency_hz: int | None = None
+    bandwidth_hz: float | None = None
     power_dbm: float | None = None
     snr_db: float | None = None
 
-    modulation: str
+    modulation: str | None = None
     classification: str | None = None
-    confidence: float
+    confidence: float | None = None
+    identification: str | None = None
+    signal_type: str | None = None
+    band: str | None = None
 
     latitude: float | None = None
     longitude: float | None = None
     doa_deg: float | None = None
+    doa_confidence: float | None = None
+    bearing_source: str | None = None
 
+    sample_count: int | None = None
+    device_type: str | None = None
+    data_source: str | None = None
+    waveform_path: str | None = None
+    waveform_duration_ms: float | None = None
+    audio_path: str | None = None
+    audio_duration_ms: float | None = None
+    sample_rate: float | None = None
+    raw_iq_path: str | None = None
+    is_known: bool | None = None
+    status: str | None = None
+    signal_status: str | None = None
+    first_seen: datetime | None = None
+    last_seen: datetime | None = None
+    created_at: datetime
+    updated_at: datetime | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ── Receiver Pydantic Schemas ──────────────────────────────────────────────────
+
+class ReceiverBase(BaseModel):
+    name: str
+    device_id: int | None = None
+    receiver_type: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    altitude: float | None = None
+    status: str | None = None
+    connection_status: str | None = None
+    heartbeat_timestamp: datetime | None = None
+    ip_address: str | None = None
+    description: str | None = None
+    last_seen: datetime | None = None
+
+
+class ReceiverCreate(ReceiverBase):
+    pass
+
+
+class ReceiverUpdate(BaseModel):
+    name: str | None = None
+    device_id: int | None = None
+    receiver_type: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    altitude: float | None = None
+    status: str | None = None
+    connection_status: str | None = None
+    heartbeat_timestamp: datetime | None = None
+    ip_address: str | None = None
+    description: str | None = None
+    last_seen: datetime | None = None
+
+
+class ReceiverRead(ReceiverBase):
+    id: uuid.UUID
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ── SignalIncident Pydantic Schemas ───────────────────────────────────────────
+
+class SignalIncidentBase(BaseModel):
+    signal_id: int | None = None
+    receiver_id: uuid.UUID | None = None
+    incident_type: str
+    severity: str
+    description: str | None = None
+    frequency_hz: int | None = None
+    status: str | None = None
+
+
+class SignalIncidentCreate(SignalIncidentBase):
+    pass
+
+
+class SignalIncidentUpdate(BaseModel):
+    incident_type: str | None = None
+    severity: str | None = None
+    description: str | None = None
+    frequency_hz: int | None = None
+    status: str | None = None
+
+
+class SignalIncidentRead(SignalIncidentBase):
+    id: uuid.UUID
+    detected_at: datetime
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ── SignalStatistics Pydantic Schemas ─────────────────────────────────────────
+
+class SignalStatisticsBase(BaseModel):
+    timestamp: datetime
+    interval_minutes: int = 60
+    total_detections: int = 0
+    unique_signals: int = 0
+    active_signals: int = 0
+    known_signals: int = 0
+    unknown_signals: int = 0
+    drone_signals: int = 0
+    tetra_signals: int = 0
+    pmr_signals: int = 0
+    lora_signals: int = 0
+    hf_signals: int = 0
+    average_signal_strength_dbm: float | None = None
+    strongest_signal_dbm: float | None = None
+    weakest_signal_dbm: float | None = None
+
+
+class SignalStatisticsCreate(SignalStatisticsBase):
+    pass
+
+
+class SignalStatisticsRead(SignalStatisticsBase):
+    id: int
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -1252,3 +1398,103 @@ class VehicleWithProfileRead(BaseModel):
     profile: VehicleProfileRead | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+# ── Receiver Session, Ingest, and Filter Schemas for Signal Analyzer ──
+
+class ReceiverSessionConnectRequest(BaseModel):
+    receiver_id: uuid.UUID
+    connection_type: str  # "simulator" | "usrp" | "gnuradio" | "decodio"
+    host: str | None = None
+    port: int | None = None
+
+
+class ReceiverSessionResponse(BaseModel):
+    session_id: str
+    status: str
+
+
+class ReceiverSessionStatus(BaseModel):
+    session_id: str
+    receiver_id: uuid.UUID
+    connection_type: str
+    status: str
+    host: str | None = None
+    port: int | None = None
+    connected_at: datetime | None = None
+
+
+class ReceiverSessionStatusResponse(BaseModel):
+    active_session: ReceiverSessionStatus | None = None
+
+
+class ReceiverCapabilitiesResponse(BaseModel):
+    supported_types: list[str]
+    features: dict[str, list[str]]
+
+
+class ReceiverCapabilitiesSingleResponse(BaseModel):
+    receiver_id: uuid.UUID
+    receiver_type: str
+    capabilities: list[str]
+
+
+class SignalAnalyzerIngestRequest(BaseModel):
+    timestamp: datetime
+    receiver_id: uuid.UUID | None = None
+    signal_type: str | None = None
+    frequency_hz: int
+    bandwidth_hz: float | None = None
+    power_dbm: float | None = None
+    snr_db: float | None = None
+    modulation: str | None = "UNKNOWN"
+    classification: str | None = None
+    identification: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    confidence: float | None = 0.5
+
+
+class FFTIngestRequest(BaseModel):
+    # New fields
+    receiver_id: uuid.UUID | None = None
+    timestamp: datetime | None = None
+    center_frequency_hz: int | None = None
+    span_hz: float | None = None
+    fft_bins: list[float] | None = None
+    
+    # Backward compatibility
+    frequencies: list[float] | None = None
+    powers: list[float] | None = None
+    sample_rate: float | None = 1024.0
+
+
+class WaterfallIngestRequest(BaseModel):
+    # New fields
+    receiver_id: uuid.UUID | None = None
+    timestamp: datetime | None = None
+    center_frequency_hz: int | None = None
+    span_hz: float | None = None
+    fft_bins: list[float] | None = None
+
+    # Backward compatibility
+    frequencies: list[float] | None = None
+    powers: list[float] | None = None
+
+
+class AudioIngestRequest(BaseModel):
+    signal_id: int
+    audio_path: str
+    duration_ms: float
+
+
+class WaveformIngestRequest(BaseModel):
+    signal_id: int
+    waveform_path: str
+    duration_ms: float
+
+
+class FilterOptionsResponse(BaseModel):
+    bands: list[str]
+    signal_types: list[str]
+    receivers: list[dict[str, Any]]
