@@ -1447,6 +1447,17 @@ export default function MapView({
   const [showAlerts, setShowAlerts] = useState(initialShowAlerts);
   const [showSignals, setShowSignals] = useState(initialShowSignals);
   const [showRangeOverlays, setShowRangeOverlays] = useState(true);
+
+  const [radarTrailDurationMs, setRadarTrailDurationMs] = useState<number>(() => {
+    const raw = localStorage.getItem("ui.operator.map.radarTrailDuration");
+    const parsed = raw ? Number(raw) : 30000;
+    return Number.isFinite(parsed) ? parsed : 30000;
+  });
+
+  useEffect(() => {
+    localStorage.setItem("ui.operator.map.radarTrailDuration", String(radarTrailDurationMs));
+  }, [radarTrailDurationMs]);
+  
   const [showHeatOverlay, setShowHeatOverlay] = useState(true);
   const [showTriangulationOverlay, setShowTriangulationOverlay] =
     useState(false);
@@ -3882,6 +3893,8 @@ console.log("STATIONS:", stations);
                   (a.range_m ?? 0) > 0
             );
 
+            const nowTs = Date.now();
+
             return radarTracks
               .filter(t => {
                 if (!Number.isFinite(t.lat) || !Number.isFinite(t.lon) || t.lat === 0 || t.lon === 0) return false;
@@ -3905,12 +3918,44 @@ console.log("STATIONS:", stations);
               // Heading line endpoint
               const headingRad = ((track.heading ?? 0) - 90) * Math.PI / 180;
               const lineEnd: [number, number] = [
-                track.lat + Math.cos(headingRad) * 0.002,
-                track.lon + Math.sin(headingRad) * 0.002,
+                track.lat + Math.cos(headingRad) * 0.0001,
+                track.lon + Math.sin(headingRad) * 0.0001,
               ];
+
+              // Trail — sirf duration window ke andar wale points
+              const rawPath = (track.path as unknown as [number, number, number][]) ?? [];
+              console.log("[MAPVIEW TRAIL]", track.id, "path:", rawPath.length, "sample:", rawPath[0]);
+
+              const nowCheck = Date.now();
+              const trailPositions: [number, number][] = radarTrailDurationMs === 0
+                ? []
+                : rawPath
+                    .filter(([, , ts]) => {
+                      const age = nowCheck - ts;
+                      return age >= 0 && age <= radarTrailDurationMs;
+                    })
+                    .map(([lat, lon]) => [lat, lon] as [number, number]);
+              console.log("[FILTER]", track.id, "total:", rawPath.length, "filtered:", trailPositions.length, "duration:", radarTrailDurationMs, "oldest age:", rawPath.length ? nowCheck - rawPath[0][2] : "N/A");
 
               return (
                 <Fragment key={`radar-track-${track.id}`}>
+
+                  <Marker
+                    position={[track.lat, track.lon]}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<svg width="40" height="40" viewBox="0 0 40 40" style="overflow:visible">
+                        <path d="M4 12 V4 H12" stroke="${color}" stroke-width="2.5" fill="none"/>
+                        <path d="M28 4 H36 V12" stroke="${color}" stroke-width="2.5" fill="none"/>
+                        <path d="M36 28 V36 H28" stroke="${color}" stroke-width="2.5" fill="none"/>
+                        <path d="M12 36 H4 V28" stroke="${color}" stroke-width="2.5" fill="none"/>
+                      </svg>`,
+                      iconSize: [40, 40],
+                      iconAnchor: [20, 20],
+                    })}
+                    interactive={false}
+                  />
+                  
                   <CircleMarker
                     center={[track.lat, track.lon]}
                     radius={7}
@@ -3950,6 +3995,19 @@ console.log("STATIONS:", stations);
                     positions={[[track.lat, track.lon], lineEnd]}
                     pathOptions={{ color, weight: 2, opacity: 0.8 }}
                   />
+
+                  {/* Trail — dashed fading path, duration-limited */}
+                  {trailPositions.length >= 1 && (
+                    <Polyline
+                      positions={trailPositions}
+                      pathOptions={{
+                        color: "#ff4444",
+                        weight: 1,
+                        opacity: 50,
+                        dashArray: "4 3",
+                      }}
+                    />
+                  )}
                 </Fragment>
               );
             });
@@ -4335,6 +4393,45 @@ console.log("STATIONS:", stations);
             <Icon size={16} strokeWidth={2.2} />
           </button>
         ))}
+      </div>
+
+      {/* Radar Trail Duration Control */}
+      <div
+        style={{
+          position: "absolute",
+          left: 16,
+          top: 64,
+          zIndex: 1000,
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          padding: "6px 10px",
+          borderRadius: "10px",
+          background: "rgba(15, 23, 42, 0.7)",
+          backdropFilter: "blur(12px)",
+          border: "1px solid rgba(56, 189, 248, 0.3)",
+          fontSize: 11,
+        }}
+      >
+        <span style={{ color: "#94a3b8", whiteSpace: "nowrap" }}>Trail:</span>
+        <select
+          value={radarTrailDurationMs}
+          onChange={(e) => setRadarTrailDurationMs(Number(e.target.value))}
+          style={{
+            background: "#1e293b",
+            color: "#f8fafc",
+            border: "1px solid #334155",
+            borderRadius: 4,
+            padding: "2px 6px",
+            fontSize: 11,
+            cursor: "pointer",
+          }}
+        >
+          <option value={15000}>15s</option>
+          <option value={30000}>30s</option>
+          <option value={60000}>60s</option>
+          <option value={0}>Off</option>
+        </select>
       </div>
 
       {showColorPanel && (
