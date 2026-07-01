@@ -10,7 +10,7 @@ const THREAT_COLOR: Record<string, string> = {
   MEDIUM: "#fbbf24",
   HIGH: "#f97316",
   CRITICAL: "#ef4444",
-};z
+};
 
 function hexAlpha(hex: string, a: number): string {
   const r = parseInt(hex.slice(1, 3), 16);
