@@ -4,7 +4,7 @@
  * Right-side slide-out drawer for camera playback with timeline,
  * transport controls, export/snapshot/bookmark.
  */
-
+ 
 import { useState, useMemo } from "react";
 import {
   Play,
@@ -22,9 +22,11 @@ import {
 } from "lucide-react";
 import { useTheme } from "../../../context/ThemeContext";
 import type { VMSCamera } from "../api";
-
+import axios from "axios";
+import { vmsCreateExport } from "../api";
+ 
 const SPEEDS = [0.25, 0.5, 1, 2, 4, 8];
-
+ 
 /** Generate mock event markers for the timeline */
 function generateMockEvents(date: Date) {
   const events: { time: number; type: string; color: string }[] = [];
@@ -39,7 +41,7 @@ function generateMockEvents(date: Date) {
   }
   return events;
 }
-
+ 
 export default function PlaybackDrawer({
   camera,
   cameras,
@@ -56,19 +58,60 @@ export default function PlaybackDrawer({
   const [speed, setSpeed] = useState(1);
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [time, setTime] = useState(10.5); // hours from midnight (10:30)
-
+ 
   const events = useMemo(() => generateMockEvents(new Date(date)), [date]);
-
+ 
+  const [exportStartDate, setExportStartDate] = useState(date);
+  const [exportEndDate, setExportEndDate] = useState(date);
+ 
+  const [exportStartTime, setExportStartTime] = useState("10:00");
+  const [exportEndTime, setExportEndTime] = useState("10:30");
+ 
+  const [exportLoading, setExportLoading] = useState(false);
+ 
   const formatTime = (h: number) => {
     const hours = Math.floor(h);
     const mins = Math.round((h - hours) * 60);
     return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}:00`;
   };
-
+ 
   const jumpFrame = (delta: number) => {
     setTime((t) => Math.max(0, Math.min(24, t + delta / 3600))); // delta in seconds
   };
-
+ 
+  const exportClip = async () => {
+    try {
+      setExportLoading(true);
+ 
+      // Convert selected date & time to Unix timestamps
+      const startTime = Math.floor(
+        new Date(`${exportStartDate}T${exportStartTime}:00`).getTime() / 1000,
+      );
+ 
+      const endTime = Math.floor(
+        new Date(`${exportEndDate}T${exportEndTime}:00`).getTime() / 1000,
+      );
+ 
+      // This is the payload/format your backend expects
+      const exportId = `${camera.id}?cameraId=${camera.id}&startTime=${startTime}&EndTime=${endTime}&fileFormat=mp4`;
+ 
+      const { data } = await vmsCreateExport(
+        camera.id,
+        startTime.toString(),
+        endTime.toString(),
+        "mp4",
+      );
+ 
+      console.log(data);
+      console.log(typeof data);
+    } catch (error) {
+      console.error("Export failed:", error);
+      alert("Unable to export clip");
+    } finally {
+      setExportLoading(false);
+    }
+  };
+ 
   return (
     <>
       {/* Backdrop */}
@@ -81,7 +124,7 @@ export default function PlaybackDrawer({
           zIndex: 900,
         }}
       />
-
+ 
       {/* Drawer */}
       <div
         style={{
@@ -109,7 +152,13 @@ export default function PlaybackDrawer({
             alignItems: "center",
           }}
         >
-          <span style={{ fontSize: 14, fontWeight: 700, color: theme.colors.textPrimary }}>
+          <span
+            style={{
+              fontSize: 14,
+              fontWeight: 700,
+              color: theme.colors.textPrimary,
+            }}
+          >
             PLAYBACK
           </span>
           <button
@@ -125,7 +174,7 @@ export default function PlaybackDrawer({
             <X size={18} />
           </button>
         </div>
-
+ 
         {/* Camera + Date selectors */}
         <div
           style={{
@@ -182,7 +231,7 @@ export default function PlaybackDrawer({
             LIVE
           </button>
         </div>
-
+ 
         {/* Video preview placeholder */}
         {/* <div
           style={{
@@ -215,8 +264,8 @@ export default function PlaybackDrawer({
           >
             {formatTime(time)}
           </div>
-        </div> */} 
-
+        </div> */}
+ 
         <div
           style={{
             margin: "14px 18px 8px",
@@ -228,7 +277,8 @@ export default function PlaybackDrawer({
         >
           <iframe
             // src="http://localhost:8889/camera1/"
-            src={`http://localhost:8889/camera_${camera.id}/`}
+             src={`http://localhost:8889/camera_${camera.id}/`}
+//  src={`http://localhost:8889/camera_65/`}
             width="100%"
             height="100%"
             allow="autoplay; fullscreen"
@@ -237,7 +287,7 @@ export default function PlaybackDrawer({
             }}
           />
         </div>
-
+ 
         {/* Timeline */}
         <div style={{ padding: "8px 18px" }}>
           <div
@@ -311,15 +361,24 @@ export default function PlaybackDrawer({
             />
           </div>
           {/* Hour labels */}
-          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              marginTop: 4,
+            }}
+          >
             {[0, 6, 12, 18, 24].map((h) => (
-              <span key={h} style={{ fontSize: 9, color: theme.colors.textMuted }}>
+              <span
+                key={h}
+                style={{ fontSize: 9, color: theme.colors.textMuted }}
+              >
                 {String(h).padStart(2, "0")}:00
               </span>
             ))}
           </div>
         </div>
-
+ 
         {/* Timestamp display */}
         <div style={{ textAlign: "center", padding: "6px 0" }}>
           <span
@@ -336,7 +395,7 @@ export default function PlaybackDrawer({
             {formatTime(time)}
           </span>
         </div>
-
+ 
         {/* Transport controls */}
         <div
           style={{
@@ -347,9 +406,24 @@ export default function PlaybackDrawer({
             gap: 8,
           }}
         >
-          <TransportBtn icon={<SkipBack size={16} />} onClick={() => jumpFrame(-30)} title="−30s" theme={theme} />
-          <TransportBtn icon={<ChevronLeft size={16} />} onClick={() => jumpFrame(-1)} title="−1 frame" theme={theme} />
-          <TransportBtn icon={<Rewind size={16} />} onClick={() => setSpeed((s) => Math.max(0.25, s / 2))} title="Slower" theme={theme} />
+          <TransportBtn
+            icon={<SkipBack size={16} />}
+            onClick={() => jumpFrame(-30)}
+            title="−30s"
+            theme={theme}
+          />
+          <TransportBtn
+            icon={<ChevronLeft size={16} />}
+            onClick={() => jumpFrame(-1)}
+            title="−1 frame"
+            theme={theme}
+          />
+          <TransportBtn
+            icon={<Rewind size={16} />}
+            onClick={() => setSpeed((s) => Math.max(0.25, s / 2))}
+            title="Slower"
+            theme={theme}
+          />
           <button
             onClick={() => setPlaying((p) => !p)}
             style={{
@@ -367,11 +441,26 @@ export default function PlaybackDrawer({
           >
             {playing ? <Pause size={20} /> : <Play size={20} />}
           </button>
-          <TransportBtn icon={<FastForward size={16} />} onClick={() => setSpeed((s) => Math.min(8, s * 2))} title="Faster" theme={theme} />
-          <TransportBtn icon={<ChevronRight size={16} />} onClick={() => jumpFrame(1)} title="+1 frame" theme={theme} />
-          <TransportBtn icon={<SkipForward size={16} />} onClick={() => jumpFrame(30)} title="+30s" theme={theme} />
+          <TransportBtn
+            icon={<FastForward size={16} />}
+            onClick={() => setSpeed((s) => Math.min(8, s * 2))}
+            title="Faster"
+            theme={theme}
+          />
+          <TransportBtn
+            icon={<ChevronRight size={16} />}
+            onClick={() => jumpFrame(1)}
+            title="+1 frame"
+            theme={theme}
+          />
+          <TransportBtn
+            icon={<SkipForward size={16} />}
+            onClick={() => jumpFrame(30)}
+            title="+30s"
+            theme={theme}
+          />
         </div>
-
+ 
         {/* Speed display */}
         <div style={{ textAlign: "center", marginBottom: 10 }}>
           <select
@@ -393,7 +482,106 @@ export default function PlaybackDrawer({
             ))}
           </select>
         </div>
-
+ 
+        {/* Export Clip Section */}
+        <div
+          style={{
+            margin: "12px 18px",
+            padding: 12,
+            border: `1px solid ${theme.colors.border}`,
+            borderRadius: 10,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          <div
+            style={{
+              fontWeight: 600,
+              color: theme.colors.textPrimary,
+              fontSize: 13,
+            }}
+          >
+            Export Video Clip
+          </div>
+ 
+          {/* Start */}
+          <div
+            style={{
+              display: "flex",
+              gap: 8,
+            }}
+          >
+            <input
+              type="date"
+              value={exportStartDate}
+              onChange={(e) => setExportStartDate(e.target.value)}
+              style={{
+                flex: 1,
+                padding: 8,
+                borderRadius: 6,
+              }}
+            />
+ 
+            <input
+              type="time"
+              value={exportStartTime}
+              onChange={(e) => setExportStartTime(e.target.value)}
+              style={{
+                flex: 1,
+                padding: 8,
+                borderRadius: 6,
+              }}
+            />
+          </div>
+ 
+          {/* End */}
+          <div
+            style={{
+              display: "flex",
+              gap: 8,
+            }}
+          >
+            <input
+              type="date"
+              value={exportEndDate}
+              onChange={(e) => setExportEndDate(e.target.value)}
+              style={{
+                flex: 1,
+                padding: 8,
+                borderRadius: 6,
+              }}
+            />
+ 
+            <input
+              type="time"
+              value={exportEndTime}
+              onChange={(e) => setExportEndTime(e.target.value)}
+              style={{
+                flex: 1,
+                padding: 8,
+                borderRadius: 6,
+              }}
+            />
+          </div>
+ 
+          {/* <button
+    onClick={exportClip}
+    disabled={exportLoading}
+    style={{
+      padding: "10px",
+      borderRadius: 8,
+      background: "#00E5FF",
+      color: "#000",
+      fontWeight: 600,
+      cursor: "pointer",
+      border: "none",
+    }}
+  >
+    {exportLoading ? "Exporting..." : "Export Clip"}
+  </button> */}
+        </div>
+ 
         {/* Action buttons */}
         <div
           style={{
@@ -405,15 +593,29 @@ export default function PlaybackDrawer({
             marginTop: "auto",
           }}
         >
-          <ActionBtn icon={<Bookmark size={14} />} label="Bookmark" theme={theme} />
-          <ActionBtn icon={<Camera size={14} />} label="Snapshot" theme={theme} />
-          <ActionBtn icon={<Download size={14} />} label="Export Clip" theme={theme} primary />
+          <ActionBtn
+            icon={<Bookmark size={14} />}
+            label="Bookmark"
+            theme={theme}
+          />
+          <ActionBtn
+            icon={<Camera size={14} />}
+            label="Snapshot"
+            theme={theme}
+          />
+          <ActionBtn
+            icon={<Download size={14} />}
+            label="Export Clip"
+            theme={theme}
+            primary
+            onClick={exportClip}
+          />{" "}
         </div>
       </div>
     </>
   );
 }
-
+ 
 function TransportBtn({
   icon,
   onClick,
@@ -446,20 +648,23 @@ function TransportBtn({
     </button>
   );
 }
-
+ 
 function ActionBtn({
   icon,
   label,
   theme,
   primary,
+  onClick,
 }: {
   icon: React.ReactNode;
   label: string;
   theme: any;
   primary?: boolean;
+  onClick?: () => void;
 }) {
   return (
     <button
+      onClick={onClick}
       style={{
         display: "flex",
         alignItems: "center",
@@ -479,3 +684,4 @@ function ActionBtn({
     </button>
   );
 }
+ 
