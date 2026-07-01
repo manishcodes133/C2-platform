@@ -150,6 +150,7 @@ type Props = {
     longitude: number;
     name: string;
     power: number;
+    status?: string;
   }[];
   onDfSensorClick?: (id: string) => void;
   highlightedDfSensorId?: string | null;
@@ -3824,34 +3825,40 @@ console.log("STATIONS:", stations);
           })}
         {/* 🔥 DF SENSOR MARKERS */}
         {dfSensorMarkers &&
-          dfSensorMarkers.map((sensor) => (
-            <CircleMarker
-              key={sensor.id}
-              center={[sensor.latitude, sensor.longitude]}
-              radius={highlightedDfSensorId === sensor.id ? 8 : 6}
-              pathOptions={{
-                color: highlightedDfSensorId === sensor.id ? "#ff6b6b" : "#22c55e",
-                fillColor: highlightedDfSensorId === sensor.id ? "#ff6b6b" : "#22c55e",
-                fillOpacity: highlightedDfSensorId === sensor.id ? 0.8 : 0.5,
-                weight: highlightedDfSensorId === sensor.id ? 3 : 2,
-              }}
-              eventHandlers={{
-                click: () => {
-                  if (onDfSensorClick) {
-                    onDfSensorClick(sensor.id);
-                  }
-                },
-              }}
-            >
-              <Popup>
-                <div>
-                  <strong>{sensor.name}</strong>
-                  <br />
-                  Power: {sensor.power.toFixed(1)} dBm
-                </div>
-              </Popup>
-            </CircleMarker>
-          ))}
+          dfSensorMarkers.map((sensor) => {
+            const isOnline = sensor.status === "ONLINE" || sensor.status === "CONNECTED";
+            const markerColor = highlightedDfSensorId === sensor.id ? "#ff6b6b" : (isOnline ? "#22c55e" : "#94a3b8");
+            return (
+              <CircleMarker
+                key={sensor.id}
+                center={[sensor.latitude, sensor.longitude]}
+                radius={highlightedDfSensorId === sensor.id ? 8 : 6}
+                pathOptions={{
+                  color: markerColor,
+                  fillColor: markerColor,
+                  fillOpacity: highlightedDfSensorId === sensor.id ? 0.8 : 0.5,
+                  weight: highlightedDfSensorId === sensor.id ? 3 : 2,
+                }}
+                eventHandlers={{
+                  click: () => {
+                    if (onDfSensorClick) {
+                      onDfSensorClick(sensor.id);
+                    }
+                  },
+                }}
+              >
+                <Popup>
+                  <div>
+                    <strong>{sensor.name}</strong>
+                    <br />
+                    Status: {sensor.status || "UNKNOWN"}
+                    <br />
+                    Power: {sensor.power.toFixed(1)} dBm
+                  </div>
+                </Popup>
+              </CircleMarker>
+            );
+          })}
 
         {/* ── PERSISTENT GEOFENCE POLYGONS (from backend, separate from tactical drawings) ── */}
         {geofencePolygons &&

@@ -20,8 +20,11 @@ export const useReceiverLocations = create<State>()((set, get) => ({
     focusLocation: null,
     fetch: async () => {
       const current = get();
-      if (current.loading || (current.locations && current.locations.length > 0)) return;
-      set({ loading: true, error: null });
+      if (current.loading) return;
+      const isInitial = current.locations.length === 0;
+      if (isInitial) {
+        set({ loading: true, error: null });
+      }
       try {
         const data = await getReceiverLocations();
         set({ locations: data, loading: false });

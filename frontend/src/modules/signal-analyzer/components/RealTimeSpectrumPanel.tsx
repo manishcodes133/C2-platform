@@ -56,6 +56,7 @@ interface RealTimeSpectrumPanelProps {
   setPaused: (paused: boolean) => void;
   minFrequencyMhz: number;
   maxFrequencyMhz: number;
+  plotsContainerRef?: React.RefObject<HTMLDivElement | null>;
 }
 
 function RealTimeSpectrumPanel({
@@ -68,6 +69,7 @@ function RealTimeSpectrumPanel({
   setPaused,
   minFrequencyMhz,
   maxFrequencyMhz,
+  plotsContainerRef,
 }: RealTimeSpectrumPanelProps) {
   const { theme } = useTheme();
   const { centerText: initialCenterText, spanText: initialSpanText } = useMemo(
@@ -111,7 +113,7 @@ function RealTimeSpectrumPanel({
         </div>
       </div>
 
-      <div style={{ display: "grid", gap: theme.spacing.lg, minHeight: 0 }}>
+      <div ref={plotsContainerRef} style={{ display: "grid", gap: theme.spacing.lg, minHeight: 0 }}>
         {displayMode !== "waterfall" && (
           <div style={{ minHeight: 320, position: "relative" }}>
             <FrequencyPowerCard spectrum={spectrum} powerRange={powerRange} />

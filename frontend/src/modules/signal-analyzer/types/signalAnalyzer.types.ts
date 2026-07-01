@@ -16,7 +16,10 @@ export interface DetectedSignal {
   strength: string;
   strengthDbm: number;
   gpsCoordinates: string;
+  audioDurationMs?: number;
+  timestamp?: string;
 }
+
 
 // ---------------------------------------------------------------------------
 // Signal Details (selected row detail panel)

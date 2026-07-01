@@ -3,8 +3,10 @@ import type { SignalFilters } from "../types/signalAnalyzer.types";
 import { LOCATION_OPTIONS } from "../constants/filterOptions";
 
 function getDateTimeLocalString(date: Date) {
-  return date.toISOString().slice(0, 16);
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return localDate.toISOString().slice(0, 16);
 }
+
 
 const createDefaultFilters = (): SignalFilters => {
   const now = new Date();

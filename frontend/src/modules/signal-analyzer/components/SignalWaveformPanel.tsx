@@ -149,17 +149,30 @@ function WaveformCanvas({ samples, color, height, fillAlpha = 0.15 }: WaveformCa
   );
 }
 
-// ---------------------------------------------------------------------------
-// Demodulated Audio sub-card
-// ---------------------------------------------------------------------------
-function DemodulatedAudioCard() {
+interface DemodulatedAudioCardProps {
+  durationMs?: number;
+}
+
+function DemodulatedAudioCard({ durationMs }: DemodulatedAudioCardProps) {
   const { theme } = useTheme();
   const [isPlaying, setIsPlaying] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const timerRef = useRef<number | null>(null);
-  const DURATION = 10; // seconds (mock)
+
+  // durationMs is in milliseconds. Convert to seconds. Default to 10s.
+  const DURATION = durationMs ? durationMs / 1000 : 10;
 
   const audioSamples = useMemo(() => generateAudioWaveform(), []);
+
+  // Reset audio when durationMs/signal changes
+  useEffect(() => {
+    setElapsed(0);
+    setIsPlaying(false);
+    if (timerRef.current) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+  }, [durationMs]);
 
   const handlePlayPause = () => {
     if (isPlaying) {
@@ -478,7 +491,7 @@ function SignalWaveformPanel({ signal }: Props) {
         )} */}
 
         {/* Demodulated Audio sub-section */}
-        <DemodulatedAudioCard />
+        <DemodulatedAudioCard durationMs={signal?.audioDurationMs} />
       </div>
     </Card>
   );

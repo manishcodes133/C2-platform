@@ -78,6 +78,7 @@ SCHEMA_PATCH_STATEMENTS = [
     "INSERT INTO permissions (resource, action, scope) VALUES ('spectrum','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'ADMIN' AND (p.resource, p.action) IN (('spectrum','read'),('spectrum','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
     "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'OPERATOR' AND (p.resource, p.action) IN (('spectrum','read'),('spectrum','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
+    "ALTER TABLE receivers ADD COLUMN IF NOT EXISTS device_id INTEGER",
 ]
 
 
@@ -91,6 +92,11 @@ async def bootstrap_database(conn: AsyncConnection) -> None:
     await _bootstrap_base_roles(conn)
     await _bootstrap_admin_user(conn)
     await _bootstrap_operator_user(conn)
+    try:
+        await _bootstrap_default_receivers(conn)
+    except Exception as exc:
+        print(f"[bootstrap] ⚠️  Receiver bootstrap failed (non-fatal): {exc}")
+
 
 
 async def _apply_schema_patches(conn: AsyncConnection) -> None:
@@ -255,3 +261,100 @@ async def _bootstrap_operator_user(conn: AsyncConnection) -> None:
             "role_id": operator_role_id,
         },
     )
+
+
+async def _bootstrap_default_receivers(conn: AsyncConnection) -> None:
+    # 5 standard static receivers to keep consistent UUID values across runs
+    receivers_to_seed = [
+        {
+            "id": uuid.UUID("00000000-0000-0000-0000-000000000001"),
+            "name": "ITANAGAR",
+            "latitude": 27.0848,
+            "longitude": 93.6050,
+            "altitude": 320.0,
+            "status": "ONLINE",
+            "connection_status": "ONLINE",
+            "receiver_type": "DF_RECEIVER",
+            "ip_address": "192.168.10.11",
+            "description": "Itanagar Base DF Receiver Station"
+        },
+        {
+            "id": uuid.UUID("00000000-0000-0000-0000-000000000002"),
+            "name": "ALONG",
+            "latitude": 28.0000,
+            "longitude": 95.0000,
+            "altitude": 270.0,
+            "status": "ONLINE",
+            "connection_status": "ONLINE",
+            "receiver_type": "DF_RECEIVER",
+            "ip_address": "192.168.10.12",
+            "description": "Along Outpost DF Receiver"
+        },
+        {
+            "id": uuid.UUID("00000000-0000-0000-0000-000000000003"),
+            "name": "TEZU",
+            "latitude": 27.9167,
+            "longitude": 96.1667,
+            "altitude": 190.0,
+            "status": "OFFLINE",
+            "connection_status": "OFFLINE",
+            "receiver_type": "DF_RECEIVER",
+            "ip_address": "192.168.10.13",
+            "description": "Tezu Valley DF Receiver"
+        },
+        {
+            "id": uuid.UUID("00000000-0000-0000-0000-000000000004"),
+            "name": "WALONG",
+            "latitude": 27.9000,
+            "longitude": 96.1833,
+            "altitude": 1080.0,
+            "status": "ONLINE",
+            "connection_status": "ONLINE",
+            "receiver_type": "DF_RECEIVER",
+            "ip_address": "192.168.10.14",
+            "description": "Walong Northern Sector DF Receiver"
+        },
+        {
+            "id": uuid.UUID("00000000-0000-0000-0000-000000000005"),
+            "name": "RONGLI",
+            "latitude": 27.6000,
+            "longitude": 95.0000,
+            "altitude": 1400.0,
+            "status": "ONLINE",
+            "connection_status": "ONLINE",
+            "receiver_type": "DF_RECEIVER",
+            "ip_address": "192.168.10.15",
+            "description": "Rongli Pass DF Receiver"
+        }
+    ]
+
+    for rec in receivers_to_seed:
+        # Check if table exists first (if migrations have not run yet, skip silently)
+        try:
+            tbl_check = await conn.execute(
+                text("SELECT 1 FROM information_schema.tables WHERE table_name = 'receivers'")
+            )
+            if tbl_check.fetchone() is None:
+                print("[bootstrap] receivers table does not exist yet. Skipping seed.")
+                return
+        except Exception:
+            return
+
+        exists_row = await conn.execute(
+            text("SELECT id FROM receivers WHERE name = :name OR id = :id LIMIT 1"),
+            {"name": rec["name"], "id": rec["id"]}
+        )
+        if exists_row.fetchone() is not None:
+            continue
+
+        await conn.execute(
+            text(
+                """
+                INSERT INTO receivers (id, name, receiver_type, latitude, longitude, altitude, status, connection_status, ip_address, description, heartbeat_timestamp, last_seen)
+                VALUES (:id, :name, :receiver_type, :latitude, :longitude, :altitude, :status, :connection_status, :ip_address, :description, NOW(), NOW())
+                """
+            ),
+            rec
+        )
+        print(f"[bootstrap] Seeded default receiver location: {rec['name']}")
+

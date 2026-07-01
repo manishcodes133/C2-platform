@@ -253,9 +253,10 @@ const COLUMNS = [
 interface Props {
   onSelectSignal: (signal: DetectedSignal) => void;
   selectedId: string | null;
+  signals: DetectedSignal[];
 }
 
-function DetectedSignalsTable({ onSelectSignal, selectedId }: Props) {
+function DetectedSignalsTable({ onSelectSignal, selectedId, signals }: Props) {
   const { theme } = useTheme();
 
   const thStyle: React.CSSProperties = {
@@ -338,7 +339,7 @@ function DetectedSignalsTable({ onSelectSignal, selectedId }: Props) {
             color: theme.colors.textSecondary,
           }}
         >
-          {MOCK_DETECTED_SIGNALS.length} signals
+          {signals.length} signals
         </span>
       </div>
 
@@ -361,7 +362,7 @@ function DetectedSignalsTable({ onSelectSignal, selectedId }: Props) {
             </tr>
           </thead>
           <tbody>
-            {MOCK_DETECTED_SIGNALS.map((sig) => {
+            {signals.map((sig) => {
               const isSelected = sig.id === selectedId;
               const rowBg = isSelected
                 ? `${theme.colors.primary}22`

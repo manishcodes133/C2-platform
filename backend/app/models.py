@@ -379,6 +379,9 @@ class SignalAnalyzer(Base):
     # 🔵 Core Signal Info
     source_id = Column(String, nullable=False, index=True)
     timestamp = Column(TIMESTAMP(timezone=True), nullable=False, index=True)
+    signal_uuid = Column(UUID(as_uuid=True), default=uuid.uuid4, index=True, nullable=True)
+    receiver_id = Column(UUID(as_uuid=True), ForeignKey("receivers.id", ondelete="SET NULL"), index=True, nullable=True)
+    receiver_name_snapshot = Column(String, nullable=True)
 
     # 📡 Frequency Info
     frequency_hz = Column(BigInteger, nullable=False, index=True)
@@ -391,23 +394,118 @@ class SignalAnalyzer(Base):
 
     # 🧠 Signal Intelligence
     modulation = Column(String, default="UNKNOWN")
-    classification = Column(String)
+    classification = Column(String, index=True)
     confidence = Column(Float, default=0.5)
+    identification = Column(String, nullable=True)
+    signal_type = Column(String, index=True, nullable=True)
+    band = Column(String, index=True, nullable=True)
 
-    # 📍 Location (NEW 🔥)
+    # 📍 Location
     latitude = Column(Float)
     longitude = Column(Float)
 
-    # 📡 Direction of Arrival (NEW 🔥)
+    # 📡 Direction of Arrival
     doa_deg = Column(Float)
+    doa_confidence = Column(Float, nullable=True)
+    bearing_source = Column(String, nullable=True)
 
     # 📊 Extra useful fields
     sample_count = Column(BigInteger)
 
     # 🛰️ Optional metadata
     device_type = Column(String)
+    data_source = Column(String, nullable=True) # SIMULATOR, WAV_UPLOAD, GNU_RADIO, USRP, DECODIO, TCP_STREAM
+    waveform_path = Column(String, nullable=True)
+    waveform_duration_ms = Column(Float, nullable=True)
+    audio_path = Column(String, nullable=True)
+    audio_duration_ms = Column(Float, nullable=True)
+    sample_rate = Column(Float, nullable=True)
+    raw_iq_path = Column(String, nullable=True)
+    is_known = Column(Boolean, default=False, nullable=True)
+    status = Column(String, nullable=True)
+    signal_status = Column(String, default="ACTIVE", nullable=True) # ACTIVE, LOST, TRACKING, ARCHIVED
+    first_seen = Column(TIMESTAMP(timezone=True), nullable=True)
+    last_seen = Column(TIMESTAMP(timezone=True), nullable=True)
 
     # ⏱️ System fields
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    # Relationships
+    receiver = relationship("Receiver", back_populates="signals")
+    incidents = relationship("SignalIncident", back_populates="signal", cascade="all, delete-orphan")
+
+    @property
+    def receiver_name(self) -> str | None:
+        try:
+            if "receiver" in self.__dict__ and self.receiver is not None:
+                return self.receiver.name
+        except Exception:
+            pass
+        return self.receiver_name_snapshot
+
+
+class Receiver(Base):
+    __tablename__ = "receivers"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name = Column(String, nullable=False)
+    device_id = Column(Integer, nullable=True, index=True)
+    receiver_type = Column(String, nullable=True)
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
+    altitude = Column(Float, nullable=True)
+    status = Column(String, nullable=True)
+    connection_status = Column(String, nullable=True) # ONLINE, OFFLINE, WARNING
+    heartbeat_timestamp = Column(TIMESTAMP(timezone=True), nullable=True)
+    ip_address = Column(String, nullable=True)
+    description = Column(String, nullable=True)
+    last_seen = Column(TIMESTAMP(timezone=True), nullable=True)
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    signals = relationship("SignalAnalyzer", back_populates="receiver")
+    incidents = relationship("SignalIncident", back_populates="receiver", cascade="all, delete-orphan")
+
+
+class SignalIncident(Base):
+    __tablename__ = "signal_incidents"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    signal_id = Column(BigInteger, ForeignKey("signal_analyzer.id", ondelete="CASCADE"), nullable=True)
+    receiver_id = Column(UUID(as_uuid=True), ForeignKey("receivers.id", ondelete="SET NULL"), nullable=True, index=True)
+    incident_type = Column(String, index=True, nullable=False) # e.g. Drone Intrusion, PMR Activity, HF Activity, TETRA Activity, Security Events
+    severity = Column(String, nullable=False)
+    description = Column(String, nullable=True)
+    frequency_hz = Column(BigInteger, index=True, nullable=True)
+    detected_at = Column(TIMESTAMP(timezone=True), index=True, default=func.now())
+    status = Column(String, nullable=True)
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    signal = relationship("SignalAnalyzer", back_populates="incidents")
+    receiver = relationship("Receiver", back_populates="incidents")
+
+
+class SignalStatistics(Base):
+    __tablename__ = "signal_statistics"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    timestamp = Column(TIMESTAMP(timezone=True), index=True, nullable=False)
+    interval_minutes = Column(Integer, default=60)
+    total_detections = Column(Integer, default=0)
+    unique_signals = Column(Integer, default=0)
+    active_signals = Column(Integer, default=0)
+    known_signals = Column(Integer, default=0)
+    unknown_signals = Column(Integer, default=0)
+    drone_signals = Column(Integer, default=0)
+    tetra_signals = Column(Integer, default=0)
+    pmr_signals = Column(Integer, default=0)
+    lora_signals = Column(Integer, default=0)
+    hf_signals = Column(Integer, default=0)
+    average_signal_strength_dbm = Column(Float, nullable=True)
+    strongest_signal_dbm = Column(Float, nullable=True)
+    weakest_signal_dbm = Column(Float, nullable=True)
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
 
 

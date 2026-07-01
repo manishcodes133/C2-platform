@@ -6,6 +6,7 @@ export type ReceiverLocation = {
   latitude: number;
   longitude: number;
   status: string;
+  receiver_type?: string;
 };
 
 export const getReceiverLocations = async (): Promise<ReceiverLocation[]> => {
