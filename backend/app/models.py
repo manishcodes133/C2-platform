@@ -15,6 +15,7 @@ role_permissions = Table(
     Base.metadata,
     Column("role_id", Integer, ForeignKey("roles.id"), primary_key=True),
     Column("permission_id", Integer, ForeignKey("permissions.id"), primary_key=True),
+    # extend_existing=True,
 )
 
 
@@ -23,17 +24,19 @@ role_inheritance = Table(
     Base.metadata,
     Column("parent_role_id", Integer, ForeignKey("roles.id"), primary_key=True),
     Column("child_role_id", Integer, ForeignKey("roles.id"), primary_key=True),
+    # extend_existing=True,
 )
 
 
 class Role(Base):
     __tablename__ = "roles"
+    # __table_args__ = {"extend_existing": True}
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, unique=True)
     level = Column(Integer, default=1)
     users = relationship("User", back_populates="role")
     permissions = relationship("Permission", secondary=role_permissions, back_populates="roles")
-
+    
 
 class Permission(Base):
     __tablename__ = "permissions"
@@ -1024,3 +1027,225 @@ Index("idx_radar_tracks_radar_id", RadarTrack.radar_id)
 Index("idx_radar_tracks_last_updated", RadarTrack.last_updated)
 Index("idx_radar_tracks_status", RadarTrack.status)
 Index("idx_radar_tracks_drone_type", RadarTrack.drone_type)
+
+
+
+
+
+class VMSCameraGroup(Base):
+    """
+    Camera groups/sectors for organizational hierarchy.
+    Supports nested groups via parent_group_id.
+    """
+    __tablename__ = "vms_camera_groups"
+    
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    location = Column(String(255), nullable=True)
+    parent_group_id = Column(
+        UUID(as_uuid=True), 
+        ForeignKey("vms_camera_groups.id", ondelete="SET NULL"),
+        nullable=True
+    )
+    
+    # Metadata
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+    
+    # Relationships
+    cameras = relationship("VMSCamera", back_populates="group", lazy="selectin")
+    parent_group = relationship(
+        "VMSCameraGroup", 
+        remote_side=[id],
+        backref="child_groups"
+    )
+
+
+class VMSCamera(Base):
+    """
+    Provider-agnostic camera entity.
+    
+    Stores cameras from any VMS provider (i2V, Milestone, Mock, ONVIF).
+    The provider_camera_id links to the external VMS system.
+    """
+    __tablename__ = "vms_cameras"
+    __table_args__ = (
+        UniqueConstraint("provider", "provider_camera_id", name="uq_vms_camera_provider_id"),
+        Index("ix_vms_cameras_provider", "provider"),
+        Index("ix_vms_cameras_status", "status"),
+        Index("ix_vms_cameras_group_id", "group_id"),
+    )
+    
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    
+    # Provider identification
+    provider = Column(String(50), nullable=False)  # 'mock', 'i2v', 'milestone', 'onvif'
+    provider_camera_id = Column(String(255), nullable=False)  # ID in external VMS
+    
+    # Camera info
+    name = Column(String(255), nullable=False)
+    group_id = Column(
+        UUID(as_uuid=True), 
+        ForeignKey("vms_camera_groups.id", ondelete="SET NULL"),
+        nullable=True
+    )
+    location = Column(String(255), nullable=True)
+    
+    # Capabilities
+    is_ptz = Column(Boolean, default=False)
+    is_recording = Column(Boolean, default=False)
+    has_audio = Column(Boolean, default=False)
+    
+    # Status
+    status = Column(String(20), default="unknown")  # online, offline, error, unknown
+    
+    # Stream configuration
+    stream_url = Column(Text, nullable=True)  # Primary RTSP/stream URL
+    stream_url_secondary = Column(Text, nullable=True)  # Secondary/low-res stream
+    resolution = Column(String(20), nullable=True)  # e.g., "1920x1080", "4K"
+    codec = Column(String(20), nullable=True)  # H.264, H.265
+    fps = Column(Integer, nullable=True)
+    
+    # Geolocation
+    lat = Column(Float, nullable=True)
+    lon = Column(Float, nullable=True)
+    
+    # Extended metadata (provider-specific data)
+    extra_data = Column(JSONB, default=dict)
+    
+    # Timestamps
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+    last_seen = Column(TIMESTAMP(timezone=True), nullable=True)
+
+    is_connected = Column(Boolean, default=False)
+    
+    # Relationships
+    group = relationship("VMSCameraGroup", back_populates="cameras")
+    events = relationship("VMSCameraEvent", back_populates="camera", cascade="all, delete-orphan")
+    snapshots = relationship("VMSSnapshot", back_populates="camera", cascade="all, delete-orphan")
+    exports = relationship("VMSRecordingExport", back_populates="camera", cascade="all, delete-orphan")
+    permissions = relationship("VMSUserCameraPermission", back_populates="camera", cascade="all, delete-orphan")
+    
+    def __repr__(self):
+        return f"<VMSCamera(id={self.id}, name={self.name}, provider={self.provider}, status={self.status})>"
+
+
+
+
+
+class RadarTrackHistory(Base):
+    __tablename__ = "radar_track_history"
+
+    id = Column(BigInteger, primary_key=True)
+
+    track_id = Column(String(128))
+
+    lat = Column(Float)
+
+    lon = Column(Float)
+
+    altitude = Column(Float)
+
+    speed_kmh = Column(Float)
+
+    heading = Column(Float)
+
+    signal_dbm = Column(Float)
+
+    drone_type = Column(String(64))
+
+    status = Column(String(32))
+
+    threat_level = Column(String(16))
+
+    recorded_at = Column(
+        DateTime(timezone=True),
+        primary_key=True,          # <-- Required
+        nullable=False,
+        server_default=func.now()
+    )
+
+
+
+class VMSConfiguration(Base):
+    """
+    VMS provider configuration stored in database.
+    
+    Replaces environment-based configuration for flexibility.
+    Supports multiple named configurations with one marked as default.
+    """
+    __tablename__ = "vms_configurations"
+    __table_args__ = (
+        Index("ix_vms_configurations_provider", "provider"),
+        Index("ix_vms_configurations_is_default", "is_default"),
+        Index("ix_vms_configurations_is_enabled", "is_enabled"),
+    )
+    
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    
+    # General
+    name = Column(String(255), nullable=False, unique=True)
+    description = Column(Text, nullable=True)
+    
+    # Provider selection
+    provider = Column(String(50), nullable=False)  # 'i2v', 'milestone', 'genetec', 'hikvision', 'custom'
+    
+    # Connection settings
+    protocol = Column(String(10), nullable=False, default="https")  # 'http' or 'https'
+    host = Column(String(255), nullable=False)
+    api_port = Column(Integer, nullable=False)
+    stream_port = Column(Integer, nullable=True)       # RTSP port
+    streaming_port = Column(Integer, nullable=True)    # HTTP/HLS streaming port
+    websocket_port = Column(Integer, nullable=True)    # WebSocket / event channel port
+    onvif_port = Column(Integer, nullable=True)        # ONVIF discovery port
+    base_path = Column(String(255), nullable=True, default="/")  # API base path
+    api_version = Column(String(20), nullable=True)  # e.g., "v1", "v2"
+    
+    # Authentication
+    username = Column(String(255), nullable=True)
+    encrypted_password = Column(Text, nullable=True)  # Fernet-encrypted
+    authentication_type = Column(String(50), nullable=False, default="basic")  # 'basic', 'token', 'oauth', 'custom'
+    
+    # Timeouts and retries
+    connection_timeout = Column(Integer, nullable=False, default=30)  # seconds
+    read_timeout = Column(Integer, nullable=False, default=60)  # seconds
+    retry_count = Column(Integer, nullable=False, default=3)
+    retry_delay = Column(Integer, nullable=False, default=1)  # seconds
+    
+    # SSL
+    ssl_verify = Column(Boolean, nullable=False, default=True)
+    
+    # Status flags
+    is_enabled = Column(Boolean, nullable=False, default=True)
+    is_default = Column(Boolean, nullable=False, default=False)
+    
+    # Timestamps
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+    
+    # Connection status (cached from last test / sync / health check)
+    last_connected_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    last_successful_sync_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    last_health_check_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    last_connection_error = Column(Text, nullable=True)
+
+    # Cached provider metadata
+    camera_count = Column(Integer, nullable=True)
+    server_version = Column(String(100), nullable=True)
+    
+    def __repr__(self):
+        return f"<VMSConfiguration(id={self.id}, name={self.name}, provider={self.provider}, is_default={self.is_default})>"
+    
+    @property
+    def base_url(self) -> str:
+        """Build base URL from components."""
+        return f"{self.protocol}://{self.host}:{self.api_port}{self.base_path or ''}"
+    
+    @property
+    def rtsp_url(self) -> str:
+        """Build RTSP base URL."""
+        if self.stream_port:
+            return f"rtsp://{self.host}:{self.stream_port}"
+        return f"rtsp://{self.host}"

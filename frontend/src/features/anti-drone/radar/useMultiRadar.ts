@@ -122,9 +122,6 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
   const reconnectDelayRef = useRef(1000);
   const manualCloseRef = useRef(false);
 
-  // NO FALLBACK DATA — only real simulator tracks from PostgreSQL
-  // If DB is empty, show empty radar (no fake targets)
-
   const updateFallbackTargets = useCallback(() => {
     // NO-OP: fallback data disabled — only real simulator tracks from PostgreSQL
   }, []);
@@ -157,7 +154,6 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
     const scheduleReconnect = () => {
       cleanupReconnect();
       const delay = reconnectDelayRef.current;
-      console.log(`[MULTI-RADAR] Reconnecting in ${delay}ms...`);
       reconnectTimerRef.current = setTimeout(() => {
         if (!manualCloseRef.current) {
           connectWebSocket();
@@ -172,9 +168,8 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
         if (socket.readyState === WebSocket.OPEN) {
           try {
             socket.send(JSON.stringify({ type: "ping", ts: new Date().toISOString() }));
-            console.log("[MULTI-RADAR] Ping");
-          } catch (err) {
-            console.warn("[MULTI-RADAR] Ping failed", err);
+          } catch {
+            // Heartbeat failed silently
           }
         }
       }, 10000);
@@ -186,14 +181,12 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
       }
 
       const url = `${WS_BASE}/anti-drone/ws/multi-radar`;
-      console.log("[MULTI-RADAR] Connecting to", url);
       setMultiRadarStatus("connecting");
       manualCloseRef.current = false;
       const ws = new WebSocket(url);
       wsRef.current = ws;
 
       ws.onopen = () => {
-        console.log("[MULTI-RADAR] Connected");
         setMultiRadarStatus("connected");
         reconnectDelayRef.current = 1000;
         setDbConnected(true);
@@ -203,7 +196,6 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data as string);
-          console.log("[MULTI-RADAR] Message received", msg.type, "total:", msg.total_targets ?? msg.total ?? 0);
           if (msg.type === "radar_track" && msg.track) {
             const rawTrack = msg.track as Record<string, unknown>;
             const rawTrackId = String(rawTrack.track_id ?? "UNKNOWN");
@@ -239,12 +231,10 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
           }
 
           if (!msg.data || typeof msg.data !== "object") {
-            console.warn("[MULTI-RADAR] Invalid or missing data payload", msg);
             return;
           }
 
           if (msg.db_backed === false) {
-            console.warn("[MULTI-RADAR] Ignoring non-DB message");
             return;
           }
 
@@ -289,23 +279,16 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
             ...r,
             status: (data[r.id]?.length ?? 0) > 0 ? "LIVE" : "STANDBY",
           })));
-
-          const total = msg.total_targets ?? 0;
-          if (total === 0) {
-            console.warn("[MULTI-RADAR] PostgreSQL returned 0 tracks — check /debug/db and simulator connection");
-          }
-        } catch (err) {
-          console.warn("[MULTI-RADAR] WS parse error:", err);
+        } catch {
+          // Message parse error handled silently
         }
       };
 
-      ws.onerror = (event) => {
-        console.warn("[MULTI-RADAR] WebSocket error", event);
+      ws.onerror = () => {
         setMultiRadarStatus("error");
       };
 
-      ws.onclose = (event) => {
-        console.log("[MULTI-RADAR] Closed", event.code, event.reason);
+      ws.onclose = () => {
         setDbConnected(false);
         setMultiRadarStatus("idle");
         cleanupHeartbeat();
@@ -325,7 +308,6 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
       setMultiRadarStatus("idle");
     }
 
-    // No fallback interval — only real DB data
     return () => {
       manualCloseRef.current = true;
       closeSocket();
@@ -371,19 +353,12 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
       ? new Set(DEFAULT_RADARS.map((r) => r.id))
       : selectedIds;
 
-    // Always use DB targets — no fallback fake data
-    const dbTargets = [...activeIds].flatMap((rid) =>
+    return [...activeIds].flatMap((rid) =>
       (radarDataRef.current[rid] ?? []).map((t) => ({
         ...t,
         radarId: rid,
       })),
     ) as (DroneTarget & { radarId: string })[];
-
-    if (dbTargets.length > 0) {
-      console.log(`[FRONTEND] Real radar targets received: ${dbTargets.length}`);
-    }
-
-    return dbTargets;
   }, [selectedIds, selMode, radarDataVersion]);
 
   return {

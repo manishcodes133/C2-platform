@@ -2,6 +2,8 @@ import asyncio
 import sys
 import threading
 
+from app.modules.vms.services.sync_service import SyncService
+
 # NOTE:
 # WindowsProactorEventLoopPolicy must be set BEFORE uvicorn creates the loop.
 # Prefer starting the server via backend/run.py (which sets this at process start).
@@ -794,6 +796,15 @@ async def startup_services() -> None:
         threading.Thread(target=start_vehicle_tcp_server, daemon=True).start()
     except Exception as exc:
         print(f"[STARTUP] ⚠️  Vehicle TCP server failed to start: {exc}")
+
+
+    # async with AsyncSessionLocal() as session:
+
+    #     sync_service = SyncService(session)
+
+    #     result = await sync_service.sync_cameras()
+
+    #     print("Initial camera sync:", result)
 
 
     

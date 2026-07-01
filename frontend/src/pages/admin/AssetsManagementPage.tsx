@@ -29,6 +29,7 @@ import {
   type AssetTypeOption,
   validateRequired,
 } from "./assetsManagementUtils";
+import VMSConfigurationsSection from "./vms/VMSConfigurationsSection";
 
 const FloatingInput = ({
   label,
@@ -862,6 +863,10 @@ export default function AssetsManagementPage() {
           {error && <div style={{ color: theme.colors.danger }}>{error}</div>}
           {success && <div style={{ color: theme.colors.success }}>{success}</div>}
 
+          {assetType === "VMS" ? (
+            <VMSConfigurationsSection />
+          ) : (
+          <>
           {/* ================= ADD FORM ================= */}
           <div
             style={{
@@ -1282,6 +1287,8 @@ export default function AssetsManagementPage() {
                 </button>
               </div>
             </div>
+          )}
+          </>
           )}
         </div>
       </PageContainer>

@@ -88,7 +88,7 @@ def require_permission(resource: str, action: str):
 			)
 
 			if not is_allowed:
-				raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+				raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden") 
 
 		return claims
 

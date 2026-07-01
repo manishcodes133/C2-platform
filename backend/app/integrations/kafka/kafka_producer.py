@@ -11,6 +11,8 @@ producer =None
 
 TOPIC = "tcp_events"
 
+RADAR_TOPIC = "radar_events"
+
 def get_producer():
     global producer
     if producer is None:
@@ -30,3 +32,13 @@ def send_to_kafka(data: dict):
         producer.send(TOPIC, value=data)
     except Exception as e:
         print("[KAFKA ERROR]", e)
+
+
+def send_radar_data(data: dict):
+    try:
+        producer = get_producer()
+        print("📡 Sending Radar data:", data)
+        producer.send(RADAR_TOPIC, value=data)
+        producer.flush()
+    except Exception as e:
+        print("[RADAR KAFKA ERROR]", e)
