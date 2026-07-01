@@ -381,3 +381,17 @@ export async function getAssetCount() {
 
   return res.json();
 }
+
+export async function getAssets() {
+  const res = await fetch(`${API_BASE_URL}/assets/`, {
+    method: "GET",
+    headers: getAuthHeaders(),
+    credentials: "include",
+  });
+
+  if (!res.ok) {
+    throw new Error("Failed to fetch assets");
+  }
+
+  return res.json();
+}

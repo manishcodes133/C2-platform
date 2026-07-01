@@ -1,7 +1,7 @@
 import { Alert } from "../types/alert.types";
 
-// const API_BASE_URL = "http://localhost:8000";
- const API_BASE_URL = "http://127.0.0.1:8000";
+const API_BASE_URL = "http://localhost:8000";
+//  const API_BASE_URL = "http://127.0.0.1:8000";
 
 /* ================= AUTH ================= */
 
@@ -128,6 +128,49 @@ export const acknowledgeAlert = async (
   const data = await res.json();
 
   console.log("✅ ALERT ACKNOWLEDGED:", data);
+
+  return data;
+};
+
+
+
+/* =========================================================
+   MOVE ALERT TO IN_PROGRESS
+========================================================= */
+
+export const progressAlert = async (
+  alertId: string
+) => {
+  console.log("🚀 MOVE ALERT TO IN_PROGRESS:", alertId);
+
+  const res = await fetch(
+    `${API_BASE_URL}/alerts/${alertId}/progress`,
+    {
+      method: "POST",
+      headers: getAuthHeaders(),
+      credentials: "include",
+    }
+  );
+
+  if (!res.ok) {
+    const errorText = await res.text();
+
+    console.error(
+      "❌ PROGRESS ALERT ERROR:",
+      errorText
+    );
+
+    throw new Error(
+      `Failed to move alert to IN_PROGRESS: ${res.status}`
+    );
+  }
+
+  const data = await res.json();
+
+  console.log(
+    "✅ ALERT MOVED TO IN_PROGRESS:",
+    data
+  );
 
   return data;
 };

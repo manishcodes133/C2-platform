@@ -199,7 +199,7 @@ export default function Sidebar({
   }}
 >
   <img
-    src="/Logoii.png"
+    src="/logo(i).png"
     alt="S3Tel Logo"
     style={{
       width: isExpanded ? "90%" : 52,

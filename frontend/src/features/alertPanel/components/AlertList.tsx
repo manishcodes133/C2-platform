@@ -1,6 +1,6 @@
 console.log("🔥 NEW ALERT LIST LOADED");
 
-import { useContext, useMemo, useState } from "react";
+import { useContext, useMemo, useState,useEffect } from "react";
 import { Alert } from "../types/alert.types";
 import { ThemeContext } from "../../../context/ThemeContext";
 
@@ -189,7 +189,11 @@ export default function AlertList({
   // }, [normalizedAlerts, activeTab, search, sortBy]);
   }, [normalizedAlerts, activeTab, activeSeverityTab, search, sortBy]);
 
-  const visibleAlerts = filteredAlerts.slice(0, visibleCount);
+const visibleAlerts = filteredAlerts.slice(0, visibleCount);
+
+  useEffect(() => {
+  setVisibleCount(6);
+}, [alerts, activeTab, activeSeverityTab, search, sortBy]);
 
   return (
     <aside style={container(ui)}>
@@ -501,33 +505,59 @@ const selectBox = (ui: ReturnType<typeof getUI>) => ({
 });
 
 const tabContainer = {
-  display: "grid",
-  // gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-  gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
-  gap: 8,
-  marginBottom: 14,
+  display: "flex",
+  flexWrap: "nowrap" as const,
+  gap: 4,
+  marginBottom: 12,
+  overflowX: "auto" as const,
+  scrollbarWidth: "none" as const, // Firefox
+  msOverflowStyle: "none" as const, // IE
 };
 
 const tabStyle = (active: boolean, ui: ReturnType<typeof getUI>) => ({
-  height: 40,
-  borderRadius: 10,
-  fontSize: 11,
-  fontWeight: 800,
-  letterSpacing: "0.3px",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+
+  flex: "0 0 auto",
+
+  height: 28,
+  padding: "0 8px",
+
+  borderRadius: 14,
+
   border: active
-    ? "1px solid rgba(56,189,248,0.55)"
+    ? `1px solid ${ui.accent}`
     : `1px solid ${ui.borderSoft}`,
+
   background: active
     ? ui.isDark
-      ? "rgba(14,165,233,0.18)"
-      : "rgba(14,165,233,0.10)"
+      ? "rgba(56,189,248,0.18)"
+      : "rgba(56,189,248,0.10)"
     : ui.isDark
-    ? "rgba(15,23,42,0.55)"
-    : "#ffffff",
+      ? "rgba(15,23,42,0.55)"
+      : "#fff",
+
   color: active ? ui.accent : ui.muted,
+
+  fontSize: 10,
+  fontWeight: 600,
+  lineHeight: 1,
+
   cursor: "pointer",
-  transition: "all 0.2s ease",
+  transition: "all .2s ease",
+
   whiteSpace: "nowrap" as const,
+});
+
+const filterTitle = (ui: ReturnType<typeof getUI>) => ({
+  color: ui.soft,
+  fontSize: 11,
+  fontWeight: 700,
+  letterSpacing: "0.6px",
+  marginBottom: 8,
+  marginTop: 4,
+  textTransform: "uppercase" as const,
 });
 
 const sortLabel = (ui: ReturnType<typeof getUI>) => ({

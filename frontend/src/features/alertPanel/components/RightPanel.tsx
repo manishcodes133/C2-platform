@@ -5,6 +5,8 @@ import { acknowledgeAlert, resolveAlert, getSopByAlert } from "../services/alert
 import { getAlerts } from "../services/alertService";
 import { useAlertStore } from "../store/alertStore";
 
+// import { getSopByAlert } from "../services/alertApi";
+
 type AlertStatus = "NEW" | "ACKNOWLEDGED" | "IN_PROGRESS" | "RESOLVED" | "CLOSED";
 
 type ActivityItem = {
@@ -75,26 +77,7 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
     { id: 1, time: getCurrentTime(), text: "Waiting for alert selection" },
   ]);
 
-  useEffect(() => {
-    if (!selectedAlert) {
-      setStatus("NEW");
-      setActivity([
-        { id: 1, time: getCurrentTime(), text: "Waiting for alert selection" },
-      ]);
-      return;
-    }
 
-    const nextStatus = normalizeStatus(selectedAlert.status);
-    setStatus(nextStatus);
-    setAssignedTo(selectedAlert.assignedTo || "Operator 1");
-    setActivity([
-      {
-        id: Date.now(),
-        time: getCurrentTime(),
-        text: `Selected alert: ${selectedAlert.title}`,
-      },
-    ]);
-  }, [selectedAlert?.id, selectedAlert?.status]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -105,29 +88,16 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
     return () => clearInterval(interval);
   }, []);
 
-  useEffect(() => {
-    if (!selectedAlert?.id) return;
+ useEffect(() => {
+  if (!selectedAlert?.id) return;
 
-    syncWorkflowFromBackend();
+  syncWorkflowFromBackend();
 
-    const interval = setInterval(() => {
-      syncWorkflowFromBackend();
-    }, 2000);
+  const interval = setInterval(syncWorkflowFromBackend, 2000);
 
-    return () => clearInterval(interval);
-  }, [selectedAlert?.id, selectedAlert?.status]);
+  return () => clearInterval(interval);
+}, [selectedAlert?.id]);
 
-//     useEffect(() => {
-//   if (!selectedAlert?.id) return;
- 
-//   syncWorkflowFromBackend();
- 
-//   const interval = setInterval(() => {
-//     syncWorkflowFromBackend();
-//   }, 2000);
- 
-//   return () => clearInterval(interval);
-// }, [selectedAlert?.id, selectedAlert?.status]);
 
 
   const progress = useMemo(() => {
@@ -182,84 +152,72 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
     ]);
   };
 
-  // const syncWorkflowFromBackend = async () => {
-  //   if (!selectedAlert?.id) return;
-
-  //   try {
-  //     const sop = await getSopByAlert(selectedAlert.id);
-
-  //     if (sop?.status === "IN_PROGRESS") {
-  //       setStatus("IN_PROGRESS");
-  //       return;
-  //     }
-
-  //     if (sop?.status === "COMPLETED") {
-  //       setStatus("RESOLVED");
-  //       return;
-  //     }
-
-  //     setStatus(normalizeStatus(selectedAlert.status));
-  //   } catch {
-  //     setStatus(normalizeStatus(selectedAlert.status));
-  //   }
-  // };
-
-
-  const syncWorkflowFromBackend = async () => {
-  if (!selectedAlert?.id) return;
  
+
+const syncWorkflowFromBackend = async () => {
+  if (!selectedAlert?.id) return;
+
   try {
     const sop = await getSopByAlert(selectedAlert.id);
- 
-    if (sop?.status === "IN_PROGRESS") {
-      setStatus("IN_PROGRESS");
-      return;
-    }
- 
-    if (sop?.status === "COMPLETED") {
-      setStatus("RESOLVED");
-      return;
-    }
- 
-    setStatus(normalizeStatus(selectedAlert.status));
-  } catch {
-    setStatus(normalizeStatus(selectedAlert.status));
+
+    setStatus((prev) => {
+      // Never leave CLOSED
+      if (prev === "CLOSED") {
+        return "CLOSED";
+      }
+
+      // SOP started
+      if (sop?.status === "IN_PROGRESS") {
+        return "IN_PROGRESS";
+      }
+
+      // SOP completed
+      if (sop?.status === "COMPLETED") {
+        return "RESOLVED";
+      }
+
+      // Before SOP starts
+      const alertStatus = normalizeStatus(selectedAlert.status);
+
+      if (
+        alertStatus === "NEW" ||
+        alertStatus === "ACKNOWLEDGED"
+      ) {
+        return alertStatus;
+      }
+
+      return prev;
+    });
+
+  } catch (err) {
+    console.error(err);
   }
 };
 
-
-  const refreshAlerts = async () => {
-    const updatedAlerts = await getAlerts();
-    setAlerts(updatedAlerts);
-  };
+const refreshAlerts = async () => {
+  const updatedAlerts = await getAlerts();
+  setAlerts(updatedAlerts);
+};
 
 const handleAcknowledge = async () => {
   if (!selectedAlert?.id) {
     window.alert("Please select an alert first");
     return;
   }
- 
+
   try {
     setIsActionLoading(true);
 
- 
     await acknowledgeAlert(selectedAlert.id);
 
- 
-    setStatus("ACKNOWLEDGED");
- 
-    addActivity(`Alert acknowledged by ${assignedTo}`);
+addActivity(`Alert acknowledged by ${assignedTo}`);
 
- 
-    await refreshAlerts();
-      await syncWorkflowFromBackend();
- 
-    // ✅ sync latest workflow state from backend
-    await syncWorkflowFromBackend();
- 
+await refreshAlerts();
+
+await syncWorkflowFromBackend();
+
   } catch (error) {
-    console.error("Acknowledge failed:", error);
- 
+    console.error(error);
     window.alert("Failed to acknowledge alert");
   } finally {
     setIsActionLoading(false);
@@ -267,33 +225,19 @@ const handleAcknowledge = async () => {
 };
  
 const handleResolve = async () => {
-  if (!selectedAlert?.id) {
-    window.alert("Please select an alert first");
-    return;
-  }
- 
+  if (!selectedAlert?.id) return;
+
   try {
     setIsActionLoading(true);
 
- 
     await resolveAlert(selectedAlert.id);
 
- 
-    setStatus("RESOLVED");
- 
     addActivity(`Alert resolved by ${assignedTo}`);
 
- 
     await refreshAlerts();
-      await syncWorkflowFromBackend();
- 
-    // ✅ sync latest workflow state from backend
-    await syncWorkflowFromBackend();
- 
-  } catch (error) {
-    console.error("Resolve failed:", error);
- 
-    window.alert("Failed to resolve alert");
+
+    setStatus("RESOLVED");
+
   } finally {
     setIsActionLoading(false);
   }
@@ -307,10 +251,11 @@ const handleResolve = async () => {
     
   };
 
-  const handleClose = () => {
-    setStatus("CLOSED");
-    addActivity(`Alert closed by ${assignedTo}`);
-  };
+const handleClose = () => {
+  setStatus("CLOSED");
+
+  addActivity(`Alert closed by ${assignedTo}`);
+};
 
   const handleReassign = () => {
     const nextOperator = assignedTo === "Operator 1" ? "Operator 2" : "Operator 1";
@@ -322,12 +267,29 @@ const handleResolve = async () => {
     addActivity("Alert forwarded to Supervisor");
   };
 
-  const disabled = {
-    acknowledge: !selectedAlert || status !== "NEW" || isActionLoading,
-    start: !selectedAlert || status !== "ACKNOWLEDGED" || isActionLoading,
-    resolve: !selectedAlert || status !== "IN_PROGRESS" || isActionLoading,
-    close: !selectedAlert || status !== "RESOLVED" || isActionLoading,
-  };
+
+
+const disabled = {
+  acknowledge:
+    !selectedAlert ||
+    status !== "NEW" ||
+    isActionLoading,
+
+  start:
+    !selectedAlert ||
+    status !== "ACKNOWLEDGED" ||
+    isActionLoading,
+
+  resolve:
+    !selectedAlert ||
+    status !== "IN_PROGRESS" ||
+    isActionLoading,
+
+  close:
+    !selectedAlert ||
+    status !== "RESOLVED" ||
+    isActionLoading,
+};
 
   const visibleActivity = showHistory ? activity : activity.slice(-4);
 

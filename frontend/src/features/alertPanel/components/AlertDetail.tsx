@@ -3,12 +3,17 @@ import { ThemeContext } from "../../../context/ThemeContext";
 import { Alert } from "../types/alert.types";
 import {
   acknowledgeAlert,
-  resolveAlert,
-  getSopByAlert,
-  launchSop,
-  completeSopStep,
-  addSopStepNote,
+    progressAlert,
+    resolveAlert,
+    launchSop,
+    completeSopStep,
+    addSopStepNote,
+  
+  
 } from "../services/alertApi";
+import { getSopByAlert } from "../services/alertApi";
+import { getAlerts } from "../services/alertService";
+import { useAlertStore } from "../store/alertStore";
 
 type StepStatus = "pending" | "active" | "completed" | "skipped";
 type AlertStatus =
@@ -141,16 +146,33 @@ function mapBackendSopSteps(sop: any): Step[] {
     stepOrder: step.step_order,
     title: step.title,
     desc: step.description,
-    status: step.status?.toLowerCase() || "pending",
+    status: (step.status || "PENDING").toLowerCase() as StepStatus,
+
     assigned: step.assigned_to || "Operator 1",
+
     startedAt: step.started_at
       ? new Date(step.started_at).toLocaleTimeString("en-IN")
       : undefined,
+
     completedAt: step.completed_at
       ? new Date(step.completed_at).toLocaleTimeString("en-IN")
       : undefined,
-    duration: step.status === "ACTIVE" ? "LIVE" : "00:40",
-    note: step.note || undefined,
+
+    duration:
+      step.completed_at && step.started_at
+        ? `${Math.max(
+            1,
+            Math.round(
+              (new Date(step.completed_at).getTime() -
+                new Date(step.started_at).getTime()) /
+                60000
+            )
+          )} min`
+        : step.status === "ACTIVE"
+        ? "LIVE"
+        : undefined,
+
+    note: step.note || "",
   }));
 }
 
@@ -161,7 +183,7 @@ export default function AlertDetail({
   const theme = useContext(ThemeContext);
   const isDark = theme?.mode !== "light";
   const ui = getUI(isDark);
-
+const setAlerts = useAlertStore((s) => s.setAlerts);
   const [alertStatus, setAlertStatus] = useState<AlertStatus>(
     normalizeStatus(selectedAlert?.status)
   );
@@ -172,10 +194,11 @@ export default function AlertDetail({
   const [noteInput, setNoteInput] = useState<Record<string, string>>({});
   const [isActionLoading, setIsActionLoading] = useState(false);
 
-  useEffect(() => {
-    const loadSop = async () => {
-      if (!selectedAlert) return;
+ useEffect(() => {
+  const loadSop = async () => {
+    if (!selectedAlert) return;
 
+    try {
       const nextStatus = normalizeStatus(selectedAlert.status);
 
       setAlertStatus(nextStatus);
@@ -184,26 +207,56 @@ export default function AlertDetail({
       setOpenNote(null);
       setNoteInput({});
 
-      if (nextStatus === "ACKNOWLEDGED" || nextStatus === "IN_PROGRESS") {
-        try {
-          const sop = await getSopByAlert(selectedAlert.id);
-
-          if (sop) {
-            setSopLaunched(true);
-            setAlertStatus(
-              sop.status === "COMPLETED" ? "RESOLVED" : "IN_PROGRESS"
-            );
-            setSteps(mapBackendSopSteps(sop));
-          }
-        } catch (error) {
-          console.log("No SOP launched yet");
-        }
+      // If SOP has not started yet
+      if (
+        nextStatus !== "ACKNOWLEDGED" &&
+        nextStatus !== "IN_PROGRESS" &&
+        nextStatus !== "RESOLVED"
+      ) {
+        return;
       }
-    };
 
-    loadSop();
-  }, [selectedAlert?.id, selectedAlert?.status]);
+      const sop = await getSopByAlert(selectedAlert.id);
 
+      if (!sop) return;
+
+      setSopLaunched(true);
+
+      const backendSteps = mapBackendSopSteps(sop);
+
+      setSteps(backendSteps);
+
+      const completedSteps = backendSteps.filter(
+    (step) => step.status === "completed"
+).length;
+
+   const totalSteps = backendSteps.length;
+
+if (completedSteps === totalSteps && totalSteps > 0) {
+    if (nextStatus !== "RESOLVED") {
+        await resolveAlert(selectedAlert.id);
+    }
+
+    setAlertStatus("RESOLVED");
+
+    const alerts = await getAlerts();
+    setAlerts(alerts);
+
+    return;
+}
+
+setAlertStatus(
+    sop.status === "COMPLETED"
+        ? "RESOLVED"
+        : "IN_PROGRESS"
+);
+    } catch (error) {
+      console.log("No SOP launched yet", error);
+    }
+  };
+
+  loadSop();
+}, [selectedAlert?.id, selectedAlert?.status]);
   const progress = useMemo(() => {
     if (!sopLaunched) return 0;
 
@@ -222,6 +275,9 @@ export default function AlertDetail({
     try {
       setIsActionLoading(true);
       await acknowledgeAlert(selectedAlert.id);
+
+      const alerts = await getAlerts();
+      setAlerts(alerts);
 
       setAlertStatus("ACKNOWLEDGED");
       setSopLaunched(false);
@@ -243,9 +299,21 @@ export default function AlertDetail({
       setIsActionLoading(true);
       const sop = await launchSop(selectedAlert.id);
 
-      setSopLaunched(true);
-      setAlertStatus("IN_PROGRESS");
+// Update FastAPI status
+await progressAlert(selectedAlert.id);
+
+const alerts = await getAlerts();
+setAlerts(alerts);
+await onUpdated?.();
+
+// Update React state
+setSopLaunched(true);
+setAlertStatus("IN_PROGRESS");
+
       setSteps(mapBackendSopSteps(sop));
+
+      
+
     } catch (error) {
       console.error(error);
       window.alert("Failed to launch SOP");
@@ -260,6 +328,9 @@ export default function AlertDetail({
     try {
       setIsActionLoading(true);
       await resolveAlert(selectedAlert.id);
+
+      const alerts = await getAlerts();
+setAlerts(alerts);
 
       setAlertStatus("RESOLVED");
 
@@ -282,27 +353,34 @@ export default function AlertDetail({
     }
   };
 
-  const moveToNextStep = async (index: number) => {
-    const step = steps[index];
+const moveToNextStep = async (index: number) => {
+  const step = steps[index];
 
-    if (!step || step.status !== "active") return;
+  if (!step || step.status !== "active") return;
 
-    try {
-      setIsActionLoading(true);
+  try {
+    setIsActionLoading(true);
 
-      const sop = await completeSopStep(step.id, step.note);
-      setSteps(mapBackendSopSteps(sop));
+    const sop = await completeSopStep(step.id, step.note);
 
-      if (sop.status === "COMPLETED") {
-        await handleResolve();
-      }
-    } catch (error) {
-      console.error(error);
-      window.alert("Failed to complete SOP step");
-    } finally {
-      setIsActionLoading(false);
+    const mappedSteps = mapBackendSopSteps(sop);
+
+    setSteps(mappedSteps);
+
+    const completed = mappedSteps.filter(
+      (s) => s.status === "completed"
+    ).length;
+
+    if (completed === mappedSteps.length) {
+      await handleResolve();
     }
-  };
+  } catch (err) {
+    console.error(err);
+    alert("Failed to complete SOP step");
+  } finally {
+    setIsActionLoading(false);
+  }
+};
 
   const saveNote = async (stepId: string) => {
     const note = noteInput[stepId]?.trim();
@@ -335,6 +413,23 @@ export default function AlertDetail({
 
   return (
     <section style={container(ui)}>
+       {/* PAGE HEADER */}
+    <div style={pageHeader(ui)}>
+      <div>
+        <div style={pageTitle(ui)}>
+          ALERT SOP PROCESS
+        </div>
+
+        <div style={pageSubtitle(ui)}>
+          Standard Operating Procedure • Incident Response Workflow
+        </div>
+      </div>
+
+      <div style={pageBadge(ui)}>
+        ACTIVE SOP
+      </div>
+    </div>
+
       <div style={alertHeader(ui)}>
         <div style={alertIconBox}>⌖</div>
 
@@ -649,6 +744,62 @@ const alertHeader = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   padding: "14px 16px",
   borderBottom: `1px solid ${ui.borderSoft}`,
   flexShrink: 0,
+});
+
+const pageHeader = (
+  ui: ReturnType<typeof getUI>
+): CSSProperties => ({
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "center",
+
+  padding: "18px 22px",
+
+  borderBottom: `1px solid ${ui.borderSoft}`,
+
+  background: ui.isDark
+    ? "linear-gradient(90deg, rgba(2,12,27,.98), rgba(15,23,42,.94))"
+    : "linear-gradient(90deg,#ffffff,#f8fafc)",
+
+  flexShrink: 0,
+});
+
+const pageTitle = (
+  ui: ReturnType<typeof getUI>
+): CSSProperties => ({
+  fontSize: 24,
+  fontWeight: 800,
+  letterSpacing: "0.08em",
+  color: ui.text,
+  textTransform: "uppercase",
+});
+
+const pageSubtitle = (
+  ui: ReturnType<typeof getUI>
+): CSSProperties => ({
+  marginTop: 4,
+  fontSize: 13,
+  color: ui.muted,
+});
+
+const pageBadge = (
+  ui: ReturnType<typeof getUI>
+): CSSProperties => ({
+  padding: "8px 16px",
+
+  borderRadius: 999,
+
+  background: "rgba(14,165,233,.12)",
+
+  border: `1px solid ${ui.accent}`,
+
+  color: ui.accent,
+
+  fontWeight: 700,
+
+  fontSize: 12,
+
+  letterSpacing: ".08em",
 });
 
 const alertIconBox: CSSProperties = {

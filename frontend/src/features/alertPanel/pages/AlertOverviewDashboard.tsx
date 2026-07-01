@@ -7,12 +7,13 @@ import ModuleAlerts from "../../reporting/components/ModuleAlerts";
 import SeverityChart from "../../reporting/components/SeverityChart";
 import AlertTrend from "../../reporting/components/AlertTrend";
 import AlertFeed from "../../reporting/components/AlertFeed";
+import SOCMiniMapView from "../components/SOCMiniMapView";
 
 import type { ReportingDashboardResponse } from "../../reporting/types/reporting.types";
 import {
   getReportingDashboardData,
   getAlertTrendData,
-  getAssetCount,
+  getAssets,
 } from "../../reporting/services/reportingApi";
 
 // import { getReportingDashboardData } from "../../reporting/services/reportingApi";
@@ -24,6 +25,24 @@ import SOCMapView from "../components/SOCMapView";
 import AlertLocationTable from "../components/AlertLocationTable";
 
 import { useAlertStore } from "../store/alertStore";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Pie,
+  PieChart,
+  PolarAngleAxis,
+  PolarGrid,
+  PolarRadiusAxis,
+  Radar,
+  RadarChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
 /* ================= THEME ================= */
 
@@ -116,62 +135,124 @@ export default function AlertOverviewDashboard() {
     padding: 8,
   };
 
-  const [dashboard, setDashboard] =
-  useState<ReportingDashboardResponse | null>(null);
+  const [dashboard, setDashboard] = useState<ReportingDashboardResponse | null>(
+    null,
+  );
 
-const [trendData, setTrendData] = useState([]);
+  const [trendData, setTrendData] = useState([]);
 
-const [assetCount, setAssetCount] = useState(0);
+  const [assets, setAssets] = useState<any[]>([]);
+
+  const assetCount = assets.length;
+
+  const assetsByType = assets.reduce(
+    (acc, asset) => {
+      acc[asset.type] = (acc[asset.type] || 0) + 1;
+      return acc;
+    },
+    {} as Record<string, number>,
+  );
+
+  const assetsByStatus = assets.reduce(
+    (acc, asset) => {
+      acc[asset.status] = (acc[asset.status] || 0) + 1;
+      return acc;
+    },
+    {} as Record<string, number>,
+  );
+
+  const activeAssets = assets.filter(
+    (asset) => asset.status === "ACTIVE",
+  ).length;
 
   useEffect(() => {
-  const loadDashboard = async () => {
-    try {
-      const [
-        dashboardData,
-        trend,
-        assetData,
-      ] = await Promise.all([
-        getReportingDashboardData(),
-        getAlertTrendData(),
-        getAssetCount(),
-      ]);
+    const loadDashboard = async () => {
+      try {
+        const [dashboardData, trend, assetsData] = await Promise.all([
+          getReportingDashboardData(),
+          getAlertTrendData(),
+          getAssets(),
+        ]);
 
-      console.log(
-        "REPORT DASHBOARD DATA",
-        dashboardData
-      );
+        setAssets(assetsData);
 
-      console.log(
-        "ALERT TREND DATA",
-        trend
-      );
+        setAssets(assetsData);
 
-      console.log(
-        "ASSET COUNT DATA",
-        assetData
-      );
+        console.log("REPORT DASHBOARD DATA", dashboardData);
 
-      setDashboard(dashboardData);
+        console.log("ALERT TREND DATA", trend);
 
-      setTrendData(
-        Array.isArray(trend)
-          ? trend
-          : trend?.data || []
-      );
+        console.log("ASSET COUNT DATA", assetsData);
 
-      setAssetCount(
-        assetData?.total_assets || 0
-      );
-    } catch (error) {
-      console.error(
-        "Failed to load dashboard",
-        error
-      );
+        setDashboard(dashboardData);
+
+        setTrendData(Array.isArray(trend) ? trend : trend?.data || []);
+
+        setAssets(assetsData);
+      } catch (error) {
+        console.error("Failed to load dashboard", error);
+      }
+    };
+
+    loadDashboard();
+  }, []);
+
+  const assetChartData = Object.values(
+    assets.reduce((acc: any, asset: any) => {
+      const type = asset.type || "UNKNOWN";
+
+      if (!acc[type]) {
+        acc[type] = {
+          name: type.replaceAll("_", " "),
+          value: 0,
+        };
+      }
+
+      acc[type].value++;
+
+      return acc;
+    }, {}),
+  );
+
+  const assetTypeData = assets.reduce((acc: any[], asset) => {
+    const existing = acc.find((x) => x.name === asset.type);
+
+    if (existing) {
+      existing.value++;
+    } else {
+      acc.push({
+        name: asset.type.replaceAll("_", " "),
+        value: 1,
+      });
     }
-  };
 
-  loadDashboard();
-}, []);
+    return acc;
+  }, []);
+
+  const statusData = assets.reduce((acc: any[], asset) => {
+    const existing = acc.find((x) => x.name === asset.status);
+
+    if (existing) {
+      existing.value++;
+    } else {
+      acc.push({
+        name: asset.status,
+        value: 1,
+      });
+    }
+
+    return acc;
+  }, []);
+
+ const COLORS = [
+  "#00C2FF",
+  "#00FF85",
+  "#FFD60A",
+  "#FF453A",
+  "#5E81FF",
+  "#7C3AED",
+  "#06B6D4",
+];
 
   return (
     <div
@@ -231,7 +312,7 @@ const [assetCount, setAssetCount] = useState(0);
         </div>
 
         <div style={{ ...cardStyle, height: 420 }}>
-          <SOCMapView alerts={alerts} />
+          <SOCMiniMapView alerts={alerts} />
         </div>
       </div>
 
@@ -251,55 +332,69 @@ const [assetCount, setAssetCount] = useState(0);
           </div>
         </div>
 
-{/* Overview */}
+        {/* Overview */}
         <div
           style={{
+            ...cardStyle,
             padding: 20,
-            borderRadius: 18,
-
-            background: isDark
-              ? `
-      linear-gradient(
-        135deg,
-        rgba(0,229,255,.12),
-        rgba(0,229,255,.02)
-      )
-    `
-              : `
-      linear-gradient(
-        135deg,
-        rgba(0,229,255,.08),
-        rgba(255,255,255,.95)
-      )
-    `,
-
-            border: "1px solid rgba(0,229,255,.18)",
-
-            boxShadow: `
-      0 0 30px rgba(0,229,255,.08),
-      inset 0 0 25px rgba(0,229,255,.03)
-    `,
           }}
         >
           <div
             style={{
-              color: ui.muted,
-              fontSize: 13,
-              marginBottom: 8,
+              color: ui.text,
+              fontWeight: 700,
+              fontSize: 18,
+              marginBottom: 18,
             }}
           >
-            Total Assets
+            Assets Counts by Type
           </div>
 
-          <div
-            style={{
-              fontSize: 48,
-              fontWeight: 800,
-              color: "#00e5ff",
-            }}
-          >
-            {assetCount}
-          </div>
+     <ResponsiveContainer width="100%" height={320}>
+  <BarChart
+    data={assetChartData}
+    layout="vertical"
+    margin={{
+      top: 10,
+      right: 20,
+      left: 20,
+      bottom: 10,
+    }}
+  >
+    <CartesianGrid
+      strokeDasharray="3 3"
+      stroke={isDark ? "#334155" : "#E2E8F0"}
+    />
+
+    <XAxis
+      type="number"
+     stroke={ui.muted}
+tick={{ fill: ui.muted }}
+    />
+
+    <YAxis
+      type="category"
+      dataKey="name"
+     stroke={ui.muted}
+tick={{ fill: ui.muted }}
+      width={110}
+    />
+
+    <Tooltip />
+
+    <Bar
+      dataKey="value"
+      radius={[0, 8, 8, 0]}
+    >
+      {assetChartData.map((_, index) => (
+        <Cell
+          key={index}
+          fill={COLORS[index % COLORS.length]}
+        />
+      ))}
+    </Bar>
+  </BarChart>
+</ResponsiveContainer>
         </div>
       </div>
     </div>
