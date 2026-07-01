@@ -28,7 +28,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from backend.app.models import VMSCamera
+from app.models import VMSCamera
 from sqlalchemy import select
 from app.database import AsyncSession
 
