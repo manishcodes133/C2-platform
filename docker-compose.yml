@@ -15,7 +15,7 @@ services:
     env_file:
       - ./docker/.env
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql
@@ -111,6 +111,19 @@ services:
   #   environment:
   #     KAFKA_CLUSTERS_0_NAME: local
   #     KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+
+  mediamtx:
+    image: bluenviron/mediamtx:latest
+    container_name: c2_mediamtx
+    restart: always
+    ports:
+      - "8554:8554"      # RTSP
+      - "8889:8889"      # WebRTC HTTP/WHEP
+      - "8189:8189/udp"  # WebRTC ICE
+      - "9997:9997"
+      - "8888:8888"      # HLS
+    volumes:
+      - ./mediamtx/mediamtx.yml:/mediamtx.yml
 
 volumes:
   postgres_data:

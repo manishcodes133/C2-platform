@@ -1,0 +1,205 @@
+"""
+Stream Service
+==============
+Orchestrates video streaming between the active VMS provider, MediaMTX, and
+frontend clients.
+
+This service does NOT resolve VMS providers on its own. Operations that need
+provider data (camera list, RTSP URLs) take an :class:`AsyncSession` so the
+caller can route the resolution through :class:`VMSService`. Operations that
+only touch MediaMTX (path lifecycle, WebRTC session bookkeeping, health) are
+DB-independent.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from typing import Optional
+from uuid import uuid4
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..config import get_mediamtx_config
+from .mediamtx_manager import MediaMTXManager, get_mediamtx_manager
+
+logger = logging.getLogger(__name__)
+
+
+class StreamSession:
+    """Active WebRTC streaming session."""
+
+    def __init__(self, session_id: str, camera_id: str, path: str, webrtc_url: str):
+        self.session_id = session_id
+        self.camera_id = camera_id
+        self.path = path
+        self.webrtc_url = webrtc_url
+        self.created_at = datetime.now(timezone.utc)
+        self.last_active = self.created_at
+
+
+class StreamService:
+    """Video streaming orchestration.
+
+    Pipeline: ``Provider RTSP → MediaMTX → WebRTC/HLS → Browser``.
+    """
+
+    def __init__(self, mediamtx: Optional[MediaMTXManager] = None):
+        self.mediamtx = mediamtx or get_mediamtx_manager()
+        self.config = get_mediamtx_config()
+        self._sessions: dict[str, StreamSession] = {}
+        self._registered_cameras: set[str] = set()
+
+    # ─── Camera Registration ──────────────────────────────────────────────────
+
+    async def register_camera(self, camera_id: str, rtsp_url: str) -> bool:
+        if not self.config.enabled:
+            logger.debug("MediaMTX disabled, skipping registration")
+            return False
+        path_name = self._camera_path(camera_id)
+        if not await self.mediamtx.add_path(path_name, rtsp_url):
+            return False
+        self._registered_cameras.add(str(camera_id))
+        logger.info("Camera %s registered with MediaMTX: %s", camera_id, path_name)
+        return True
+
+    async def unregister_camera(self, camera_id: str) -> bool:
+        path_name = self._camera_path(camera_id)
+        if not await self.mediamtx.remove_path(path_name):
+            return False
+        self._registered_cameras.discard(str(camera_id))
+        for sid in [s for s, sess in self._sessions.items() if sess.camera_id == camera_id]:
+            del self._sessions[sid]
+        return True
+
+    async def sync_cameras(self, db: AsyncSession) -> dict:
+        """Register every active-provider camera with MediaMTX."""
+        # Local import keeps this module free of circular dependencies at load.
+        from .vms_service import VMSService
+
+        try:
+            cameras = await VMSService(db).list_cameras_with_details()
+        except Exception as exc:  # noqa: BLE001 - returned to caller
+            logger.error("StreamService.sync_cameras failed: %s", exc)
+            return {"error": str(exc)}
+
+        stats = await self.mediamtx.register_cameras(cameras)
+        for camera in cameras:
+            if camera.get("stream_url") or camera.get("server_stream_1"):
+                self._registered_cameras.add(str(camera.get("id")))
+        return stats
+
+    # ─── Stream Access ────────────────────────────────────────────────────────
+
+    async def get_stream(self, camera_id: str, db: Optional[AsyncSession] = None) -> dict:
+        path_name = self._camera_path(camera_id)
+        if str(camera_id) not in self._registered_cameras and db is not None:
+            await self._auto_register_camera(camera_id, db)
+        return {
+            "camera_id": camera_id,
+            "path": path_name,
+            "webrtc_url": self.mediamtx.get_webrtc_url(path_name),
+            "whep_url": self.mediamtx.get_whep_url(path_name),
+            "hls_url": self.mediamtx.get_hls_url(path_name),
+            "protocol": "webrtc",
+        }
+
+    async def create_webrtc_session(
+        self,
+        camera_id: str,
+        db: Optional[AsyncSession] = None,
+    ) -> dict:
+        path_name = self._camera_path(camera_id)
+        session_id = str(uuid4())
+        if str(camera_id) not in self._registered_cameras and db is not None:
+            await self._auto_register_camera(camera_id, db)
+        session = StreamSession(
+            session_id=session_id,
+            camera_id=camera_id,
+            path=path_name,
+            webrtc_url=self.mediamtx.get_webrtc_url(path_name),
+        )
+        self._sessions[session_id] = session
+        return {
+            "session_id": session_id,
+            "camera_id": camera_id,
+            "whep_url": self.mediamtx.get_whep_url(path_name),
+            "webrtc_url": session.webrtc_url,
+            "ice_servers": self._get_ice_servers(),
+        }
+
+    async def close_session(self, session_id: str) -> bool:
+        return self._sessions.pop(session_id, None) is not None
+
+    # ─── Health ───────────────────────────────────────────────────────────────
+
+    async def get_stream_health(self, camera_id: str) -> dict:
+        path_name = self._camera_path(camera_id)
+        path_info = await self.mediamtx.get_path(path_name)
+        if not path_info:
+            return {"camera_id": camera_id, "status": "not_registered", "ready": False}
+        return {
+            "camera_id": camera_id,
+            "status": "ready" if path_info.ready else "connecting",
+            "ready": path_info.ready,
+            "viewers": path_info.readers,
+            "bytes_received": path_info.bytes_received,
+            "source": path_info.source,
+        }
+
+    async def get_all_stream_health(self) -> dict:
+        return {
+            "mediamtx": await self.mediamtx.health_check(),
+            "registered_cameras": len(self._registered_cameras),
+            "active_sessions": len(self._sessions),
+        }
+
+    # ─── Private ──────────────────────────────────────────────────────────────
+
+    def _camera_path(self, camera_id: str) -> str:
+        safe_id = str(camera_id).replace("/", "_").replace("\\", "_")
+        return f"camera_{safe_id}"
+
+    async def _auto_register_camera(self, camera_id: str, db: AsyncSession) -> bool:
+        from .vms_service import VMSService
+
+        try:
+            cameras = await VMSService(db).list_cameras_with_details()
+        except Exception as exc:  # noqa: BLE001
+            logger.error("Auto-register lookup failed for %s: %s", camera_id, exc)
+            return False
+
+        camera = next(
+            (c for c in cameras if str(c.get("id")) == str(camera_id)),
+            None,
+        )
+        if not camera:
+            logger.warning("Camera %s not found in active provider", camera_id)
+            return False
+
+        stream_url = (
+            camera.get("server_stream_1")
+            or camera.get("stream_url")
+            or camera.get("camera_stream_1")
+        )
+        if not stream_url:
+            logger.warning("No stream URL for camera %s", camera_id)
+            return False
+        return await self.register_camera(camera_id, stream_url)
+
+    def _get_ice_servers(self) -> list[dict]:
+        return [
+            {"urls": "stun:stun.l.google.com:19302"},
+            {"urls": "stun:stun1.l.google.com:19302"},
+        ]
+
+
+_stream_service: Optional[StreamService] = None
+
+
+def get_stream_service() -> StreamService:
+    """Process-wide :class:`StreamService` (MediaMTX-only state is global)."""
+    global _stream_service
+    if _stream_service is None:
+        _stream_service = StreamService()
+    return _stream_service

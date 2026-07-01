@@ -184,7 +184,7 @@ export default function PlaybackDrawer({
         </div>
 
         {/* Video preview placeholder */}
-        <div
+        {/* <div
           style={{
             margin: "14px 18px 8px",
             aspectRatio: "16/9",
@@ -199,7 +199,7 @@ export default function PlaybackDrawer({
         >
           <span style={{ fontSize: 32, opacity: 0.25 }}>📹</span>
           {/* Timestamp overlay */}
-          <div
+        {/* <div
             style={{
               position: "absolute",
               bottom: 8,
@@ -215,6 +215,27 @@ export default function PlaybackDrawer({
           >
             {formatTime(time)}
           </div>
+        </div> */} 
+
+        <div
+          style={{
+            margin: "14px 18px 8px",
+            aspectRatio: "16/9",
+            borderRadius: 10,
+            overflow: "hidden",
+            border: `1px solid ${theme.colors.border}`,
+          }}
+        >
+          <iframe
+            // src="http://localhost:8889/camera1/"
+            src={`http://localhost:8889/camera_${camera.id}/`}
+            width="100%"
+            height="100%"
+            allow="autoplay; fullscreen"
+            style={{
+              border: "none",
+            }}
+          />
         </div>
 
         {/* Timeline */}

@@ -1,0 +1,444 @@
+"""
+VMS Service
+===========
+Provider-agnostic orchestration layer for the Video Management System.
+
+Responsibilities:
+    - Resolve the active :class:`VMSProvider` for the configured default
+      (or a specific configuration UUID), going through the database.
+    - Expose camera, stream, event, PTZ, and health operations to the router
+      so that the router never imports an adapter or talks to the factory
+      directly.
+    - Refresh cached metadata on the configuration row (camera count,
+      last health check, last successful sync, server version).
+
+Routers depend on this service. Services depend on the factory. The factory
+never touches the database. That ordering is what allows a new provider to be
+added by writing a single adapter class.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from datetime import datetime, timezone
+from typing import Any, Optional
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..adapters.factory import VMSProviderError, VMSProviderFactory
+from ..adapters.provider import VMSProvider
+# from ..models.configuration import VMSConfiguration
+from app.models import VMSConfiguration
+
+logger = logging.getLogger(__name__)
+
+
+class VMSService:
+    """High-level orchestration over the configured VMS provider."""
+
+    def __init__(self, db: AsyncSession):
+        self.db = db
+
+    # ─── Provider resolution ──────────────────────────────────────────────────
+
+    async def get_active_provider(self) -> VMSProvider:
+        """Return the provider for the default enabled configuration.
+
+        Raises :class:`VMSProviderError` if no enabled default exists. This is
+        the entry point every router endpoint should use.
+        """
+        config = await self._load_default_config()
+        if config is None:
+            raise VMSProviderError(
+                "No default VMS configuration is enabled. "
+                "Configure one in Admin → Assets → VMS."
+            )
+        return VMSProviderFactory.get_or_create(config)
+
+    async def get_provider_for(self, config_id: UUID) -> VMSProvider:
+        """Return the provider for a specific configuration UUID."""
+        config = await self._load_config(config_id)
+        if config is None:
+            raise VMSProviderError(f"VMS configuration not found: {config_id}")
+        return VMSProviderFactory.get_or_create(config)
+
+    async def get_active_configuration(self) -> Optional[VMSConfiguration]:
+        """Return the currently active configuration row, if any."""
+        return await self._load_default_config()
+
+    def invalidate_cache(self, config_id: Optional[str] = None) -> None:
+        """Force the next ``get_active_provider`` call to rebuild the provider."""
+        VMSProviderFactory.reset(config_id)
+
+    # ─── Camera operations ────────────────────────────────────────────────────
+
+    async def list_cameras(self) -> list[dict]:
+        """Return cameras from the active provider (no DB caching)."""
+        provider = await self.get_active_provider()
+        return await provider.get_cameras()
+
+    async def list_cameras_with_details(self) -> list[dict]:
+        """Return enriched camera records from the active provider."""
+        provider = await self.get_active_provider()
+        return await provider.get_cameras_with_details()
+
+    async def get_camera(self, camera_id: str) -> Optional[dict]:
+        provider = await self.get_active_provider()
+        return await provider.get_camera(camera_id)
+
+    async def get_camera_status(self, camera_id: str) -> dict:
+        provider = await self.get_active_provider()
+        return await provider.get_camera_status(camera_id)
+
+    # ─── Stream operations ────────────────────────────────────────────────────
+
+    async def get_live_stream(self, camera_id: str, **kwargs: Any) -> dict:
+        """Return a live-stream descriptor for the camera.
+
+        Algorithm (provider-agnostic):
+        1. Ask the active provider for a fresh stream URL.
+        2. If the provider returns an empty/unknown URL, fall back to the
+           cached ``stream_url`` on the matching ``VMSCamera`` row.
+
+        ``camera_id`` may be either the provider's native ID or the local
+        ``VMSCamera.id`` UUID. Both forms are looked up in the DB cache for the
+        fallback path.
+        """
+        provider = await self.get_active_provider()
+        try:
+            stream = await provider.get_live_stream(camera_id, **kwargs)
+        except Exception as exc:  # noqa: BLE001 - fall back to cache
+            logger.warning("Provider get_live_stream failed: %s", exc)
+            stream = {"camera_id": camera_id, "stream_url": None, "error": str(exc)}
+
+        if stream.get("stream_url"):
+            return stream
+
+        cached = await self._cached_stream_url(camera_id)
+        if cached is None:
+            raise VMSProviderError(
+                f"No stream URL available for camera {camera_id}"
+            )
+        return {
+            "camera_id": camera_id,
+            "camera_name": cached["name"],
+            "stream_url": cached["stream_url"],
+            "protocol": "RTSP",
+            "source": "cached",
+        }
+
+    async def _cached_stream_url(self, camera_id: str) -> Optional[dict]:
+        """Look up a stored stream URL by either local UUID or provider id."""
+        from .camera_service import CameraService
+        from ..models import VMSCamera
+
+        cam_service = CameraService(self.db)
+
+        # Try provider_camera_id first (matches what provider returns).
+        config = await self._load_default_config()
+        if config:
+            cam = await cam_service.get_camera_by_provider_id(
+                provider=config.provider,
+                provider_camera_id=str(camera_id),
+            )
+            if cam and cam.stream_url:
+                return {"name": cam.name, "stream_url": cam.stream_url}
+
+        # Fall back to local UUID lookup.
+        try:
+            uuid_obj = UUID(str(camera_id))
+        except (ValueError, TypeError):
+            return None
+        result = await self.db.execute(
+            select(VMSCamera).where(VMSCamera.id == uuid_obj)
+        )
+        cam = result.scalar_one_or_none()
+        if cam and cam.stream_url:
+            return {"name": cam.name, "stream_url": cam.stream_url}
+        return None
+
+    async def get_snapshot(self, camera_id: str) -> bytes:
+        provider = await self.get_active_provider()
+        return await provider.get_snapshot(camera_id)
+
+    async def get_snapshot_base64(self, camera_id: str) -> str:
+        provider = await self.get_active_provider()
+        return await provider.get_snapshot_base64(camera_id)
+
+    # ─── Recordings & Playback ────────────────────────────────────────────────
+
+    async def get_recordings(
+        self,
+        camera_id: str,
+        start: datetime,
+        end: datetime,
+    ) -> list[dict]:
+        provider = await self.get_active_provider()
+        return await provider.get_recordings(camera_id, start, end)
+
+    async def get_playback_url(
+        self,
+        camera_id: str,
+        start: datetime,
+        end: datetime,
+    ) -> Optional[str]:
+        provider = await self.get_active_provider()
+        return await provider.get_playback_url(camera_id, start, end)
+
+    async def export_recording(
+        self,
+        camera_id: str,
+        start: datetime,
+        end: datetime,
+        format: str,
+    ) -> dict:
+        provider = await self.get_active_provider()
+        return await provider.export_recording(camera_id, start, end, format)
+
+    async def get_export_status(self, export_id: str) -> dict:
+        provider = await self.get_active_provider()
+        getter = getattr(provider, "get_export_status", None)
+        if getter is None:
+            return {"id": export_id, "status": "unknown"}
+        return await getter(export_id)
+
+    async def cancel_export(self, export_id: str) -> bool:
+        provider = await self.get_active_provider()
+        canceller = getattr(provider, "cancel_export", None)
+        if canceller is None:
+            return False
+        return await canceller(export_id)
+
+    # ─── Hierarchy ────────────────────────────────────────────────────────────
+
+    async def get_management_servers(self) -> dict:
+        provider = await self.get_active_provider()
+        getter = getattr(provider, "get_cameras_by_management_server", None)
+        if getter is None:
+            return {}
+        return await getter()
+
+    async def get_recording_servers(self) -> dict:
+        provider = await self.get_active_provider()
+        getter = getattr(provider, "get_cameras_by_recording_server", None)
+        if getter is None:
+            return {}
+        return await getter()
+
+    # ─── PTZ ──────────────────────────────────────────────────────────────────
+
+    async def ptz(self, camera_id: str, action: str, **kwargs: Any) -> dict:
+        provider = await self.get_active_provider()
+        return await provider.ptz(camera_id, action, **kwargs)
+
+    async def ptz_get_presets(self, camera_id: str) -> list[dict]:
+        provider = await self.get_active_provider()
+        return await provider.ptz_get_presets(camera_id)
+
+    async def ptz_save_preset(self, camera_id: str, preset_name: str) -> dict:
+        provider = await self.get_active_provider()
+        return await provider.ptz_save_preset(camera_id, preset_name)
+
+    async def ptz_get_status(self, camera_id: str) -> dict:
+        provider = await self.get_active_provider()
+        getter = getattr(provider, "ptz_get_status", None)
+        if getter is None:
+            return {"camera_id": camera_id, "status": "unknown"}
+        return await getter(camera_id)
+
+    async def ptz_supported(self, camera_id: str) -> bool:
+        camera = await self.get_camera(camera_id)
+        return bool(camera and camera.get("ptz_capable"))
+
+    # ─── Events ───────────────────────────────────────────────────────────────
+
+    async def get_events(self, limit: int = 50) -> list[dict]:
+        provider = await self.get_active_provider()
+        return await provider.get_events(limit=limit)
+
+    async def acknowledge_event(self, event_id: str, user_id: str) -> dict:
+        provider = await self.get_active_provider()
+        return await provider.acknowledge_event(event_id, user_id)
+
+    async def generate_event(
+        self,
+        camera_id: str,
+        event_type: str,
+        severity: str,
+        title: str,
+        message: Optional[str] = None,
+    ) -> dict:
+        provider = await self.get_active_provider()
+        generator = getattr(provider, "generate_event", None)
+        if generator is None:
+            raise VMSProviderError("Provider does not support event generation")
+        return await generator(
+            camera_id=camera_id,
+            event_type=event_type,
+            severity=severity,
+            title=title,
+            message=message,
+        )
+
+    # ─── Health ───────────────────────────────────────────────────────────────
+
+    async def health_check(self) -> dict:
+        """Run the provider's health check and refresh cached metadata."""
+        provider = await self.get_active_provider()
+        result = await provider.health_check()
+        await self._record_health(result)
+        return result
+
+    async def dashboard(self, event_limit: int = 10) -> dict:
+        """Aggregate the data needed by the VMS dashboard."""
+        provider = await self.get_active_provider()
+        health = await provider.health_check()
+        events = await provider.get_events(event_limit)
+        await self._record_health(health)
+        return {**health, "recent_events": events}
+
+    async def provider_info(self) -> dict:
+        """Return non-sensitive info about the active provider for diagnostics."""
+        config = await self._load_default_config()
+        if config is None:
+            return {
+                "status": "no_configuration",
+                "message": "No default VMS configuration is set",
+                "connected": False,
+            }
+        info: dict = {
+            "status": "ready",
+            "config_id": str(config.id),
+            "name": config.name,
+            "provider": config.provider,
+            "host": config.host,
+            "protocol": config.protocol,
+            "api_port": config.api_port,
+            "is_enabled": config.is_enabled,
+            "is_default": config.is_default,
+            "last_connected_at": config.last_connected_at.isoformat() if config.last_connected_at else None,
+            "last_health_check_at": config.last_health_check_at.isoformat() if config.last_health_check_at else None,
+            "last_successful_sync_at": config.last_successful_sync_at.isoformat() if config.last_successful_sync_at else None,
+            "camera_count": config.camera_count,
+            "server_version": config.server_version,
+        }
+        try:
+            provider = VMSProviderFactory.get_or_create(config)
+            cameras = await provider.get_cameras()
+            info["connected"] = True
+            info["live_camera_count"] = len(cameras)
+            info["sample_cameras"] = [
+                {"id": c.get("id"), "name": c.get("name")} for c in cameras[:5]
+            ]
+        except Exception as exc:  # noqa: BLE001 - surfaced to caller
+            info["connected"] = False
+            info["connection_error"] = str(exc)
+        return info
+
+    # ─── Sync bookkeeping ─────────────────────────────────────────────────────
+
+    async def record_successful_sync(self, camera_count: int) -> None:
+        """Persist ``last_successful_sync_at`` / ``camera_count`` on the active config."""
+        config = await self._load_default_config()
+        if config is None:
+            return
+        config.last_successful_sync_at = datetime.now(timezone.utc)
+        config.camera_count = camera_count
+        config.last_connection_error = None
+        await self.db.commit()
+
+    # ─── Private helpers ──────────────────────────────────────────────────────
+
+    async def _load_default_config(self) -> Optional[VMSConfiguration]:
+        result = await self.db.execute(
+            select(VMSConfiguration).where(
+                VMSConfiguration.is_default.is_(True),
+                VMSConfiguration.is_enabled.is_(True),
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def _load_config(self, config_id: UUID) -> Optional[VMSConfiguration]:
+        result = await self.db.execute(
+            select(VMSConfiguration).where(VMSConfiguration.id == config_id)
+        )
+        return result.scalar_one_or_none()
+
+    async def _record_health(self, result: dict) -> None:
+        """Best-effort persistence of the most recent health-check outcome."""
+        config = await self._load_default_config()
+        if config is None:
+            return
+        config.last_health_check_at = datetime.now(timezone.utc)
+        camera_count = result.get("total_cameras")
+        if isinstance(camera_count, int):
+            config.camera_count = camera_count
+        await self.db.commit()
+
+
+def get_vms_service(db: AsyncSession) -> VMSService:
+    """FastAPI dependency builder for :class:`VMSService`."""
+    return VMSService(db)
+
+
+# Measured helper for connection testing — used by ConfigurationService.
+async def measure_provider_probe(provider: VMSProvider) -> dict:
+    """Probe a provider in an isolated manner suitable for the test endpoint.
+
+    Returns a dict with non-sensitive diagnostic data:
+        - connection_status: 'ok' | 'failed' | 'timeout'
+        - authentication_status: 'ok' | 'failed' | 'unknown'
+        - camera_count: int
+        - response_time_ms: int
+        - server_info: dict
+        - cameras_sample: list[dict]  (first 5 cameras, id/name only)
+        - error: Optional[str]
+    """
+    start = time.perf_counter()
+    error: Optional[str] = None
+    cameras: list[dict] = []
+    server_info: dict = {}
+
+    try:
+        cameras = await provider.get_cameras()
+    except Exception as exc:  # noqa: BLE001 - propagated through 'error'
+        error = str(exc) or exc.__class__.__name__
+
+    try:
+        server_info = await provider.get_server_info()
+    except Exception as exc:  # noqa: BLE001
+        # Non-fatal: a provider that can list cameras but not report version
+        # still counts as a successful test.
+        logger.debug("get_server_info failed: %s", exc)
+
+    elapsed_ms = int((time.perf_counter() - start) * 1000)
+
+    if error is None:
+        connection_status = "ok"
+        authentication_status = "ok"
+    else:
+        lowered = error.lower()
+        if "auth" in lowered or "unauthor" in lowered or "401" in lowered or "403" in lowered:
+            connection_status = "ok"
+            authentication_status = "failed"
+        elif "timeout" in lowered or "timed out" in lowered:
+            connection_status = "timeout"
+            authentication_status = "unknown"
+        else:
+            connection_status = "failed"
+            authentication_status = "unknown"
+
+    return {
+        "connection_status": connection_status,
+        "authentication_status": authentication_status,
+        "camera_count": len(cameras),
+        "response_time_ms": elapsed_ms,
+        "server_info": server_info,
+        "cameras_sample": [
+            {"id": c.get("id"), "name": c.get("name")} for c in cameras[:5]
+        ],
+        "error": error,
+    }
