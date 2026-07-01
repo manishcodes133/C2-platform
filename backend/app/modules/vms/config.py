@@ -1,3 +1,125 @@
+# """
+# VMS Module Runtime Configuration
+# ================================
+# Holds only what is genuinely runtime/global:
+#     - The MediaMTX streaming-server settings (infrastructure component, not a
+#       VMS provider).
+#     - A plain dataclass shape (:class:`I2VProviderConfig`) the
+#       :class:`VMSProviderFactory` populates from a ``VMSConfiguration`` row.
+
+# VMS provider connection settings (i2V, Milestone, …) live in the database and
+# are owned exclusively by :class:`VMSConfigurationService`. There is no env-var
+# fallback and no module-level provider state.
+# """
+
+# from __future__ import annotations
+
+# import logging
+# import os
+from dataclasses import dataclass, field
+# from pathlib import Path
+
+# logger = logging.getLogger(__name__)
+
+# # ─── .env loading for MediaMTX only ───────────────────────────────────────────
+
+# try:
+#     from dotenv import load_dotenv
+
+#     _backend_dir = Path(__file__).resolve().parent.parent.parent.parent  # backend/
+#     _env_path = _backend_dir / ".env"
+#     if _env_path.exists():
+#         load_dotenv(_env_path)
+# except ImportError:  # pragma: no cover - optional dependency
+#     logger.debug("python-dotenv not installed; relying on process env")
+
+
+# # ─── MediaMTX (streaming server) ──────────────────────────────────────────────
+
+
+# @dataclass
+# class MediaMTXConfig:
+#     """Configuration for the MediaMTX streaming server.
+
+#     MediaMTX is an infrastructure component owned by the deployment, not a
+#     user-configurable VMS provider, so it is loaded once from environment.
+#     """
+
+#     api_url: str = field(default_factory=lambda: os.getenv("MEDIAMTX_API_URL", "http://localhost:9997"))
+#     webrtc_url: str = field(default_factory=lambda: os.getenv("MEDIAMTX_WEBRTC_URL", "http://localhost:8889"))
+#     hls_url: str = field(default_factory=lambda: os.getenv("MEDIAMTX_HLS_URL", "http://localhost:8888"))
+
+#     read_user: str = field(default_factory=lambda: os.getenv("MEDIAMTX_READ_USER", ""))
+#     read_pass: str = field(default_factory=lambda: os.getenv("MEDIAMTX_READ_PASS", ""))
+#     publish_user: str = field(default_factory=lambda: os.getenv("MEDIAMTX_PUBLISH_USER", ""))
+#     publish_pass: str = field(default_factory=lambda: os.getenv("MEDIAMTX_PUBLISH_PASS", ""))
+
+#     enabled: bool = field(default_factory=lambda: os.getenv("MEDIAMTX_ENABLED", "true").lower() == "true")
+#     auto_register: bool = field(default_factory=lambda: os.getenv("MEDIAMTX_AUTO_REGISTER", "true").lower() == "true")
+
+#     def get_webrtc_stream_url(self, path: str) -> str:
+#         return f"{self.webrtc_url}/{path}"
+
+#     def get_hls_stream_url(self, path: str) -> str:
+#         return f"{self.hls_url}/{path}/index.m3u8"
+
+
+# _MEDIAMTX: MediaMTXConfig | None = None
+
+
+# def get_mediamtx_config() -> MediaMTXConfig:
+#     """Return the process-wide :class:`MediaMTXConfig` (created on first call)."""
+#     global _MEDIAMTX
+#     if _MEDIAMTX is None:
+#         _MEDIAMTX = MediaMTXConfig()
+#         logger.info(
+#             "MediaMTX configured: api=%s webrtc=%s hls=%s enabled=%s",
+#             _MEDIAMTX.api_url,
+#             _MEDIAMTX.webrtc_url,
+#             _MEDIAMTX.hls_url,
+#             _MEDIAMTX.enabled,
+#         )
+#     return _MEDIAMTX
+
+
+# # ─── Provider connection shapes ───────────────────────────────────────────────
+# # These dataclasses are *populated by the factory from a DB row*. They are NEVER
+# # loaded from env, and they hold the credentials/URLs needed by an adapter.
+
+
+@dataclass
+class I2VProviderConfig:
+    """Plain connection settings for :class:`I2VProvider` / :class:`I2VClient`.
+
+    Populated by :class:`VMSProviderFactory` from a ``VMSConfiguration`` row.
+    """
+
+    http_url: str = ""
+    https_url: str = ""
+    rtsp_host: str = ""
+    rtsp_port: int = 554
+    username: str = ""
+    password: str = ""
+    verify_ssl: bool = True
+    timeout: int = 30
+    rest_base: str = "/RestService/server"
+
+    @property
+    def base_url(self) -> str:
+        """Prefer HTTPS when configured, fall back to HTTP."""
+        return self.https_url or self.http_url
+
+    def get_rtsp_url(self, camera_id: str) -> str:
+        return f"rtsp://{self.rtsp_host}:{self.rtsp_port}/{camera_id}"
+
+
+__all__ = [
+    "MediaMTXConfig",
+    "get_mediamtx_config",
+    "I2VProviderConfig",
+]
+
+
 """
 VMS Configuration
 =================

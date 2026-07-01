@@ -2,17 +2,19 @@
 I2V HTTP Client
 ===============
 Low-level HTTP client for i2V VMS REST API communication.
-Handles SSL certificates, authentication, and request/response processing.
+
+The client is **always** instantiated with an explicit
+:class:`I2VProviderConfig` — there is no env-var fallback and no module-level
+singleton. The :class:`I2VProvider` owns the client's lifecycle.
 """
 
 import logging
 import ssl
 from typing import Any, Optional
-from urllib.parse import urljoin
 
 import httpx
 
-from ..config import I2VConfig, get_i2v_config
+from ..config import I2VProviderConfig
 
 logger = logging.getLogger(__name__)
 
@@ -42,28 +44,15 @@ class I2VAPIError(I2VClientError):
 
 
 class I2VClient:
+    """HTTP client for i2V VMS REST API.
+
+    Always built from a fully-populated :class:`I2VProviderConfig`.
     """
-    HTTP client for i2V VMS REST API.
-    
-    Handles:
-    - SSL certificate verification (self-signed)
-    - Request/response logging
-    - Error handling
-    - Connection pooling
-    
-    Usage:
-        client = I2VClient()
-        cameras = await client.get("/RestService/server/GetAllCameras")
-    """
-    
-    def __init__(self, config: Optional[I2VConfig] = None):
-        """
-        Initialize i2V client.
-        
-        Args:
-            config: Optional I2VConfig. Uses global config if not provided.
-        """
-        self.config = config or get_i2v_config()
+
+    def __init__(self, config: I2VProviderConfig):
+        if config is None:
+            raise ValueError("I2VClient requires an explicit I2VProviderConfig")
+        self.config = config
         self._client: Optional[httpx.AsyncClient] = None
     
     async def _get_client(self) -> httpx.AsyncClient:
@@ -265,23 +254,3 @@ class I2VClient:
         except Exception as e:
             logger.warning(f"i2V health check failed: {e}")
             return False
-
-
-# Singleton client instance
-_i2v_client: Optional[I2VClient] = None
-
-
-def get_i2v_client() -> I2VClient:
-    """Get or create singleton i2V client instance."""
-    global _i2v_client
-    if _i2v_client is None:
-        _i2v_client = I2VClient()
-    return _i2v_client
-
-
-async def close_i2v_client() -> None:
-    """Close the singleton i2V client."""
-    global _i2v_client
-    if _i2v_client:
-        await _i2v_client.close()
-        _i2v_client = None

@@ -9,7 +9,7 @@ from sqlalchemy import select, func, literal, text ,case
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from datetime import datetime, timedelta
-from app.models import Alert
+# from app.models import Alert
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import landscape, A4

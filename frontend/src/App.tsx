@@ -34,6 +34,7 @@ const ThreatScreen  = lazy(() => import("./pages/operator/screens/ThreatScreen")
 const ForbiddenPage = lazy(() => import("./pages/ForbiddenPage"));
 const VMSDashboardPage = lazy(() => import("./modules/vms/pages/VMSDashboardPage"));
 const VMSDiagnosticsPage = lazy(() => import("./modules/vms/pages/VMSDiagnosticsPage"));
+
 const AlertDashboard = lazy(() => import("./features/alertPanel/pages/AlertDashboard"));
 const ReportingDashboard = lazy(
   () => import("./features/reporting/pages/ReportingDashboard")
@@ -167,6 +168,7 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
+
 
             <Route
               path="/operator"

@@ -28,15 +28,13 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from backend.app.models import VMSCamera
 from sqlalchemy import select
-
-from app.models import VMSCamera
-
 from app.database import AsyncSession
 
 from .provider import VMSProvider
-from .i2v_client import I2VClient, I2VClientError, get_i2v_client
-from ..config import I2VConfig, get_i2v_config
+from .i2v_client import I2VClient, I2VClientError
+from ..config import I2VProviderConfig
 
 logger = logging.getLogger(__name__)
 
@@ -71,39 +69,14 @@ class I2VProvider(VMSProvider):
     RECORDING_DIRECT_CAMERA = 5
     RECORDING_HTTP = 6
     LIVE_HTTP = 7
-    
-    def __init__(
-        self,
-        base_url: Optional[str] = None,
-        username: Optional[str] = None,
-        password: Optional[str] = None,
-        timeout: int = 30,
-        config: Optional[I2VConfig] = None,
-    ):
-        """
-        Initialize I2V provider.
-        
-        Args:
-            base_url: i2V server URL (deprecated, use config)
-            username: API username (deprecated, use config)
-            password: API password (deprecated, use config)
-            timeout: Request timeout in seconds
-            config: I2VConfig instance (preferred)
-        """
-        self.config = config or get_i2v_config()
-        
-        # Override config with explicit parameters if provided (backwards compatibility)
-        if base_url:
-            self.config.https_url = base_url
-        if username:
-            self.config.username = username
-        if password:
-            self.config.password = password
-        if timeout:
-            self.config.timeout = timeout
-        
+
+    def __init__(self, config: I2VProviderConfig):
+        """Initialize I2V provider with an explicit configuration."""
+        if config is None:
+            raise ValueError("I2VProvider requires an I2VProviderConfig")
+        self.config = config
         self._client: Optional[I2VClient] = None
-        logger.info(f"I2VProvider initialized: {self.config.base_url}")
+        logger.info("I2VProvider initialized: %s", self.config.base_url)
     
     @property
     def client(self) -> I2VClient:
@@ -145,7 +118,8 @@ class I2VProvider(VMSProvider):
         except I2VClientError as e:
             logger.error(f"Failed to get cameras from i2V: {e}")
             return []
-    
+        
+
     async def get_cameras_with_details2(self) -> list[dict]:
         """
         Get cameras with detailed info (stream URLs, credentials).
@@ -181,7 +155,42 @@ class I2VProvider(VMSProvider):
         except I2VClientError as e:
             logger.error(f"Failed to get camera details from i2V: {e}")
             return []
+    
+    # async def get_cameras_with_details(self) -> list[dict]:
+    #     """
+    #     Get cameras with detailed info (stream URLs, credentials).
 
+    #     Calls: GET /RestService/server/GetAllCameraBasicInfo
+
+    #     Returns cameras with additional stream configuration. This is a pure
+    #     provider call — no database access. The service layer (e.g.
+    #     :class:`SyncService`) is responsible for persistence.
+    #     """
+    #     try:
+    #         data = await self.client.get(f"{self.API_BASE}/GetAllCameraBasicInfo")
+
+    #         if not isinstance(data, list):
+    #             return []
+
+    #         cameras: list[dict] = []
+    #         for item in data:
+    #             camera = self._map_camera(item)
+    #             camera.update({
+    #                 "camera_stream_1": item.get("CameraStream1"),
+    #                 "camera_stream_2": item.get("CameraStream2"),
+    #                 "server_stream_1": item.get("ServerStream1"),
+    #                 "server_stream_2": item.get("ServerStream2"),
+    #                 "resource_username": item.get("ResourceUsername"),
+    #                 "resource_password": item.get("ResourcePassword"),
+    #                 "camera_category_type": item.get("CameraCategoryType"),
+    #             })
+    #             cameras.append(camera)
+
+    #         return cameras
+
+    #     except I2VClientError as e:
+    #         logger.error(f"Failed to get camera details from i2V: {e}")
+    #         return []
 
     async def get_cameras_with_details(
         self,
@@ -213,6 +222,7 @@ class I2VProvider(VMSProvider):
             }
             for camera in cameras
         ]
+
     
     async def get_camera(self, camera_id: str) -> Optional[dict]:
         """Get single camera by ResourceId."""
@@ -343,7 +353,7 @@ class I2VProvider(VMSProvider):
             if stream_url:
                 stream_url = stream_url.replace("rtsptcp://", "rtsp://")
 
-            print("!!!!!!!!!!!!!!", stream_url,"*****",stream_type)
+            logger.debug("i2V live URL resolved: camera=%s stream_type=%s", camera_id, stream_type)
             
             return {
                 "camera_id": camera_id,
@@ -760,7 +770,21 @@ class I2VProvider(VMSProvider):
             return {"error": str(e)}
     
     # ─── Health & Diagnostics ─────────────────────────────────────────────────
-    
+
+    async def get_server_info(self) -> dict:
+        """
+        Probe i2V for version metadata.
+
+        i2V's REST API does not expose a stable version endpoint. We fall back
+        to reporting the configured API base path so the UI can still surface
+        actionable identification info.
+        """
+        return {
+            "product_name": "i2V VMS",
+            "api_version": (self.config.rest_base or "").lstrip("/") or None,
+            "server_version": None,
+        }
+
     async def health_check(self) -> dict:
         """Get i2V system health status."""
         try:

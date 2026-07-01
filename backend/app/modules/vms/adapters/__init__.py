@@ -1,40 +1,39 @@
 """
-VMS Provider Factory
+VMS Adapters Package
 ====================
+Adapter layer for VMS integration. The provider-agnostic call chain is:
 
-Factory function for VMS providers. Reads VMS_PROVIDER from environment
-to determine which provider to instantiate.
+    Frontend → API Router → VMSService → VMSConfigurationService
+                                                    ↓
+                                            VMSProviderFactory.create(config)
+                                                    ↓
+                                                Provider Adapter (I2VProvider, …)
 
-Supported providers:
-- "mock" (default): MockVMSProvider for development/demo
-- "i2v": I2VProvider for i2V VMS integration
-- "milestone": MilestoneProvider for Milestone XProtect (placeholder)
+This package exports only:
+    - The abstract base :class:`VMSProvider`.
+    - The pure factory :class:`VMSProviderFactory` and its
+      :class:`VMSProviderError`.
+    - The HTTP-client exception types (used in error handling).
 
-Configuration:
-    Set VMS_PROVIDER environment variable to select provider.
-    
-    For i2V:
-        VMS_PROVIDER=i2v
-        I2V_HTTPS_URL=https://203.190.139.10:9090
-        I2V_HTTP_URL=http://203.190.139.10:8800
-        I2V_RTSP_HOST=203.190.139.10
-        I2V_RTSP_PORT=8801
-        I2V_USERNAME=admin
-        I2V_PASSWORD=secret
-        I2V_VERIFY_SSL=false
-    
-    For Milestone (future):
-        VMS_PROVIDER=milestone
-        MILESTONE_HOST=milestone-server
-        MILESTONE_USERNAME=admin
-        MILESTONE_PASSWORD=secret
-
-No frontend changes required when switching providers.
-
-IMPORTANT: MockProvider fallback has been REMOVED.
-If i2V is selected and fails to connect, an error will be raised.
-This ensures real connection issues are visible, not hidden.
+It does NOT export ``get_vms_provider``, ``get_vms_provider_sync``,
+``reset_provider``, or any env-based helper. Callers must go through
+:class:`VMSService`.
 """
+
+from .factory import VMSProviderError, VMSProviderFactory
+from .i2v_client import I2VAPIError, I2VAuthError, I2VClientError, I2VConnectionError
+from .provider import VMSProvider
+
+# __all__ = [
+#     "VMSProvider",
+#     "VMSProviderError",
+#     "VMSProviderFactory",
+#     "I2VClientError",
+#     "I2VConnectionError",
+#     "I2VAuthError",
+#     "I2VAPIError",
+# ]
+
 
 import logging
 import os
@@ -44,7 +43,7 @@ from .provider import VMSProvider
 # from .mock_provider import MockVMSProvider
 from .i2v_provider import I2VProvider
 from .milestone_provider import MilestoneProvider
-from .i2v_client import I2VClient, I2VClientError, get_i2v_client, close_i2v_client
+from .i2v_client import I2VClient, I2VClientError
 from ..config import get_vms_config, clear_vms_config_cache
 
 logger = logging.getLogger(__name__)
@@ -227,7 +226,7 @@ __all__ = [
     "VMSProviderError",
     "get_vms_provider",
     "get_provider_status",
-    "get_i2v_client",
-    "close_i2v_client",
+    # "get_i2v_client",
+    # "close_i2v_client",
     "reset_provider",
 ]

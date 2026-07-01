@@ -3,13 +3,13 @@ VMSProvider — Abstract interface for Video Management System providers.
 
 This is the core abstraction that enables provider-agnostic VMS integration.
 Implement this interface for each VMS backend:
-  - MockVMSProvider (development/demo)
   - I2VProvider (i2V VMS)
   - MilestoneProvider (Milestone XProtect)
   - ONVIFProvider (generic ONVIF cameras)
 
 The frontend and service layer never interact with provider-specific code.
-Swap providers via configuration (VMS_PROVIDER env var) without code changes.
+Configuration is database-driven (``vms_configurations`` table) and the
+factory builds the right adapter from the active row.
 """
 
 from abc import ABC, abstractmethod
@@ -23,11 +23,10 @@ class VMSProvider(ABC):
     
     All VMS providers must implement these methods. The methods return
     dictionaries for flexibility - schemas are enforced at the API layer.
-    
+
     Provider Implementations:
-    - MockVMSProvider: 50 cameras, simulated events, for development
     - I2VProvider: i2V VMS REST API integration
-    - MilestoneProvider: Milestone XProtect integration (future)
+    - MilestoneProvider: Milestone XProtect integration (placeholder)
     - ONVIFProvider: Generic ONVIF camera support (future)
     """
     
@@ -61,10 +60,19 @@ class VMSProvider(ABC):
     @abstractmethod
     async def get_cameras_with_details(self) -> list[dict]:
         pass
+        """
+        Get cameras enriched with provider-specific stream/credential metadata.
+
+        Returns the same fields as :meth:`get_cameras` plus any extras the
+        provider exposes (stream URLs, codec, secondary stream, etc.). This is
+        a pure provider call — no database access, no service-layer state.
+        """
+        ...
 
     @abstractmethod
     async def get_cameras_with_details2(self) -> list[dict]:
         pass
+
 
     @abstractmethod
     async def get_camera(self, camera_id: str) -> dict | None:
@@ -338,3 +346,17 @@ class VMSProvider(ABC):
         """
         health = await self.health_check()
         return health.get("storage", {})
+
+    async def get_server_info(self) -> dict:
+        """
+        Get reported server / API version information.
+
+        Returns a dict with optional keys (provider-dependent):
+        - server_version: str
+        - api_version: str
+        - product_name: str
+
+        Default implementation returns the static ``provider_name`` only.
+        Providers should override to expose actual remote version data.
+        """
+        return {"product_name": self.provider_name}

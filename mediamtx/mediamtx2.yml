@@ -1,8 +1,0 @@
-paths:
-  camera1:
-    source: rtsp://admin:admin@203.190.139.10:8801/3
-    sourceOnDemand: yes
-
-  camera2:
-    source: rtsp://admin:locpmcl%4012@103.208.174.98:1755/cam/realmonitor?channel=1&subtype=00&unicast=true
-    sourceOnDemand: yes

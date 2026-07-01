@@ -119,12 +119,12 @@ class CameraStatus(BaseModel):
 
 
 # ─── Legacy compatibility schemas ─────────────────────────────────────────────
-# These match the current MockVMSProvider output format for backward compatibility
+# These match the historical provider output format for backward compatibility
 
 class CameraLegacyResponse(BaseModel):
     """
     Legacy camera format for backward compatibility with existing frontend.
-    Maps to MockVMSProvider output structure.
+    Generic shape returned by every provider adapter.
     """
     id: str
     name: str

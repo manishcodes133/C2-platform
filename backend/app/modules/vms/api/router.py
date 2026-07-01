@@ -1,157 +1,135 @@
 """
 VMS API Router
 ==============
-All VMS endpoints under /api/vms/
+All VMS endpoints under ``/api/vms``.
 
-Provider-agnostic API that works with any VMSProvider implementation:
-- MockProvider (development/demo)
-- I2VProvider (i2V VMS)
-- MilestoneProvider (Milestone XProtect - future)
+Provider-agnostic by construction. Every endpoint follows the same flow:
 
-Architecture:
-- Router handles HTTP request/response
-- Services contain business logic
-- Providers interface with external VMS systems
+    Router → VMSService (or VMSConfigurationService) → AdapterFactory → Provider
+
+The router does no provider resolution, no DB access, no env reading, no
+caching. It validates the request, delegates to a service, and returns the
+response. To support a new VMS vendor, add a new adapter class and register
+it with the factory; no router change is required.
 """
+
+from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Depends, HTTPException, WebSocket, WebSocketDisconnect, Response
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from ..adapters import get_vms_provider, get_provider_status, reset_provider, VMSProviderError
-from ..services import (
-    CameraService, 
-    EventService, 
-    IncidentService,
-    get_stream_service,
-    get_mediamtx_manager,
-)
-from ..services.event_service import event_broadcaster
-from ..config import get_vms_config, validate_i2v_config
+
+from ..adapters import VMSProviderError
 from ..schemas import (
-    CameraGroupResponse,
-    CameraWithGroup,
-    EventResponse,
-    EventFilter,
-    EventAcknowledge,
     IncidentCreate,
     IncidentUpdate,
-    IncidentResponse,
-    IncidentNoteCreate,
-    IncidentNoteResponse,
     PTZCommand,
-    DashboardResponse,
-    HealthResponse,
-    StorageInfo,
-    RecordingServerInfo,
 )
+from ..schemas.configuration import (
+    SUPPORTED_PROVIDERS,
+    VMSConfigurationCreate,
+    VMSConfigurationListResponse,
+    VMSConfigurationResponse,
+    VMSConfigurationUpdate,
+    VMSConnectionTestResult,
+    VMSProviderInfo,
+)
+from ..services import (
+    CameraService,
+    EventService,
+    IncidentService,
+    VMSConfigurationService,
+    VMSService,
+    get_mediamtx_manager,
+    get_stream_service,
+)
+from ..services.event_service import event_broadcaster
+
+from app.modules.vms.adapters import get_vms_provider
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/vms", tags=["vms"])
 
-# Log provider at import time
-_startup_logged = False
-
-def _log_provider_startup():
-    """Log the active provider on first use."""
-    global _startup_logged
-    if not _startup_logged:
-        provider = get_vms_provider()
-        logger.info(f"═══════════════════════════════════════════")
-        logger.info(f"  VMS Active Provider: {getattr(provider, 'provider_name', 'unknown')}")
-        logger.info(f"═══════════════════════════════════════════")
-        _startup_logged = True
 
 
-# ─── Dependency Injection ─────────────────────────────────────────────────────
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Dependency injection — the ONLY way to obtain a provider is via VMSService.
+# ═════════════════════════════════════════════════════════════════════════════
 
 def get_camera_service(db: AsyncSession = Depends(get_db)) -> CameraService:
     return CameraService(db)
 
-def get_event_service(db: AsyncSession = Depends(get_db)) -> EventService:
+def get_vms_service_dep(db: AsyncSession = Depends(get_db)) -> VMSService:
+    return VMSService(db)
+
+
+def get_config_service_dep(db: AsyncSession = Depends(get_db)) -> VMSConfigurationService:
+    return VMSConfigurationService(db)
+
+
+def get_camera_service_dep(db: AsyncSession = Depends(get_db)) -> CameraService:
+    return CameraService(db)
+
+
+def get_event_service_dep(db: AsyncSession = Depends(get_db)) -> EventService:
     return EventService(db)
 
-def get_incident_service(db: AsyncSession = Depends(get_db)) -> IncidentService:
+
+def get_incident_service_dep(db: AsyncSession = Depends(get_db)) -> IncidentService:
     return IncidentService(db)
 
 
-# ─── Camera Endpoints ─────────────────────────────────────────────────────────
+def _raise_provider_unavailable(exc: VMSProviderError) -> None:
+    """Translate a provider error to a uniform 503 response."""
+    raise HTTPException(
+        status_code=503,
+        detail={
+            "error": "VMS provider not available",
+            "message": str(exc),
+            "hint": "Configure a VMS provider in Admin → Assets → VMS",
+        },
+    )
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Cameras
+# ═════════════════════════════════════════════════════════════════════════════
+
 
 # @router.get("/cameras")
 # async def list_cameras(
-#     group_id: Optional[str] = Query(default=None),
 #     status: Optional[str] = Query(default=None),
-#     db: AsyncSession = Depends(get_db),
+#     service: VMSService = Depends(get_vms_service_dep),
 # ):
-#     """
-#     Get all cameras.
-    
-#     Returns cameras from the configured VMS provider.
-#     """
-#     _log_provider_startup()  # Log provider on first camera request
-    
+#     """List cameras from the active VMS configuration."""
 #     try:
-#         provider = get_vms_provider()
-#         logger.info(f"Fetching cameras from provider: {getattr(provider, 'provider_name', 'unknown')}")
-        
-#         # cameras = await provider.get_cameras()
-#         cameras = await provider.get_cameras_with_details()
-#         # logger.info(f"Retrieved {len(cameras)} cameras")
-        
-#         # # Apply filters if provided
-#         # if group_id:
-#         #     cameras = [c for c in cameras if c.get("group_id") == group_id]
-#         # if status:
-#         #     cameras = [c for c in cameras if c.get("status") == status]
-        
-#         # return cameras
-
-#         # TEMP: only return these two cameras
-#         # cameras = [
-#         #     c for c in cameras
-#         #     if str(c.get("id")) in ["1312", "1313"]
-#         # ]
-
-#         # if group_id:
-#         #     cameras = [c for c in cameras if c.get("group_id") == group_id]
-
-#         if status:
-#             cameras = [c for c in cameras if c.get("is_connected") == True]
-#             print("uuuuuuuuuuu", [c.get("is_connected") for c in cameras])
-
-#         # print("cameras", cameras[:4])
-
-#         return cameras[:4]
-    
-    # except VMSProviderError as e:
-    #     logger.error(f"VMS Provider Error: {e}")
-    #     raise HTTPException(
-    #         status_code=503,
-    #         detail={
-    #             "error": "VMS provider initialization failed",
-    #             "message": str(e),
-    #             "provider": get_provider_status().get("configured_provider"),
-    #         }
-    #     )
-    # except Exception as e:
-    #     logger.error(f"Failed to fetch cameras: {e}")
-    #     raise HTTPException(status_code=500, detail=f"Failed to fetch cameras: {str(e)}")
-
+#         cameras = await service.list_cameras_with_details()
+#     except VMSProviderError as exc:
+#         _raise_provider_unavailable(exc)
+#     if status:
+#         cameras = [c for c in cameras if c.get("is_connected") is True]
+#     return cameras
 
 import time
-from fastapi import Depends, Query
-from sqlalchemy.ext.asyncio import AsyncSession
-
 CAMERA_CACHE = []
 CAMERA_CACHE_TIME = 0
 CACHE_TTL = 30  # seconds
-
 
 @router.get("/cameras")
 async def list_cameras(
@@ -179,283 +157,156 @@ async def list_cameras(
             if c.get("is_connected") is True
         ]
 
-    return cameras[:4]
+    return cameras
 
 
 @router.get("/cameras/{camera_id}")
-async def get_camera(camera_id: str):
+async def get_camera(
+    camera_id: str,
+    service: VMSService = Depends(get_vms_service_dep),
+):
     """Get a single camera by ID."""
-    provider = get_vms_provider()
-    camera = await provider.get_camera(camera_id)
-    
+    try:
+        camera = await service.get_camera(camera_id)
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
     if not camera:
         raise HTTPException(status_code=404, detail="Camera not found")
-    
     return camera
 
 
 @router.get("/cameras/{camera_id}/status")
-async def get_camera_status(camera_id: str):
+async def get_camera_status(
+    camera_id: str,
+    service: VMSService = Depends(get_vms_service_dep),
+):
     """Get real-time status of a camera."""
-    provider = get_vms_provider()
-    return await provider.get_camera_status(camera_id)
+    try:
+        return await service.get_camera_status(camera_id)
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
 
 
-# ─── Streaming Endpoints ──────────────────────────────────────────────────────
-
-# @router.post("/cameras/{camera_id}/live")
-# async def get_live_stream(
-#     camera_id: str,
-#     stream_type: int = Query(default=0, ge=0, le=7, description="i2V stream type (0=RTSP TCP, 7=HTTP)"),
-# ):
-#     """
-#     Get live stream URL for a camera.
-    
-#     Returns stream URL and authentication token.
-#     For i2V, supports stream types 0-7:
-#     - 0: Live RTSP TCP
-#     - 1: Live RTSP
-#     - 2: Live Direct Camera
-#     - 3: Recording RTSP TCP
-#     - 4: Recording RTSP
-#     - 5: Recording Direct Camera
-#     - 6: Recording HTTP
-#     - 7: Live HTTP
-#     """
-#     provider = get_vms_provider()
-    
-#     # Try provider-specific live stream
-#     if hasattr(provider, 'get_live_stream'):
-#         result = await provider.get_live_stream(camera_id, stream_type)
-#     else:
-#         result = await provider.get_live_stream(camera_id)
-    
-#     if "error" in result:
-#         raise HTTPException(status_code=404, detail=result["error"])
-    
-#     return result
+# ═════════════════════════════════════════════════════════════════════════════
+# Streaming
+# ═════════════════════════════════════════════════════════════════════════════
 
 
 @router.post("/cameras/{camera_id}/live")
 async def get_live_stream(
     camera_id: str,
-    db: AsyncSession = Depends(get_db),
+    service: VMSService = Depends(get_vms_service_dep),
 ):
-    """
-    Get live stream URL directly from DB.
-    """
+    """Return a live stream descriptor for the camera."""
+    try:
+        return await service.get_live_stream(camera_id)
+    except VMSProviderError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
 
-    result = await db.execute(
-        text("""
-            SELECT
-                id,
-                name,
-                stream_url,
-                server_stream_1,
-                server_stream_2,
-                resource_username,
-                resource_password
-            FROM vms_cameras
-            WHERE id = :camera_id
-        """),
-        {"camera_id": camera_id},
-    )
-
-    camera = result.mappings().first()
-
-    if not camera:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Camera {camera_id} not found"
-        )
-
-
-    print("CAMERA DATA:", camera)
-
-    stream_url = (
-        camera["server_stream_1"]
-        or camera["stream_url"]
-    )
-
-    if not stream_url:
-        raise HTTPException(
-            status_code=404,
-            detail="No stream URL available"
-        )
-
-    return {
-        "camera_id": str(camera["id"]),
-        "camera_name": camera["name"],
-        "stream_url": stream_url,
-        "protocol": "RTSP",
-        "token": None,
-        "expires_in": None,
-    }
-
-# @router.post("/cameras/{camera_id}/live")
-# async def get_live_stream(camera_id: str):
-
-#     provider = get_vms_provider()
-
-#     try:
-#         cameras = await provider.get_cameras_with_details()
-
-#         camera = next(
-#             (
-#                 c for c in cameras
-#                 if str(c.get("id")) == str(camera_id)
-#             ),
-#             None,
-#         )
-
-#         if not camera:
-#             raise HTTPException(
-#                 status_code=404,
-#                 detail=f"Camera {camera_id} not found",
-#             )
-
-#         extra_data = camera.get("extra_data", {})
-
-#         stream_url = (
-#             camera.get("server_stream_1")
-#             or extra_data.get("server_stream_1")
-#             or camera.get("camera_stream_1")
-#             or extra_data.get("camera_stream_1")
-#             or camera.get("stream_url")
-#         )
-
-#         print("CAMERA =", camera_id)
-#         print("STREAM URL =", stream_url)
-
-#         if not stream_url:
-#             raise HTTPException(
-#                 status_code=404,
-#                 detail=f"No stream URL available for camera {camera_id}",
-#             )
-
-#         stream_url = stream_url.replace("rtsptcp://", "rtsp://")
-
-#         return {
-#             "camera_id": camera_id,
-#             "stream_url": stream_url,
-#             "protocol": "RTSP",
-#         }
-
-#     except HTTPException:
-#         raise
-
-#     except Exception as e:
-#         raise HTTPException(
-#             status_code=500,
-#             detail=str(e),
-#         )
 
 @router.get("/cameras/{camera_id}/stream")
 async def get_stream_urls(camera_id: str):
-    """
-    Get all streaming URLs for a camera (WebRTC, HLS).
-    
-    Returns URLs for MediaMTX transcoded streams.
-    """
+    """All MediaMTX streaming URLs (WebRTC + HLS) for a camera."""
     stream_service = get_stream_service()
     return await stream_service.get_stream(camera_id)
 
 
 @router.post("/cameras/{camera_id}/stream/webrtc")
 async def create_webrtc_session(camera_id: str):
-    """
-    Create a WebRTC streaming session.
-    
-    Returns WHEP URL and ICE servers for WebRTC negotiation.
-    """
+    """Create a WebRTC streaming session."""
     stream_service = get_stream_service()
     return await stream_service.create_webrtc_session(camera_id)
 
 
 @router.get("/cameras/{camera_id}/stream/health")
 async def get_stream_health(camera_id: str):
-    """Get health status of a camera's stream."""
+    """Per-camera MediaMTX stream health."""
     stream_service = get_stream_service()
     return await stream_service.get_stream_health(camera_id)
 
 
-# ─── Snapshot Endpoints ───────────────────────────────────────────────────────
+@router.get("/streams/health")
+async def streams_health():
+    """Aggregate MediaMTX streaming health."""
+    stream_service = get_stream_service()
+    return await stream_service.get_all_stream_health()
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Snapshots
+# ═════════════════════════════════════════════════════════════════════════════
+
 
 @router.get("/cameras/{camera_id}/snapshot")
 async def get_snapshot(
     camera_id: str,
     format: str = Query(default="url", pattern="^(url|base64|raw)$"),
+    service: VMSService = Depends(get_vms_service_dep),
 ):
-    """
-    Capture a snapshot from the camera.
-    
-    Args:
-        camera_id: Camera identifier
-        format: Response format (url, base64, or raw)
-    """
-    provider = get_vms_provider()
-    
-    camera = await provider.get_camera(camera_id)
+    """Capture a snapshot from the camera."""
+    try:
+        camera = await service.get_camera(camera_id)
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
     if not camera:
         raise HTTPException(status_code=404, detail="Camera not found")
-    
+
     now = datetime.now(timezone.utc)
-    
+
     if format == "base64":
         try:
-            base64_data = await provider.get_snapshot_base64(camera_id)
-            return {
-                "camera_id": camera_id,
-                "captured_at": now.isoformat(),
-                "format": "jpeg",
-                "base64": base64_data,
-            }
-        except Exception as e:
-            logger.error(f"Failed to get base64 snapshot: {e}")
-            raise HTTPException(status_code=500, detail=str(e))
-    
-    elif format == "raw":
-        try:
-            image_bytes = await provider.get_snapshot(camera_id)
-            return Response(
-                content=image_bytes,
-                media_type="image/jpeg",
-                headers={"Content-Disposition": f'attachment; filename="snapshot_{camera_id}_{now.strftime("%Y%m%d%H%M%S")}.jpg"'},
-            )
-        except Exception as e:
-            logger.error(f"Failed to get raw snapshot: {e}")
-            raise HTTPException(status_code=500, detail=str(e))
-    
-    else:
-        # URL format (default)
+            base64_data = await service.get_snapshot_base64(camera_id)
+        except Exception as exc:  # noqa: BLE001 - surfaced as 500
+            logger.error("Snapshot base64 failed: %s", exc)
+            raise HTTPException(status_code=500, detail=str(exc))
         return {
             "camera_id": camera_id,
-            "snapshot_url": f"/api/vms/cameras/{camera_id}/snapshot?format=raw",
             "captured_at": now.isoformat(),
             "format": "jpeg",
+            "base64": base64_data,
         }
 
+    if format == "raw":
+        try:
+            image_bytes = await service.get_snapshot(camera_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("Snapshot raw failed: %s", exc)
+            raise HTTPException(status_code=500, detail=str(exc))
+        filename = f"snapshot_{camera_id}_{now.strftime('%Y%m%d%H%M%S')}.jpg"
+        return Response(
+            content=image_bytes,
+            media_type="image/jpeg",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
-# ─── Recording & Playback Endpoints ───────────────────────────────────────────
+    return {
+        "camera_id": camera_id,
+        "snapshot_url": f"/api/vms/cameras/{camera_id}/snapshot?format=raw",
+        "captured_at": now.isoformat(),
+        "format": "jpeg",
+    }
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Recordings, playback, exports
+# ═════════════════════════════════════════════════════════════════════════════
+
 
 @router.get("/cameras/{camera_id}/recordings")
 async def get_recordings(
     camera_id: str,
-    start: str = Query(default=None, description="ISO 8601 start time"),
-    end: str = Query(default=None, description="ISO 8601 end time"),
+    start: Optional[str] = Query(default=None, description="ISO 8601 start time"),
+    end: Optional[str] = Query(default=None, description="ISO 8601 end time"),
+    service: VMSService = Depends(get_vms_service_dep),
 ):
-    """
-    Get recording segments for a camera within a time range.
-    
-    Defaults to last 12 hours if no range specified.
-    """
-    provider = get_vms_provider()
+    """Recording segments for a camera in a time range (default: last 12h)."""
     now = datetime.now(timezone.utc)
-    
-    s = datetime.fromisoformat(start) if start else now - timedelta(hours=12)
-    e = datetime.fromisoformat(end) if end else now
-    
-    return await provider.get_recordings(camera_id, s, e)
+    start_dt = datetime.fromisoformat(start) if start else now - timedelta(hours=12)
+    end_dt = datetime.fromisoformat(end) if end else now
+    try:
+        return await service.get_recordings(camera_id, start_dt, end_dt)
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
 
 
 @router.post("/cameras/{camera_id}/playback")
@@ -463,22 +314,17 @@ async def get_playback_url(
     camera_id: str,
     start: str = Query(..., description="ISO 8601 start time"),
     end: str = Query(..., description="ISO 8601 end time"),
+    service: VMSService = Depends(get_vms_service_dep),
 ):
-    """
-    Get playback URL for a time range.
-    
-    Uses i2V EventPlaybackUrl API.
-    """
-    provider = get_vms_provider()
-    
-    s = datetime.fromisoformat(start)
-    e = datetime.fromisoformat(end)
-    
-    url = await provider.get_playback_url(camera_id, s, e)
-    
+    """Playback URL for a time range."""
+    start_dt = datetime.fromisoformat(start)
+    end_dt = datetime.fromisoformat(end)
+    try:
+        url = await service.get_playback_url(camera_id, start_dt, end_dt)
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
     if not url:
         raise HTTPException(status_code=404, detail="Playback URL not available")
-    
     return {
         "camera_id": camera_id,
         "playback_url": url,
@@ -487,207 +333,154 @@ async def get_playback_url(
     }
 
 
-# ─── Export Endpoints ─────────────────────────────────────────────────────────
-
 @router.post("/exports")
 async def create_export(
     camera_id: str = Query(...),
     start: str = Query(..., description="ISO 8601 start time"),
     end: str = Query(..., description="ISO 8601 end time"),
     format: str = Query(default="mp4", pattern="^(mp4|avi|mkv)$"),
+    service: VMSService = Depends(get_vms_service_dep),
 ):
     """Create a recording export job."""
-    provider = get_vms_provider()
-    
-    s = datetime.fromisoformat(start)
-    e = datetime.fromisoformat(end)
-    
-    return await provider.export_recording(camera_id, s, e, format)
+    start_dt = datetime.fromisoformat(start)
+    end_dt = datetime.fromisoformat(end)
+    try:
+        return await service.export_recording(camera_id, start_dt, end_dt, format)
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
 
 
 @router.get("/exports/{export_id}")
-async def get_export_status(export_id: str):
-    """Get status of an export job."""
-    provider = get_vms_provider()
-    
-    if hasattr(provider, 'get_export_status'):
-        return await provider.get_export_status(export_id)
-    
-    return {"id": export_id, "status": "unknown"}
+async def get_export_status(
+    export_id: str,
+    service: VMSService = Depends(get_vms_service_dep),
+):
+    """Status of an export job."""
+    try:
+        return await service.get_export_status(export_id)
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
 
 
 @router.delete("/exports/{export_id}")
-async def cancel_export(export_id: str):
+async def cancel_export(
+    export_id: str,
+    service: VMSService = Depends(get_vms_service_dep),
+):
     """Cancel an export job."""
-    provider = get_vms_provider()
-    
-    if hasattr(provider, 'cancel_export'):
-        success = await provider.cancel_export(export_id)
-        return {"id": export_id, "cancelled": success}
-    
-    raise HTTPException(status_code=501, detail="Export cancellation not supported")
+    try:
+        cancelled = await service.cancel_export(export_id)
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
+    if not cancelled:
+        raise HTTPException(status_code=501, detail="Export cancellation not supported")
+    return {"id": export_id, "cancelled": True}
 
 
-# ─── PTZ Control Endpoints ────────────────────────────────────────────────────
+# ═════════════════════════════════════════════════════════════════════════════
+# PTZ
+# ═════════════════════════════════════════════════════════════════════════════
+
 
 @router.post("/cameras/{camera_id}/ptz")
 async def ptz_control(
     camera_id: str,
     command: PTZCommand,
+    service: VMSService = Depends(get_vms_service_dep),
 ):
-    """
-    Control PTZ camera movement.
-    
-    Actions:
-    - move: Continuous movement with pan/tilt/zoom speeds
-    - stop: Stop all movement
-    - absolute: Move to absolute position
-    - home: Return to home position
-    - preset: Go to or save preset
-    """
-    provider = get_vms_provider()
-    
-    # Check if camera supports PTZ
-    camera = await provider.get_camera(camera_id)
-    if not camera:
-        raise HTTPException(status_code=404, detail="Camera not found")
-    
-    if not camera.get("ptz_capable"):
-        raise HTTPException(status_code=400, detail="Camera does not support PTZ")
-    
-    # Execute PTZ command
-    result = await provider.ptz(
-        camera_id,
-        action=command.action,
-        pan=command.pan,
-        tilt=command.tilt,
-        zoom=command.zoom,
-        preset_id=command.preset_id,
-        preset_name=command.preset_name,
-    )
-    
-    return result
+    """PTZ control with explicit action and parameters."""
+    try:
+        if not await service.ptz_supported(camera_id):
+            raise HTTPException(status_code=400, detail="Camera does not support PTZ")
+        return await service.ptz(
+            camera_id,
+            action=command.action,
+            pan=command.pan,
+            tilt=command.tilt,
+            zoom=command.zoom,
+            preset_id=command.preset_id,
+            preset_name=command.preset_name,
+        )
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
 
 
-# Individual PTZ direction endpoints for i2V compatibility
+def _ptz_endpoint(action: str):
+    """Build a thin PTZ direction endpoint that delegates to the service."""
 
-@router.post("/cameras/{camera_id}/ptz/up")
-async def ptz_up(camera_id: str):
-    """Move camera up."""
-    provider = get_vms_provider()
-    return await provider.ptz(camera_id, "up")
+    async def handler(
+        camera_id: str,
+        service: VMSService = Depends(get_vms_service_dep),
+    ):
+        try:
+            return await service.ptz(camera_id, action)
+        except VMSProviderError as exc:
+            _raise_provider_unavailable(exc)
 
-
-@router.post("/cameras/{camera_id}/ptz/down")
-async def ptz_down(camera_id: str):
-    """Move camera down."""
-    provider = get_vms_provider()
-    return await provider.ptz(camera_id, "down")
-
-
-@router.post("/cameras/{camera_id}/ptz/left")
-async def ptz_left(camera_id: str):
-    """Move camera left."""
-    provider = get_vms_provider()
-    return await provider.ptz(camera_id, "left")
+    handler.__name__ = f"ptz_{action.replace('-', '_')}"
+    return handler
 
 
-@router.post("/cameras/{camera_id}/ptz/right")
-async def ptz_right(camera_id: str):
-    """Move camera right."""
-    provider = get_vms_provider()
-    return await provider.ptz(camera_id, "right")
-
-
-@router.post("/cameras/{camera_id}/ptz/up-left")
-async def ptz_up_left(camera_id: str):
-    """Move camera up-left."""
-    provider = get_vms_provider()
-    return await provider.ptz(camera_id, "up-left")
-
-
-@router.post("/cameras/{camera_id}/ptz/up-right")
-async def ptz_up_right(camera_id: str):
-    """Move camera up-right."""
-    provider = get_vms_provider()
-    return await provider.ptz(camera_id, "up-right")
-
-
-@router.post("/cameras/{camera_id}/ptz/down-left")
-async def ptz_down_left(camera_id: str):
-    """Move camera down-left."""
-    provider = get_vms_provider()
-    return await provider.ptz(camera_id, "down-left")
-
-
-@router.post("/cameras/{camera_id}/ptz/down-right")
-async def ptz_down_right(camera_id: str):
-    """Move camera down-right."""
-    provider = get_vms_provider()
-    return await provider.ptz(camera_id, "down-right")
-
-
-@router.post("/cameras/{camera_id}/ptz/stop")
-async def ptz_stop(camera_id: str):
-    """Stop camera movement."""
-    provider = get_vms_provider()
-    return await provider.ptz(camera_id, "stop")
-
-
-@router.post("/cameras/{camera_id}/ptz/zoom-in")
-async def ptz_zoom_in(camera_id: str):
-    """Zoom camera in."""
-    provider = get_vms_provider()
-    return await provider.ptz(camera_id, "zoom-in")
-
-
-@router.post("/cameras/{camera_id}/ptz/zoom-out")
-async def ptz_zoom_out(camera_id: str):
-    """Zoom camera out."""
-    provider = get_vms_provider()
-    return await provider.ptz(camera_id, "zoom-out")
-
-
-@router.post("/cameras/{camera_id}/ptz/zoom-stop")
-async def ptz_zoom_stop(camera_id: str):
-    """Stop camera zoom."""
-    provider = get_vms_provider()
-    return await provider.ptz(camera_id, "zoom-stop")
-
-
-@router.post("/cameras/{camera_id}/ptz/home")
-async def ptz_home(camera_id: str):
-    """Move camera to home position."""
-    provider = get_vms_provider()
-    return await provider.ptz(camera_id, "home")
+# Register every direction endpoint via the same generator.
+for _action in (
+    "up",
+    "down",
+    "left",
+    "right",
+    "up-left",
+    "up-right",
+    "down-left",
+    "down-right",
+    "stop",
+    "zoom-in",
+    "zoom-out",
+    "zoom-stop",
+    "home",
+):
+    router.post(f"/cameras/{{camera_id}}/ptz/{_action}")(_ptz_endpoint(_action))
 
 
 @router.get("/cameras/{camera_id}/ptz/presets")
-async def get_ptz_presets(camera_id: str):
+async def get_ptz_presets(
+    camera_id: str,
+    service: VMSService = Depends(get_vms_service_dep),
+):
     """Get PTZ presets for a camera."""
-    provider = get_vms_provider()
-    return await provider.ptz_get_presets(camera_id)
+    try:
+        return await service.ptz_get_presets(camera_id)
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
 
 
 @router.post("/cameras/{camera_id}/ptz/preset/{preset_id}")
-async def goto_ptz_preset(camera_id: str, preset_id: str):
+async def goto_ptz_preset(
+    camera_id: str,
+    preset_id: str,
+    service: VMSService = Depends(get_vms_service_dep),
+):
     """Go to a PTZ preset."""
-    provider = get_vms_provider()
-    return await provider.ptz(camera_id, "preset", preset_id=preset_id)
+    try:
+        return await service.ptz(camera_id, "preset", preset_id=preset_id)
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
 
 
 @router.get("/cameras/{camera_id}/ptz/status")
-async def get_ptz_status(camera_id: str):
-    """Get current PTZ status/position."""
-    provider = get_vms_provider()
-    
-    if hasattr(provider, 'ptz_get_status'):
-        return await provider.ptz_get_status(camera_id)
-    
-    return {"camera_id": camera_id, "status": "unknown"}
+async def get_ptz_status(
+    camera_id: str,
+    service: VMSService = Depends(get_vms_service_dep),
+):
+    """Current PTZ status / position."""
+    try:
+        return await service.ptz_get_status(camera_id)
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
 
 
-# ─── Event Endpoints ──────────────────────────────────────────────────────────
+# ═════════════════════════════════════════════════════════════════════════════
+# Events
+# ═════════════════════════════════════════════════════════════════════════════
+
 
 @router.get("/events")
 async def list_events(
@@ -696,16 +489,13 @@ async def list_events(
     event_type: Optional[str] = Query(default=None),
     severity: Optional[str] = Query(default=None),
     acknowledged: Optional[bool] = Query(default=None),
+    service: VMSService = Depends(get_vms_service_dep),
 ):
-    """
-    Get recent VMS events.
-    
-    Supports filtering by camera, type, severity, and acknowledgment status.
-    """
-    provider = get_vms_provider()
-    events = await provider.get_events(limit)
-    
-    # Apply filters
+    """Recent VMS events with optional filters."""
+    try:
+        events = await service.get_events(limit)
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
     if camera_id:
         events = [e for e in events if e.get("camera_id") == camera_id]
     if event_type:
@@ -714,7 +504,6 @@ async def list_events(
         events = [e for e in events if e.get("severity") == severity]
     if acknowledged is not None:
         events = [e for e in events if e.get("acknowledged") == acknowledged]
-    
     return events
 
 
@@ -722,14 +511,15 @@ async def list_events(
 async def acknowledge_event(
     event_id: str,
     user_id: str = Query(default="system"),
+    service: VMSService = Depends(get_vms_service_dep),
 ):
     """Acknowledge an event."""
-    provider = get_vms_provider()
-    result = await provider.acknowledge_event(event_id, user_id)
-    
+    try:
+        result = await service.acknowledge_event(event_id, user_id)
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
     if "error" in result:
         raise HTTPException(status_code=404, detail=result["error"])
-    
     return result
 
 
@@ -740,486 +530,207 @@ async def generate_event(
     severity: str = Query(default="INFO"),
     title: str = Query(...),
     message: Optional[str] = Query(default=None),
+    service: VMSService = Depends(get_vms_service_dep),
 ):
-    """
-    Generate a custom event.
-    
-    Uses i2V GenerateEvent API.
-    """
-    provider = get_vms_provider()
-    
-    if hasattr(provider, 'generate_event'):
-        return await provider.generate_event(
+    """Generate a custom event."""
+    try:
+        return await service.generate_event(
             camera_id=camera_id,
             event_type=event_type,
             severity=severity,
             title=title,
             message=message,
         )
-    
-    raise HTTPException(status_code=501, detail="Event generation not supported")
+    except VMSProviderError as exc:
+        # 501 is the appropriate response if the provider can't generate events.
+        raise HTTPException(status_code=501, detail=str(exc))
 
 
-# ─── Incident Endpoints ───────────────────────────────────────────────────────
+# ═════════════════════════════════════════════════════════════════════════════
+# Incidents (DB-backed — IncidentService)
+# ═════════════════════════════════════════════════════════════════════════════
+
 
 @router.get("/incidents")
 async def list_incidents(
     status: Optional[str] = Query(default=None),
     severity: Optional[str] = Query(default=None),
     limit: int = Query(default=50, le=200),
+    service: IncidentService = Depends(get_incident_service_dep),
 ):
-    """
-    Get incidents.
-    
-    Incidents are escalated events requiring investigation.
-    """
-    provider = get_vms_provider()
-    
-    # Get incidents from provider
-    try:
-        from ..adapters.mock_provider import _INCIDENTS
-        incidents = _INCIDENTS
-        
-        # Apply filters
-        if status:
-            incidents = [i for i in incidents if i.get("status") == status]
-        if severity:
-            incidents = [i for i in incidents if i.get("severity") == severity]
-        
-        return incidents[:limit]
-    except ImportError:
-        return []
+    """List incidents from the database."""
+    return await service.get_incidents(status=status, severity=severity, limit=limit)
 
 
 @router.post("/incidents")
 async def create_incident(
     data: IncidentCreate,
-    service: IncidentService = Depends(get_incident_service),
+    service: IncidentService = Depends(get_incident_service_dep),
 ):
-    """Create a new incident from an event or manual entry."""
+    """Create a new incident."""
     return await service.create_incident(data)
 
 
 @router.get("/incidents/{incident_id}")
-async def get_incident(incident_id: str):
+async def get_incident(
+    incident_id: UUID,
+    service: IncidentService = Depends(get_incident_service_dep),
+):
     """Get a single incident by ID."""
-    try:
-        from ..adapters.mock_provider import _INCIDENTS
-        incident = next((i for i in _INCIDENTS if i["id"] == incident_id), None)
-        if not incident:
-            raise HTTPException(status_code=404, detail="Incident not found")
-        return incident
-    except ImportError:
+    incident = await service.get_incident(incident_id)
+    if not incident:
         raise HTTPException(status_code=404, detail="Incident not found")
+    return incident
 
 
 @router.patch("/incidents/{incident_id}")
 async def update_incident(
-    incident_id: str,
+    incident_id: UUID,
     data: IncidentUpdate,
+    service: IncidentService = Depends(get_incident_service_dep),
 ):
     """Update incident status, assignment, or details."""
-    try:
-        from ..adapters.mock_provider import _INCIDENTS
-        incident = next((i for i in _INCIDENTS if i["id"] == incident_id), None)
-        if not incident:
-            raise HTTPException(status_code=404, detail="Incident not found")
-        
-        # Update fields
-        update_data = data.model_dump(exclude_unset=True)
-        for key, value in update_data.items():
-            if key != "camera_ids":
-                incident[key] = value
-        
-        return incident
-    except ImportError:
+    incident = await service.update_incident(incident_id, data)
+    if not incident:
         raise HTTPException(status_code=404, detail="Incident not found")
+    return incident
 
 
-# ─── Group & Hierarchy Endpoints ──────────────────────────────────────────────
+# ═════════════════════════════════════════════════════════════════════════════
+# Groups & hierarchy
+# ═════════════════════════════════════════════════════════════════════════════
+
 
 @router.get("/groups")
-async def list_groups():
-    """
-    Get camera groups/sectors.
-    
-    Groups organize cameras by location or function.
-    """
-    provider = get_vms_provider()
-    
-    try:
-        from ..adapters.mock_provider import GROUPS
-        return GROUPS
-    except ImportError:
-        return []
+async def list_groups(
+    service: CameraService = Depends(get_camera_service_dep),
+):
+    """Camera groups stored locally."""
+    return await service.get_groups()
 
 
 @router.get("/hierarchy")
-async def get_camera_hierarchy():
-    """
-    Get hierarchical camera structure.
-    
-    For i2V: Management Server → Recording Server → Camera
-    """
-    provider = get_vms_provider()
-    
-    if hasattr(provider, 'get_cameras_by_management_server'):
-        return await provider.get_cameras_by_management_server()
-    
-    # Fallback: flat group structure
-    groups = await list_groups()
-    cameras = await provider.get_cameras()
-    
-    return {
-        "groups": groups,
-        "cameras": cameras,
-    }
+async def get_camera_hierarchy(
+    service: VMSService = Depends(get_vms_service_dep),
+    camera_service: CameraService = Depends(get_camera_service_dep),
+):
+    """Hierarchical camera structure. Falls back to flat list."""
+    try:
+        management = await service.get_management_servers()
+        if management:
+            return management
+        cameras = await service.list_cameras()
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
+    groups = await camera_service.get_groups()
+    return {"groups": [g.model_dump() for g in groups], "cameras": cameras}
 
 
 @router.get("/hierarchy/management-servers")
-async def get_management_servers():
-    """Get cameras grouped by management server."""
-    provider = get_vms_provider()
-    
-    if hasattr(provider, 'get_cameras_by_management_server'):
-        return await provider.get_cameras_by_management_server()
-    
-    return {}
+async def get_management_servers(
+    service: VMSService = Depends(get_vms_service_dep),
+):
+    """Cameras grouped by management server."""
+    try:
+        return await service.get_management_servers()
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
 
 
 @router.get("/hierarchy/recording-servers")
-async def get_recording_servers():
-    """Get cameras grouped by recording server."""
-    provider = get_vms_provider()
-    
-    if hasattr(provider, 'get_cameras_by_recording_server'):
-        return await provider.get_cameras_by_recording_server()
-    
-    return {}
+async def get_recording_servers(
+    service: VMSService = Depends(get_vms_service_dep),
+):
+    """Cameras grouped by recording server."""
+    try:
+        return await service.get_recording_servers()
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
 
 
-# ─── Dashboard & Health ───────────────────────────────────────────────────────
+# ═════════════════════════════════════════════════════════════════════════════
+# Dashboard, health, provider info
+# ═════════════════════════════════════════════════════════════════════════════
+
 
 @router.get("/dashboard")
-async def dashboard():
-    """
-    Get aggregated dashboard data.
-    
-    Includes:
-    - Health metrics
-    - Recent events
-    - Active incidents count
-    - Storage status
-    """
-    provider = get_vms_provider()
-    
-    health = await provider.health_check()
-    events = await provider.get_events(10)
-    
-    return {
-        **health,
-        "recent_events": events,
-    }
+async def dashboard(
+    service: VMSService = Depends(get_vms_service_dep),
+):
+    """Aggregated VMS dashboard data."""
+    try:
+        return await service.dashboard()
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
 
 
 @router.get("/health")
-async def health():
-    """
-    Get VMS system health status.
-    
-    Returns camera counts, storage status, and service health.
-    """
-    provider = get_vms_provider()
-    return await provider.health_check()
+async def health(
+    service: VMSService = Depends(get_vms_service_dep),
+):
+    """VMS health check from the active provider."""
+    try:
+        return await service.health_check()
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
 
-
-@router.get("/streams/health")
-async def streams_health():
-    """Get MediaMTX streaming health."""
-    stream_service = get_stream_service()
-    return await stream_service.get_all_stream_health()
-
-
-# ─── Provider Status Endpoint ─────────────────────────────────────────────────
 
 @router.get("/provider")
-async def get_provider_info():
-    """
-    Get current VMS provider status.
-    
-    Returns detailed information about:
-    - Configured provider (from VMS_PROVIDER env var)
-    - Active provider instance
-    - Connection status
-    - Configuration details (non-sensitive)
-    
-    Use this endpoint to verify the correct provider is active.
-    """
-    status = get_provider_status()
-    
-    # Try to get connection status
-    try:
-        provider = get_vms_provider()
-        cameras = await provider.get_cameras()
-        status["connected"] = True
-        status["camera_count"] = len(cameras)
-        status["sample_cameras"] = [
-            {"id": c.get("id"), "name": c.get("name")}
-            for c in cameras[:5]
-        ]
-    except VMSProviderError as e:
-        status["connected"] = False
-        status["connection_error"] = str(e)
-    except Exception as e:
-        status["connected"] = False
-        status["connection_error"] = f"Connection test failed: {str(e)}"
-    
-    return status
+async def get_provider_info(
+    service: VMSService = Depends(get_vms_service_dep),
+):
+    """Non-sensitive snapshot of the active provider."""
+    return await service.provider_info()
 
 
 @router.post("/provider/reset")
-async def reset_provider_endpoint():
-    """
-    Reset the VMS provider instance.
-    
-    This will:
-    1. Clear the provider singleton
-    2. Clear the config cache
-    3. Force re-initialization on next request
-    
-    Use this after changing VMS configuration.
-    """
-    reset_provider()
-    return {
-        "status": "reset",
-        "message": "Provider and config cache cleared. Next request will reinitialize.",
-    }
-
-
-@router.get("/provider/config")
-async def get_provider_config():
-    """
-    Get current VMS configuration (non-sensitive).
-    
-    Shows what configuration values are being used.
-    Useful for debugging .env loading issues.
-    """
-    config = get_vms_config()
-    validation = validate_i2v_config()
-    
-    return {
-        "provider": config.provider,
-        "i2v": {
-            "https_url": config.i2v.https_url,
-            "http_url": config.i2v.http_url,
-            "base_url": config.i2v.base_url,
-            "rtsp_host": config.i2v.rtsp_host,
-            "rtsp_port": config.i2v.rtsp_port,
-            "username": config.i2v.username,
-            "password_set": bool(config.i2v.password),
-            "verify_ssl": config.i2v.verify_ssl,
-            "timeout": config.i2v.timeout,
-        },
-        "mediamtx": {
-            "api_url": config.mediamtx.api_url,
-            "webrtc_url": config.mediamtx.webrtc_url,
-            "hls_url": config.mediamtx.hls_url,
-            "enabled": config.mediamtx.enabled,
-            "auto_register": config.mediamtx.auto_register,
-        },
-        "sync": {
-            "interval_seconds": config.sync_interval_seconds,
-            "auto_sync_on_startup": config.auto_sync_on_startup,
-        },
-        "validation": validation,
-    }
-
-
-# ─── MediaMTX Management Endpoints ────────────────────────────────────────────
-
-@router.get("/mediamtx/health")
-async def mediamtx_health():
-    """
-    Get MediaMTX server health status.
-    
-    Returns:
-    - Connection status
-    - Number of registered paths
-    - Number of active streams
-    """
-    mediamtx = get_mediamtx_manager()
-    return await mediamtx.health_check()
-
-
-@router.get("/mediamtx/paths")
-async def list_mediamtx_paths():
-    """
-    List all registered MediaMTX paths.
-    
-    Returns list of paths with:
-    - name: Path name
-    - source: RTSP source URL
-    - ready: Whether stream is active
-    - readers: Number of connected viewers
-    """
-    mediamtx = get_mediamtx_manager()
-    paths = await mediamtx.list_paths()
-    
-    return {
-        "paths": [
-            {
-                "name": p.name,
-                "source": p.source,
-                "ready": p.ready,
-                "readers": p.readers,
-                "bytes_received": p.bytes_received,
-                "webrtc_url": mediamtx.get_webrtc_url(p.name),
-                "whep_url": mediamtx.get_whep_url(p.name),
-                "hls_url": mediamtx.get_hls_url(p.name),
-            }
-            for p in paths
-        ],
-        "total": len(paths),
-        "ready": sum(1 for p in paths if p.ready),
-    }
-
-
-@router.post("/mediamtx/paths")
-async def add_mediamtx_path(
-    name: str = Query(..., description="Path name (e.g., 'camera_101')"),
-    source: str = Query(..., description="RTSP source URL"),
-    on_demand: bool = Query(default=True, description="Start source on first reader"),
+async def reset_provider_cache(
+    service: VMSService = Depends(get_vms_service_dep),
 ):
-    """
-    Add a new stream path to MediaMTX.
-    
-    This registers an RTSP source that MediaMTX will proxy.
-    
-    Example:
-        POST /api/vms/mediamtx/paths?name=camera_101&source=rtsp://admin:pass@192.168.1.100/stream
-    """
-    mediamtx = get_mediamtx_manager()
-    
-    if not mediamtx.enabled:
-        raise HTTPException(status_code=503, detail="MediaMTX is disabled")
-    
-    success = await mediamtx.add_path(name, source, source_on_demand=on_demand)
-    
-    if success:
-        return {
-            "status": "created",
-            "path": name,
-            "source": source,
-            "webrtc_url": mediamtx.get_webrtc_url(name),
-            "whep_url": mediamtx.get_whep_url(name),
-            "hls_url": mediamtx.get_hls_url(name),
-        }
-    else:
-        raise HTTPException(status_code=500, detail="Failed to add path to MediaMTX")
+    """Drop the cached provider so the next call rebuilds it."""
+    service.invalidate_cache()
+    return {"status": "reset"}
 
 
-@router.delete("/mediamtx/paths/{name}")
-async def remove_mediamtx_path(name: str):
-    """
-    Remove a stream path from MediaMTX.
-    """
-    mediamtx = get_mediamtx_manager()
-    
-    if not mediamtx.enabled:
-        raise HTTPException(status_code=503, detail="MediaMTX is disabled")
-    
-    success = await mediamtx.remove_path(name)
-    
-    return {
-        "status": "removed" if success else "not_found",
-        "path": name,
-    }
+# ═════════════════════════════════════════════════════════════════════════════
+# Sync
+# ═════════════════════════════════════════════════════════════════════════════
 
 
-@router.get("/mediamtx/paths/{name}")
-async def get_mediamtx_path(name: str):
-    """
-    Get details of a specific MediaMTX path.
-    """
-    mediamtx = get_mediamtx_manager()
-    
-    if not mediamtx.enabled:
-        raise HTTPException(status_code=503, detail="MediaMTX is disabled")
-    
-    path = await mediamtx.get_path(name)
-    
-    if not path:
-        raise HTTPException(status_code=404, detail=f"Path '{name}' not found")
-    
-    return {
-        "name": path.name,
-        "source": path.source,
-        "ready": path.ready,
-        "readers": path.readers,
-        "bytes_received": path.bytes_received,
-        "webrtc_url": mediamtx.get_webrtc_url(path.name),
-        "whep_url": mediamtx.get_whep_url(path.name),
-        "hls_url": mediamtx.get_hls_url(path.name),
-    }
+# @router.post("/sync")
+# async def sync_cameras(
+#     cameras: CameraService = Depends(get_camera_service_dep),
+#     service: VMSService = Depends(get_vms_service_dep),
+# ):
+#     """Sync cameras from the active VMS provider to the local database.
 
+#     Also registers each camera with MediaMTX so live streams are publishable.
+#     """
+#     try:
+#         provider_cameras = await service.list_cameras_with_details()
+#     except VMSProviderError as exc:
+#         _raise_provider_unavailable(exc)
 
-@router.post("/mediamtx/paths/{name}/test")
-async def test_mediamtx_path(name: str):
-    """
-    Test a MediaMTX path by checking if it's ready.
-    
-    Returns stream URLs and readiness status.
-    """
-    mediamtx = get_mediamtx_manager()
-    
-    if not mediamtx.enabled:
-        raise HTTPException(status_code=503, detail="MediaMTX is disabled")
-    
-    path = await mediamtx.get_path(name)
-    
-    if not path:
-        raise HTTPException(status_code=404, detail=f"Path '{name}' not found")
-    
-    return {
-        "name": path.name,
-        "ready": path.ready,
-        "readers": path.readers,
-        "test_urls": {
-            "webrtc_player": f"http://localhost:8889/{path.name}",
-            "whep_endpoint": mediamtx.get_whep_url(path.name),
-            "hls_playlist": mediamtx.get_hls_url(path.name),
-            "rtsp_stream": f"rtsp://localhost:8554/{path.name}",
-        },
-        "hint": "Open webrtc_player URL in browser to test playback",
-    }
+#     config = await service.get_active_configuration()
+#     provider_name = config.provider if config else "unknown"
 
+#     db_stats = await cameras.sync_from_provider(
+#         provider_name=provider_name,
+#         provider_cameras=provider_cameras,
+#     )
 
-# ─── WebSocket ────────────────────────────────────────────────────────────────
+#     stream_service = get_stream_service()
+#     stream_stats = await stream_service.mediamtx.register_cameras(provider_cameras)
 
-@router.websocket("/ws/events")
-async def vms_events_websocket(websocket: WebSocket):
-    """
-    WebSocket endpoint for real-time VMS events.
-    
-    Broadcasts:
-    - New camera events
-    - Camera status changes
-    - Incident updates
-    """
-    await event_broadcaster.connect(websocket)
-    try:
-        while True:
-            # Keep connection alive, handle client messages
-            data = await websocket.receive_text()
-            logger.debug(f"WS received: {data}")
-    except WebSocketDisconnect:
-        event_broadcaster.disconnect(websocket)
-    except Exception as e:
-        logger.error(f"WebSocket error: {e}")
-        event_broadcaster.disconnect(websocket)
+#     await service.record_successful_sync(camera_count=len(provider_cameras))
 
+#     return {
+#         "status": "success",
+#         "provider": provider_name,
+#         "database": db_stats,
+#         "streams": stream_stats,
+#     }
 
-# ─── Camera Sync Endpoint ─────────────────────────────────────────────────────
 
 @router.post("/sync")
 async def sync_cameras(
@@ -1264,6 +775,190 @@ async def sync_cameras(
         "streams1": stream_stats,
     }
 
+
+# ═════════════════════════════════════════════════════════════════════════════
+# MediaMTX (streaming-server infrastructure)
+# ═════════════════════════════════════════════════════════════════════════════
+
+
+@router.get("/mediamtx/health")
+async def mediamtx_health():
+    """MediaMTX server health."""
+    return await get_mediamtx_manager().health_check()
+
+
+@router.get("/mediamtx/paths")
+async def list_mediamtx_paths():
+    """All registered MediaMTX paths."""
+    mediamtx = get_mediamtx_manager()
+    paths = await mediamtx.list_paths()
+    return {
+        "paths": [
+            {
+                "name": p.name,
+                "source": p.source,
+                "ready": p.ready,
+                "readers": p.readers,
+                "bytes_received": p.bytes_received,
+                "webrtc_url": mediamtx.get_webrtc_url(p.name),
+                "whep_url": mediamtx.get_whep_url(p.name),
+                "hls_url": mediamtx.get_hls_url(p.name),
+            }
+            for p in paths
+        ],
+        "total": len(paths),
+        "ready": sum(1 for p in paths if p.ready),
+    }
+
+
+@router.post("/mediamtx/paths")
+async def add_mediamtx_path(
+    name: str = Query(...),
+    source: str = Query(...),
+    on_demand: bool = Query(default=True),
+):
+    """Register a new stream path with MediaMTX."""
+    mediamtx = get_mediamtx_manager()
+    if not mediamtx.enabled:
+        raise HTTPException(status_code=503, detail="MediaMTX is disabled")
+    if not await mediamtx.add_path(name, source, source_on_demand=on_demand):
+        raise HTTPException(status_code=500, detail="Failed to add path to MediaMTX")
+    return {
+        "status": "created",
+        "path": name,
+        "source": source,
+        "webrtc_url": mediamtx.get_webrtc_url(name),
+        "whep_url": mediamtx.get_whep_url(name),
+        "hls_url": mediamtx.get_hls_url(name),
+    }
+
+
+@router.delete("/mediamtx/paths/{name}")
+async def remove_mediamtx_path(name: str):
+    """Remove a MediaMTX stream path."""
+    mediamtx = get_mediamtx_manager()
+    if not mediamtx.enabled:
+        raise HTTPException(status_code=503, detail="MediaMTX is disabled")
+    removed = await mediamtx.remove_path(name)
+    return {"status": "removed" if removed else "not_found", "path": name}
+
+
+@router.get("/mediamtx/paths/{name}")
+async def get_mediamtx_path(name: str):
+    """Single MediaMTX path details."""
+    mediamtx = get_mediamtx_manager()
+    if not mediamtx.enabled:
+        raise HTTPException(status_code=503, detail="MediaMTX is disabled")
+    path = await mediamtx.get_path(name)
+    if not path:
+        raise HTTPException(status_code=404, detail=f"Path '{name}' not found")
+    return {
+        "name": path.name,
+        "source": path.source,
+        "ready": path.ready,
+        "readers": path.readers,
+        "bytes_received": path.bytes_received,
+        "webrtc_url": mediamtx.get_webrtc_url(path.name),
+        "whep_url": mediamtx.get_whep_url(path.name),
+        "hls_url": mediamtx.get_hls_url(path.name),
+    }
+
+
+@router.post("/mediamtx/paths/{name}/test")
+async def test_mediamtx_path(name: str):
+    """Probe a MediaMTX path."""
+    mediamtx = get_mediamtx_manager()
+    if not mediamtx.enabled:
+        raise HTTPException(status_code=503, detail="MediaMTX is disabled")
+    path = await mediamtx.get_path(name)
+    if not path:
+        raise HTTPException(status_code=404, detail=f"Path '{name}' not found")
+    return {
+        "name": path.name,
+        "ready": path.ready,
+        "readers": path.readers,
+        "urls": {
+            "whep": mediamtx.get_whep_url(path.name),
+            "hls": mediamtx.get_hls_url(path.name),
+            "webrtc": mediamtx.get_webrtc_url(path.name),
+        },
+    }
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# WebSocket — real-time VMS events
+# ═════════════════════════════════════════════════════════════════════════════
+
+
+@router.websocket("/ws/events")
+async def vms_events_websocket(websocket: WebSocket):
+    """Broadcast real-time VMS events (camera status, incidents, …)."""
+    await event_broadcaster.connect(websocket)
+    try:
+        while True:
+            data = await websocket.receive_text()
+            logger.debug("VMS WS received: %s", data)
+    except WebSocketDisconnect:
+        event_broadcaster.disconnect(websocket)
+    except Exception as exc:  # noqa: BLE001
+        logger.error("VMS WS error: %s", exc)
+        event_broadcaster.disconnect(websocket)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Configuration CRUD (Admin → Assets → VMS)
+# ═════════════════════════════════════════════════════════════════════════════
+
+
+# @router.get("/configurations", response_model=VMSConfigurationListResponse)
+# async def list_configurations(
+#     service: VMSConfigurationService = Depends(get_config_service_dep),
+# ):
+#     """
+#     Sync cameras from provider to database and MediaMTX.
+    
+#     This endpoint triggers a sync operation that:
+#     1. Fetches all cameras from the configured VMS provider
+#     2. Creates/updates cameras in the local database
+#     3. Creates camera groups as needed
+#     4. Registers streams with MediaMTX
+#     """
+#     print("Syncing cameras from provider...")
+#     provider = get_vms_provider()
+#     stream_service = get_stream_service()
+
+#     # print(",,,",stream_service)
+    
+#     # Get cameras from provider
+#     # provider_cameras = await provider.get_cameras()
+
+#     provider_cameras = await provider.get_cameras_with_details2()
+
+#     print("***********",provider_cameras[:4])
+    
+#     # Sync to database
+#     db_stats = await service.sync_from_provider(
+#         provider_name=getattr(provider, 'provider_name', 'mock'),
+#         provider_cameras=provider_cameras,
+#     )
+    
+#     # Register with MediaMTX
+#     stream_stats = await stream_service.mediamtx.register_cameras(provider_cameras)
+    
+#     return {
+#         "status": "success",
+#         "provider": getattr(provider, 'provider_name', 'mock'),
+#         "database": db_stats,
+#         "streams1": stream_stats,
+#     }
+
+
+@router.get("/configurations", response_model=VMSConfigurationListResponse)
+async def list_configurations(
+    service: VMSConfigurationService = Depends(get_config_service_dep),
+):
+    """List all VMS configurations (passwords never included)."""
+    return await service.list_configurations()
 
 @router.get("/test-connection")
 async def test_provider_connection():
@@ -1316,3 +1011,95 @@ async def test_provider_connection():
             }
     
     return result
+    """List all VMS configurations (passwords never included)."""
+    return await service.list_configurations()
+
+
+@router.get("/configurations/{config_id}", response_model=VMSConfigurationResponse)
+async def get_configuration(
+    config_id: UUID,
+    service: VMSConfigurationService = Depends(get_config_service_dep),
+):
+    """Get a single configuration."""
+    config = await service.get_configuration(config_id)
+    if not config:
+        raise HTTPException(status_code=404, detail="Configuration not found")
+    return config
+
+
+@router.post("/configurations", response_model=VMSConfigurationResponse, status_code=201)
+async def create_configuration(
+    data: VMSConfigurationCreate,
+    service: VMSConfigurationService = Depends(get_config_service_dep),
+    vms_service: VMSService = Depends(get_vms_service_dep),
+):
+    """Create a configuration."""
+    try:
+        created = await service.create_configuration(data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    vms_service.invalidate_cache()
+    return created
+
+
+@router.put("/configurations/{config_id}", response_model=VMSConfigurationResponse)
+async def update_configuration(
+    config_id: UUID,
+    data: VMSConfigurationUpdate,
+    service: VMSConfigurationService = Depends(get_config_service_dep),
+    vms_service: VMSService = Depends(get_vms_service_dep),
+):
+    """Update a configuration."""
+    try:
+        config = await service.update_configuration(config_id, data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not config:
+        raise HTTPException(status_code=404, detail="Configuration not found")
+    vms_service.invalidate_cache(str(config_id))
+    return config
+
+
+@router.delete("/configurations/{config_id}")
+async def delete_configuration(
+    config_id: UUID,
+    service: VMSConfigurationService = Depends(get_config_service_dep),
+    vms_service: VMSService = Depends(get_vms_service_dep),
+):
+    """Delete a configuration. Default is auto-reassigned if applicable."""
+    if not await service.delete_configuration(config_id):
+        raise HTTPException(status_code=404, detail="Configuration not found")
+    vms_service.invalidate_cache(str(config_id))
+    return {"status": "deleted", "id": str(config_id)}
+
+
+@router.post("/configurations/{config_id}/test", response_model=VMSConnectionTestResult)
+async def test_configuration(
+    config_id: UUID,
+    service: VMSConfigurationService = Depends(get_config_service_dep),
+):
+    """Run a rich connection test against a configuration."""
+    return await service.test_connection(config_id)
+
+
+@router.post(
+    "/configurations/{config_id}/set-default",
+    response_model=VMSConfigurationResponse,
+)
+async def set_default_configuration(
+    config_id: UUID,
+    service: VMSConfigurationService = Depends(get_config_service_dep),
+    vms_service: VMSService = Depends(get_vms_service_dep),
+):
+    """Set a configuration as the default."""
+    config = await service.set_default(config_id)
+    if not config:
+        raise HTTPException(status_code=404, detail="Configuration not found")
+    vms_service.invalidate_cache()
+    return config
+
+
+@router.get("/providers", response_model=list[VMSProviderInfo])
+async def list_providers():
+    """List every VMS provider type the backend can speak to."""
+    return SUPPORTED_PROVIDERS

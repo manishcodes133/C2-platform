@@ -81,12 +81,16 @@ class MilestoneProvider(VMSProvider):
         """Connect to Milestone server."""
         raise NotImplementedError(
             "Milestone integration not yet implemented. "
-            "Use MockVMSProvider for development or I2VProvider for i2V VMS."
+            "Use I2VProvider for i2V VMS."
         )
     
     async def get_cameras(self) -> list[dict]:
         """Get all cameras from Milestone."""
         raise NotImplementedError("Milestone: get_cameras not implemented")
+
+    async def get_cameras_with_details(self) -> list[dict]:
+        """Get cameras with stream details from Milestone."""
+        raise NotImplementedError("Milestone: get_cameras_with_details not implemented")
     
     async def get_camera(self, camera_id: str) -> dict | None:
         """Get single camera from Milestone."""

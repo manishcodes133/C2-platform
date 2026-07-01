@@ -14,7 +14,7 @@ from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from ..models import VMSCamera, VMSCameraGroup
+from app.models import VMSCamera, VMSCameraGroup
 from ..schemas import (
     CameraCreate, CameraUpdate, CameraResponse, CameraStatus,
     CameraGroupCreate, CameraGroupResponse, CameraWithGroup,

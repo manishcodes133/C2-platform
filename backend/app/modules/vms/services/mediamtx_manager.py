@@ -70,8 +70,6 @@ class MediaMTXManager:
         """
         self.config = config or get_mediamtx_config()
         self._client: Optional[httpx.AsyncClient] = None
-
-        self.path_counter = 0
     
     @property
     def enabled(self) -> bool:
@@ -134,18 +132,12 @@ class MediaMTXManager:
                 path_config["readUser"] = self.config.read_user
                 path_config["readPass"] = self.config.read_pass
 
+            logger.info("Registering MediaMTX path: name=%s source=%s", name, source)
 
-            print(
-                f"REGISTERING PATH={name} SOURCE={source},, {self.path_counter}"
-            ) 
-
-            self.path_counter += 1
-
-            if self.path_counter < 5:
-                response = await client.post(
-                    f"/v3/config/paths/add/{name}",
-                    json=path_config,
-                )
+            response = await client.post(
+                f"/v3/config/paths/add/{name}",
+                json=path_config,
+            )
             
             
             if response.status_code in (200, 201):
@@ -348,7 +340,6 @@ class MediaMTXManager:
         Returns:
             WHEP endpoint URL for WebRTC negotiation
         """
-        print("$$$$$$$$$$$$$$$", f"{self.config.webrtc_url}/{path}/whep")
         return f"{self.config.webrtc_url}/{path}/whep"
     
     # ─── Health ───────────────────────────────────────────────────────────────
