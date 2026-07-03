@@ -203,12 +203,17 @@ export const vmsPlaybackUrl = (cameraId: string, start: string, end: string) =>
 
 export const vmsCreateExport = (
   cameraId: string,
-  start: string,
-  end: string,
-  format: "mp4" | "avi" | "mkv" = "mp4"
+  startTime: number,
+  endTime: number,
+  fileFormat: "mp4" | "avi" | "mkv" = "mp4"
 ) =>
-  axios.post<VMSExport>("/api/vms/exports", null, {
-    params: { camera_id: cameraId, start, end, format },
+  axios.post("/api/vms/exports", null, {
+    params: {
+      cameraId,
+      startTime,
+      EndTime: endTime,
+      fileFormat,
+    },
   });
 
 export const vmsExportStatus = (exportId: string) =>

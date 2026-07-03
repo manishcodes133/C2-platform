@@ -28,6 +28,9 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from fastapi import params
+from requests import get
+
 from app.models import VMSCamera
 from sqlalchemy import select
 from app.database import AsyncSession
@@ -487,44 +490,64 @@ class I2VProvider(VMSProvider):
     
     async def export_recording(
         self,
-        camera_id: str,
-        start: datetime,
-        end: datetime,
-        format: str = "mp4",
+        # camera_id: str,
+        # start: datetime,
+        # end: datetime,
+        # format: str = "mp4",
+        cameraId: str,
+        startTime: int,
+        EndTime: int,
+        fileFormat: str,
     ) -> dict:
         """
         Start a recording export job.
         
         Calls: GET /RestService/server/GetExportVideoUrl
+
         """
-        try:
-            params = {
-                "ResourceId": camera_id,
-                "StartTime": start.isoformat(),
-                "EndTime": end.isoformat(),
-                "Format": format,
+
+        str1=int(startTime.timestamp())
+        str2=int(EndTime.timestamp())
+        params = {
+
+                "cameraId": cameraId,
+                "startTime": str1,
+                "EndTime": str2,
+                "fileFormat": fileFormat,
             }
-            data = await self.client.get(f"{self.API_BASE}/GetExportVideoUrl", params=params)
+        
+        data = await self.client.get(f"{self.client.config.base_url}{self.API_BASE}/GetExportVideoUrl", params=params)
+
+        try:
             
-            export_id = data.get("ExportId", data.get("JobId", f"export_{camera_id}_{start.timestamp()}"))
+            
+            export_id = data.get("ExportId", data.get("JobId", f"export_{cameraId}_{startTime.timestamp()}"))
+
+     
+            export_url = data.get("ExportedVideoUrl")
+            export_url = export_url.replace("8732", "8734")
+
             
             return {
                 "id": str(export_id),
-                "camera_id": camera_id,
-                "start": start.isoformat(),
-                "end": end.isoformat(),
-                "format": format,
+                "camera_id": cameraId,
+                "start": int(startTime.timestamp()),
+                "end": int(EndTime.timestamp()),
+                "format": fileFormat,
                 "status": "processing",
-                "export_url": data.get("Url"),
+                "ExportedVideoUrl": export_url,
+                "IsSuccess": data.get("IsSuccess"),
             }
             
         except I2VClientError as e:
             logger.error(f"Failed to start export: {e}")
+            # data = await self.client.get(f"{self.API_BASE}/GetExportVideoUrl", params=params)
             return {
-                "id": f"export_{camera_id}_{start.timestamp()}",
-                "camera_id": camera_id,
+                "id": f"export_{cameraId}_{startTime.timestamp()}",
+                "camera_id": cameraId,
                 "status": "failed",
                 "error": str(e),
+                # "export_url": print("@@@@@@@@@@@@",data.get("Url"))
             }
     
     async def get_export_status(self, export_id: str) -> dict:

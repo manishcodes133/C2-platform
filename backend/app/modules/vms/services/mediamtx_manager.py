@@ -124,7 +124,9 @@ class MediaMTXManager:
             
             path_config = {
                 "source": source,
-                "sourceOnDemand": source_on_demand,
+                "sourceProtocol": "tcp",
+                # "sourceOnDemand": source_on_demand,
+                "sourceOnDemand": False,
             }
             
             # Add authentication if configured

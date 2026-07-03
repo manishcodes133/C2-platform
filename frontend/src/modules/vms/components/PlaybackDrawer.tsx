@@ -79,38 +79,117 @@ export default function PlaybackDrawer({
     setTime((t) => Math.max(0, Math.min(24, t + delta / 3600))); // delta in seconds
   };
  
+  // const exportClip = async () => {
+  //   try {
+  //     setExportLoading(true);
+ 
+  //     // Convert selected date & time to Unix timestamps
+  //     const startTime = Math.floor(
+  //       new Date(`${exportStartDate}T${exportStartTime}:00`).getTime() / 1000,
+  //     );
+ 
+  //     const endTime = Math.floor(
+  //       new Date(`${exportEndDate}T${exportEndTime}:00`).getTime() / 1000,
+  //     );
+ 
+  //     // This is the payload/format your backend expects
+  //     const exportId = `${camera.id}?cameraId=${camera.id}&startTime=${startTime}&EndTime=${endTime}&fileFormat=mp4`;
+ 
+  //     const { data } = await vmsCreateExport(
+  //       camera.id,
+  //       startTime.toString(),
+  //       endTime.toString(),
+  //       "mp4",
+  //     );
+ 
+  //     console.log(data);
+  //     console.log(typeof data);
+  //   } catch (error) {
+  //     console.error("Export failed:", error);
+  //     alert("Unable to export clip");
+  //   } finally {
+  //     setExportLoading(false);
+  //   }
+  // };
+
   const exportClip = async () => {
-    try {
-      setExportLoading(true);
- 
-      // Convert selected date & time to Unix timestamps
-      const startTime = Math.floor(
-        new Date(`${exportStartDate}T${exportStartTime}:00`).getTime() / 1000,
-      );
- 
-      const endTime = Math.floor(
-        new Date(`${exportEndDate}T${exportEndTime}:00`).getTime() / 1000,
-      );
- 
-      // This is the payload/format your backend expects
-      const exportId = `${camera.id}?cameraId=${camera.id}&startTime=${startTime}&EndTime=${endTime}&fileFormat=mp4`;
- 
-      const { data } = await vmsCreateExport(
-        camera.id,
-        startTime.toString(),
-        endTime.toString(),
-        "mp4",
-      );
- 
-      console.log(data);
-      console.log(typeof data);
-    } catch (error) {
-      console.error("Export failed:", error);
-      alert("Unable to export clip");
-    } finally {
-      setExportLoading(false);
+  try {
+    setExportLoading(true);
+
+    const startTime = Math.floor(
+      new Date(`${exportStartDate}T${exportStartTime}:00`).getTime() / 1000
+    );
+
+    const endTime = Math.floor(
+      new Date(`${exportEndDate}T${exportEndTime}:00`).getTime() / 1000
+    );
+
+    const { data } = await vmsCreateExport(
+      camera.id,
+      startTime.toString(),
+      endTime.toString(),
+      "mp4"
+    );
+
+    console.log(data);
+
+    // if (data.IsSuccess && data.ExportedVideoUrl) {
+    //   const link = document.createElement("a");
+    //   link.href = data.ExportedVideoUrl;
+    //   link.download = `${camera.name}_${data.ExportId}.mp4`; // optional
+    //   document.body.appendChild(link);
+    //   link.click();
+    //   document.body.removeChild(link);
+
+
+    // if (data.IsSuccess && data.ExportedVideoUrl) {
+    //   const response = await fetch(data.ExportedVideoUrl);
+
+    //   if (!response.ok) {
+    //     throw new Error("Failed to download file");
+    //   }
+
+    //   const blob = await response.blob();
+    //   const url = window.URL.createObjectURL(blob);
+
+    //   const link = document.createElement("a");
+    //   link.href = url;
+    //   link.download = `${data.ExportId}.mp4`;
+
+    //   document.body.appendChild(link);
+    //   link.click();
+    //   document.body.removeChild(link);
+
+    //   window.URL.revokeObjectURL(url);
+
+
+    // if (data.IsSuccess && data.ExportedVideoUrl) {
+    //   const link = document.createElement("a");
+    //   link.href = data.ExportedVideoUrl;
+    //   link.setAttribute("download", `${data.ExportId}.mp4`);
+    //   document.body.appendChild(link);
+    //   link.click();
+    //   document.body.removeChild(link);
+
+    if (data.IsSuccess) {
+      const downloadUrl =
+        `http://localhost:8000/api/vms/download?url=` +
+        encodeURIComponent(data.ExportedVideoUrl);
+
+      window.location.href = downloadUrl;
+    
+
+
+    } else {
+      alert(data.ErrorMessage || "Export failed");
     }
-  };
+  } catch (error) {
+    console.error("Export failed:", error);
+    alert("Unable to export clip");
+  } finally {
+    setExportLoading(false);
+  }
+};
  
   return (
     <>
