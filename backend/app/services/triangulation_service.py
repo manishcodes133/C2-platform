@@ -1,6 +1,7 @@
 from itertools import combinations
 from math import radians, sin, cos, atan2, degrees
 from datetime import datetime, timezone
+import numpy as np
 
 LAST_CENTROID = None
 
@@ -194,6 +195,55 @@ def centroid_changed(new_centroid):
         LAST_CENTROID = new_centroid
 
     return changed
+
+
+def triangulate_least_squares(stations):
+    """
+    Least-squares triangulation using all stations.
+    """
+
+    if len(stations) < 3:
+        return None
+
+    A = []
+    b = []
+
+    for s in stations:
+
+        theta = radians(float(s["DOA"]))
+
+        x = float(s["lon"])
+        y = float(s["lat"])
+
+        dx = sin(theta)
+        dy = cos(theta)
+
+        # Unit normal vector to bearing
+        nx = -dy
+        ny = dx
+
+        A.append([nx, ny])
+
+        b.append(nx * x + ny * y)
+
+    A = np.asarray(A)
+    b = np.asarray(b)
+
+    solution, residuals, rank, singular = np.linalg.lstsq(
+        A,
+        b,
+        rcond=None,
+    )
+
+    lon = float(solution[0])
+    lat = float(solution[1])
+
+    return {
+        "lat": lat,
+        "lon": lon,
+        "residual": residuals.tolist(),
+        "rank": int(rank),
+    }
 # =========================================================
 # Main triangulation engine
 # =========================================================
@@ -261,68 +311,81 @@ def triangulate():
         print("❌ NOT ENOUGH STATIONS")
         return None
 
-    intersections = []
+    # intersections = []
 
-    # ---------------------------------------------
-    # Pairwise intersections
-    # ---------------------------------------------
+    # # ---------------------------------------------
+    # # Pairwise intersections
+    # # ---------------------------------------------
 
-    for a, b in combinations(stations, 2):
+    # for a, b in combinations(stations, 2):
 
-        print(
-            "🔀 PAIR:",
-            a["system_id"],
-            b["system_id"]
-        )
+    #     print(
+    #         "🔀 PAIR:",
+    #         a["system_id"],
+    #         b["system_id"]
+    #     )
 
-        angle_diff = abs(
-            float(a["DOA"])
-            - float(b["DOA"])
-        )
+    #     angle_diff = abs(
+    #         float(a["DOA"])
+    #         - float(b["DOA"])
+    #     )
 
-        angle_diff = min(
-            angle_diff,
-            360 - angle_diff,
-        )
+    #     angle_diff = min(
+    #         angle_diff,
+    #         360 - angle_diff,
+    #     )
 
-        print("📐 ANGLE DIFF:", angle_diff)
+    #     print("📐 ANGLE DIFF:", angle_diff)
 
-        if angle_diff < MIN_CROSS_ANGLE_DEG:
-            print("⚠️ PARALLEL SKIPPED")
-            continue
+    #     if angle_diff < MIN_CROSS_ANGLE_DEG:
+    #         print("⚠️ PARALLEL SKIPPED")
+    #         continue
 
-        pt = intersect_bearings(a, b)
+    #     pt = intersect_bearings(a, b)
 
-        print("📍 INTERSECTION:", pt)
+    #     print("📍 INTERSECTION:", pt)
 
-        if pt:
-            intersections.append(pt)
+    #     if pt:
+    #         intersections.append(pt)
 
-    # ---------------------------------------------
-    # No intersections
-    # ---------------------------------------------
+    # # ---------------------------------------------
+    # # No intersections
+    # # ---------------------------------------------
 
-    if not intersections:
-        print("❌ NO INTERSECTIONS")
+    # if not intersections:
+    #     print("❌ NO INTERSECTIONS")
+    #     return None
+
+    best_point = triangulate_least_squares(stations)
+
+    if best_point is None:
         return None
+
+    centroid = {
+        "lat": best_point["lat"],
+        "lon": best_point["lon"],
+    }
+
+    intersections = [centroid]
+        
 
     # ---------------------------------------------
     # Centroid
     # ---------------------------------------------
 
-    centroid = {
-        "lat": (
-            sum(p["lat"] for p in intersections)
-            / len(intersections)
-        ),
+    # centroid = {
+    #     "lat": (
+    #         sum(p["lat"] for p in intersections)
+    #         / len(intersections)
+    #     ),
 
-        "lon": (
-            sum(p["lon"] for p in intersections)
-            / len(intersections)
-        ),
-    }
+    #     "lon": (
+    #         sum(p["lon"] for p in intersections)
+    #         / len(intersections)
+    #     ),
+    # }
 
-    print("🎯 CENTROID:", centroid)
+    # print("🎯 CENTROID:", centroid)
 
     # if not centroid_changed(centroid):
 
@@ -336,30 +399,37 @@ def triangulate():
     # Ellipse
     # ---------------------------------------------
 
-    lats = [p["lat"] for p in intersections]
-    lons = [p["lon"] for p in intersections]
+    # lats = [p["lat"] for p in intersections]
+    # lons = [p["lon"] for p in intersections]
 
-    lat_spread = max(lats) - min(lats)
-    lon_spread = max(lons) - min(lons)
+    # lat_spread = max(lats) - min(lats)
+    # lon_spread = max(lons) - min(lons)
 
-    major_axis_m = (
-        max(lat_spread, lon_spread)
-        * 111000
-        * 1.8
-    )
+    # major_axis_m = (
+    #     max(lat_spread, lon_spread)
+    #     * 111000
+    #     * 1.8
+    # )
 
-    minor_axis_m = (
-        min(lat_spread, lon_spread)
-        * 111000
-        * 1.2
-    )
+    # minor_axis_m = (
+    #     min(lat_spread, lon_spread)
+    #     * 111000
+    #     * 1.2
+    # )
 
-    dx = lons[-1] - lons[0]
-    dy = lats[-1] - lats[0]
+    # dx = lons[-1] - lons[0]
+    # dy = lats[-1] - lats[0]
 
-    angle_deg = degrees(
-        atan2(dy, dx)
-    )
+    # angle_deg = degrees(
+    #     atan2(dy, dx)
+    # )
+
+    residuals = best_point["residual"]
+
+    if len(residuals) > 0:
+        sigma = (residuals[0] / max(1, len(stations) - 2)) ** 0.5
+    else:
+        sigma = 0.0
 
     result = {
         "type": "triangulation",
@@ -368,10 +438,15 @@ def triangulate():
 
         "intersections": intersections,
 
+        # "ellipse": {
+        #     "major_axis_m": major_axis_m,
+        #     "minor_axis_m": minor_axis_m,
+        #     "angle_deg": angle_deg,
+        # },
         "ellipse": {
-            "major_axis_m": major_axis_m,
-            "minor_axis_m": minor_axis_m,
-            "angle_deg": angle_deg,
+            "major_axis_m": sigma * 111000 * 2,
+            "minor_axis_m": sigma * 111000,
+            "angle_deg": 0,
         },
 
         "station_count": len(stations),

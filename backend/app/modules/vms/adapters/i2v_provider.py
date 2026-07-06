@@ -149,6 +149,7 @@ class I2VProvider(VMSProvider):
                     "resource_username": item.get("ResourceUsername"),
                     "resource_password": item.get("ResourcePassword"),
                     "camera_category_type": item.get("CameraCategoryType"),
+                    # "ptz_capable": item.get("is_ptz"),
                     # "is_connected": item.get("IsConnected"),
                 })
                 cameras.append(camera)
@@ -214,6 +215,7 @@ class I2VProvider(VMSProvider):
                 "name": camera.name,
                 "status": camera.status,
                 "stream_url": camera.stream_url,
+                "ptz_capable": camera.is_ptz,
 
                 "camera_stream_1": camera.extra_data.get("CameraStream1"),
                 "camera_stream_2": camera.extra_data.get("CameraStream2"),
