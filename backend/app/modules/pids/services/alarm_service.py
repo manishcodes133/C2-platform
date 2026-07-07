@@ -1,0 +1,201 @@
+"""Alarm read/ack service."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from ..models import PIDSAlarm, PIDSAlarmHistory, PIDSDevice, PIDSZone
+from ..schemas import (
+    AlarmAcknowledge,
+    AlarmDetail,
+    AlarmEventRead,
+    AlarmListItem,
+    AlarmListResponse,
+    PageMeta,
+)
+from ..websocket import broadcaster
+
+
+def _to_list_item(alarm: PIDSAlarm) -> AlarmListItem:
+    device = alarm.device
+    zone_name = alarm.device.zone_id and None
+    return AlarmListItem(
+        id=alarm.id,
+        device_id=alarm.device_id,
+        device_name=device.name,
+        device_model=device.model,
+        zone_id=alarm.zone_id,
+        zone_name=zone_name,
+        point=alarm.point,
+        category=alarm.category,
+        severity=alarm.severity,
+        status=alarm.status,
+        alarm_type=alarm.alarm_type,
+        is_tamper=alarm.is_tamper,
+        location_distance_m=alarm.location_distance_m,
+        location_side=alarm.location_side,
+        acknowledged_by=alarm.acknowledged_by,
+        acknowledged_at=alarm.acknowledged_at,
+        raised_at=alarm.raised_at,
+        cleared_at=alarm.cleared_at,
+    )
+
+
+class AlarmService:
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def list_alarms(
+        self,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+        status: str | None = None,
+        severity: str | None = None,
+        category: str | None = None,
+        device_id: UUID | None = None,
+        search: str | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
+    ) -> AlarmListResponse:
+        stmt = select(PIDSAlarm).options(selectinload(PIDSAlarm.device))
+        conditions = []
+        if status:
+            conditions.append(PIDSAlarm.status == status)
+        if severity:
+            conditions.append(PIDSAlarm.severity == severity)
+        if category:
+            conditions.append(PIDSAlarm.category == category)
+        if device_id is not None:
+            conditions.append(PIDSAlarm.device_id == device_id)
+        if since is not None:
+            conditions.append(PIDSAlarm.raised_at >= since)
+        if until is not None:
+            conditions.append(PIDSAlarm.raised_at <= until)
+        if search:
+            conditions.append(PIDSAlarm.alarm_type.ilike(f"%{search}%"))
+        if conditions:
+            stmt = stmt.where(*conditions)
+
+        total_stmt = select(func.count()).select_from(
+            stmt.with_only_columns(PIDSAlarm.id).subquery()
+        )
+        total = (await self.db.execute(total_stmt)).scalar_one()
+
+        rows = (
+            await self.db.execute(
+                stmt.order_by(PIDSAlarm.raised_at.desc()).limit(limit).offset(offset)
+            )
+        ).scalars().all()
+
+        return AlarmListResponse(
+            items=[_to_list_item(a) for a in rows],
+            meta=PageMeta(total=int(total), limit=limit, offset=offset),
+        )
+
+    async def get_alarm(self, alarm_id: UUID) -> AlarmDetail | None:
+        stmt = (
+            select(PIDSAlarm)
+            .options(selectinload(PIDSAlarm.device))
+            .where(PIDSAlarm.id == alarm_id)
+        )
+        alarm = (await self.db.execute(stmt)).scalar_one_or_none()
+        if alarm is None:
+            return None
+        device = alarm.device
+        return AlarmDetail(
+            id=alarm.id,
+            device_id=alarm.device_id,
+            device_name=device.name,
+            device_model=device.model,
+            zone_id=alarm.zone_id,
+            zone_name=None,
+            point=alarm.point,
+            category=alarm.category,
+            severity=alarm.severity,
+            status=alarm.status,
+            alarm_type=alarm.alarm_type,
+            is_tamper=alarm.is_tamper,
+            location_distance_m=alarm.location_distance_m,
+            location_side=alarm.location_side,
+            acknowledged_by=alarm.acknowledged_by,
+            acknowledged_at=alarm.acknowledged_at,
+            raised_at=alarm.raised_at,
+            cleared_at=alarm.cleared_at,
+            description=alarm.description,
+            comment=alarm.comment,
+            payload=alarm.payload or {},
+            latitude=device.latitude,
+            longitude=device.longitude,
+            updated_at=alarm.updated_at,
+        )
+
+    async def acknowledge(
+        self, alarm_id: UUID, user_id: UUID, patch: AlarmAcknowledge
+    ) -> AlarmDetail | None:
+        alarm = (
+            await self.db.execute(
+                select(PIDSAlarm)
+                .options(selectinload(PIDSAlarm.device))
+                .where(PIDSAlarm.id == alarm_id)
+            )
+        ).scalar_one_or_none()
+        if alarm is None:
+            return None
+        if alarm.status == "ACKNOWLEDGED":
+            return await self.get_alarm(alarm_id)
+
+        now = datetime.now(timezone.utc)
+        alarm.acknowledged_by = user_id
+        alarm.acknowledged_at = now
+        alarm.status = "ACKNOWLEDGED"
+        alarm.comment = patch.comment
+        alarm.updated_at = now
+        self.db.add(
+            PIDSAlarmHistory(
+                alarm_id=alarm.id,
+                event_type="ACKNOWLEDGED",
+                actor_id=user_id,
+                at=now,
+                detail={"comment": patch.comment} if patch.comment else {},
+            )
+        )
+        await self.db.commit()
+
+        detail = await self.get_alarm(alarm_id)
+        if detail is not None:
+            await broadcaster.broadcast(
+                "pids.alarm.acknowledged",
+                {
+                    "id": str(alarm.id),
+                    "acknowledged_by": str(user_id),
+                    "acknowledged_at": now,
+                },
+            )
+        return detail
+
+    async def alarm_history(self, alarm_id: UUID) -> list[AlarmEventRead]:
+        rows = (
+            await self.db.execute(
+                select(PIDSAlarmHistory)
+                .where(PIDSAlarmHistory.alarm_id == alarm_id)
+                .order_by(PIDSAlarmHistory.at.asc())
+            )
+        ).scalars().all()
+        return [AlarmEventRead.model_validate(r) for r in rows]
+
+    async def severity_breakdown(self) -> dict[str, int]:
+        rows = (
+            await self.db.execute(
+                select(PIDSAlarm.severity, func.count(PIDSAlarm.id))
+                .where(PIDSAlarm.status == "ACTIVE")
+                .group_by(PIDSAlarm.severity)
+            )
+        ).all()
+        return {sev: int(cnt) for sev, cnt in rows}

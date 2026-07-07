@@ -13,6 +13,7 @@ import {
   Antenna, Truck,
   Bell, ScanLine, Crosshair,
   BarChart3,
+  ShieldAlert,
 } from "lucide-react";
 
 type SidebarProps = {
@@ -265,6 +266,8 @@ export default function Sidebar({
  
         {hasPermission("jammer:write") &&
           navItem("/jammer/control", "Jammer Control", Zap)}
+
+        {navItem("/pids", "Perimeter Security", ShieldAlert)}
       </div>
     </div>
   );
