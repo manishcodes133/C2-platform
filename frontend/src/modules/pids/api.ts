@@ -1,0 +1,284 @@
+/**
+ * PIDS API client.
+ * All endpoints live under /api/pids and are served by
+ * `backend/app/modules/pids/api/router.py`.
+ */
+
+import axios from "../../api/axios";
+
+// ─── Domain types ────────────────────────────────────────────────────────────
+
+export type PIDSHealthStatus =
+  | "healthy"
+  | "warning"
+  | "alarm"
+  | "offline"
+  | "maintenance";
+
+export interface PIDSDevice {
+  id: string;
+  name: string;
+  address: number;
+  network_manager_id: number;
+  device_type_code: number;
+  model: string;
+  family: string;
+  status: PIDSHealthStatus;
+  is_connected: boolean;
+  side_a_fault: boolean;
+  side_b_fault: boolean;
+  zone_id: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  last_communication_at: string | null;
+  last_alarm_at: string | null;
+  db_version: number | null;
+  diag_alarm_count: number;
+  sensor_alarm_count: number;
+  control_point_count: number;
+}
+
+export interface PIDSDeviceDetail extends PIDSDevice {
+  extra_data: Record<string, unknown>;
+  first_seen_at: string;
+  last_seen_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PIDSDeviceListResponse {
+  items: PIDSDevice[];
+  meta: { total: number; limit: number; offset: number };
+}
+
+export type PIDSAlarmSeverity =
+  | "CRITICAL"
+  | "MAJOR"
+  | "MINOR"
+  | "WARNING"
+  | "INFORMATION";
+
+export type PIDSAlarmStatus = "ACTIVE" | "ACKNOWLEDGED" | "CLEARED";
+
+export type PIDSAlarmCategory =
+  | "SENSOR"
+  | "TAMPER"
+  | "DIAGNOSTIC"
+  | "COMMUNICATION";
+
+export interface PIDSAlarm {
+  id: string;
+  device_id: string;
+  device_name: string;
+  device_model: string;
+  zone_id: string | null;
+  zone_name: string | null;
+  point: number;
+  category: PIDSAlarmCategory;
+  severity: PIDSAlarmSeverity;
+  status: PIDSAlarmStatus;
+  alarm_type: string;
+  is_tamper: boolean;
+  location_distance_m: number | null;
+  location_side: string | null;
+  acknowledged_by: string | null;
+  acknowledged_at: string | null;
+  raised_at: string;
+  cleared_at: string | null;
+}
+
+export interface PIDSAlarmDetail extends PIDSAlarm {
+  description: string | null;
+  comment: string | null;
+  payload: Record<string, unknown>;
+  latitude: number | null;
+  longitude: number | null;
+  updated_at: string;
+}
+
+export interface PIDSAlarmListResponse {
+  items: PIDSAlarm[];
+  meta: { total: number; limit: number; offset: number };
+}
+
+export interface PIDSAlarmHistoryEntry {
+  id: string;
+  alarm_id: string;
+  event_type: "RAISED" | "CLEARED" | "ACKNOWLEDGED";
+  actor_id: string | null;
+  at: string;
+  detail: Record<string, unknown>;
+}
+
+export interface PIDSKPIStat {
+  label: string;
+  value: number | string;
+  trend: "up" | "down" | "flat" | null;
+  delta: number | null;
+  tone: "healthy" | "warning" | "critical" | "neutral";
+}
+
+export interface PIDSDashboard {
+  kpis: PIDSKPIStat[];
+  healthy_sensors: number;
+  offline_sensors: number;
+  active_alarms: number;
+  critical_alarms: number;
+  total_devices: number;
+  network_health: "healthy" | "warning" | "critical" | "offline";
+  communication_status: string;
+  last_sync_at: string | null;
+  active_alarms_by_severity: Record<PIDSAlarmSeverity, number> | Record<string, number>;
+  devices_by_family: Record<string, number>;
+  devices_by_status: Record<string, number>;
+}
+
+export interface PIDSEventItem {
+  id: string;
+  at: string;
+  event_type: string;
+  network_manager_id: string;
+  device_id: string | null;
+  device_name: string | null;
+  message: string | null;
+  detail: Record<string, unknown>;
+}
+
+export interface PIDSEventListResponse {
+  items: PIDSEventItem[];
+  meta: { total: number; limit: number; offset: number };
+}
+
+export interface PIDSConnectionHealth {
+  state: "connected" | "reconnecting" | "disconnected" | "disabled";
+  host: string;
+  port: number;
+  unit_id: number;
+  connected_since: string | null;
+  last_frame_at: string | null;
+  last_heartbeat_ack_at: string | null;
+  reconnect_attempts: number;
+  frames_received: number;
+  frames_sent: number;
+  parse_errors: number;
+  last_error: string | null;
+  nm_version: string | null;
+}
+
+export interface PIDSModuleHealth {
+  module: "pids";
+  enabled: boolean;
+  connection: PIDSConnectionHealth;
+  healthy_devices: number;
+  offline_devices: number;
+  total_devices: number;
+  active_alarms: number;
+}
+
+export interface PIDSSensorHealthSample {
+  id: string;
+  device_id: string;
+  at: string;
+  is_connected: boolean;
+  side_a_fault: boolean;
+  side_b_fault: boolean;
+  active_diag_count: number;
+  active_sensor_count: number;
+  status: PIDSHealthStatus;
+  detail: Record<string, unknown>;
+}
+
+export interface PIDSTopologyNode {
+  id: string;
+  kind: "network_manager" | "device" | "zone";
+  label: string;
+  status: PIDSHealthStatus;
+  detail: Record<string, unknown>;
+  children: PIDSTopologyNode[];
+}
+
+export interface PIDSZone {
+  id: string;
+  name: string;
+  description: string | null;
+  geometry: Record<string, unknown> | null;
+  position: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PIDSConnectionConfig {
+  enabled: boolean;
+  host: string;
+  unit_id: number;
+  port: number;
+  heartbeat_interval_seconds: number;
+  connect_timeout_seconds: number;
+}
+
+// ─── Endpoints ───────────────────────────────────────────────────────────────
+
+export const pidsDashboard = () => axios.get<PIDSDashboard>("/api/pids/dashboard");
+
+export const pidsDevices = (params?: {
+  limit?: number;
+  offset?: number;
+  search?: string;
+  status?: PIDSHealthStatus;
+  model?: string;
+  family?: string;
+  zone_id?: string;
+}) => axios.get<PIDSDeviceListResponse>("/api/pids/devices", { params });
+
+export const pidsDevice = (id: string) =>
+  axios.get<PIDSDeviceDetail>(`/api/pids/devices/${id}`);
+
+export const pidsUpdateDevice = (
+  id: string,
+  patch: Partial<Pick<PIDSDeviceDetail, "name" | "latitude" | "longitude" | "zone_id"> & { extra_data: Record<string, unknown> }>,
+) => axios.patch<PIDSDeviceDetail>(`/api/pids/devices/${id}`, patch);
+
+export const pidsDeviceHealth = (id: string, limit = 100) =>
+  axios.get<PIDSSensorHealthSample[]>(`/api/pids/devices/${id}/health`, {
+    params: { limit },
+  });
+
+export const pidsAlarms = (params?: {
+  limit?: number;
+  offset?: number;
+  status?: PIDSAlarmStatus;
+  severity?: PIDSAlarmSeverity;
+  category?: PIDSAlarmCategory;
+  device_id?: string;
+  search?: string;
+  since?: string;
+  until?: string;
+}) => axios.get<PIDSAlarmListResponse>("/api/pids/alarms", { params });
+
+export const pidsAlarm = (id: string) =>
+  axios.get<PIDSAlarmDetail>(`/api/pids/alarms/${id}`);
+
+export const pidsAlarmHistory = (id: string) =>
+  axios.get<PIDSAlarmHistoryEntry[]>(`/api/pids/alarms/${id}/history`);
+
+export const pidsAckAlarm = (id: string, comment?: string) =>
+  axios.post<PIDSAlarmDetail>(`/api/pids/alarm/${id}/ack`, { comment });
+
+export const pidsEvents = (params?: {
+  limit?: number;
+  offset?: number;
+  event_type?: string;
+  device_id?: string;
+  since?: string;
+  until?: string;
+}) => axios.get<PIDSEventListResponse>("/api/pids/events", { params });
+
+export const pidsHealth = () => axios.get<PIDSModuleHealth>("/api/pids/health");
+export const pidsTopology = () => axios.get<PIDSTopologyNode>("/api/pids/topology");
+export const pidsZones = () => axios.get<PIDSZone[]>("/api/pids/zones");
+
+export const pidsConfiguration = () =>
+  axios.get<PIDSConnectionConfig>("/api/pids/configuration");
+
+export const pidsUpdateConfiguration = (patch: { host?: string; unit_id?: number }) =>
+  axios.patch<PIDSConnectionConfig>("/api/pids/configuration", patch);

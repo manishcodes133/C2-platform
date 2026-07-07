@@ -1,3 +1,4 @@
+import logging
 import uuid
 from typing import Any
 
@@ -11,6 +12,8 @@ from app.database import AsyncSessionLocal
 from app.models import User
 from app.services.role_service import get_effective_permissions
 from sqlalchemy import select
+
+logger = logging.getLogger(__name__)
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -44,15 +47,31 @@ async def get_current_user_claims(
 	return payload
 
 
-async def require_admin_role(claims: dict[str, Any] = Depends(get_current_user_claims)) -> dict[str, Any]:
+async def require_admin_role(
+	request: Request,
+	claims: dict[str, Any] = Depends(get_current_user_claims),
+) -> dict[str, Any]:
 	role = str(claims.get("role", "")).upper()
 	if role != "ADMIN":
-		raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+		logger.warning(
+			"authz.denied path=%s method=%s user=%s role=%s reason=admin_only",
+			request.url.path,
+			request.method,
+			claims.get("sub"),
+			role or "<empty>",
+		)
+		raise HTTPException(
+			status_code=status.HTTP_403_FORBIDDEN,
+			detail=f"Forbidden: admin role required (current role: {role or 'unknown'})",
+		)
 	return claims
 
 
 def require_permission(resource: str, action: str):
-	async def permission_checker(claims: dict[str, Any] = Depends(get_current_user_claims)) -> dict[str, Any]:
+	async def permission_checker(
+		request: Request,
+		claims: dict[str, Any] = Depends(get_current_user_claims),
+	) -> dict[str, Any]:
 		user_id_raw = claims.get("sub")
 		try:
 			user_id = uuid.UUID(str(user_id_raw))
@@ -75,7 +94,14 @@ def require_permission(resource: str, action: str):
 
 			role_id = user.role_id
 			if role_id is None:
-				raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+				logger.warning(
+					"authz.denied path=%s method=%s user=%s reason=no_role_assigned required=%s:%s",
+					request.url.path, request.method, str(user_id), resource, action,
+				)
+				raise HTTPException(
+					status_code=status.HTTP_403_FORBIDDEN,
+					detail=f"Forbidden: no role assigned; requires {resource}:{action}",
+				)
 
 			effective_permissions = await get_effective_permissions(role_id, session)
 			permission_set = {(p["resource"], p["action"]) for p in effective_permissions}
@@ -88,7 +114,19 @@ def require_permission(resource: str, action: str):
 			)
 
 			if not is_allowed:
-				raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden") 
+				logger.warning(
+					"authz.denied path=%s method=%s user=%s required=%s:%s granted=%d reason=missing_permission",
+					request.url.path,
+					request.method,
+					str(user_id),
+					resource,
+					action,
+					len(permission_set),
+				)
+				raise HTTPException(
+					status_code=status.HTTP_403_FORBIDDEN,
+					detail=f"Forbidden: missing permission {resource}:{action}",
+				)
 
 		return claims
 
