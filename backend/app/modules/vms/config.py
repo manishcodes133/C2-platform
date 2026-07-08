@@ -277,6 +277,8 @@ def get_vms_config() -> VMSConfig:
     logger.info(f"  MediaMTX WebRTC: {config.mediamtx.webrtc_url}")
     logger.info(f"  MediaMTX Enabled: {config.mediamtx.enabled}")
     logger.info("═══════════════════════════════════════════════════════════════")
+
+    return config
     
 
 
