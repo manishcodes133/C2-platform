@@ -128,14 +128,3 @@ pathDefaults:
 paths:
   all_others: {}
 
-# paths:
-#   camera1:
-#     source: rtsp://admin:tcil@132@45.250.224.19/Streaming/Channels/601
-#     sourceOnDemand: yes
-
-  # Example camera
-  # workshop_entry:
-  #   source: rtsp://admin:tcil%40132@43.225.161.237/Streaming/Channels/101
-  #   sourceOnDemand: yes
-  #   sourceOnDemandStartTimeout: 10s
-  #   sourceOnDemandCloseAfter: 60s

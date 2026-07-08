@@ -15,6 +15,7 @@ if sys.platform == "win32":
         pass
 
 
+from app.modules.vms.services.camera_service import CameraService
 from fastapi import FastAPI, HTTPException, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
@@ -179,8 +180,8 @@ app.include_router(
 )  # Tactical endpoints for geofencing and device tracking
 app.include_router(jammer_ew_router)
 
-# VMS Module
-from app.modules.vms.api.router import router as vms_router
+# VMS Moduleperform_camera_sync, 
+from app.modules.vms.api.router import perform_camera_sync, router as vms_router, sync_cameras
 app.include_router(vms_router)
 
 # PIDS Module — Senstar Network Manager Interface
@@ -804,13 +805,12 @@ async def startup_services() -> None:
         print(f"[STARTUP] ⚠️  Vehicle TCP server failed to start: {exc}")
 
 
-    # async with AsyncSessionLocal() as session:
+    async with AsyncSessionLocal() as session:
+        service = CameraService(session)
 
-    #     sync_service = SyncService(session)
+        result = await perform_camera_sync(service)
 
-    #     result = await sync_service.sync_cameras()
-
-    #     print("Initial camera sync:", result)
+        print("Initial camera sync:", result)
 
 
     

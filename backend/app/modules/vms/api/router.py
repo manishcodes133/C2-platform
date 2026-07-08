@@ -839,51 +839,77 @@ async def reset_provider_cache(
 #         "database": db_stats,
 #         "streams": stream_stats,
 #     }
+async def perform_camera_sync(service: CameraService):
+    print("Syncing cameras from provider...")
+
+    provider = get_vms_provider()
+    stream_service = get_stream_service()
+
+    provider_cameras = await provider.get_cameras_with_details2()
+
+    db_stats = await service.sync_from_provider(
+        provider_name=getattr(provider, "provider_name", "mock"),
+        provider_cameras=provider_cameras,
+    )
+
+    stream_stats = await stream_service.mediamtx.register_cameras(provider_cameras)
+
+    return {
+        "status": "success",
+        "provider": getattr(provider, "provider_name", "mock"),
+        "database": db_stats,
+        "streams1": stream_stats,
+    }
+
+# @router.post("/sync")
+# async def sync_cameras(
+#     service: CameraService = Depends(get_camera_service),
+#     # db: AsyncSession = Depends(get_db),
+# ):
+#     """
+#     Sync cameras from provider to database and MediaMTX.
+    
+#     This endpoint triggers a sync operation that:
+#     1. Fetches all cameras from the configured VMS provider
+#     2. Creates/updates cameras in the local database
+#     3. Creates camera groups as needed
+#     4. Registers streams with MediaMTX
+#     """
+#     print("Syncing cameras from provider...")
+#     provider = get_vms_provider()
+#     stream_service = get_stream_service()
+
+#     # print(",,,",stream_service)
+    
+#     # Get cameras from provider
+#     # provider_cameras = await provider.get_cameras()
+
+#     provider_cameras = await provider.get_cameras_with_details2()
+
+#     print("***********",provider_cameras[:4])
+    
+#     # Sync to database
+#     db_stats = await service.sync_from_provider(
+#         provider_name=getattr(provider, 'provider_name', 'mock'),
+#         provider_cameras=provider_cameras,
+#     )
+    
+#     # Register with MediaMTX
+#     stream_stats = await stream_service.mediamtx.register_cameras(provider_cameras)
+    
+#     return {
+#         "status": "success",
+#         "provider": getattr(provider, 'provider_name', 'mock'),
+#         "database": db_stats,
+#         "streams1": stream_stats,
+#     }
 
 
 @router.post("/sync")
 async def sync_cameras(
     service: CameraService = Depends(get_camera_service),
-    # db: AsyncSession = Depends(get_db),
 ):
-    """
-    Sync cameras from provider to database and MediaMTX.
-    
-    This endpoint triggers a sync operation that:
-    1. Fetches all cameras from the configured VMS provider
-    2. Creates/updates cameras in the local database
-    3. Creates camera groups as needed
-    4. Registers streams with MediaMTX
-    """
-    print("Syncing cameras from provider...")
-    provider = get_vms_provider()
-    stream_service = get_stream_service()
-
-    # print(",,,",stream_service)
-    
-    # Get cameras from provider
-    # provider_cameras = await provider.get_cameras()
-
-    provider_cameras = await provider.get_cameras_with_details2()
-
-    print("***********",provider_cameras[:4])
-    
-    # Sync to database
-    db_stats = await service.sync_from_provider(
-        provider_name=getattr(provider, 'provider_name', 'mock'),
-        provider_cameras=provider_cameras,
-    )
-    
-    # Register with MediaMTX
-    stream_stats = await stream_service.mediamtx.register_cameras(provider_cameras)
-    
-    return {
-        "status": "success",
-        "provider": getattr(provider, 'provider_name', 'mock'),
-        "database": db_stats,
-        "streams1": stream_stats,
-    }
-
+    return await perform_camera_sync(service)
 
 # ═════════════════════════════════════════════════════════════════════════════
 # MediaMTX (streaming-server infrastructure)
