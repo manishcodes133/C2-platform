@@ -46,12 +46,13 @@ export default function PlaybackDrawer({
   camera,
   cameras,
   onSelectCamera,
-  onClose,
+  onClose, embedded = false,
 }: {
   camera: VMSCamera;
   cameras: VMSCamera[];
-  onSelectCamera: (id: string) => void;
-  onClose: () => void;
+  onSelectCamera: (id:string)=>void;
+  onClose:()=>void;
+  embedded?: boolean;
 }) {
   const { theme } = useTheme();
   const [playing, setPlaying] = useState(false);
@@ -194,503 +195,572 @@ export default function PlaybackDrawer({
   return (
     <>
       {/* Backdrop */}
-      <div
-        onClick={onClose}
-        style={{
-          position: "fixed",
-          inset: 0,
-          background: "rgba(2,8,18,0.5)",
-          zIndex: 900,
-        }}
-      />
+       {!embedded && (
+  <div
+    onClick={onClose}
+    style={{
+      position:"fixed",
+      inset:0,
+      background:"rgba(2,8,18,0.5)",
+      zIndex:900,
+    }}
+  />
+ )}
  
       {/* Drawer */}
-      <div
-        style={{
-          position: "fixed",
-          top: 0,
-          right: 0,
-          height: "100vh",
-          width: 480,
-          maxWidth: "94vw",
-          background: theme.colors.surface,
-          borderLeft: `1px solid ${theme.colors.border}`,
-          boxShadow: "-12px 0 40px rgba(0,0,0,0.45)",
-          zIndex: 901,
-          display: "flex",
-          flexDirection: "column",
-        }}
-      >
-        {/* Header */}
-        <div
-          style={{
-            padding: "14px 18px",
-            borderBottom: `1px solid ${theme.colors.border}`,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-          }}
-        >
-          <span
-            style={{
-              fontSize: 14,
-              fontWeight: 700,
-              color: theme.colors.textPrimary,
-            }}
-          >
-            PLAYBACK
-          </span>
-          <button
-            onClick={onClose}
-            style={{
-              background: "transparent",
-              border: "none",
-              color: theme.colors.textMuted,
-              cursor: "pointer",
-              fontSize: 20,
-            }}
-          >
-            <X size={18} />
-          </button>
-        </div>
- 
-        {/* Camera + Date selectors */}
-        <div
-          style={{
-            padding: "12px 18px",
-            display: "flex",
-            gap: 10,
-            borderBottom: `1px solid ${theme.colors.border}`,
-          }}
-        >
-          <select
-            value={camera.id}
-            onChange={(e) => onSelectCamera(e.target.value)}
-            style={{
-              flex: 1,
-              padding: "8px 12px",
-              borderRadius: 8,
-              background: theme.colors.background,
-              border: `1px solid ${theme.colors.border}`,
-              color: theme.colors.textPrimary,
-              fontSize: 13,
-            }}
-          >
-            {cameras.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            style={{
-              padding: "8px 12px",
-              borderRadius: 8,
-              background: theme.colors.background,
-              border: `1px solid ${theme.colors.border}`,
-              color: theme.colors.textPrimary,
-              fontSize: 13,
-            }}
-          />
-          <button
-            style={{
-              padding: "8px 14px",
-              borderRadius: 8,
-              background: "rgba(0,229,255,0.12)",
-              border: "1px solid #00E5FF",
-              color: "#00E5FF",
-              fontWeight: 600,
-              fontSize: 12,
-              cursor: "pointer",
-            }}
-          >
-            LIVE
-          </button>
-        </div>
- 
-        {/* Video preview placeholder */}
-        {/* <div
-          style={{
-            margin: "14px 18px 8px",
-            aspectRatio: "16/9",
-            borderRadius: 10,
-            background: "linear-gradient(135deg, #0a1628 0%, #1a2a3a 100%)",
-            border: `1px solid ${theme.colors.border}`,
-            position: "relative",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <span style={{ fontSize: 32, opacity: 0.25 }}>📹</span>
-          {/* Timestamp overlay */}
-        {/* <div
-            style={{
-              position: "absolute",
-              bottom: 8,
-              left: 10,
-              background: "rgba(0,0,0,0.7)",
-              padding: "3px 8px",
-              borderRadius: 4,
-              fontSize: 11,
-              fontWeight: 700,
-              color: "#fff",
-              fontFamily: "monospace",
-            }}
-          >
-            {formatTime(time)}
-          </div>
-        </div> */}
- 
-        <div
-          style={{
-            margin: "14px 18px 8px",
-            aspectRatio: "16/9",
-            borderRadius: 10,
-            overflow: "hidden",
-            border: `1px solid ${theme.colors.border}`,
-          }}
-        >
-          <iframe
-            // src="http://localhost:8889/camera1/"
-             src={`http://localhost:8889/camera_${camera.id}/`}
-//  src={`http://localhost:8889/camera_65/`}
-            width="100%"
-            height="100%"
-            allow="autoplay; fullscreen"
-            style={{
-              border: "none",
-            }}
-          />
-        </div>
- 
-        {/* Timeline */}
-        <div style={{ padding: "8px 18px" }}>
-          <div
-            style={{
-              position: "relative",
-              height: 28,
-              background: theme.colors.background,
-              borderRadius: 6,
-              border: `1px solid ${theme.colors.border}`,
-              overflow: "hidden",
-            }}
-          >
-            {/* Recording bar (mock: 8am–6pm) */}
-            <div
-              style={{
-                position: "absolute",
-                top: 4,
-                bottom: 4,
-                left: `${(8 / 24) * 100}%`,
-                width: `${(10 / 24) * 100}%`,
-                background: "rgba(0,229,255,0.25)",
-                borderRadius: 3,
-              }}
-            />
-            {/* Event markers */}
-            {events.map((ev, i) => (
-              <div
-                key={i}
-                title={ev.type}
-                style={{
-                  position: "absolute",
-                  top: 2,
-                  bottom: 2,
-                  left: `${(ev.time / 24) * 100}%`,
-                  width: 4,
-                  background: ev.color,
-                  borderRadius: 2,
-                  cursor: "pointer",
-                }}
-                onClick={() => setTime(ev.time)}
-              />
-            ))}
-            {/* Playhead */}
-            <div
-              style={{
-                position: "absolute",
-                top: 0,
-                bottom: 0,
-                left: `${(time / 24) * 100}%`,
-                width: 2,
-                background: "#FF3B3B",
-                boxShadow: "0 0 6px #FF3B3B",
-              }}
-            />
-            {/* Clickable area */}
-            <input
-              type="range"
-              min={0}
-              max={24}
-              step={0.01}
-              value={time}
-              onChange={(e) => setTime(Number(e.target.value))}
-              style={{
-                position: "absolute",
-                inset: 0,
-                width: "100%",
-                height: "100%",
-                opacity: 0,
-                cursor: "pointer",
-              }}
-            />
-          </div>
-          {/* Hour labels */}
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              marginTop: 4,
-            }}
-          >
-            {[0, 6, 12, 18, 24].map((h) => (
-              <span
-                key={h}
-                style={{ fontSize: 9, color: theme.colors.textMuted }}
-              >
-                {String(h).padStart(2, "0")}:00
-              </span>
-            ))}
-          </div>
-        </div>
- 
-        {/* Timestamp display */}
-        <div style={{ textAlign: "center", padding: "6px 0" }}>
-          <span
-            style={{
-              background: "#FF3B3B",
-              color: "#fff",
-              padding: "4px 12px",
-              borderRadius: 6,
-              fontSize: 13,
-              fontWeight: 700,
-              fontFamily: "monospace",
-            }}
-          >
-            {formatTime(time)}
-          </span>
-        </div>
- 
-        {/* Transport controls */}
-        <div
-          style={{
-            padding: "10px 18px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 8,
-          }}
-        >
-          <TransportBtn
-            icon={<SkipBack size={16} />}
-            onClick={() => jumpFrame(-30)}
-            title="−30s"
-            theme={theme}
-          />
-          <TransportBtn
-            icon={<ChevronLeft size={16} />}
-            onClick={() => jumpFrame(-1)}
-            title="−1 frame"
-            theme={theme}
-          />
-          <TransportBtn
-            icon={<Rewind size={16} />}
-            onClick={() => setSpeed((s) => Math.max(0.25, s / 2))}
-            title="Slower"
-            theme={theme}
-          />
-          <button
-            onClick={() => setPlaying((p) => !p)}
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: "50%",
-              background: "rgba(0,229,255,0.15)",
-              border: "2px solid #00E5FF",
-              color: "#00E5FF",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-            }}
-          >
-            {playing ? <Pause size={20} /> : <Play size={20} />}
-          </button>
-          <TransportBtn
-            icon={<FastForward size={16} />}
-            onClick={() => setSpeed((s) => Math.min(8, s * 2))}
-            title="Faster"
-            theme={theme}
-          />
-          <TransportBtn
-            icon={<ChevronRight size={16} />}
-            onClick={() => jumpFrame(1)}
-            title="+1 frame"
-            theme={theme}
-          />
-          <TransportBtn
-            icon={<SkipForward size={16} />}
-            onClick={() => jumpFrame(30)}
-            title="+30s"
-            theme={theme}
-          />
-        </div>
- 
-        {/* Speed display */}
-        <div style={{ textAlign: "center", marginBottom: 10 }}>
-          <select
-            value={speed}
-            onChange={(e) => setSpeed(Number(e.target.value))}
-            style={{
-              padding: "4px 10px",
-              borderRadius: 6,
-              background: theme.colors.background,
-              border: `1px solid ${theme.colors.border}`,
-              color: theme.colors.textPrimary,
-              fontSize: 12,
-            }}
-          >
-            {SPEEDS.map((s) => (
-              <option key={s} value={s}>
-                {s}×
-              </option>
-            ))}
-          </select>
-        </div>
- 
-        {/* Export Clip Section */}
-        <div
-          style={{
-            margin: "12px 18px",
-            padding: 12,
-            border: `1px solid ${theme.colors.border}`,
-            borderRadius: 10,
-            display: "flex",
-            flexDirection: "column",
-            gap: 10,
-          }}
-        >
-          <div
-            style={{
-              fontWeight: 600,
-              color: theme.colors.textPrimary,
-              fontSize: 13,
-            }}
-          >
-            Export Video Clip
-          </div>
- 
-          {/* Start */}
-          <div
-            style={{
-              display: "flex",
-              gap: 8,
-            }}
-          >
-            <input
-              type="date"
-              value={exportStartDate}
-              onChange={(e) => setExportStartDate(e.target.value)}
-              style={{
-                flex: 1,
-                padding: 8,
-                borderRadius: 6,
-              }}
-            />
- 
-            <input
-              type="time"
-              value={exportStartTime}
-              onChange={(e) => setExportStartTime(e.target.value)}
-              style={{
-                flex: 1,
-                padding: 8,
-                borderRadius: 6,
-              }}
-            />
-          </div>
- 
-          {/* End */}
-          <div
-            style={{
-              display: "flex",
-              gap: 8,
-            }}
-          >
-            <input
-              type="date"
-              value={exportEndDate}
-              onChange={(e) => setExportEndDate(e.target.value)}
-              style={{
-                flex: 1,
-                padding: 8,
-                borderRadius: 6,
-              }}
-            />
- 
-            <input
-              type="time"
-              value={exportEndTime}
-              onChange={(e) => setExportEndTime(e.target.value)}
-              style={{
-                flex: 1,
-                padding: 8,
-                borderRadius: 6,
-              }}
-            />
-          </div>
- 
-          {/* <button
-    onClick={exportClip}
-    disabled={exportLoading}
+<div
+  style={{
+    position: embedded ? "relative" : "fixed",
+    inset: embedded ? undefined : 0,
+    height: embedded ? "100%" : "100vh",
+    width: "100%",
+    maxWidth: embedded ? "100%" : 520,
+
+    background: theme.colors.surface,
+
+    display: "flex",
+    flexDirection: "column",
+
+    overflow: "hidden",
+  }}
+>
+  {/* HEADER */}
+  <div
     style={{
-      padding: "10px",
-      borderRadius: 8,
-      background: "#00E5FF",
-      color: "#000",
-      fontWeight: 600,
-      cursor: "pointer",
-      border: "none",
+      padding: "12px 16px",
+      borderBottom: `1px solid ${theme.colors.border}`,
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+      flexShrink: 0,
     }}
   >
-    {exportLoading ? "Exporting..." : "Export Clip"}
-  </button> */}
-        </div>
- 
-        {/* Action buttons */}
+    <span
+      style={{
+        fontSize: 14,
+        fontWeight: 700,
+        color: theme.colors.textPrimary,
+      }}
+    >
+      PLAYBACK
+    </span>
+
+    <button
+      onClick={onClose}
+      style={{
+        background: "transparent",
+        border: "none",
+        color: theme.colors.textMuted,
+        cursor: "pointer",
+      }}
+    >
+      <X size={18} />
+    </button>
+  </div>
+
+
+  {/* SCROLL AREA */}
+  <div
+    style={{
+      flex: 1,
+      overflowY: "auto",
+      overflowX: "hidden",
+      paddingBottom: 12,
+    }}
+  >
+
+
+    {/* CAMERA SELECT */}
+    <div
+      style={{
+        padding: "12px",
+        display: "grid",
+        gridTemplateColumns: "1fr",
+        gap: 10,
+        borderBottom: `1px solid ${theme.colors.border}`,
+      }}
+    >
+
+      <select
+        value={camera.id}
+        onChange={(e)=>onSelectCamera(e.target.value)}
+        style={{
+          width:"100%",
+          padding:"9px 12px",
+          borderRadius:8,
+          background:theme.colors.background,
+          border:`1px solid ${theme.colors.border}`,
+          color:theme.colors.textPrimary,
+          fontSize:13,
+        }}
+      >
+
+        {cameras.map((c)=>(
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+
+      </select>
+
+
+      <div
+      style={{
+        display:"grid",
+        gridTemplateColumns:"1fr auto",
+        gap:8,
+      }}
+      >
+
+      <input
+        type="date"
+        value={date}
+        onChange={(e)=>setDate(e.target.value)}
+        style={{
+          width:"100%",
+          padding:"9px 12px",
+          borderRadius:8,
+          background:theme.colors.background,
+          border:`1px solid ${theme.colors.border}`,
+          color:theme.colors.textPrimary,
+        }}
+      />
+
+
+      <button
+        style={{
+          padding:"9px 16px",
+          borderRadius:8,
+          background:"rgba(0,229,255,0.12)",
+          border:"1px solid #00E5FF",
+          color:"#00E5FF",
+          fontWeight:600,
+          cursor:"pointer",
+        }}
+      >
+        LIVE
+      </button>
+
+      </div>
+
+    </div>
+
+
+
+    {/* VIDEO */}
+    <div
+      style={{
+        margin:"12px",
+        height:"clamp(160px,25vh,300px)",
+        borderRadius:10,
+        overflow:"hidden",
+        border:`1px solid ${theme.colors.border}`,
+      }}
+    >
+
+      <iframe
+        src={`http://localhost:8889/camera_${camera.id}/`}
+        width="100%"
+        height="100%"
+        allow="autoplay; fullscreen"
+        style={{
+          border:"none",
+          display:"block",
+        }}
+      />
+
+    </div>
+
+
+
+    {/* TIMELINE */}
+
+    <div
+      style={{
+        padding:"8px 12px",
+      }}
+    >
+
+      <div
+        style={{
+          position:"relative",
+          height:28,
+          background:theme.colors.background,
+          borderRadius:6,
+          border:`1px solid ${theme.colors.border}`,
+          overflow:"hidden",
+        }}
+      >
+
+
         <div
           style={{
-            padding: "12px 18px",
-            borderTop: `1px solid ${theme.colors.border}`,
-            display: "flex",
-            justifyContent: "center",
-            gap: 10,
-            marginTop: "auto",
+            position:"absolute",
+            top:4,
+            bottom:4,
+            left:`${(8/24)*100}%`,
+            width:`${(10/24)*100}%`,
+            background:"rgba(0,229,255,0.25)",
+            borderRadius:3,
           }}
-        >
-          <ActionBtn
-            icon={<Bookmark size={14} />}
-            label="Bookmark"
-            theme={theme}
+        />
+
+
+        {events.map((ev,i)=>(
+
+          <div
+            key={i}
+            title={ev.type}
+            onClick={()=>setTime(ev.time)}
+            style={{
+              position:"absolute",
+              top:2,
+              bottom:2,
+              left:`${(ev.time/24)*100}%`,
+              width:4,
+              background:ev.color,
+              cursor:"pointer",
+              borderRadius:2,
+            }}
           />
-          <ActionBtn
-            icon={<Camera size={14} />}
-            label="Snapshot"
-            theme={theme}
-          />
-          <ActionBtn
-            icon={<Download size={14} />}
-            label="Export Clip"
-            theme={theme}
-            primary
-            onClick={exportClip}
-          />{" "}
-        </div>
+
+        ))}
+
+
+
+        <div
+          style={{
+            position:"absolute",
+            top:0,
+            bottom:0,
+            left:`${(time/24)*100}%`,
+            width:2,
+            background:"#FF3B3B",
+          }}
+        />
+
+
+        <input
+          type="range"
+          min={0}
+          max={24}
+          step={0.01}
+          value={time}
+          onChange={(e)=>setTime(Number(e.target.value))}
+          style={{
+            position:"absolute",
+            inset:0,
+            width:"100%",
+            height:"100%",
+            opacity:0,
+            cursor:"pointer",
+          }}
+        />
+
+
       </div>
+
+
+      <div
+        style={{
+          display:"flex",
+          justifyContent:"space-between",
+          marginTop:4,
+        }}
+      >
+
+        {[0,6,12,18,24].map((h)=>(
+
+          <span
+            key={h}
+            style={{
+              fontSize:9,
+              color:theme.colors.textMuted,
+            }}
+          >
+            {String(h).padStart(2,"0")}:00
+          </span>
+
+        ))}
+
+      </div>
+
+
+    </div>
+
+
+
+    {/* TIME */}
+
+    <div
+      style={{
+        textAlign:"center",
+        padding:"6px",
+      }}
+    >
+
+      <span
+        style={{
+          background:"#FF3B3B",
+          color:"#fff",
+          padding:"4px 12px",
+          borderRadius:6,
+          fontSize:13,
+          fontWeight:700,
+          fontFamily:"monospace",
+        }}
+      >
+        {formatTime(time)}
+      </span>
+
+    </div>
+
+
+
+
+    {/* CONTROLS */}
+
+    <div
+      style={{
+        padding:"10px 12px",
+        display:"flex",
+        justifyContent:"center",
+        alignItems:"center",
+        flexWrap:"wrap",
+        gap:6,
+      }}
+    >
+
+      <TransportBtn
+        icon={<SkipBack size={15}/>}
+        onClick={()=>jumpFrame(-30)}
+        title="−30s"
+        theme={theme}
+      />
+
+      <TransportBtn
+        icon={<ChevronLeft size={15}/>}
+        onClick={()=>jumpFrame(-1)}
+        title="−1 frame"
+        theme={theme}
+      />
+
+
+      <TransportBtn
+        icon={<Rewind size={15}/>}
+        onClick={()=>setSpeed(s=>Math.max(.25,s/2))}
+        title="Slower"
+        theme={theme}
+      />
+
+
+      <button
+        onClick={()=>setPlaying(p=>!p)}
+        style={{
+          width:42,
+          height:42,
+          borderRadius:"50%",
+          background:"rgba(0,229,255,0.15)",
+          border:"2px solid #00E5FF",
+          color:"#00E5FF",
+          display:"flex",
+          alignItems:"center",
+          justifyContent:"center",
+        }}
+      >
+        {playing?<Pause size={18}/>:<Play size={18}/>}
+      </button>
+
+
+      <TransportBtn
+        icon={<FastForward size={15}/>}
+        onClick={()=>setSpeed(s=>Math.min(8,s*2))}
+        title="Faster"
+        theme={theme}
+      />
+
+
+      <TransportBtn
+        icon={<ChevronRight size={15}/>}
+        onClick={()=>jumpFrame(1)}
+        title="+1 frame"
+        theme={theme}
+      />
+
+
+      <TransportBtn
+        icon={<SkipForward size={15}/>}
+        onClick={()=>jumpFrame(30)}
+        title="+30s"
+        theme={theme}
+      />
+
+
+    </div>
+
+
+
+
+    {/* SPEED */}
+
+    <div
+      style={{
+        textAlign:"center",
+        padding:"6px",
+      }}
+    >
+
+      <select
+        value={speed}
+        onChange={(e)=>setSpeed(Number(e.target.value))}
+        style={{
+          padding:"5px 12px",
+          borderRadius:6,
+          background:theme.colors.background,
+          border:`1px solid ${theme.colors.border}`,
+          color:theme.colors.textPrimary,
+        }}
+      >
+
+        {SPEEDS.map(s=>(
+
+          <option key={s} value={s}>
+            {s}×
+          </option>
+
+        ))}
+
+      </select>
+
+
+    </div>
+
+
+
+
+
+    {/* EXPORT */}
+
+    <div
+      style={{
+        margin:"12px",
+        padding:12,
+        border:`1px solid ${theme.colors.border}`,
+        borderRadius:10,
+        display:"flex",
+        flexDirection:"column",
+        gap:10,
+      }}
+    >
+
+      <div
+      style={{
+        fontWeight:600,
+        fontSize:13,
+      }}
+      >
+        Export Video Clip
+      </div>
+
+
+      <div
+      style={{
+        display:"grid",
+        gridTemplateColumns:"1fr 1fr",
+        gap:8,
+      }}
+      >
+
+        <input
+          type="date"
+          value={exportStartDate}
+          onChange={(e)=>setExportStartDate(e.target.value)}
+        />
+
+
+        <input
+          type="time"
+          value={exportStartTime}
+          onChange={(e)=>setExportStartTime(e.target.value)}
+        />
+
+      </div>
+
+
+
+      <div
+      style={{
+        display:"grid",
+        gridTemplateColumns:"1fr 1fr",
+        gap:8,
+      }}
+      >
+
+        <input
+          type="date"
+          value={exportEndDate}
+          onChange={(e)=>setExportEndDate(e.target.value)}
+        />
+
+
+        <input
+          type="time"
+          value={exportEndTime}
+          onChange={(e)=>setExportEndTime(e.target.value)}
+        />
+
+      </div>
+
+
+    </div>
+
+
+  </div>
+
+
+
+
+  {/* FOOTER BUTTONS */}
+
+  <div
+    style={{
+      padding:"12px",
+      borderTop:`1px solid ${theme.colors.border}`,
+      display:"flex",
+      justifyContent:"center",
+      flexWrap:"wrap",
+      gap:8,
+      flexShrink:0,
+    }}
+  >
+
+    <ActionBtn
+      icon={<Bookmark size={14}/>}
+      label="Bookmark"
+      theme={theme}
+    />
+
+
+    <ActionBtn
+      icon={<Camera size={14}/>}
+      label="Snapshot"
+      theme={theme}
+    />
+
+
+    <ActionBtn
+      icon={<Download size={14}/>}
+      label="Export Clip"
+      theme={theme}
+      primary
+      onClick={exportClip}
+    />
+
+
+  </div>
+
+
+</div>
     </>
   );
 }

@@ -75,8 +75,9 @@ const DEFAULT_DASHBOARD: VMSDashboard = {
 
 export default function VMSDashboardPage() {
   const { theme } = useTheme();
-
-  // Data
+const [rightPanel, setRightPanel] = useState<
+  "alerts" | "ptz" | "playback"
+>("alerts");  // Data
   const [data, setData] = useState<VMSDashboard>(DEFAULT_DASHBOARD);
   const [cameras, setCameras] = useState<VMSCamera[]>([]);
   const [groups, setGroups] = useState<{ id: string; name: string }[]>([]);
@@ -87,7 +88,9 @@ export default function VMSDashboardPage() {
   const [syncing, setSyncing] = useState(false);
 
   // WebSocket for real-time events
-  const { events: wsEvents, connected: wsConnected } = useVMSWebSocket({ autoConnect: true });
+  const { events: wsEvents, connected: wsConnected } = useVMSWebSocket({
+    autoConnect: true,
+  });
 
   // Store
   const layout = useVmsStore((s) => s.layout);
@@ -112,43 +115,51 @@ export default function VMSDashboardPage() {
   const autoRotateInterval = useVmsStore((s) => s.autoRotateInterval);
 
   // Fetch data with error handling
-  const fetchData = useCallback(async (showLoading = true) => {
-    if (showLoading) setLoading(true);
-    setError(null);
-    
-    try {
-      const [dashboardRes, camerasRes, groupsRes, eventsRes, hierarchyRes] = await Promise.all([
-        vmsDashboard().catch(() => ({ data: DEFAULT_DASHBOARD })),
-        vmsCameras().catch(() => ({ data: [] })),
-        vmsGroups().catch(() => ({ data: [] })),
-        vmsEvents({ limit: 50 }).catch(() => ({ data: [] })),
-        vmsHierarchy().catch(() => ({ data: {} })),
-      ]);
-      
-      // Safely extract data with fallbacks
-      const dashboardData = dashboardRes?.data ?? DEFAULT_DASHBOARD;
-      const camerasData = Array.isArray(camerasRes?.data) ? camerasRes.data : [];
-      const groupsData = Array.isArray(groupsRes?.data) ? groupsRes.data : [];
-      const eventsData = Array.isArray(eventsRes?.data) ? eventsRes.data : [];
-      const hierarchyData = hierarchyRes?.data ?? {};
-      
-      setData({ ...DEFAULT_DASHBOARD, ...dashboardData });
-      setCameras(camerasData);
-      setGroups(groupsData);
-      setEvents(eventsData);
-      setHierarchy(hierarchyData);
-      
-      // Initialize camera order if empty
-      if (cameraOrder.length === 0 && camerasData.length > 0) {
-        setCameraOrder(camerasData.map((cam: VMSCamera) => cam.id));
+  const fetchData = useCallback(
+    async (showLoading = true) => {
+      if (showLoading) setLoading(true);
+      setError(null);
+
+      try {
+        const [dashboardRes, camerasRes, groupsRes, eventsRes, hierarchyRes] =
+          await Promise.all([
+            vmsDashboard().catch(() => ({ data: DEFAULT_DASHBOARD })),
+            vmsCameras().catch(() => ({ data: [] })),
+            vmsGroups().catch(() => ({ data: [] })),
+            vmsEvents({ limit: 50 }).catch(() => ({ data: [] })),
+            vmsHierarchy().catch(() => ({ data: {} })),
+          ]);
+
+        // Safely extract data with fallbacks
+        const dashboardData = dashboardRes?.data ?? DEFAULT_DASHBOARD;
+        const camerasData = Array.isArray(camerasRes?.data)
+          ? camerasRes.data
+          : [];
+        const groupsData = Array.isArray(groupsRes?.data) ? groupsRes.data : [];
+        const eventsData = Array.isArray(eventsRes?.data) ? eventsRes.data : [];
+        const hierarchyData = hierarchyRes?.data ?? {};
+
+        setData({ ...DEFAULT_DASHBOARD, ...dashboardData });
+        setCameras(camerasData);
+        setGroups(groupsData);
+        setEvents(eventsData);
+        setHierarchy(hierarchyData);
+
+        // Initialize camera order if empty
+        if (cameraOrder.length === 0 && camerasData.length > 0) {
+          setCameraOrder(camerasData.map((cam: VMSCamera) => cam.id));
+        }
+      } catch (err) {
+        console.error("Failed to fetch VMS data:", err);
+        setError(
+          err instanceof Error ? err.message : "Failed to load VMS data",
+        );
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      console.error("Failed to fetch VMS data:", err);
-      setError(err instanceof Error ? err.message : "Failed to load VMS data");
-    } finally {
-      setLoading(false);
-    }
-  }, [cameraOrder.length, setCameraOrder]);
+    },
+    [cameraOrder.length, setCameraOrder],
+  );
 
   // Initial fetch
   useEffect(() => {
@@ -191,16 +202,18 @@ export default function VMSDashboardPage() {
         timestamp: e.payload.timestamp || new Date().toISOString(),
         acknowledged: false,
       }));
-      
+
       setEvents((prev) => {
         const combined = [...newEvents, ...prev];
         // Deduplicate by id
         const seen = new Set<string>();
-        return combined.filter((e) => {
-          if (seen.has(e.id)) return false;
-          seen.add(e.id);
-          return true;
-        }).slice(0, 100);
+        return combined
+          .filter((e) => {
+            if (seen.has(e.id)) return false;
+            seen.add(e.id);
+            return true;
+          })
+          .slice(0, 100);
       });
     }
   }, [wsEvents]);
@@ -209,7 +222,9 @@ export default function VMSDashboardPage() {
   useEffect(() => {
     if (!autoRotate || savedLayouts.length < 2) return;
     const timer = setInterval(() => {
-      const currentIdx = savedLayouts.findIndex((l) => l.id === useVmsStore.getState().activeLayoutId);
+      const currentIdx = savedLayouts.findIndex(
+        (l) => l.id === useVmsStore.getState().activeLayoutId,
+      );
       const nextIdx = (currentIdx + 1) % savedLayouts.length;
       loadLayout(savedLayouts[nextIdx].id);
     }, autoRotateInterval * 1000);
@@ -220,7 +235,9 @@ export default function VMSDashboardPage() {
   const sortedCameras = useMemo(() => {
     const order = cameraOrder.length ? cameraOrder : cameras.map((c) => c.id);
     const camMap = new Map(cameras.map((c) => [c.id, c]));
-    const ordered = order.map((id) => camMap.get(id)).filter(Boolean) as VMSCamera[];
+    const ordered = order
+      .map((id) => camMap.get(id))
+      .filter(Boolean) as VMSCamera[];
     // Add any new cameras not in order
     cameras.forEach((c) => {
       if (!order.includes(c.id)) ordered.push(c);
@@ -251,7 +268,11 @@ export default function VMSDashboardPage() {
   const handleSaveLayout = () => {
     const name = prompt("Layout name:", `View ${savedLayouts.length + 1}`);
     if (name) {
-      saveLayout(name, layout, displayCameras.map((c) => c.id));
+      saveLayout(
+        name,
+        layout,
+        displayCameras.map((c) => c.id),
+      );
     }
   };
 
@@ -269,7 +290,11 @@ export default function VMSDashboardPage() {
     return (
       <AppLayout>
         <PageContainer title="VMS">
-          <ErrorDisplay error={error} onRetry={() => fetchData()} theme={theme} />
+          <ErrorDisplay
+            error={error}
+            onRetry={() => fetchData()}
+            theme={theme}
+          />
         </PageContainer>
       </AppLayout>
     );
@@ -303,7 +328,7 @@ export default function VMSDashboardPage() {
               // Put this camera first
               setCameraOrder([
                 cam.id,
-                ...cameraOrder.filter(id => id !== cam.id),
+                ...cameraOrder.filter((id) => id !== cam.id),
               ]);
 
               // Maximize it (fullscreen inside the dashboard)
@@ -312,25 +337,77 @@ export default function VMSDashboardPage() {
           />
 
           {/* Main content */}
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+          <div
+            style={{
+              flex: 1,
+              display: "flex",
+              flexDirection: "column",
+              minWidth: 0,
+            }}
+          >
+            
             {/* Statistics Cards */}
-            <div style={{ padding: "12px 16px", display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 12 }}>
-              <StatCard icon="📹" label="TOTAL CAMERAS" value={data.total_cameras} sub={`● ${data.cameras_online} Online`} color="#00E5FF" theme={theme} />
-              <StatCard icon="🚨" label="ACTIVE ALERTS" value={data.events_unacked} sub={`${Math.max(0, data.events_unacked - 3)} Critical`} color="#ef4444" theme={theme} />
-              <StatCard icon="⏺" label="RECORDING" value={data.recording_active} sub={`${data.recording_active} Recording`} color="#22c55e" theme={theme} />
-              <StatCard icon="⚠️" label="ACTIVE INCIDENTS" value={data.incidents_active} sub={`${Math.min(2, data.incidents_active)} High Priority`} color="#f97316" theme={theme} />
-              <StatCard 
-                icon="🔌" 
-                label="PROVIDER" 
-                value={data.provider || "mock"} 
-                sub={`● ${data.status === "healthy" ? "Connected" : data.status}`} 
-                color={data.status === "healthy" ? "#22c55e" : "#f97316"} 
-                theme={theme} 
+            <div
+              style={{
+                padding: "12px 16px",
+                display: "grid",
+                gridTemplateColumns: "repeat(5, 1fr)",
+                gap: 12,
+              }}
+            >
+              <StatCard
+                icon="📹"
+                label="TOTAL CAMERAS"
+                value={data.total_cameras}
+                sub={`● ${data.cameras_online} Online`}
+                color="#00E5FF"
+                theme={theme}
+              />
+              <StatCard
+                icon="🚨"
+                label="ACTIVE ALERTS"
+                value={data.events_unacked}
+                sub={`${Math.max(0, data.events_unacked - 3)} Critical`}
+                color="#ef4444"
+                theme={theme}
+              />
+              <StatCard
+                icon="⏺"
+                label="RECORDING"
+                value={data.recording_active}
+                sub={`${data.recording_active} Recording`}
+                color="#22c55e"
+                theme={theme}
+              />
+              <StatCard
+                icon="⚠️"
+                label="ACTIVE INCIDENTS"
+                value={data.incidents_active}
+                sub={`${Math.min(2, data.incidents_active)} High Priority`}
+                color="#f97316"
+                theme={theme}
+              />
+              <StatCard
+                icon="🔌"
+                label="PROVIDER"
+                value={data.provider || "mock"}
+                sub={`● ${data.status === "healthy" ? "Connected" : data.status}`}
+                color={data.status === "healthy" ? "#22c55e" : "#f97316"}
+                theme={theme}
               />
             </div>
 
             {/* Live View + Right panels */}
-            <div style={{ flex: 1, display: "grid", gridTemplateColumns: "1fr 300px", gap: 12, padding: "0 16px 16px", minHeight: 0 }}>
+            <div
+              style={{
+                flex: 1,
+                display: "grid",
+                gridTemplateColumns: "1fr 300px",
+                gap: 12,
+                padding: "0 16px 16px",
+                minHeight: 0,
+              }}
+            >
               {/* Live Grid */}
               <div
                 style={{
@@ -352,8 +429,18 @@ export default function VMSDashboardPage() {
                     alignItems: "center",
                   }}
                 >
-                  <span style={{ fontWeight: 700, fontSize: 12, color: theme.colors.textPrimary }}>LIVE VIEW</span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span
+                    style={{
+                      fontWeight: 700,
+                      fontSize: 12,
+                      color: theme.colors.textPrimary,
+                    }}
+                  >
+                    LIVE VIEW
+                  </span>
+                  <div
+                    style={{ display: "flex", alignItems: "center", gap: 8 }}
+                  >
                     {/* Layout buttons */}
                     {LAYOUTS.map((l) => (
                       <button
@@ -371,9 +458,15 @@ export default function VMSDashboardPage() {
                           alignItems: "center",
                           justifyContent: "center",
                           cursor: "pointer",
-                          background: layout === l.value && !maximizedCameraId ? "rgba(0,229,255,0.15)" : "transparent",
+                          background:
+                            layout === l.value && !maximizedCameraId
+                              ? "rgba(0,229,255,0.15)"
+                              : "transparent",
                           border: `1px solid ${layout === l.value && !maximizedCameraId ? "#00E5FF" : theme.colors.border}`,
-                          color: layout === l.value && !maximizedCameraId ? "#00E5FF" : theme.colors.textMuted,
+                          color:
+                            layout === l.value && !maximizedCameraId
+                              ? "#00E5FF"
+                              : theme.colors.textMuted,
                         }}
                       >
                         {l.icon}
@@ -394,9 +487,13 @@ export default function VMSDashboardPage() {
                         }}
                         defaultValue=""
                       >
-                        <option value="" disabled>Saved Views</option>
+                        <option value="" disabled>
+                          Saved Views
+                        </option>
                         {savedLayouts.map((sl) => (
-                          <option key={sl.id} value={sl.id}>{sl.name}</option>
+                          <option key={sl.id} value={sl.id}>
+                            {sl.name}
+                          </option>
                         ))}
                       </select>
                     )}
@@ -422,7 +519,9 @@ export default function VMSDashboardPage() {
                     {/* Auto-rotate */}
                     <button
                       onClick={() => setAutoRotate(!autoRotate)}
-                      title={autoRotate ? "Stop auto-rotate" : "Auto-rotate layouts"}
+                      title={
+                        autoRotate ? "Stop auto-rotate" : "Auto-rotate layouts"
+                      }
                       style={{
                         width: 30,
                         height: 28,
@@ -431,7 +530,9 @@ export default function VMSDashboardPage() {
                         alignItems: "center",
                         justifyContent: "center",
                         cursor: "pointer",
-                        background: autoRotate ? "rgba(0,229,255,0.15)" : "transparent",
+                        background: autoRotate
+                          ? "rgba(0,229,255,0.15)"
+                          : "transparent",
                         border: `1px solid ${autoRotate ? "#00E5FF" : theme.colors.border}`,
                         color: autoRotate ? "#00E5FF" : theme.colors.textMuted,
                       }}
@@ -457,11 +558,23 @@ export default function VMSDashboardPage() {
                         opacity: syncing ? 0.6 : 1,
                       }}
                     >
-                      <RefreshCw size={14} className={syncing ? "animate-spin" : ""} style={syncing ? { animation: "spin 1s linear infinite" } : {}} />
+                      <RefreshCw
+                        size={14}
+                        className={syncing ? "animate-spin" : ""}
+                        style={
+                          syncing
+                            ? { animation: "spin 1s linear infinite" }
+                            : {}
+                        }
+                      />
                     </button>
                     {/* WebSocket indicator */}
                     <div
-                      title={wsConnected ? "Real-time events connected" : "Real-time events disconnected"}
+                      title={
+                        wsConnected
+                          ? "Real-time events connected"
+                          : "Real-time events disconnected"
+                      }
                       style={{
                         width: 8,
                         height: 8,
@@ -504,108 +617,424 @@ export default function VMSDashboardPage() {
                     }}
                   >
                     {displayCameras.map((cam) => (
+                      // <CameraTile
+                      //   key={cam.id}
+                      //   camera={cam}
+                      //   onDoubleClick={() => setMaximizedCamera(maximizedCameraId === cam.id ? null : cam.id)}
+                      //   onOpenPtz={() => openPtz(cam.id)}
+                      //   onOpenPlayback={() => openPlayback(cam.id)}
+                      //   draggable={!maximizedCameraId}
+                      // />
                       <CameraTile
                         key={cam.id}
                         camera={cam}
-                        onDoubleClick={() => setMaximizedCamera(maximizedCameraId === cam.id ? null : cam.id)}
-                        onOpenPtz={() => openPtz(cam.id)}
-                        onOpenPlayback={() => openPlayback(cam.id)}
-                        draggable={!maximizedCameraId}
+                        onDoubleClick={() =>
+                          setMaximizedCamera(
+                            maximizedCameraId === cam.id ? null : cam.id,
+                          )
+                        }
+                        onOpenPtz={() => {
+                          openPtz(cam.id);
+                          setRightPanel("ptz");
+                        }}
+onOpenPlayback={() => {
+  openPlayback(cam.id);
+  setRightPanel("playback");
+}}                        draggable={!maximizedCameraId}
                       />
                     ))}
                   </div>
                 </div>
 
                 {/* PTZ Panel (positioned at bottom) */}
-                {ptzCamera && (
+                {/* {ptzCamera && (
                   <div style={{ position: "absolute", bottom: 80, left: 240, zIndex: 100 }}>
                     <PTZPanel camera={ptzCamera} onClose={closePtz} />
                   </div>
-                )}
+                )} */}
+
+              
               </div>
 
-              {/* Right sidebar */}
-              <div style={{ display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
-                {/* Active Alerts */}
-                <div
-                  style={{
-                    background: theme.colors.surface,
-                    border: `1px solid ${theme.colors.border}`,
-                    borderRadius: 10,
-                    flex: 1,
-                    display: "flex",
-                    flexDirection: "column",
-                    overflow: "hidden",
-                  }}
-                >
-                  <div
-                    style={{
-                      padding: "10px 14px",
-                      borderBottom: `1px solid ${theme.colors.border}`,
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                    }}
-                  >
-                    <span style={{ fontWeight: 700, fontSize: 11, color: theme.colors.textMuted, letterSpacing: 0.5 }}>ACTIVE ALERTS</span>
-                    <span style={{ color: "#00E5FF", fontSize: 11, cursor: "pointer" }}>View All</span>
-                  </div>
-                  <div style={{ flex: 1, overflowY: "auto", padding: "8px 12px" }}>
-                    {events.slice(0, 8).map((evt) => (
-                      <EventRow key={evt.id} event={evt} theme={theme} />
-                    ))}
-                  </div>
-                </div>
+    {/* ================= RIGHT SIDEBAR ================= */}
 
-                {/* Recent Events */}
-                <div
-                  style={{
-                    background: theme.colors.surface,
-                    border: `1px solid ${theme.colors.border}`,
-                    borderRadius: 10,
-                    padding: 12,
-                  }}
-                >
-                  <div style={{ fontWeight: 700, fontSize: 11, color: theme.colors.textMuted, marginBottom: 10, letterSpacing: 0.5 }}>
-                    RECENT EVENTS
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                    {events.slice(0, 6).map((evt) => (
-                      <SmallEventRow key={evt.id} event={evt} theme={theme} />
-                    ))}
-                  </div>
-                </div>
+<div
+  style={{
+    display: "flex",
+    flexDirection: "column",
+    gap: 12,
+    minHeight: 0,
+  }}
+>
 
-                {/* System Status */}
-                <div
-                  style={{
-                    background: theme.colors.surface,
-                    border: `1px solid ${theme.colors.border}`,
-                    borderRadius: 10,
-                    padding: 12,
-                  }}
-                >
-                  <div style={{ fontWeight: 700, fontSize: 11, color: theme.colors.textMuted, marginBottom: 10, letterSpacing: 0.5 }}>
-                    SYSTEM STATUS
-                  </div>
-                  <StatusRow label="Recording Servers" value={data.recording_servers.status} color="#22c55e" theme={theme} />
-                  <StatusRow label="Storage" value={`${data.storage.percent}% Used`} color={data.storage.percent > 80 ? "#f97316" : "#22c55e"} theme={theme} />
-                  <StatusRow label="System Health" value="Good" color="#22c55e" theme={theme} />
-                </div>
-              </div>
+{/* ================= PTZ ================= */}
+
+{rightPanel === "ptz" && ptzCamera && (
+
+<div
+style={{
+  background: theme.colors.surface,
+  border:`1px solid ${theme.colors.border}`,
+  borderRadius:10,
+  flex:1,
+  display:"flex",
+  flexDirection:"column",
+  overflow:"hidden",
+}}
+>
+
+<div
+style={{
+ padding:"10px 14px",
+ borderBottom:`1px solid ${theme.colors.border}`,
+ display:"flex",
+ justifyContent:"space-between",
+ alignItems:"center",
+}}
+>
+
+<span
+style={{
+ fontWeight:700,
+ fontSize:11,
+ color:theme.colors.textMuted,
+}}
+>
+PTZ CONTROLS
+</span>
+
+
+<button
+onClick={()=>{
+ closePtz();
+ setRightPanel("alerts");
+}}
+style={{
+ background:"transparent",
+ border:"none",
+ color:"#fff",
+ cursor:"pointer",
+ fontSize:18,
+}}
+>
+✕
+</button>
+
+
+</div>
+
+
+<div
+style={{
+ flex:1,
+ overflowY:"auto",
+ padding:12,
+}}
+>
+
+<PTZPanel
+ camera={ptzCamera}
+ onClose={()=>{
+   closePtz();
+   setRightPanel("alerts");
+ }}
+/>
+
+
+</div>
+
+
+</div>
+
+)}
+
+
+
+{/* ================= PLAYBACK ================= */}
+
+
+{rightPanel === "playback" && playbackCamera && (
+
+<div
+style={{
+ background:theme.colors.surface,
+ border:`1px solid ${theme.colors.border}`,
+ borderRadius:10,
+ flex:1,
+ display:"flex",
+ flexDirection:"column",
+ overflow:"hidden",
+}}
+>
+
+
+<div
+style={{
+ padding:"10px 14px",
+ borderBottom:`1px solid ${theme.colors.border}`,
+ display:"flex",
+ justifyContent:"space-between",
+ alignItems:"center",
+}}
+>
+
+
+<span
+style={{
+ fontWeight:700,
+ fontSize:11,
+ color:theme.colors.textMuted,
+}}
+>
+PLAYBACK
+</span>
+
+
+<button
+onClick={()=>{
+ closePlayback();
+ setRightPanel("alerts");
+}}
+style={{
+ background:"transparent",
+ border:"none",
+ color:"#fff",
+ cursor:"pointer",
+ fontSize:18,
+}}
+>
+✕
+</button>
+
+
+</div>
+
+
+
+<div
+style={{
+ flex:1,
+ overflow:"hidden",
+}}
+>
+
+
+<PlaybackDrawer
+
+camera={playbackCamera}
+
+cameras={cameras}
+
+onSelectCamera={(id)=>{
+ openPlayback(id);
+}}
+
+onClose={()=>{
+ closePlayback();
+ setRightPanel("alerts");
+}}
+
+embedded={true}
+
+/>
+
+
+</div>
+
+
+</div>
+
+)}
+
+
+
+
+{/* ================= ACTIVE ALERTS DEFAULT ================= */}
+
+
+{rightPanel === "alerts" && (
+
+<>
+
+
+<div
+style={{
+ background:theme.colors.surface,
+ border:`1px solid ${theme.colors.border}`,
+ borderRadius:10,
+ flex:1,
+ display:"flex",
+ flexDirection:"column",
+ overflow:"hidden",
+}}
+>
+
+
+<div
+style={{
+ padding:"10px 14px",
+ borderBottom:`1px solid ${theme.colors.border}`,
+ display:"flex",
+ justifyContent:"space-between",
+ alignItems:"center",
+}}
+>
+
+<span
+style={{
+ fontWeight:700,
+ fontSize:11,
+ color:theme.colors.textMuted,
+}}
+>
+ACTIVE ALERTS
+</span>
+
+
+<span
+style={{
+ color:"#00E5FF",
+ fontSize:11,
+}}
+>
+View All
+</span>
+
+
+</div>
+
+
+
+<div
+style={{
+ flex:1,
+ overflowY:"auto",
+ padding:"8px 12px",
+}}
+>
+
+{events.slice(0,8).map(evt=>(
+
+<EventRow
+ key={evt.id}
+ event={evt}
+ theme={theme}
+/>
+
+))}
+
+
+</div>
+
+
+</div>
+
+
+
+<div
+style={{
+ background:theme.colors.surface,
+ border:`1px solid ${theme.colors.border}`,
+ borderRadius:10,
+ padding:12,
+}}
+>
+
+<div
+style={{
+ fontWeight:700,
+ fontSize:11,
+ color:theme.colors.textMuted,
+ marginBottom:10,
+}}
+>
+RECENT EVENTS
+</div>
+
+
+{events.slice(0,6).map(evt=>(
+
+<SmallEventRow
+ key={evt.id}
+ event={evt}
+ theme={theme}
+/>
+
+))}
+
+
+</div>
+
+
+
+<div
+style={{
+ background:theme.colors.surface,
+ border:`1px solid ${theme.colors.border}`,
+ borderRadius:10,
+ padding:12,
+}}
+>
+
+
+<div
+style={{
+ fontWeight:700,
+ fontSize:11,
+ color:theme.colors.textMuted,
+ marginBottom:10,
+}}
+>
+SYSTEM STATUS
+</div>
+
+
+<StatusRow
+label="Recording Servers"
+value={data.recording_servers.status}
+color="#22c55e"
+theme={theme}
+/>
+
+
+<StatusRow
+label="Storage"
+value={`${data.storage.percent}% Used`}
+color={data.storage.percent > 80 ? "#f97316":"#22c55e"}
+theme={theme}
+/>
+
+
+<StatusRow
+label="System Health"
+value="Good"
+color="#22c55e"
+theme={theme}
+/>
+
+
+</div>
+
+
+</>
+
+)}
+
+
+</div>
             </div>
           </div>
         </div>
 
         {/* Playback Drawer */}
-        {playbackCamera && (
+        {/* {playbackCamera && (
           <PlaybackDrawer
             camera={playbackCamera}
             cameras={cameras}
             onSelectCamera={(id) => openPlayback(id)}
             onClose={closePlayback}
           />
-        )}
+        )} */}
       </PageContainer>
     </AppLayout>
   );
@@ -615,22 +1044,52 @@ export default function VMSDashboardPage() {
 
 function LoadingSkeleton({ theme }: { theme: any }) {
   return (
-    <div style={{ padding: 40, textAlign: "center", color: theme.colors.textMuted }}>
-      <RefreshCw size={24} style={{ animation: "spin 1s linear infinite", marginBottom: 12 }} />
+    <div
+      style={{
+        padding: 40,
+        textAlign: "center",
+        color: theme.colors.textMuted,
+      }}
+    >
+      <RefreshCw
+        size={24}
+        style={{ animation: "spin 1s linear infinite", marginBottom: 12 }}
+      />
       <div>Loading VMS...</div>
       <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
     </div>
   );
 }
 
-function ErrorDisplay({ error, onRetry, theme }: { error: string; onRetry: () => void; theme: any }) {
+function ErrorDisplay({
+  error,
+  onRetry,
+  theme,
+}: {
+  error: string;
+  onRetry: () => void;
+  theme: any;
+}) {
   return (
     <div style={{ padding: 40, textAlign: "center" }}>
       <AlertCircle size={48} color="#FF3B3B" style={{ marginBottom: 16 }} />
-      <div style={{ fontSize: 16, fontWeight: 600, color: theme.colors.textPrimary, marginBottom: 8 }}>
+      <div
+        style={{
+          fontSize: 16,
+          fontWeight: 600,
+          color: theme.colors.textPrimary,
+          marginBottom: 8,
+        }}
+      >
         Failed to load VMS data
       </div>
-      <div style={{ fontSize: 13, color: theme.colors.textMuted, marginBottom: 20 }}>
+      <div
+        style={{
+          fontSize: 13,
+          color: theme.colors.textMuted,
+          marginBottom: 20,
+        }}
+      >
         {error}
       </div>
       <button
@@ -684,8 +1143,25 @@ function StatCard({ icon, label, value, sub, color, theme }: any) {
         {icon}
       </div>
       <div>
-        <div style={{ fontSize: 10, color: theme.colors.textMuted, fontWeight: 700, letterSpacing: 1 }}>{label}</div>
-        <div style={{ fontSize: 22, fontWeight: 800, color: theme.colors.textPrimary }}>{value}</div>
+        <div
+          style={{
+            fontSize: 10,
+            color: theme.colors.textMuted,
+            fontWeight: 700,
+            letterSpacing: 1,
+          }}
+        >
+          {label}
+        </div>
+        <div
+          style={{
+            fontSize: 22,
+            fontWeight: 800,
+            color: theme.colors.textPrimary,
+          }}
+        >
+          {value}
+        </div>
         <div style={{ fontSize: 10, color }}>● {sub}</div>
       </div>
     </div>
@@ -693,9 +1169,19 @@ function StatCard({ icon, label, value, sub, color, theme }: any) {
 }
 
 function EventRow({ event, theme }: { event: VMSEvent; theme: any }) {
-  const colors: Record<string, string> = { HIGH: "#ef4444", MEDIUM: "#f97316", LOW: "#eab308", INFO: "#38bdf8", CRITICAL: "#FF3B3B" };
+  const colors: Record<string, string> = {
+    HIGH: "#ef4444",
+    MEDIUM: "#f97316",
+    LOW: "#eab308",
+    INFO: "#38bdf8",
+    CRITICAL: "#FF3B3B",
+  };
   const color = colors[event.severity] ?? "#38bdf8";
-  const time = new Date(event.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const time = new Date(event.timestamp).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
 
   return (
     <div
@@ -720,15 +1206,31 @@ function EventRow({ event, theme }: { event: VMSEvent; theme: any }) {
         }}
       >
         <span style={{ fontSize: 14 }}>
-          {event.type === "intrusion_detected" ? "🚨" : event.type === "camera_offline" ? "📵" : "🔔"}
+          {event.type === "intrusion_detected"
+            ? "🚨"
+            : event.type === "camera_offline"
+              ? "📵"
+              : "🔔"}
         </span>
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textPrimary }}>{event.title}</div>
-        <div style={{ fontSize: 10, color: theme.colors.textMuted }}>{event.camera_name} · {event.location}</div>
+        <div
+          style={{
+            fontSize: 12,
+            fontWeight: 600,
+            color: theme.colors.textPrimary,
+          }}
+        >
+          {event.title}
+        </div>
+        <div style={{ fontSize: 10, color: theme.colors.textMuted }}>
+          {event.camera_name} · {event.location}
+        </div>
       </div>
       <div style={{ textAlign: "right", flexShrink: 0 }}>
-        <div style={{ fontSize: 10, color: theme.colors.textMuted }}>{time}</div>
+        <div style={{ fontSize: 10, color: theme.colors.textMuted }}>
+          {time}
+        </div>
         <span
           style={{
             fontSize: 9,
@@ -747,22 +1249,59 @@ function EventRow({ event, theme }: { event: VMSEvent; theme: any }) {
 }
 
 function SmallEventRow({ event, theme }: { event: VMSEvent; theme: any }) {
-  const colors: Record<string, string> = { HIGH: "#ef4444", MEDIUM: "#f97316", LOW: "#eab308", INFO: "#38bdf8" };
+  const colors: Record<string, string> = {
+    HIGH: "#ef4444",
+    MEDIUM: "#f97316",
+    LOW: "#eab308",
+    INFO: "#38bdf8",
+  };
   const color = colors[event.severity] ?? "#38bdf8";
-  const time = new Date(event.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = new Date(event.timestamp).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-      <div style={{ width: 6, height: 6, borderRadius: "50%", background: color, flexShrink: 0 }} />
-      <div style={{ flex: 1, fontSize: 11, color: theme.colors.textSecondary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+      <div
+        style={{
+          width: 6,
+          height: 6,
+          borderRadius: "50%",
+          background: color,
+          flexShrink: 0,
+        }}
+      />
+      <div
+        style={{
+          flex: 1,
+          fontSize: 11,
+          color: theme.colors.textSecondary,
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+        }}
+      >
         {event.title}
       </div>
-      <span style={{ fontSize: 10, color: theme.colors.textMuted }}>{time}</span>
+      <span style={{ fontSize: 10, color: theme.colors.textMuted }}>
+        {time}
+      </span>
     </div>
   );
 }
 
-function StatusRow({ label, value, color, theme }: { label: string; value: string; color: string; theme: any }) {
+function StatusRow({
+  label,
+  value,
+  color,
+  theme,
+}: {
+  label: string;
+  value: string;
+  color: string;
+  theme: any;
+}) {
   return (
     <div
       style={{
@@ -773,10 +1312,10 @@ function StatusRow({ label, value, color, theme }: { label: string; value: strin
         borderBottom: `1px solid ${theme.colors.border}`,
       }}
     >
-      <span style={{ fontSize: 11, color: theme.colors.textSecondary }}>{label}</span>
-      <span style={{ fontSize: 11, fontWeight: 600, color }}>
-        {value} ●
+      <span style={{ fontSize: 11, color: theme.colors.textSecondary }}>
+        {label}
       </span>
+      <span style={{ fontSize: 11, fontWeight: 600, color }}>{value} ●</span>
     </div>
   );
 }

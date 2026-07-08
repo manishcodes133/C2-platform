@@ -31,6 +31,7 @@ import { useVmsStore, StreamQuality } from "../store/vmsStore";
 import VideoPlayer from "./VideoPlayer";
 import { vmsSnapshot } from "../api";
 import type { WebRTCStatus } from "../hooks/useWebRTC";
+import PTZPanel from "./PTZPanel";
 
 const QUALITY_OPTIONS: { value: StreamQuality; label: string }[] = [
   { value: "auto", label: "Auto" },
@@ -55,6 +56,7 @@ export default function CameraTile({
   const { theme } = useTheme();
   const [hover, setHover] = useState(false);
   const [showQuality, setShowQuality] = useState(false);
+  const [showPTZ, setShowPTZ] = useState(false);
 
   const favoriteIds = useVmsStore((s) => s.favoriteIds);
   const toggleFavorite = useVmsStore((s) => s.toggleFavorite);
@@ -308,7 +310,10 @@ export default function CameraTile({
             <ToolbarBtn
               icon={<Move3d size={13} />}
               title="PTZ Controls"
-              onClick={onOpenPtz}
+             onClick={() => {
+        setShowPTZ(true);
+        onOpenPtz(); 
+    }}
               accent
             />
           )}
@@ -361,8 +366,26 @@ export default function CameraTile({
             )}
           </div>
         </div>
+        
       )}
+      {/* {showPTZ && camera.ptz_capable && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: "absolute",
+            right: 12,
+            bottom: 12,
+            zIndex: 999,
+          }}
+        >
+          <PTZPanel
+            camera={camera}
+            onClose={() => setShowPTZ(false)}
+          />
+        </div>
+      )} */}
     </div>
+    
   );
 }
 

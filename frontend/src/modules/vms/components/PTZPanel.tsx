@@ -76,7 +76,7 @@ export default function PTZPanel({
     }
   };
 
-  const handleZoom = async (direction: 'in' | 'out') => {
+  const handleZoom = async (direction: "in" | "out") => {
     try {
       await ptzZoom(direction);
     } catch (err) {
@@ -101,7 +101,11 @@ export default function PTZPanel({
     }
   };
 
-  const dirBtn = (icon: React.ReactNode, direction: PTZDirection | 'home' | 'stop', style?: React.CSSProperties) => (
+  const dirBtn = (
+    icon: React.ReactNode,
+    direction: PTZDirection | "home" | "stop",
+    style?: React.CSSProperties,
+  ) => (
     <button
       // onClick={() => {
       //    alert("clicked2");
@@ -126,11 +130,14 @@ export default function PTZPanel({
       onMouseUp={handleStop}
       disabled={loading}
       style={{
-        width: 36,
-        height: 36,
-        borderRadius: 8,
-        background: "rgba(0,229,255,0.08)",
-        border: `1px solid ${theme.colors.border}`,
+        width: 42,
+        height: 42,
+        borderRadius: "50%",
+        background: "rgba(255,255,255,0.08)",
+        border: "1px solid rgba(255,255,255,.15)",
+        backdropFilter: "blur(12px)",
+        transition: "all .2s",
+        boxShadow: "0 4px 12px rgba(0,229,255,.15)",
         color: "#00E5FF",
         display: "flex",
         alignItems: "center",
@@ -147,38 +154,45 @@ export default function PTZPanel({
   return (
     <div
       style={{
-        background: theme.colors.surface,
-        border: `1px solid ${theme.colors.border}`,
-        borderRadius: 12,
+        width: "100%",
+        height: "100%",
+
+        display: "flex",
+        flexDirection: "column",
+
         padding: 14,
-        width: 260,
-        boxShadow: "0 8px 32px rgba(0,0,0,0.4)",
+
+        overflowY: "auto",
+
+        boxSizing: "border-box",
+
+        background: "transparent",
       }}
     >
       {/* Header */}
       <div
         style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: 12,
+          marginBottom: 18,
         }}
       >
-        <span style={{ fontSize: 12, fontWeight: 700, color: theme.colors.textPrimary }}>
-          PTZ CONTROL
-        </span>
-        <button
-          onClick={onClose}
+        <div
           style={{
-            background: "transparent",
-            border: "none",
-            color: theme.colors.textMuted,
-            cursor: "pointer",
-            padding: 2,
+            color: "#fff",
+            fontSize: 14,
+            fontWeight: 700,
           }}
         >
-          <X size={16} />
-        </button>
+          PTZ Control
+        </div>
+
+        <div
+          style={{
+            color: "#9FA8B4",
+            fontSize: 11,
+          }}
+        >
+          {camera.name}
+        </div>
       </div>
 
       {/* Camera selector */}
@@ -187,92 +201,247 @@ export default function PTZPanel({
         disabled
         style={{
           width: "100%",
-          padding: "6px 10px",
-          borderRadius: 6,
-          background: theme.colors.background,
-          border: `1px solid ${theme.colors.border}`,
-          color: theme.colors.textPrimary,
-          fontSize: 12,
-          marginBottom: 14,
+          padding: "12px",
+          borderRadius: 18,
+          background: "rgba(255,255,255,.06)",
+          border: "1px solid rgba(255,255,255,.12)",
+          color: "#fff",
+          marginTop: 20,
+          marginBottom: 24,
         }}
       >
         <option value={camera.id}>{camera.name}</option>
       </select>
 
-      {/* Direction pad */}
+      {/* Direction Pad */}
       <div
         style={{
-          display: "grid",
-          gridTemplateColumns: "36px 36px 36px",
-          gridTemplateRows: "36px 36px 36px",
-          gap: 4,
-          justifyContent: "center",
-          marginBottom: 14,
+          position: "relative",
+          width: "100%",
+          maxWidth: 180,
+          aspectRatio: "1",
+          margin: "20px auto",
         }}
       >
-        {dirBtn(<ChevronUp size={12} style={{ transform: "rotate(-45deg)" }} />, "up-left")}
-        {dirBtn(<ChevronUp size={18} />, "up")}
-        {dirBtn(<ChevronUp size={12} style={{ transform: "rotate(45deg)" }} />, "up-right")}
-        {dirBtn(<ChevronLeft size={18} />, "left")}
-        {dirBtn(<Home size={16} />, "home", { background: "rgba(255,255,255,0.05)" })}
-        {dirBtn(<ChevronRight size={18} />, "right")}
-        {dirBtn(<ChevronDown size={12} style={{ transform: "rotate(45deg)" }} />, "down-left")}
-        {dirBtn(<ChevronDown size={18} />, "down")}
-        {dirBtn(<ChevronDown size={12} style={{ transform: "rotate(-45deg)" }} />, "down-right")}
+        {/* Up Left */}
+        <div
+          style={{
+            position: "absolute",
+            top: 15,
+            left: 15,
+          }}
+        >
+          {dirBtn(
+            <ChevronUp size={16} style={{ transform: "rotate(-45deg)" }} />,
+            "up-left",
+          )}
+        </div>
+
+        {/* Up */}
+        <div
+          style={{
+            position: "absolute",
+            top: 0,
+            left: "50%",
+            transform: "translateX(-50%)",
+          }}
+        >
+          {dirBtn(<ChevronUp size={22} />, "up")}
+        </div>
+
+        {/* Up Right */}
+        <div
+          style={{
+            position: "absolute",
+            top: 15,
+            right: 15,
+          }}
+        >
+          {dirBtn(
+            <ChevronUp size={16} style={{ transform: "rotate(45deg)" }} />,
+            "up-right",
+          )}
+        </div>
+
+        {/* Left */}
+        <div
+          style={{
+            position: "absolute",
+            top: "50%",
+            left: 0,
+            transform: "translateY(-50%)",
+          }}
+        >
+          {dirBtn(<ChevronLeft size={22} />, "left")}
+        </div>
+
+        {/* HOME */}
+        <div
+          style={{
+            position: "absolute",
+            top: "50%",
+            left: "50%",
+            transform: "translate(-50%, -50%)",
+          }}
+        >
+          {dirBtn(<Home size={20} />, "home", {
+            width: 58,
+            height: 58,
+            borderRadius: "50%",
+            background: "rgba(0,229,255,.18)",
+            border: "2px solid #00E5FF",
+            boxShadow:
+              "0 0 30px rgba(0,229,255,.45), inset 0 0 20px rgba(0,229,255,.15)",
+          })}
+        </div>
+
+        {/* Right */}
+        <div
+          style={{
+            position: "absolute",
+            top: "50%",
+            right: 0,
+            transform: "translateY(-50%)",
+          }}
+        >
+          {dirBtn(<ChevronRight size={18} />, "right")}
+        </div>
+
+        {/* Down Left */}
+        <div
+          style={{
+            position: "absolute",
+            bottom: 15,
+            left: 15,
+          }}
+        >
+          {dirBtn(
+            <ChevronDown size={16} style={{ transform: "rotate(45deg)" }} />,
+            "down-left",
+          )}
+        </div>
+
+        {/* Down */}
+        <div
+          style={{
+            position: "absolute",
+            bottom: 0,
+            left: "50%",
+            transform: "translateX(-50%)",
+          }}
+        >
+          {dirBtn(<ChevronDown size={22} />, "down")}
+        </div>
+
+        {/* Down Right */}
+        <div
+          style={{
+            position: "absolute",
+            bottom: 15,
+            right: 15,
+          }}
+        >
+          {dirBtn(
+            <ChevronDown size={16} style={{ transform: "rotate(-45deg)" }} />,
+            "down-right",
+          )}
+        </div>
       </div>
 
-      {/* Zoom buttons */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 14, justifyContent: "center" }}>
+      {/* Zoom Controls */}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "center",
+          gap: 20,
+          marginTop: 20,
+          marginBottom: 24,
+        }}
+      >
+        {/* Zoom Out */}
         <button
-          // onClick={() => handleZoom('out')}
-          // onMouseUp={zoomStop}
-          // disabled={loading}
           onMouseDown={() => handleZoom("out")}
           onMouseUp={zoomStop}
           onMouseLeave={zoomStop}
           disabled={loading}
           style={{
-            flex: 1,
-            padding: "8px 12px",
-            borderRadius: 6,
-            background: "rgba(0,229,255,0.08)",
-            border: `1px solid ${theme.colors.border}`,
+            width: 48,
+            height: 48,
+            borderRadius: "50%",
+
+            background: "rgba(255,255,255,0.08)",
+            backdropFilter: "blur(18px)",
+            WebkitBackdropFilter: "blur(18px)",
+
+            border: "1px solid rgba(255,255,255,0.15)",
+
             color: "#00E5FF",
+
             display: "flex",
+            flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
+
             gap: 6,
+
             cursor: loading ? "wait" : "pointer",
+
             fontSize: 11,
             fontWeight: 600,
+
+            boxShadow:
+              "0 8px 25px rgba(0,0,0,.30), 0 0 18px rgba(0,229,255,.15)",
+
+            transition: "all .2s ease",
+
+            opacity: loading ? 0.6 : 1,
           }}
         >
-          <ZoomOut size={14} />
-          Zoom Out
+          <ZoomOut size={16} />
+          {/* <span>OUT</span> */}
         </button>
+
+        {/* Zoom In */}
         <button
           onMouseDown={() => handleZoom("in")}
           onMouseUp={zoomStop}
           onMouseLeave={zoomStop}
           disabled={loading}
           style={{
-            flex: 1,
-            padding: "8px 12px",
-            borderRadius: 6,
-            background: "rgba(0,229,255,0.08)",
-            border: `1px solid ${theme.colors.border}`,
+            width: 48,
+            height: 48,
+            borderRadius: "50%",
+
+            background: "rgba(255,255,255,0.08)",
+            backdropFilter: "blur(18px)",
+            WebkitBackdropFilter: "blur(18px)",
+
+            border: "1px solid rgba(255,255,255,0.15)",
+
             color: "#00E5FF",
+
             display: "flex",
+            flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
+
             gap: 6,
+
             cursor: loading ? "wait" : "pointer",
+
             fontSize: 11,
             fontWeight: 600,
+
+            boxShadow:
+              "0 8px 25px rgba(0,0,0,.30), 0 0 18px rgba(0,229,255,.15)",
+
+            transition: "all .2s ease",
+
+            opacity: loading ? 0.6 : 1,
           }}
         >
-          <ZoomIn size={14} />
-          Zoom In
+          <ZoomIn size={16} />
+          {/* <span>IN</span> */}
         </button>
       </div>
 
@@ -301,8 +470,8 @@ export default function PTZPanel({
           style={{
             flex: 1,
             padding: "6px 10px",
-            borderRadius: 6,
-            background: theme.colors.background,
+            borderRadius: 18,
+            background: "rgba(255,255,255,.06)",
             border: `1px solid ${theme.colors.border}`,
             color: theme.colors.textPrimary,
             fontSize: 12,
@@ -322,8 +491,8 @@ export default function PTZPanel({
           onClick={handleGoToPreset}
           disabled={loading || !selectedPreset}
           style={{
-            padding: "6px 10px",
-            borderRadius: 6,
+            padding: "10px 18px",
+            borderRadius: 18,
             background: "rgba(0,229,255,0.12)",
             border: "1px solid #00E5FF",
             color: "#00E5FF",
@@ -352,17 +521,49 @@ export default function PTZPanel({
         </button>
       </div>
 
-      {/* Patrol toggle */}
-      <label
+      {/* Patrol Mode */}
+      <div
         style={{
+          marginTop: 18,
+          padding: "14px 18px",
+          borderRadius: 18,
+
+          background: "rgba(255,255,255,0.06)",
+          backdropFilter: "blur(18px)",
+          WebkitBackdropFilter: "blur(18px)",
+
+          border: "1px solid rgba(255,255,255,0.12)",
+
           display: "flex",
           alignItems: "center",
-          gap: 8,
-          cursor: "pointer",
-          fontSize: 12,
-          color: theme.colors.textSecondary,
+          justifyContent: "space-between",
+
+          boxShadow:
+            "0 8px 20px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.08)",
         }}
       >
+        <div>
+          <div
+            style={{
+              color: "#FFFFFF",
+              fontSize: 13,
+              fontWeight: 600,
+            }}
+          >
+            Patrol Mode
+          </div>
+
+          <div
+            style={{
+              color: "#9CA8B8",
+              fontSize: 11,
+              marginTop: 2,
+            }}
+          >
+            Coming Soon
+          </div>
+        </div>
+
         <input
           type="checkbox"
           checked={patrol}
@@ -370,10 +571,14 @@ export default function PTZPanel({
             setPatrol(e.target.checked);
             // TODO: Implement patrol start/stop when API supports it
           }}
-          style={{ accentColor: "#00E5FF" }}
+          style={{
+            width: 20,
+            height: 20,
+            accentColor: "#00E5FF",
+            cursor: "pointer",
+          }}
         />
-        Patrol Mode (Coming Soon)
-      </label>
+      </div>
     </div>
   );
 }
