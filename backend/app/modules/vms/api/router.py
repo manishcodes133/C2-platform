@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 from uuid import UUID
 
+# from backend.app.integrations.sms import service
 from fastapi import (
     APIRouter,
     Depends,
@@ -524,7 +525,8 @@ def _ptz_endpoint(action: str):
             _raise_provider_unavailable(exc)
 
     handler.__name__ = f"ptz_{action.replace('-', '_')}"
-    # print("######", handler.__name__)
+
+    
     return handler
 
 

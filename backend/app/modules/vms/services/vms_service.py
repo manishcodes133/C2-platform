@@ -51,12 +51,13 @@ class VMSService:
         the entry point every router endpoint should use.
         """
         config = await self._load_default_config()
-        print("!!!!!!!!!!!$$$$", config.base_url)
+        # print("!!!!!!!!!!!$$$$", config.base_url)
         if config is None:
             raise VMSProviderError(
                 "No default VMS configuration is enabled. "
                 "Configure one in Admin → Assets → VMS."
             )
+        # print("****",VMSProviderFactory.get_or_create(config))
         return VMSProviderFactory.get_or_create(config)
 
     async def get_provider_for(self, config_id: UUID) -> VMSProvider:
@@ -233,7 +234,7 @@ class VMSService:
 
     async def ptz(self, camera_id: str, action: str, **kwargs: Any) -> dict:
         provider = await self.get_active_provider()
-        print("!!!!!!!!!!!", provider, camera_id, action, kwargs)
+        # print("!!!!!!!!!!!", provider.config.base_url, camera_id, action, kwargs)
         return await provider.ptz(camera_id, action, **kwargs)
 
     async def ptz_get_presets(self, camera_id: str) -> list[dict]:

@@ -73,6 +73,7 @@ export function usePTZ(cameraId: string): UsePTZResult {
   
   // Move camera in direction
   const move = useCallback(async (direction: PTZDirection) => {
+    // alert("MOVE: " + direction);
     setLoading(true);
     setError(null);
     
@@ -93,6 +94,7 @@ export function usePTZ(cameraId: string): UsePTZResult {
     setError(null);
     
     try {
+      // alert("clicked");
       await axios.post(`/api/vms/cameras/${cameraId}/ptz/stop`);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'PTZ stop failed';

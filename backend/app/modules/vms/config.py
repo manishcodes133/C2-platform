@@ -279,9 +279,6 @@ def get_vms_config() -> VMSConfig:
     logger.info("═══════════════════════════════════════════════════════════════")
     
 
-    print("^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^", config)
-    return config
-
 
 def clear_vms_config_cache() -> None:
     """

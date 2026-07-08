@@ -466,8 +466,6 @@ def _process_packet(line: str) -> None:
         # Resolve (or auto-create) the asset
         asset_id = _resolve_or_create_asset(db, device_code, vehicle_type)
 
-        print("^^^^^^^^", asset_id)
-
         now = time.monotonic()
 
         # Throttled history insert

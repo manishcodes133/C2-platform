@@ -632,20 +632,56 @@ class I2VProvider(VMSProvider):
         if action == "home":
             return await self._ptz_goto_preset(camera_id, "1")
         
+      
+        
         return await self._ptz_command(camera_id, endpoint)
     
-    async def _ptz_command(self, camera_id: str, endpoint: str) -> dict:
-        """Execute simple PTZ command."""
-        try:
-            params = {"ResourceId": camera_id}
-            await self.client.get(f"{self.API_BASE}/{endpoint}", params=params)
+    # async def _ptz_command(self, camera_id: str, endpoint: str) -> dict:
+    #     """Execute simple PTZ command."""
+    #     try:
+    #         params = {"cameraId": camera_id}
+    #         await self.client.get(f"{self.API_BASE}/{endpoint}", params=params)
+    #         print("&&&&&&&",f"{self.API_BASE}/{endpoint}")
+    #         print("&&&&&&&111",params)
             
+    #         return {
+    #             "camera_id": camera_id,
+    #             "action": endpoint,
+    #             "status": "ok",
+    #         }
+            
+    #     except I2VClientError as e:
+    #         logger.error(f"PTZ command failed: {e}")
+    #         return {
+    #             "camera_id": camera_id,
+    #             "action": endpoint,
+    #             "status": "error",
+    #             "error": str(e),
+    #         }
+
+    async def _ptz_command(self, camera_id: str, endpoint: str) -> dict:
+        try:
+            params = {"cameraId": camera_id}
+
+            client = await self.client._get_client()   # if this returns AsyncClient
+
+            request = client.build_request(
+                "GET",
+                f"{self.API_BASE}/{endpoint}",
+                params=params,
+            )
+
+            # print("PTZ Request URL:", request.url)
+            # print("Method:", request.method)
+
+            response = await client.send(request)
+
             return {
                 "camera_id": camera_id,
                 "action": endpoint,
                 "status": "ok",
             }
-            
+
         except I2VClientError as e:
             logger.error(f"PTZ command failed: {e}")
             return {
@@ -654,6 +690,7 @@ class I2VProvider(VMSProvider):
                 "status": "error",
                 "error": str(e),
             }
+
     
     async def _ptz_goto_preset(self, camera_id: str, preset_id: str) -> dict:
         """Go to PTZ preset."""
