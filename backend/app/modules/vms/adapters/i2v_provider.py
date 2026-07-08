@@ -28,6 +28,9 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from fastapi import params
+from requests import get
+
 from app.models import VMSCamera
 from sqlalchemy import select
 from app.database import AsyncSession
@@ -146,6 +149,7 @@ class I2VProvider(VMSProvider):
                     "resource_username": item.get("ResourceUsername"),
                     "resource_password": item.get("ResourcePassword"),
                     "camera_category_type": item.get("CameraCategoryType"),
+                    # "ptz_capable": item.get("is_ptz"),
                     # "is_connected": item.get("IsConnected"),
                 })
                 cameras.append(camera)
@@ -211,6 +215,7 @@ class I2VProvider(VMSProvider):
                 "name": camera.name,
                 "status": camera.status,
                 "stream_url": camera.stream_url,
+                "ptz_capable": camera.is_ptz,
 
                 "camera_stream_1": camera.extra_data.get("CameraStream1"),
                 "camera_stream_2": camera.extra_data.get("CameraStream2"),
@@ -487,44 +492,64 @@ class I2VProvider(VMSProvider):
     
     async def export_recording(
         self,
-        camera_id: str,
-        start: datetime,
-        end: datetime,
-        format: str = "mp4",
+        # camera_id: str,
+        # start: datetime,
+        # end: datetime,
+        # format: str = "mp4",
+        cameraId: str,
+        startTime: int,
+        EndTime: int,
+        fileFormat: str,
     ) -> dict:
         """
         Start a recording export job.
         
         Calls: GET /RestService/server/GetExportVideoUrl
+
         """
-        try:
-            params = {
-                "ResourceId": camera_id,
-                "StartTime": start.isoformat(),
-                "EndTime": end.isoformat(),
-                "Format": format,
+
+        str1=int(startTime.timestamp())
+        str2=int(EndTime.timestamp())
+        params = {
+
+                "cameraId": cameraId,
+                "startTime": str1,
+                "EndTime": str2,
+                "fileFormat": fileFormat,
             }
-            data = await self.client.get(f"{self.API_BASE}/GetExportVideoUrl", params=params)
+        
+        data = await self.client.get(f"{self.client.config.base_url}{self.API_BASE}/GetExportVideoUrl", params=params)
+
+        try:
             
-            export_id = data.get("ExportId", data.get("JobId", f"export_{camera_id}_{start.timestamp()}"))
+            
+            export_id = data.get("ExportId", data.get("JobId", f"export_{cameraId}_{startTime.timestamp()}"))
+
+     
+            export_url = data.get("ExportedVideoUrl")
+            export_url = export_url.replace("8732", "8734")
+
             
             return {
                 "id": str(export_id),
-                "camera_id": camera_id,
-                "start": start.isoformat(),
-                "end": end.isoformat(),
-                "format": format,
+                "camera_id": cameraId,
+                "start": int(startTime.timestamp()),
+                "end": int(EndTime.timestamp()),
+                "format": fileFormat,
                 "status": "processing",
-                "export_url": data.get("Url"),
+                "ExportedVideoUrl": export_url,
+                "IsSuccess": data.get("IsSuccess"),
             }
             
         except I2VClientError as e:
             logger.error(f"Failed to start export: {e}")
+            # data = await self.client.get(f"{self.API_BASE}/GetExportVideoUrl", params=params)
             return {
-                "id": f"export_{camera_id}_{start.timestamp()}",
-                "camera_id": camera_id,
+                "id": f"export_{cameraId}_{startTime.timestamp()}",
+                "camera_id": cameraId,
                 "status": "failed",
                 "error": str(e),
+                # "export_url": print("@@@@@@@@@@@@",data.get("Url"))
             }
     
     async def get_export_status(self, export_id: str) -> dict:
@@ -607,20 +632,56 @@ class I2VProvider(VMSProvider):
         if action == "home":
             return await self._ptz_goto_preset(camera_id, "1")
         
+      
+        
         return await self._ptz_command(camera_id, endpoint)
     
-    async def _ptz_command(self, camera_id: str, endpoint: str) -> dict:
-        """Execute simple PTZ command."""
-        try:
-            params = {"ResourceId": camera_id}
-            await self.client.get(f"{self.API_BASE}/{endpoint}", params=params)
+    # async def _ptz_command(self, camera_id: str, endpoint: str) -> dict:
+    #     """Execute simple PTZ command."""
+    #     try:
+    #         params = {"cameraId": camera_id}
+    #         await self.client.get(f"{self.API_BASE}/{endpoint}", params=params)
+    #         print("&&&&&&&",f"{self.API_BASE}/{endpoint}")
+    #         print("&&&&&&&111",params)
             
+    #         return {
+    #             "camera_id": camera_id,
+    #             "action": endpoint,
+    #             "status": "ok",
+    #         }
+            
+    #     except I2VClientError as e:
+    #         logger.error(f"PTZ command failed: {e}")
+    #         return {
+    #             "camera_id": camera_id,
+    #             "action": endpoint,
+    #             "status": "error",
+    #             "error": str(e),
+    #         }
+
+    async def _ptz_command(self, camera_id: str, endpoint: str) -> dict:
+        try:
+            params = {"cameraId": camera_id}
+
+            client = await self.client._get_client()   # if this returns AsyncClient
+
+            request = client.build_request(
+                "GET",
+                f"{self.API_BASE}/{endpoint}",
+                params=params,
+            )
+
+            # print("PTZ Request URL:", request.url)
+            # print("Method:", request.method)
+
+            response = await client.send(request)
+
             return {
                 "camera_id": camera_id,
                 "action": endpoint,
                 "status": "ok",
             }
-            
+
         except I2VClientError as e:
             logger.error(f"PTZ command failed: {e}")
             return {
@@ -629,6 +690,7 @@ class I2VProvider(VMSProvider):
                 "status": "error",
                 "error": str(e),
             }
+
     
     async def _ptz_goto_preset(self, camera_id: str, preset_id: str) -> dict:
         """Go to PTZ preset."""

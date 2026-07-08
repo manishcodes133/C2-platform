@@ -124,7 +124,9 @@ class MediaMTXManager:
             
             path_config = {
                 "source": source,
-                "sourceOnDemand": source_on_demand,
+                "sourceProtocol": "tcp",
+                # "sourceOnDemand": source_on_demand,
+                "sourceOnDemand": False,
             }
             
             # Add authentication if configured
@@ -418,6 +420,15 @@ class MediaMTXManager:
         for camera in cameras:
             camera_id = camera.get("id")
             stream_url = camera.get("server_stream_1") or camera.get("camera_stream_1")
+
+            if stream_url and stream_url.startswith("rtsp://"):
+                stream_url = stream_url.replace(
+                    "rtsp://",
+                    "rtsp://admin:admin@",
+                    1
+                )
+
+            print(f"CAMERA ID={camera_id} STREAM_URL={stream_url}")
             
             if not camera_id or not stream_url:
                 stats["skipped"] += 1

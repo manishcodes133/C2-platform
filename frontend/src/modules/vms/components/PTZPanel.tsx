@@ -60,6 +60,7 @@ export default function PTZPanel({
   }, [presets, selectedPreset]);
 
   const handleMove = async (direction: PTZDirection) => {
+    console.log(`PTZ move ${direction} requested`);
     try {
       await move(direction);
     } catch (err) {
@@ -102,12 +103,23 @@ export default function PTZPanel({
 
   const dirBtn = (icon: React.ReactNode, direction: PTZDirection | 'home' | 'stop', style?: React.CSSProperties) => (
     <button
-      onClick={() => {
-        if (direction === 'home') {
+      // onClick={() => {
+      //    alert("clicked2");
+      //   console.log(`PTZ button clicked: ${direction}`);
+      //   if (direction === 'home') {
+      //     handleHome();
+      //   } else if (direction === 'stop') {
+      //     handleStop();
+      //   } else {
+      //     handleMove(direction as PTZDirection);
+      //   }
+      // }}
+      onMouseDown={() => {
+        // alert("MOUSEDOWN " + direction);
+
+        if (direction === "home") {
           handleHome();
-        } else if (direction === 'stop') {
-          handleStop();
-        } else {
+        } else if (direction !== "stop") {
           handleMove(direction as PTZDirection);
         }
       }}
@@ -212,8 +224,12 @@ export default function PTZPanel({
       {/* Zoom buttons */}
       <div style={{ display: "flex", gap: 8, marginBottom: 14, justifyContent: "center" }}>
         <button
-          onClick={() => handleZoom('out')}
+          // onClick={() => handleZoom('out')}
+          // onMouseUp={zoomStop}
+          // disabled={loading}
+          onMouseDown={() => handleZoom("out")}
           onMouseUp={zoomStop}
+          onMouseLeave={zoomStop}
           disabled={loading}
           style={{
             flex: 1,
@@ -235,8 +251,9 @@ export default function PTZPanel({
           Zoom Out
         </button>
         <button
-          onClick={() => handleZoom('in')}
+          onMouseDown={() => handleZoom("in")}
           onMouseUp={zoomStop}
+          onMouseLeave={zoomStop}
           disabled={loading}
           style={{
             flex: 1,

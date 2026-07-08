@@ -5,14 +5,16 @@ import logging
 import math
 import struct
 import wave
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Iterable
 
+from sqlalchemy import select, null
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.signal_stream_hub import signal_stream_hub
 from app.database import SessionLocal
-from app.models import SignalAnalyzer, SignalLog
+from app.models import Receiver, SignalAnalyzer, SignalIncident, SignalLog, SignalStatistics
 from app.schemas import SpectrumData, WaterfallData
 
 logger = logging.getLogger(__name__)
@@ -135,6 +137,61 @@ def append_samples(samples: list[float], sample_rate: float = 1.0) -> None:
         _recent_sample_history.pop(0)
 
 
+_latest_ingested_spectrum: SpectrumData | None = None
+_waterfall_ring_buffer: list[WaterfallData] = []
+
+
+def reconstruct_frequencies(center_frequency_hz: float, span_hz: float, num_bins: int) -> list[float]:
+    if num_bins <= 0:
+        return []
+    if num_bins == 1:
+        return [float(center_frequency_hz)]
+    start_freq = center_frequency_hz - (span_hz / 2.0)
+    step = span_hz / (num_bins - 1)
+    return [start_freq + i * step for i in range(num_bins)]
+
+
+def cache_ingested_fft(receiver_id: uuid.UUID, timestamp: datetime, center_frequency_hz: int, span_hz: float, fft_bins: list[float]) -> SpectrumData:
+    global _latest_ingested_spectrum
+    frequencies = reconstruct_frequencies(center_frequency_hz, span_hz, len(fft_bins))
+    _latest_ingested_spectrum = SpectrumData(
+        frequencies=frequencies,
+        powers=fft_bins,
+        timestamp=timestamp
+    )
+    # Also push a waterfall slice automatically when FFT is received to match waterfall history
+    cache_ingested_waterfall(receiver_id, timestamp, center_frequency_hz, span_hz, fft_bins)
+    return _latest_ingested_spectrum
+
+
+def cache_ingested_waterfall(receiver_id: uuid.UUID, timestamp: datetime, center_frequency_hz: int | None, span_hz: float | None, fft_bins: list[float]) -> WaterfallData:
+    global _waterfall_ring_buffer
+    num_bins = len(fft_bins)
+    if center_frequency_hz is not None and span_hz is not None:
+        frequencies = reconstruct_frequencies(center_frequency_hz, span_hz, num_bins)
+    else:
+        if _latest_ingested_spectrum and len(_latest_ingested_spectrum.frequencies) == num_bins:
+            frequencies = _latest_ingested_spectrum.frequencies
+        else:
+            frequencies = [float(i) for i in range(num_bins)]
+            
+    slice_data = WaterfallData(
+        timestamp=timestamp,
+        frequencies=frequencies,
+        powers=fft_bins
+    )
+    # We want to avoid duplicates if cache_ingested_fft already added this waterfall frame
+    # in the same timestamp. Let's do a quick timestamp check
+    if not _waterfall_ring_buffer or _waterfall_ring_buffer[-1].timestamp != timestamp:
+        _waterfall_ring_buffer.append(slice_data)
+        if len(_waterfall_ring_buffer) > 64:
+            _waterfall_ring_buffer.pop(0)
+    else:
+        # Update the last one instead of creating a new one if it's the exact same timestamp
+        _waterfall_ring_buffer[-1] = slice_data
+    return slice_data
+
+
 def get_latest_samples() -> tuple[list[float], float] | None:
     if not _recent_sample_history:
         return None
@@ -142,10 +199,14 @@ def get_latest_samples() -> tuple[list[float], float] | None:
 
 
 def get_waterfall_history() -> list[WaterfallData]:
+    if _waterfall_ring_buffer:
+        return _waterfall_ring_buffer
     return generate_waterfall(_recent_sample_history)
 
 
 def get_latest_stream_spectrum() -> SpectrumData | None:
+    if _latest_ingested_spectrum is not None:
+        return _latest_ingested_spectrum
     latest = get_latest_samples()
     if latest is None:
         return None
@@ -360,6 +421,25 @@ def _signal_strength_label(power_dbm: float | None) -> str:
     return "Medium"
 
 
+def _get_band_from_hz(freq_hz: int) -> str:
+    if freq_hz < 30_000_000:
+        return "HF"
+    if freq_hz < 300_000_000:
+        return "VHF"
+    return "UHF"
+
+
+def _safe_uuid(val: Any) -> uuid.UUID | None:
+    if not val:
+        return None
+    try:
+        if isinstance(val, uuid.UUID):
+            return val
+        return uuid.UUID(str(val))
+    except Exception:
+        return None
+
+
 async def save_wav_upload_record(
     db: AsyncSession,
     source_id: str,
@@ -369,10 +449,12 @@ async def save_wav_upload_record(
     # Extract realistic frequency from spectrum
     frequency = _extract_peak_frequency_hz(spectrum, sample_rate=1024.0)
     power = float(max(spectrum.powers)) if spectrum.powers else 0.0
+    band_name = _get_band_from_hz(frequency)
 
     record = SignalAnalyzer(
         source_id=source_id,
         timestamp=spectrum.timestamp,
+        signal_uuid=uuid.uuid4(),
         frequency_hz=frequency,
         center_frequency_hz=frequency,
         bandwidth_hz=None,
@@ -386,6 +468,13 @@ async def save_wav_upload_record(
         doa_deg=None,
         sample_count=sample_count,
         device_type="WAV",
+        data_source="WAV_UPLOAD",
+        band=band_name,
+        is_known=False,
+        status="ACTIVE",
+        signal_status="ACTIVE",
+        first_seen=spectrum.timestamp,
+        last_seen=spectrum.timestamp,
     )
     db.add(record)
 
@@ -474,9 +563,21 @@ def save_signal_record_from_tcp(meta: dict[str, Any], samples: list[float]) -> N
 
     try:
         with SessionLocal() as db:
+            band_name = _get_band_from_hz(frequency_hz)
+            rec_id = _safe_uuid(meta.get("receiver_id"))
+            rec_name = str(meta.get("receiver_name") or meta.get("receiver") or "Unknown")
+            sig_type = str(meta.get("signal_type") or meta.get("type") or "Unknown")
+            ident = str(meta.get("identification") or meta.get("ident") or "Unidentified")
+            ds = str(meta.get("data_source") or "TCP_STREAM")
+            doa_conf = _extract_float(meta.get("doa_confidence"))
+            bear_src = str(meta.get("bearing_source") or "TCP")
+
             record = SignalAnalyzer(
                 source_id=source_id,
                 timestamp=timestamp,
+                signal_uuid=uuid.uuid4(),
+                receiver_id=rec_id,
+                receiver_name_snapshot=rec_name,
                 frequency_hz=frequency_hz,
                 center_frequency_hz=center_frequency_hz,
                 bandwidth_hz=bandwidth_hz,
@@ -485,11 +586,22 @@ def save_signal_record_from_tcp(meta: dict[str, Any], samples: list[float]) -> N
                 modulation=modulation,
                 classification=classification,
                 confidence=confidence,
+                identification=ident,
+                signal_type=sig_type,
+                band=band_name,
                 latitude=latitude,
                 longitude=longitude,
                 doa_deg=doa_deg,
+                doa_confidence=doa_conf,
+                bearing_source=bear_src,
                 sample_count=sample_count,
                 device_type=device_type,
+                data_source=ds,
+                is_known=False,
+                status="ACTIVE",
+                signal_status="ACTIVE",
+                first_seen=timestamp,
+                last_seen=timestamp,
             )
             db.add(record)
 
@@ -518,3 +630,758 @@ def save_signal_record_from_tcp(meta: dict[str, Any], samples: list[float]) -> N
         logger.exception("Failed to save TCP signal analyzer record: %s", exc)
 
     signal_stream_hub.send_from_thread(payload)
+
+
+# ── Receiver CRUD Services ────────────────────────────────────────────────────
+
+async def get_receiver(db: AsyncSession, receiver_id: uuid.UUID) -> Receiver | None:
+    from app.models import Receiver
+    result = await db.execute(select(Receiver).filter(Receiver.id == receiver_id))
+    return result.scalar_one_or_none()
+
+
+async def list_receivers(db: AsyncSession) -> list[Receiver]:
+    from app.models import Receiver
+    result = await db.execute(select(Receiver).order_by(Receiver.name))
+    return list(result.scalars().all())
+
+
+async def create_receiver(db: AsyncSession, data: dict) -> Receiver:
+    from app.models import Receiver
+    rec = Receiver(**data)
+    db.add(rec)
+    await db.commit()
+    await db.refresh(rec)
+    return rec
+
+
+async def update_receiver(db: AsyncSession, receiver_id: uuid.UUID, data: dict) -> Receiver | None:
+    rec = await get_receiver(db, receiver_id)
+    if not rec:
+        return None
+    for k, v in data.items():
+        if v is not None:
+            setattr(rec, k, v)
+    await db.commit()
+    await db.refresh(rec)
+    return rec
+
+
+async def delete_receiver(db: AsyncSession, receiver_id: uuid.UUID) -> bool:
+    rec = await get_receiver(db, receiver_id)
+    if not rec:
+        return False
+    await db.delete(rec)
+    await db.commit()
+    return True
+
+
+# ── SignalIncident CRUD Services ──────────────────────────────────────────────
+
+async def create_incident(db: AsyncSession, data: dict) -> SignalIncident:
+    from app.models import SignalIncident
+    incident = SignalIncident(**data)
+    db.add(incident)
+    await db.commit()
+    await db.refresh(incident)
+    return incident
+
+
+async def list_incidents(db: AsyncSession, limit: int = 100) -> list[SignalIncident]:
+    from app.models import SignalIncident
+    result = await db.execute(select(SignalIncident).order_by(SignalIncident.detected_at.desc()).limit(limit))
+    return list(result.scalars().all())
+
+
+async def get_incident(db: AsyncSession, incident_id: uuid.UUID) -> SignalIncident | None:
+    from app.models import SignalIncident
+    result = await db.execute(select(SignalIncident).filter(SignalIncident.id == incident_id))
+    return result.scalar_one_or_none()
+
+
+async def update_incident(db: AsyncSession, incident_id: uuid.UUID, data: dict) -> SignalIncident | None:
+    incident = await get_incident(db, incident_id)
+    if not incident:
+        return None
+    for k, v in data.items():
+        if v is not None:
+            setattr(incident, k, v)
+    await db.commit()
+    await db.refresh(incident)
+    return incident
+
+
+async def delete_incident(db: AsyncSession, incident_id: uuid.UUID) -> bool:
+    incident = await get_incident(db, incident_id)
+    if not incident:
+        return False
+    await db.delete(incident)
+    await db.commit()
+    return True
+
+
+# ── SignalStatistics Services ─────────────────────────────────────────────────
+
+async def create_statistics(db: AsyncSession, data: dict) -> SignalStatistics:
+    from app.models import SignalStatistics
+    stats = SignalStatistics(**data)
+    db.add(stats)
+    await db.commit()
+    await db.refresh(stats)
+    return stats
+
+
+async def list_statistics(db: AsyncSession, limit: int = 100) -> list[SignalStatistics]:
+    from app.models import SignalStatistics
+    result = await db.execute(select(SignalStatistics).order_by(SignalStatistics.timestamp.desc()).limit(limit))
+    return list(result.scalars().all())
+
+
+# ── Dynamic Aggregations Queries (Live Feed Dashboard) ───────────────────────
+
+async def get_dynamic_band_utilization(db: AsyncSession) -> list[dict]:
+    from sqlalchemy import select, func
+    from app.models import SignalAnalyzer
+
+    query = select(
+        func.coalesce(SignalAnalyzer.band, "UHF").label("band_name"),
+        func.count().label("cnt")
+    ).group_by(SignalAnalyzer.band)
+
+    res = await db.execute(query)
+    rows = res.all()
+    total = sum(r.cnt for r in rows) or 1
+
+    band_colors = {"HF": "#ef4444", "VHF": "#22c55e", "UHF": "#3b82f6"}
+    counts = {r.band_name: r.cnt for r in rows}
+
+    result = []
+    for band in ["VHF", "UHF", "HF"]:
+        cnt = counts.get(band, 0)
+        result.append({
+            "band": band,
+            "pct": round((cnt / total) * 100),
+            "color": band_colors.get(band, "#94a3b8")
+        })
+    return result
+
+
+async def get_dynamic_top_frequencies(db: AsyncSession, limit: int = 5) -> list[dict]:
+    from sqlalchemy import select, func
+    from app.models import SignalAnalyzer
+
+    query = select(
+        SignalAnalyzer.frequency_hz,
+        func.coalesce(SignalAnalyzer.band, "UHF").label("band"),
+        func.coalesce(SignalAnalyzer.receiver_name_snapshot, "Unknown").label("usage"),
+        func.count().label("detections"),
+        func.max(SignalAnalyzer.timestamp).label("lastSeen")
+    ).group_by(
+        SignalAnalyzer.frequency_hz,
+        SignalAnalyzer.band,
+        SignalAnalyzer.receiver_name_snapshot
+    ).order_by(
+        func.count().desc()
+    ).limit(limit)
+
+    res = await db.execute(query)
+    rows = res.all()
+
+    result = []
+    for r in rows:
+        freq_hz = r.frequency_hz
+        if freq_hz >= 1e9:
+            freq_str = f"{freq_hz / 1e9:.3f} GHz"
+        else:
+            freq_str = f"{freq_hz / 1e6:.3f} MHz"
+
+        result.append({
+            "frequency": freq_str,
+            "band": r.band,
+            "usage": r.usage,
+            "detections": r.detections,
+            "lastSeen": r.lastSeen.strftime("%H:%M:%S") if r.lastSeen else ""
+        })
+    return result
+
+
+async def get_dynamic_signal_classification(db: AsyncSession) -> list[dict]:
+    from sqlalchemy import select, func
+    from app.models import SignalAnalyzer
+
+    query = select(
+        func.coalesce(SignalAnalyzer.classification, "Others").label("label"),
+        func.count().label("cnt")
+    ).group_by(SignalAnalyzer.classification)
+
+    res = await db.execute(query)
+    rows = res.all()
+    total = sum(r.cnt for r in rows) or 1
+
+    colors = {
+        "Military Communication": "#3b82f6",
+        "Tactical Radio": "#22c55e",
+        "Drone / UAV": "#a855f7",
+        "PMR / Private Radio": "#f43f5e",
+        "LoRa / Telemetry": "#38bdf8",
+        "Others": "#94a3b8",
+        "UPLOAD": "#64748b"
+    }
+
+    result = []
+    for r in rows:
+        result.append({
+            "label": r.label,
+            "count": r.cnt,
+            "pct": round((r.cnt / total) * 100),
+            "color": colors.get(r.label, "#94a3b8")
+        })
+    result.sort(key=lambda x: x["count"], reverse=True)
+    return result
+
+
+async def get_dynamic_signal_stats(db: AsyncSession) -> dict:
+    from sqlalchemy import select, func
+    from app.models import SignalAnalyzer
+
+    query = select(
+        func.count().label("total"),
+        func.count(SignalAnalyzer.frequency_hz.distinct()).label("unique_freqs"),
+        func.count().filter(SignalAnalyzer.power_dbm >= -75).label("active"),
+        func.avg(SignalAnalyzer.power_dbm).label("avg_power"),
+        func.max(SignalAnalyzer.power_dbm).label("max_power"),
+        func.min(SignalAnalyzer.power_dbm).label("min_power")
+    )
+
+    res = await db.execute(query)
+    r = res.fetchone()
+    if not r or r.total == 0:
+        return {
+            "totalDetections": 0,
+            "totalUniqueSignals": 0,
+            "activeSignals": 0,
+            "avgStrengthDbm": 0,
+            "strongestDbm": 0,
+            "weakestDbm": 0
+        }
+
+    return {
+        "totalDetections": r.total,
+        "totalUniqueSignals": r.unique_freqs,
+        "activeSignals": r.active,
+        "avgStrengthDbm": round(r.avg_power or 0.0, 1),
+        "strongestDbm": round(r.max_power or 0.0, 1),
+        "weakestDbm": round(r.min_power or 0.0, 1)
+    }
+
+
+async def get_dynamic_summary_cards(db: AsyncSession) -> dict:
+    from sqlalchemy import select, func
+    from app.models import SignalAnalyzer
+
+    query = select(
+        func.count().label("total"),
+        func.count().filter(SignalAnalyzer.is_known == True).label("known"),
+        func.count().filter(SignalAnalyzer.is_known == False).label("unknown"),
+        func.count().filter(SignalAnalyzer.signal_type == "Drone Signal").label("drone"),
+        func.count().filter(SignalAnalyzer.signal_type == "PMR").label("pmr"),
+        func.count().filter(SignalAnalyzer.signal_type == "TETRA").label("tetra"),
+        func.count().filter(SignalAnalyzer.signal_type == "LoRa/LoRaWAN").label("lora"),
+        func.count().filter(SignalAnalyzer.band == "HF").label("hf")
+    )
+
+    res = await db.execute(query)
+    r = res.fetchone()
+
+    if not r or r.total == 0:
+        return {
+            "knownSignals": 0,
+            "unknownSignals": 0,
+            "droneSignals": 0,
+            "pmrUsage": 0,
+            "tetraSignals": 0,
+            "loraSignals": 0,
+            "hfSignals": 0,
+            "totalDetections": 0
+        }
+
+    return {
+        "knownSignals": r.known,
+        "unknownSignals": r.unknown if r.unknown else (r.total - r.known),
+        "droneSignals": r.drone,
+        "pmrUsage": r.pmr,
+        "tetraSignals": r.tetra,
+        "loraSignals": r.lora,
+        "hfSignals": r.hf,
+        "totalDetections": r.total
+    }
+
+
+async def get_unique_filter_options(db: AsyncSession) -> dict[str, Any]:
+    """Retrieve unique bands, signal types, and receivers available for filtering."""
+    from app.models import Receiver
+
+    bands_query = select(SignalAnalyzer.band).distinct().filter(SignalAnalyzer.band != None)
+    types_query = select(SignalAnalyzer.signal_type).distinct().filter(SignalAnalyzer.signal_type != None)
+    receivers_query = select(Receiver.id, Receiver.name).order_by(Receiver.name)
+
+    bands_res = await db.execute(bands_query)
+    types_res = await db.execute(types_query)
+    rec_res = await db.execute(receivers_query)
+
+    return {
+        "bands": [r[0] for r in bands_res.all()],
+        "signal_types": [r[0] for r in types_res.all()],
+        "receivers": [{"id": str(r[0]), "name": r[1]} for r in rec_res.all()]
+    }
+
+
+_logged_device_ids: set[Any] = set()
+
+def clear_logged_device_ids() -> None:
+    """Clear the set of device IDs for which mapping warnings have been logged."""
+    _logged_device_ids.clear()
+    logger.info("Cleared logged device IDs cache for external simulator mapping warnings.")
+
+def parse_length_to_ms(length_str: str) -> float | None:
+    """
+    Parse a length string in MM:SS.mmm format and return duration in milliseconds.
+    """
+    if not length_str or not isinstance(length_str, str):
+        return None
+    try:
+        parts = length_str.split(":")
+        if len(parts) == 2:
+            minutes = float(parts[0])
+            seconds = float(parts[1])
+            return (minutes * 60 + seconds) * 1000.0
+        elif len(parts) == 3:
+            hours = float(parts[0])
+            minutes = float(parts[1])
+            seconds = float(parts[2])
+            return (hours * 3600 + minutes * 60 + seconds) * 1000.0
+    except Exception:
+        pass
+    return None
+
+
+async def get_or_create_receiver(db: AsyncSession, device_id_val: int, receiver_type: str = "EXTERNAL_SIMULATOR") -> Receiver:
+    """
+    Get or automatically register a receiver by device_id.
+    """
+    from app.models import Receiver
+    res_rec = await db.execute(select(Receiver).filter(Receiver.device_id == device_id_val))
+    receiver = res_rec.scalar_one_or_none()
+    if receiver is None:
+        receiver = Receiver(
+            id=uuid.uuid4(),
+            name=f"USRP Receiver {device_id_val}" if device_id_val != 0 else "Default USRP Receiver",
+            device_id=device_id_val,
+            receiver_type=receiver_type,
+            status="CONNECTED",
+            connection_status="ONLINE",
+            latitude=27.0848 + (device_id_val * 0.01),
+            longitude=93.6050 + (device_id_val * 0.01),
+            last_seen=datetime.now(timezone.utc),
+            heartbeat_timestamp=datetime.now(timezone.utc),
+            description=f"Auto-registered USRP Receiver {device_id_val}" if device_id_val != 0 else "Default Auto-registered USRP Receiver"
+        )
+        db.add(receiver)
+        await db.commit()
+        await db.refresh(receiver)
+        logger.info(f"Automatically registered receiver for DeviceId={device_id_val}: id={receiver.id}")
+    else:
+        receiver.status = "CONNECTED"
+        receiver.connection_status = "ONLINE"
+        receiver.last_seen = datetime.now(timezone.utc)
+        receiver.heartbeat_timestamp = datetime.now(timezone.utc)
+        await db.commit()
+    return receiver
+
+
+async def save_external_signal_record(db: AsyncSession, payload: dict) -> SignalAnalyzer:
+    """
+    Ingest a modifyStream packet from the external simulator.
+    """
+    stream_id = payload.get("StreamId")
+    device_id = payload.get("DeviceId")
+    source_id = str(stream_id) if stream_id is not None else ""
+    data_source = "EXTERNAL_SIMULATOR"
+
+    try:
+        device_id_val = int(device_id) if device_id is not None else 0
+    except (ValueError, TypeError):
+        device_id_val = 0
+
+    receiver = await get_or_create_receiver(db, device_id_val, receiver_type="EXTERNAL_SIMULATOR")
+    receiver_id = receiver.id
+
+    # Time stamp parsing
+    timestamp_str = payload.get("TimeStamp")
+    dt = None
+    if timestamp_str:
+        try:
+            dt = datetime.fromisoformat(timestamp_str.replace("Z", "+00:00"))
+        except Exception:
+            pass
+    if not dt:
+        dt = datetime.now(timezone.utc)
+
+    # ModeId translation: 1 -> TETRA, 2 -> P25, 3 -> FM, 4 -> DMR, others -> NULL
+    mode_id = payload.get("ModeId")
+    mode_map = {1: "TETRA", 2: "P25", 3: "FM", 4: "DMR"}
+    try:
+        mode_val = int(mode_id) if mode_id is not None else None
+    except ValueError:
+        mode_val = None
+    modulation = mode_map.get(mode_val) if mode_val in mode_map else None
+
+    # Band mapping
+    freq = payload.get("Frequency")
+    band_name = None
+    if freq is not None:
+        try:
+            band_name = _get_band_from_hz(int(freq))
+        except (ValueError, TypeError):
+            pass
+
+    # Signal type mapping
+    sig_type_map = {1: "TETRA", 2: "P25", 3: "PMR", 4: "DMR"}
+    signal_type = sig_type_map.get(mode_val) if mode_val in sig_type_map else None
+
+    # Locate the existing record using receiver_id + stream_id
+    query = select(SignalAnalyzer).filter(
+        SignalAnalyzer.data_source == data_source,
+        SignalAnalyzer.receiver_id == receiver_id,
+        SignalAnalyzer.source_id == source_id,
+        SignalAnalyzer.signal_status != "ENDED"
+    ).order_by(SignalAnalyzer.timestamp.desc()).limit(1)
+    res = await db.execute(query)
+    record = res.scalar_one_or_none()
+
+    # Determine if this packet belongs to the same active transmission (within 5 seconds)
+    is_same_transmission = False
+    if record is not None:
+        time_diff = (dt - record.timestamp).total_seconds()
+        if abs(time_diff) <= 5.0:
+            is_same_transmission = True
+
+    if record is not None and not is_same_transmission:
+        record.signal_status = "ENDED"
+        record = None
+
+    channel_status = payload.get("ChannelStatus")
+    is_ended = (channel_status in ("CEASED", "RELEASE", "DISC", "STOP")) or (payload.get("Running") is False)
+
+    if record is None:
+        # Case 1: No active signal exists -> Insert a new SignalAnalyzer record.
+        record = SignalAnalyzer(
+            source_id=source_id,
+            timestamp=dt,
+            receiver_id=receiver_id,
+            receiver_name_snapshot=receiver.name if receiver else None,
+            frequency_hz=payload.get("Frequency"),
+            center_frequency_hz=payload.get("Frequency"),
+            bandwidth_hz=payload.get("BW") or payload.get("Filter BW"),
+            power_dbm=payload.get("Power"),
+            snr_db=payload.get("SNR") or payload.get("snr") or payload.get("Snr"),
+            modulation=modulation if modulation is not None else null(),
+            classification=payload.get("classification") or payload.get("Classification"),
+            confidence=payload.get("confidence") if payload.get("confidence") is not None else (payload.get("Confidence") if payload.get("Confidence") is not None else null()),
+            identification=payload.get("Label"),
+            signal_type=signal_type if signal_type is not None else null(),
+            band=band_name if band_name is not None else null(),
+            latitude=None,
+            longitude=None,
+            doa_deg=None,
+            doa_confidence=None,
+            bearing_source=None,
+            sample_count=None,
+            device_type="Simulator",
+            data_source=data_source,
+            waveform_path=None,
+            waveform_duration_ms=None,
+            audio_path=None,
+            audio_duration_ms=None,
+            sample_rate=payload.get("SR"),
+            raw_iq_path=None,
+            is_known=null(),
+            status=payload.get("Status") or payload.get("ChannelStatus"),
+            signal_status="ENDED" if is_ended else "ACTIVE",
+            first_seen=dt,
+            last_seen=dt
+        )
+        db.add(record)
+    else:
+        # Case 2: An active signal already exists -> Update only the active record.
+        record.timestamp = dt
+        record.last_seen = dt
+        record.signal_status = "ENDED" if is_ended else "ACTIVE"
+
+        if freq is not None:
+            record.frequency_hz = freq
+            record.center_frequency_hz = freq
+            if band_name is not None:
+                record.band = band_name
+
+        bw = payload.get("BW") or payload.get("Filter BW")
+        if bw is not None:
+            record.bandwidth_hz = bw
+
+        power = payload.get("Power")
+        if power is not None:
+            record.power_dbm = power
+
+        snr = payload.get("SNR") or payload.get("snr") or payload.get("Snr")
+        if snr is not None:
+            record.snr_db = snr
+
+        if modulation is not None:
+            record.modulation = modulation
+
+        classification = payload.get("classification") or payload.get("Classification")
+        if classification is not None:
+            record.classification = classification
+
+        confidence = payload.get("confidence") or payload.get("Confidence")
+        if confidence is not None:
+            record.confidence = confidence
+
+        label = payload.get("Label")
+        if label is not None:
+            record.identification = label
+
+        if signal_type is not None:
+            record.signal_type = signal_type
+
+        status_val = payload.get("Status") or payload.get("ChannelStatus")
+        if status_val is not None:
+            record.status = status_val
+
+    await db.commit()
+    await db.refresh(record)
+
+    # Broadcast signal_record over WebSocket
+    from app.core.signal_stream_hub import signal_stream_hub
+    from app.schemas import SignalAnalyzerResponse
+    try:
+        response_data = SignalAnalyzerResponse.model_validate(record).model_dump(mode="json")
+        ws_payload = {
+            "type": "signal_record",
+            "record": response_data
+        }
+        await signal_stream_hub.broadcast(ws_payload)
+    except Exception as exc:
+        logger.error(f"Failed to broadcast ingested signal record over WebSocket: {exc}")
+
+    return record
+
+
+async def enrich_external_signal_record(db: AsyncSession, payload: dict) -> SignalAnalyzer | None:
+    """
+    Enrich an existing signal record with callInfo from the external simulator.
+    """
+    stream_id = payload.get("StreamId")
+    device_id = payload.get("DeviceId")
+    source_id = str(stream_id) if stream_id is not None else ""
+    data_source = "EXTERNAL_SIMULATOR"
+
+    try:
+        device_id_val = int(device_id) if device_id is not None else 0
+    except (ValueError, TypeError):
+        device_id_val = 0
+
+    receiver = await get_or_create_receiver(db, device_id_val, receiver_type="EXTERNAL_SIMULATOR")
+    receiver_id = receiver.id
+
+    # Parse length to MS, but ignore because there is no matching database column on SignalAnalyzer
+    length_str = payload.get("Length")
+    parsed_duration_ms = parse_length_to_ms(length_str)
+
+    # Time stamp parsing
+    timestamp_str = payload.get("TimeStamp")
+    dt = None
+    if timestamp_str:
+        try:
+            dt = datetime.fromisoformat(timestamp_str.replace("Z", "+00:00"))
+        except Exception:
+            pass
+    if not dt:
+        dt = datetime.now(timezone.utc)
+
+    status_val = payload.get("Status")
+    is_ended = status_val in ("CEASED", "RELEASE", "DISC", "STOP")
+
+    # Locate the existing record using receiver_id + stream_id
+    query = select(SignalAnalyzer).filter(
+        SignalAnalyzer.data_source == data_source,
+        SignalAnalyzer.receiver_id == receiver_id,
+        SignalAnalyzer.source_id == source_id,
+        SignalAnalyzer.signal_status != "ENDED"
+    ).order_by(SignalAnalyzer.timestamp.desc()).limit(1)
+    res = await db.execute(query)
+    record = res.scalar_one_or_none()
+
+    # Determine if this packet belongs to the same active transmission (within 5 seconds)
+    is_same_transmission = False
+    if record is not None:
+        time_diff = (dt - record.timestamp).total_seconds()
+        if abs(time_diff) <= 5.0:
+            is_same_transmission = True
+
+    if record is not None and not is_same_transmission:
+        record.signal_status = "ENDED"
+        record = None
+
+    if record:
+        # Case 2: Update active record
+        record.timestamp = dt
+        record.last_seen = dt
+        record.signal_status = "ENDED" if is_ended else "ACTIVE"
+
+        freq = payload.get("Frequency")
+        if freq is not None:
+            record.frequency_hz = freq
+            record.center_frequency_hz = freq
+            try:
+                record.band = _get_band_from_hz(int(freq))
+            except (ValueError, TypeError):
+                pass
+
+        bw = payload.get("BW") or payload.get("Filter BW")
+        if bw is not None:
+            record.bandwidth_hz = bw
+
+        power = payload.get("Power")
+        if power is not None:
+            record.power_dbm = power
+
+        snr = payload.get("SNR") or payload.get("snr") or payload.get("Snr")
+        if snr is not None:
+            record.snr_db = snr
+
+        # Also support ModeId / signal_type mapping in case callInfo contains it
+        mode_id = payload.get("ModeId")
+        if mode_id is not None:
+            try:
+                mode_val = int(mode_id)
+                sig_type_map = {1: "TETRA", 2: "P25", 3: "PMR", 4: "DMR"}
+                signal_type = sig_type_map.get(mode_val)
+                if signal_type:
+                    record.signal_type = signal_type
+                    mode_map = {1: "TETRA", 2: "P25", 3: "FM", 4: "DMR"}
+                    modulation = mode_map.get(mode_val)
+                    if modulation:
+                        record.modulation = modulation
+            except (ValueError, TypeError):
+                pass
+
+        label = payload.get("Label")
+        if label is not None:
+            record.identification = label
+
+        if status_val is not None:
+            record.status = status_val
+
+        classification = payload.get("classification") or payload.get("Classification")
+        if classification is not None:
+            record.classification = classification
+
+        confidence = payload.get("confidence") or payload.get("Confidence")
+        if confidence is not None:
+            record.confidence = confidence
+
+        await db.commit()
+        await db.refresh(record)
+
+        # Broadcast signal_record over WebSocket
+        from app.core.signal_stream_hub import signal_stream_hub
+        from app.schemas import SignalAnalyzerResponse
+        try:
+            response_data = SignalAnalyzerResponse.model_validate(record).model_dump(mode="json")
+            ws_payload = {
+                "type": "signal_record",
+                "record": response_data
+            }
+            await signal_stream_hub.broadcast(ws_payload)
+        except Exception as exc:
+            logger.error(f"Failed to broadcast enriched signal record over WebSocket: {exc}")
+
+        return record
+    else:
+        # Case 1: No active record exists to enrich, create a new one to preserve history
+        mode_id = payload.get("ModeId")
+        try:
+            mode_val = int(mode_id) if mode_id is not None else None
+        except ValueError:
+            mode_val = None
+        mode_map = {1: "TETRA", 2: "P25", 3: "FM", 4: "DMR"}
+        modulation = mode_map.get(mode_val) if mode_val in mode_map else None
+
+        freq = payload.get("Frequency")
+        band_name = None
+        if freq is not None:
+            try:
+                band_name = _get_band_from_hz(int(freq))
+            except (ValueError, TypeError):
+                pass
+
+        sig_type_map = {1: "TETRA", 2: "P25", 3: "PMR", 4: "DMR"}
+        signal_type = sig_type_map.get(mode_val) if mode_val in sig_type_map else None
+
+        record = SignalAnalyzer(
+            source_id=source_id,
+            timestamp=dt,
+            receiver_id=receiver_id,
+            receiver_name_snapshot=receiver.name if receiver else None,
+            frequency_hz=freq,
+            center_frequency_hz=freq,
+            bandwidth_hz=payload.get("BW") or payload.get("Filter BW"),
+            power_dbm=payload.get("Power"),
+            snr_db=payload.get("SNR") or payload.get("snr") or payload.get("Snr"),
+            modulation=modulation if modulation is not None else null(),
+            classification=payload.get("classification") or payload.get("Classification"),
+            confidence=payload.get("confidence") if payload.get("confidence") is not None else (payload.get("Confidence") if payload.get("Confidence") is not None else null()),
+            identification=payload.get("Label"),
+            signal_type=signal_type if signal_type is not None else null(),
+            band=band_name if band_name is not None else null(),
+            latitude=None,
+            longitude=None,
+            doa_deg=None,
+            doa_confidence=None,
+            bearing_source=None,
+            sample_count=None,
+            device_type="Simulator",
+            data_source=data_source,
+            waveform_path=None,
+            waveform_duration_ms=None,
+            audio_path=None,
+            audio_duration_ms=None,
+            sample_rate=None,
+            raw_iq_path=None,
+            is_known=null(),
+            status=status_val,
+            signal_status="ENDED" if is_ended else "ACTIVE",
+            first_seen=dt,
+            last_seen=dt
+        )
+        db.add(record)
+        await db.commit()
+        await db.refresh(record)
+
+        # Broadcast signal_record over WebSocket
+        from app.core.signal_stream_hub import signal_stream_hub
+        from app.schemas import SignalAnalyzerResponse
+        try:
+            response_data = SignalAnalyzerResponse.model_validate(record).model_dump(mode="json")
+            ws_payload = {
+                "type": "signal_record",
+                "record": response_data
+            }
+            await signal_stream_hub.broadcast(ws_payload)
+        except Exception as exc:
+            logger.error(f"Failed to broadcast newly created enriched signal record over WebSocket: {exc}")
+
+        return record
+
+

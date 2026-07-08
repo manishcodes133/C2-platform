@@ -17,11 +17,23 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Query, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import get_db_sync
+from app.database import get_db_sync, get_db
 from app.deps import require_permission
 from app.models import SignalLog, SignalAnalyzer
-from app.schemas import SignalAnalyzerResponse
+from app.schemas import (
+    SignalAnalyzerResponse,
+    ReceiverCreate,
+    ReceiverUpdate,
+    ReceiverRead,
+    SignalIncidentCreate,
+    SignalIncidentUpdate,
+    SignalIncidentRead,
+    SignalStatisticsCreate,
+    SignalStatisticsRead,
+)
+from app.services import signal_analyzer_service
 
 router = APIRouter(prefix="/signal", tags=["signal"])
 
@@ -300,3 +312,166 @@ def delete_signal_analyzer(
     db.delete(record)
     db.commit()
     return {"ok": True, "id": signal_id}
+
+
+# ── Receivers CRUD Routes ─────────────────────────────────────────────────────
+
+@router.post("/receivers", response_model=ReceiverRead, status_code=201)
+async def create_new_receiver(
+    payload: ReceiverCreate,
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("spectrum", "write")),
+):
+    """Create a new receiver station."""
+    try:
+        return await signal_analyzer_service.create_receiver(db, payload.model_dump())
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to create receiver: {exc}")
+
+
+@router.get("/receivers", response_model=list[ReceiverRead])
+async def list_all_receivers(
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("spectrum", "read")),
+):
+    """Retrieve all receiver stations."""
+    try:
+        return await signal_analyzer_service.list_receivers(db)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to list receivers: {exc}")
+
+
+@router.get("/receivers/{receiver_id}", response_model=ReceiverRead)
+async def get_single_receiver(
+    receiver_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("spectrum", "read")),
+):
+    """Get details of a specific receiver station."""
+    rec = await signal_analyzer_service.get_receiver(db, receiver_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="Receiver not found")
+    return rec
+
+
+@router.patch("/receivers/{receiver_id}", response_model=ReceiverRead)
+async def update_single_receiver(
+    receiver_id: uuid.UUID,
+    payload: ReceiverUpdate,
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("spectrum", "write")),
+):
+    """Update metadata or status of a specific receiver."""
+    rec = await signal_analyzer_service.update_receiver(db, receiver_id, payload.model_dump(exclude_unset=True))
+    if not rec:
+        raise HTTPException(status_code=404, detail="Receiver not found")
+    return rec
+
+
+@router.delete("/receivers/{receiver_id}")
+async def delete_single_receiver(
+    receiver_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("spectrum", "write")),
+):
+    """Delete a receiver station."""
+    success = await signal_analyzer_service.delete_receiver(db, receiver_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Receiver not found")
+    return {"ok": True, "id": receiver_id}
+
+
+# ── Signal Incidents CRUD Routes ──────────────────────────────────────────────
+
+@router.post("/incidents", response_model=SignalIncidentRead, status_code=201)
+async def create_new_incident(
+    payload: SignalIncidentCreate,
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("spectrum", "write")),
+):
+    """Create a new signal security incident."""
+    try:
+        return await signal_analyzer_service.create_incident(db, payload.model_dump())
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to log incident: {exc}")
+
+
+@router.get("/incidents", response_model=list[SignalIncidentRead])
+async def list_all_incidents(
+    limit: int = Query(100, ge=1, le=1000),
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("spectrum", "read")),
+):
+    """List logged signal security incidents."""
+    try:
+        return await signal_analyzer_service.list_incidents(db, limit=limit)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to fetch incidents: {exc}")
+
+
+@router.get("/incidents/{incident_id}", response_model=SignalIncidentRead)
+async def get_single_incident(
+    incident_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("spectrum", "read")),
+):
+    """Get details of a specific incident."""
+    incident = await signal_analyzer_service.get_incident(db, incident_id)
+    if not incident:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return incident
+
+
+@router.patch("/incidents/{incident_id}", response_model=SignalIncidentRead)
+async def update_single_incident(
+    incident_id: uuid.UUID,
+    payload: SignalIncidentUpdate,
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("spectrum", "write")),
+):
+    """Update details or status of a specific incident."""
+    incident = await signal_analyzer_service.update_incident(db, incident_id, payload.model_dump(exclude_unset=True))
+    if not incident:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return incident
+
+
+@router.delete("/incidents/{incident_id}")
+async def delete_single_incident(
+    incident_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("spectrum", "write")),
+):
+    """Delete an incident record."""
+    success = await signal_analyzer_service.delete_incident(db, incident_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return {"ok": True, "id": incident_id}
+
+
+# ── Signal Statistics Routes ──────────────────────────────────────────────────
+
+@router.post("/statistics", response_model=SignalStatisticsRead, status_code=201)
+async def create_new_statistics(
+    payload: SignalStatisticsCreate,
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("spectrum", "write")),
+):
+    """Save historical dashboard statistics logs."""
+    try:
+        return await signal_analyzer_service.create_statistics(db, payload.model_dump())
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to create statistics record: {exc}")
+
+
+@router.get("/statistics", response_model=list[SignalStatisticsRead])
+async def list_all_statistics(
+    limit: int = Query(100, ge=1, le=1000),
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("spectrum", "read")),
+):
+    """Retrieve historical statistics timeline records."""
+    try:
+        return await signal_analyzer_service.list_statistics(db, limit=limit)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to fetch statistics: {exc}")

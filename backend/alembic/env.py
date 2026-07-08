@@ -28,8 +28,22 @@ except ImportError:
     print("[alembic] WARNING: python-dotenv not installed — relying on shell environment")
 
 # ── Import models so autogenerate detects schema changes ──────────────────────
-from app.database import Base   # noqa: E402
-import app.models               # noqa: E402, F401  — registers all ORM models
+#
+# Every SQLAlchemy model must be imported here (side-effect import) before
+# Alembic reads `Base.metadata`, otherwise `alembic revision --autogenerate`
+# will not see the tables and the diff will be incomplete.
+#
+# Rules for contributors:
+#   • Single-file model modules → `import app.<module>`  (e.g. app.models)
+#   • Per-module model packages → `import app.modules.<mod>.models`
+#   • Do NOT import from anything that touches the event loop / network here.
+#
+from app.database import Base                     # noqa: E402
+import app.models                                 # noqa: E402, F401  — core tables
+import app.models_tracking                        # noqa: E402, F401  — asset tracking
+import app.models_jammer                          # noqa: E402, F401  — jammer EW tables
+import app.modules.vms.models                     # noqa: E402, F401  — VMS module
+import app.modules.pids.models                    # noqa: E402, F401  — PIDS module
 
 # ── Alembic config ─────────────────────────────────────────────────────────────
 config = context.config

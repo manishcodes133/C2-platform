@@ -50,7 +50,7 @@ function Banner({
     warning: theme.colors.warning,
     success: theme.colors.success,
     info: theme.colors.info,
-  };  
+  };
   const iconMap = { error: "✕", warning: "⚠", success: "✓", info: "ℹ" };
   const color = colorMap[type];
   return (
@@ -79,7 +79,7 @@ function Banner({
 const detectModulation = (samples: Float32Array, sampleRate: number): string => {
   // Enhanced modulation detection with more realistic thresholds
   const N = samples.length;
-  
+
   // Calculate signal statistics
   let mean = 0;
   let variance = 0;
@@ -92,43 +92,43 @@ const detectModulation = (samples: Float32Array, sampleRate: number): string => 
   }
   mean /= N;
   variance /= N;
-  
+
   // Enhanced heuristics for modulation detection
   const stdDev = Math.sqrt(variance);
   const zeroCrossings = countZeroCrossings(samples);
   const peakToRms = calculatePeakToRMS(samples);
   const zeroCrossingRate = zeroCrossings / N;
-  
+
   // Normalize values for better detection
   const normalizedStdDev = stdDev / (maxAbs || 1);
   const normalizedMean = Math.abs(mean) / (maxAbs || 1);
-  
+
   // FSK: Multiple frequency levels, moderate zero-crossing rate
   const amplitudeLevels = countAmplitudeLevels(samples);
   const hasDiscreteLevels = amplitudeLevels >= 3 && amplitudeLevels <= 10;
-  
+
   if (hasDiscreteLevels && zeroCrossingRate >= 0.01 && zeroCrossingRate <= 0.3) {
     return "FSK";
   }
-  
+
   // PSK: Phase discontinuities, relatively constant amplitude
   const phaseChanges = detectPhaseChanges(samples);
   const hasPhaseShifts = phaseChanges >= N * 0.02 && phaseChanges <= N * 0.3;
-  
+
   if (hasPhaseShifts && peakToRms <= 4 && normalizedStdDev >= 0.1) {
     return "PSK";
   }
-  
+
   // FM: High zero-crossing rate, high peak-to-RMS ratio
   if (zeroCrossingRate >= 0.08 && peakToRms >= 2.5) {
     return "FM";
   }
-  
+
   // AM: Moderate zero-crossing rate, clear envelope variation
   if (zeroCrossingRate >= 0.03 && zeroCrossingRate <= 0.25 && normalizedStdDev >= 0.15) {
     return "AM";
   }
-  
+
   // Fallback: Use a simple heuristic based on signal characteristics
   // This ensures we get some modulation types for testing
   if (normalizedStdDev > 0.2) {
@@ -140,7 +140,7 @@ const detectModulation = (samples: Float32Array, sampleRate: number): string => 
   } else if (phaseChanges > 0) {
     return "PSK"; // Any phase changes suggest PSK
   }
-  
+
   // Default to None for unclear signals
   return "None";
 };
@@ -171,12 +171,12 @@ const countAmplitudeLevels = (samples: Float32Array): number => {
   // Count distinct amplitude levels for FSK detection with improved sensitivity
   const threshold = 0.05; // Lower threshold for better detection
   const levels = new Set<number>();
-  
+
   for (let i = 0; i < samples.length; i++) {
     const roundedLevel = Math.round(samples[i] / threshold) * threshold;
     levels.add(Math.abs(roundedLevel));
   }
-  
+
   return levels.size;
 };
 
@@ -184,20 +184,20 @@ const detectPhaseChanges = (samples: Float32Array): number => {
   // Detect phase changes for PSK detection
   let phaseChanges = 0;
   const windowSize = Math.min(32, Math.floor(samples.length / 10));
-  
+
   for (let i = windowSize; i < samples.length - windowSize; i++) {
     const prevWindow = samples.slice(i - windowSize, i);
     const currWindow = samples.slice(i, i + windowSize);
-    
+
     const prevPhase = calculateWindowPhase(prevWindow);
     const currPhase = calculateWindowPhase(currWindow);
-    
+
     const phaseDiff = Math.abs(currPhase - prevPhase);
     if (phaseDiff > Math.PI / 4) {
       phaseChanges++;
     }
   }
-  
+
   return phaseChanges;
 };
 
@@ -205,13 +205,13 @@ const calculateWindowPhase = (window: Float32Array): number => {
   // Calculate phase of a window using Hilbert transform approximation
   let sumI = 0;
   let sumQ = 0;
-  
+
   for (let i = 1; i < window.length; i++) {
     // Simple Hilbert transform using 90-degree phase shift
     sumI += window[i] * Math.cos(2 * Math.PI * i / window.length);
     sumQ += window[i] * Math.sin(2 * Math.PI * i / window.length);
   }
-  
+
   return Math.atan2(sumQ, sumI);
 };
 
@@ -220,123 +220,188 @@ const calculateWindowPhase = (window: Float32Array): number => {
 // -----------------------------------------------------------------------------
 function LiveTab({
   onChunk,
-  onStop,  // Added to notify parent when live source is stopped
+  onSpectrumUpdate,
+  onWaterfallUpdate,
+  onStop,
   disabled,
+  onWebSocketMessage,
 }: {
   onChunk: (chunk: SignalChunk) => void;
-  onStop: () => void; //Added to notify parent when live source is stopped
+  onSpectrumUpdate?: (spectrum: SignalData) => void;
+  onWaterfallUpdate?: (rows: number[][]) => void;
+  onStop: () => void;
   disabled: boolean;
+  onWebSocketMessage?: (type: string, data: any) => void;
 }) {
   const { theme } = useTheme();
   const [liveState, setLiveState] = useState<LiveState>("idle");
-  const [ip, setIp] = useState("192.168.1.100");
-  const [port, setPort] = useState("8000");
+  const [ip, setIp] = useState("127.0.0.1");
+  const [port, setPort] = useState("12345");
   const [error, setError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
-  const connectTimeoutRef = useRef<number | null>(null);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const isExplicitStopRef = useRef(false);
+  const reconnectAttemptsRef = useRef(0);
+  const maxReconnectAttempts = 5;
+  const waterfallRowsRef = useRef<number[][]>([]);
 
-  const handleConnect = useCallback(async () => {
+  const stopWebSocket = useCallback(() => {
+    if (wsRef.current) {
+      try { wsRef.current.close(); } catch { /* ignore */ }
+      wsRef.current = null;
+    }
+    if (reconnectTimerRef.current) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+  }, []);
+
+  const connectWebSocket = useCallback(() => {
     if (disabled) return;
     setError(null);
-    setLiveState("connecting");
 
-    try {
-      await signalAnalyzerApi.liveConnect({ host: ip, port: Number(port) });
-    } catch (err) {
-      setError("Unable to connect live device to backend.");
-      setLiveState("failed");
-      return;
-    }
+    // Clean up any existing WebSocket and reconnect timer
+    stopWebSocket();
 
     const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
-    const wsUrl = `${wsProto}://${ip}:${port}/ws/signal-analyzer`;
+    const wsUrl = `${wsProto}://${window.location.hostname}:8000/ws/signal-analyzer`;
 
     try {
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
-      // Timeout — 10 seconds
-      connectTimeoutRef.current = window.setTimeout(() => {
-        if (liveState === "connecting") {
-          ws.close();
-          setLiveState("failed");
-        }
-      }, 10000);
-
       ws.onopen = () => {
-        if (connectTimeoutRef.current) window.clearTimeout(connectTimeoutRef.current);
         setLiveState("connected");
+        reconnectAttemptsRef.current = 0;
       };
 
       ws.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data as string) as any;
-          if (data?.type !== "stream_data") return;
-          const floatData = Array.isArray(data.signalData)
-            ? new Float32Array(data.signalData)
-            : new Float32Array();
+          if (onWebSocketMessage) {
+            onWebSocketMessage(data.type, data);
+          }
 
-          const chunk: SignalChunk = {
-            samples: floatData,
-            sampleRate: getNumber(data.metadata?.sample_rate, 1024),
-            timestamp: Date.now(),
-            centerFrequency: getNumber(data.metadata?.center_frequency, 0) || undefined,
-            source: "live",
-          };
-          onChunk(chunk);
+          if (data?.type === "fft_data") {
+            const spectrum: SignalData = {
+              frequencies: data.frequencies,
+              power: data.powers,
+              sampleRate: 1024,
+            };
+            if (onSpectrumUpdate) {
+              onSpectrumUpdate(spectrum);
+            }
+            const updated = [data.powers, ...waterfallRowsRef.current].slice(0, 200);
+            waterfallRowsRef.current = updated;
+            if (onWaterfallUpdate) {
+              onWaterfallUpdate(updated);
+            }
+          } else if (data?.type === "waterfall_data") {
+            const updated = [data.powers, ...waterfallRowsRef.current].slice(0, 200);
+            waterfallRowsRef.current = updated;
+            if (onWaterfallUpdate) {
+              onWaterfallUpdate(updated);
+            }
+          } else if (data?.type === "signal_record") {
+            const chunk: SignalChunk = {
+              samples: new Float32Array(),
+              sampleRate: 1024,
+              timestamp: Date.now(),
+              centerFrequency: data.record?.frequency_hz,
+              modulation: data.record?.modulation,
+              source: "live",
+            };
+            onChunk(chunk);
+          } else if (data?.type === "receiver_status" && data?.status === "OFFLINE") {
+            console.warn(`[LiveTab] Receiver session became OFFLINE: ${data?.receiver_id}`);
+            stopWebSocket();
+            setLiveState("failed");
+            setError("Receiver connection timed out or went offline.");
+          }
         } catch { /* ignore */ }
       };
 
       ws.onerror = () => {
-        if (connectTimeoutRef.current) window.clearTimeout(connectTimeoutRef.current);
-        setLiveState("failed");
+        if (liveState === "connecting") {
+          setLiveState("failed");
+          setError("Failed to establish WebSocket connection.");
+        }
       };
 
       ws.onclose = () => {
-        if (connectTimeoutRef.current) window.clearTimeout(connectTimeoutRef.current);
-        setLiveState("idle");
+        if (isExplicitStopRef.current) {
+          setLiveState("idle");
+          isExplicitStopRef.current = false;
+        } else {
+          if (reconnectAttemptsRef.current < maxReconnectAttempts) {
+            setLiveState("reconnecting");
+            reconnectAttemptsRef.current += 1;
+            console.warn(`[LiveTab] WS closed. Reconnecting ${reconnectAttemptsRef.current}/${maxReconnectAttempts}...`);
+            reconnectTimerRef.current = window.setTimeout(() => {
+              connectWebSocket();
+            }, 3000);
+          } else {
+            setLiveState("failed");
+            setError("Lost connection to backend server.");
+          }
+        }
       };
     } catch {
       setLiveState("failed");
     }
-  }, [disabled, ip, port, onChunk, liveState]);
+  }, [disabled, onChunk, onSpectrumUpdate, onWaterfallUpdate, liveState, stopWebSocket]);
+
+  const handleConnect = useCallback(async () => {
+    if (disabled) return;
+    setError(null);
+    setLiveState("connecting");
+    isExplicitStopRef.current = false;
+    reconnectAttemptsRef.current = 0;
+
+    try {
+      await signalAnalyzerApi.liveConnect({ host: ip, port: Number(port) });
+      connectWebSocket();
+    } catch (err) {
+      setError("Unable to connect live device to backend.");
+      setLiveState("failed");
+    }
+  }, [disabled, ip, port, connectWebSocket]);
 
   const handleStop = useCallback(async () => {
+    isExplicitStopRef.current = true;
+    stopWebSocket();
     try {
       await signalAnalyzerApi.liveDisconnect();
-    } catch {
-      // continue to close client side in any case
-    }
-    if (wsRef.current) {
-      try { wsRef.current.close(); } catch { /* ignore */ }
-      wsRef.current = null;
-    }
-    if (connectTimeoutRef.current) window.clearTimeout(connectTimeoutRef.current);
+    } catch { /* ignore */ }
     setLiveState("idle");
-    onStop(); //Added to notify parent when live source is stopped
-  }, [onStop]);
+    onStop();
+  }, [stopWebSocket, onStop]);
 
   useEffect(() => {
     return () => {
-      handleStop();
+      isExplicitStopRef.current = true;
+      stopWebSocket();
+      try {
+        void signalAnalyzerApi.liveDisconnect();
+      } catch { /* ignore */ }
     };
-  }, [handleStop]);
+  }, [stopWebSocket]);
 
-  const isActive = liveState === "connecting" || liveState === "connected";
+  const isConnectingOrConnected =
+    liveState === "connecting" || liveState === "connected" || liveState === "reconnecting";
 
   const statusConfig = {
-    idle: { color: theme.colors.textSecondary, icon: "○", text: "Not Connected" },
+    idle: { color: theme.colors.textSecondary, icon: "○", text: "Disconnected" },
     connecting: { color: theme.colors.warning, icon: "◌", text: `Connecting to ${ip}:${port}...` },
-    connected: { color: theme.colors.success, icon: "●", text: `Connected — ${ip}:${port}` },
-    failed: { color: theme.colors.danger, icon: "✕", text: `Connection failed — ${ip}:${port}` },
+    connected: { color: theme.colors.success, icon: "●", text: `Connected — streaming session active` },
+    reconnecting: { color: theme.colors.warning, icon: "◌", text: `Connection lost — reconnecting...` },
+    failed: { color: theme.colors.danger, icon: "✕", text: `Error` },
   };
 
   const status = statusConfig[liveState];
 
   return (
-        <div style={{ display: "grid", gap: theme.spacing.md }}>
-          {/* Banner intentionally hidden when another source is active */}
-
+    <div style={{ display: "grid", gap: theme.spacing.md }}>
       <div style={{ display: "grid", gap: theme.spacing.sm }}>
         <div style={{ display: "flex", gap: theme.spacing.md, flexWrap: "wrap" }}>
           <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.sm }}>
@@ -346,7 +411,7 @@ function LiveTab({
             <input
               value={ip}
               onChange={(e) => setIp(e.target.value)}
-              disabled={isActive || disabled}
+              disabled={isConnectingOrConnected || disabled}
               style={{
                 padding: theme.spacing.xs,
                 border: `1px solid ${theme.colors.border}`,
@@ -355,7 +420,7 @@ function LiveTab({
                 color: theme.colors.textPrimary,
                 fontSize: "0.9em",
                 width: 140,
-                opacity: isActive || disabled ? 0.5 : 1,
+                opacity: isConnectingOrConnected || disabled ? 0.5 : 1,
               }}
             />
           </div>
@@ -366,7 +431,7 @@ function LiveTab({
             <input
               value={port}
               onChange={(e) => setPort(e.target.value)}
-              disabled={isActive || disabled}
+              disabled={isConnectingOrConnected || disabled}
               style={{
                 padding: theme.spacing.xs,
                 border: `1px solid ${theme.colors.border}`,
@@ -375,7 +440,7 @@ function LiveTab({
                 color: theme.colors.textPrimary,
                 fontSize: "0.9em",
                 width: 80,
-                opacity: isActive || disabled ? 0.5 : 1,
+                opacity: isConnectingOrConnected || disabled ? 0.5 : 1,
               }}
             />
           </div>
@@ -386,32 +451,32 @@ function LiveTab({
         <button
           type="button"
           onClick={handleConnect}
-          disabled={isActive || disabled}
+          disabled={isConnectingOrConnected || disabled}
           style={{
             padding: `${theme.spacing.sm} ${theme.spacing.lg}`,
-            backgroundColor: isActive || disabled ? theme.colors.surfaceAlt : theme.colors.primary,
-            color: isActive || disabled ? theme.colors.textSecondary : theme.colors.surface,
-            border: `1px solid ${isActive || disabled ? theme.colors.border : theme.colors.primary}`,
+            backgroundColor: isConnectingOrConnected || disabled ? theme.colors.surfaceAlt : theme.colors.primary,
+            color: isConnectingOrConnected || disabled ? theme.colors.textSecondary : theme.colors.surface,
+            border: `1px solid ${isConnectingOrConnected || disabled ? theme.colors.border : theme.colors.primary}`,
             borderRadius: theme.radius.sm,
-            cursor: isActive || disabled ? "not-allowed" : "pointer",
+            cursor: isConnectingOrConnected || disabled ? "not-allowed" : "pointer",
             fontSize: "0.9em",
             fontWeight: 700,
           }}
         >
-          {liveState === "connecting" ? "Connecting..." : "Connect"}
+          {liveState === "connecting" ? "Connecting..." : liveState === "reconnecting" ? "Reconnecting..." : "Connect"}
         </button>
 
         <button
           type="button"
           onClick={handleStop}
-          disabled={!isActive}
+          disabled={liveState === "idle"}
           style={{
             padding: `${theme.spacing.sm} ${theme.spacing.lg}`,
-            backgroundColor: !isActive ? theme.colors.surfaceAlt : theme.colors.danger,
-            color: !isActive ? theme.colors.textSecondary : theme.colors.surface,
-            border: `1px solid ${!isActive ? theme.colors.border : theme.colors.danger}`,
+            backgroundColor: liveState === "idle" ? theme.colors.surfaceAlt : theme.colors.danger,
+            color: liveState === "idle" ? theme.colors.textSecondary : theme.colors.surface,
+            border: `1px solid ${liveState === "idle" ? theme.colors.border : theme.colors.danger}`,
             borderRadius: theme.radius.sm,
-            cursor: !isActive ? "not-allowed" : "pointer",
+            cursor: liveState === "idle" ? "not-allowed" : "pointer",
             fontSize: "0.9em",
             fontWeight: 700,
           }}
@@ -440,22 +505,12 @@ function LiveTab({
         )}
       </div>
 
-      {/* Status */}
       <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.sm }}>
         <span style={{ color: status.color, fontWeight: 800 }}>{status.icon}</span>
         <span style={{ fontSize: "0.9em", color: status.color }}>{status.text}</span>
       </div>
 
-      {liveState === "failed" && (
-        <Banner
-          type="error"
-          message={`Device not found at ${ip}:${port}. Check IP and Port and retry.`}
-        />
-      )}
       {error && <Banner type="error" message={error} />}
-      {liveState === "connecting" && (
-        <Banner type="info" message="Connecting to device... (timeout: 10s)" />
-      )}
     </div>
   );
 }
@@ -623,8 +678,8 @@ function WavTab({
   const progressPct = duration > 0 ? (position / duration) * 100 : 0;
 
   return (
-        <div style={{ display: "grid", gap: theme.spacing.md }}>
-          {/* Banner intentionally hidden when another source is active */}
+    <div style={{ display: "grid", gap: theme.spacing.md }}>
+      {/* Banner intentionally hidden when another source is active */}
 
       {/* Upload area */}
       {wavState === "idle" && (
@@ -866,10 +921,12 @@ function StreamerTab({
   onChunk,
   onStop,  // Added to notify parent when streamer source is stopped
   disabled,
+  onWebSocketMessage,
 }: {
   onChunk: (chunk: SignalChunk) => void;
   onStop: () => void; // Added to notify parent when streamer source is stopped
   disabled: boolean;
+  onWebSocketMessage?: (type: string, data: any) => void;
 }) {
   const { theme } = useTheme();
   const [isActive, setIsActive] = useState(false);
@@ -893,6 +950,16 @@ function StreamerTab({
       // Continue local start even if control API call fails.
     }
 
+    // Safety: close any existing socket first!
+    if (wsRef.current) {
+      try {
+        wsRef.current.onmessage = null;
+        wsRef.current.onerror = null;
+        wsRef.current.close();
+      } catch { /* ignore */ }
+      wsRef.current = null;
+    }
+
     // Try WebSocket first
     try {
       const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
@@ -902,6 +969,9 @@ function StreamerTab({
       ws.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data as string) as any;
+          if (onWebSocketMessage) {
+            onWebSocketMessage(data.type, data);
+          }
           if (data?.type !== "stream_data") return;
           const floatData = Array.isArray(data.signalData)
             ? new Float32Array(data.signalData)
@@ -1000,8 +1070,8 @@ function StreamerTab({
   }, [handleStop]);
 
   return (
-        <div style={{ display: "grid", gap: theme.spacing.md }}>
-          {/* Banner intentionally hidden when another source is active */}
+    <div style={{ display: "grid", gap: theme.spacing.md }}>
+      {/* Banner intentionally hidden when another source is active */}
 
       <div style={{ fontSize: "0.88em", color: theme.colors.textSecondary, lineHeight: 1.6 }}>
         Will try to connect to WebSocket. If device is not found, it will generate mock data (sine waves + noise).
@@ -1064,10 +1134,14 @@ export default function StreamerCard({
   onSpectrumUpdate,
   onWaterfallUpdate,
   onRunningChange,
+  onWebSocketMessage,
+  onSourceChange,
 }: {
   onSpectrumUpdate: (spectrum: SignalData) => void;
   onWaterfallUpdate: (rows: number[][]) => void;
   onRunningChange?: (isRunning: boolean) => void;
+  onWebSocketMessage?: (type: string, data: any) => void;
+  onSourceChange?: (source: ActiveSource) => void;
 }) {
   const { theme } = useTheme();
 
@@ -1171,7 +1245,11 @@ export default function StreamerCard({
       onRunningChange(isStreaming);
       console.log(`[StreamerCard] Called onRunningChange(${isStreaming})`);
     }
-  }, [activeSource, onRunningChange]);
+    if (onSourceChange) {
+      onSourceChange(activeSource);
+      console.log(`[StreamerCard] Called onSourceChange(${activeSource})`);
+    }
+  }, [activeSource, onRunningChange, onSourceChange]);
 
   const streamTableColumns = useMemo(() => [], []);
 
@@ -1336,8 +1414,11 @@ export default function StreamerCard({
             {activeTab === "live" && (
               <LiveTab
                 onChunk={handleChunk}
+                onSpectrumUpdate={onSpectrumUpdate}
+                onWaterfallUpdate={onWaterfallUpdate}
                 onStop={handleSourceStop}  // live tab ke andar hi stop button hoga
                 disabled={!canOperate || (activeSource !== "idle" && activeSource !== "live")}
+                onWebSocketMessage={onWebSocketMessage}
               />
             )}
             {activeTab === "wav" && (
@@ -1352,6 +1433,7 @@ export default function StreamerCard({
                 onChunk={handleChunk}
                 onStop={handleSourceStop} // streamer tab ke andar hi stop button hoga
                 disabled={!canOperate || (activeSource !== "idle" && activeSource !== "streamer")}
+                onWebSocketMessage={onWebSocketMessage}
               />
             )}
           </div>

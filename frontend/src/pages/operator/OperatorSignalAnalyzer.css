@@ -1,0 +1,37 @@
+.osa-row-2-grid{
+  display: grid;
+  grid-template-columns: 50% 35% 15%;
+  gap: 16px;
+  width: 100%;
+  align-items: start;
+  box-sizing: border-box;
+}
+.osa-col{
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.osa-col > *{
+  /* allow direct children (Card etc) to expand */
+  height: 100%;
+}
+
+/* Tablet: collapse center+right into the second column stacked */
+@media (max-width: 1024px) {
+  .osa-row-2-grid{
+    grid-template-columns: 65% 35%;
+  }
+  .osa-col.center, .osa-col.right{
+    grid-column: 2;
+  }
+}
+
+/* Mobile: stack everything vertically */
+@media (max-width: 600px){
+  .osa-row-2-grid{
+    grid-template-columns: 1fr;
+  }
+  .osa-col.center, .osa-col.right{
+    grid-column: 1;
+  }
+}

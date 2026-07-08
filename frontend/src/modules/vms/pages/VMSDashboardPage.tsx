@@ -280,7 +280,7 @@ export default function VMSDashboardPage() {
       <PageContainer title="Video Management System">
         <div style={{ display: "flex", height: "calc(100vh - 120px)", gap: 0 }}>
           {/* Left: Camera Tree */}
-          <CameraTree
+          {/* <CameraTree
             cameras={cameras}
             groups={groups}
             hierarchy={hierarchy}
@@ -289,6 +289,25 @@ export default function VMSDashboardPage() {
               if (!cameraOrder.includes(cam.id)) {
                 setCameraOrder([cam.id, ...cameraOrder]);
               }
+            }}
+          /> */}
+
+          <CameraTree
+            cameras={cameras}
+            groups={groups}
+            hierarchy={hierarchy}
+            onSelectCamera={(cam) => {
+              // Show only this camera
+              setLayout("1x1");
+
+              // Put this camera first
+              setCameraOrder([
+                cam.id,
+                ...cameraOrder.filter(id => id !== cam.id),
+              ]);
+
+              // Maximize it (fullscreen inside the dashboard)
+              setMaximizedCamera(cam.id);
             }}
           />
 

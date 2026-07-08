@@ -125,19 +125,21 @@ export default function CameraTree({
     });
   }, [safeCameras, search, filter, favoriteIds]);
   
+  console.log("safeCameras", safeCameras.length);
+  console.log("hierarchy", hierarchy);
   // Build tree structure
   const treeData = useMemo((): ServerNode[] => {
     // If we have hierarchy data, use it
-    if (hierarchy && typeof hierarchy === 'object' && Object.keys(hierarchy).length > 0) {
-      return Object.entries(hierarchy).map(([serverId, server]) => ({
-        id: serverId,
-        name: server?.name || 'Unknown Server',
-        type: 'management' as const,
-        cameras: (server?.cameras ?? []).filter((c) =>
-          filteredCameras.some((fc) => fc.id === c?.id)
-        ),
-      }));
-    }
+    // if (hierarchy && typeof hierarchy === 'object' && Object.keys(hierarchy).length > 0) {
+    //   return Object.entries(hierarchy).map(([serverId, server]) => ({
+    //     id: serverId,
+    //     name: server?.name || 'Unknown Server',
+    //     type: 'management' as const,
+    //     cameras: (server?.cameras ?? []).filter((c) =>
+    //       filteredCameras.some((fc) => fc.id === c?.id)
+    //     ),
+    //   }));
+    // }
     
     // Otherwise, group by group_id
     const groupMap = new Map<string, VMSCamera[]>();

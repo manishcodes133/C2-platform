@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 from uuid import UUID
 
+# from backend.app.integrations.sms import service
 from fastapi import (
     APIRouter,
     Depends,
@@ -29,8 +30,10 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
+from fastapi.responses import StreamingResponse
+import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
-
+from datetime import datetime, timezone
 from app.database import get_db
 
 from ..adapters import VMSProviderError
@@ -333,22 +336,126 @@ async def get_playback_url(
     }
 
 
+# @router.post("/exports")
+# async def create_export(
+#     camera_id: str = Query(...),
+#     start: str = Query(..., description="ISO 8601 start time"),
+#     end: str = Query(..., description="ISO 8601 end time"),
+#     format: str = Query(default="mp4", pattern="^(mp4|avi|mkv)$"),
+#     service: VMSService = Depends(get_vms_service_dep),
+# ):
+#     """Create a recording export job."""
+#     start_dt = datetime.fromisoformat(start)
+#     end_dt = datetime.fromisoformat(end)
+#     try:
+#         return await service.export_recording(camera_id, start_dt, end_dt, format)
+#     except VMSProviderError as exc:
+#         _raise_provider_unavailable(exc)
+
 @router.post("/exports")
 async def create_export(
-    camera_id: str = Query(...),
-    start: str = Query(..., description="ISO 8601 start time"),
-    end: str = Query(..., description="ISO 8601 end time"),
-    format: str = Query(default="mp4", pattern="^(mp4|avi|mkv)$"),
+    cameraId: str = Query(...),
+    startTime: int = Query(..., description="Unix timestamp"),
+    EndTime: int = Query(..., description="Unix timestamp"),
+    fileFormat: str = Query(default="mp4", pattern="^(mp4|avi|mkv)$"),
     service: VMSService = Depends(get_vms_service_dep),
 ):
-    """Create a recording export job."""
-    start_dt = datetime.fromisoformat(start)
-    end_dt = datetime.fromisoformat(end)
+    start_dt = datetime.fromtimestamp(startTime, tz=timezone.utc)
+    end_dt = datetime.fromtimestamp(EndTime, tz=timezone.utc)
+ 
     try:
-        return await service.export_recording(camera_id, start_dt, end_dt, format)
+        return await service.export_recording(
+            cameraId,
+            start_dt,
+            end_dt,
+            fileFormat,
+        )
     except VMSProviderError as exc:
         _raise_provider_unavailable(exc)
 
+
+
+# @router.get("/download")
+# async def download_export(url: str):
+#     try:
+#         async with httpx.AsyncClient(timeout=300) as client:
+#             response = await client.get(url)
+
+#         if response.status_code != 200:
+#             raise HTTPException(
+#                 status_code=response.status_code,
+#                 detail="Unable to fetch exported video",
+#             )
+
+#         filename = url.split("/")[-1]
+
+#         return StreamingResponse(
+#             iter([response.content]),
+#             media_type="video/mp4",
+#             headers={
+#                 "Content-Disposition": f'attachment; filename="{filename}"'
+#             },
+#         )
+
+#     except Exception as e:
+#         raise HTTPException(status_code=500, detail=str(e))
+
+
+# @router.get("/download")
+# async def download_export(url: str):
+#     async with httpx.AsyncClient(timeout=None) as client:
+#         async with client.stream("GET", url) as response:
+
+#             if response.status_code != 200:
+#                 raise HTTPException(
+#                     status_code=response.status_code,
+#                     detail="Unable to fetch video"
+#                 )
+
+#             filename = url.split("/")[-1]
+
+#             return StreamingResponse(
+#                 response.aiter_bytes(),
+#                 media_type="video/mp4",
+#                 headers={
+#                     "Content-Disposition": f'attachment; filename="{filename}"'
+#                 },
+#             )
+
+
+import httpx
+from fastapi import HTTPException
+from fastapi.responses import Response
+
+@router.get("/download")
+async def download_export(url: str):
+    try:
+        async with httpx.AsyncClient(timeout=300) as client:
+            r = await client.get(url)
+
+        print("Status:", r.status_code)
+        print("Length:", len(r.content))
+        print("Headers:", r.headers)
+
+        if r.status_code != 200:
+            raise HTTPException(
+                status_code=r.status_code,
+                detail="Unable to fetch exported video",
+            )
+
+        filename = url.split("/")[-1]
+
+        return Response(
+            content=r.content,
+            media_type="video/mp4",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"'
+            },
+        )
+
+    except Exception as e:
+        print("Download Error:", e)
+        raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/exports/{export_id}")
 async def get_export_status(
@@ -418,6 +525,8 @@ def _ptz_endpoint(action: str):
             _raise_provider_unavailable(exc)
 
     handler.__name__ = f"ptz_{action.replace('-', '_')}"
+
+    
     return handler
 
 

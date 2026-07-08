@@ -64,8 +64,9 @@ from app.routers import (
 )
 from app.routers.websocket_router import router as websocket_router
 from app.routers.signal_stream_router import router as signal_stream_router
-from app.api.routes.signal_analyzer import router as signal_analyzer_api_router
+from app.api.routes.signal_analyzer import router as signal_analyzer_api_router, api_router as signal_analyzer_unified_api_router, ws_live_router as signal_analyzer_ws_live_router
 from app.api.routes.signal_analyzer_auth import router as signal_analyzer_auth_router
+from app.routers import receiver_location_router
 
 from app.routers import tracking_router
 from app.routers import radar_router
@@ -164,7 +165,10 @@ app.include_router(crfs_router.router)
 app.include_router(websocket_router)
 app.include_router(signal_stream_router)
 app.include_router(signal_analyzer_api_router)
+app.include_router(signal_analyzer_unified_api_router)
+app.include_router(signal_analyzer_ws_live_router)
 app.include_router(signal_analyzer_auth_router)
+app.include_router(receiver_location_router.router)
 
 
 app.include_router(cdr_router.router)
@@ -178,6 +182,12 @@ app.include_router(jammer_ew_router)
 # VMS Module
 from app.modules.vms.api.router import router as vms_router
 app.include_router(vms_router)
+
+# PIDS Module — Senstar Network Manager Interface
+from app.modules.pids import models as _pids_models  # noqa: F401 — register tables
+from app.modules.pids.api.router import router as pids_router
+from app.modules.pids.runtime import get_runtime as get_pids_runtime
+app.include_router(pids_router)
 
 
 @app.websocket("/ws/jammer/live")
@@ -837,6 +847,13 @@ async def startup_services() -> None:
         except Exception as exc2:
             print(f"[STARTUP] Fallback ingestion start failed: {exc2}")
 
+    # PIDS — Senstar Network Manager Interface TCP client
+    try:
+        await get_pids_runtime().start()
+        print("[STARTUP] PIDS runtime started")
+    except Exception as exc:
+        print(f"[STARTUP] PIDS runtime start failed: {exc}")
+
 
 # @app.on_event("startup")
 # async def startup_services() -> None:
@@ -862,6 +879,10 @@ async def shutdown_services() -> None:
     stop_monitor()
     stop_writer()
     stop_simulator_client()
+    try:
+        await get_pids_runtime().stop()
+    except Exception as exc:                                # noqa: BLE001
+        print(f"[SHUTDOWN] PIDS runtime stop failed: {exc}")
 
 
 # ===============================

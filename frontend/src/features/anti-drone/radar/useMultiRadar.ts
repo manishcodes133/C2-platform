@@ -112,6 +112,9 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
   const radarDataRef = useRef<Record<string, DroneTarget[]>>({
     RADAR_1: [], RADAR_2: [], RADAR_3: [], RADAR_4: [],
   });
+
+  const pathHistoryRef = useRef<Record<string, [number, number, number][]>>({});
+
   const [radarDataVersion, setRadarDataVersion] = useState(0);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -193,6 +196,36 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data as string);
+          if (msg.type === "radar_track" && msg.track) {
+            const rawTrack = msg.track as Record<string, unknown>;
+            const rawTrackId = String(rawTrack.track_id ?? "UNKNOWN");
+            const rawRid = rawTrackId.startsWith("RADAR_2_") ? "RADAR_2"
+              : rawTrackId.startsWith("RADAR_3_") ? "RADAR_3"
+              : rawTrackId.startsWith("RADAR_4_") ? "RADAR_4"
+              : "RADAR_1";
+
+            const normalizedRt = normalizeDbTrack(rawTrack, rawRid);
+            const rtHistory = pathHistoryRef.current[rawTrackId] ?? [];
+            const rtNow = Date.now();
+            const rtLast = rtHistory[rtHistory.length - 1];
+            if (!rtLast || rtLast[0] !== normalizedRt.lat || rtLast[1] !== normalizedRt.lon) {
+              const rtUpdated: [number, number, number][] = [...rtHistory, [normalizedRt.lat, normalizedRt.lon, rtNow]].slice(-600);
+              pathHistoryRef.current[rawTrackId] = rtUpdated;
+            }
+            normalizedRt.path = pathHistoryRef.current[rawTrackId] as any;
+            console.log("[PATH SET]", rawTrackId, Array.isArray(normalizedRt.path), (normalizedRt.path as any)?.length);
+            
+            const rtList = [...(radarDataRef.current[rawRid] ?? [])];
+            const rtIdx = rtList.findIndex(x => x.id === rawTrackId);
+            if (rtIdx >= 0) rtList[rtIdx] = normalizedRt;
+            else rtList.push(normalizedRt);
+            radarDataRef.current = { ...radarDataRef.current, [rawRid]: rtList };
+
+            setRadarDataVersion(v => v + 1);
+            onData?.();
+            return;
+          }
+
           if (msg.type !== "multi_radar_update") {
             return;
           }
@@ -206,8 +239,23 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
           }
 
           const data = msg.data as Record<string, Record<string, unknown>[]>;
+          const seenIds = new Set<string>();
+
           const normalize = (tracks: Record<string, unknown>[], rid: string): DroneTarget[] =>
-            tracks.map((t) => normalizeDbTrack(t, rid));
+            tracks.map((t) => {
+              const normalized = normalizeDbTrack(t, rid);
+              seenIds.add(normalized.id);
+
+              const history = pathHistoryRef.current[normalized.id] ?? [];
+              const now = Date.now();
+              const last = history[history.length - 1];
+              if (!last || last[0] !== normalized.lat || last[1] !== normalized.lon) {
+                const updated: [number, number, number][] = [...history, [normalized.lat, normalized.lon, now]].slice(-600);
+                pathHistoryRef.current[normalized.id] = updated;
+              }
+              normalized.path = pathHistoryRef.current[normalized.id] as any;
+              return normalized;
+            });
 
           radarDataRef.current = {
             RADAR_1: normalize(data.RADAR_1 ?? [], "RADAR_1"),
@@ -215,6 +263,14 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
             RADAR_3: normalize(data.RADAR_3 ?? [], "RADAR_3"),
             RADAR_4: normalize(data.RADAR_4 ?? [], "RADAR_4"),
           };
+
+          // Track jo is update mein nahi aaya — uska path clear karo (track lost / fade out)
+          Object.keys(pathHistoryRef.current).forEach((trackId) => {
+            if (!seenIds.has(trackId)) {
+              delete pathHistoryRef.current[trackId];
+            }
+          });
+
           setDbConnected(true);
           setRadarDataVersion((v) => v + 1);
           onData?.();
