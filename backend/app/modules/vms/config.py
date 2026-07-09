@@ -280,6 +280,8 @@ def get_vms_config() -> VMSConfig:
 
     return config
     
+    return config
+
 
 
 def clear_vms_config_cache() -> None:
