@@ -1480,6 +1480,36 @@ export default function MapView({
     null,
   );
   const [activeTool, setActiveTool] = useState<string | null>(null);
+  const [toolbarVisible, setToolbarVisible] = useState(true);
+    const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const [toolbarHeight, setToolbarHeight] = useState(0);
+
+  // Toolbar ki asli rendered height measure karo (jab wrap hoke 2 line bane, tab
+  // Trail control ko uske neeche hi rakhna hai — hardcoded number kaam nahi karega).
+  useEffect(() => {
+    const el = toolbarRef.current;
+    if (!el) {
+      // Toolbar hidden hai — Trail control ab sirf toggle-button ke neeche aayega
+      setToolbarHeight(0);
+      return;
+    }
+    const ro = new ResizeObserver((entries) => {
+      const h = entries[0]?.contentRect.height ?? el.clientHeight;
+      setToolbarHeight(h);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [toolbarVisible]);
+
+  // Toolbar ki direction — "row" = horizontal (side-by-side), "column" = vertical
+  // (upar-neeche, lambi). Bas ye ek line badal ke direction switch ho jayegi.
+  const TOOLBAR_DIRECTION: "row" | "column" = "row";
+
+  // Toggle button ka symbol style — "arrow" = </> ya ▲/▼, "plusminus" = +/-
+  // Button hamesha batata hai ki click karne se KYA HOGA (current state nahi):
+  //   Hidden state → click karne se SHOW hoga → "<" ya "+"
+  //   Visible state → click karne se HIDE hoga → ">" ya "-"
+  const TOGGLE_SYMBOL_STYLE: "arrow" | "plusminus" = "arrow";
   const mapRef = useRef<L.Map | null>(null);
   const drawControlRef = useRef<any>(null);
 
@@ -4201,7 +4231,7 @@ console.log("STATIONS:", stations);
       })()}
 
       {/* --- TACTICAL GLASS TOOLBAR (TOP HORIZONTAL) --- */}
-      <div
+      {/* <div
         style={{
           position: "absolute",
           left: 16,
@@ -4210,6 +4240,60 @@ console.log("STATIONS:", stations);
           display: "flex",
           flexDirection: "row",
           flexWrap: "wrap",
+          gap: 8,
+          padding: "8px 12px",
+          borderRadius: "16px",
+          background: "rgba(15, 23, 42, 0.7)",
+          backdropFilter: "blur(12px)",
+          border: "1px solid rgba(56, 189, 248, 0.3)",
+          boxShadow: "0 10px 25px rgba(0,0,0,0.3)",
+        }}
+      > */}
+      <button
+        type="button"
+        title={toolbarVisible ? "Hide toolbar" : "Show toolbar"}
+        onClick={() => setToolbarVisible((v) => !v)}
+        style={{
+          position: "absolute",
+          right: 16,
+          top: 16,
+          zIndex: 1001,
+          width: 28,
+          height: 28,
+          borderRadius: "8px",
+          cursor: "pointer",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "rgba(15, 23, 42, 0.85)",
+          backdropFilter: "blur(12px)",
+          border: "1px solid rgba(56, 189, 248, 0.4)",
+          color: "#38bdf8",
+          fontSize: 14,
+          fontWeight: 700,
+          lineHeight: 1,
+          boxShadow: "0 6px 16px rgba(0,0,0,0.3)",
+        }}
+      >
+        {TOGGLE_SYMBOL_STYLE === "plusminus"
+          ? (toolbarVisible ? "-" : "+")
+          : (toolbarVisible
+              ? (TOOLBAR_DIRECTION === "row" ? "-" : "▼")
+              : (TOOLBAR_DIRECTION === "row" ? "+" : "▲"))}
+      </button>
+
+      {/* --- TACTICAL GLASS TOOLBAR --- */}
+      {toolbarVisible && (
+      <div
+        ref={toolbarRef}
+        style={{
+          position: "absolute",
+          left: 16,
+          top: 16,
+          zIndex: 1000,
+          display: "flex",
+          flexDirection: TOOLBAR_DIRECTION,
+          flexWrap: TOOLBAR_DIRECTION === "row" ? "wrap" : "nowrap",
           gap: 8,
           padding: "8px 12px",
           borderRadius: "16px",
@@ -4416,6 +4500,7 @@ console.log("STATIONS:", stations);
           </button>
         ))}
       </div>
+      )}
 
       {/* Radar Trail Duration Control */}
       <div
