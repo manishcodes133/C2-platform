@@ -1484,12 +1484,9 @@ export default function MapView({
     const toolbarRef = useRef<HTMLDivElement | null>(null);
   const [toolbarHeight, setToolbarHeight] = useState(0);
 
-  // Toolbar ki asli rendered height measure karo (jab wrap hoke 2 line bane, tab
-  // Trail control ko uske neeche hi rakhna hai — hardcoded number kaam nahi karega).
   useEffect(() => {
     const el = toolbarRef.current;
     if (!el) {
-      // Toolbar hidden hai — Trail control ab sirf toggle-button ke neeche aayega
       setToolbarHeight(0);
       return;
     }
@@ -1501,14 +1498,8 @@ export default function MapView({
     return () => ro.disconnect();
   }, [toolbarVisible]);
 
-  // Toolbar ki direction — "row" = horizontal (side-by-side), "column" = vertical
-  // (upar-neeche, lambi). Bas ye ek line badal ke direction switch ho jayegi.
   const TOOLBAR_DIRECTION: "row" | "column" = "row";
 
-  // Toggle button ka symbol style — "arrow" = </> ya ▲/▼, "plusminus" = +/-
-  // Button hamesha batata hai ki click karne se KYA HOGA (current state nahi):
-  //   Hidden state → click karne se SHOW hoga → "<" ya "+"
-  //   Visible state → click karne se HIDE hoga → ">" ya "-"
   const TOGGLE_SYMBOL_STYLE: "arrow" | "plusminus" = "arrow";
   const mapRef = useRef<L.Map | null>(null);
   const drawControlRef = useRef<any>(null);
