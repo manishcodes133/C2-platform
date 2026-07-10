@@ -659,8 +659,7 @@ function DashboardInner() {
     mergedTargets, radarData,
   } = useMultiRadar(targets, mode, updateLastDataTimestamp);
 
-    // ── Radar-only assets for the embedded map (koi hardcoded location nahi —
-  // jo bhi RADAR-type asset DB mein add kiya gaya hai, wahi yahan aayega) ──
+    // ── Radar-only assets for the embedded map
   const [radarOnlyAssets, setRadarOnlyAssets] = useState<AssetRecord[]>([]);
   const [showToolbarBox, setShowToolbarBox] = useState(true);
   useEffect(() => {
@@ -674,7 +673,6 @@ function DashboardInner() {
           );
         })
         .catch(() => {
-          // non-fatal — map ko phir se try hota rahega agle poll pe
         });
     };
     loadRadarAssets();
