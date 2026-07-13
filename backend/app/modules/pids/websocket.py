@@ -15,11 +15,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 from fastapi import WebSocket
+
+from .events import packet_timing_ctx
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +65,7 @@ class PIDSBroadcaster:
 
     async def broadcast(self, event_type: str, payload: dict[str, Any]) -> None:
         """Send an envelope to every connected client."""
+        t0 = time.perf_counter()
         message = json.dumps(
             {"type": event_type, "payload": payload},
             default=_json_default,
@@ -80,6 +84,10 @@ class PIDSBroadcaster:
             async with self._lock:
                 for ws in stale:
                     self._connections.discard(ws)
+                    
+        timing = packet_timing_ctx.get()
+        if timing:
+            timing.t_broadcast += (time.perf_counter() - t0) * 1000.0
 
 
 broadcaster = PIDSBroadcaster()

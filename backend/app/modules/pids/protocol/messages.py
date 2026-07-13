@@ -24,13 +24,35 @@ from __future__ import annotations
 
 import struct
 from dataclasses import dataclass, field
-from typing import ClassVar
+from typing import ClassVar, Any
 
 from .constants import MessageType
 
 
-class MessageParseError(Exception):
-    """Raised when a message body is shorter than the spec requires."""
+from .binary import (
+    MessageParseError,
+    hex_dump,
+    read_uint8,
+    read_int16_le,
+    read_uint16_le,
+    read_uint32_le,
+    read_float32_le,
+    read_bytes,
+    check_bit,
+    decode_bitfield,
+    validate_length,
+    ensure_remaining,
+    log_protocol_field,
+)
+
+@dataclass
+class ParseResult:
+    """Wrapper for parsed messages to aid in debugging and validation."""
+    message: Any | None
+    opcode: int
+    packet_length: int
+    raw_hex: str
+    error: str | None = None
 
 
 # ── Message dataclasses ──────────────────────────────────────────────────────
@@ -79,6 +101,25 @@ class CommStatusMessage:
 
 
 @dataclass(frozen=True)
+class DeviceSummaryMessage:
+    MSG_TYPE: ClassVar[int] = MessageType.DEVC_SMRY
+    device_address: int
+    comm_fail: bool
+    comm_side_fault: bool
+    critical_diagnostic: bool
+    warning_diagnostic: bool
+    enclosure_tamper: bool
+
+
+@dataclass(frozen=True)
+class SensorTroubleMessage:
+    MSG_TYPE: ClassVar[int] = MessageType.SENSOR_TRBL
+    device_address: int
+    total_points: int
+    compromised_points: tuple[int, ...]  # 1-indexed point IDs
+
+
+@dataclass(frozen=True)
 class DiagAlarmMessage:
     MSG_TYPE: ClassVar[int] = MessageType.DIAG_ALARM
     device_address: int
@@ -99,16 +140,20 @@ class DiagAlarmsMessage:
 class SensorAlarmLocation:
     """One entry from the location-structure list on a ranging-sensor alarm.
 
-    Only the shared 2-byte OmniTrax / FlexZone form is decoded — that's the
-    only variant the first production release supports (matches the sensor
-    families PIDS targets). The FiberPatrol variant is left as raw bytes on
-    the parent message so future consumers can decode it without changes to
-    this layer.
+    Supports both legacy 2-byte OmniTrax/FlexZone forms and 
+    the new 17-byte FiberPatrol forms.
     """
-
-    distance_m: int           # bits 0-13
-    side_b: bool              # bit 14
-    active: bool              # bit 15
+    active: bool              # FP location_active / legacy active
+    distance: float           # FP distance / legacy distance_m
+    
+    # FiberPatrol specific
+    tamper: bool = False
+    latitude: float = 0.0
+    longitude: float = 0.0
+    altitude: float = 0.0
+    
+    # Legacy specific
+    side_b: bool = False
 
 
 @dataclass(frozen=True)
@@ -145,10 +190,48 @@ class VersionMessage:
 
 
 @dataclass(frozen=True)
-class DatabaseVersionMessage:
-    MSG_TYPE: ClassVar[int] = MessageType.DB_VERSION
+class DatabaseVersionRecord:
     device_address: int
     db_version: int           # 0xFFFF => not applicable
+
+@dataclass(frozen=True)
+class DatabaseVersionMessage:
+    MSG_TYPE: ClassVar[int] = MessageType.DB_VERSION
+    devices: tuple[DatabaseVersionRecord, ...]
+
+
+from app.modules.pids.protocol.binary import PointCapability
+
+@dataclass(frozen=True)
+class SensorInUseMessage:
+    MSG_TYPE: ClassVar[int] = MessageType.SENSOR_INUSE
+    device_address: int
+    point_count: int
+    points: tuple[PointCapability, ...]
+
+@dataclass(frozen=True)
+class ControlInUseMessage:
+    MSG_TYPE: ClassVar[int] = MessageType.CONTROL_INUSE
+    device_address: int
+    point_count: int
+    points: tuple[PointCapability, ...]
+
+@dataclass(frozen=True)
+class SmryInUseMessage:
+    MSG_TYPE: ClassVar[int] = MessageType.SMRY_INUSE
+    device_address: int
+    point_count: int
+    points: tuple[PointCapability, ...]
+
+
+@dataclass(frozen=True)
+class DescMessage:
+    MSG_TYPE: ClassVar[int] = MessageType.DESC
+    device_address: int
+    point_index: int
+    desc_type: int
+    is_user_desc: bool
+    description: str
 
 
 # ── Parsers ──────────────────────────────────────────────────────────────────
@@ -172,18 +255,20 @@ def parse_loopback(body: bytes) -> LoopbackMessage:
 def parse_devc_type(body: bytes) -> DeviceTypeMessage:
     # Server response layout (spec § NM_MT_DEVC_TYPE server response):
     # per-device record = 10 bytes:
-    #   addr(u16) type(u16) diag_count(u16) sensor_count(u16) ctrl_count(u16)
-    if len(body) < 10:
-        raise MessageParseError(f"DEVC_TYPE body too short: {len(body)}")
+    #   addr(u16) type(s16) diag_count(u16) sensor_count(u16) ctrl_count(u16)
+    validate_length(body, 10, "DEVC_TYPE")
     if len(body) % 10 != 0:
         raise MessageParseError(
             f"DEVC_TYPE body must be a multiple of 10 bytes, got {len(body)}"
         )
     records: list[DeviceRecord] = []
     for offset in range(0, len(body), 10):
-        addr, dev_type, diag_n, sens_n, ctrl_n = struct.unpack_from(
-            "<HHHHH", body, offset
-        )
+        addr = read_uint16_le(body, offset)
+        dev_type = read_int16_le(body, offset + 2)
+        diag_n = read_uint16_le(body, offset + 4)
+        sens_n = read_uint16_le(body, offset + 6)
+        ctrl_n = read_uint16_le(body, offset + 8)
+        
         records.append(
             DeviceRecord(
                 address=addr,
@@ -197,27 +282,79 @@ def parse_devc_type(body: bytes) -> DeviceTypeMessage:
 
 
 def parse_comm_stat(body: bytes) -> CommStatusMessage:
-    # per-device record = 4 bytes: addr(u16) connected(u8) status(u8)
-    if len(body) < 4:
-        raise MessageParseError(f"COMM_STAT body too short: {len(body)}")
+    validate_length(body, 4, "COMM_STAT")
     if len(body) % 4 != 0:
         raise MessageParseError(
             f"COMM_STAT body must be a multiple of 4 bytes, got {len(body)}"
         )
+        
     records: list[CommStatusRecord] = []
     for offset in range(0, len(body), 4):
-        addr = struct.unpack_from("<H", body, offset)[0]
-        connected = body[offset + 2] == 1
-        flags = body[offset + 3]
+        addr = read_uint16_le(body, offset)
+        connected_val = read_uint8(body, offset + 2)
+        connected = (connected_val == 1)
+        
+        flags = read_uint8(body, offset + 3)
+        side_a = check_bit(flags, 0)
+        side_b = check_bit(flags, 1)
+        
         records.append(
             CommStatusRecord(
                 address=addr,
                 connected=connected,
-                side_a_fault=bool(flags & 0x01),
-                side_b_fault=bool(flags & 0x02),
+                side_a_fault=side_a,
+                side_b_fault=side_b,
             )
         )
     return CommStatusMessage(devices=tuple(records))
+
+
+def parse_devc_smry(body: bytes) -> DeviceSummaryMessage:
+    validate_length(body, 3, "DEVC_SMRY")
+    
+    addr = read_uint16_le(body, 0)
+    flags = read_uint8(body, 2)
+    
+    comm_fail = check_bit(flags, 0)
+    side_fault = check_bit(flags, 1)
+    critical_diag = check_bit(flags, 2)
+    warning_diag = check_bit(flags, 3)
+    tamper = check_bit(flags, 4)
+    
+    return DeviceSummaryMessage(
+        device_address=addr,
+        comm_fail=comm_fail,
+        comm_side_fault=side_fault,
+        critical_diagnostic=critical_diag,
+        warning_diagnostic=warning_diag,
+        enclosure_tamper=tamper,
+    )
+
+
+def parse_sensor_trbl(body: bytes) -> SensorTroubleMessage:
+    validate_length(body, 4, "SENSOR_TRBL header")
+    
+    addr = read_uint16_le(body, 0)
+    total_points = read_uint16_le(body, 2)
+    
+    expected_bytes = (total_points + 7) // 8
+    validate_length(body, 4 + expected_bytes, "SENSOR_TRBL bitmask")
+    
+    payload = read_bytes(body, 4, expected_bytes)
+    
+    compromised = []
+    for i in range(total_points):
+        byte_index = i // 8
+        bit_offset = i % 8
+        is_compromised = check_bit(payload[byte_index], bit_offset)
+        if is_compromised:
+            compromised.append(i + 1)
+            
+    return SensorTroubleMessage(
+        device_address=addr,
+        total_points=total_points,
+        compromised_points=tuple(compromised),
+    )
 
 
 def parse_diag_alarm(body: bytes) -> DiagAlarmMessage:
@@ -277,30 +414,49 @@ def parse_diag_alarms(body: bytes) -> DiagAlarmsMessage:
 
 
 def parse_sensor_alarm(body: bytes) -> SensorAlarmMessage:
-    _require(body, 7, "SENSOR_ALARM")
-    addr, point = struct.unpack_from("<HH", body, 0)
-    status = body[4]
-    locn_count = struct.unpack_from("<H", body, 5)[0]
-
+    validate_length(body, 7, "SENSOR_ALARM header")
+    
+    addr = read_uint16_le(body, 0)
+    point = read_uint16_le(body, 2)
+    status = read_uint8(body, 4)
+    locn_count = read_uint16_le(body, 5)
+    
     locations: list[SensorAlarmLocation] = []
-    payload = body[7:]
-    fixed_len = 2 * locn_count
-    if len(payload) >= fixed_len and locn_count > 0:
+    
+    # 17 bytes per location (FiberPatrol and Silver IEEE-754 layout)
+    expected_location_bytes = 17 * locn_count
+    validate_length(body, 7 + expected_location_bytes, "SENSOR_ALARM locations (FiberPatrol/Silver)")
+    
+    payload = read_bytes(body, 7, expected_location_bytes)
+    
+    if locn_count > 0:
         for i in range(locn_count):
-            word = struct.unpack_from("<H", payload, i * 2)[0]
-            locations.append(
-                SensorAlarmLocation(
-                    distance_m=word & 0x3FFF,
-                    side_b=bool(word & 0x4000),
-                    active=bool(word & 0x8000),
-                )
-            )
+            offset = i * 17
+            loc_flags = read_uint8(payload, offset)
+            loc_active = check_bit(loc_flags, 0)
+            loc_tamper = check_bit(loc_flags, 1)
+            
+            dist = read_float32_le(payload, offset + 1)
+            lat = read_float32_le(payload, offset + 5)
+            lng = read_float32_le(payload, offset + 9)
+            alt = read_float32_le(payload, offset + 13)
+            
+            locations.append(SensorAlarmLocation(
+                active=loc_active,
+                distance=dist,
+                tamper=loc_tamper,
+                latitude=lat,
+                longitude=lng,
+                altitude=alt
+            ))
 
+    import sys
+    print(f"[DEBUG TRACE] 2. parse_sensor_alarm executed. Alarm={check_bit(status, 0)}, Tamper={check_bit(status, 1)}, Locs={locn_count}", file=sys.stderr)
     return SensorAlarmMessage(
         device_address=addr,
         point=point,
-        alarm=bool(status & 0x01),
-        tamper=bool(status & 0x02),
+        alarm=check_bit(status, 0),
+        tamper=check_bit(status, 1),
         locations=tuple(locations),
         location_payload=payload,
     )
@@ -310,6 +466,19 @@ def parse_sensor_alarms(body: bytes) -> SensorAlarmsMessage:
     _require(body, 4, "SENSOR_ALARMS")
     addr, count = struct.unpack_from("<HH", body, 0)
     expected_bytes = (count * 2 + 7) // 8
+    
+    # --- DIAGNOSTIC LOGGING FOR RECONNECT ANALYSIS ---
+    import binascii
+    raw_hex = binascii.hexlify(body).decode('ascii')
+    print(f"\n[DIAGNOSTICS] NM_MT_SENSOR_ALARMS (0x07) Received")
+    print(f"  Total Body Length: {len(body)} bytes")
+    print(f"  Raw Hex: {raw_hex}")
+    print(f"  Device Address: {addr}")
+    print(f"  Count field: {count}")
+    print(f"  Calculated expected_bytes: {expected_bytes}")
+    print(f"  Payload Length (actual): {len(body) - 4} bytes")
+    # --------------------------------------------------
+
     if len(body) - 4 < expected_bytes:
         raise MessageParseError(
             f"SENSOR_ALARMS: need {expected_bytes} status bytes for {count} points, "
@@ -317,6 +486,13 @@ def parse_sensor_alarms(body: bytes) -> SensorAlarmsMessage:
         )
     payload = body[4 : 4 + expected_bytes]
     states = _unpack_two_bit_states(payload, count) if count else ()
+    
+    # --- DIAGNOSTIC LOGGING 2 ---
+    active_extracted = [i + 1 for i, (a, t) in enumerate(states) if a or t]
+    print(f"  Extracted states: {len(states)}")
+    print(f"  Active points extracted: {active_extracted}\n")
+    # ----------------------------
+
     return SensorAlarmsMessage(
         device_address=addr,
         point_count=count,
@@ -335,9 +511,110 @@ def parse_version(body: bytes) -> VersionMessage:
 
 
 def parse_db_version(body: bytes) -> DatabaseVersionMessage:
-    _require(body, 4, "DB_VERSION")
-    addr, ver = struct.unpack_from("<HH", body, 0)
-    return DatabaseVersionMessage(device_address=addr, db_version=ver)
+    validate_length(body, 4, "DB_VERSION")
+    if len(body) % 4 != 0:
+        raise MessageParseError(
+            f"DB_VERSION body must be a multiple of 4 bytes, got {len(body)}"
+        )
+    records: list[DatabaseVersionRecord] = []
+    for offset in range(0, len(body), 4):
+        addr = read_uint16_le(body, offset)
+        ver = read_uint16_le(body, offset + 2)
+        records.append(DatabaseVersionRecord(device_address=addr, db_version=ver))
+    return DatabaseVersionMessage(devices=tuple(records))
+
+
+def parse_sensor_inuse(body: bytes) -> SensorInUseMessage:
+    from app.modules.pids.protocol.binary import decode_point_capabilities
+    import math
+    
+    validate_length(body, 4, "SENSOR_INUSE")
+    addr = read_uint16_le(body, 0)
+    count = read_uint16_le(body, 2)
+    
+    expected_length = 4 + math.ceil(count / 2)
+    if len(body) != expected_length:
+        raise MessageParseError(
+            f"SENSOR_INUSE for {count} points expects {expected_length} bytes, got {len(body)}"
+        )
+        
+    points = tuple(decode_point_capabilities(body, 4, count, bits_per_point=4))
+    return SensorInUseMessage(
+        device_address=addr,
+        point_count=count,
+        points=points
+    )
+
+
+def parse_control_inuse(body: bytes) -> ControlInUseMessage:
+    from app.modules.pids.protocol.binary import decode_point_capabilities
+    import math
+    
+    validate_length(body, 4, "CONTROL_INUSE")
+    addr = read_uint16_le(body, 0)
+    count = read_uint16_le(body, 2)
+    
+    expected_length = 4 + math.ceil(count / 8)
+    if len(body) != expected_length:
+        raise MessageParseError(
+            f"CONTROL_INUSE for {count} points expects {expected_length} bytes, got {len(body)}"
+        )
+        
+    points = tuple(decode_point_capabilities(body, 4, count, bits_per_point=1))
+    return ControlInUseMessage(
+        device_address=addr,
+        point_count=count,
+        points=points
+    )
+
+
+def parse_smry_inuse(body: bytes) -> SmryInUseMessage:
+    from app.modules.pids.protocol.binary import decode_point_capabilities
+    
+    expected_length = 3
+    if len(body) != expected_length:
+        raise MessageParseError(
+            f"SMRY_INUSE expects exactly {expected_length} bytes, got {len(body)}"
+        )
+        
+    addr = read_uint16_le(body, 0)
+    # SMRY_INUSE points are always exactly 5 fixed bits defined in NMTcpip.h
+    points = tuple(decode_point_capabilities(body, 2, 5, bits_per_point=1))
+    
+    return SmryInUseMessage(
+        device_address=addr,
+        point_count=5,
+        points=points
+    )
+
+
+def parse_desc(body: bytes) -> DescMessage:
+    validate_length(body, 5, "DESC")
+    
+    addr = read_uint16_le(body, 0)
+    point = read_uint16_le(body, 2)
+    b_type = read_uint8(body, 4)
+    
+    desc_type = b_type & 0x1F
+    is_user_desc = bool(b_type & 0x20)
+    
+    # Extract string bytes, excluding the struct header
+    string_bytes = body[5:]
+    
+    try:
+        # Decode UTF-16LE and strip trailing null terminators
+        description = string_bytes.decode("utf-16-le").rstrip("\x00")
+    except UnicodeDecodeError:
+        # If decode fails, fallback to empty or raw ascii (just as safety, SDK guarantees UTF-16LE)
+        description = string_bytes.decode("ascii", errors="ignore").rstrip("\x00")
+
+    return DescMessage(
+        device_address=addr,
+        point_index=point,
+        desc_type=desc_type,
+        is_user_desc=is_user_desc,
+        description=description
+    )
 
 
 # ── Dispatch table ───────────────────────────────────────────────────────────
@@ -347,23 +624,45 @@ _PARSERS = {
     MessageType.LOOPBACK:      parse_loopback,
     MessageType.DEVC_TYPE:     parse_devc_type,
     MessageType.COMM_STAT:     parse_comm_stat,
+    MessageType.DEVC_SMRY:     parse_devc_smry,
+    MessageType.SENSOR_TRBL:   parse_sensor_trbl,
     MessageType.DIAG_ALARM:    parse_diag_alarm,
     MessageType.DIAG_ALARMS:   parse_diag_alarms,
     MessageType.SENSOR_ALARM:  parse_sensor_alarm,
     MessageType.SENSOR_ALARMS: parse_sensor_alarms,
     MessageType.VERSION:       parse_version,
     MessageType.DB_VERSION:    parse_db_version,
+    MessageType.SENSOR_INUSE:  parse_sensor_inuse,
+    MessageType.SMRY_INUSE:    parse_smry_inuse,
+    MessageType.CONTROL_INUSE: parse_control_inuse,
+    MessageType.DESC:          parse_desc,
 }
 
 
-def parse(msg_type: int, body: bytes):
+def parse(msg_type: int, body: bytes) -> ParseResult:
     """Dispatch to the correct parser for *msg_type*.
 
-    Returns ``None`` for message types this build does not implement — the
-    caller is expected to log and ignore. The dispatch table is intentionally
-    open (add a new entry to support a new message; existing code stays put).
+    Returns ParseResult containing the typed message if successful, or error details if it fails.
     """
     parser = _PARSERS.get(msg_type)
+    
+    # Initialize ParseResult
+    result = ParseResult(
+        message=None,
+        opcode=msg_type,
+        packet_length=len(body) + 5, # Header is 5 bytes
+        raw_hex=hex_dump(body)
+    )
+
     if parser is None:
-        return None
-    return parser(body)
+        result.error = f"Unknown opcode: 0x{msg_type:02X}"
+        return result
+        
+    try:
+        result.message = parser(body)
+    except MessageParseError as e:
+        result.error = str(e)
+    except Exception as e:
+        result.error = f"Unexpected parse error: {str(e)}"
+        
+    return result

@@ -23,6 +23,7 @@ class NMIFrame:
 
     msg_type: int
     body: bytes           # zero or more bytes (may be empty)
+    raw_frame: bytes = b""
 
     @property
     def size(self) -> int:
@@ -71,4 +72,5 @@ def try_decode_one(buffer: bytes) -> tuple[NMIFrame | None, int]:
 
     msg_type = buffer[4]
     body = bytes(buffer[HEADER_SIZE:total])
-    return NMIFrame(msg_type=msg_type, body=body), total
+    raw_frame = bytes(buffer[:total])
+    return NMIFrame(msg_type=msg_type, body=body, raw_frame=raw_frame), total

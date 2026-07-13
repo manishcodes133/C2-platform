@@ -1,0 +1,259 @@
+{
+  "meta": {
+    "id": "85a67890-f93f-4c2c-bdee-f818ff0c63f7",
+    "uploaded_at": "2026-07-12T05:41:30.379453Z",
+    "total_zones": 3,
+    "total_paths": 7,
+    "total_points": 10,
+    "filename": "PIDS_Zone_Configuration_Sample.xlsx",
+    "status": "SUCCESS",
+    "is_active": true,
+    "parse_logs": [
+      "[ZONE IMPORT DEBUG] ==========================",
+      "[ZONE IMPORT DEBUG] RAW EXCEL HEADERS",
+      "[ZONE IMPORT DEBUG] ['Zone Number', 'Path Name', 'Start Point', 'Start Latitude', 'Start Longitude', 'Start Altitude', 'End Point', 'End Latitude', 'End Longitude', 'End Altitude', 'Enabled']",
+      "[ZONE IMPORT DEBUG] ==========================",
+      "[ZONE IMPORT DEBUG] NORMALIZED HEADERS",
+      "[ZONE IMPORT DEBUG] ['zonenumber', 'pathname', 'startpoint', 'startlatitude', 'startlongitude', 'startaltitude', 'endpoint', 'endlatitude', 'endlongitude', 'endaltitude', 'enabled']",
+      "[ZONE IMPORT DEBUG] ==========================",
+      "[ZONE IMPORT DEBUG] CANONICAL FIELD MAPPING",
+      "[ZONE IMPORT DEBUG] 'Zone Number' -> ZONE_NUMBER",
+      "[ZONE IMPORT DEBUG] 'Path Name' -> PATH_NAME",
+      "[ZONE IMPORT DEBUG] 'Start Point' -> START_POINT",
+      "[ZONE IMPORT DEBUG] 'Start Latitude' -> START_LATITUDE",
+      "[ZONE IMPORT DEBUG] 'Start Longitude' -> START_LONGITUDE",
+      "[ZONE IMPORT DEBUG] 'Start Altitude' -> START_ALTITUDE",
+      "[ZONE IMPORT DEBUG] 'End Point' -> END_POINT",
+      "[ZONE IMPORT DEBUG] 'End Latitude' -> END_LATITUDE",
+      "[ZONE IMPORT DEBUG] 'End Longitude' -> END_LONGITUDE",
+      "[ZONE IMPORT DEBUG] 'End Altitude' -> END_ALTITUDE",
+      "[ZONE IMPORT DEBUG] 'Enabled' -> ENABLED",
+      "[ZONE IMPORT DEBUG] ==========================",
+      "[ZONE IMPORT DEBUG] ================= Processing Zone 1 =================",
+      "[ZONE IMPORT DEBUG]\n------------------------------------------------\nRow 2\nZone: 1\nPath: Path A\nStart Point: 1\nEnd Point: 2\nLength: 100.08 m\nSequence: 1\nExisting Start Point: No\nExisting End Point: No\n------------------------------------------------",
+      "[ZONE IMPORT DEBUG]\n------------------------------------------------\nRow 3\nZone: 1\nPath: Path B\nStart Point: 2\nEnd Point: 3\nLength: 126.90 m\nSequence: 2\nExisting Start Point: Yes\nExisting End Point: No\n------------------------------------------------",
+      "[ZONE IMPORT DEBUG]\n------------------------------------------------\nRow 4\nZone: 1\nPath: Path C\nStart Point: 3\nEnd Point: 4\nLength: 100.08 m\nSequence: 3\nExisting Start Point: Yes\nExisting End Point: No\n------------------------------------------------",
+      "[ZONE IMPORT DEBUG] Zone 1 Summary:\nTotal Points: 4\nTotal Paths: 3\nTotal Length: 327.05 m\nZone Bounds: [28.61390, 77.20900] to [28.61480, 77.21030]\nZone Center: [28.61435, 77.20965]",
+      "[ZONE IMPORT DEBUG] ================= Processing Zone 2 =================",
+      "[ZONE IMPORT DEBUG]\n------------------------------------------------\nRow 5\nZone: 2\nPath: Path A\nStart Point: 4\nEnd Point: 5\nLength: 100.08 m\nSequence: 1\nExisting Start Point: No\nExisting End Point: No\n------------------------------------------------",
+      "[ZONE IMPORT DEBUG]\n------------------------------------------------\nRow 6\nZone: 2\nPath: Path B\nStart Point: 5\nEnd Point: 6\nLength: 126.90 m\nSequence: 2\nExisting Start Point: Yes\nExisting End Point: No\n------------------------------------------------",
+      "[ZONE IMPORT DEBUG]\n------------------------------------------------\nRow 7\nZone: 2\nPath: Path C\nStart Point: 6\nEnd Point: 7\nLength: 69.90 m\nSequence: 3\nExisting Start Point: Yes\nExisting End Point: No\n------------------------------------------------",
+      "[ZONE IMPORT DEBUG] Zone 2 Summary:\nTotal Points: 4\nTotal Paths: 3\nTotal Length: 296.87 m\nZone Bounds: [28.61300, 77.20850] to [28.61390, 77.21030]\nZone Center: [28.61334, 77.20952]",
+      "[ZONE IMPORT DEBUG] ================= Processing Zone 3 =================",
+      "[ZONE IMPORT DEBUG]\n------------------------------------------------\nRow 8\nZone: 3\nPath: Path A\nStart Point: 7\nEnd Point: 8\nLength: 69.90 m\nSequence: 1\nExisting Start Point: No\nExisting End Point: No\n------------------------------------------------",
+      "[ZONE IMPORT DEBUG] Zone 3 Summary:\nTotal Points: 2\nTotal Paths: 1\nTotal Length: 69.90 m\nZone Bounds: [28.61345, 77.20850] to [28.61390, 77.20900]\nZone Center: [28.61368, 77.20875]",
+      "[ZONE IMPORT DEBUG] Final Upload Summary:\nTotal Zones: 3\nTotal Paths: 7"
+    ]
+  },
+  "zones": [
+    {
+      "id": "5a2c072c-5cf2-4025-8fc7-fba6f351468e",
+      "zone_number": 1,
+      "name": "Zone 1",
+      "min_latitude": 28.6139,
+      "max_latitude": 28.6148,
+      "min_longitude": 77.209,
+      "max_longitude": 77.2103,
+      "center_latitude": 28.61435,
+      "center_longitude": 77.20965000000001,
+      "total_points": 4,
+      "total_paths": 3,
+      "total_length_m": 327.04841796774133,
+      "paths": [
+        {
+          "id": "5bf6a964-b6ad-480f-a6bb-f6d7ab1cb96b",
+          "path_name": "Path A",
+          "sequence_no": 1,
+          "is_enabled": true,
+          "path_length_m": 100.07543397986964,
+          "cumulative_start_m": 0.0,
+          "cumulative_end_m": 100.07543397986964,
+          "start_point": {
+            "id": "c87714b7-0ea2-4ef0-91bf-8298f378a254",
+            "point_number": 1,
+            "latitude": 28.6139,
+            "longitude": 77.209,
+            "altitude": 0.0
+          },
+          "end_point": {
+            "id": "688336e7-cf47-4fe5-8cf5-a9873ffa820e",
+            "point_number": 2,
+            "latitude": 28.6148,
+            "longitude": 77.209,
+            "altitude": 0.0
+          }
+        },
+        {
+          "id": "2404648a-75ee-4f39-9211-e68d8ae03833",
+          "path_name": "Path B",
+          "sequence_no": 2,
+          "is_enabled": true,
+          "path_length_m": 126.89755000800204,
+          "cumulative_start_m": 100.07543397986964,
+          "cumulative_end_m": 226.9729839878717,
+          "start_point": {
+            "id": "688336e7-cf47-4fe5-8cf5-a9873ffa820e",
+            "point_number": 2,
+            "latitude": 28.6148,
+            "longitude": 77.209,
+            "altitude": 0.0
+          },
+          "end_point": {
+            "id": "3ca74d3e-eb5c-4ca4-94ae-3bc071bbd51d",
+            "point_number": 3,
+            "latitude": 28.6148,
+            "longitude": 77.2103,
+            "altitude": 0.0
+          }
+        },
+        {
+          "id": "c635f0b7-6758-4235-a1f8-fa0ef5334ac2",
+          "path_name": "Path C",
+          "sequence_no": 3,
+          "is_enabled": true,
+          "path_length_m": 100.07543397986964,
+          "cumulative_start_m": 226.9729839878717,
+          "cumulative_end_m": 327.04841796774133,
+          "start_point": {
+            "id": "3ca74d3e-eb5c-4ca4-94ae-3bc071bbd51d",
+            "point_number": 3,
+            "latitude": 28.6148,
+            "longitude": 77.2103,
+            "altitude": 0.0
+          },
+          "end_point": {
+            "id": "a24a2301-6070-4a3b-8ee6-b58fb89d5967",
+            "point_number": 4,
+            "latitude": 28.6139,
+            "longitude": 77.2103,
+            "altitude": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "7787695a-8fcc-4013-90d9-46e7d4a1b678",
+      "zone_number": 2,
+      "name": "Zone 2",
+      "min_latitude": 28.613,
+      "max_latitude": 28.6139,
+      "min_longitude": 77.2085,
+      "max_longitude": 77.2103,
+      "center_latitude": 28.6133375,
+      "center_longitude": 77.209525,
+      "total_points": 4,
+      "total_paths": 3,
+      "total_length_m": 296.8746825274117,
+      "paths": [
+        {
+          "id": "ab287115-c0c2-4256-983c-a75f653221e5",
+          "path_name": "Path A",
+          "sequence_no": 1,
+          "is_enabled": true,
+          "path_length_m": 100.07543398026468,
+          "cumulative_start_m": 0.0,
+          "cumulative_end_m": 100.07543398026468,
+          "start_point": {
+            "id": "39f0f585-162a-4a31-b65c-0273676f3f38",
+            "point_number": 4,
+            "latitude": 28.6139,
+            "longitude": 77.2103,
+            "altitude": 0.0
+          },
+          "end_point": {
+            "id": "ffc3af67-011a-4760-8a7e-d3c49a786fe9",
+            "point_number": 5,
+            "latitude": 28.613,
+            "longitude": 77.2103,
+            "altitude": 0.0
+          }
+        },
+        {
+          "id": "37d5b306-54a7-4040-bd7c-9509cda1da2d",
+          "path_name": "Path B",
+          "sequence_no": 2,
+          "is_enabled": true,
+          "path_length_m": 126.89972484857678,
+          "cumulative_start_m": 100.07543398026468,
+          "cumulative_end_m": 226.97515882884147,
+          "start_point": {
+            "id": "ffc3af67-011a-4760-8a7e-d3c49a786fe9",
+            "point_number": 5,
+            "latitude": 28.613,
+            "longitude": 77.2103,
+            "altitude": 0.0
+          },
+          "end_point": {
+            "id": "02771238-93dc-4d89-adb6-e7d12497e6c3",
+            "point_number": 6,
+            "latitude": 28.613,
+            "longitude": 77.209,
+            "altitude": 0.0
+          }
+        },
+        {
+          "id": "950ca885-b9d7-4233-8f5e-6e2d3d5f9554",
+          "path_name": "Path C",
+          "sequence_no": 3,
+          "is_enabled": true,
+          "path_length_m": 69.89952369857023,
+          "cumulative_start_m": 226.97515882884147,
+          "cumulative_end_m": 296.8746825274117,
+          "start_point": {
+            "id": "02771238-93dc-4d89-adb6-e7d12497e6c3",
+            "point_number": 6,
+            "latitude": 28.613,
+            "longitude": 77.209,
+            "altitude": 0.0
+          },
+          "end_point": {
+            "id": "a0ae11e8-4a60-48dd-8bbb-285e791aef8c",
+            "point_number": 7,
+            "latitude": 28.61345,
+            "longitude": 77.2085,
+            "altitude": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "bc0399e8-4ebe-4467-96d8-22a6388d8407",
+      "zone_number": 3,
+      "name": "Zone 3",
+      "min_latitude": 28.61345,
+      "max_latitude": 28.6139,
+      "min_longitude": 77.2085,
+      "max_longitude": 77.209,
+      "center_latitude": 28.613675,
+      "center_longitude": 77.20875000000001,
+      "total_points": 2,
+      "total_paths": 1,
+      "total_length_m": 69.89937768287392,
+      "paths": [
+        {
+          "id": "d54834de-1493-475b-9c54-17c2c80a79e7",
+          "path_name": "Path A",
+          "sequence_no": 1,
+          "is_enabled": true,
+          "path_length_m": 69.89937768287392,
+          "cumulative_start_m": 0.0,
+          "cumulative_end_m": 69.89937768287392,
+          "start_point": {
+            "id": "6a135119-3307-43b1-a654-9a5c24bf0d4e",
+            "point_number": 7,
+            "latitude": 28.61345,
+            "longitude": 77.2085,
+            "altitude": 0.0
+          },
+          "end_point": {
+            "id": "86709e5a-092c-4f37-a69f-8ea2dd2db62b",
+            "point_number": 8,
+            "latitude": 28.6139,
+            "longitude": 77.209,
+            "altitude": 0.0
+          }
+        }
+      ]
+    }
+  ]
+}

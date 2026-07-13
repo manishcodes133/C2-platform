@@ -193,7 +193,15 @@ export default function DeviceDetailsDrawer({ deviceId, onClose }: Props) {
                     borderRadius: 4,
                   }}
                 >
-                  <StatusPill status={h.status} />
+                  <StatusPill 
+                    status={
+                      !h.is_connected 
+                        ? "offline" 
+                        : (h.side_a_fault || h.side_b_fault) 
+                        ? "warning" 
+                        : "healthy"
+                    } 
+                  />
                   <div style={{ fontSize: 12 }}>
                     {h.is_connected ? "Connected" : "Offline"}
                     {(h.side_a_fault || h.side_b_fault) &&

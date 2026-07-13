@@ -25,7 +25,14 @@ from app.database import Base
 # ── Severity / status vocabularies ────────────────────────────────────────────
 # Kept as plain strings so the frontend filter chips stay in sync with the
 # theme's operational colours (Critical/Major/Minor/Warning/Information).
-SEVERITIES = ("CRITICAL", "MAJOR", "MINOR", "WARNING", "INFORMATION")
+
+SEVERITY_CRITICAL = "CRITICAL"
+SEVERITY_MAJOR = "MAJOR"
+SEVERITY_MINOR = "MINOR"
+SEVERITY_WARNING = "WARNING"
+SEVERITY_INFORMATION = "INFORMATION"
+
+SEVERITIES = (SEVERITY_CRITICAL, SEVERITY_MAJOR, SEVERITY_MINOR, SEVERITY_WARNING, SEVERITY_INFORMATION)
 STATUSES = ("ACTIVE", "ACKNOWLEDGED", "CLEARED")
 
 # Category maps to the tab labels in the Alarm Console.
@@ -45,12 +52,13 @@ class PIDSAlarm(Base):
 
     __tablename__ = "pids_alarms"
     __table_args__ = (
-        UniqueConstraint(
+        Index(
+            "uq_pids_alarms_active_point",
             "device_id",
             "point",
             "category",
-            "status",
-            name="uq_pids_alarms_active_point",
+            unique=True,
+            postgresql_where=Column("status").in_(["ACTIVE", "ACKNOWLEDGED"]),
         ),
         Index("ix_pids_alarms_status", "status"),
         Index("ix_pids_alarms_severity", "severity"),

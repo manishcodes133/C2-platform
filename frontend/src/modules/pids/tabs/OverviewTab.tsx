@@ -34,6 +34,10 @@ import Panel from "../components/Panel";
 import LiveAlarmFeed from "../components/LiveAlarmFeed";
 import StatusPill from "../components/StatusPill";
 import PerimeterMap from "../components/PerimeterMap";
+import TopologyDebugControl, {
+  TopologyDebugOptions,
+} from "../components/layers/TopologyDebugControl";
+import ContextInformationPanel from "../components/ContextInformationPanel";
 
 const REFRESH_MS = 15000;
 
@@ -56,6 +60,7 @@ export default function OverviewTab({ onOpenDevice, onFocusAlarm }: Props) {
   const [health, setHealth] = useState<PIDSModuleHealth | null>(null);
   const [focusDeviceId, setFocusDeviceId] = useState<string | null>(null);
 
+  const { alarmUI, setAlarmUI, triggerMapReset } = usePIDSStore();
   const live = usePIDSStore((s) => s.liveAlarms);
 
   const load = async () => {
@@ -79,10 +84,19 @@ export default function OverviewTab({ onOpenDevice, onFocusAlarm }: Props) {
     return () => window.clearInterval(t);
   }, []);
 
+  const handleRefresh = () => {
+    load();
+    setFocusDeviceId(null);
+    setAlarmUI({ focusedAlarmId: null, focusedPoint: null, showAllAlarms: false });
+    triggerMapReset();
+  };
+
   const feed = useMemo(() => {
     const ids = new Set(live.map((a) => a.id));
     return [...live, ...alarms.filter((a) => !ids.has(a.id))].slice(0, 60);
   }, [live, alarms]);
+
+  const timelineEvents = usePIDSStore((s) => s.timelineEvents);
 
   const alarmedDeviceIds = useMemo(() => {
     const set = new Set<string>();
@@ -96,10 +110,18 @@ export default function OverviewTab({ onOpenDevice, onFocusAlarm }: Props) {
     [focusDeviceId, devices],
   );
 
+  const focusedAlarm = useMemo(
+    () => (alarmUI.focusedAlarmId ? feed.find((a) => a.id === alarmUI.focusedAlarmId) ?? null : null),
+    [alarmUI.focusedAlarmId, feed],
+  );
+
   const topKpis = useMemo<
     { label: string; value: string | number; tone: "healthy" | "warning" | "critical" | "neutral" }[]
   >(() => {
     if (!summary || !health) return [];
+    const activeCount = feed.filter(a => a.status === "ACTIVE").length;
+    const criticalCount = feed.filter(a => a.status === "ACTIVE" && a.severity === "CRITICAL").length;
+    
     const commTone: "healthy" | "warning" | "critical" =
       health.connection.state === "connected"
         ? "healthy"
@@ -107,9 +129,9 @@ export default function OverviewTab({ onOpenDevice, onFocusAlarm }: Props) {
         ? "warning"
         : "critical";
     const activeTone: "critical" | "warning" | "neutral" =
-      summary.critical_alarms > 0
+      criticalCount > 0
         ? "critical"
-        : summary.active_alarms > 0
+        : activeCount > 0
         ? "warning"
         : "neutral";
     return [
@@ -117,9 +139,9 @@ export default function OverviewTab({ onOpenDevice, onFocusAlarm }: Props) {
       { label: "Healthy Devices", value: summary.healthy_sensors, tone: "healthy" },
       { label: "Offline Devices", value: summary.offline_sensors,
         tone: summary.offline_sensors > 0 ? "warning" : "neutral" },
-      { label: "Active Alarms", value: summary.active_alarms, tone: activeTone },
-      { label: "Critical Alarms", value: summary.critical_alarms,
-        tone: summary.critical_alarms > 0 ? "critical" : "neutral" },
+      { label: "Active Alarms", value: activeCount, tone: activeTone },
+      { label: "Critical Alarms", value: criticalCount,
+        tone: criticalCount > 0 ? "critical" : "neutral" },
       { label: "Communication",
         value: health.connection.state === "connected" ? "ONLINE" : "IMPAIRED",
         tone: health.connection.state === "connected" ? "healthy" : "warning" },
@@ -138,6 +160,11 @@ export default function OverviewTab({ onOpenDevice, onFocusAlarm }: Props) {
   const handleAlarmClick = (a: PIDSAlarm) => {
     setFocusDeviceId(a.device_id);
     onFocusAlarm?.(a);
+    
+    // Toggle logic: No Selection -> Selected -> Deselected / Replaced
+    setAlarmUI({
+      focusedAlarmId: alarmUI.focusedAlarmId === a.id ? null : a.id
+    });
   };
 
   return (
@@ -180,8 +207,8 @@ export default function OverviewTab({ onOpenDevice, onFocusAlarm }: Props) {
           title="Perimeter Map"
           action={
             <button
-              onClick={load}
-              title="Refresh"
+              onClick={handleRefresh}
+              title="Refresh and Reset Map"
               style={iconBtn(theme)}
             >
               <RefreshCw size={12} />
@@ -192,8 +219,10 @@ export default function OverviewTab({ onOpenDevice, onFocusAlarm }: Props) {
         >
           <PerimeterMap
             devices={devices}
+            alarms={feed}
             alarmedDeviceIds={alarmedDeviceIds}
             focusedDevice={focusedDevice}
+            focusedAlarm={focusedAlarm}
             onSelectDevice={onOpenDevice}
           />
         </Panel>
@@ -201,18 +230,18 @@ export default function OverviewTab({ onOpenDevice, onFocusAlarm }: Props) {
         <Panel title="Live Alarm Console">
           <LiveAlarmFeed
             alarms={feed}
+            selectedAlarmId={alarmUI.focusedAlarmId}
             onAlarmClick={handleAlarmClick}
-            onDeviceClick={onOpenDevice}
+            showAllAlarms={alarmUI.showAllAlarms}
+            onToggleShowAll={() => setAlarmUI({ showAllAlarms: !alarmUI.showAllAlarms })}
           />
         </Panel>
 
-        <Panel title="Device Health">
-          <HealthPanel
-            health={health}
-            offline={offlineDevices}
-            critical={criticalDevices}
-            events={events}
-            onOpenDevice={onOpenDevice}
+        <Panel title="Context Information" bodyStyle={{ padding: 0 }}>
+          <ContextInformationPanel 
+            alarm={focusedAlarm} 
+            point={alarmUI.focusedPoint} 
+            devices={devices} 
           />
         </Panel>
       </div>
@@ -227,7 +256,7 @@ export default function OverviewTab({ onOpenDevice, onFocusAlarm }: Props) {
         }}
       >
         <Panel title="Recent Alarm Timeline">
-          <AlarmTimeline alarms={feed.slice(0, 20)} />
+          <AlarmTimeline events={timelineEvents.slice(0, 20)} />
         </Panel>
 
         <Panel title="Device Summary">
@@ -457,38 +486,49 @@ function MicroStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function AlarmTimeline({ alarms }: { alarms: PIDSAlarm[] }) {
+function AlarmTimeline({ events }: { events: PIDSRecentHistoryEvent[] }) {
   const { theme } = useTheme();
-  if (alarms.length === 0) {
+  if (events.length === 0) {
     return (
       <div style={{ fontSize: 11, opacity: 0.6 }}>
-        No alarms in the current window.
+        No recent events in the current window.
       </div>
     );
   }
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      {alarms.map((a) => {
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {events.map((e) => {
         const color =
-          a.severity === "CRITICAL"
+          e.severity === "CRITICAL"
             ? "#ff5a5a"
-            : a.severity === "MAJOR"
+            : e.severity === "MAJOR"
             ? "#ffb03a"
-            : a.severity === "MINOR"
+            : e.severity === "MINOR"
             ? "#ffd54a"
-            : a.severity === "WARNING"
+            : e.severity === "WARNING"
             ? "#f0c14b"
             : "#8fc7ff";
+
+        const bg = e.event_type === "RAISED" 
+          ? `color-mix(in srgb, ${color} 10%, transparent)` 
+          : "transparent";
+
+        const borderCol = e.event_type === "RAISED" 
+          ? `color-mix(in srgb, ${color} 30%, transparent)`
+          : theme.colors.border;
+
         return (
           <div
-            key={a.id}
+            key={e.id}
             style={{
               display: "grid",
-              gridTemplateColumns: "80px 8px 1fr auto",
+              gridTemplateColumns: "75px 8px 1fr auto",
               alignItems: "center",
-              gap: 8,
-              padding: "4px 6px",
-              borderBottom: `1px dashed ${theme.colors.border}`,
+              gap: 12,
+              padding: "6px 8px",
+              background: bg,
+              border: `1px solid ${borderCol}`,
+              borderRadius: 6,
               fontSize: 12,
             }}
           >
@@ -499,15 +539,16 @@ function AlarmTimeline({ alarms }: { alarms: PIDSAlarm[] }) {
                 fontSize: 11,
               }}
             >
-              {fmtTime(a.raised_at)}
+              {fmtTime(e.at)}
             </div>
             <div
               style={{
                 width: 8,
                 height: 8,
                 borderRadius: 999,
-                background: color,
-                boxShadow: `0 0 6px ${color}`,
+                background: e.event_type === "RAISED" ? color : "transparent",
+                border: `2px solid ${color}`,
+                boxShadow: e.event_type === "RAISED" ? `0 0 6px ${color}` : "none",
               }}
             />
             <div
@@ -515,20 +556,25 @@ function AlarmTimeline({ alarms }: { alarms: PIDSAlarm[] }) {
                 overflow: "hidden",
                 textOverflow: "ellipsis",
                 whiteSpace: "nowrap",
+                display: "flex",
+                flexDirection: "column",
+                gap: 2,
               }}
             >
-              <span style={{ fontWeight: 500 }}>{a.alarm_type}</span>
-              <span
-                style={{
-                  opacity: 0.7,
-                  marginLeft: 8,
-                  fontSize: 11,
-                }}
-              >
-                {a.device_name}
-              </span>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                <span style={{ fontWeight: 600, color: theme.colors.text }}>{e.alarm_type}</span>
+                <span style={{ opacity: 0.7, fontSize: 11, color: theme.colors.textSecondary }}>
+                  {e.device_name}
+                </span>
+              </div>
+              <div style={{ fontSize: 11, color: theme.colors.textSecondary }}>
+                {e.event_type === "RAISED" ? "Alarm Raised" : e.event_type === "CLEARED" ? "Alarm Cleared" : "Acknowledged"}
+              </div>
             </div>
-            <StatusPill status={a.status.toLowerCase()} label={a.status} />
+            <StatusPill 
+              status={e.event_type === "RAISED" ? "active" : e.event_type === "CLEARED" ? "cleared" : "acknowledged"} 
+              label={e.event_type === "RAISED" ? "ACTIVE" : e.event_type === "CLEARED" ? "CLEARED" : "ACK"} 
+            />
           </div>
         );
       })}

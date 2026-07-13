@@ -58,7 +58,7 @@ class User(Base):
     is_active = Column(Boolean, default=True)
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
 
-    role_id = Column(Integer, ForeignKey("roles.id"))
+    role_id = Column(Integer, ForeignKey("roles.id"), nullable=False)
     role = relationship("Role", back_populates="users")
     password_reset_tokens = relationship("PasswordResetToken", back_populates="user")
     acknowledged_alerts = relationship("Alert", back_populates="acknowledger")

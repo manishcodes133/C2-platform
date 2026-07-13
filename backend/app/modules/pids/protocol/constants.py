@@ -37,9 +37,18 @@ class MessageType:
     DIAG_ALARMS   = 0x05   # NM_MT_DIAG_ALARMS   — bitmap of diag alarms
     SENSOR_ALARM  = 0x06   # NM_MT_SENSOR_ALARM  — single sensor alarm state change
     SENSOR_ALARMS = 0x07   # NM_MT_SENSOR_ALARMS — bitmap of sensor alarms
+    DEVC_SMRY     = 0x13   # NM_MT_DEVC_SMRY     — device summary status
+    SENSOR_TRBL   = 0x14   # NM_MT_SENSOR_TRBL   — sensor trouble points
+    SENSOR_INUSE  = 0x16   # NM_MT_SENSOR_INUSE  — sensor points in use (22)
+    SMRY_INUSE    = 0x17   # NM_MT_SMRY_INUSE    — summary points in use (23)
     VERSION       = 0x18   # NM_MT_VERSION       — NM software version
+    CONTROL_INUSE = 0x19   # NM_MT_CONTROL_INUSE — control points in use (25)
     DB_VERSION    = 0x1E   # NM_MT_DB_VERSION    — device database version
+    
+    # Description constants
+    DESC          = 0x12   # NM_MT_DESC          — point descriptions (18)
 
+NM_NO_DEVC: Final[int] = -1
 
 # ── Device type catalog ───────────────────────────────────────────────────────
 @dataclass(frozen=True)

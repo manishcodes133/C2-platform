@@ -26,7 +26,9 @@ import PageContainer from "../../../components/layout/PageContainer";
 import { useTheme } from "../../../context/ThemeContext";
 import usePIDSWebSocket from "../hooks/usePIDSWebSocket";
 import { usePIDSStore } from "../store/pidsStore";
+import { usePIDSEventDispatcher } from "../hooks/usePIDSEventDispatcher";
 import type { PIDSAlarm } from "../api";
+import { pidsAlarms, pidsRecentAlarmHistory } from "../api";
 
 import TabBar, { TabDef } from "../components/TabBar";
 import DeviceDetailsDrawer from "../components/DeviceDetailsDrawer";
@@ -80,29 +82,42 @@ export default function PIDSWorkspacePage() {
     window.localStorage.setItem(TAB_STORAGE_KEY, activeTab);
   }, [activeTab]);
 
-  // Single WebSocket connection for the whole workspace.
-  const { events, connected } = usePIDSWebSocket({ autoConnect: true });
-  const pushLiveAlarm = usePIDSStore((s) => s.pushLiveAlarm);
-  const markAlarmCleared = usePIDSStore((s) => s.markAlarmCleared);
-  const markAlarmAcknowledged = usePIDSStore((s) => s.markAlarmAcknowledged);
+  // NEW PATH: Delegate all state updates to the synchronous dispatcher
+  const handleWebSocketMessage = usePIDSEventDispatcher();
+
+  const [isInitialized, setIsInitialized] = useState(false);
+  const setTimelineEvents = usePIDSStore((s) => s.setTimelineEvents);
   const live = usePIDSStore((s) => s.liveAlarms);
+  const setLiveAlarms = usePIDSStore((s) => s.setLiveAlarms);
   const selectedDeviceId = usePIDSStore((s) => s.selectedDeviceId);
   const setSelectedDeviceId = usePIDSStore((s) => s.setSelectedDeviceId);
-  const setSelectedAlarmId = usePIDSStore((s) => s.setSelectedAlarmId);
+  const setAlarmUI = usePIDSStore((s) => s.setAlarmUI);
+  const alarmUI = usePIDSStore((s) => s.alarmUI);
 
   useEffect(() => {
-    const evt = events[0];
-    if (!evt) return;
-    if (evt.type === "pids.alarm.raised") {
-      pushLiveAlarm(evt.payload as PIDSAlarm);
-    } else if (evt.type === "pids.alarm.cleared") {
-      const id = evt.payload?.id as string | undefined;
-      if (id) markAlarmCleared(id);
-    } else if (evt.type === "pids.alarm.acknowledged") {
-      const id = evt.payload?.id as string | undefined;
-      if (id) markAlarmAcknowledged(id);
+    async function init() {
+      try {
+        const [activeResp, historyResp] = await Promise.all([
+          pidsAlarms({ limit: 500, status: "ACTIVE" }),
+          pidsRecentAlarmHistory(100),
+        ]);
+        setLiveAlarms(activeResp.data.items);
+        setTimelineEvents(historyResp.data);
+      } catch (err) {
+        console.error("Failed to initialize PIDS workspace:", err);
+      } finally {
+        setIsInitialized(true);
+      }
     }
-  }, [events, pushLiveAlarm, markAlarmCleared, markAlarmAcknowledged]);
+    init();
+  }, [setTimelineEvents, setLiveAlarms]);
+
+  // Single WebSocket connection for the whole workspace.
+  // Wait until initial state is fetched to avoid race conditions.
+  const { events, connected } = usePIDSWebSocket({ 
+    autoConnect: isInitialized,
+    onMessage: handleWebSocketMessage, 
+  });
 
   // Alarm-count badge on the Alarms tab.
   const activeAlarmCount = useMemo(
@@ -122,7 +137,11 @@ export default function PIDSWorkspacePage() {
 
   const openDevice = (id: string) => setSelectedDeviceId(id);
   const focusAlarm = (a: PIDSAlarm) => {
-    setSelectedAlarmId(a.id);
+    if (alarmUI.focusedAlarmId === a.id) {
+      setAlarmUI({ focusedAlarmId: null });
+    } else {
+      setAlarmUI({ focusedAlarmId: a.id, focusedPoint: null });
+    }
   };
 
   return (

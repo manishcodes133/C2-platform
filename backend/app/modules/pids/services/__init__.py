@@ -8,6 +8,7 @@ from .dashboard_service import DashboardService
 from .topology_service import TopologyService
 from .health_service import HealthService
 from .event_log_service import EventLogService
+from .map_config import MapConfigService
 
 __all__ = [
     "EventProcessor",
@@ -18,4 +19,5 @@ __all__ = [
     "TopologyService",
     "HealthService",
     "EventLogService",
+    "MapConfigService",
 ]

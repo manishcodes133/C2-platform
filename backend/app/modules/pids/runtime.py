@@ -6,7 +6,9 @@ startup and stopped at shutdown.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import gc
 from typing import Optional
 
 from .client import NMIClient
@@ -37,6 +39,36 @@ class PIDSRuntime:
     def snapshot(self) -> dict:
         return self._client.snapshot()
 
+    async def _monitor(self) -> None:
+        while not self._client._stop.is_set():
+            await asyncio.sleep(10)
+            stats = self._client._stats
+            import psutil
+            import os
+            try:
+                process = psutil.Process(os.getpid())
+                mem_mb = process.memory_info().rss / 1024 / 1024
+                open_fds = len(process.open_files()) if hasattr(process, 'open_files') else 0
+            except:
+                mem_mb = 0
+                open_fds = 0
+                
+            tasks = len(asyncio.all_tasks())
+            from .websocket import broadcaster
+            
+            logger.debug(
+                "pids.runtime.health unit=%d mem_mb=%.1f tasks=%d fds=%d ws=%d state=%s rx=%d errors=%d reconnects=%d",
+                self._settings.unit_id,
+                mem_mb,
+                tasks,
+                open_fds,
+                broadcaster.connection_count,
+                self._client._state.name,
+                stats.frames_received,
+                stats.parse_errors,
+                stats.reconnect_attempts,
+            )
+
     async def start(self) -> None:
         logger.info(
             "pids.runtime.start host=%s port=%d unit=%d enabled=%s",
@@ -46,8 +78,11 @@ class PIDSRuntime:
             self._settings.enabled,
         )
         await self._client.start()
+        self._monitor_task = asyncio.create_task(self._monitor())
 
     async def stop(self) -> None:
+        if hasattr(self, '_monitor_task'):
+            self._monitor_task.cancel()
         logger.info("pids.runtime.stop")
         await self._client.stop()
 

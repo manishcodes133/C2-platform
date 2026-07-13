@@ -11,6 +11,10 @@ from .zone import PIDSZone
 from .alarm import PIDSAlarm, PIDSAlarmHistory
 from .health import PIDSSensorHealth
 from .comm_log import PIDSCommunicationLog
+from .point import PIDSPoint, PIDSPointState
+from .device_summary import PIDSDeviceSummary
+from .state_event import PIDSStateEvent
+from .map_config import PIDSZoneUploadMeta, PIDSMapZone, PIDSMapPoint, PIDSMapPath
 
 __all__ = [
     "PIDSDevice",
@@ -19,4 +23,12 @@ __all__ = [
     "PIDSAlarmHistory",
     "PIDSSensorHealth",
     "PIDSCommunicationLog",
+    "PIDSPoint",
+    "PIDSPointState",
+    "PIDSDeviceSummary",
+    "PIDSStateEvent",
+    "PIDSZoneUploadMeta",
+    "PIDSMapZone",
+    "PIDSMapPoint",
+    "PIDSMapPath",
 ]
