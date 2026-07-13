@@ -272,31 +272,7 @@ export default function PerimeterMap({
 
       </MapContainer>
 
-      {devices.filter((d) => d.latitude != null && d.longitude != null).length === 0 && (
-        <div
-          style={{
-            position: "absolute",
-            inset: 0,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            pointerEvents: "none",
-          }}
-        >
-          <div
-            style={{
-              background: "rgba(0,0,0,0.65)",
-              padding: "10px 14px",
-              borderRadius: 6,
-              fontSize: 11,
-              color: "#fff",
-              letterSpacing: 0.4,
-            }}
-          >
-            No geo-located devices yet. Add coordinates in Settings ▸ Devices.
-          </div>
-        </div>
-      )}
+
 
       {/* No Config Overlay */}
       {(!config || !config.meta || !config.meta.is_active) && !isConfigLoading && (

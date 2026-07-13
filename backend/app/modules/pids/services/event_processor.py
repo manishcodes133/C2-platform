@@ -196,30 +196,31 @@ class EventProcessor:
             broadcast_payload: dict | None = None
             async with AsyncSessionLocal() as db:
                 device = await self._upsert_device(db, event)
-            try:
-                await db.commit()
-            except IntegrityError as exc:
-                await db.rollback()
-                logger.warning(
-                    "pids.processor.device_upsert.integrity address=%d error=%s",
-                    event.address, exc.orig,
-                )
-                # Re-fetch; another worker likely inserted it.
-                device = await self._get_device_by_address(db, event.address)
-                if device is None:
-                    logger.error(
-                        "pids.processor.device_upsert.lost address=%d",
-                        event.address,
+                try:
+                    await db.commit()
+                except IntegrityError as exc:
+                    await db.rollback()
+                    logger.warning(
+                        "pids.processor.device_upsert.integrity address=%d error=%s",
+                        event.address, exc.orig,
                     )
-                    return
-            # Capture primitives while session is open
-            broadcast_payload = {
-                "device_id": str(device.id),
-                "address": device.address,
-                "model": device.model,
-                "family": device.family,
-                "status": device.status,
-            }
+                    # Re-fetch; another worker likely inserted it.
+                    device = await self._get_device_by_address(db, event.address)
+                    if device is None:
+                        logger.error(
+                            "pids.processor.device_upsert.lost address=%d",
+                            event.address,
+                        )
+                        return
+                
+                # Capture primitives while session is open
+                broadcast_payload = {
+                    "device_id": str(device.id),
+                    "address": device.address,
+                    "model": device.model,
+                    "family": device.family,
+                    "status": device.status,
+                }
         if broadcast_payload:
             await broadcaster.broadcast("pids.device.registered", broadcast_payload)
 
