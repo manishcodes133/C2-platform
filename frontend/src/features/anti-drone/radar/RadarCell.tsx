@@ -50,17 +50,21 @@ interface RadarCellProps {
   className?: string;
 }
 
-function toScopeTarget(t: DroneTarget, maxRangeKm: number): ScopeTarget {
+function toScopeTarget(
+  t: DroneTarget,
+  maxRangeKm: number,
+  trailHistory: [number, number, number][],
+): ScopeTarget {
   const dLat = t.lat - BASE_LAT;
   const dLon = t.lon - BASE_LON;
   const azRad = Math.atan2(dLon, dLat);
   const azDeg = ((azRad * 180 / Math.PI) + 360) % 360;
 
-  const trail: [number, number][] = t.path.slice(-15).map(([lat, lon]) => {
+  const trail: [number, number][] = trailHistory.map(([lat, lon]) => {
     const dlat = lat - BASE_LAT;
     const dlon = lon - BASE_LON;
     const az = ((Math.atan2(dlon, dlat) * 180 / Math.PI) + 360) % 360;
-    const dist = Math.sqrt(dlat ** 2 + dlon ** 2) / 0.009;
+    const dist = Math.sqrt(dlat ** 2 + dlon ** 2) * 111.32;
     return [az, dist];
   });
 
@@ -103,6 +107,7 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
   const sweepRef = useRef(0);
   const lastTsRef = useRef<number | null>(null);
   const targetsRef = useRef<ScopeTarget[]>([]);
+  const trailHistoryRef = useRef<Record<string, [number, number, number][]>>({});
   const cfgRef = useRef<ScopeConfig>({
     maxRangeKm: rangeKm,
     rings: RANGE_OPTIONS.filter((r) => r <= rangeKm),
@@ -134,7 +139,27 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
   }, [rangeKm, isDark, lockedTarget, display, radarColor]);
 
   useEffect(() => {
-    targetsRef.current = targets.map((t) => toScopeTarget(t, rangeKm));
+    const TRAIL_WINDOW_MS = 180000;
+    const now = Date.now();
+    const history = trailHistoryRef.current;
+    const seenIds = new Set<string>();
+    console.log("[TRAIL DEBUG]", radarId, "targets received:", targets.length, targets[0]?.id, targets[0]?.lat, targets[0]?.lon);
+
+    targetsRef.current = targets.map((t) => {
+      seenIds.add(t.id);
+      const hist = history[t.id] ?? [];
+      const last = hist[hist.length - 1];
+      if (!last || last[0] !== t.lat || last[1] !== t.lon) {
+        history[t.id] = [...hist, [t.lat, t.lon, now]].slice(-600);
+      }
+      const recent = (history[t.id] ?? []).filter(([, , ts]) => now - ts <= TRAIL_WINDOW_MS);
+      console.log("[TRAIL DEBUG]", t.id, "history points:", (history[t.id] ?? []).length, "recent:", recent.length);
+      return toScopeTarget(t, rangeKm, recent);
+    });
+
+    Object.keys(history).forEach((id) => {
+      if (!seenIds.has(id)) delete history[id];
+    });
   }, [targets, rangeKm]);
 
   useEffect(() => {

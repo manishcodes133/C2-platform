@@ -16,6 +16,8 @@ import RadarSelector from "./radar/RadarSelector";
 import RadarGrid from "./radar/RadarGrid";
 import { AdThemeProvider, useAdTheme } from "./AntiDroneThemeContext";
 import Radar3D from "./radar/Radar3D";
+import MapView from "../../components/MapView";
+import { getAssets, type AssetRecord } from "../../api/assets";
 
 // ── Design tokens — driven by CSS variables so theme switch is instant ────────
 const C = {
@@ -442,83 +444,7 @@ function RadarScopePanel({ targets, lockedTarget, onLock, display, mode, rangeKm
 }
 
 
-// ── TACTICAL MAP (Leaflet) ────────────────────────────────────────────────────
-import { MapContainer, TileLayer, CircleMarker, Tooltip, Circle, useMap } from "react-leaflet";
-import "leaflet/dist/leaflet.css";
 
-const BASE_LAT_MAP = 12.9716;
-const BASE_LON_MAP = 77.5946;
-
-function MapInvalidator() {
-  const map = useMap();
-  useEffect(() => {
-    map.invalidateSize();
-    const t1 = setTimeout(() => map.invalidateSize(), 200);
-    const t2 = setTimeout(() => map.invalidateSize(), 600);
-    return () => { clearTimeout(t1); clearTimeout(t2); };
-  }, [map]);
-  return null;
-}
-
-const THREAT_MAP_COLOR: Record<string, string> = {
-  LOW: "#00FF9C", MEDIUM: "#FFD700", HIGH: "#FF8C00", CRITICAL: "#FF3B3B",
-};
-
-function TacticalMapPanel({ targets, rangeKm }: { targets: DroneTarget[]; rangeKm: number }) {
-  const { isDark } = useAdTheme();
-  const tileUrl = isDark
-    ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-    : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
-  console.log("Map mounted | Targets on map:", targets.length);
-  return (
-    <Panel style={{ height: "100%", overflow: "hidden" }}>
-      <PanelHead title="TACTICAL MAP" accent={C.friendly}
-        right={<span style={{ fontSize: 8, color: C.muted }}>{targets.length} within {rangeKm}km</span>}
-      />
-      {/* minHeight is critical — Leaflet needs a non-zero height to render tiles */}
-      <div style={{ flex: 1, minHeight: 180, position: "relative" }}>
-        <MapContainer
-          center={[BASE_LAT_MAP, BASE_LON_MAP]}
-          zoom={12}
-          style={{ width: "100%", height: "100%", background: "#040e1a" }}
-          zoomControl={false}
-          attributionControl={false}
-        >
-          <MapInvalidator />
-          <TileLayer url={tileUrl} />
-
-          {/* Radar coverage circle */}
-          <Circle
-            center={[BASE_LAT_MAP, BASE_LON_MAP]}
-            radius={rangeKm * 1000}
-            pathOptions={{ color: "#00E5FF", weight: 1, fillOpacity: 0.04, dashArray: "6 4" }}
-          />
-
-          {/* Base marker */}
-          <CircleMarker center={[BASE_LAT_MAP, BASE_LON_MAP]} radius={6}
-            pathOptions={{ color: "#00E5FF", fillColor: "#00E5FF", fillOpacity: 1, weight: 2 }}>
-            <Tooltip permanent direction="top" offset={[0, -8]}>
-              <span style={{ fontSize: 9, color: "#00E5FF" }}>BASE</span>
-            </Tooltip>
-          </CircleMarker>
-
-          {/* Target markers */}
-          {targets.map((t) => {
-            const col = THREAT_MAP_COLOR[t.threatLevel] ?? "#FFD700";
-            return (
-              <CircleMarker key={t.id} center={[t.lat, t.lon]} radius={t.threatLevel === "CRITICAL" ? 7 : 5}
-                pathOptions={{ color: col, fillColor: col, fillOpacity: 0.85, weight: 1.5 }}>
-                <Tooltip direction="top" offset={[0, -6]}>
-                  <span style={{ fontSize: 9 }}>{t.id} · {t.threatLevel}</span>
-                </Tooltip>
-              </CircleMarker>
-            );
-          })}
-        </MapContainer>
-      </div>
-    </Panel>
-  );
-}
 
 // ── TARGET LIST ───────────────────────────────────────────────────────────────
 function TargetList({ targets, lockedTarget, onLock, rangeKm }: {
@@ -733,6 +659,31 @@ function DashboardInner() {
     mergedTargets, radarData,
   } = useMultiRadar(targets, mode, updateLastDataTimestamp);
 
+    // ── Radar-only assets for the embedded map
+  const [radarOnlyAssets, setRadarOnlyAssets] = useState<AssetRecord[]>([]);
+  const [showToolbarBox, setShowToolbarBox] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    const loadRadarAssets = () => {
+      getAssets()
+        .then((res) => {
+          if (cancelled) return;
+          setRadarOnlyAssets(
+            res.data.filter((a) => (a.type ?? "").toUpperCase() === "RADAR"),
+          );
+        })
+        .catch(() => {
+        });
+    };
+    loadRadarAssets();
+    const id = setInterval(loadRadarAssets, 10000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, []);
+  
+
   // ── Single source of truth for range filtering ────────────────────────────
   // mergedTargets replaces raw targets — only selected radars contribute
   const { filteredTargets, rangeKm, setRangeKm } = useRadarFilter(mergedTargets);
@@ -813,9 +764,15 @@ function DashboardInner() {
 
       {/* Row 2 Col 3: Right panel — all sections stacked, scrollable */}
       <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 6, minHeight: 0, overflowY: "auto", overflowX: "hidden" }}>
-        {/* Tactical Map — biggest section */}
-        <div style={{ flexShrink: 0, height: 220, overflow: "hidden" }}>
-          <TacticalMapPanel targets={visibleTargets} rangeKm={rangeKm} />
+        {/* Tactical Map — operator's MapView, radar-only assets + radar tracks */}
+        <div style={{ flexShrink: 0, height: 220, overflow: "hidden", borderRadius: 8 }}>
+            <MapView
+              assets={radarOnlyAssets}
+              radarTracks={visibleTargets}
+              mapHeight="400px"
+              initialShowAlerts={false}
+              initialShowSignals={false}
+            />
         </div>
         {/* Target List */}
         <div style={{ flexShrink: 0, minHeight: 160, overflow: "hidden" }}>
