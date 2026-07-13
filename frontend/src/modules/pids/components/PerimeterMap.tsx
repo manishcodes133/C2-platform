@@ -5,7 +5,7 @@
  * `focusedDeviceId` becomes available (e.g. after clicking an alarm).
  */
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import L, { LatLngExpression } from "leaflet";
 import {
   MapContainer,
@@ -17,7 +17,17 @@ import {
 } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 
-import type { PIDSDevice } from "../api";
+import type { PIDSDevice, PIDSAlarm } from "../api";
+import { useZoneConfiguration } from "../hooks/useZoneConfiguration";
+import ZoneRenderer from "./layers/ZoneRenderer";
+import PointRenderer, { type MergedPointData } from "./layers/PointRenderer";
+import ZoneLabelRenderer from "./layers/ZoneLabelRenderer";
+import TopologyLegend from "./layers/TopologyLegend";
+import TopologyDebugControl, { TopologyDebugOptions } from "./layers/TopologyDebugControl";
+import AlarmRenderer from "./layers/AlarmRenderer";
+import { matchAlarmToTopology } from "../utils/alarmGisMatcher";
+
+import { usePIDSStore } from "../store/pidsStore";
 
 const DEFAULT_CENTER: LatLngExpression = [28.6139, 77.209];
 const DEFAULT_ZOOM = 13;
@@ -25,52 +35,48 @@ const DEFAULT_ZOOM = 13;
 const BASEMAP =
   "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
 
-function markerHtml(color: string, pulse: boolean): string {
-  return `
-    <div style="
-      width:16px;height:16px;border-radius:50%;
-      background:${color};
-      border:2px solid rgba(0,0,0,0.6);
-      box-shadow:0 0 8px ${color};
-      ${pulse ? "animation: pids-map-pulse 1.2s infinite;" : ""}
-    "></div>
-    <style>
-      @keyframes pids-map-pulse {
-        0%,100% { transform: scale(1);   opacity: 1;   }
-        50%     { transform: scale(1.4); opacity: 0.7; }
-      }
-    </style>
-  `;
+
+
+function FitToTopology({ config }: { config: any }) {
+  const map = useMap();
+  const { mapResetTrigger } = usePIDSStore();
+
+  useEffect(() => {
+    if (!config || !config.meta || !config.meta.is_active) {
+      map.setView(DEFAULT_CENTER, DEFAULT_ZOOM, { animate: true, duration: 0.35 });
+      return;
+    }
+
+    const allPts: [number, number][] = [];
+    config.zones.forEach((zone: any) => {
+      zone.paths.forEach((path: any) => {
+        if (path.is_enabled) {
+          allPts.push([path.start_point.latitude, path.start_point.longitude]);
+          allPts.push([path.end_point.latitude, path.end_point.longitude]);
+        }
+      });
+    });
+
+    if (allPts.length > 0) {
+      const bounds = L.latLngBounds(allPts);
+      const timer = setTimeout(() => {
+        map.invalidateSize();
+        map.fitBounds(bounds.pad(0.15), { animate: true, duration: 0.35 });
+      }, 50);
+      
+      return () => clearTimeout(timer);
+    } else {
+      map.setView(DEFAULT_CENTER, DEFAULT_ZOOM, { animate: true, duration: 0.35 });
+    }
+  }, [config, map, mapResetTrigger]);
+  return null;
 }
 
-function statusColor(status: string, hasAlarm: boolean): string {
-  if (hasAlarm) return "#ff5a5a";
-  switch (status) {
-    case "warning":
-      return "#ffc74a";
-    case "offline":
-      return "#8f97a8";
-    case "alarm":
-      return "#ff5a5a";
-    default:
-      return "#4dd884";
-  }
-}
-
-function makeIcon(status: string, hasAlarm: boolean): L.DivIcon {
-  return L.divIcon({
-    html: markerHtml(statusColor(status, hasAlarm), hasAlarm),
-    className: "pids-map-marker",
-    iconSize: [16, 16],
-    iconAnchor: [8, 8],
-  });
-}
-
-function FitToDevices({ devices }: { devices: PIDSDevice[] }) {
+function FitToDevices({ devices, skip }: { devices: PIDSDevice[], skip?: boolean }) {
   const map = useMap();
   const fitted = useRef(false);
   useEffect(() => {
-    if (fitted.current) return;
+    if (skip || fitted.current) return;
     const pts = devices
       .filter((d) => d.latitude != null && d.longitude != null)
       .map(
@@ -86,19 +92,71 @@ function FitToDevices({ devices }: { devices: PIDSDevice[] }) {
 
 function FocusOn({
   device,
+  alarm,
+  point,
+  config,
 }: {
   device: PIDSDevice | null;
+  alarm?: PIDSAlarm | null;
+  point?: MergedPointData | null;
+  config?: any;
 }) {
   const map = useMap();
   useEffect(() => {
-    if (!device || device.latitude == null || device.longitude == null) return;
-    map.setView([device.latitude, device.longitude], 17, { animate: true });
-  }, [device, map]);
+    let target: L.LatLngExpression | null = null;
+    let focusPerimeter = false;
+    
+    if (alarm) {
+      if (alarm.latitude != null && alarm.longitude != null) {
+        target = [alarm.latitude, alarm.longitude];
+      } else {
+        focusPerimeter = true;
+      }
+    } else if (point) {
+      target = [point.latitude, point.longitude];
+    } else if (device && device.latitude != null && device.longitude != null) {
+      target = [device.latitude, device.longitude];
+    } else {
+      focusPerimeter = true;
+    }
+
+    if (focusPerimeter && config && config.meta && config.meta.is_active) {
+      const allPts: [number, number][] = [];
+      config.zones.forEach((zone: any) => {
+        zone.paths.forEach((path: any) => {
+          if (path.is_enabled) {
+            allPts.push([path.start_point.latitude, path.start_point.longitude]);
+            allPts.push([path.end_point.latitude, path.end_point.longitude]);
+          }
+        });
+      });
+      if (allPts.length > 0) {
+        const bounds = L.latLngBounds(allPts);
+        map.fitBounds(bounds.pad(0.15), { animate: true, duration: 0.35 });
+      } else {
+        map.setView(DEFAULT_CENTER, DEFAULT_ZOOM, { animate: true, duration: 0.35 });
+      }
+      return;
+    }
+
+    if (!target) return;
+
+    const latLng = L.latLng(target as [number, number]);
+    const isVisible = map.getBounds().contains(latLng);
+
+    if (isVisible) {
+      map.panTo(target, { animate: true, duration: 0.25 });
+    } else {
+      const currentZoom = map.getZoom();
+      map.flyTo(target, Math.max(currentZoom, 18), { animate: true, duration: 0.25 });
+    }
+  }, [device, alarm, point, map]);
   return null;
 }
 
 interface Props {
   devices: PIDSDevice[];
+  alarms?: PIDSAlarm[];
   alarmedDeviceIds: Set<string>;
   focusedDevice: PIDSDevice | null;
   onSelectDevice?: (id: string) => void;
@@ -106,17 +164,39 @@ interface Props {
 
 export default function PerimeterMap({
   devices,
+  alarms = [],
   alarmedDeviceIds,
   focusedDevice,
   onSelectDevice,
 }: Props) {
-  const geoDevices = useMemo(
-    () =>
-      devices.filter(
-        (d) => d.latitude != null && d.longitude != null,
-      ),
-    [devices],
-  );
+  const { alarmUI, setAlarmUI, mapResetTrigger } = usePIDSStore();
+  
+  // Find focused alarm strictly from active UI state
+  const focusedAlarm = useMemo(() => {
+    if (!alarmUI.focusedAlarmId) return null;
+    return alarms.find(a => a.id === alarmUI.focusedAlarmId) || null;
+  }, [alarms, alarmUI.focusedAlarmId]);
+  // Hook to fetch and hold the map config state
+  const { config, isLoading: isConfigLoading } = useZoneConfiguration();
+
+  // Topology Debug State
+  const [debugOptions, setDebugOptions] = useState<TopologyDebugOptions>({
+    showPoints: true,
+    showLabels: true,
+  });
+
+  // Compute GIS match when an alarm is selected
+  const gisMatch = useMemo(() => {
+    if (focusedAlarm && config?.meta?.is_active) {
+      const match = matchAlarmToTopology(focusedAlarm, config);
+      console.log(`[ALARM MATCH] Alarm: ${focusedAlarm.id} | Match: ${match.status} | Reason: ${match.message || "Valid Match"}`);
+      return match;
+    }
+    return null;
+  }, [focusedAlarm, config]);
+
+  const highlightedPathId = gisMatch?.path?.id || null;
+
 
   return (
     <div style={{ position: "relative", width: "100%", height: "100%" }}>
@@ -128,34 +208,74 @@ export default function PerimeterMap({
       >
         <TileLayer url={BASEMAP} />
         <ZoomControl position="topright" />
-        <FitToDevices devices={devices} />
-        <FocusOn device={focusedDevice} />
+        
+        {/* Fit prioritizing topology if available, else devices */}
+        {config && config.meta && config.meta.is_active ? (
+          <FitToTopology config={config} />
+        ) : (
+          <FitToDevices devices={devices} />
+        )}
+        
+        <FocusOn 
+          device={focusedDevice} 
+          alarm={focusedAlarm} 
+          point={alarmUI.focusedPoint} 
+          config={config}
+        />
 
-        {geoDevices.map((d) => (
-          <Marker
-            key={d.id}
-            position={[d.latitude as number, d.longitude as number]}
-            icon={makeIcon(d.status, alarmedDeviceIds.has(d.id))}
-            eventHandlers={{
-              click: () => onSelectDevice?.(d.id),
-            }}
-          >
-            <Popup>
-              <div style={{ fontSize: 12 }}>
-                <div style={{ fontWeight: 600 }}>{d.name}</div>
-                <div style={{ opacity: 0.8 }}>
-                  {d.model} · addr {d.address}
-                </div>
-                <div style={{ opacity: 0.6, marginTop: 4 }}>
-                  {d.status.toUpperCase()}
-                </div>
-              </div>
-            </Popup>
-          </Marker>
-        ))}
+        {/* GIS Base Rendering for PIDS Perimeter */}
+        {config && config.meta && config.meta.is_active && (
+          <>
+            <ZoneRenderer 
+              config={config} 
+              debugOptions={debugOptions} 
+              highlightedPathId={highlightedPathId}
+            />
+            <PointRenderer 
+              config={config} 
+              debugOptions={debugOptions} 
+              onPointSelect={(point) => {
+                if (alarmUI.focusedPoint?.id === point.id) {
+                  setAlarmUI({ focusedPoint: null });
+                } else {
+                  const plainPoint = {
+                    id: point.id,
+                    latitude: point.latitude,
+                    longitude: point.longitude,
+                    altitude: point.altitude,
+                    pointNumbers: Array.from(point.pointNumbers),
+                    zones: Array.from(point.zones),
+                    pathNames: Array.from(point.pathNames),
+                  };
+                  setAlarmUI({ focusedPoint: plainPoint, focusedAlarmId: null });
+                }
+              }} 
+            />
+            <ZoneLabelRenderer config={config} debugOptions={debugOptions} />
+          </>
+        )}
+
+        <AlarmRenderer 
+          alarms={alarms}
+          focusedAlarmId={alarmUI.focusedAlarmId}
+          showAllAlarms={alarmUI.showAllAlarms}
+          onAlarmSelect={(alarm) => {
+            // Toggle Logic
+            if (alarmUI.focusedAlarmId === alarm.id) {
+              setAlarmUI({ focusedAlarmId: null });
+            } else {
+              setAlarmUI({ focusedAlarmId: alarm.id, focusedPoint: null });
+            }
+          }}
+        />
+
+
       </MapContainer>
 
-      {geoDevices.length === 0 && (
+
+
+      {/* No Config Overlay */}
+      {(!config || !config.meta || !config.meta.is_active) && !isConfigLoading && (
         <div
           style={{
             position: "absolute",
@@ -164,21 +284,32 @@ export default function PerimeterMap({
             alignItems: "center",
             justifyContent: "center",
             pointerEvents: "none",
+            zIndex: 1000,
           }}
         >
           <div
             style={{
-              background: "rgba(0,0,0,0.65)",
-              padding: "10px 14px",
-              borderRadius: 6,
-              fontSize: 11,
+              background: "rgba(0,0,0,0.75)",
+              padding: "12px 24px",
+              borderRadius: 8,
+              fontSize: 13,
               color: "#fff",
-              letterSpacing: 0.4,
+              letterSpacing: 0.5,
+              fontWeight: 500,
+              boxShadow: "0 4px 12px rgba(0,0,0,0.3)"
             }}
           >
-            No geo-located devices yet. Add coordinates in Settings ▸ Devices.
+            No Zone Configuration Uploaded
           </div>
         </div>
+      )}
+
+      {/* Validation & Topology Overlays (outside Leaflet map container) */}
+      {config && config.meta && config.meta.is_active && (
+        <>
+          <TopologyDebugControl options={debugOptions} onChange={setDebugOptions} />
+          <TopologyLegend config={config} />
+        </>
       )}
     </div>
   );

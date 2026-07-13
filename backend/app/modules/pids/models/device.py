@@ -105,6 +105,22 @@ class PIDSDevice(Base):
         back_populates="device",
         cascade="all, delete-orphan",
     )
+    points = relationship(
+        "PIDSPoint",
+        back_populates="device",
+        cascade="all, delete-orphan",
+    )
+    device_summary = relationship(
+        "PIDSDeviceSummary",
+        back_populates="device",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    state_events = relationship(
+        "PIDSStateEvent",
+        back_populates="device",
+        cascade="all, delete-orphan",
+    )
 
     def __repr__(self) -> str:                             # pragma: no cover
         return (

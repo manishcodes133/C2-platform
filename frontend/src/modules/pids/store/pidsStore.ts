@@ -13,28 +13,50 @@ import type {
   PIDSAlarmCategory,
   PIDSAlarmSeverity,
   PIDSAlarmStatus,
+  PIDSAlarmFilters,
+  PIDSRecentHistoryEvent,
 } from "../api";
 
-export interface PIDSAlarmFilters {
-  status: PIDSAlarmStatus | "ALL";
-  severity: PIDSAlarmSeverity | "ALL";
-  category: PIDSAlarmCategory | "ALL";
-  search: string;
+export interface FocusedPoint {
+  id: string;
+  latitude: number;
+  longitude: number;
+  altitude: number;
+  pointNumbers: number[];
+  zones: number[];
+  pathNames: string[];
 }
 
-interface PIDSState {
+export interface AlarmUIState {
+  focusedAlarmId: string | null;
+  focusedPoint: FocusedPoint | null;
+  showAllAlarms: boolean;
+}
+
+export interface PIDSState {
   // Selection
   selectedDeviceId: string | null;
   setSelectedDeviceId: (id: string | null) => void;
 
-  selectedAlarmId: string | null;
-  setSelectedAlarmId: (id: string | null) => void;
+  // Alarm UI State
+  alarmUI: AlarmUIState;
+  setAlarmUI: (patch: Partial<AlarmUIState>) => void;
+
+  // Map Controls
+  mapResetTrigger: number;
+  triggerMapReset: () => void;
 
   // Live feed
   liveAlarms: PIDSAlarm[];
+  setLiveAlarms: (alarms: PIDSAlarm[]) => void;
   pushLiveAlarm: (alarm: PIDSAlarm) => void;
   markAlarmCleared: (alarmId: string) => void;
   markAlarmAcknowledged: (alarmId: string) => void;
+
+  // Timeline
+  timelineEvents: PIDSRecentHistoryEvent[];
+  setTimelineEvents: (events: PIDSRecentHistoryEvent[]) => void;
+  pushTimelineEvent: (event: PIDSRecentHistoryEvent) => void;
 
   // Filters
   alarmFilters: PIDSAlarmFilters;
@@ -63,10 +85,19 @@ export const usePIDSStore = create<PIDSState>()(
       selectedDeviceId: null,
       setSelectedDeviceId: (id) => set({ selectedDeviceId: id }),
 
-      selectedAlarmId: null,
-      setSelectedAlarmId: (id) => set({ selectedAlarmId: id }),
+      alarmUI: {
+        focusedAlarmId: null,
+        focusedPoint: null,
+        showAllAlarms: false,
+      },
+      setAlarmUI: (patch) =>
+        set((s) => ({ alarmUI: { ...s.alarmUI, ...patch } })),
+
+      mapResetTrigger: 0,
+      triggerMapReset: () => set((s) => ({ mapResetTrigger: s.mapResetTrigger + 1 })),
 
       liveAlarms: [],
+      setLiveAlarms: (alarms) => set({ liveAlarms: alarms }),
       pushLiveAlarm: (alarm) =>
         set((s) => {
           const others = s.liveAlarms.filter((a) => a.id !== alarm.id);
@@ -92,6 +123,18 @@ export const usePIDSStore = create<PIDSState>()(
               : a,
           ),
         })),
+
+      timelineEvents: [],
+      setTimelineEvents: (events) => set({ timelineEvents: events }),
+      pushTimelineEvent: (event) =>
+        set((s) => {
+          // Deduplicate by ID
+          if (s.timelineEvents.some((e) => e.id === event.id)) return s;
+          const next = [event, ...s.timelineEvents].sort(
+            (a, b) => new Date(b.at).getTime() - new Date(a.at).getTime()
+          );
+          return { timelineEvents: next.slice(0, 100) };
+        }),
 
       alarmFilters: DEFAULT_FILTERS,
       setAlarmFilters: (patch) =>

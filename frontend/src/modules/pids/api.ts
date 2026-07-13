@@ -70,6 +70,7 @@ export interface PIDSAlarm {
   id: string;
   device_id: string;
   device_name: string;
+  device_family: string;
   device_model: string;
   zone_id: string | null;
   zone_name: string | null;
@@ -79,8 +80,12 @@ export interface PIDSAlarm {
   status: PIDSAlarmStatus;
   alarm_type: string;
   is_tamper: boolean;
+  sdk_message_type: string | null;
   location_distance_m: number | null;
   location_side: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  altitude: number | null;
   acknowledged_by: string | null;
   acknowledged_at: string | null;
   raised_at: string;
@@ -91,8 +96,6 @@ export interface PIDSAlarmDetail extends PIDSAlarm {
   description: string | null;
   comment: string | null;
   payload: Record<string, unknown>;
-  latitude: number | null;
-  longitude: number | null;
   updated_at: string;
 }
 
@@ -101,6 +104,19 @@ export interface PIDSAlarmListResponse {
   meta: { total: number; limit: number; offset: number };
 }
 
+export interface PIDSRecentHistoryEvent {
+  id: string;
+  alarm_id: string;
+  event_type: "RAISED" | "CLEARED" | "ACKNOWLEDGED";
+  at: string;
+  device_id: string;
+  device_name: string;
+  point: number;
+  category: string;
+  alarm_type: string;
+  severity: PIDSAlarmSeverity;
+  detail: Record<string, unknown>;
+}
 export interface PIDSAlarmHistoryEntry {
   id: string;
   alarm_id: string;
@@ -261,6 +277,9 @@ export const pidsAlarm = (id: string) =>
 export const pidsAlarmHistory = (id: string) =>
   axios.get<PIDSAlarmHistoryEntry[]>(`/api/pids/alarms/${id}/history`);
 
+export const pidsRecentAlarmHistory = (limit: number = 20) =>
+  axios.get<PIDSRecentHistoryEvent[]>(`/api/pids/alarms/history/recent`, { params: { limit } });
+
 export const pidsAckAlarm = (id: string, comment?: string) =>
   axios.post<PIDSAlarmDetail>(`/api/pids/alarm/${id}/ack`, { comment });
 
@@ -282,3 +301,84 @@ export const pidsConfiguration = () =>
 
 export const pidsUpdateConfiguration = (patch: { host?: string; unit_id?: number }) =>
   axios.patch<PIDSConnectionConfig>("/api/pids/configuration", patch);
+
+// ─── Map Configuration ──────────────────────────────────────────────────────
+
+export interface PIDSMapPointRead {
+  id: string;
+  point_number: number;
+  latitude: number;
+  longitude: number;
+  altitude: number;
+}
+
+export interface PIDSMapPathRead {
+  id: string;
+  path_name: string;
+  sequence_no: number;
+  is_enabled: boolean;
+  path_length_m: number;
+  cumulative_start_m: number;
+  cumulative_end_m: number;
+  start_point: PIDSMapPointRead;
+  end_point: PIDSMapPointRead;
+}
+
+export interface PIDSMapZoneRead {
+  id: string;
+  zone_number: number;
+  name: string;
+  total_length_m: number;
+  paths: PIDSMapPathRead[];
+}
+
+export interface PIDSZoneUploadMetaRead {
+  id: string;
+  uploaded_at: string;
+  total_zones: number;
+  total_paths: number;
+  total_points: number;
+  filename: string | null;
+  status: string;
+  is_active: boolean;
+  parse_logs?: string[];
+}
+
+export interface PIDSZoneUploadMetaListRead {
+  id: string;
+  uploaded_at: string;
+  total_zones: number;
+  total_paths: number;
+  total_points: number;
+  filename: string | null;
+  status: string;
+  is_active: boolean;
+}
+
+export interface MapConfigSummary {
+  meta: PIDSZoneUploadMetaRead | null;
+  zones: PIDSMapZoneRead[];
+}
+
+export const pidsMapConfig = () =>
+  axios.get<MapConfigSummary>("/api/pids/map-config");
+
+export const pidsUploadMapConfig = (file: File) => {
+  const formData = new FormData();
+  formData.append("file", file);
+  return axios.post<MapConfigSummary>("/api/pids/map-config/upload", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+};
+
+export const pidsDeleteMapConfig = () =>
+  axios.delete<void>("/api/pids/map-config");
+
+export const pidsListMapConfigs = () =>
+  axios.get<PIDSZoneUploadMetaListRead[]>("/api/pids/map-config/uploads");
+
+export const pidsActivateMapConfig = (id: string) =>
+  axios.patch<void>(`/api/pids/map-config/uploads/${id}/active`);
+
+export const pidsDeleteSpecificMapConfig = (id: string) =>
+  axios.delete<void>(`/api/pids/map-config/uploads/${id}`);

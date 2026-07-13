@@ -83,7 +83,7 @@ SCHEMA_PATCH_STATEMENTS = [
 
 
 async def bootstrap_database(conn: AsyncConnection) -> None:
-    # await conn.run_sync(Base.metadata.create_all)
+    await conn.run_sync(Base.metadata.create_all)
     try:
         await _apply_schema_patches(conn)
     except Exception as exc:

@@ -26,6 +26,8 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
     status,
+    UploadFile,
+    File,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +40,7 @@ from ..schemas import (
     AlarmDetail,
     AlarmEventRead,
     AlarmListResponse,
+    GlobalAlarmEventRead,
     ConnectionConfig,
     ConnectionConfigUpdate,
     DashboardSummary,
@@ -50,6 +53,8 @@ from ..schemas import (
     TopologyNode,
     ZoneRead,
     ZoneWrite,
+    MapConfigSummary,
+    PIDSZoneUploadMetaListRead,
 )
 from ..services import (
     AlarmService,
@@ -59,6 +64,7 @@ from ..services import (
     HealthService,
     TopologyService,
     ZoneService,
+    MapConfigService,
 )
 from ..websocket import broadcaster
 
@@ -204,6 +210,17 @@ async def alarm_history(
 ) -> list[AlarmEventRead]:
     return await AlarmService(db).alarm_history(alarm_id)
 
+@router.get(
+    "/alarms/history/recent",
+    response_model=list[GlobalAlarmEventRead],
+)
+async def recent_global_history(
+    limit: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_READ),
+) -> list[GlobalAlarmEventRead]:
+    return await AlarmService(db).recent_global_history(limit)
+
 
 @router.post("/alarm/{alarm_id}/ack", response_model=AlarmDetail)
 async def acknowledge_alarm(
@@ -342,6 +359,53 @@ async def update_configuration(
         heartbeat_interval_seconds=new.heartbeat_interval_seconds,
         connect_timeout_seconds=new.connect_timeout_seconds,
     )
+
+
+# ── Map Configuration ────────────────────────────────────────────────────────
+
+@router.get("/map-config", response_model=MapConfigSummary)
+async def get_map_config(
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_READ),
+) -> MapConfigSummary:
+    summary = await MapConfigService(db).get_summary()
+    import json
+    with open("C:/Users/ASUS/OneDrive/Documents/c2-platform/backend/trace.json", "w") as f:
+        f.write(summary.model_dump_json(indent=2))
+    return summary
+
+
+@router.post("/map-config/upload", response_model=MapConfigSummary)
+async def upload_map_config(
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_CONFIGURE),
+) -> MapConfigSummary:
+    return await MapConfigService(db).upload_config(file)
+
+
+@router.delete("/map-config/uploads/{meta_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_map_config(
+    meta_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_CONFIGURE),
+) -> None:
+    await MapConfigService(db).delete_specific_config(meta_id)
+
+@router.get("/map-config/uploads", response_model=list[PIDSZoneUploadMetaListRead])
+async def list_map_configs(
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_READ),
+) -> list[PIDSZoneUploadMetaListRead]:
+    return await MapConfigService(db).list_configs()
+
+@router.patch("/map-config/uploads/{meta_id}/active", status_code=status.HTTP_204_NO_CONTENT)
+async def activate_map_config(
+    meta_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_CONFIGURE),
+) -> None:
+    await MapConfigService(db).set_active_config(meta_id)
 
 
 # ── WebSocket ────────────────────────────────────────────────────────────────

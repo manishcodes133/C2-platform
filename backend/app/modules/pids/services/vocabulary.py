@@ -12,64 +12,76 @@ from __future__ import annotations
 
 from typing import Final
 
-# ── Severity vocabulary (matches the frontend theme's ops colours) ────────────
-SEVERITY_CRITICAL: Final[str] = "CRITICAL"
-SEVERITY_MAJOR: Final[str] = "MAJOR"
-SEVERITY_MINOR: Final[str] = "MINOR"
-SEVERITY_WARNING: Final[str] = "WARNING"
-SEVERITY_INFORMATION: Final[str] = "INFORMATION"
+from ..models.alarm import (
+    SEVERITY_CRITICAL,
+    SEVERITY_INFORMATION,
+    SEVERITY_MAJOR,
+    SEVERITY_MINOR,
+    SEVERITY_WARNING,
+)
 
-
-# Category → severity used when the concrete point label is unknown.
-_CATEGORY_DEFAULT_SEVERITY = {
-    "SENSOR":        SEVERITY_MAJOR,
-    "TAMPER":        SEVERITY_CRITICAL,
-    "DIAGNOSTIC":    SEVERITY_WARNING,
-    "COMMUNICATION": SEVERITY_CRITICAL,
+# Explicit classification tables for diagnostic alarms
+_DIAG_SEVERITY: dict[str, dict[int, str]] = {
+    "silver": {
+        1: SEVERITY_MAJOR,     # Enclosure Tamper (E) -> Tamper is MAJOR
+        2: SEVERITY_CRITICAL,  # Program Flash Error (C)
+        3: SEVERITY_CRITICAL,  # RAM Error (C)
+        4: SEVERITY_CRITICAL,  # Processor Boot Fail (C)
+        5: SEVERITY_CRITICAL,  # Option Card Fail (C)
+        6: SEVERITY_CRITICAL,  # 8V Rail Fault (C)
+        7: SEVERITY_CRITICAL,  # 3V3 Rail Fault (C)
+        8: SEVERITY_CRITICAL,  # 5V Rail Fault (C)
+        9: SEVERITY_CRITICAL,  # 2V5 Rail Fault (C)
+        10: SEVERITY_WARNING,  # Battery Fault (W)
+        11: SEVERITY_WARNING,  # Input Power Fail (W)
+        12: SEVERITY_WARNING,  # Side A Cable Supervision (W)
+        13: SEVERITY_WARNING,  # Side B Cable Supervision (W)
+        14: SEVERITY_WARNING,  # Side A Interference (Jam) (W)
+        15: SEVERITY_WARNING,  # Side B Interference (Jam) (W)
+    },
+    "fiberpatrol": {
+        1: SEVERITY_WARNING,   # Processor Fault (W)
+        2: SEVERITY_WARNING,   # COM Fault (W)
+        3: SEVERITY_WARNING,   # Transmitter Fault (W)
+        4: SEVERITY_WARNING,   # Receiver Fault (W)
+        5: SEVERITY_CRITICAL,  # ADC Fault (C)
+        6: SEVERITY_WARNING,   # Environmental Fault (W)
+        7: SEVERITY_CRITICAL,  # Sensor 1 Fault (C)
+        8: SEVERITY_CRITICAL,  # Sensor 2 Fault (C)
+        9: SEVERITY_CRITICAL,  # Optical Power Fault (C)
+        10: SEVERITY_WARNING,  # Fiber cut (W)
+    },
+    "sennet": {
+        1: SEVERITY_CRITICAL,  # ROM Error (C)
+        2: SEVERITY_CRITICAL,  # RAM Error (C)
+        3: SEVERITY_MAJOR,     # Enclosure Tamper (E)
+        4: SEVERITY_WARNING,   # AC Power Fail (W)
+    },
+    "sentrax": {
+        1: SEVERITY_CRITICAL,  # RAM Error (C)
+        2: SEVERITY_CRITICAL,  # ROM Error (C)
+        3: SEVERITY_MAJOR,     # Enclosure Tamper (E)
+        4: SEVERITY_WARNING,   # TM Power OFF (W)
+        5: SEVERITY_CRITICAL,  # CM Offline (C)
+    }
 }
-
-
-# Points that always signal a critical event regardless of device family.
-_CRITICAL_DIAG_KEYWORDS = (
-    "Fiber Cut",
-    "Enclosure Tamper",
-    "Enclosure tamper",
-    "Input Power",
-    "Input power",
-    "Program Flash",
-    "Program flash",
-    "Processor Fault",
-    "Processor boot",
-    "Battery",
-    "Detector Current",
-    "Detector Amplifier",
-)
-
-# Sensor points that carry heightened severity (interference / jamming).
-_CRITICAL_SENSOR_KEYWORDS = (
-    "interference",
-    "jam",
-    "Fiber",
-    "spoof",
-)
-
 
 def default_severity(category: str) -> str:
     """Return the default severity for a category."""
-    return _CATEGORY_DEFAULT_SEVERITY.get(category.upper(), SEVERITY_MAJOR)
-
-
-def classify_diagnostic(label: str) -> str:
-    """Severity for a diagnostic-point label."""
-    if any(k in label for k in _CRITICAL_DIAG_KEYWORDS):
+    if category.upper() == "COMMUNICATION":
         return SEVERITY_CRITICAL
-    return SEVERITY_WARNING
+    if category.upper() == "TAMPER":
+        return SEVERITY_MAJOR
+    if category.upper() == "DIAGNOSTIC":
+        return SEVERITY_WARNING
+    return SEVERITY_MAJOR
 
+def classify_diagnostic(family: str, point: int) -> str:
+    """Explicit severity classification for a diagnostic point based on the protocol."""
+    return _DIAG_SEVERITY.get(family, {}).get(point, SEVERITY_WARNING)
 
-def classify_sensor(label: str, is_tamper: bool) -> str:
-    """Severity for a sensor-point label."""
+def classify_sensor(is_tamper: bool) -> str:
+    """Explicit severity classification for a sensor point."""
     if is_tamper:
-        return SEVERITY_CRITICAL
-    if any(k.lower() in label.lower() for k in _CRITICAL_SENSOR_KEYWORDS):
-        return SEVERITY_CRITICAL
+        return SEVERITY_MAJOR
     return SEVERITY_MAJOR

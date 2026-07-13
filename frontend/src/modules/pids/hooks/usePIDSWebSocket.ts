@@ -15,6 +15,7 @@ export type PIDSWebSocketEventType =
   | "pids.alarm.raised"
   | "pids.alarm.cleared"
   | "pids.alarm.acknowledged"
+  | "pids.alarm.history"
   | "pids.communication.changed"
   | "pids.device.registered"
   | "pids.device.db_version"
@@ -30,6 +31,7 @@ interface UsePIDSWebSocketOptions {
   autoConnect?: boolean;
   reconnectDelay?: number;
   maxEvents?: number;
+  onMessage?: (evt: PIDSWebSocketEvent) => void;
 }
 
 interface UsePIDSWebSocketResult {
@@ -76,6 +78,11 @@ export function usePIDSWebSocket(
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectRef = useRef<number | null>(null);
   const shouldReconnectRef = useRef<boolean>(true);
+  
+  const onMessageRef = useRef(options.onMessage);
+  useEffect(() => {
+    onMessageRef.current = options.onMessage;
+  }, [options.onMessage]);
 
   const disconnect = useCallback(() => {
     shouldReconnectRef.current = false;
@@ -103,6 +110,11 @@ export function usePIDSWebSocket(
       ws.onmessage = (evt) => {
         try {
           const data = JSON.parse(evt.data) as PIDSWebSocketEvent;
+          
+          if (onMessageRef.current) {
+            onMessageRef.current(data);
+          }
+          
           setLatest(data);
           setEvents((prev) => {
             const next = [data, ...prev];
@@ -139,12 +151,15 @@ export function usePIDSWebSocket(
   const clearEvents = useCallback(() => setEvents([]), []);
 
   useEffect(() => {
-    if (autoConnect) connect();
+    if (autoConnect) {
+      connect();
+    } else {
+      disconnect();
+    }
     return () => {
       disconnect();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [autoConnect, connect, disconnect]);
 
   return { events, latest, connected, connect, disconnect, clearEvents };
 }

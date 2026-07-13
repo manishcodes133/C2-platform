@@ -17,6 +17,7 @@ from ..schemas import (
     AlarmEventRead,
     AlarmListItem,
     AlarmListResponse,
+    GlobalAlarmEventRead,
     PageMeta,
 )
 from ..websocket import broadcaster
@@ -157,15 +158,16 @@ class AlarmService:
         alarm.status = "ACKNOWLEDGED"
         alarm.comment = patch.comment
         alarm.updated_at = now
-        self.db.add(
-            PIDSAlarmHistory(
-                alarm_id=alarm.id,
-                event_type="ACKNOWLEDGED",
-                actor_id=user_id,
-                at=now,
-                detail={"comment": patch.comment} if patch.comment else {},
-            )
+        import uuid
+        history = PIDSAlarmHistory(
+            id=uuid.uuid4(),
+            alarm_id=alarm.id,
+            event_type="ACKNOWLEDGED",
+            actor_id=user_id,
+            at=now,
+            detail={"comment": patch.comment} if patch.comment else {},
         )
+        self.db.add(history)
         await self.db.commit()
 
         detail = await self.get_alarm(alarm_id)
@@ -178,6 +180,23 @@ class AlarmService:
                     "acknowledged_at": now,
                 },
             )
+            # Create a history payload that mimics the GlobalAlarmEventRead format
+            await broadcaster.broadcast(
+                "pids.alarm.history",
+                {
+                    "id": str(history.id),
+                    "alarm_id": str(alarm.id),
+                    "event_type": history.event_type,
+                    "at": history.at.isoformat(),
+                    "device_id": str(detail.device_id),
+                    "device_name": detail.device_name,
+                    "point": detail.point,
+                    "category": detail.category,
+                    "alarm_type": detail.alarm_type,
+                    "severity": detail.severity,
+                    "detail": history.detail,
+                }
+            )
         return detail
 
     async def alarm_history(self, alarm_id: UUID) -> list[AlarmEventRead]:
@@ -189,6 +208,32 @@ class AlarmService:
             )
         ).scalars().all()
         return [AlarmEventRead.model_validate(r) for r in rows]
+
+    async def recent_global_history(self, limit: int = 20) -> list[GlobalAlarmEventRead]:
+        stmt = (
+            select(PIDSAlarmHistory, PIDSAlarm, PIDSDevice)
+            .join(PIDSAlarm, PIDSAlarm.id == PIDSAlarmHistory.alarm_id)
+            .join(PIDSDevice, PIDSDevice.id == PIDSAlarm.device_id)
+            .order_by(PIDSAlarmHistory.at.desc())
+            .limit(limit)
+        )
+        rows = (await self.db.execute(stmt)).all()
+        return [
+            GlobalAlarmEventRead(
+                id=history.id,
+                alarm_id=history.alarm_id,
+                event_type=history.event_type,
+                at=history.at,
+                device_id=device.id,
+                device_name=device.name,
+                point=alarm.point,
+                category=alarm.category,
+                alarm_type=alarm.alarm_type,
+                severity=alarm.severity,
+                detail=history.detail,
+            )
+            for history, alarm, device in rows
+        ]
 
     async def severity_breakdown(self) -> dict[str, int]:
         rows = (

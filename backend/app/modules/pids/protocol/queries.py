@@ -63,3 +63,18 @@ def request_sensor_alarms(device_address: int) -> bytes:
 def request_db_version(device_address: int) -> bytes:
     """NM_MT_DB_VERSION — database version for a device."""
     return encode(MessageType.DB_VERSION, struct.pack("<H", device_address))
+
+
+def request_sensor_inuse(device_address: int) -> bytes:
+    """NM_MT_SENSOR_INUSE — point capabilities for a device."""
+    return encode(MessageType.SENSOR_INUSE, struct.pack("<H", device_address))
+
+
+def request_control_inuse(device_address: int) -> bytes:
+    """NM_MT_CONTROL_INUSE — point capabilities for a device."""
+    return encode(MessageType.CONTROL_INUSE, struct.pack("<H", device_address))
+
+
+def request_smry_inuse(device_address: int) -> bytes:
+    """NM_MT_SMRY_INUSE — point capabilities for a device."""
+    return encode(MessageType.SMRY_INUSE, struct.pack("<H", device_address))

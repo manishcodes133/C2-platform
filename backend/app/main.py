@@ -201,6 +201,7 @@ from app.config import settings
 
 print(settings.DATABASE_URL)
 app.include_router(tracking_router.router)
+
 app.include_router(radar_router.router)
 app.include_router(anti_drone_router.router)
 app.include_router(ws_gateway.router)
@@ -787,6 +788,21 @@ async def startup_services() -> None:
     except Exception as exc:
         print(f"[STARTUP] ⚠️  Failed to load radar cache: {exc}")
 
+    try:
+        from app.modules.pids.services.map_config import MapConfigService
+        async def dump_map_config():
+            try:
+                async with AsyncSessionLocal() as session:
+                    summary = await MapConfigService(session).get_summary()
+                    with open("C:/Users/ASUS/OneDrive/Documents/c2-platform/backend/trace.txt", "w") as f:
+                        f.write(summary.model_dump_json(indent=2))
+            except Exception as inner_e:
+                with open("C:/Users/ASUS/OneDrive/Documents/c2-platform/backend/trace.txt", "w") as f:
+                    f.write(f"INNER ERROR: {inner_e}")
+        asyncio.create_task(dump_map_config())
+    except Exception as exc:
+        with open("C:/Users/ASUS/OneDrive/Documents/c2-platform/backend/trace.txt", "w") as f:
+            f.write(f"OUTER ERROR: {exc}")
         
     try:
         await initialize_runtime_services(app)
@@ -883,6 +899,11 @@ async def shutdown_services() -> None:
         await get_pids_runtime().stop()
     except Exception as exc:                                # noqa: BLE001
         print(f"[SHUTDOWN] PIDS runtime stop failed: {exc}")
+    try:
+        from app.modules.pids.protocol.tracer import clear_trace_log
+        clear_trace_log()
+    except Exception as exc:
+        pass
 
 
 # ===============================

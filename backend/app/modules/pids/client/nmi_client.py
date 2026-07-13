@@ -24,10 +24,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Optional
+from typing import Optional, Iterable, Any
 
 from ..config import PIDSSettings
 from ..events import (
@@ -37,9 +38,13 @@ from ..events import (
     DiagAlarmChanged,
     DiagAlarmsSnapshot,
     NMVersion,
-    SensorAlarmChanged,
+    SensorAlarmReceived,
     SensorAlarmsSnapshot,
     now as _now,
+    packet_log_results,
+    packet_corr_id,
+    packet_timing_ctx,
+    PacketTiming,
 )
 from ..protocol import codec, queries
 from ..protocol.codec import FramingError, NMIFrame
@@ -47,15 +52,23 @@ from ..protocol.constants import MessageType
 from ..protocol.messages import (
     CommStatusMessage,
     DatabaseVersionMessage,
+    DeviceSummaryMessage,
     DeviceTypeMessage,
     DiagAlarmMessage,
     DiagAlarmsMessage,
     MessageParseError,
     SensorAlarmMessage,
     SensorAlarmsMessage,
+    SensorTroubleMessage,
     VersionMessage,
+    SensorInUseMessage,
+    ControlInUseMessage,
+    SmryInUseMessage,
+    DescMessage,
     parse as parse_body,
 )
+from ..protocol.mapper import ProtocolEventMapper
+from ..protocol.tracer import trace_packet
 from ..services.event_processor import EventProcessor
 
 logger = logging.getLogger(__name__)
@@ -133,11 +146,14 @@ class NMIClient:
     async def stop(self) -> None:
         self._stop.set()
         if self._writer is not None:
+            self._writer.close()
             try:
-                self._writer.close()
                 await self._writer.wait_closed()
-            except Exception:                               # noqa: BLE001
+                logger.info("Socket Closed")
+            except Exception:
                 pass
+            self._writer = None
+        self._reader = None
         if self._task is not None:
             self._task.cancel()
             try:
@@ -169,8 +185,7 @@ class NMIClient:
             except (ConnectionError, ConnectionResetError, ConnectionAbortedError, OSError) as exc:
                 # Expected network errors — log once at WARNING, no traceback
                 self._stats.last_error = f"{type(exc).__name__}: {exc}"
-                if self._stats.reconnect_attempts == 0:
-                    logger.warning("pids.client.disconnected reason=%s", self._stats.last_error)
+                logger.warning("NM Disconnected: %s", self._stats.last_error)
                 logger.debug("pids.client.session_error error=%s", self._stats.last_error, exc_info=True)
             except Exception as exc:                        # noqa: BLE001
                 # Unexpected errors — full traceback at ERROR (once)
@@ -186,12 +201,8 @@ class NMIClient:
 
             jitter = random.uniform(0.0, delay * 0.2)
             wait = min(delay + jitter, self._settings.reconnect_max_seconds)
-            if self._stats.reconnect_attempts <= 1:
-                logger.warning("NM Simulator is not connected.")
-            logger.debug(
-                "pids.client.reconnect_scheduled attempt=%d wait=%.2fs last_error=%s",
-                self._stats.reconnect_attempts, wait, self._stats.last_error,
-            )
+            
+            logger.info("Reconnect Started (Attempt %d in %.2fs)", self._stats.reconnect_attempts, wait)
             try:
                 await asyncio.wait_for(self._stop.wait(), timeout=wait)
                 break
@@ -216,6 +227,7 @@ class NMIClient:
                 timeout=self._settings.connect_timeout_seconds,
             )
         except (asyncio.TimeoutError, OSError) as exc:
+            logger.warning("Reconnect Failed: %s", exc)
             raise ConnectionError(f"connect to {host}:{port} failed: {exc}") from exc
 
         self._reader = reader
@@ -224,7 +236,9 @@ class NMIClient:
         self._stats.connected_since = _now()
         self._stats.last_error = None
         self._stats.reconnect_attempts = 0
-        logger.info("NM Simulator connected.")
+        logger.info("NM Connected: %s:%d", host, port)
+        if self._stats.reconnect_attempts > 0:
+            logger.info("Reconnect Success")
         await self._processor.on_nm_connected()
 
         # Kick off heartbeat coroutine
@@ -280,11 +294,14 @@ class NMIClient:
         reader = self._reader
         buffer = bytearray()
         while not self._stop.is_set():
+            t_receive_start = time.perf_counter()
             chunk = await reader.read(self._settings.read_buffer_bytes)
+            t_receive_end = time.perf_counter()
             if not chunk:
                 raise ConnectionError("peer closed connection")
             buffer.extend(chunk)
             while True:
+                t_decode_start = time.perf_counter()
                 try:
                     frame, consumed = codec.try_decode_one(bytes(buffer))
                 except FramingError as exc:
@@ -300,6 +317,7 @@ class NMIClient:
                     raise
                 if frame is None:
                     break
+                t_decode_end = time.perf_counter()
                 # Log the raw packet before any parsing/dispatch so that if
                 # anything below throws we still have the wire evidence.
                 # INFO (not DEBUG) so RX frames are visible during connect
@@ -312,7 +330,38 @@ class NMIClient:
                 del buffer[:consumed]
                 self._stats.frames_received += 1
                 self._stats.last_frame_at = _now()
+                
+                timing = PacketTiming()
+                timing.t_receive = (t_receive_end - t_receive_start) * 1000.0
+                timing.t_decode = (t_decode_end - t_decode_start) * 1000.0
+                packet_timing_ctx.set(timing)
+                
+                corr_id = f"PKT-{self._stats.frames_received:06d}"
+                packet_corr_id.set(corr_id)
+                
+                start_time = time.perf_counter()
+                log_list = []
+                packet_log_results.set(log_list)
+                
                 await self._dispatch(frame)
+                
+                timing.t_total = (time.perf_counter() - start_time) * 1000.0 + timing.t_receive + timing.t_decode
+                
+                if log_list:
+                    for action in log_list:
+                        logger.debug(
+                            "pids.client.packet.processed corr_id=%s decoded=%s device=%s point=%s total_ms=%.2f",
+                            corr_id,
+                            action.get("decoded", "Unknown"),
+                            action.get("device", "-"),
+                            action.get("point", "-"),
+                            timing.t_total
+                        )
+                else:
+                    logger.debug(
+                        "pids.client.packet.ignored corr_id=%s type=0x%02X total_ms=%.2f",
+                        corr_id, frame.msg_type, timing.t_total
+                    )
 
     # ── Heartbeat ────────────────────────────────────────────────────────
 
@@ -331,7 +380,7 @@ class NMIClient:
             try:
                 await self._send_frame(frame, label="LOOPBACK")
             except Exception as exc:                        # noqa: BLE001
-                logger.warning("pids.client.heartbeat_send_failed error=%s", exc)
+                logger.warning("Heartbeat Missed: %s", exc)
                 return
             # We don't hard-fail on missing ACK — the read loop will detect
             # actual disconnects via EOF or heartbeat timeout is enforced by
@@ -343,17 +392,24 @@ class NMIClient:
     # ── Dispatch ─────────────────────────────────────────────────────────
 
     async def _dispatch(self, frame: NMIFrame) -> None:
-        try:
-            parsed = parse_body(frame.msg_type, frame.body)
-        except MessageParseError as exc:
+        t0 = time.perf_counter()
+        parsed_result = parse_body(frame.msg_type, frame.body)
+        t_parse = (time.perf_counter() - t0) * 1000.0
+        
+        if parsed_result.error:
             self._stats.parse_errors += 1
-            self._stats.last_error = str(exc)
-            body_hex = frame.body.hex(" ")
-            logger.exception(
-                "pids.client.parse_error type=0x%02X error=%s body=%s",
-                frame.msg_type, exc, body_hex,
+            self._stats.last_error = parsed_result.error
+            logger.debug(
+                "pids.client.parse_failed type=0x%02X err=%s length=%d hex=%s",
+                frame.msg_type, parsed_result.error, parsed_result.packet_length, parsed_result.raw_hex,
             )
             return
+
+        if frame.msg_type == 0x06:
+            import sys
+            print(f"[DEBUG TRACE] 1. Packet type 0x06 (SENSOR_ALARM) length {parsed_result.packet_length} reached _dispatch", file=sys.stderr)
+
+        parsed = parsed_result.message
 
         if parsed is None:
             # Message type not implemented in this build — ignore quietly.
@@ -366,6 +422,13 @@ class NMIClient:
         )
 
         now = _now()
+        
+        t1 = time.perf_counter()
+        domain_events = list(ProtocolEventMapper.map_message(parsed, now))
+        t_map = (time.perf_counter() - t1) * 1000.0
+        
+        t_total = t_parse + t_map
+        trace_packet(frame, parsed_result, domain_events, t_parse, t_map, t_total)
 
         if frame.msg_type == MessageType.NULL:
             # NM heartbeat — spec says ignore. Nothing to do.
@@ -373,6 +436,7 @@ class NMIClient:
 
         if frame.msg_type == MessageType.LOOPBACK:
             self._stats.last_heartbeat_ack_at = now
+            logger.info("Heartbeat Received")
             return
 
         if isinstance(parsed, VersionMessage):
@@ -400,6 +464,10 @@ class NMIClient:
                 if rec.sensor_alarm_count > 0:
                     try:
                         await self._send_frame(
+                            queries.request_sensor_inuse(rec.address),
+                            label=f"SENSOR_INUSE(dev={rec.address})",
+                        )
+                        await self._send_frame(
                             queries.request_sensor_alarms(rec.address),
                             label=f"SENSOR_ALARMS(dev={rec.address})",
                         )
@@ -422,18 +490,25 @@ class NMIClient:
                     logger.debug("pids.client.query_failed err=%s", exc)
             return
 
-        if isinstance(parsed, CommStatusMessage):
-            for rec in parsed.devices:
-                await self._processor.on_comm_status(
-                    CommStatusChanged(
-                        address=rec.address,
-                        connected=rec.connected,
-                        side_a_fault=rec.side_a_fault,
-                        side_b_fault=rec.side_b_fault,
-                        observed_at=now,
-                    )
-                )
+        # Route supported protocol messages through the Event Mapper
+        if isinstance(parsed, (
+            CommStatusMessage,
+            DeviceSummaryMessage,
+            SensorTroubleMessage,
+            SensorAlarmMessage,
+            DatabaseVersionMessage,
+            SensorInUseMessage,
+            ControlInUseMessage,
+            SmryInUseMessage,
+            DescMessage,
+        )):
+            if isinstance(parsed, SensorAlarmMessage):
+                import sys
+                print(f"[DEBUG TRACE] 3. nmi_client: Dispatching SensorAlarmMessage via Event Mapper", file=sys.stderr)
+            await self._dispatch_domain_events(domain_events)
             return
+
+        # Legacy direct dispatch (to be migrated)
 
         if isinstance(parsed, DiagAlarmMessage):
             await self._processor.on_diag_alarm(
@@ -456,28 +531,6 @@ class NMIClient:
             )
             return
 
-        if isinstance(parsed, SensorAlarmMessage):
-            primary_distance: int | None = None
-            primary_side: str | None = None
-            for loc in parsed.locations:
-                if loc.active:
-                    primary_distance = loc.distance_m
-                    primary_side = "B" if loc.side_b else "A"
-                    break
-            await self._processor.on_sensor_alarm(
-                SensorAlarmChanged(
-                    address=parsed.device_address,
-                    point=parsed.point,
-                    alarm=parsed.alarm,
-                    tamper=parsed.tamper,
-                    primary_distance_m=primary_distance,
-                    primary_side=primary_side,
-                    location_count=len(parsed.locations),
-                    observed_at=now,
-                )
-            )
-            return
-
         if isinstance(parsed, SensorAlarmsMessage):
             await self._processor.on_sensor_alarms(
                 SensorAlarmsSnapshot(
@@ -488,12 +541,35 @@ class NMIClient:
             )
             return
 
-        if isinstance(parsed, DatabaseVersionMessage):
-            await self._processor.on_db_version(
-                DeviceDatabaseVersion(
-                    address=parsed.device_address,
-                    db_version=parsed.db_version,
-                    observed_at=now,
-                )
-            )
-            return
+    async def _dispatch_domain_events(self, events: Iterable[Any]) -> None:
+        from ..events import (
+            CommunicationStateChanged,
+            DeviceHealthUpdated,
+            SensorTroubleDetected,
+            SensorAlarmReceived,
+            DeviceDatabaseVersion,
+            SensorPointsDiscovered,
+            ControlPointsDiscovered,
+            SummaryPointsDiscovered,
+            PointDescriptionReceived,
+        )
+        
+        for event in events:
+            if isinstance(event, CommunicationStateChanged):
+                await self._processor.on_communication_state_changed(event)
+            elif isinstance(event, DeviceHealthUpdated):
+                await self._processor.on_device_health_updated(event)
+            elif isinstance(event, SensorTroubleDetected):
+                await self._processor.on_sensor_trouble_detected(event)
+            elif isinstance(event, SensorAlarmReceived):
+                await self._processor.on_sensor_alarm_received(event)
+            elif isinstance(event, DeviceDatabaseVersion):
+                await self._processor.on_device_database_version(event)
+            elif isinstance(event, SensorPointsDiscovered):
+                await self._processor.on_sensor_points_discovered(event)
+            elif isinstance(event, ControlPointsDiscovered):
+                await self._processor.on_control_points_discovered(event)
+            elif isinstance(event, SummaryPointsDiscovered):
+                await self._processor.on_summary_points_discovered(event)
+            elif isinstance(event, PointDescriptionReceived):
+                await self._processor.on_point_description_received(event)

@@ -17,6 +17,7 @@ class AlarmListItem(BaseModel):
     id: UUID
     device_id: UUID
     device_name: str
+    device_family: str | None = None
     device_model: str
     zone_id: UUID | None = None
     zone_name: str | None = None
@@ -26,8 +27,12 @@ class AlarmListItem(BaseModel):
     status: str
     alarm_type: str
     is_tamper: bool
+    sdk_message_type: str | None = None
     location_distance_m: int | None = None
     location_side: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    altitude: float | None = None
     acknowledged_by: UUID | None = None
     acknowledged_at: datetime | None = None
     raised_at: datetime
@@ -38,8 +43,6 @@ class AlarmDetail(AlarmListItem):
     description: str | None = None
     comment: str | None = None
     payload: dict[str, Any] = Field(default_factory=dict)
-    latitude: float | None = None
-    longitude: float | None = None
     updated_at: datetime
 
 
@@ -61,3 +64,19 @@ class AlarmEventRead(BaseModel):
 class AlarmListResponse(BaseModel):
     items: list[AlarmListItem]
     meta: PageMeta
+
+class GlobalAlarmEventRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    alarm_id: UUID
+    event_type: str
+    at: datetime
+    device_id: UUID
+    device_name: str
+    point: int
+    category: str
+    alarm_type: str
+    severity: str
+    detail: dict[str, Any] = Field(default_factory=dict)
+
