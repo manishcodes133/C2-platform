@@ -370,7 +370,7 @@ async def get_map_config(
 ) -> MapConfigSummary:
     summary = await MapConfigService(db).get_summary()
     import json
-    with open("C:/Users/ASUS/OneDrive/Documents/c2-platform/backend/trace.json", "w") as f:
+    with open("trace.json", "w") as f:
         f.write(summary.model_dump_json(indent=2))
     return summary
 

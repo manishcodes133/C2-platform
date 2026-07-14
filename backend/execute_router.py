@@ -8,7 +8,7 @@ async def main():
         service = MapConfigService(session)
         summary = await service.get_summary()
         
-        with open("C:/Users/ASUS/OneDrive/Documents/c2-platform/backend/trace.json", "w") as f:
+        with open("trace.json", "w") as f:
             f.write(summary.model_dump_json(indent=2))
 
 if __name__ == "__main__":

@@ -793,14 +793,14 @@ async def startup_services() -> None:
             try:
                 async with AsyncSessionLocal() as session:
                     summary = await MapConfigService(session).get_summary()
-                    with open("C:/Users/ASUS/OneDrive/Documents/c2-platform/backend/trace.txt", "w") as f:
+                    with open("trace.txt", "w") as f:
                         f.write(summary.model_dump_json(indent=2))
             except Exception as inner_e:
-                with open("C:/Users/ASUS/OneDrive/Documents/c2-platform/backend/trace.txt", "w") as f:
+                with open("trace.txt", "w") as f:
                     f.write(f"INNER ERROR: {inner_e}")
         asyncio.create_task(dump_map_config())
     except Exception as exc:
-        with open("C:/Users/ASUS/OneDrive/Documents/c2-platform/backend/trace.txt", "w") as f:
+        with open("trace.txt", "w") as f:
             f.write(f"OUTER ERROR: {exc}")
         
     try:
