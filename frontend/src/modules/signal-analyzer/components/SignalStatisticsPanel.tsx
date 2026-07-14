@@ -30,26 +30,27 @@ export default function SignalStatisticsPanel({ stats }: Props) {
     {
       label: "Strongest Signal",
       value: `${stats.strongestDbm.toFixed(1)} dBm`,
-      valueColor: "#22c55e",
+      valueColor: theme.colors.success,
     },
     {
       label: "Weakest Signal",
       value: `${stats.weakestDbm.toFixed(1)} dBm`,
-      valueColor: "#ef4444",
+      valueColor: theme.colors.danger,
     },
   ];
 
   return (
-    <Card style={{ padding: "16px", height: "100%" }}>
+    <Card style={{ height: "100%" }}>
       {/* Title */}
       <div style={{ marginBottom: 14 }}>
         <span
           style={{
-            fontWeight: 800,
-            fontSize: "0.95rem",
+            fontWeight: 600,
+            fontSize: "15px",
             color: theme.colors.primary,
-            letterSpacing: "0.04em",
-            textTransform: "uppercase",
+            fontFamily: theme.typography.fontFamily,
+            letterSpacing: "0.8px",
+            textTransform: "uppercase" as const,
           }}
         >
           Signal Statistics
@@ -70,18 +71,20 @@ export default function SignalStatisticsPanel({ stats }: Props) {
             >
               <span
                 style={{
-                  fontSize: "0.79rem",
+                  fontSize: "11px",
                   color: theme.colors.textSecondary,
+                  fontFamily: theme.typography.fontFamily,
                 }}
               >
                 {row.label}
               </span>
               <span
                 style={{
-                  fontSize: "0.80rem",
+                  fontSize: "12px",
                   fontWeight: 700,
                   color: row.valueColor ?? theme.colors.textPrimary,
                   textAlign: "right",
+                  fontFamily: "monospace",
                 }}
               >
                 {row.value}

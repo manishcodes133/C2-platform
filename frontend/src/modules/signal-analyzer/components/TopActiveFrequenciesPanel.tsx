@@ -13,20 +13,23 @@ export default function TopActiveFrequenciesPanel({ data }: Props) {
   const thStyle: React.CSSProperties = {
     textAlign: "left",
     padding: "6px 8px",
-    borderBottom: `2px solid ${theme.colors.border}`,
-    fontWeight: 700,
-    fontSize: "0.78rem",
+    borderBottom: `1px solid ${theme.colors.border}`,
+    fontWeight: 600,
+    fontSize: "11px",
     color: theme.colors.primary,
     whiteSpace: "nowrap",
     background: "transparent",
+    fontFamily: theme.typography.fontFamily,
+    letterSpacing: "0.5px",
   };
 
   const tdStyle: React.CSSProperties = {
     padding: "6px 8px",
-    fontSize: "0.78rem",
+    fontSize: "11px",
     color: theme.colors.textPrimary,
     borderBottom: `1px solid ${theme.colors.border}`,
     whiteSpace: "nowrap",
+    fontFamily: theme.typography.fontFamily,
   };
 
   const BAND_COLOR: Record<string, string> = {
@@ -36,16 +39,17 @@ export default function TopActiveFrequenciesPanel({ data }: Props) {
   };
 
   return (
-    <Card style={{ padding: "16px", height: "100%" }}>
+    <Card style={{ height: "100%" }}>
       {/* Title */}
       <div style={{ marginBottom: 12 }}>
         <span
           style={{
-            fontWeight: 800,
-            fontSize: "0.95rem",
+            fontWeight: 600,
+            fontSize: "15px",
             color: theme.colors.primary,
-            letterSpacing: "0.04em",
-            textTransform: "uppercase",
+            fontFamily: theme.typography.fontFamily,
+            letterSpacing: "0.8px",
+            textTransform: "uppercase" as const,
           }}
         >
           Top Active Frequencies
@@ -77,7 +81,7 @@ export default function TopActiveFrequenciesPanel({ data }: Props) {
                     style={{
                       fontFamily: "monospace",
                       fontWeight: 600,
-                      fontSize: "0.78rem",
+                      fontSize: "11px",
                       color: theme.colors.textPrimary,
                     }}
                   >
@@ -87,22 +91,23 @@ export default function TopActiveFrequenciesPanel({ data }: Props) {
                 <td style={tdStyle}>
                   <span
                     style={{
-                      fontSize: "0.75rem",
+                      fontSize: "10px",
                       fontWeight: 700,
                       color: BAND_COLOR[row.band] ?? theme.colors.primary,
                       padding: "1px 6px",
-                      borderRadius: 999,
+                      borderRadius: 4,
                       background: `${BAND_COLOR[row.band] ?? theme.colors.primary}22`,
                       border: `1px solid ${BAND_COLOR[row.band] ?? theme.colors.primary}44`,
+                      fontFamily: theme.typography.fontFamily,
                     }}
                   >
                     {row.band}
                   </span>
                 </td>
-                <td style={{ ...tdStyle, color: theme.colors.textSecondary }}>
+                <td style={{ ...tdStyle, color: theme.colors.textSecondary, fontSize: "11px" }}>
                   {row.usage}
                 </td>
-                <td style={{ ...tdStyle, textAlign: "right", fontWeight: 700 }}>
+                <td style={{ ...tdStyle, textAlign: "right", fontWeight: 700, fontFamily: "monospace", fontSize: "11px" }}>
                   {row.detections}
                 </td>
                 <td
@@ -111,6 +116,7 @@ export default function TopActiveFrequenciesPanel({ data }: Props) {
                     textAlign: "right",
                     color: theme.colors.textSecondary,
                     fontFamily: "monospace",
+                    fontSize: "11px",
                   }}
                 >
                   {row.lastSeen}

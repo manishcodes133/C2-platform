@@ -71,11 +71,47 @@ class DecodioAdapter(BaseReceiverAdapter):
 class ExternalSimulatorAdapter(BaseReceiverAdapter):
     def __init__(self) -> None:
         self.client = ExternalSignalAnalyzerClient(on_message=handle_external_simulator_message)
+        self.proc: Any = None
+
+    async def stop_simulator_process(self) -> None:
+        if self.proc:
+            try:
+                self.proc.terminate()
+                await self.proc.wait()
+            except Exception:
+                pass
+            self.proc = None
 
     async def connect(self, host: str | None, port: int | None) -> None:
         if not host or port is None:
             raise ValueError("Host and port must be specified for external simulator")
         logger.info(f"Connecting to External Simulator at {host}:{port}...")
+
+        # Auto-start simulator script if host is local
+        if host in ("127.0.0.1", "localhost"):
+            await self.stop_simulator_process()
+            try:
+                import sys
+                import os
+                import asyncio
+                # Locate script path relative to workspace/backend
+                script_path = os.path.join("tools", "external_sig_analyzer_simulator.py")
+                if not os.path.exists(script_path):
+                    script_path = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "external_sig_analyzer_simulator.py")
+
+                logger.info(f"Launching external simulator subprocess: {sys.executable} {script_path} {port}")
+                self.proc = await asyncio.create_subprocess_exec(
+                    sys.executable,
+                    script_path,
+                    str(port),
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.DEVNULL
+                )
+                # Give the simulator a moment to bind to the port
+                await asyncio.sleep(0.5)
+            except Exception as proc_exc:
+                logger.error(f"Failed to auto-start external simulator process: {proc_exc}")
+
         from app.services.signal_analyzer_service import clear_logged_device_ids
         clear_logged_device_ids()
         await self.client.start(host, port)
@@ -83,7 +119,8 @@ class ExternalSimulatorAdapter(BaseReceiverAdapter):
     async def disconnect(self) -> None:
         logger.info("Disconnecting from External Simulator...")
         await self.client.stop()
-        
+        await self.stop_simulator_process()
+
         async with AsyncSessionLocal() as db:
             try:
                 from sqlalchemy import update

@@ -213,9 +213,9 @@ function DemodulatedAudioCard({ durationMs }: DemodulatedAudioCardProps) {
       style={{
         marginTop: 12,
         padding: "12px 14px",
-        borderRadius: 8,
+        borderRadius: theme.radius.sm,
         border: `1px solid ${theme.colors.border}`,
-        background: "rgba(0,0,0,0.25)",
+        background: theme.colors.surfaceAlt,
         display: "flex",
         flexDirection: "column",
         gap: 8,
@@ -231,10 +231,12 @@ function DemodulatedAudioCard({ durationMs }: DemodulatedAudioCardProps) {
       >
         <span
           style={{
-            fontWeight: 700,
-            fontSize: "0.82rem",
+            fontWeight: 600,
+            fontSize: "11px",
             color: theme.colors.textPrimary,
-            letterSpacing: "0.03em",
+            fontFamily: theme.typography.fontFamily,
+            letterSpacing: "0.3px",
+            textTransform: "uppercase" as const,
           }}
         >
           Demodulated Audio
@@ -244,7 +246,7 @@ function DemodulatedAudioCard({ durationMs }: DemodulatedAudioCardProps) {
       </div>
 
       {/* Waveform strip */}
-      <WaveformCanvas samples={audioSamples} color="#22d3ee" height={36} fillAlpha={0.1} />
+      <WaveformCanvas samples={audioSamples} color={theme.colors.primary} height={36} fillAlpha={0.1} />
 
       {/* Progress bar */}
       <div
@@ -259,11 +261,11 @@ function DemodulatedAudioCard({ durationMs }: DemodulatedAudioCardProps) {
           style={{
             height: "100%",
             width: `${progressPct}%`,
-            background: "#22d3ee",
+            background: theme.colors.primary,
             transition: "width 0.1s linear",
             borderRadius: 2,
           }}
-        />
+        ></div>
       </div>
 
       {/* Controls row */}
@@ -279,19 +281,20 @@ function DemodulatedAudioCard({ durationMs }: DemodulatedAudioCardProps) {
           type="button"
           onClick={handlePlayPause}
           style={{
-            width: 34,
-            height: 34,
+            width: 32,
+            height: 32,
             borderRadius: "50%",
             border: "none",
-            background: "#22d3ee",
-            color: "#000",
+            background: theme.colors.primary,
+            color: "#ffffff",
             fontSize: "0.95rem",
             cursor: "pointer",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
             flexShrink: 0,
-            boxShadow: "0 0 10px rgba(34,211,238,0.45)",
+            boxShadow: `0 0 8px ${theme.colors.primary}80`,
+            transition: "all 0.2s ease",
           }}
           aria-label={isPlaying ? "Pause audio" : "Play audio"}
         >
@@ -302,19 +305,19 @@ function DemodulatedAudioCard({ durationMs }: DemodulatedAudioCardProps) {
         <span
           style={{
             fontFamily: "monospace",
-            fontSize: "0.78rem",
+            fontSize: "12px",
             color: theme.colors.textSecondary,
           }}
         >
           {fmtTime(elapsed)}
         </span>
-        <span style={{ fontSize: "0.72rem", color: theme.colors.textSecondary }}>
+        <span style={{ fontSize: "11px", color: theme.colors.textSecondary, fontFamily: theme.typography.fontFamily }}>
           /
         </span>
         <span
           style={{
             fontFamily: "monospace",
-            fontSize: "0.78rem",
+            fontSize: "12px",
             color: theme.colors.textSecondary,
           }}
         >
@@ -364,11 +367,12 @@ function SignalWaveformPanel({ signal }: Props) {
       {/* Header */}
       <div
         style={{
-          fontWeight: 800,
-          fontSize: "0.95rem",
+          fontWeight: 600,
+          fontSize: "15px",
           color: theme.colors.primary,
-          letterSpacing: "0.04em",
-          textTransform: "uppercase",
+          fontFamily: theme.typography.fontFamily,
+          letterSpacing: "0.8px",
+          textTransform: "uppercase" as const,
           marginBottom: 12,
           flexShrink: 0,
           borderBottom: `1px solid ${theme.colors.border}`,
@@ -393,8 +397,9 @@ function SignalWaveformPanel({ signal }: Props) {
         {signal && (
           <div
             style={{
-              fontSize: "0.75rem",
+              fontSize: "12px",
               color: theme.colors.textSecondary,
+              fontFamily: theme.typography.fontFamily,
               marginBottom: 4,
             }}
           >

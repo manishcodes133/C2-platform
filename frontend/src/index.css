@@ -72,15 +72,16 @@
 }
 
 /* Anti-drone vars */
---ad-bg: #050b14;
---ad-panel: #060d1a;
---ad-panel-alt: #0b1a2e;
---ad-border: #0e2a45;
---ad-border-soft: #12344d;
---ad-text: #d1e8ff;
---ad-text-muted: #7a9ab8;
---ad-text-dim: #4a6a88;
---ad-accent: #00e5ff;
+:root {
+  --ad-bg: #050b14;
+  --ad-panel: #060d1a;
+  --ad-panel-alt: #0b1a2e;
+  --ad-border: #0e2a45;
+  --ad-border-soft: #12344d;
+  --ad-text: #d1e8ff;
+  --ad-text-muted: #7a9ab8;
+  --ad-text-dim: #4a6a88;
+  --ad-accent: #00e5ff;
 }
 
 /* ==========================================================================

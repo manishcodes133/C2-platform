@@ -106,9 +106,8 @@ export default function SignalSummaryCards({ summary }: { summary: SignalSummary
 
   return (
     <div
+      className="osa-summary-grid"
       style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
         gap: 16,
       }}
     >

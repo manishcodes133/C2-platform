@@ -6,8 +6,16 @@ from datetime import datetime, timezone
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("external_simulator")
 
+import sys
+
 HOST = "127.0.0.1"
 PORT = 12345
+if len(sys.argv) > 1:
+    try:
+        PORT = int(sys.argv[1])
+    except ValueError:
+        pass
+
 DELIMITER = b"\xfe\xff"
 
 

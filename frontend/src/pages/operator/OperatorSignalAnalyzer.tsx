@@ -222,6 +222,22 @@ export default function OperatorSignalAnalyzerPage() {
     toggleSignalType,
   } = useSignalFilters();
 
+  // Center Frequency & Span calculated directly from filters (single source of truth)
+  const centerFrequency = (filters.minFrequencyMhz + filters.maxFrequencyMhz) / 2;
+  const span = filters.maxFrequencyMhz - filters.minFrequencyMhz;
+
+  const handleFrequencyChange = useCallback((center: number, spanVal: number) => {
+    const minMhz = center - spanVal / 2;
+    const maxMhz = center + spanVal / 2;
+    setFrequencyRange(minMhz, maxMhz);
+  }, [setFrequencyRange]);
+
+  // Clear waterfall history when frequency limits change to prevent stretched images
+  useEffect(() => {
+    setWaterfallRows([]);
+    setDisplayWaterfallRows([]);
+  }, [filters.minFrequencyMhz, filters.maxFrequencyMhz]);
+
 
   // TCP Listener state
   const [tcpClientStatus, setTcpClientStatus] = useState<TcpClientStatus | null>(null);
@@ -641,18 +657,8 @@ export default function OperatorSignalAnalyzerPage() {
   return (
     <AppLayout>
       <PageContainer title="SIGNAL ANALYZER">
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "280px 1fr",
-            gap: theme.spacing.lg,
-            width: "100%",
-            minHeight: "100%",
-            alignItems: "start",
-          }}
-          className="osa-layout-grid"
-        >
-          <div style={{ position: "sticky", top: 24 }}>
+        <div className="osa-layout-grid">
+            <div style={{ position: "sticky", top: 0 }}>
             <SignalFiltersPanel
               filters={filters}
               onApply={applyFilters}
@@ -685,6 +691,83 @@ export default function OperatorSignalAnalyzerPage() {
   gap: ${theme.spacing.lg};
   width: 100%;
   align-items: start;
+  min-height: 100%;
+}
+.osa-summary-grid{
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 16px;
+  width: 100%;
+}
+.osa-summary-card{
+  padding: ${theme.spacing.lg} !important;
+  height: 100% !important;
+}
+@media (max-width: 1536px) {
+  .osa-summary-card {
+    padding: 12px !important;
+    min-height: 120px !important;
+  }
+  .osa-summary-label {
+    font-size: 0.7rem !important;
+  }
+  .osa-summary-icon {
+    width: 34px !important;
+    height: 34px !important;
+  }
+  .osa-summary-value {
+    font-size: 1.5rem !important;
+  }
+  .osa-summary-trend {
+    font-size: 0.72rem !important;
+    min-width: 60px !important;
+    padding: 4px 6px !important;
+  }
+}
+@media (max-width: 1280px) {
+  .osa-summary-card {
+    padding: 10px !important;
+    min-height: 110px !important;
+  }
+  .osa-summary-label {
+    font-size: 0.65rem !important;
+  }
+  .osa-summary-icon {
+    width: 28px !important;
+    height: 28px !important;
+  }
+  .osa-summary-value {
+    font-size: 1.3rem !important;
+  }
+}
+@media (max-width: 1024px) {
+  .osa-summary-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .osa-summary-card {
+    padding: 16px !important;
+    min-height: 132px !important;
+  }
+  .osa-summary-label {
+    font-size: 0.82rem !important;
+  }
+  .osa-summary-icon {
+    width: 42px !important;
+    height: 42px !important;
+  }
+  .osa-summary-value {
+    font-size: 2rem !important;
+  }
+  .osa-summary-trend {
+    font-size: 0.82rem !important;
+    min-width: 80px !important;
+    padding: 6px 10px !important;
+  }
+}
+@media (max-width: 600px) {
+  .osa-summary-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 .osa-row-2-grid{
   display: grid;
@@ -711,7 +794,7 @@ export default function OperatorSignalAnalyzerPage() {
 }
 .osa-col.right-panel{
   display: grid;
-  grid-template-columns: 1fr 180px;
+  grid-template-columns: 1fr 220px;
   gap: ${theme.spacing.lg};
   align-items: stretch;
   min-height: 0;
@@ -723,7 +806,7 @@ export default function OperatorSignalAnalyzerPage() {
 }
 .osa-signals-row{
   display: grid;
-  grid-template-columns: 60% 20% 20%;
+  grid-template-columns: 3fr 1fr 1fr;
   gap: ${theme.spacing.lg};
   width: 100%;
   align-items: stretch;
@@ -736,14 +819,29 @@ export default function OperatorSignalAnalyzerPage() {
 @media (max-width: 1024px) {
   .osa-layout-grid{ grid-template-columns: 1fr; }
   .osa-row-2-grid{ grid-template-columns: 1fr; }
-  .osa-col.right-panel{ grid-template-columns: 1fr 160px; }
-  .osa-signals-row{ grid-template-columns: 55% 1fr; }
-  .osa-signals-row > *:nth-child(3){ grid-column: 2; grid-row: 2; }
+  .osa-col.right-panel{ grid-template-columns: 1fr 200px; }
+  .osa-signals-row{
+    grid-template-columns: 1fr 1fr;
+    height: auto;
+  }
+  .osa-signals-row > *:nth-child(1){
+    grid-column: span 2;
+  }
+  .osa-signals-row > *:nth-child(3){
+    grid-column: auto;
+    grid-row: auto;
+  }
 }
 @media (max-width: 600px){
   .osa-row-2-grid{ grid-template-columns: 1fr; }
   .osa-col.right-panel{ grid-template-columns: 1fr; }
-  .osa-signals-row{ grid-template-columns: 1fr; }
+  .osa-signals-row{
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .osa-signals-row > *{
+    grid-column: auto;
+  }
 }
 .osa-analytics-row{
   display: grid;
@@ -773,8 +871,9 @@ export default function OperatorSignalAnalyzerPage() {
                   setDisplayMode={setDisplayMode}
                   paused={paused}
                   setPaused={setPaused}
-                  minFrequencyMhz={filters.minFrequencyMhz}
-                  maxFrequencyMhz={filters.maxFrequencyMhz}
+                  centerFrequency={centerFrequency}
+                  span={span}
+                  onFrequencyChange={handleFrequencyChange}
                 />
                 {!spectrumLoading && spectrumError ? (
                   <div style={{ color: theme.colors.danger, fontSize: "0.95em" }}>

@@ -1,6 +1,5 @@
 import { useState, useCallback, useRef, useMemo, useEffect } from "react";
 import Card from "../ui/Card";
-import MetricCard from "../ui/MetricCard";
 import WaterfallCard from "./WaterfallCard";
 import { useTheme } from "../../context/ThemeContext";
 import { formatBytes } from "./utils";
@@ -263,8 +262,9 @@ function LiveTab({
     // Clean up any existing WebSocket and reconnect timer
     stopWebSocket();
 
+    const token = localStorage.getItem("token") || "";
     const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
-    const wsUrl = `${wsProto}://${window.location.hostname}:8000/ws/signal-analyzer`;
+    const wsUrl = `${wsProto}://${window.location.hostname}:8000/ws/signal-analyzer?token=${token}`;
 
     try {
       const ws = new WebSocket(wsUrl);
@@ -416,11 +416,12 @@ function LiveTab({
                 padding: theme.spacing.xs,
                 border: `1px solid ${theme.colors.border}`,
                 borderRadius: theme.radius.sm,
-                background: theme.colors.surface,
+                background: theme.colors.surfaceAlt,
                 color: theme.colors.textPrimary,
                 fontSize: "0.9em",
                 width: 140,
                 opacity: isConnectingOrConnected || disabled ? 0.5 : 1,
+                outline: "none",
               }}
             />
           </div>
@@ -436,11 +437,12 @@ function LiveTab({
                 padding: theme.spacing.xs,
                 border: `1px solid ${theme.colors.border}`,
                 borderRadius: theme.radius.sm,
-                background: theme.colors.surface,
+                background: theme.colors.surfaceAlt,
                 color: theme.colors.textPrimary,
                 fontSize: "0.9em",
                 width: 80,
                 opacity: isConnectingOrConnected || disabled ? 0.5 : 1,
+                outline: "none",
               }}
             />
           </div>
@@ -453,14 +455,15 @@ function LiveTab({
           onClick={handleConnect}
           disabled={isConnectingOrConnected || disabled}
           style={{
-            padding: `${theme.spacing.sm} ${theme.spacing.lg}`,
+            padding: `6px 16px`,
             backgroundColor: isConnectingOrConnected || disabled ? theme.colors.surfaceAlt : theme.colors.primary,
-            color: isConnectingOrConnected || disabled ? theme.colors.textSecondary : theme.colors.surface,
-            border: `1px solid ${isConnectingOrConnected || disabled ? theme.colors.border : theme.colors.primary}`,
-            borderRadius: theme.radius.sm,
+            color: isConnectingOrConnected || disabled ? theme.colors.textSecondary : "#ffffff",
+            border: isConnectingOrConnected || disabled ? `1px solid ${theme.colors.border}` : "none",
+            borderRadius: theme.radius.md,
             cursor: isConnectingOrConnected || disabled ? "not-allowed" : "pointer",
             fontSize: "0.9em",
             fontWeight: 700,
+            transition: "all 0.2s ease",
           }}
         >
           {liveState === "connecting" ? "Connecting..." : liveState === "reconnecting" ? "Reconnecting..." : "Connect"}
@@ -471,14 +474,15 @@ function LiveTab({
           onClick={handleStop}
           disabled={liveState === "idle"}
           style={{
-            padding: `${theme.spacing.sm} ${theme.spacing.lg}`,
-            backgroundColor: liveState === "idle" ? theme.colors.surfaceAlt : theme.colors.danger,
-            color: liveState === "idle" ? theme.colors.textSecondary : theme.colors.surface,
+            padding: `6px 16px`,
+            backgroundColor: theme.colors.surfaceAlt,
+            color: liveState === "idle" ? theme.colors.textSecondary : theme.colors.danger,
             border: `1px solid ${liveState === "idle" ? theme.colors.border : theme.colors.danger}`,
-            borderRadius: theme.radius.sm,
+            borderRadius: theme.radius.md,
             cursor: liveState === "idle" ? "not-allowed" : "pointer",
             fontSize: "0.9em",
             fontWeight: 700,
+            transition: "all 0.2s ease",
           }}
         >
           Stop
@@ -490,14 +494,15 @@ function LiveTab({
             onClick={handleConnect}
             disabled={disabled}
             style={{
-              padding: `${theme.spacing.sm} ${theme.spacing.lg}`,
-              backgroundColor: theme.colors.warning,
-              color: theme.colors.surface,
+              padding: `6px 16px`,
+              backgroundColor: theme.colors.surfaceAlt,
+              color: theme.colors.warning,
               border: `1px solid ${theme.colors.warning}`,
-              borderRadius: theme.radius.sm,
+              borderRadius: theme.radius.md,
               cursor: "pointer",
               fontSize: "0.9em",
               fontWeight: 700,
+              transition: "all 0.2s ease",
             }}
           >
             Retry
@@ -751,11 +756,12 @@ function WavTab({
               padding: theme.spacing.xs,
               border: `1px solid ${!centerFreq.trim() ? theme.colors.warning : theme.colors.border}`,
               borderRadius: theme.radius.sm,
-              background: theme.colors.surface,
+              background: theme.colors.surfaceAlt,
               color: theme.colors.textPrimary,
               fontSize: "0.9em",
               width: 120,
               opacity: wavState === "playing" ? 0.6 : 1,
+              outline: "none",
             }}
           />
           {!centerFreq.trim() && (
@@ -778,10 +784,11 @@ function WavTab({
               padding: theme.spacing.xs,
               border: `1px solid ${theme.colors.border}`,
               borderRadius: theme.radius.sm,
-              background: theme.colors.surface,
+              background: theme.colors.surfaceAlt,
               color: theme.colors.textPrimary,
               fontSize: "0.9em",
               opacity: wavState === "playing" ? 0.6 : 1,
+              outline: "none",
             }}
           >
             {PLAYBACK_SPEEDS.map((s) => (
@@ -828,14 +835,15 @@ function WavTab({
               onClick={handlePlay}
               disabled={disabled}
               style={{
-                padding: `${theme.spacing.sm} ${theme.spacing.lg}`,
+                padding: `6px 16px`,
                 backgroundColor: disabled ? theme.colors.surfaceAlt : theme.colors.primary,
-                color: disabled ? theme.colors.textSecondary : theme.colors.surface,
-                border: `1px solid ${disabled ? theme.colors.border : theme.colors.primary}`,
-                borderRadius: theme.radius.sm,
+                color: disabled ? theme.colors.textSecondary : "#ffffff",
+                border: disabled ? `1px solid ${theme.colors.border}` : "none",
+                borderRadius: theme.radius.md,
                 cursor: disabled ? "not-allowed" : "pointer",
                 fontSize: "0.9em",
                 fontWeight: 700,
+                transition: "all 0.2s ease",
               }}
             >
               {wavState === "finished" ? "▶ Play Again" : wavState === "paused" ? "▶ Resume" : "▶ Play"}
@@ -847,14 +855,15 @@ function WavTab({
               type="button"
               onClick={handlePause}
               style={{
-                padding: `${theme.spacing.sm} ${theme.spacing.lg}`,
-                backgroundColor: theme.colors.warning,
-                color: theme.colors.surface,
+                padding: `6px 16px`,
+                backgroundColor: theme.colors.surfaceAlt,
+                color: theme.colors.warning,
                 border: `1px solid ${theme.colors.warning}`,
-                borderRadius: theme.radius.sm,
+                borderRadius: theme.radius.md,
                 cursor: "pointer",
                 fontSize: "0.9em",
                 fontWeight: 700,
+                transition: "all 0.2s ease",
               }}
             >
               ⏸ Pause
@@ -866,14 +875,15 @@ function WavTab({
               type="button"
               onClick={handleStop}
               style={{
-                padding: `${theme.spacing.sm} ${theme.spacing.lg}`,
-                backgroundColor: theme.colors.danger,
-                color: theme.colors.surface,
+                padding: `6px 16px`,
+                backgroundColor: theme.colors.surfaceAlt,
+                color: theme.colors.danger,
                 border: `1px solid ${theme.colors.danger}`,
-                borderRadius: theme.radius.sm,
+                borderRadius: theme.radius.md,
                 cursor: "pointer",
                 fontSize: "0.9em",
                 fontWeight: 700,
+                transition: "all 0.2s ease",
               }}
             >
               ⏹ Stop
@@ -890,13 +900,14 @@ function WavTab({
               samplesRef.current = null;
             }}
             style={{
-              padding: `${theme.spacing.sm} ${theme.spacing.sm}`,
-              backgroundColor: "transparent",
-              color: theme.colors.textSecondary,
+              padding: `6px 16px`,
+              backgroundColor: theme.colors.surfaceAlt,
+              color: theme.colors.textPrimary,
               border: `1px solid ${theme.colors.border}`,
-              borderRadius: theme.radius.sm,
+              borderRadius: theme.radius.md,
               cursor: "pointer",
               fontSize: "0.9em",
+              transition: "all 0.2s ease",
             }}
             title="Remove file"
           >
@@ -962,8 +973,9 @@ function StreamerTab({
 
     // Try WebSocket first
     try {
+      const token = localStorage.getItem("token") || "";
       const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
-      const ws = new WebSocket(`${wsProto}://${window.location.hostname}:8000/ws/signal-analyzer`);
+      const ws = new WebSocket(`${wsProto}://${window.location.hostname}:8000/ws/signal-analyzer?token=${token}`);
       wsRef.current = ws;
 
       ws.onmessage = (event) => {
@@ -1083,14 +1095,15 @@ function StreamerTab({
           onClick={handleStart}
           disabled={isActive || disabled}
           style={{
-            padding: `${theme.spacing.sm} ${theme.spacing.lg}`,
+            padding: `6px 16px`,
             backgroundColor: isActive || disabled ? theme.colors.surfaceAlt : theme.colors.primary,
-            color: isActive || disabled ? theme.colors.textSecondary : theme.colors.surface,
-            border: `1px solid ${isActive || disabled ? theme.colors.border : theme.colors.primary}`,
-            borderRadius: theme.radius.sm,
+            color: isActive || disabled ? theme.colors.textSecondary : "#ffffff",
+            border: isActive || disabled ? `1px solid ${theme.colors.border}` : "none",
+            borderRadius: theme.radius.md,
             cursor: isActive || disabled ? "not-allowed" : "pointer",
             fontSize: "0.9em",
             fontWeight: 700,
+            transition: "all 0.2s ease",
           }}
         >
           ▶ Start
@@ -1101,14 +1114,15 @@ function StreamerTab({
           onClick={handleStop}
           disabled={!isActive}
           style={{
-            padding: `${theme.spacing.sm} ${theme.spacing.lg}`,
-            backgroundColor: !isActive ? theme.colors.surfaceAlt : theme.colors.danger,
-            color: !isActive ? theme.colors.textSecondary : theme.colors.surface,
+            padding: `6px 16px`,
+            backgroundColor: theme.colors.surfaceAlt,
+            color: !isActive ? theme.colors.textSecondary : theme.colors.danger,
             border: `1px solid ${!isActive ? theme.colors.border : theme.colors.danger}`,
-            borderRadius: theme.radius.sm,
+            borderRadius: theme.radius.md,
             cursor: !isActive ? "not-allowed" : "pointer",
             fontSize: "0.9em",
             fontWeight: 700,
+            transition: "all 0.2s ease",
           }}
         >
           ⏹ Stop
@@ -1147,7 +1161,7 @@ export default function StreamerCard({
 
   // Operator authentication (Signal Analyzer)
   const [operatorIdInput, setOperatorIdInput] = useState<string>("");
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
@@ -1279,69 +1293,8 @@ export default function StreamerCard({
             Signal Source
           </h4>
 
-          {/* Operator ID + Window selector */}
+          {/* Window selector */}
           <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.sm, flexWrap: "wrap" }}>
-            <span style={{ fontSize: "0.85em", color: theme.colors.textSecondary, fontWeight: 600 }}>
-              Operator ID:
-            </span>
-            <input
-              value={operatorIdInput}
-              onChange={(e) => {
-                setOperatorIdInput(e.target.value);
-                setAuthError(null);
-                setIsAuthenticated(false);
-              }}
-              placeholder="Enter operator id"
-              style={{
-                padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                border: `1px solid ${theme.colors.border}`,
-                borderRadius: theme.radius.sm,
-                background: theme.colors.surface,
-                color: theme.colors.textPrimary,
-                fontSize: "0.85em",
-                width: 140,
-              }}
-            />
-
-            <button
-              type="button"
-              onClick={async () => {
-                setAuthLoading(true);
-                setAuthError(null);
-                try {
-                  const opId = Number(operatorIdInput);
-                  if (!Number.isFinite(opId) || opId <= 0) {
-                    setAuthError("Operator ID must be a positive number.");
-                    return;
-                  }
-
-                  // NOTE: using direct axios/api client wrapper from signalAnalyzerApi
-                  // If this endpoint isn't wired yet, the UI will still render (auth will fail gracefully).
-                  await signalAnalyzerApi.authenticateOperatorForSignalAnalyzer({ operator_id: opId });
-                  setIsAuthenticated(true);
-                } catch (e: any) {
-                  setIsAuthenticated(false);
-                  const detail = e?.response?.data?.detail;
-                  setAuthError(typeof detail === "string" ? detail : "Authentication failed.");
-                } finally {
-                  setAuthLoading(false);
-                }
-              }}
-              disabled={authLoading}
-              style={{
-                padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                borderRadius: theme.radius.sm,
-                border: `1px solid ${theme.colors.border}`,
-                background: theme.colors.surface,
-                color: theme.colors.textPrimary,
-                fontSize: "0.85em",
-                cursor: authLoading ? "progress" : "pointer",
-                fontWeight: 700,
-              }}
-            >
-              {authLoading ? "Authenticating..." : "Authenticate"}
-            </button>
-
             {/* Window dropdown */}
             <span style={{ fontSize: "0.85em", color: theme.colors.textSecondary, fontWeight: 600 }}>
               Window:
@@ -1353,21 +1306,16 @@ export default function StreamerCard({
                 padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
                 border: `1px solid ${theme.colors.border}`,
                 borderRadius: theme.radius.sm,
-                background: theme.colors.surface,
+                background: theme.colors.surfaceAlt,
                 color: theme.colors.textPrimary,
                 fontSize: "0.85em",
+                outline: "none",
               }}
             >
               {WINDOW_OPTIONS.map((w) => (
                 <option key={w.value} value={w.value}>{w.label}</option>
               ))}
             </select>
-
-            {authError && (
-              <span style={{ color: theme.colors.danger, fontSize: "0.8em", fontWeight: 600 }}>
-                {authError}
-              </span>
-            )}
           </div>
 
         </div>
@@ -1384,17 +1332,17 @@ export default function StreamerCard({
                   onClick={() => handleTabClick(key)}
                   title={isLocked ? "Pehle current source stop karo" : undefined}
                   style={{
-                    padding: `${theme.spacing.xs} ${theme.spacing.md}`,
+                    padding: `6px 16px`,
                     backgroundColor: activeTab === key ? theme.colors.primary : "transparent",
                     color: isLocked
                       ? theme.colors.textSecondary
                       : activeTab === key
-                        ? theme.colors.surface
+                        ? "#ffffff"
                         : theme.colors.textPrimary,
                     border: activeTab === key
                       ? `1px solid ${theme.colors.primary}`
                       : "1px solid transparent",
-                    borderRadius: theme.radius.sm,
+                    borderRadius: theme.radius.md,
                     cursor: isLocked ? "not-allowed" : "pointer",
                     fontSize: "0.9em",
                     fontWeight: 600,
@@ -1439,30 +1387,7 @@ export default function StreamerCard({
           </div>
         </div>
 
-        {/* Stats */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-            gap: theme.spacing.sm,
-            padding: theme.spacing.sm,
-            backgroundColor: activeSource !== "idle" ? `${theme.colors.primary}10` : theme.colors.surfaceAlt,
-            borderRadius: theme.radius.sm,
-            border: `1px solid ${activeSource !== "idle" ? theme.colors.primary : theme.colors.border}`,
-          }}
-        >
-          <MetricCard label="Source" value={activeSource === "idle" ? "—" : activeSource.toUpperCase()} />
-          <MetricCard label="Packets" value={streamStats.packetsReceived} />
-          <MetricCard label="Data Size" value={formatBytes(streamStats.totalBytes)} />
-          <MetricCard
-            label="Avg Frequency"
-            value={
-              streamStats.averageFrequency > 0
-                ? `${(streamStats.averageFrequency / 1e9).toFixed(3)} GHz`
-                : "—"
-            }
-          />
-        </div>
+
       </div>
     </Card>
   );

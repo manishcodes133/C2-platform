@@ -67,11 +67,12 @@ function SignalDetailsPanel({ signal }: Props) {
       {/* Header */}
       <div
         style={{
-          fontWeight: 800,
-          fontSize: "0.95rem",
+          fontWeight: 600,
+          fontSize: "15px",
           color: theme.colors.primary,
-          letterSpacing: "0.04em",
-          textTransform: "uppercase",
+          fontFamily: theme.typography.fontFamily,
+          letterSpacing: "0.8px",
+          textTransform: "uppercase" as const,
           marginBottom: 12,
           flexShrink: 0,
           borderBottom: `1px solid ${theme.colors.border}`,
@@ -90,9 +91,10 @@ function SignalDetailsPanel({ signal }: Props) {
             alignItems: "center",
             justifyContent: "center",
             color: theme.colors.textSecondary,
-            fontSize: "0.85rem",
+            fontSize: "13px",
             textAlign: "center",
             padding: 16,
+            fontFamily: theme.typography.fontFamily,
           }}
         >
           Select a signal from the table to view details
@@ -123,9 +125,10 @@ function SignalDetailsPanel({ signal }: Props) {
             >
               <span
                 style={{
-                  fontSize: "0.75rem",
+                  fontSize: "11px",
                   color: theme.colors.textSecondary,
-                  fontWeight: 600,
+                  fontWeight: 500,
+                  fontFamily: theme.typography.fontFamily,
                   lineHeight: 1.4,
                 }}
               >
@@ -133,29 +136,29 @@ function SignalDetailsPanel({ signal }: Props) {
               </span>
               <span
                 style={{
-                  fontSize: "0.78rem",
+                  fontSize: "12px",
                   color:
                     label === "Signal Strength"
                       ? signal.strengthDbm >= -70
-                        ? "#22c55e"
+                        ? theme.colors.success
                         : signal.strengthDbm >= -78
                         ? "#facc15"
-                        : "#ef4444"
+                        : theme.colors.danger
                       : label === "Signal Type"
                       ? typeColor(signal.type)
                       : label === "Modulation"
                       ? "#38bdf8"
                       : label === "Confidence"
-                      ? "#22c55e"
+                      ? theme.colors.success
                       : theme.colors.textPrimary,
                   fontWeight:
                     label === "Signal Strength" || label === "Signal Type" || label === "Confidence"
                       ? 700
                       : 400,
                   fontFamily:
-                    label === "GPS Coordinates" || label === "Frequency"
+                    label === "GPS Coordinates" || label === "Frequency" || label === "Time"
                       ? "monospace"
-                      : "inherit",
+                      : theme.typography.fontFamily,
                   lineHeight: 1.4,
                   wordBreak: "break-word",
                 }}

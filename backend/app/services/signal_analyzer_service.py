@@ -1017,15 +1017,8 @@ async def save_external_signal_record(db: AsyncSession, payload: dict) -> Signal
     receiver_id = receiver.id
 
     # Time stamp parsing
-    timestamp_str = payload.get("TimeStamp")
-    dt = None
-    if timestamp_str:
-        try:
-            dt = datetime.fromisoformat(timestamp_str.replace("Z", "+00:00"))
-        except Exception:
-            pass
-    if not dt:
-        dt = datetime.now(timezone.utc)
+    # Use current server time to ensure compatibility with real-time dashboards and queries
+    dt = datetime.now(timezone.utc)
 
     # ModeId translation: 1 -> TETRA, 2 -> P25, 3 -> FM, 4 -> DMR, others -> NULL
     mode_id = payload.get("ModeId")
@@ -1062,7 +1055,9 @@ async def save_external_signal_record(db: AsyncSession, payload: dict) -> Signal
     # Determine if this packet belongs to the same active transmission (within 5 seconds)
     is_same_transmission = False
     if record is not None:
-        time_diff = (dt - record.timestamp).total_seconds()
+        dt_naive = dt.replace(tzinfo=None) if dt.tzinfo else dt
+        rec_ts_naive = record.timestamp.replace(tzinfo=None) if record.timestamp.tzinfo else record.timestamp
+        time_diff = (dt_naive - rec_ts_naive).total_seconds()
         if abs(time_diff) <= 5.0:
             is_same_transmission = True
 
@@ -1199,15 +1194,8 @@ async def enrich_external_signal_record(db: AsyncSession, payload: dict) -> Sign
     parsed_duration_ms = parse_length_to_ms(length_str)
 
     # Time stamp parsing
-    timestamp_str = payload.get("TimeStamp")
-    dt = None
-    if timestamp_str:
-        try:
-            dt = datetime.fromisoformat(timestamp_str.replace("Z", "+00:00"))
-        except Exception:
-            pass
-    if not dt:
-        dt = datetime.now(timezone.utc)
+    # Use current server time to ensure compatibility with real-time dashboards and queries
+    dt = datetime.now(timezone.utc)
 
     status_val = payload.get("Status")
     is_ended = status_val in ("CEASED", "RELEASE", "DISC", "STOP")
@@ -1225,7 +1213,9 @@ async def enrich_external_signal_record(db: AsyncSession, payload: dict) -> Sign
     # Determine if this packet belongs to the same active transmission (within 5 seconds)
     is_same_transmission = False
     if record is not None:
-        time_diff = (dt - record.timestamp).total_seconds()
+        dt_naive = dt.replace(tzinfo=None) if dt.tzinfo else dt
+        rec_ts_naive = record.timestamp.replace(tzinfo=None) if record.timestamp.tzinfo else record.timestamp
+        time_diff = (dt_naive - rec_ts_naive).total_seconds()
         if abs(time_diff) <= 5.0:
             is_same_transmission = True
 

@@ -50,7 +50,11 @@ export default function useSignalFilters() {
   }, [filters]);
 
   const setFrequencyRange = useCallback((minFrequencyMhz: number, maxFrequencyMhz: number) => {
-    setFilters((prev) => ({ ...prev, minFrequencyMhz, maxFrequencyMhz }));
+    setFilters((prev) => {
+      const next = { ...prev, minFrequencyMhz, maxFrequencyMhz };
+      setAppliedFilters(next);
+      return next;
+    });
   }, []);
 
   const setSignalStrength = useCallback((signalStrength: number) => {
