@@ -17,3 +17,5 @@ backend/.env
 backend/alembic/versions/
 backend/alembic/versions/c2db_backup.sql
 c2db_backup.sql
+
+backend/logs/
