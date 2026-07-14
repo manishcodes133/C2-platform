@@ -3,6 +3,7 @@ export const ASSET_TYPE_OPTIONS = [
   { label: "C2 Node",          value: "C2_NODE"          },
   { label: "Direction Finder", value: "DIRECTION_FINDER" },
   { label: "Jammer",           value: "JAMMER"           },
+  { label: "Electric Fence",   value: "ELECTRIC_FENCE"   },
   { label: "Vehicle",          value: "VEHICLE"          },
   { label: "Signal Analyzer",  value: "SIGNAL_ANALYZER"  },
   { label: "VMS",              value: "VMS"              },
@@ -25,6 +26,9 @@ export const normalizeAssetType = (value: string | null | undefined) => {
   }
   if (condensed === "RADAR") {
     return "RADAR";
+  }
+  if (condensed === "ENERZIZER" || condensed === "ELECTRIC_FENCE") {
+    return "ELECTRIC_FENCE";
   }
   if (condensed === "VMS") {
     return "VMS";
