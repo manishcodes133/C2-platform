@@ -17,7 +17,7 @@ import logging
 from datetime import datetime
 from typing import Any
 from uuid import UUID
-
+from app.config import BASE_DIR
 from fastapi import (
     APIRouter,
     Depends,
@@ -363,6 +363,8 @@ async def update_configuration(
 
 # ── Map Configuration ────────────────────────────────────────────────────────
 
+TRACE_FILE = BASE_DIR / "trace.json"
+
 @router.get("/map-config", response_model=MapConfigSummary)
 async def get_map_config(
     db: AsyncSession = Depends(get_db),
@@ -370,7 +372,7 @@ async def get_map_config(
 ) -> MapConfigSummary:
     summary = await MapConfigService(db).get_summary()
     import json
-    with open("C:/Users/ASUS/OneDrive/Documents/c2-platform/backend/trace.json", "w") as f:
+    with open(TRACE_FILE, "w") as f:
         f.write(summary.model_dump_json(indent=2))
     return summary
 
