@@ -6,7 +6,17 @@ import type { SignalData } from "../../types/signalAnalyzer";
 // -----------------------------------------------------------------------------
 // BandwidthScale
 // -----------------------------------------------------------------------------
-function BandwidthScale({ width, height, sampleRate }: { width: number; height: number; sampleRate: number }) {
+function BandwidthScale({
+  width,
+  height,
+  centerFrequency,
+  span,
+}: {
+  width: number;
+  height: number;
+  centerFrequency: number;
+  span: number;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -23,20 +33,21 @@ function BandwidthScale({ width, height, sampleRate }: { width: number; height: 
     ctx.fillStyle = "#ffffff";
     ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
     ctx.textAlign = "center";
-    // Calculate actual frequency values based on sample rate
-    const maxFreq = sampleRate / 2;
-    const freqStep = maxFreq / 8;
+    
+    // Dynamic frequency calculation
+    const startFrequency = centerFrequency - span / 2;
+    const step = span / 8;
     
     // Draw frequency labels
-    ctx.fillText("0 Hz", 40, canvas.height - 5);
+    ctx.fillText(`${startFrequency.toFixed(3).replace(/\.?0+$/, "")} MHz`, 40, canvas.height - 5);
     for (let i = 1; i <= 7; i++) {
-      const freq = freqStep * i;
+      const freq = startFrequency + step * i;
       const x = 40 + ((canvas.width - 50) / 8) * i;
-      const label = freq >= 1000 ? `${(freq / 1000).toFixed(1)} kHz` : `${freq.toFixed(0)} Hz`;
-      ctx.fillText(label, x, canvas.height - 5);
+      ctx.fillText(`${freq.toFixed(3).replace(/\.?0+$/, "")} MHz`, x, canvas.height - 5);
     }
-    const lastLabel = maxFreq >= 1000 ? `${(maxFreq / 1000).toFixed(1)} kHz` : `${maxFreq.toFixed(0)} Hz`;
-    ctx.fillText(lastLabel, canvas.width - 10, canvas.height - 5);
+    const endFrequency = centerFrequency + span / 2;
+    ctx.fillText(`${endFrequency.toFixed(3).replace(/\.?0+$/, "")} MHz`, canvas.width - 10, canvas.height - 5);
+    
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 1;
     for (let i = 0; i <= 8; i++) {
@@ -46,7 +57,7 @@ function BandwidthScale({ width, height, sampleRate }: { width: number; height: 
       ctx.lineTo(x, 3);
       ctx.stroke();
     }
-  }, [width, height, sampleRate]);
+  }, [width, height, centerFrequency, span]);
 
   return <canvas ref={canvasRef} style={{ width: "100%", height: "100%", display: "block" }} />;
 }
@@ -57,9 +68,13 @@ function BandwidthScale({ width, height, sampleRate }: { width: number; height: 
 function FrequencyPowerCard({
   spectrum,
   powerRange,
+  centerFrequency,
+  span,
 }: {
   spectrum: SignalData | null;
   powerRange: { min: number; max: number };
+  centerFrequency: number;
+  span: number;
 }) {
   const { theme } = useTheme();
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -135,32 +150,28 @@ function FrequencyPowerCard({
   }, [dimensions, theme, spectrum, powerRange.min, powerRange.max]);
 
   return (
-    <Card>
-      <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, height: "100%", minHeight: 0 }}>
-        <div style={{ fontWeight: 800, color: theme.colors.primary }}>Power vs Frequency</div>
-        <div style={{ width: "100%", height: 340, display: "flex", flexDirection: "column", minHeight: 0 }}>
-          <div ref={containerRef} style={{ width: "100%", flex: 1, minHeight: 0 }}>
-            <canvas
-              ref={canvasRef}
-              style={{
-                width: "100%",
-                height: "100%",
-                background: "#0a0a0a",
-                borderRadius: theme.radius.sm,
-                border: `1px solid ${theme.colors.border}`,
-                display: "block",
-              }}
-            />
-          </div>
-          <div style={{ height: 30, width: "100%" }}>
-            <BandwidthScale width={dimensions.width} height={30} sampleRate={spectrum?.sampleRate ?? 1024} />
-          </div>
+    <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, height: "100%", minHeight: 0 }}>
+      <div style={{ fontWeight: 800, color: theme.colors.primary, fontSize: "0.95em" }}>Power vs Frequency</div>
+      <div style={{ width: "100%", height: 340, display: "flex", flexDirection: "column", minHeight: 0 }}>
+        <div ref={containerRef} style={{ width: "100%", flex: 1, minHeight: 0 }}>
+          <canvas
+            ref={canvasRef}
+            style={{
+              width: "100%",
+              height: "100%",
+              background: "#0a0a0a",
+              borderRadius: theme.radius.sm,
+              border: `1px solid ${theme.colors.border}`,
+              display: "block",
+            }}
+          />
+        </div>
+        <div style={{ height: 30, width: "100%" }}>
+          <BandwidthScale width={dimensions.width} height={30} centerFrequency={centerFrequency} span={span} />
         </div>
       </div>
-    </Card>
+    </div>
   );
-
-  return content;
 }
 
 export default memo(FrequencyPowerCard);

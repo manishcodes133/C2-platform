@@ -11,26 +11,28 @@ export default function IncidentsPanel({ data }: Props) {
   const { theme } = useTheme();
 
   return (
-    <Card style={{ padding: "16px", height: "100%" }}>
+    <Card style={{ height: "100%" }}>
       {/* Title */}
       <div style={{ marginBottom: 14 }}>
         <span
           style={{
-            fontWeight: 800,
-            fontSize: "0.95rem",
+            fontWeight: 600,
+            fontSize: "15px",
             color: theme.colors.primary,
-            letterSpacing: "0.04em",
-            textTransform: "uppercase",
+            fontFamily: theme.typography.fontFamily,
+            letterSpacing: "0.8px",
+            textTransform: "uppercase" as const,
           }}
         >
           Incidents
         </span>
         <span
           style={{
-            fontSize: "0.78rem",
+            fontSize: "11px",
             color: theme.colors.textSecondary,
             marginLeft: 6,
-            fontWeight: 600,
+            fontWeight: 500,
+            fontFamily: theme.typography.fontFamily,
           }}
         >
           (Last 24 Hours)
@@ -70,9 +72,10 @@ export default function IncidentsPanel({ data }: Props) {
             <span
               style={{
                 flex: 1,
-                fontSize: "0.80rem",
+                fontSize: "11px",
                 color: theme.colors.textSecondary,
                 minWidth: 0,
+                fontFamily: theme.typography.fontFamily,
               }}
             >
               {item.label}
@@ -81,10 +84,11 @@ export default function IncidentsPanel({ data }: Props) {
             {/* Count */}
             <span
               style={{
-                fontSize: "1.1rem",
+                fontSize: "15px",
                 fontWeight: 700,
                 color: item.color,
                 flexShrink: 0,
+                fontFamily: "monospace",
               }}
             >
               {item.count}
@@ -97,10 +101,11 @@ export default function IncidentsPanel({ data }: Props) {
       <div style={{ marginTop: 14, textAlign: "center" }}>
         <span
           style={{
-            fontSize: "0.78rem",
+            fontSize: "11px",
             color: theme.colors.primary,
             cursor: "pointer",
             fontWeight: 600,
+            fontFamily: theme.typography.fontFamily,
           }}
         >
           View All Incidents →

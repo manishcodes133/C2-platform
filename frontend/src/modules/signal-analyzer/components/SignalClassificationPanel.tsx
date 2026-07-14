@@ -50,16 +50,17 @@ export default function SignalClassificationPanel({ data }: Props) {
   }, [data]);
 
   return (
-    <Card style={{ padding: "16px", height: "100%" }}>
+    <Card style={{ height: "100%" }}>
       {/* Title */}
       <div style={{ marginBottom: 12 }}>
         <span
           style={{
-            fontWeight: 800,
-            fontSize: "0.95rem",
+            fontWeight: 600,
+            fontSize: "15px",
             color: theme.colors.primary,
-            letterSpacing: "0.04em",
-            textTransform: "uppercase",
+            fontFamily: theme.typography.fontFamily,
+            letterSpacing: "0.8px",
+            textTransform: "uppercase" as const,
           }}
         >
           Signal Classification
@@ -115,34 +116,37 @@ export default function SignalClassificationPanel({ data }: Props) {
               />
               <span
                 style={{
-                  fontSize: "0.74rem",
+                  fontSize: "11px",
                   color: theme.colors.textSecondary,
                   flex: 1,
                   minWidth: 0,
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                   whiteSpace: "nowrap",
+                  fontFamily: theme.typography.fontFamily,
                 }}
               >
                 {item.label}
               </span>
               <span
                 style={{
-                  fontSize: "0.74rem",
+                  fontSize: "11px",
                   fontWeight: 700,
                   color: theme.colors.textPrimary,
                   flexShrink: 0,
+                  fontFamily: "monospace",
                 }}
               >
                 {item.count}
               </span>
               <span
                 style={{
-                  fontSize: "0.70rem",
+                  fontSize: "11px",
                   color: theme.colors.textSecondary,
                   flexShrink: 0,
                   width: 32,
                   textAlign: "right",
+                  fontFamily: "monospace",
                 }}
               >
                 {item.pct}%

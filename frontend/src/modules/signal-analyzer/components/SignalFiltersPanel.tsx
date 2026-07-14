@@ -74,12 +74,14 @@ export default function SignalFiltersPanel({
   const selectedBands = useMemo(() => new Set(filters.bands), [filters.bands]);
   const selectedSignalTypes = useMemo(() => new Set(filters.signalTypes), [filters.signalTypes]);
 
+  const isDark = theme.mode === "dark";
+
   return (
     <aside
       style={{
-        width: 280,
-        minWidth: 280,
-        maxWidth: 280,
+        width: "100%",
+        minWidth: "auto",
+        maxWidth: "none",
         position: "sticky",
         top: 24,
         alignSelf: "flex-start",
@@ -87,18 +89,29 @@ export default function SignalFiltersPanel({
         flexDirection: "column",
         gap: theme.spacing.lg,
         padding: theme.spacing.lg,
-        borderRadius: 18,
-        background: theme.colors.surfaceAlt,
-        border: `1px solid ${theme.colors.border}`,
-        boxShadow: theme.shadows?.sm ?? "0 20px 60px rgba(0,0,0,0.12)",
+        borderRadius: 10,
+        background: isDark
+          ? "rgba(255, 255, 255, 0.05)"
+          : "rgba(255, 255, 255, 0.65)",
+        backdropFilter: "blur(12px)",
+        WebkitBackdropFilter: "blur(12px)",
+        border: "1px solid rgba(17, 193, 202, 0.6)",
+        boxShadow: isDark
+          ? "0 4px 20px rgba(0,0,0,0.4), 0 0 0 1px rgba(17,193,202,0.2)"
+          : "0 4px 20px rgba(0,0,0,0.08), 0 0 0 1px rgba(17,193,202,0.15)",
+        transition: "all 0.25s ease",
       }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
-          <div style={{ fontSize: "0.9rem", fontWeight: 800, color: theme.colors.textPrimary }}>Signal Filters</div>
-          {/* <div style={{ fontSize: "0.79rem", color: theme.colors.textSecondary, marginTop: 2 }}>
-            Refine real-time spectrum data.
-          </div> */}
+          <div style={{
+            fontSize: "15px",
+            fontWeight: 600,
+            color: theme.colors.primary,
+            fontFamily: theme.typography.fontFamily,
+            letterSpacing: "0.8px",
+            textTransform: "uppercase"
+          }}>Signal Filters</div>
         </div>
         <button
           type="button"
@@ -244,8 +257,9 @@ export default function SignalFiltersPanel({
                     padding: theme.spacing.sm,
                     borderRadius: theme.radius.sm,
                     border: `1px solid ${theme.colors.border}`,
-                    background: theme.colors.surface,
+                    background: theme.colors.surfaceAlt,
                     color: theme.colors.textPrimary,
+                    outline: "none",
                   }}
                 />
               </div>
@@ -260,8 +274,9 @@ export default function SignalFiltersPanel({
                     padding: theme.spacing.sm,
                     borderRadius: theme.radius.sm,
                     border: `1px solid ${theme.colors.border}`,
-                    background: theme.colors.surface,
+                    background: theme.colors.surfaceAlt,
                     color: theme.colors.textPrimary,
+                    outline: "none",
                   }}
                 />
               </div>
@@ -280,7 +295,7 @@ export default function SignalFiltersPanel({
                   style={{
                     borderRadius: theme.radius.sm,
                     border: `1px solid ${theme.colors.border}`,
-                    background: theme.colors.surface,
+                    background: theme.colors.surfaceAlt,
                     color: theme.colors.textPrimary,
                     padding: `${theme.spacing.sm} 0`,
                     fontSize: "0.78rem",
@@ -314,8 +329,9 @@ export default function SignalFiltersPanel({
               padding: theme.spacing.sm,
               borderRadius: theme.radius.sm,
               border: `1px solid ${theme.colors.border}`,
-              background: theme.colors.surface,
+              background: theme.colors.surfaceAlt,
               color: theme.colors.textPrimary,
+              outline: "none",
             }}
           >
             {MODULATION_OPTIONS.map((modulation) => (
@@ -335,8 +351,9 @@ export default function SignalFiltersPanel({
               padding: theme.spacing.sm,
               borderRadius: theme.radius.sm,
               border: `1px solid ${theme.colors.border}`,
-              background: theme.colors.surface,
+              background: theme.colors.surfaceAlt,
               color: theme.colors.textPrimary,
+              outline: "none",
             }}
           >
             {LOCATION_OPTIONS.map((location) => (
@@ -358,9 +375,10 @@ export default function SignalFiltersPanel({
             border: "none",
             background: theme.colors.primary,
             color: "#ffffff",
-            padding: `${theme.spacing.md} 0`,
+            padding: `${theme.spacing.sm} ${theme.spacing.md}`,
             fontWeight: 700,
             cursor: "pointer",
+            transition: "all 0.2s ease",
           }}
         >
           Apply Filters
@@ -372,10 +390,12 @@ export default function SignalFiltersPanel({
             flex: 1,
             borderRadius: theme.radius.md,
             border: `1px solid ${theme.colors.border}`,
-            background: theme.colors.surface,
+            background: theme.colors.surfaceAlt,
             color: theme.colors.textPrimary,
-            padding: `${theme.spacing.md} 0`,
+            padding: `${theme.spacing.sm} ${theme.spacing.md}`,
+            fontWeight: 700,
             cursor: "pointer",
+            transition: "all 0.2s ease",
           }}
         >
           Reset

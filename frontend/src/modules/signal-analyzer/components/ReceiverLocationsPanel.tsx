@@ -29,10 +29,17 @@ export default function ReceiverLocationsPanel({ height }: { height?: number | n
   }));
 
   return (
-    <Card style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, height: height ? height : "100%", minHeight: 0, overflow: "hidden", boxSizing: "border-box" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <div style={{ fontWeight: 800, color: theme.colors.primary }}>Receiver Locations</div>
-        <div style={{ color: theme.colors.textSecondary, fontSize: 12 }}>{`(${locations.length})`}</div>
+    <Card style={{ display: "flex", flexDirection: "column", gap: theme.spacing.xs, height: height ? `${height}px` : "100%", minHeight: 0, overflow: "hidden", boxSizing: "border-box", padding: 0 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 16px 4px 16px" }}>
+        <div style={{
+          fontWeight: 600,
+          fontSize: "15px",
+          color: theme.colors.primary,
+          fontFamily: theme.typography.fontFamily,
+          letterSpacing: "0.8px",
+          textTransform: "uppercase" as const
+        }}>Receiver Locations</div>
+        <div style={{ color: theme.colors.textSecondary, fontSize: 12, fontFamily: theme.typography.fontFamily }}>{`(${locations.length})`}</div>
       </div>
 
       <div style={{ flex: 1, minHeight: 0, position: "relative" }}>

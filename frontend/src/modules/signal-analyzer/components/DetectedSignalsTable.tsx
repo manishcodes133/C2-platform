@@ -261,18 +261,20 @@ function DetectedSignalsTable({ onSelectSignal, selectedId, signals }: Props) {
 
   const thStyle: React.CSSProperties = {
     textAlign: "left",
-    padding: "8px 10px",
-    borderBottom: `2px solid ${theme.colors.border}`,
-    fontWeight: 700,
-    fontSize: "0.78rem",
+    padding: "10px 12px",
+    borderBottom: `1px solid ${theme.colors.border}`,
+    fontWeight: 600,
+    fontSize: "12px",
     color: theme.colors.primary,
     whiteSpace: "nowrap",
-    background: theme.colors.surface,
+    background: theme.colors.surfaceAlt,
+    fontFamily: theme.typography.fontFamily,
+    letterSpacing: "0.5px",
   };
 
   const tdStyle = (selected: boolean): React.CSSProperties => ({
-    padding: "7px 10px",
-    fontSize: "0.80rem",
+    padding: "8px 12px",
+    fontSize: "12px",
     whiteSpace: "nowrap",
     color: selected ? "#ffffff" : theme.colors.textPrimary,
     borderBottom: `1px solid ${theme.colors.border}`,
@@ -304,30 +306,32 @@ function DetectedSignalsTable({ onSelectSignal, selectedId, signals }: Props) {
         <span
           style={{
             display: "inline-block",
-            width: 10,
-            height: 10,
+            width: 8,
+            height: 8,
             borderRadius: "50%",
-            background: "#22c55e",
-            boxShadow: "0 0 6px #22c55e",
+            background: theme.colors.success,
+            boxShadow: `0 0 6px ${theme.colors.success}`,
             flexShrink: 0,
           }}
         />
         <span
           style={{
-            fontWeight: 800,
-            fontSize: "0.95rem",
+            fontWeight: 600,
+            fontSize: "15px",
             color: theme.colors.primary,
-            letterSpacing: "0.04em",
-            textTransform: "uppercase",
+            fontFamily: theme.typography.fontFamily,
+            letterSpacing: "0.8px",
+            textTransform: "uppercase" as const,
           }}
         >
           Detected Signals
         </span>
         <span
           style={{
-            fontSize: "0.78rem",
+            fontSize: "11px",
             color: theme.colors.textSecondary,
-            fontWeight: 600,
+            fontWeight: 500,
+            fontFamily: theme.typography.fontFamily,
           }}
         >
           (Live Feed)
@@ -335,8 +339,9 @@ function DetectedSignalsTable({ onSelectSignal, selectedId, signals }: Props) {
         <span
           style={{
             marginLeft: "auto",
-            fontSize: "0.75rem",
+            fontSize: "11px",
             color: theme.colors.textSecondary,
+            fontFamily: theme.typography.fontFamily,
           }}
         >
           {signals.length} signals
@@ -398,7 +403,7 @@ function DetectedSignalsTable({ onSelectSignal, selectedId, signals }: Props) {
                       style={{
                         color: theme.colors.textSecondary,
                         fontFamily: "monospace",
-                        fontSize: "0.79rem",
+                        fontSize: "12px",
                       }}
                     >
                       {sig.time}
@@ -413,13 +418,14 @@ function DetectedSignalsTable({ onSelectSignal, selectedId, signals }: Props) {
                         alignItems: "center",
                         gap: 5,
                         padding: "2px 8px",
-                        borderRadius: 999,
-                        fontSize: "0.75rem",
+                        borderRadius: 4,
+                        fontSize: "10px",
                         fontWeight: 700,
                         background: `${accent}22`,
                         color: accent,
                         border: `1px solid ${accent}55`,
                         whiteSpace: "nowrap",
+                        fontFamily: theme.typography.fontFamily,
                       }}
                     >
                       {sig.type === "Drone Signal" && "🚁 "}
@@ -432,8 +438,9 @@ function DetectedSignalsTable({ onSelectSignal, selectedId, signals }: Props) {
                     <span
                       style={{
                         color: theme.colors.textSecondary,
-                        fontSize: "0.79rem",
-                        fontWeight: 600,
+                        fontSize: "12px",
+                        fontWeight: 500,
+                        fontFamily: theme.typography.fontFamily,
                       }}
                     >
                       {sig.band}
@@ -447,7 +454,7 @@ function DetectedSignalsTable({ onSelectSignal, selectedId, signals }: Props) {
                         color: theme.colors.textPrimary,
                         fontWeight: 600,
                         fontFamily: "monospace",
-                        fontSize: "0.80rem",
+                        fontSize: "12px",
                       }}
                     >
                       {sig.frequency}
@@ -456,7 +463,7 @@ function DetectedSignalsTable({ onSelectSignal, selectedId, signals }: Props) {
 
                   {/* Bandwidth */}
                   <td style={tdStyle(isSelected)}>
-                    <span style={{ color: theme.colors.textSecondary, fontSize: "0.79rem" }}>
+                    <span style={{ color: theme.colors.textSecondary, fontSize: "12px", fontFamily: "monospace" }}>
                       {sig.bandwidth}
                     </span>
                   </td>
@@ -467,7 +474,8 @@ function DetectedSignalsTable({ onSelectSignal, selectedId, signals }: Props) {
                       style={{
                         color: "#38bdf8",
                         fontWeight: 600,
-                        fontSize: "0.79rem",
+                        fontSize: "12px",
+                        fontFamily: theme.typography.fontFamily,
                       }}
                     >
                       {sig.modulation}
@@ -480,7 +488,8 @@ function DetectedSignalsTable({ onSelectSignal, selectedId, signals }: Props) {
                       style={{
                         color: theme.colors.textPrimary,
                         fontWeight: 600,
-                        fontSize: "0.79rem",
+                        fontSize: "12px",
+                        fontFamily: theme.typography.fontFamily,
                       }}
                     >
                       {sig.identification}
@@ -492,7 +501,8 @@ function DetectedSignalsTable({ onSelectSignal, selectedId, signals }: Props) {
                     <span
                       style={{
                         color: theme.colors.textSecondary,
-                        fontSize: "0.79rem",
+                        fontSize: "12px",
+                        fontFamily: theme.typography.fontFamily,
                       }}
                     >
                       {sig.receiver}
@@ -506,7 +516,7 @@ function DetectedSignalsTable({ onSelectSignal, selectedId, signals }: Props) {
                         color: strengthColor(sig.strengthDbm),
                         fontWeight: 700,
                         fontFamily: "monospace",
-                        fontSize: "0.80rem",
+                        fontSize: "12px",
                       }}
                     >
                       {sig.strength}
@@ -519,7 +529,7 @@ function DetectedSignalsTable({ onSelectSignal, selectedId, signals }: Props) {
                       style={{
                         color: theme.colors.textSecondary,
                         fontFamily: "monospace",
-                        fontSize: "0.77rem",
+                        fontSize: "12px",
                       }}
                     >
                       {sig.gpsCoordinates}

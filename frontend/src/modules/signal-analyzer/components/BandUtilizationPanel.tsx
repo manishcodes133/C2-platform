@@ -11,26 +11,28 @@ export default function BandUtilizationPanel({ data }: Props) {
   const { theme } = useTheme();
 
   return (
-    <Card style={{ padding: "16px", height: "100%" }}>
+    <Card style={{ height: "100%" }}>
       {/* Title */}
       <div style={{ marginBottom: 16 }}>
         <span
           style={{
-            fontWeight: 800,
-            fontSize: "0.95rem",
+            fontWeight: 600,
+            fontSize: "15px",
             color: theme.colors.primary,
-            letterSpacing: "0.04em",
-            textTransform: "uppercase",
+            fontFamily: theme.typography.fontFamily,
+            letterSpacing: "0.8px",
+            textTransform: "uppercase" as const,
           }}
         >
           Band Utilization
         </span>
         <span
           style={{
-            fontSize: "0.78rem",
+            fontSize: "11px",
             color: theme.colors.textSecondary,
             marginLeft: 6,
-            fontWeight: 600,
+            fontWeight: 500,
+            fontFamily: theme.typography.fontFamily,
           }}
         >
           (Last 24 Hours)
@@ -53,10 +55,11 @@ export default function BandUtilizationPanel({ data }: Props) {
               <span
                 style={{
                   width: 32,
-                  fontSize: "0.78rem",
+                  fontSize: "12px",
                   fontWeight: 700,
                   color: item.color,
                   flexShrink: 0,
+                  fontFamily: theme.typography.fontFamily,
                 }}
               >
                 {item.band}
@@ -66,8 +69,8 @@ export default function BandUtilizationPanel({ data }: Props) {
               <div
                 style={{
                   flex: 1,
-                  height: 8,
-                  borderRadius: 4,
+                  height: 6,
+                  borderRadius: theme.radius.sm,
                   background: theme.colors.border,
                   overflow: "hidden",
                 }}
@@ -77,7 +80,7 @@ export default function BandUtilizationPanel({ data }: Props) {
                   style={{
                     width: `${item.pct}%`,
                     height: "100%",
-                    borderRadius: 4,
+                    borderRadius: theme.radius.sm,
                     background: item.color,
                     transition: "width 0.4s ease",
                   }}
@@ -88,10 +91,11 @@ export default function BandUtilizationPanel({ data }: Props) {
                 style={{
                   width: 36,
                   textAlign: "right",
-                  fontSize: "0.78rem",
+                  fontSize: "12px",
                   fontWeight: 700,
                   color: theme.colors.textPrimary,
                   flexShrink: 0,
+                  fontFamily: "monospace",
                 }}
               >
                 {item.pct}%

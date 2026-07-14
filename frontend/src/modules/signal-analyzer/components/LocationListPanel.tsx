@@ -19,22 +19,29 @@ export default function LocationListPanel({ height }: { height?: number | null }
   }, [fetch]);
 
   return (
-    <Card style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, height: height ? height : "100%", minHeight: 0, overflow: "hidden" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <div style={{ fontWeight: 800, color: theme.colors.primary }}>Location List</div>
-        <div style={{ color: theme.colors.textSecondary, fontSize: 12 }}>{`Show ${locations.length}`}</div>
+    <Card style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, height: height ? `${height}px` : "100%", minHeight: 0, overflow: "hidden", boxSizing: "border-box", padding: 0 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 16px 4px 16px" }}>
+        <div style={{
+          fontWeight: 600,
+          fontSize: "15px",
+          color: theme.colors.primary,
+          fontFamily: theme.typography.fontFamily,
+          letterSpacing: "0.8px",
+          textTransform: "uppercase" as const
+        }}>Location List</div>
+        <div style={{ color: theme.colors.textSecondary, fontSize: 12, fontFamily: theme.typography.fontFamily }}>{`(${locations.length})`}</div>
       </div>
 
-      <div style={{ overflowY: "auto", flex: 1, minHeight: 0, paddingRight: 4 }}>
+      <div className="tactical-scroll" style={{ overflowY: "auto", flex: 1, minHeight: 0, padding: "0 16px 16px 16px" }}>
         {loading ? (
-          <div style={{ padding: theme.spacing.md, color: theme.colors.textSecondary, textAlign: "center" }}>Loading receivers...</div>
+          <div style={{ padding: theme.spacing.md, color: theme.colors.textSecondary, textAlign: "center", fontFamily: theme.typography.fontFamily }}>Loading receivers...</div>
         ) : error ? (
-          <div style={{ padding: theme.spacing.md, color: theme.colors.textSecondary, textAlign: "center" }}>Unable to load receivers.</div>
+          <div style={{ padding: theme.spacing.md, color: theme.colors.textSecondary, textAlign: "center", fontFamily: theme.typography.fontFamily }}>Unable to load receivers.</div>
         ) : locations.length === 0 ? (
-          <div style={{ padding: theme.spacing.md, color: theme.colors.textSecondary, textAlign: "center" }}>No receivers available.</div>
+          <div style={{ padding: theme.spacing.md, color: theme.colors.textSecondary, textAlign: "center", fontFamily: theme.typography.fontFamily }}>No receivers available.</div>
         ) : (
           <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: theme.spacing.sm }}>
-            {locations.map((loc, idx) => {
+            {locations.map((loc) => {
               const isSelected = selectedId === loc.id;
               const isOnline = loc.status === "ONLINE" || loc.status === "CONNECTED";
               return (
@@ -51,30 +58,32 @@ export default function LocationListPanel({ height }: { height?: number | null }
                     padding: theme.spacing.sm,
                     borderRadius: theme.radius.sm,
                     border: `1px solid ${isSelected ? theme.colors.primary : theme.colors.border}`,
-                    background: isSelected ? theme.colors.primaryLight ?? theme.colors.surface : theme.colors.surface,
+                    background: isSelected ? `${theme.colors.primary}22` : theme.colors.surfaceAlt,
                     cursor: "pointer",
                     transition: "all 0.2s ease",
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <div style={{ fontWeight: 700, color: theme.colors.textPrimary }}>{loc.name}</div>
+                    <div style={{ fontWeight: 600, color: theme.colors.textPrimary, fontFamily: theme.typography.fontFamily, fontSize: "13px" }}>{loc.name}</div>
                     <div
                       style={{
-                        fontSize: "0.75em",
-                        fontWeight: 600,
+                        fontSize: "10px",
+                        fontWeight: 700,
                         padding: "2px 6px",
                         borderRadius: 4,
-                        backgroundColor: isOnline ? "#22c55e20" : "#94a3b820",
-                        color: isOnline ? "#22c55e" : "#94a3b8",
+                        backgroundColor: isOnline ? "rgba(0, 255, 156, 0.12)" : "rgba(148, 163, 184, 0.12)",
+                        color: isOnline ? theme.colors.success : theme.colors.textSecondary,
+                        border: `1px solid ${isOnline ? theme.colors.success + "44" : "rgba(148, 163, 184, 0.3)"}`,
+                        fontFamily: theme.typography.fontFamily,
                       }}
                     >
                       {isOnline ? "ONLINE" : "OFFLINE"}
                     </div>
                   </div>
 
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8em", color: theme.colors.textSecondary }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: theme.colors.textSecondary, fontFamily: theme.typography.fontFamily }}>
                     <div>{loc.receiver_type || "UNKNOWN"}</div>
-                    <div>{loc.latitude.toFixed(4)}°, {loc.longitude.toFixed(4)}°</div>
+                    <div style={{ fontFamily: "monospace" }}>{loc.latitude.toFixed(4)}°, {loc.longitude.toFixed(4)}°</div>
                   </div>
                 </li>
               );

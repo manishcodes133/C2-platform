@@ -16,9 +16,11 @@ export default function FilterSection({
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          fontWeight: 700,
+          fontFamily: theme.typography.fontFamily,
+          fontWeight: 600,
           color: theme.colors.textPrimary,
-          fontSize: "0.95rem",
+          fontSize: "13px",
+          letterSpacing: "0.3px",
         }}
       >
         {title}
