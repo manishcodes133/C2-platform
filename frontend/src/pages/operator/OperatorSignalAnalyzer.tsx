@@ -658,7 +658,7 @@ export default function OperatorSignalAnalyzerPage() {
     <AppLayout>
       <PageContainer title="SIGNAL ANALYZER">
         <div className="osa-layout-grid">
-            <div style={{ position: "sticky", top: 0 }}>
+          <div style={{ position: "sticky", top: 0 }}>
             <SignalFiltersPanel
               filters={filters}
               onApply={applyFilters}
