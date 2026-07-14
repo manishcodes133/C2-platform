@@ -20,6 +20,7 @@ const CrfsLivePage = lazy(() => import("./pages/CrfsLivePage"));
 const JammerControlPage = lazy(() => import("./pages/JammerControlPage"));
 const GeospatialSourcesPage = lazy(() => import("./pages/admin/GeospatialSourcesPage"));
 const GeofenceManagementPage = lazy(() => import("./pages/admin/GeofenceManagementPage"));
+const ElectricFencePage = lazy(() => import("./pages/operator/ElectricFencePage"));
 const TelecomIntelligencePage = lazy(() => import("./pages/TelecomIntelligencePage"));
 const DFIntelligencePage = lazy(() => import("./pages/operator/DFIntelligencePage"));
 const DeviceSelectorPage = lazy(() => import("./pages/operator/DeviceSelectorPage"));
@@ -34,9 +35,6 @@ const ThreatScreen  = lazy(() => import("./pages/operator/screens/ThreatScreen")
 const ForbiddenPage = lazy(() => import("./pages/ForbiddenPage"));
 const VMSDashboardPage = lazy(() => import("./modules/vms/pages/VMSDashboardPage"));
 const VMSDiagnosticsPage = lazy(() => import("./modules/vms/pages/VMSDiagnosticsPage"));
-
-// PIDS — Perimeter Intrusion Detection System (single workspace, tabs inside)
-const PIDSWorkspacePage = lazy(() => import("./modules/pids/pages/PIDSWorkspacePage"));
 
 const AlertDashboard = lazy(() => import("./features/alertPanel/pages/AlertDashboard"));
 const ReportingDashboard = lazy(
@@ -172,16 +170,6 @@ export default function App() {
               }
             />
 
-            {/* Perimeter Intrusion Detection System — single workspace */}
-            <Route
-              path="/pids"
-              element={
-                <ProtectedRoute requiredRoles={["ADMIN", "OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                  <PIDSWorkspacePage />
-                </ProtectedRoute>
-              }
-            />
-
 
             <Route
               path="/operator"
@@ -240,6 +228,15 @@ export default function App() {
               element={
                 <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                   <OperatorMapPage />
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/operator/electric-fence"
+              element={
+                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+                  <ElectricFencePage />
                 </ProtectedRoute>
               }
             />

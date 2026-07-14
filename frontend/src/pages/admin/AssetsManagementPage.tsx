@@ -20,6 +20,14 @@ import {
   updateDirectionFinderProfile,
   type DirectionFinderProfileRecord,
 } from "../../api/directionFinders";
+
+import {
+  createElectricFenceProfile,
+  getElectricFenceProfiles,
+  updateElectricFenceProfile,
+  type ElectricFenceProfileRecord,
+} from "../../api/electricFences";
+
 import {
   ASSET_TYPE_OPTIONS,
   kmInputToMeters,
@@ -89,6 +97,7 @@ export default function AssetsManagementPage() {
   const [assets, setAssets] = useState<AssetRecord[]>([]);
   const [directionFinderProfiles, setDirectionFinderProfiles] = useState<DirectionFinderProfileRecord[]>([]);
   const [jammerProfiles, setJammerProfiles] = useState<JammerProfileRecord[]>([]);
+  const [electricFenceProfiles, setElectricFenceProfiles] = useState<ElectricFenceProfileRecord[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -100,6 +109,7 @@ export default function AssetsManagementPage() {
   const isVehicleSelected = assetType === "VEHICLE";
   const isRadarSelected = assetType === "RADAR";
   const isSignalAnalyzerSelected = assetType === "SIGNAL_ANALYZER";
+  const isElectricFenceSelected = assetType === "ELECTRIC_FENCE";
 
   // Signal Analyzer specific fields
   const [signalSource, setSignalSource] = useState("Streamer");
@@ -117,6 +127,14 @@ export default function AssetsManagementPage() {
   const [rangeM, setRangeM] = useState("");
   const [bearingDeg, setBearingDeg] = useState("");
   const [fovDeg, setFovDeg] = useState("");
+
+  // Electric Fence fields
+  const [electricFenceStatus, setElectricFenceStatus] = useState("ACTIVE");
+  const [electricFenceRangeM, setElectricFenceRangeM] = useState("");
+  const [electricFenceLatitude, setElectricFenceLatitude] = useState("");
+  const [electricFenceLongitude, setElectricFenceLongitude] = useState("");
+  const [electricFenceIpAddress, setElectricFenceIpAddress] = useState("");
+  const [electricFencePort, setElectricFencePort] = useState("");
 
   // Direction Finder fields
   const [dfManufacturer, setDfManufacturer] = useState("");
@@ -195,6 +213,9 @@ export default function AssetsManagementPage() {
   const [editingJammerRfMaxMhz, setEditingJammerRfMaxMhz] = useState("");
   const [editingJammerSecurityClassification, setEditingJammerSecurityClassification] = useState("");
 
+  const [editingElectricFenceIpAddress, setEditingElectricFenceIpAddress] = useState("");
+  const [editingElectricFencePort, setEditingElectricFencePort] = useState("");
+
   const [savingAssetId, setSavingAssetId] = useState<string | null>(null);
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
 
@@ -205,18 +226,22 @@ export default function AssetsManagementPage() {
 
   const jammerProfileByAssetId = useMemo(() => mapProfilesByAssetId(jammerProfiles), [jammerProfiles]);
 
+  const electricFenceProfileByAssetId = useMemo(() => mapProfilesByAssetId(electricFenceProfiles), [electricFenceProfiles]);
+
   const loadAssets = async () => {
     try {
       setLoading(true);
       setError(null);
-      const [assetsResponse, directionFinderProfilesResponse, jammerProfilesResponse] = await Promise.all([
+      const [assetsResponse, directionFinderProfilesResponse, jammerProfilesResponse, electricFenceProfilesResponse] = await Promise.all([
         getAssets(),
         getDirectionFinderProfiles(),
         getJammerProfiles(),
+        getElectricFenceProfiles(),
       ]);
       setAssets(assetsResponse.data);
       setDirectionFinderProfiles(directionFinderProfilesResponse.data);
       setJammerProfiles(jammerProfilesResponse.data);
+      setElectricFenceProfiles(electricFenceProfilesResponse.data);
     } catch {
       setError("Failed to load assets.");
     } finally {
@@ -250,6 +275,11 @@ export default function AssetsManagementPage() {
     setPort("");
     setSignalAnalyzerStatus("ACTIVE");
     setOperatorId("");
+
+    setElectricFenceStatus("ACTIVE");
+    setElectricFenceRangeM("");
+    setElectricFenceIpAddress("");
+    setElectricFencePort("");
 
     setDfManufacturer("");
     setdfNetworkNodeId("");
@@ -316,6 +346,11 @@ export default function AssetsManagementPage() {
         ])
       ) {
         setError("Jammer fields are mandatory.");
+        return;
+      }
+    } else if (isElectricFenceSelected) {
+      if (!validateRequired([electricFenceIpAddress, electricFencePort])) {
+        setError("Electric Fence fields are mandatory.");
         return;
       }
     } else if (isC2Selected && !validateRequired([heightM, bearingDeg, fovDeg])) {
@@ -456,6 +491,18 @@ export default function AssetsManagementPage() {
           await deleteAsset(createdAsset.data.id);
           throw new Error("Failed to add jammer configuration.");
         }
+      } else if (isElectricFenceSelected) {
+        try {
+          await createElectricFenceProfile({
+            asset_id: createdAsset.data.id,
+            ip_address: electricFenceIpAddress.trim(),
+            port: Number(electricFencePort),
+            range_m: kmInputToMeters(electricFenceRangeM),
+          });
+        } catch {
+          await deleteAsset(createdAsset.data.id);
+          throw new Error("Failed to add electric fence configuration.");
+        }
       }
 
       setSuccess("Asset added successfully.");
@@ -481,6 +528,8 @@ export default function AssetsManagementPage() {
     }
 
     const jammerProfile = jammerProfileByAssetId[asset.id];
+
+    const electricFenceProfile = electricFenceProfileByAssetId[asset.id];
 
     setEditingAssetId(asset.id);
     setEditingName(asset.name);
@@ -535,6 +584,9 @@ export default function AssetsManagementPage() {
     );
     setEditingJammerSecurityClassification(jammerProfile?.security_classification ?? "");
 
+    setEditingElectricFenceIpAddress(electricFenceProfile?.ip_address ?? "");
+    setEditingElectricFencePort(electricFenceProfile?.port !== undefined && electricFenceProfile?.port !== null ? String(electricFenceProfile.port) : "");
+
     setError(null);
     setSuccess(null);
   };
@@ -575,6 +627,9 @@ export default function AssetsManagementPage() {
     setEditingJammerRfMinMhz("");
     setEditingJammerRfMaxMhz("");
     setEditingJammerSecurityClassification("");
+
+    setEditingElectricFenceIpAddress("");
+    setEditingElectricFencePort("");
   };
 
   const handleSaveAsset = async (assetId: string) => {
@@ -621,6 +676,16 @@ export default function AssetsManagementPage() {
         ])
       ) {
         setError("Jammer fields are mandatory.");
+        return;
+      }
+    } else if (isElectricFenceSelected) {
+      if (
+        !validateRequired([
+          editingElectricFenceIpAddress,
+          editingElectricFencePort,
+        ])
+      ) {
+        setError("Electric Fence IP Address and Port are mandatory.");
         return;
       }
     } else if (!validateRequired([editingHeightM, editingBearingDeg, editingFovDeg])) {
@@ -739,7 +804,22 @@ export default function AssetsManagementPage() {
             security_classification: editingJammerSecurityClassification.trim(),
           });
         }
+      } else if (isElectricFenceSelected) {
+        const existingProfile = electricFenceProfileByAssetId[assetId];
+        if (existingProfile) {
+          await updateElectricFenceProfile(existingProfile.id, {
+            ip_address: editingElectricFenceIpAddress.trim(),
+            port: Number(editingElectricFencePort),
+          });
+        } else {
+          await createElectricFenceProfile({
+            asset_id: assetId,
+            ip_address: editingElectricFenceIpAddress.trim(),
+            port: Number(editingElectricFencePort),
+          });
+        }
       }
+
 
       setSuccess("Asset updated successfully.");
       cancelEdit();
@@ -931,6 +1011,14 @@ export default function AssetsManagementPage() {
                 </>
               )}
 
+              {/* ELECTRIC FENCE */}
+              {isElectricFenceSelected && (
+                <>
+                <FloatingInput label="IP Address*" value={electricFenceIpAddress} onChange={(e: any) => setElectricFenceIpAddress(e.target.value)} />
+                <FloatingInput type="number" label="Port*" value={electricFencePort} onChange={(e: any) => setElectricFencePort(e.target.value)} />
+                </>
+              )}
+
               {/* SIGNAL ANALYZER */}
               {isSignalAnalyzerSelected && (
                 <>
@@ -976,7 +1064,7 @@ export default function AssetsManagementPage() {
               )}
 
               {/* C2 NODE */}
-              {!isDirectionFinderSelected && !isJammerSelected && !isVehicleSelected && !isSignalAnalyzerSelected && (
+              {!isDirectionFinderSelected && !isJammerSelected && !isVehicleSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected && (
                 <>
                   <select value={c2Status} onChange={(e) => setC2Status(e.target.value)}>
                     <option value="ACTIVE">ACTIVE</option>
@@ -1077,6 +1165,11 @@ export default function AssetsManagementPage() {
                         <th style={thStyle(theme)}>RF Max MHz</th>
                         <th style={thStyle(theme)}>Security</th>
                       </>
+                    ) : isElectricFenceSelected ? (
+                      <>
+                        <th style={thStyle(theme)}>IP Address</th>
+                        <th style={thStyle(theme)}>Port</th>
+                      </>
                     ) : isSignalAnalyzerSelected ? (
                       <>
                         <th style={thStyle(theme)}>Signal Source</th>
@@ -1135,6 +1228,13 @@ export default function AssetsManagementPage() {
                           <td style={tdStyle(theme)}>{jammerProfileByAssetId[asset.id]?.rf_coverage_min_mhz ?? "-"}</td>
                           <td style={tdStyle(theme)}>{jammerProfileByAssetId[asset.id]?.rf_coverage_max_mhz ?? "-"}</td>
                           <td style={tdStyle(theme)}>{jammerProfileByAssetId[asset.id]?.security_classification ?? "-"}</td>
+                        </>
+                      )}
+
+                      {isElectricFenceSelected && (
+                        <>
+                          <td style={tdStyle(theme)}>{electricFenceProfileByAssetId[asset.id]?.ip_address ?? "-"}</td>
+                          <td style={tdStyle(theme)}>{electricFenceProfileByAssetId[asset.id]?.port ?? "-"}</td>
                         </>
                       )}
 
@@ -1254,6 +1354,15 @@ export default function AssetsManagementPage() {
                     <option value="INACTIVE">INACTIVE</option>
                   </select>
                 )}
+
+                {/* ELECTRIC FENCE */}
+                {isElectricFenceSelected && (
+                  <>
+                    <FloatingInput label="IP Address*" value={editingElectricFenceIpAddress} onChange={(e: any) => setEditingElectricFenceIpAddress(e.target.value)} />
+                    <FloatingInput type="number" label="Port*" value={editingElectricFencePort} onChange={(e: any) => setEditingElectricFencePort(e.target.value)} />
+                  </>
+                )}
+                
 
                 {/* SIGNAL ANALYZER */}
                 {isSignalAnalyzerSelected && (

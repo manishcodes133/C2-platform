@@ -13,7 +13,7 @@ import {
   Antenna, Truck,
   Bell, ScanLine, Crosshair,
   BarChart3,
-  ShieldAlert,
+  Shield,
 } from "lucide-react";
 
 type SidebarProps = {
@@ -246,6 +246,7 @@ export default function Sidebar({
             {navItem("/operator/dashboard", "Operator Dashboard", Radio)}
             {navItem("/operator/alerts", "Alerts", Bell)}
             {navItem("/operator/map", "Tactical Map", Map)}
+            {navItem("/operator/electric-fence", "Electric Fence", Shield)}
             {navItem("/operator/signal-analyzer", "Signal Analyzer", Signal)}
             {navItem("/operator/reporting", "Reporting Dashboard", BarChart3)}
             {navItem("/vms/dashboard", "Video Management", Radio)}
@@ -266,8 +267,6 @@ export default function Sidebar({
  
         {hasPermission("jammer:write") &&
           navItem("/jammer/control", "Jammer Control", Zap)}
-
-        {navItem("/pids", "Perimeter Security", ShieldAlert)}
       </div>
     </div>
   );
