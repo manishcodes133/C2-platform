@@ -35,7 +35,7 @@ const ThreatScreen  = lazy(() => import("./pages/operator/screens/ThreatScreen")
 const ForbiddenPage = lazy(() => import("./pages/ForbiddenPage"));
 const VMSDashboardPage = lazy(() => import("./modules/vms/pages/VMSDashboardPage"));
 const VMSDiagnosticsPage = lazy(() => import("./modules/vms/pages/VMSDiagnosticsPage"));
-
+const PIDSWorkspacePage = lazy(() => import("./modules/pids/pages/PIDSWorkspacePage"));
 const AlertDashboard = lazy(() => import("./features/alertPanel/pages/AlertDashboard"));
 const ReportingDashboard = lazy(
   () => import("./features/reporting/pages/ReportingDashboard")
@@ -170,6 +170,14 @@ export default function App() {
               }
             />
 
+            <Route
+              path="/pids"
+              element={
+                <ProtectedRoute requiredRoles={["ADMIN", "OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                  <PIDSWorkspacePage />
+                </ProtectedRoute>
+              }
+            />
 
             <Route
               path="/operator"
