@@ -736,6 +736,52 @@ class DirectionFinderProfileRead(DirectionFinderProfileBase):
 
     model_config = ConfigDict(from_attributes=True)
 
+class ElectricFenceProfileBase(BaseModel):
+    asset_id: uuid.UUID
+    ip_address: str
+    port: int = Field(ge=1, le=65535)
+    firmware_version: Literal["old", "new"] = "new"
+
+
+class ElectricFenceProfileCreate(ElectricFenceProfileBase):
+    pass
+
+
+class ElectricFenceProfileUpdate(BaseModel):
+    ip_address: str | None = None
+    port: int | None = Field(default=None, ge=1, le=65535)
+    firmware_version: Literal["old", "new"] | None = None
+
+
+class ElectricFenceProfileRead(ElectricFenceProfileBase):
+    id: uuid.UUID
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+class ElectricFenceStatusRead(BaseModel):
+    asset_id: uuid.UUID
+    vret: int | None = None
+    vout: int | None = None
+    sv: int | None = None
+    btv: int | None = None
+    mains: int | None = None
+    enc: int | None = None
+    lid: int | None = None
+    sync: int | None = None
+    temp: float | None = None
+    intr: int | None = None
+    fence: int | None = None
+    gd1: int | None = None
+    gd2: int | None = None
+    sen1: int | None = None
+    sen2: int | None = None
+    sen3: int | None = None
+    sen4: int | None = None
+    last_polled_at: datetime | None = None
+
+    model_config = ConfigDict(from_attributes=True)
 
 class SmsNodeConnectRequest(BaseModel):
     metrics: dict[str, Any] = Field(default_factory=dict)

@@ -49,6 +49,9 @@ from app.routers import (
     crfs_router,
     decodio_router,
     direction_finder_router,
+    electric_fence_router,
+    electric_fence_status_router,
+    electric_fence_command_router,
     geospatial_router,
     jammer_control_router,
     jammer_router,
@@ -158,6 +161,9 @@ app.include_router(audit_router.router)
 app.include_router(jammer_router.router)
 app.include_router(jammer_control_router.router)
 app.include_router(direction_finder_router.router)
+app.include_router(electric_fence_router.router)
+app.include_router(electric_fence_status_router.router)
+app.include_router(electric_fence_command_router.router)
 app.include_router(sms_router.router)
 app.include_router(telecom_router.router)
 app.include_router(tcp_listener_router.router)
@@ -812,7 +818,7 @@ async def startup_services() -> None:
 
         print("Initial camera sync:", result)
 
-
+    from app.services.electric_fence_poller import electric_fence_poll_loop
     
     
     # 🔥 START background tasks (continue even if some fail)
@@ -823,6 +829,7 @@ async def startup_services() -> None:
     _start_background_task(redis_consumer_loop(), "redis_consumer_loop")
     _start_background_task(health_monitor_loop(), "health_monitor_loop")
     _start_background_task(db_writer_loop(), "db_writer_loop")
+    _start_background_task(electric_fence_poll_loop(), "electric_fence_poll_loop")
 
     try:
         from app.services.radar.radar_repository import radar_repository

@@ -135,6 +135,7 @@ export default function AssetsManagementPage() {
   const [electricFenceLongitude, setElectricFenceLongitude] = useState("");
   const [electricFenceIpAddress, setElectricFenceIpAddress] = useState("");
   const [electricFencePort, setElectricFencePort] = useState("");
+  const [electricFenceFirmware, setElectricFenceFirmware] = useState("new");
 
   // Direction Finder fields
   const [dfManufacturer, setDfManufacturer] = useState("");
@@ -215,6 +216,7 @@ export default function AssetsManagementPage() {
 
   const [editingElectricFenceIpAddress, setEditingElectricFenceIpAddress] = useState("");
   const [editingElectricFencePort, setEditingElectricFencePort] = useState("");
+  const [editingElectricFenceFirmware, setEditingElectricFenceFirmware] = useState("");
 
   const [savingAssetId, setSavingAssetId] = useState<string | null>(null);
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
@@ -280,6 +282,7 @@ export default function AssetsManagementPage() {
     setElectricFenceRangeM("");
     setElectricFenceIpAddress("");
     setElectricFencePort("");
+    setElectricFenceFirmware("");
 
     setDfManufacturer("");
     setdfNetworkNodeId("");
@@ -497,7 +500,7 @@ export default function AssetsManagementPage() {
             asset_id: createdAsset.data.id,
             ip_address: electricFenceIpAddress.trim(),
             port: Number(electricFencePort),
-            range_m: kmInputToMeters(electricFenceRangeM),
+            firmware_version: electricFenceFirmware,
           });
         } catch {
           await deleteAsset(createdAsset.data.id);
@@ -586,6 +589,7 @@ export default function AssetsManagementPage() {
 
     setEditingElectricFenceIpAddress(electricFenceProfile?.ip_address ?? "");
     setEditingElectricFencePort(electricFenceProfile?.port !== undefined && electricFenceProfile?.port !== null ? String(electricFenceProfile.port) : "");
+    setEditingElectricFenceFirmware(electricFenceProfile?.firmware_version ?? "new");
 
     setError(null);
     setSuccess(null);
@@ -630,6 +634,7 @@ export default function AssetsManagementPage() {
 
     setEditingElectricFenceIpAddress("");
     setEditingElectricFencePort("");
+    setEditingElectricFenceFirmware("");
   };
 
   const handleSaveAsset = async (assetId: string) => {
@@ -810,12 +815,14 @@ export default function AssetsManagementPage() {
           await updateElectricFenceProfile(existingProfile.id, {
             ip_address: editingElectricFenceIpAddress.trim(),
             port: Number(editingElectricFencePort),
+            firmware_version: editingElectricFenceFirmware,
           });
         } else {
           await createElectricFenceProfile({
             asset_id: assetId,
             ip_address: editingElectricFenceIpAddress.trim(),
             port: Number(editingElectricFencePort),
+            firmware_version: editingElectricFenceFirmware,
           });
         }
       }
@@ -1016,6 +1023,14 @@ export default function AssetsManagementPage() {
                 <>
                 <FloatingInput label="IP Address*" value={electricFenceIpAddress} onChange={(e: any) => setElectricFenceIpAddress(e.target.value)} />
                 <FloatingInput type="number" label="Port*" value={electricFencePort} onChange={(e: any) => setElectricFencePort(e.target.value)} />
+                <select
+                  value={electricFenceFirmware}
+                  onChange={(e) => setElectricFenceFirmware(e.target.value)}
+                  style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface }}
+                >
+                  <option value="new">New Firmware</option>
+                  <option value="old">Old Firmware</option>
+                </select>
                 </>
               )}
 
@@ -1169,6 +1184,7 @@ export default function AssetsManagementPage() {
                       <>
                         <th style={thStyle(theme)}>IP Address</th>
                         <th style={thStyle(theme)}>Port</th>
+                        <th style={thStyle(theme)}>Firmware</th>
                       </>
                     ) : isSignalAnalyzerSelected ? (
                       <>
@@ -1235,6 +1251,7 @@ export default function AssetsManagementPage() {
                         <>
                           <td style={tdStyle(theme)}>{electricFenceProfileByAssetId[asset.id]?.ip_address ?? "-"}</td>
                           <td style={tdStyle(theme)}>{electricFenceProfileByAssetId[asset.id]?.port ?? "-"}</td>
+                          <td style={tdStyle(theme)}>{electricFenceProfileByAssetId[asset.id]?.firmware_version ?? "-"}</td>
                         </>
                       )}
 
@@ -1360,6 +1377,14 @@ export default function AssetsManagementPage() {
                   <>
                     <FloatingInput label="IP Address*" value={editingElectricFenceIpAddress} onChange={(e: any) => setEditingElectricFenceIpAddress(e.target.value)} />
                     <FloatingInput type="number" label="Port*" value={editingElectricFencePort} onChange={(e: any) => setEditingElectricFencePort(e.target.value)} />
+                    <select
+                      value={editingElectricFenceFirmware}
+                      onChange={(e) => setEditingElectricFenceFirmware(e.target.value)}
+                      style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface }}
+                    >
+                      <option value="new">New Firmware</option>
+                      <option value="old">Old Firmware</option>
+                    </select>
                   </>
                 )}
                 
