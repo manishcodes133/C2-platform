@@ -38,10 +38,14 @@ const VMSDiagnosticsPage = lazy(() => import("./modules/vms/pages/VMSDiagnostics
 // PIDS — Perimeter Intrusion Detection System (single workspace, tabs inside)
 const PIDSWorkspacePage = lazy(() => import("./modules/pids/pages/PIDSWorkspacePage"));
 
+const AlertOverviewDashboard = lazy(
+  () => import("./features/alertPanel/pages/AlertOverviewDashboard")
+);
 const AlertDashboard = lazy(() => import("./features/alertPanel/pages/AlertDashboard"));
 const ReportingDashboard = lazy(
   () => import("./features/reporting/pages/ReportingDashboard")
 );
+
 
 const CreateReportPage = lazy(
   () => import("./features/reporting/pages/CreateReportPage")
@@ -202,13 +206,13 @@ export default function App() {
             />
 
             <Route
-              path="/operator/dashboard"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
-                  <OperatorUnifiedDashboardPage />
-                </ProtectedRoute>
-              }
-            />
+  path="/operator/dashboard"
+  element={
+    <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+      <AlertOverviewDashboard />
+    </ProtectedRoute>
+  }
+/>
             <Route
               path="/operator/simulation"
               element={
@@ -270,6 +274,7 @@ export default function App() {
     </ProtectedRoute>
   }
 />
+
 
 
 <Route

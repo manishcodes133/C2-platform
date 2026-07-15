@@ -30,20 +30,7 @@ export default function SeverityChart({ data = [] }: { data: SeverityItem[] }) {
   }, [safeData, total]);
 
   return (
-    <div
-      style={{
-        borderRadius: 16,
-        border: `1px solid ${theme.colors.border}`,
-        background: isDark
-          ? "linear-gradient(180deg, rgba(15,30,48,0.96), rgba(8,20,34,0.96))"
-          : theme.colors.surface,
-        padding: 16,
-        minHeight: 300,
-        boxShadow: isDark
-          ? "0 18px 45px rgba(0,0,0,0.28)"
-          : "0 12px 32px rgba(15,23,42,0.08)",
-      }}
-    >
+    <>
       <div
         style={{
           color: theme.colors.textPrimary,
@@ -208,6 +195,6 @@ export default function SeverityChart({ data = [] }: { data: SeverityItem[] }) {
           </div>
         )}
       </div>
-    </div>
+    </>
   );
 }

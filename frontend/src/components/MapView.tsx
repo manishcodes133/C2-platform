@@ -123,6 +123,10 @@ import type { DroneTarget } from "../features/anti-drone/useAntiDroneData";
 
 import { RADAR_COLORS } from "../features/anti-drone/radar/useMultiRadar";
 
+import AssetMapFilterSidebar from "./AssetMapFilterSidebar";
+
+
+
 const ASSET_ICON_COLOR_OVERRIDES_KEY =
   "ui.operator.map.assetIconColorOverrides";
 
@@ -1405,7 +1409,7 @@ export default function MapView({
 
 
   const { latestBySystem, systemIds, selectedSystems } = useDFContext();
-
+const [isDark, setIsDark] = useState(false);
   const { mode } = useTheme();
   const defaultCenter = DELHI_CENTER;
   const [blinkOn, setBlinkOn] = useState(true);
@@ -1426,6 +1430,18 @@ export default function MapView({
     null,
   );
   const [now, setNow] = useState(Date.now());
+
+
+  const [searchText, setSearchText] = useState("");
+
+const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
+
+const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
+
+const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
+
+
+
 
   useEffect(() => {
 
@@ -1565,6 +1581,7 @@ export default function MapView({
     },
     [activeTool],
   );
+  
   const [baseMapId, setBaseMapId] = useState<string>("osm");
   const [showBaseMapSelector, setShowBaseMapSelector] = useState(false);
   const [baseMapTileErrors, setBaseMapTileErrors] = useState(0);
@@ -2072,16 +2089,93 @@ export default function MapView({
     return () => clearInterval(timer);
   }, []);
 
-  const visibleAssets = useMemo(
-    () =>
-      showOnlyDirectionFinders
-        ? assets.filter(
-          (asset) =>
-            (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER",
-        )
-        : assets,
-    [assets, showOnlyDirectionFinders],
-  );
+
+const visibleAssets = useMemo(() => {
+  return (assets ?? []).filter((asset) => {
+    const matchesDirectionFinder =
+      !showOnlyDirectionFinders ||
+      (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER";
+
+    const keyword = searchText.trim().toLowerCase();
+
+    const matchesSearch =
+      keyword === "" ||
+      (asset.name ?? "").toLowerCase().includes(keyword) ||
+      (asset.type ?? "").toLowerCase().includes(keyword) ||
+      (asset.status ?? "").toLowerCase().includes(keyword);
+
+    const matchesType =
+      selectedTypes.length === 0 ||
+      selectedTypes.includes(asset.type ?? "");
+
+    const matchesStatus =
+      selectedStatuses.length === 0 ||
+      selectedStatuses.includes(asset.status ?? "");
+
+    const hasLocation =
+      asset.latitude != null &&
+      asset.longitude != null;
+
+    const matchesLocation =
+      !onlyLocatedAssets || hasLocation;
+
+    return (
+      matchesDirectionFinder &&
+      matchesSearch &&
+      matchesType &&
+      matchesStatus &&
+      matchesLocation
+    );
+  });
+}, [
+  assets,
+  showOnlyDirectionFinders,
+  searchText,
+  selectedTypes,
+  selectedStatuses,
+  onlyLocatedAssets,
+]);
+
+  
+  const filteredAssets = useMemo(() => {
+  return visibleAssets.filter((asset) => {
+    const keyword = searchText.trim().toLowerCase();
+
+    const matchesSearch =
+      !keyword ||
+      asset.name?.toLowerCase().includes(keyword) ||
+      asset.type?.toLowerCase().includes(keyword) ||
+      asset.status?.toLowerCase().includes(keyword);
+
+    const matchesType =
+      selectedTypes.length === 0 ||
+      selectedTypes.includes(asset.type ?? "");
+
+    const matchesStatus =
+      selectedStatuses.length === 0 ||
+      selectedStatuses.includes(asset.status ?? "");
+
+    const hasLocation =
+      asset.latitude != null &&
+      asset.longitude != null;
+
+    const matchesLocation =
+      !onlyLocatedAssets || hasLocation;
+
+    return (
+      matchesSearch &&
+      matchesType &&
+      matchesStatus &&
+      matchesLocation
+    );
+  });
+}, [
+  visibleAssets,
+  searchText,
+  selectedTypes,
+  selectedStatuses,
+  onlyLocatedAssets,
+]);
 
   const setJammerControlField = useCallback(
     (assetId: string, field: keyof JammerPopupControlState, value: string) => {
@@ -3092,6 +3186,19 @@ export default function MapView({
         } as React.CSSProperties
       }
     >
+      <AssetMapFilterSidebar
+        assets={assets}
+        searchText={searchText}
+        setSearchText={setSearchText}
+        selectedTypes={selectedTypes}
+        setSelectedTypes={setSelectedTypes}
+        selectedStatuses={selectedStatuses}
+        setSelectedStatuses={setSelectedStatuses}
+        onlyLocatedAssets={onlyLocatedAssets}
+        setOnlyLocatedAssets={setOnlyLocatedAssets}
+        filteredCount={visibleAssets.length} 
+  isDark={isDark}/>
+
       <MapContainer
         className={mapDarkFilterClass}
         center={safeInitialCenter}
@@ -3108,7 +3215,7 @@ export default function MapView({
         bounceAtZoomLimits={false}
         style={{ height: "100%", width: "100%" }}
       >
-
+        
         <RFHeatmap
           points={heatPoints}
         />
@@ -3181,7 +3288,7 @@ export default function MapView({
         />
 
         {showAssets &&
-          visibleAssets.map((asset) => {
+          filteredAssets.map((asset) => {
             // CRITICAL FIX
             if (!Number.isFinite(asset.latitude) || !Number.isFinite(asset.longitude)) {
               console.warn("❌ Skipping invalid asset:", asset);

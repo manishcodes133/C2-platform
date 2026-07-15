@@ -272,8 +272,8 @@ export default function AlertDashboard() {
   const ui = getUI(isDark);
 
   const alerts = useAlertStore((s) => s.alerts) || [];
-  const [activeTab, setActiveTab] = useState<"dashboard" | "sop" | "map">(
-    "dashboard",
+  const [activeTab, setActiveTab] = useState< "sop" | "map">(
+    "sop",
   );
 
   const [isSidebarExpanded, setSidebarExpanded] = useState(false);
@@ -534,11 +534,11 @@ export default function AlertDashboard() {
               width: "fit-content",
             }}
           >
-            <TabButton
+            {/* <TabButton
               active={activeTab === "dashboard"}
               label="Dashboard"
               onClick={() => setActiveTab("dashboard")}
-            />
+            /> */}
 
             <TabButton
               active={activeTab === "sop"}
@@ -554,34 +554,32 @@ export default function AlertDashboard() {
           </div>
         </div>
         {/* CONTENT */}
-        <div style={{ flex: 1, overflow: "hidden" }}>
-          {activeTab === "dashboard" ? (
-            <AlertOverviewDashboard />
-          ) : activeTab === "sop" ? (
-            <div
-              style={{
-                height: "100%",
-                padding: 16,
-                display: "grid",
-                gridTemplateColumns: "340px 1fr 320px",
-                gap: 16,
-                background: "transparent",
-              }}
-            >
-              <AlertList
-                alerts={alerts}
-                selectedAlertId={selectedAlert?.id}
-                onSelectAlert={setSelectedAlert}
-              />
+         <div style={{ flex: 1, overflow: "hidden" }}>
+  {activeTab === "sop" ? (
+    <div
+      style={{
+        height: "100%",
+        padding: 16,
+        display: "grid",
+        gridTemplateColumns: "340px 1fr 320px",
+        gap: 16,
+        background: "transparent",
+      }}
+    >
+      <AlertList
+        alerts={alerts}
+        selectedAlertId={selectedAlert?.id}
+        onSelectAlert={setSelectedAlert}
+      />
 
-              <AlertDetail selectedAlert={selectedAlert} />
+      <AlertDetail selectedAlert={selectedAlert} />
 
-              <RightPanel selectedAlert={selectedAlert} />
-            </div>
-          ) : (
-            <SOCMapView alerts={alerts} />
-          )}
-        </div>
+      <RightPanel selectedAlert={selectedAlert} />
+    </div>
+  ) : (
+    <SOCMapView alerts={alerts} />
+  )}
+</div>
       </main>
     </div>
   );

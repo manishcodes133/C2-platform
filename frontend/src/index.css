@@ -1478,3 +1478,22 @@ body,
 .leaflet-tooltip.lob-persistent-annotation::before {
   border-right-color: #ffffff !important;
 }
+
+::-webkit-scrollbar {
+    width: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: rgba(56,189,248,.45);
+    border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(56,189,248,.75);
+}
+
+

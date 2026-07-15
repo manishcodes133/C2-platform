@@ -23,223 +23,213 @@ export default function ModuleAlerts({
   );
 
   return (
-  <div
- style={{
-  height: "100%",
-  display: "flex",
-  flexDirection: "column",
-  overflow: "hidden",
-  borderRadius: 16,
-  border: `1px solid ${theme.colors.border}`,
-  background: isDark
-    ? "linear-gradient(180deg, rgba(15,30,48,0.96), rgba(8,20,34,0.96))"
-    : theme.colors.surface,
-  padding: 16,
-}}
->
-      {/* HEADER */}
-      <div
-        style={{
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "center",
-  marginBottom: 12,
-  paddingBottom: 12,
-  borderBottom: `1px solid ${theme.colors.border}`,
-  flexShrink: 0,
-}}
-      >
-        <div>
-          <div
-            style={{
-              color: theme.colors.textPrimary,
-              fontSize: 15,
-              fontWeight: 900,
-            }}
-          >
-            Alerts by Module
-          </div>
-
-          <div
-            style={{
-              color: theme.colors.textSecondary,
-              fontSize: 11,
-              marginTop: 3,
-            }}
-          >
-            Distribution across operational systems
-          </div>
-        </div>
-
-        <div
-          style={{
-            padding: "8px 12px",
-            borderRadius: 10,
-            border: `1px solid ${theme.colors.border}`,
-            background: isDark
-              ? "rgba(17,193,202,0.10)"
-              : "rgba(17,193,202,0.06)",
-          }}
-        >
-          <div
-            style={{
-              color: "#11C1CA",
-              fontSize: 20,
-              fontWeight: 900,
-              textAlign: "center",
-            }}
-          >
-            {totalAlerts}
-          </div>
-
-          <div
-            style={{
-              color: theme.colors.textSecondary,
-              fontSize: 10,
-              textAlign: "center",
-            }}
-          >
-            TOTAL
-          </div>
-        </div>
-      </div>
-
-      {/* MODULE CARDS */}
+ <>
+  {/* Header */}
+  {/* Header */}
 <div
-  className="tactical-scroll"
-  style={{
-    flex: 1,
-    minHeight: 0,
-    overflowY: "auto",
-    overflowX: "hidden",
-    paddingRight: 6,
-    display: "grid",
-    gap: 12,
-    alignContent: "start",
-    scrollbarWidth: "thin",
-  }}
->
-        {safeData.map((item) => {
-          const percentage =
-            totalAlerts > 0
-              ? ((item.count / totalAlerts) * 100).toFixed(1)
-              : "0";
-
-          return (
-            <div
-              key={item.module}
-              style={{
-                padding: 12,
-                borderRadius: 12,
-                border: `1px solid ${item.color}33`,
-                background: isDark
-                  ? `${item.color}12`
-                  : `${item.color}08`,
-              }}
-            >
-              {/* TOP ROW */}
-            <div
   style={{
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 12,
-    paddingBottom: 12,
+    marginBottom: 14,
+    paddingBottom: 10,
     borderBottom: `1px solid ${theme.colors.border}`,
-    flexShrink: 0,
   }}
 >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                  }}
-                >
-                  <div
-                    style={{
-                      width: 10,
-                      height: 10,
-                      borderRadius: "50%",
-                      background: item.color,
-                      boxShadow: `0 0 12px ${item.color}`,
-                    }}
-                  />
+  {/* Left */}
+  <div
+    style={{
+      display: "flex",
+      flexDirection: "column",
+      gap: 3,
+    }}
+  >
+    <span
+      style={{
+        fontSize: 15,
+        fontWeight: 700,
+        color: theme.colors.textPrimary,
+        lineHeight: 1.2,
+      }}
+    >
+      Alerts by Category
+    </span>
 
-                  <span
-                    style={{
-                      color: theme.colors.textPrimary,
-                      fontSize: 13,
-                      fontWeight: 800,
-                    }}
-                  >
-                    {item.module}
-                  </span>
-                </div>
+    <span
+      style={{
+        fontSize: 11,
+        color: theme.colors.textSecondary,
+        lineHeight: 1.2,
+      }}
+    >
+      Operational Distribution
+    </span>
+  </div>
 
-                <div
-                  style={{
-                    color: item.color,
-                    fontSize: 18,
-                    fontWeight: 900,
-                  }}
-                >
-                  {item.count}
-                </div>
-              </div>
+  {/* Right */}
+  <div
+    style={{
+      display: "flex",
+      flexDirection: "column",
+      alignItems: "flex-end",
+      justifyContent: "center",
+      gap: 2,
+      minWidth: 52,
+    }}
+  >
+    <span
+      style={{
+        fontSize: 22,
+        fontWeight: 800,
+        color: "#11C1CA",
+        lineHeight: 1,
+      }}
+    >
+      {totalAlerts}
+    </span>
 
-              {/* PROGRESS BAR */}
-              <div
-                style={{
-                  height: 8,
-                  borderRadius: 999,
-                  overflow: "hidden",
-                  background: isDark
-                    ? "rgba(148,163,184,0.12)"
-                    : "rgba(15,23,42,0.08)",
-                }}
-              >
-                <div
-                  style={{
-                    width: `${(item.count / max) * 100}%`,
-                    height: "100%",
-                    borderRadius: 999,
-                    background: item.color,
-                    boxShadow: `0 0 14px ${item.color}`,
-                  }}
-                />
-              </div>
+    <span
+      style={{
+        fontSize: 10,
+        fontWeight: 600,
+        letterSpacing: 0.6,
+        color: theme.colors.textSecondary,
+        textTransform: "uppercase",
+      }}
+    >
+      Total
+    </span>
+  </div>
+</div>
 
-              {/* FOOTER */}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  marginTop: 8,
-                  fontSize: 11,
-                }}
-              >
-                <span
-                  style={{
-                    color: theme.colors.textSecondary,
-                  }}
-                >
-                  Alert Share
-                </span>
+  {/* Tiles */}
+  <div
+    style={{
+      display: "grid",
+      gridTemplateColumns: "repeat(2,1fr)",
+      gap: 10,
+    }}
+  >
+    {safeData.slice(0, 6).map((item) => {
+      const percentage =
+        totalAlerts > 0
+          ? ((item.count / totalAlerts) * 100).toFixed(0)
+          : "0";
 
-                <span
-                  style={{
-                    color: item.color,
-                    fontWeight: 800,
-                  }}
-                >
-                  {percentage}%
-                </span>
-              </div>
+      return (
+        <div
+          key={item.module}
+          style={{
+            padding: "10px 12px",
+            borderRadius: 12,
+            border: `1px solid ${item.color}25`,
+            background: isDark
+              ? `${item.color}10`
+              : `${item.color}08`,
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            minHeight: 92,
+          }}
+        >
+          {/* Module */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+            }}
+          >
+            <div
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: "50%",
+                background: item.color,
+              }}
+            />
+
+            <span
+              style={{
+                fontSize: 12,
+                fontWeight: 700,
+                color: theme.colors.textPrimary,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {item.module}
+            </span>
+          </div>
+
+          {/* Count */}
+          <div>
+            <div
+              style={{
+                fontSize: 24,
+                fontWeight: 900,
+                color: item.color,
+                lineHeight: 1,
+              }}
+            >
+              {item.count}
             </div>
-          );
-        })}
-      </div>
-    </div>
+
+            <div
+              style={{
+                fontSize: 10,
+                color: theme.colors.textSecondary,
+              }}
+            >
+              Alerts
+            </div>
+          </div>
+
+          {/* Footer */}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}
+          >
+            <div
+              style={{
+                flex: 1,
+                height: 5,
+                borderRadius: 99,
+                overflow: "hidden",
+                background: isDark
+                  ? "rgba(255,255,255,.08)"
+                  : "#E5E7EB",
+                marginRight: 8,
+              }}
+            >
+              <div
+                style={{
+                  width: `${(item.count / max) * 100}%`,
+                  height: "100%",
+                  background: item.color,
+                  borderRadius: 99,
+                }}
+              />
+            </div>
+
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 700,
+                color: item.color,
+              }}
+            >
+              {percentage}%
+            </span>
+          </div>
+        </div>
+      );
+    })}
+  </div>
+</>
   );
 }
