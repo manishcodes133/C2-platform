@@ -236,12 +236,12 @@ export default function AssetsManagementPage() {
         getAssets(),
         getDirectionFinderProfiles(),
         getJammerProfiles(),
-        getElectricFenceProfiles(),
+        // getElectricFenceProfiles(),
       ]);
       setAssets(assetsResponse.data);
       setDirectionFinderProfiles(directionFinderProfilesResponse.data);
       setJammerProfiles(jammerProfilesResponse.data);
-      setElectricFenceProfiles(electricFenceProfilesResponse.data);
+      // setElectricFenceProfiles(electricFenceProfilesResponse.data);
     } catch {
       setError("Failed to load assets.");
     } finally {
