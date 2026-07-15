@@ -191,11 +191,12 @@ class VMSProvider(ABC):
         camera_id: str,
         start: datetime,
         end: datetime,
-    ) -> str:
+    ) -> Any:
         """
         Get playback stream URL for a time range.
         
         Returns URL to playback stream (RTSP/HLS).
+        May return a str (URL) or a dict with playback_url and metadata.
         Default implementation raises NotImplementedError.
         """
         raise NotImplementedError("Playback URLs not supported by this provider")

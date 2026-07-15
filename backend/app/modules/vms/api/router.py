@@ -320,20 +320,69 @@ async def get_playback_url(
     service: VMSService = Depends(get_vms_service_dep),
 ):
     """Playback URL for a time range."""
-    start_dt = datetime.fromisoformat(start)
-    end_dt = datetime.fromisoformat(end)
     try:
-        url = await service.get_playback_url(camera_id, start_dt, end_dt)
+        start_dt = datetime.fromisoformat(start)
+        end_dt = datetime.fromisoformat(end)
+        
+        logger.info(
+            "[PLAYBACK][Router] Incoming request: camera=%s, start=%s, end=%s",
+            camera_id, start, end,
+        )
+        
+        result = await service.get_playback_url(camera_id, start_dt, end_dt)
+        
+        logger.info("[PLAYBACK][Router] Service returned: %r", result)
+        
+        # result is a dict with playback_url and optional session metadata
+        playback_url = ""
+        session_id = None
+        seek_time_seconds = None
+        duration_minutes = None
+
+        if isinstance(result, dict):
+            playback_url = result.get("playback_url", "")
+            session_id = result.get("session_id")
+            seek_time_seconds = result.get("seek_time_seconds")
+            duration_minutes = result.get("duration_minutes")
+        elif isinstance(result, str):
+            playback_url = result
+
+        if not playback_url:
+            logger.error(
+                "[PLAYBACK][Router] No playback URL returned. camera=%s, "
+                "start=%s, end=%s, raw_result=%r",
+                camera_id, start, end, result,
+            )
+            raise HTTPException(
+                status_code=404,
+                detail="Playback URL not available. Check logs for details."
+            )
+        
+        response_payload = {
+            "camera_id": camera_id,
+            "playback_url": playback_url,
+            "start": start,
+            "end": end,
+            "session_id": session_id,
+            "seek_time_seconds": seek_time_seconds,
+            "duration_minutes": duration_minutes,
+        }
+
+        logger.info("[PLAYBACK][Router] Final API response: %r", response_payload)
+        
+        return response_payload
+
+    except ValueError as e:
+        logger.error(f"Invalid datetime format: {e}")
+        raise HTTPException(status_code=400, detail=f"Invalid datetime format: {e}")
     except VMSProviderError as exc:
+        logger.error(f"VMS provider error: {exc}")
         _raise_provider_unavailable(exc)
-    if not url:
-        raise HTTPException(status_code=404, detail="Playback URL not available")
-    return {
-        "camera_id": camera_id,
-        "playback_url": url,
-        "start": start,
-        "end": end,
-    }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Unexpected error in playback endpoint: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 # @router.post("/exports")

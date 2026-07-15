@@ -104,6 +104,17 @@ export type VMSExport = {
   error?: string;
 };
 
+export type VMSRecording = {
+  id: string;
+  camera_id: string;
+  start: string;
+  end: string;
+  duration_seconds?: number;
+  size_mb?: number;
+  has_motion?: boolean;
+  has_audio?: boolean;
+};
+
 export type VMSHierarchy = {
   [serverId: string]: {
     name: string;
@@ -184,8 +195,18 @@ export const vmsRecordings = (cameraId: string, start?: string, end?: string) =>
     params: { start, end },
   });
 
+export type VMSPlaybackResponse = {
+  camera_id: string;
+  playback_url: string;
+  start: string;
+  end: string;
+  session_id?: number | null;
+  seek_time_seconds?: number | null;
+  duration_minutes?: number | null;
+};
+
 export const vmsPlaybackUrl = (cameraId: string, start: string, end: string) =>
-  axios.post(`/api/vms/cameras/${cameraId}/playback`, null, {
+  axios.post<VMSPlaybackResponse>(`/api/vms/cameras/${cameraId}/playback`, null, {
     params: { start, end },
   });
 

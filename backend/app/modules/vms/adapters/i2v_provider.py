@@ -42,6 +42,27 @@ from ..config import I2VProviderConfig
 logger = logging.getLogger(__name__)
 
 
+def _fix_recording_port(url: str) -> str:
+    """Correct the i2V recording server port.
+
+    i2V's API returns recording/playback URLs on port 8732, but the actual
+    recording HTTP server is on port 8734. This helper rewrites the port
+    using proper URL parsing to avoid unintended string replacements.
+    """
+    if not url:
+        return url
+    from urllib.parse import urlparse, urlunparse
+
+    parsed = urlparse(url)
+    if parsed.port == 8732:
+        # Replace port in netloc (handles user:pass@host:port)
+        netloc = parsed.netloc.replace(":8732", ":8734")
+        corrected = urlunparse(parsed._replace(netloc=netloc))
+        logger.info("[i2V] Port corrected: %s → %s", url, corrected)
+        return corrected
+    return url
+
+
 class I2VProvider(VMSProvider):
     """
     i2V VMS integration provider.
@@ -468,27 +489,97 @@ class I2VProvider(VMSProvider):
         camera_id: str,
         start: datetime,
         end: datetime,
-    ) -> str:
+    ) -> dict:
         """
         Get playback stream URL for a time range.
-        
+
         Calls: GET /RestService/server/EventPlaybackUrl
+
+        i2V expects:
+            ?cameraId=73&eventDateTime=07/13/2026, 09:30:00 PM
+
+        i2V returns:
+            {
+                "Duration_in_Minutes": 23.16,
+                "GetEventPlaybackUrlResult": "http://.../.ts",
+                "Seek_Time_InSeconds": 525,
+                "SessionId": 79675
+            }
         """
         try:
+            # i2V EventPlaybackUrl expects: cameraId + eventDateTime
+            # DateTime format: MM/DD/YYYY, HH:MM:SS AM/PM
+            event_dt_str = start.strftime("%m/%d/%Y, %I:%M:%S %p")
+
             params = {
-                "ResourceId": camera_id,
-                "StartTime": start.isoformat(),
-                "EndTime": end.isoformat(),
+                "cameraId": camera_id,
+                "eventDateTime": event_dt_str,
             }
-            data = await self.client.get(f"{self.API_BASE}/EventPlaybackUrl", params=params)
-            
-            if isinstance(data, str):
-                return data
-            return data.get("Url", data.get("PlaybackUrl", ""))
-            
+
+            logger.info(
+                "[PLAYBACK] Outgoing request: GET %s/EventPlaybackUrl | params=%s",
+                self.API_BASE, params,
+            )
+
+            data = await self.client.get(
+                f"{self.API_BASE}/EventPlaybackUrl", params=params
+            )
+
+            logger.info(
+                "[PLAYBACK] Provider response JSON: %r", data
+            )
+
+            # ── Extract the playback URL from the i2V response ────────────────
+            playback_url = ""
+
+            if isinstance(data, str) and data.strip():
+                playback_url = data.strip()
+                logger.info("[PLAYBACK] Extracted URL (raw string): %s", playback_url)
+            elif isinstance(data, dict):
+                playback_url = (
+                    data.get("GetEventPlaybackUrlResult")
+                    or data.get("Url")
+                    or data.get("PlaybackUrl")
+                    or ""
+                )
+                logger.info(
+                    "[PLAYBACK] Extracted GetEventPlaybackUrlResult: %s",
+                    playback_url,
+                )
+
+            if not playback_url:
+                logger.warning(
+                    "[PLAYBACK] No playback URL in response. "
+                    "Camera: %s, Start: %s, End: %s, Full response: %r",
+                    camera_id, start.isoformat(), end.isoformat(), data,
+                )
+                return {"playback_url": ""}
+
+            # Fix port: i2V returns 8732, actual recording server is 8734
+            playback_url = _fix_recording_port(playback_url)
+
+            # Build enriched result preserving session metadata
+            result = {
+                "playback_url": playback_url,
+                "session_id": data.get("SessionId") if isinstance(data, dict) else None,
+                "seek_time_seconds": data.get("Seek_Time_InSeconds") if isinstance(data, dict) else None,
+                "duration_minutes": data.get("Duration_in_Minutes") if isinstance(data, dict) else None,
+            }
+
+            logger.info("[PLAYBACK] Returning from I2VProvider: %r", result)
+            return result
+
         except I2VClientError as e:
-            logger.error(f"Failed to get playback URL: {e}")
-            return ""
+            logger.error(
+                "[PLAYBACK] I2VClientError for camera %s: %s", camera_id, e
+            )
+            return {"playback_url": ""}
+        except Exception as e:
+            logger.error(
+                "[PLAYBACK] Unexpected error for camera %s: %s (%s)",
+                camera_id, e, type(e).__name__, exc_info=True,
+            )
+            return {"playback_url": ""}
     
     async def export_recording(
         self,
@@ -527,7 +618,7 @@ class I2VProvider(VMSProvider):
 
      
             export_url = data.get("ExportedVideoUrl")
-            export_url = export_url.replace("8732", "8734")
+            export_url = _fix_recording_port(export_url)
 
             
             return {
