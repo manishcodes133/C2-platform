@@ -1,9 +1,15 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import AppLayout from "../../components/layout/AppLayout";
 import PageContainer from "../../components/layout/PageContainer";
 import Card from "../../components/ui/Card";
 import { useTheme } from "../../context/ThemeContext";
 import MapView from "../../components/MapView";
+import { getAssets } from "../../api/assets";
+import {
+  getElectricFenceProfiles,
+  getElectricFenceStatuses,
+  sendElectricFenceCommand,
+} from "../../api/electricFences";
 
 // ---- Everything below lives in this ONE file on purpose. No new files, ----
 // ---- no new imports beyond what your original working page already used. ----
@@ -25,6 +31,15 @@ type FenceDevice = {
     Sync: 0 | 1;
     BTV: number;
     Temp: number;
+    VRet: number;
+    VOut: number;
+    SV: number;
+    Enc: 0 | 1;
+    Lid: 0 | 1;
+    Sen1: 0 | 1;
+    Sen2: 0 | 1;
+    Sen3: 0 | 1;
+    Sen4: 0 | 1;
   };
 };
 
@@ -34,11 +49,17 @@ type FenceDevice = {
 //   { id: "ef-003", name: "Energizer 3", ip: "192.168.10.103", firmware: "old", online: true, raw: { Mains: 1, Fence: 1, Gd1: 1, Gd2: 0, Intr: 0, Sync: 1, BTV: 118, Temp: 29 } },
 //   { id: "ef-004", name: "Energizer 4", ip: "192.168.10.104", firmware: "new", online: false, raw: { Mains: 0, Fence: 0, Gd1: 0, Gd2: 0, Intr: 0, Sync: 0, BTV: 92, Temp: 0 } },
 // ];
+// const INITIAL_DEVICES: FenceDevice[] = [
+//   { id: "ef-001", name: "Energizer 1", lat: 37.7749, lon: 122.4194, firmware: "new", online: true, raw: { Mains: 1, Fence: 1, Gd1: 0, Gd2: 0, Intr: 0, Sync: 1, BTV: 144, Temp: 27 } },
+//   { id: "ef-002", name: "Energizer 2", lat: 37.7849, lon: 122.4294, firmware: "new", online: true, raw: { Mains: 1, Fence: 1, Gd1: 0, Gd2: 1, Intr: 1, Sync: 1, BTV: 143, Temp: 28 } },
+//   { id: "ef-003", name: "Energizer 3", lat: 37.7949, lon: 122.4394, firmware: "old", online: true, raw: { Mains: 1, Fence: 1, Gd1: 1, Gd2: 0, Intr: 0, Sync: 1, BTV: 118, Temp: 29 } },
+//   { id: "ef-004", name: "Energizer 4", lat: 37.8049, lon: 122.4494, firmware: "new", online: false, raw: { Mains: 0, Fence: 0, Gd1: 0, Gd2: 0, Intr: 0, Sync: 0, BTV: 92, Temp: 0 } },
+// ];
 const INITIAL_DEVICES: FenceDevice[] = [
-  { id: "ef-001", name: "Energizer 1", lat: 37.7749, lon: 122.4194, firmware: "new", online: true, raw: { Mains: 1, Fence: 1, Gd1: 0, Gd2: 0, Intr: 0, Sync: 1, BTV: 144, Temp: 27 } },
-  { id: "ef-002", name: "Energizer 2", lat: 37.7849, lon: 122.4294, firmware: "new", online: true, raw: { Mains: 1, Fence: 1, Gd1: 0, Gd2: 1, Intr: 1, Sync: 1, BTV: 143, Temp: 28 } },
-  { id: "ef-003", name: "Energizer 3", lat: 37.7949, lon: 122.4394, firmware: "old", online: true, raw: { Mains: 1, Fence: 1, Gd1: 1, Gd2: 0, Intr: 0, Sync: 1, BTV: 118, Temp: 29 } },
-  { id: "ef-004", name: "Energizer 4", lat: 37.8049, lon: 122.4494, firmware: "new", online: false, raw: { Mains: 0, Fence: 0, Gd1: 0, Gd2: 0, Intr: 0, Sync: 0, BTV: 92, Temp: 0 } },
+  { id: "ef-001", name: "Energizer 1", lat: 37.7749, lon: 122.4194, firmware: "new", online: true, raw: { Mains: 1, Fence: 1, Gd1: 0, Gd2: 0, Intr: 0, Sync: 1, BTV: 144, Temp: 27, VRet: 0, VOut: 0, SV: 0, Enc: 0, Lid: 0, Sen1: 0, Sen2: 0, Sen3: 0, Sen4: 0 } },
+  { id: "ef-002", name: "Energizer 2", lat: 37.7849, lon: 122.4294, firmware: "new", online: true, raw: { Mains: 1, Fence: 1, Gd1: 0, Gd2: 1, Intr: 1, Sync: 1, BTV: 143, Temp: 28, VRet: 0, VOut: 0, SV: 0, Enc: 0, Lid: 0, Sen1: 0, Sen2: 0, Sen3: 0, Sen4: 0 } },
+  { id: "ef-003", name: "Energizer 3", lat: 37.7949, lon: 122.4394, firmware: "old", online: true, raw: { Mains: 1, Fence: 1, Gd1: 1, Gd2: 0, Intr: 0, Sync: 1, BTV: 118, Temp: 29, VRet: 0, VOut: 0, SV: 0, Enc: 0, Lid: 0, Sen1: 0, Sen2: 0, Sen3: 0, Sen4: 0 } },
+  { id: "ef-004", name: "Energizer 4", lat: 37.8049, lon: 122.4494, firmware: "new", online: false, raw: { Mains: 0, Fence: 0, Gd1: 0, Gd2: 0, Intr: 0, Sync: 0, BTV: 92, Temp: 0, VRet: 0, VOut: 0, SV: 0, Enc: 0, Lid: 0, Sen1: 0, Sen2: 0, Sen3: 0, Sen4: 0 } },
 ];
 
 // ---- Left: device list ----
@@ -86,7 +107,8 @@ function DeviceListPanel({ devices, selectedId, onSelect }: { devices: FenceDevi
 // ---- Center: table of every device's XML fields ----
 function DeviceOverviewPanel({ devices, selectedId, onSelect }: { devices: FenceDevice[]; selectedId: string; onSelect: (id: string) => void }) {
   const { theme } = useTheme();
-  const cols: (keyof FenceDevice["raw"])[] = ["Mains", "Fence", "Gd1", "Gd2", "Intr", "Sync", "BTV", "Temp"];
+  // const cols: (keyof FenceDevice["raw"])[] = ["Mains", "Fence", "Gd1", "Gd2", "Intr", "Sync", "BTV", "Temp"];
+  const cols: (keyof FenceDevice["raw"])[] = ["Mains", "Fence", "Gd1", "Gd2", "Intr", "Sync", "BTV", "Temp", "VRet", "VOut", "SV", "Enc", "Lid", "Sen1", "Sen2", "Sen3", "Sen4"];
   const th: React.CSSProperties = { textAlign: "left", padding: "6px 10px", fontSize: 11, fontWeight: 700, color: theme.colors.textSecondary, borderBottom: `1px solid ${theme.colors.border}` };
   const td: React.CSSProperties = { padding: "6px 10px", fontSize: 12, borderBottom: `1px solid ${theme.colors.border}` };
 
@@ -185,25 +207,108 @@ export default function ElectricFencePage() {
   const [selectedId, setSelectedId] = useState(INITIAL_DEVICES[0].id);
 
   const selectedDevice = useMemo(() => devices.find((d) => d.id === selectedId) ?? devices[0], [devices, selectedId]);
+  useEffect(() => {
+    loadRealDevices();
+    const interval = setInterval(loadRealDevices, 5000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const loadRealDevices = async () => {
+    try {
+      const [assetsRes, profilesRes, statusRes] = await Promise.all([
+        getAssets(),
+        getElectricFenceProfiles(),
+        getElectricFenceStatuses(),
+      ]);
+      const fenceAssets = assetsRes.data.filter((a: any) => a.type === "ELECTRIC_FENCE");
+      const profileByAsset = Object.fromEntries(profilesRes.data.map((p: any) => [p.asset_id, p]));
+      const statusByAsset = Object.fromEntries(statusRes.data.map((s: any) => [s.asset_id, s]));
+
+      const realDevices: FenceDevice[] = fenceAssets.map((a: any) => {
+        const profile = profileByAsset[a.id];
+        const status = statusByAsset[a.id];
+        return {
+          id: a.id,
+          name: a.name,
+          lat: a.latitude ?? 0,
+          lon: a.longitude ?? 0,
+          firmware: (profile?.firmware_version as "old" | "new") ?? "new",
+          online: !!status,
+          raw: {
+            Mains: (status?.mains as 0 | 1) ?? 0,
+            Fence: (status?.fence as 0 | 1) ?? 0,
+            Gd1: (status?.gd1 as 0 | 1) ?? 0,
+            Gd2: (status?.gd2 as 0 | 1) ?? 0,
+            Intr: (status?.intr as 0 | 1) ?? 0,
+            Sync: (status?.sync as 0 | 1) ?? 0,
+            BTV: status?.btv ?? 0,
+            Temp: status?.temp ?? 0,
+            VRet: status?.vret ?? 0,
+            VOut: status?.vout ?? 0,
+            SV: status?.sv ?? 0,
+            Enc: (status?.enc as 0 | 1) ?? 0,
+            Lid: (status?.lid as 0 | 1) ?? 0,
+            Sen1: (status?.sen1 as 0 | 1) ?? 0,
+            Sen2: (status?.sen2 as 0 | 1) ?? 0,
+            Sen3: (status?.sen3 as 0 | 1) ?? 0,
+            Sen4: (status?.sen4 as 0 | 1) ?? 0,
+          },
+        };
+      });
+
+      setDevices((prev) => {
+        const dummyOnly = prev.filter((d) => INITIAL_DEVICES.some((x) => x.id === d.id));
+        return [...dummyOnly, ...realDevices];
+      });
+    } catch {
+      // fetch fail ho toh dummy jaisa hai waisa rehne do
+    }
+  };
 
   const updateRaw = (id: string, patch: Partial<FenceDevice["raw"]>) => {
     setDevices((prev) => prev.map((d) => (d.id === id ? { ...d, raw: { ...d.raw, ...patch } } : d)));
   };
 
-  const handleToggleFence = (id: string) => {
-    const d = devices.find((x) => x.id === id);
-    if (d) updateRaw(id, { Fence: d.raw.Fence === 1 ? 0 : 1 });
-  };
-  const handleAckAlarm = (id: string) => updateRaw(id, { Intr: 0 });
-  const handleToggleGadget1 = (id: string) => {
-    const d = devices.find((x) => x.id === id);
-    if (d) updateRaw(id, { Gd1: d.raw.Gd1 === 1 ? 0 : 1 });
-  };
-  const handleToggleGadget2 = (id: string) => {
-    const d = devices.find((x) => x.id === id);
-    if (d) updateRaw(id, { Gd2: d.raw.Gd2 === 1 ? 0 : 1 });
+  const isDummy = (id: string) => INITIAL_DEVICES.some((d) => d.id === id);
+
+  const handleToggleFence = async (id: string) => {
+    if (isDummy(id)) {
+      const d = devices.find((x) => x.id === id);
+      if (d) updateRaw(id, { Fence: d.raw.Fence === 1 ? 0 : 1 });
+      return;
+    }
+    await sendElectricFenceCommand(id, "fence");
+    await loadRealDevices();
   };
 
+  const handleAckAlarm = async (id: string) => {
+    if (isDummy(id)) {
+      updateRaw(id, { Intr: 0 });
+      return;
+    }
+    await sendElectricFenceCommand(id, "ack");
+    await loadRealDevices();
+  };
+
+  const handleToggleGadget1 = async (id: string) => {
+    if (isDummy(id)) {
+      const d = devices.find((x) => x.id === id);
+      if (d) updateRaw(id, { Gd1: d.raw.Gd1 === 1 ? 0 : 1 });
+      return;
+    }
+    await sendElectricFenceCommand(id, "gd1");
+    await loadRealDevices();
+  };
+
+  const handleToggleGadget2 = async (id: string) => {
+    if (isDummy(id)) {
+      const d = devices.find((x) => x.id === id);
+      if (d) updateRaw(id, { Gd2: d.raw.Gd2 === 1 ? 0 : 1 });
+      return;
+    }
+    await sendElectricFenceCommand(id, "gd2");
+    await loadRealDevices();
+  };
   const fenceAssets = useMemo(() => devices.map((d) => ({ id: d.id, name: d.name, type: "FENCE", status: d.online ? "online" : "offline" })), [devices]);
 
   return (

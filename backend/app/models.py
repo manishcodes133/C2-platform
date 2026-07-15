@@ -349,6 +349,46 @@ class DirectionFinderProfile(Base):
     cascade="all, delete-orphan"
 )
 
+class ElectricFenceProfile(Base):
+    __tablename__ = "electric_fence_profiles"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False, unique=True)
+
+    ip_address = Column(String, nullable=False)
+    port = Column(Integer, nullable=False)
+    firmware_version = Column(String(20), nullable=False, default="new")
+
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    asset = relationship("Asset", backref="electric_fence_profile")
+
+class ElectricFenceStatus(Base):
+    __tablename__ = "electric_fence_status"
+    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id"), primary_key=True)
+    vret = Column(Integer)
+    vout = Column(Integer)
+    sv = Column(Integer)
+    btv = Column(Integer)
+    mains = Column(Integer)
+    enc = Column(Integer)
+    lid = Column(Integer)
+    sync = Column(Integer)
+    temp = Column(Float)
+    intr = Column(Integer)
+    fence = Column(Integer)
+    gd1 = Column(Integer)
+    gd2 = Column(Integer)
+    sen1 = Column(Integer)
+    sen2 = Column(Integer)
+    sen3 = Column(Integer)
+    sen4 = Column(Integer)
+    raw_payload = Column(JSONB, default=dict)
+    status_source = Column(String(20), default="ftstatus.xml")
+    last_polled_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
 class SmsDetection(Base):
     __tablename__ = "sms_detections"
 
