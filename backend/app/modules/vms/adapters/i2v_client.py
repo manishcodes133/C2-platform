@@ -109,15 +109,34 @@ class I2VClient:
         client = await self._get_client()
         
         try:
-            logger.debug(f"i2V GET: {endpoint} params={params}")
-            response = await client.get(endpoint, params=params, **kwargs)
-            return self._handle_response(response)
+            # Build the request first so we can log the FULL URL with query string
+            request = client.build_request("GET", endpoint, params=params)
+            logger.info(
+                "[I2V_CLIENT] >>> FULL REQUEST URL: %s", str(request.url)
+            )
+
+            response = await client.send(request, **kwargs)
+
+            logger.info(
+                "[I2V_CLIENT] <<< Response: status=%d, content_type=%s, body=%s",
+                response.status_code,
+                response.headers.get("content-type", "unknown"),
+                response.text[:1000] if response.text else "<empty>",
+            )
+
+            result = self._handle_response(response)
+            logger.info(
+                "[I2V_CLIENT] Parsed result: type=%s, value=%r",
+                type(result).__name__,
+                result if not isinstance(result, list) or len(result) < 10 else f"<list len={len(result)}>",
+            )
+            return result
             
         except httpx.ConnectError as e:
-            logger.error(f"i2V connection error: {e}")
+            logger.error(f"[I2V_CLIENT] Connection error: {e}")
             raise I2VConnectionError(f"Failed to connect to i2V server: {e}") from e
         except httpx.TimeoutException as e:
-            logger.error(f"i2V timeout get: {e}")
+            logger.error(f"[I2V_CLIENT] Timeout: {e}")
             raise I2VConnectionError(f"i2V request timeout: {e}") from e
     
     async def post(

@@ -186,9 +186,11 @@ class VMSService:
         camera_id: str,
         start: datetime,
         end: datetime,
-    ) -> Optional[str]:
+    ) -> Optional[dict]:
         provider = await self.get_active_provider()
-        return await provider.get_playback_url(camera_id, start, end)
+        result = await provider.get_playback_url(camera_id, start, end)
+        logger.info("[PLAYBACK][VMSService] Provider returned: %r", result)
+        return result
 
     async def export_recording(
         self,
