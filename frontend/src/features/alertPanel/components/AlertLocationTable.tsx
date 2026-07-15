@@ -1,11 +1,15 @@
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import { Alert } from "../types/alert.types";
+import { ThemeContext } from "../../../context/ThemeContext";
 
 type Props = {
   alerts: Alert[];
 };
 
 export default function AlertLocationTable({ alerts }: Props) {
+ const { theme, mode } = useContext(ThemeContext);
+   const isDark = mode === "dark";
+ 
   const groupedData = useMemo(() => {
     const map = new Map<
       string,
@@ -52,13 +56,17 @@ export default function AlertLocationTable({ alerts }: Props) {
     >
       {/* HEADER */}
       <div
-        style={{
-          padding: 14,
-          borderBottom: "1px solid rgba(0,229,255,0.12)",
-          fontWeight: 700,
-          color: "#00e5ff",
-          fontSize: 14,
-        }}
+         style={{
+    padding: "10px 14px",
+    borderBottom: `1px solid ${theme.colors.border}`,
+    fontWeight: 700,
+    fontSize: 13,
+    color: theme.colors.textPrimary,
+    background: theme.colors.surface,
+    display: "flex",
+    alignItems: "center",
+    minHeight: 40,
+  }}
       >
         Alerts By Location
       </div>

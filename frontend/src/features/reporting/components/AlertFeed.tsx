@@ -115,20 +115,7 @@ export default function AlertFeed({ data }: { data: AlertFeedItem[] }) {
   const navigate = useNavigate();
 
   return (
-   <div
-  style={{
-    height: "100%",
-    display: "flex",
-    flexDirection: "column",
-    overflow: "hidden",
-    borderRadius: 16,
-    border: `1px solid ${theme.colors.border}`,
-    background: isDark
-      ? "linear-gradient(180deg, rgba(15,30,48,0.96), rgba(8,20,34,0.96))"
-      : theme.colors.surface,
-    padding: 16,
-  }}
->
+   <>
       <div
         style={{
           display: "flex",
@@ -220,7 +207,7 @@ export default function AlertFeed({ data }: { data: AlertFeedItem[] }) {
           </tbody>
         </table>
       </div>
-    </div>
+    </>
   );
 }
 

@@ -244,7 +244,9 @@ export default function Sidebar({
               "Command Center",
               LayoutDashboard
             )}
-            {navItem("/operator/dashboard", "Operator Dashboard", Radio)}
+            {/* {navItem("/operator/dashboard", "Operator Dashboard", Radio)} */}
+            {navItem("/operator/dashboard", "Dashboard", Radio)}
+
             {navItem("/operator/alerts", "Alerts", Bell)}
             {navItem("/operator/map", "Tactical Map", Map)}
             {navItem("/operator/electric-fence", "Electric Fence", Shield)}

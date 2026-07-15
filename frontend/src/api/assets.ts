@@ -1,6 +1,7 @@
 import api from "./axios";
 
 export type AssetRecord = {
+  location: any;
   id: string;
   name: string;
   type?: string | null;
