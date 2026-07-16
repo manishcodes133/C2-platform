@@ -62,8 +62,6 @@ from ..services import (
 )
 from ..services.event_service import event_broadcaster
 
-from app.modules.vms.adapters import get_vms_provider
-
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/vms", tags=["vms"])
@@ -115,51 +113,23 @@ def _raise_provider_unavailable(exc: VMSProviderError) -> None:
 # ═════════════════════════════════════════════════════════════════════════════
 
 
-# @router.get("/cameras")
-# async def list_cameras(
-#     status: Optional[str] = Query(default=None),
-#     service: VMSService = Depends(get_vms_service_dep),
-# ):
-#     """List cameras from the active VMS configuration."""
-#     try:
-#         cameras = await service.list_cameras_with_details()
-#     except VMSProviderError as exc:
-#         _raise_provider_unavailable(exc)
-#     if status:
-#         cameras = [c for c in cameras if c.get("is_connected") is True]
-#     return cameras
-
-import time
-CAMERA_CACHE = []
-CAMERA_CACHE_TIME = 0
-CACHE_TTL = 30  # seconds
-
 @router.get("/cameras")
 async def list_cameras(
     status: Optional[str] = Query(default=None),
-    db: AsyncSession = Depends(get_db),
+    group_id: Optional[str] = Query(default=None),
+    cameras_service: CameraService = Depends(get_camera_service_dep),
 ):
-    global CAMERA_CACHE, CAMERA_CACHE_TIME
+    """List cameras from the local database.
 
-    now = time.time()
-
-    # Return cached data
-    if CAMERA_CACHE and (now - CAMERA_CACHE_TIME) < CACHE_TTL:
-        cameras = CAMERA_CACHE
-    else:
-        provider = get_vms_provider()
-
-        cameras = await provider.get_cameras_with_details(db)
-
-        CAMERA_CACHE = cameras
-        CAMERA_CACHE_TIME = now
-
-    if status:
-        cameras = [
-            c for c in cameras
-            if c.get("is_connected") is True
-        ]
-
+    Runtime camera listing never contacts i2V. Data is populated via
+    the POST /api/vms/sync endpoint.
+    """
+    group_uuid = UUID(group_id) if group_id else None
+    cameras = await cameras_service.get_cameras(
+        group_id=group_uuid,
+        status=status,
+    )
+    logger.info("Returned %d cameras from database", len(cameras))
     return cameras
 
 
@@ -888,77 +858,86 @@ async def reset_provider_cache(
 #         "database": db_stats,
 #         "streams": stream_stats,
 #     }
-async def perform_camera_sync(service: CameraService):
-    print("Syncing cameras from provider...")
+@router.post("/sync")
+async def sync_cameras(
+    service: VMSService = Depends(get_vms_service_dep),
+    cameras_service: CameraService = Depends(get_camera_service_dep),
+):
+    """Sync cameras from the active VMS provider to the local database.
 
-    provider = get_vms_provider()
-    stream_service = get_stream_service()
+    Flow:
+        1. Fetch cameras from provider (i2V GetAllCameraBasicInfo with fallback)
+        2. Insert new / update changed / mark removed cameras as inactive
+        3. Register streams with MediaMTX
+        4. Update last sync timestamp on configuration
 
-    provider_cameras = await provider.get_cameras_with_details2()
+    Returns sync statistics.
+    """
+    try:
+        config = await service.get_active_configuration()
+        if config is None:
+            raise HTTPException(
+                status_code=400,
+                detail="No active VMS configuration. Configure one in Admin → Assets → VMS.",
+            )
+        provider = await service.get_active_provider()
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
 
-    db_stats = await service.sync_from_provider(
-        provider_name=getattr(provider, "provider_name", "mock"),
+    provider_name = config.provider
+
+    logger.info(
+        "Sync started: provider=%s host=%s protocol=%s api_port=%s",
+        provider_name, config.host, config.protocol, config.api_port,
+    )
+
+    # Step 1: Discover cameras from provider
+    provider_cameras = await provider.get_cameras_with_details()
+    logger.info("Provider returned %d cameras", len(provider_cameras))
+
+    if not provider_cameras:
+        return {
+            "status": "warning",
+            "message": "Provider returned no cameras",
+            "provider": provider_name,
+            "created": 0,
+            "updated": 0,
+            "inactive": 0,
+            "failed": 0,
+            "registered": 0,
+        }
+
+    # Step 2: Persist to database
+    db_stats = await cameras_service.sync_from_provider(
+        provider_name=provider_name,
         provider_cameras=provider_cameras,
     )
 
+    # Step 3: Register with MediaMTX
+    stream_service = get_stream_service()
     stream_stats = await stream_service.mediamtx.register_cameras(provider_cameras)
+
+    # Step 4: Record sync timestamp
+    await service.record_successful_sync(camera_count=len(provider_cameras))
+
+    logger.info(
+        "Sync complete: created=%d updated=%d inactive=%d failed=%d registered=%d",
+        db_stats.get("created", 0),
+        db_stats.get("updated", 0),
+        db_stats.get("inactive", 0),
+        db_stats.get("failed", 0),
+        stream_stats.get("registered", 0),
+    )
 
     return {
         "status": "success",
-        "provider": getattr(provider, "provider_name", "mock"),
-        "database": db_stats,
-        "streams1": stream_stats,
+        "provider": provider_name,
+        "created": db_stats.get("created", 0),
+        "updated": db_stats.get("updated", 0),
+        "inactive": db_stats.get("inactive", 0),
+        "failed": db_stats.get("failed", 0),
+        "registered": stream_stats.get("registered", 0),
     }
-
-# @router.post("/sync")
-# async def sync_cameras(
-#     service: CameraService = Depends(get_camera_service),
-#     # db: AsyncSession = Depends(get_db),
-# ):
-#     """
-#     Sync cameras from provider to database and MediaMTX.
-    
-#     This endpoint triggers a sync operation that:
-#     1. Fetches all cameras from the configured VMS provider
-#     2. Creates/updates cameras in the local database
-#     3. Creates camera groups as needed
-#     4. Registers streams with MediaMTX
-#     """
-#     print("Syncing cameras from provider...")
-#     provider = get_vms_provider()
-#     stream_service = get_stream_service()
-
-#     # print(",,,",stream_service)
-    
-#     # Get cameras from provider
-#     # provider_cameras = await provider.get_cameras()
-
-#     provider_cameras = await provider.get_cameras_with_details2()
-
-#     print("***********",provider_cameras[:4])
-    
-#     # Sync to database
-#     db_stats = await service.sync_from_provider(
-#         provider_name=getattr(provider, 'provider_name', 'mock'),
-#         provider_cameras=provider_cameras,
-#     )
-    
-#     # Register with MediaMTX
-#     stream_stats = await stream_service.mediamtx.register_cameras(provider_cameras)
-    
-#     return {
-#         "status": "success",
-#         "provider": getattr(provider, 'provider_name', 'mock'),
-#         "database": db_stats,
-#         "streams1": stream_stats,
-#     }
-
-
-@router.post("/sync")
-async def sync_cameras(
-    service: CameraService = Depends(get_camera_service),
-):
-    return await perform_camera_sync(service)
 
 # ═════════════════════════════════════════════════════════════════════════════
 # MediaMTX (streaming-server infrastructure)
@@ -1145,58 +1124,44 @@ async def list_configurations(
     return await service.list_configurations()
 
 @router.get("/test-connection")
-async def test_provider_connection():
+async def test_provider_connection(
+    service: VMSService = Depends(get_vms_service_dep),
+):
     """
     Test connection to the configured VMS provider.
-    
-    Returns detailed status of:
-    - Provider configuration
-    - Connection status
-    - Authentication status
-    - Camera count (if connected)
+
+    Verifies:
+    - Host reachability
+    - Authentication
+    - REST API availability
+    - Camera count
+
+    Does NOT modify the database.
     """
-    provider = get_vms_provider()
-    
-    result = {
-        "provider": getattr(provider, 'provider_name', 'unknown'),
-        "status": "unknown",
-        "message": "",
-        "details": {},
-    }
-    
     try:
-        # Try to get cameras as a connection test
-        cameras = await provider.get_cameras()
-        
-        result["status"] = "connected"
-        result["message"] = f"Successfully connected to {result['provider']}"
-        result["details"] = {
-            "camera_count": len(cameras),
-            "cameras": [{"id": c.get("id"), "name": c.get("name"), "status": c.get("status")} for c in cameras[:10]],  # First 10 cameras
+        provider = await service.get_active_provider()
+    except VMSProviderError as exc:
+        return {
+            "provider": "unknown",
+            "status": "error",
+            "message": str(exc),
+            "details": {},
         }
-        
-        # Get health info
-        try:
-            health = await provider.health_check()
-            result["details"]["health"] = health
-        except Exception as e:
-            result["details"]["health_error"] = str(e)
-        
-    except Exception as e:
-        result["status"] = "error"
-        result["message"] = str(e)
-        
-        # Add provider config (without sensitive data)
-        if hasattr(provider, 'config'):
-            config = provider.config
-            result["details"]["config"] = {
-                "base_url": getattr(config, 'base_url', None) or getattr(config, 'https_url', None),
-                "timeout": getattr(config, 'timeout', None),
-            }
-    
-    return result
-    """List all VMS configurations (passwords never included)."""
-    return await service.list_configurations()
+
+    from ..services.vms_service import measure_provider_probe
+
+    probe_result = await measure_provider_probe(provider)
+
+    return {
+        "provider": getattr(provider, "provider_name", "unknown"),
+        "status": "connected" if probe_result["connection_status"] == "ok" else "error",
+        "message": (
+            f"Connected. {probe_result['camera_count']} cameras discovered."
+            if probe_result["connection_status"] == "ok"
+            else probe_result.get("error", "Connection failed")
+        ),
+        "details": probe_result,
+    }
 
 
 @router.get("/configurations/{config_id}", response_model=VMSConfigurationResponse)

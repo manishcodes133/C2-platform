@@ -90,7 +90,8 @@ class CameraResponse(BaseModel):
     fps: Optional[int] = None
     lat: Optional[float] = None
     lon: Optional[float] = None
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    extra_data: dict[str, Any] = Field(default_factory=dict)
+    is_connected: Optional[bool] = None
     created_at: datetime
     updated_at: datetime
     last_seen: Optional[datetime] = None

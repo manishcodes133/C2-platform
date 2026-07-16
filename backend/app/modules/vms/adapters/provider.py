@@ -59,20 +59,16 @@ class VMSProvider(ABC):
 
     @abstractmethod
     async def get_cameras_with_details(self) -> list[dict]:
-        pass
         """
         Get cameras enriched with provider-specific stream/credential metadata.
 
         Returns the same fields as :meth:`get_cameras` plus any extras the
         provider exposes (stream URLs, codec, secondary stream, etc.). This is
         a pure provider call — no database access, no service-layer state.
+
+        Implementations should use a fallback chain of discovery endpoints.
         """
         ...
-
-    @abstractmethod
-    async def get_cameras_with_details2(self) -> list[dict]:
-        pass
-
 
     @abstractmethod
     async def get_camera(self, camera_id: str) -> dict | None:

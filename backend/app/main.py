@@ -186,8 +186,8 @@ app.include_router(
 )  # Tactical endpoints for geofencing and device tracking
 app.include_router(jammer_ew_router)
 
-# VMS Moduleperform_camera_sync, 
-from app.modules.vms.api.router import perform_camera_sync, router as vms_router, sync_cameras
+# VMS Module
+from app.modules.vms.api.router import router as vms_router
 app.include_router(vms_router)
 
 # PIDS Module — Senstar Network Manager Interface

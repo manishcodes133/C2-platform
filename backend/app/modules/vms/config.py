@@ -215,7 +215,6 @@ class MediaMTXConfig:
     
     def get_webrtc_stream_url(self, path: str) -> str:
         """Get WebRTC stream URL for a path."""
-        print("*********************", path)
         return f"{self.webrtc_url}/{path}"
     
     def get_hls_stream_url(self, path: str) -> str:
@@ -278,8 +277,6 @@ def get_vms_config() -> VMSConfig:
     logger.info(f"  MediaMTX Enabled: {config.mediamtx.enabled}")
     logger.info("═══════════════════════════════════════════════════════════════")
 
-    return config
-    
     return config
 
 

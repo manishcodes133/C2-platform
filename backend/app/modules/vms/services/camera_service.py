@@ -214,70 +214,105 @@ class CameraService:
     ) -> dict:
         """
         Sync cameras from a VMS provider to the database.
-        
+
+        Performs:
+            - Insert new cameras
+            - Update changed cameras
+            - Mark removed cameras as inactive
+
         Returns sync statistics.
         """
-        stats = {"created": 0, "updated": 0, "skipped": 0}
-        
+        stats = {"created": 0, "updated": 0, "inactive": 0, "failed": 0}
+
+        # Build a set of provider IDs for deactivation check
+        provider_ids: set[str] = set()
+
         for cam_data in provider_cameras:
-            provider_id = cam_data.get("id") or cam_data.get("provider_camera_id")
+            provider_id = str(cam_data.get("id") or cam_data.get("provider_camera_id") or "")
             if not provider_id:
-                stats["skipped"] += 1
+                stats["failed"] += 1
                 continue
-            
-            # Check if camera exists
-            existing = await self.get_camera_by_provider_id(provider_name, provider_id)
-            
-            # Handle group
-            group_id = None
-            group_name = cam_data.get("group_name")
-            if group_name:
-                group = await self.get_or_create_group(
-                    name=group_name,
-                    location=cam_data.get("location")
+
+            provider_ids.add(provider_id)
+
+            try:
+                # Check if camera exists
+                existing = await self.get_camera_by_provider_id(provider_name, provider_id)
+
+                # Handle group
+                group_id = None
+                group_name = cam_data.get("group_name")
+                if group_name:
+                    group = await self.get_or_create_group(
+                        name=group_name,
+                        location=cam_data.get("location"),
+                    )
+                    group_id = group.id
+
+                if existing:
+                    # Update existing camera
+                    existing.name = cam_data.get("name", existing.name)
+                    existing.status = cam_data.get("status", existing.status)
+                    existing.is_recording = cam_data.get("recording", existing.is_recording)
+                    existing.is_ptz = cam_data.get("ptz_capable", existing.is_ptz)
+                    existing.stream_url = cam_data.get("stream_url") or existing.stream_url
+                    existing.resolution = cam_data.get("resolution", existing.resolution)
+                    existing.codec = cam_data.get("codec", existing.codec)
+                    existing.lat = cam_data.get("lat", existing.lat)
+                    existing.lon = cam_data.get("lon", existing.lon)
+                    existing.location = cam_data.get("location", existing.location)
+                    existing.is_connected = cam_data.get("is_connected", existing.is_connected)
+                    existing.group_id = group_id or existing.group_id
+                    existing.last_seen = datetime.now(timezone.utc)
+                    existing.extra_data = cam_data
+                    stats["updated"] += 1
+                else:
+                    # Create new camera
+                    new_camera = VMSCamera(
+                        provider=provider_name,
+                        provider_camera_id=provider_id,
+                        name=cam_data.get("name", f"Camera {provider_id}"),
+                        group_id=group_id,
+                        location=cam_data.get("location"),
+                        is_ptz=cam_data.get("ptz_capable", False),
+                        is_recording=cam_data.get("recording", False),
+                        status=cam_data.get("status", "unknown"),
+                        stream_url=cam_data.get("stream_url"),
+                        resolution=cam_data.get("resolution"),
+                        codec=cam_data.get("codec"),
+                        lat=cam_data.get("lat"),
+                        lon=cam_data.get("lon"),
+                        is_connected=cam_data.get("is_connected"),
+                        extra_data=cam_data,
+                        last_seen=datetime.now(timezone.utc),
+                    )
+                    self.db.add(new_camera)
+                    stats["created"] += 1
+            except Exception as exc:
+                logger.warning("Failed to sync camera %s: %s", provider_id, exc)
+                stats["failed"] += 1
+
+        # Deactivate cameras no longer reported by the provider
+        if provider_ids:
+            result = await self.db.execute(
+                select(VMSCamera).where(
+                    VMSCamera.provider == provider_name,
+                    VMSCamera.provider_camera_id.notin_(provider_ids),
+                    VMSCamera.status != "inactive",
                 )
-                group_id = group.id
-            
-            if existing:
-                # Update existing camera
-                existing.name = cam_data.get("name", existing.name)
-                existing.status = cam_data.get("status", existing.status)
-                existing.is_recording = cam_data.get("recording", existing.is_recording)
-                existing.is_ptz = cam_data.get("ptz_capable", existing.is_ptz)
-                existing.stream_url = cam_data.get("stream_url", existing.stream_url)
-                existing.resolution = cam_data.get("resolution", existing.resolution)
-                existing.codec = cam_data.get("codec", existing.codec)
-                existing.lat = cam_data.get("lat", existing.lat)
-                existing.lon = cam_data.get("lon", existing.lon)
-                existing.location = cam_data.get("location", existing.location)
-                existing.group_id = group_id
-                existing.last_seen = datetime.now(timezone.utc)
-                stats["updated"] += 1
-            else:
-                # Create new camera
-                new_camera = VMSCamera(
-                    provider=provider_name,
-                    provider_camera_id=provider_id,
-                    name=cam_data.get("name", f"Camera {provider_id}"),
-                    group_id=group_id,
-                    location=cam_data.get("location"),
-                    is_ptz=cam_data.get("ptz_capable", False),
-                    is_recording=cam_data.get("recording", False),
-                    status=cam_data.get("status", "unknown"),
-                    stream_url=cam_data.get("stream_url"),
-                    resolution=cam_data.get("resolution"),
-                    codec=cam_data.get("codec"),
-                    lat=cam_data.get("lat"),
-                    lon=cam_data.get("lon"),
-                    is_connected=cam_data.get("is_connected"),
-                    extra_data=cam_data,
-                    last_seen=datetime.now(timezone.utc),
-                )
-                self.db.add(new_camera)
-                stats["created"] += 1
-        
+            )
+            removed_cameras = result.scalars().all()
+            for cam in removed_cameras:
+                cam.status = "inactive"
+                cam.is_connected = False
+                stats["inactive"] += 1
+
         await self.db.commit()
-        logger.info(f"Camera sync complete: {stats}")
+        logger.info(
+            "Camera sync complete: provider=%s created=%d updated=%d inactive=%d failed=%d",
+            provider_name, stats["created"], stats["updated"],
+            stats["inactive"], stats["failed"],
+        )
         return stats
     
     # ─── Statistics ───────────────────────────────────────────────────────────

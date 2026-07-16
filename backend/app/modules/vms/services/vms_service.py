@@ -83,7 +83,7 @@ class VMSService:
         return await provider.get_cameras()
 
     async def list_cameras_with_details(self) -> list[dict]:
-        """Return enriched camera records from the active provider."""
+        """Return enriched camera records from the active provider (for sync)."""
         provider = await self.get_active_provider()
         return await provider.get_cameras_with_details()
 
