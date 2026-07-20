@@ -913,9 +913,18 @@ async def sync_cameras(
         provider_cameras=provider_cameras,
     )
 
-    # Step 3: Register with MediaMTX
+    # Step 3: Register with MediaMTX using DATABASE records (UUID as path key)
+    # This ensures the path name matches what the frontend will request.
     stream_service = get_stream_service()
-    stream_stats = await stream_service.mediamtx.register_cameras(provider_cameras)
+    db_cameras = await cameras_service.get_cameras(provider=provider_name)
+    mediamtx_cameras = []
+    for cam in db_cameras:
+        if cam.stream_url and cam.status != "inactive":
+            mediamtx_cameras.append({
+                "id": str(cam.id),  # Database UUID — matches frontend camera.id
+                "stream_url": cam.stream_url,
+            })
+    stream_stats = await stream_service.mediamtx.register_cameras(mediamtx_cameras)
 
     # Step 4: Record sync timestamp
     await service.record_successful_sync(camera_count=len(provider_cameras))

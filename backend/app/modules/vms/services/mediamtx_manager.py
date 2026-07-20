@@ -402,88 +402,73 @@ class MediaMTXManager:
     async def register_cameras(self, cameras: list[dict]) -> dict:
         """
         Register multiple cameras with MediaMTX.
-        
+
+        For each camera, creates a path `camera_{id}` with the RTSP source.
+        Credentials are injected from camera metadata if available.
+
         Args:
-            cameras: List of camera dicts with 'id' and 'stream_url'
-            
+            cameras: List of camera dicts from provider or database.
+
         Returns:
-            Registration stats {registered: int, failed: int, skipped: int}
+            Registration stats {registered, failed, skipped}
         """
         stats = {"registered": 0, "failed": 0, "skipped": 0}
-        
+
         if not self.enabled or not self.config.auto_register:
             stats["skipped"] = len(cameras)
             return stats
-        
-        print("REGISTERING CAMERAS WITH MediaMTX:", cameras)
-        
+
         for camera in cameras:
-            camera_id = camera.get("id")
-            stream_url = camera.get("server_stream_1") or camera.get("camera_stream_1")
-
-            if stream_url and stream_url.startswith("rtsp://"):
-                stream_url = stream_url.replace(
-                    "rtsp://",
-                    "rtsp://admin:admin@",
-                    1
-                )
-
-            print(f"CAMERA ID={camera_id} STREAM_URL={stream_url}")
-            
-            if not camera_id or not stream_url:
+            camera_id = camera.get("id") or camera.get("provider_camera_id")
+            if not camera_id:
                 stats["skipped"] += 1
                 continue
-            
-            # Create path name from camera ID
+
+            # Select best stream URL (priority order)
+            stream_url = (
+                camera.get("server_stream_1")
+                or camera.get("ServerStream1")
+                or camera.get("recording_stream_1")
+                or camera.get("RecordingStream1")
+                or camera.get("stream_url")
+                or camera.get("camera_stream_1")
+                or camera.get("CameraStream1")
+            )
+
+            if not stream_url:
+                logger.warning("No stream URL for camera %s, skipping", camera_id)
+                stats["skipped"] += 1
+                continue
+
+            # Normalize protocol prefix
+            stream_url = stream_url.replace("rtsptcp://", "rtsp://")
+            stream_url = stream_url.replace("rtspstcp://", "rtsp://")
+
+            # Inject RTSP credentials: the i2V RTSP proxy at port 554 requires
+            # admin:admin for all cameras (confirmed by user via VLC testing).
+            if "://" in stream_url and "@" not in stream_url:
+                stream_url = stream_url.replace("://", "://admin:admin@", 1)
+
             path_name = f"camera_{camera_id}"
-            
+
+            logger.info(
+                "Registering MediaMTX path: path=%s source=%s",
+                path_name, stream_url.split("@")[-1] if "@" in stream_url else stream_url,
+            )
+
             success = await self.add_path(path_name, stream_url)
-            
+
             if success:
                 stats["registered"] += 1
             else:
                 stats["failed"] += 1
-        
-        logger.info(f"MediaMTX camera registration: {stats}")
+
+        logger.info(
+            "MediaMTX registration complete: registered=%d failed=%d skipped=%d",
+            stats["registered"], stats["failed"], stats["skipped"],
+        )
         return stats
 
-    # async def register_cameras(self, cameras: list[dict]) -> dict:
-    #     stats = {"registered": 0, "failed": 0, "skipped": 0}
-
-    #     if not self.enabled or not self.config.auto_register:
-    #         stats["skipped"] = len(cameras)
-    #         return stats
-
-    #     ALLOWED_CAMERAS = {"1312", "1313"}
-
-    #     for camera in cameras:
-    #         camera_id = str(camera.get("id"))
-
-    #         # Register only selected cameras
-    #         if camera_id not in ALLOWED_CAMERAS:
-    #             stats["skipped"] += 1
-    #             continue
-
-    #         stream_url = camera.get("stream_url")
-
-    #         if not stream_url:
-    #             stats["skipped"] += 1
-    #             continue
-
-    #         path_name = f"camera_{camera_id}"
-
-    #         print(f"REGISTERING ONLY: {path_name}")
-
-    #         success = await self.add_path(path_name, stream_url)
-
-    #         if success:
-    #             stats["registered"] += 1
-    #         else:
-    #             stats["failed"] += 1
-
-    #     logger.info(f"MediaMTX camera registration: {stats}")
-    #     return stats
-    
     async def unregister_cameras(self, camera_ids: list[str]) -> int:
         """
         Unregister cameras from MediaMTX.
