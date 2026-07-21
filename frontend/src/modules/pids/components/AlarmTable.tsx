@@ -51,7 +51,6 @@ export default function AlarmTable({
     const base = [
       "Time",
       "Device",
-      "Zone",
       "Type",
       "Severity",
       "Status",
@@ -163,7 +162,6 @@ export default function AlarmTable({
                     {a.device_model} · pt {a.point}
                   </div>
                 </td>
-                <td style={{ padding: cellPad }}>{a.zone_name ?? "—"}</td>
                 <td style={{ padding: cellPad }}>{a.alarm_type}</td>
                 <td style={{ padding: cellPad }}>
                   <SeverityBadge severity={a.severity} />
@@ -172,7 +170,9 @@ export default function AlarmTable({
                   <StatusPill status={a.status.toLowerCase()} label={a.status} />
                 </td>
                 <td style={{ padding: cellPad }}>
-                  {a.location_distance_m != null
+                  {a.latitude != null && a.longitude != null 
+                    ? `${a.latitude.toFixed(5)}, ${a.longitude.toFixed(5)}`
+                    : a.location_distance_m != null
                     ? `${a.location_distance_m}m${a.location_side ? ` · ${a.location_side}` : ""}`
                     : "—"}
                 </td>

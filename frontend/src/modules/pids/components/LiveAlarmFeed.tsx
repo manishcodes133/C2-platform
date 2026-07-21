@@ -190,7 +190,6 @@ export default function LiveAlarmFeed({
               >
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px 12px" }}>
                   <div><span style={{ opacity: 0.6 }}>Category:</span> {a.category}</div>
-                  <div><span style={{ opacity: 0.6 }}>Zone:</span> {a.zone_name || "Unassigned"}</div>
                   {a.latitude != null && a.longitude != null && (
                     <div style={{ gridColumn: "1 / -1" }}>
                       <span style={{ opacity: 0.6 }}>Coords:</span> {a.latitude.toFixed(5)}, {a.longitude.toFixed(5)}

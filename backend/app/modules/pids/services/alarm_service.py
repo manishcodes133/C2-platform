@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -26,6 +26,11 @@ from ..websocket import broadcaster
 def _to_list_item(alarm: PIDSAlarm) -> AlarmListItem:
     device = alarm.device
     zone_name = alarm.device.zone_id and None
+    locations = alarm.payload.get("locations", [])
+    lat = locations[0].get("latitude") if locations else None
+    lng = locations[0].get("longitude") if locations else None
+    alt = locations[0].get("altitude") if locations else None
+
     return AlarmListItem(
         id=alarm.id,
         device_id=alarm.device_id,
@@ -41,6 +46,9 @@ def _to_list_item(alarm: PIDSAlarm) -> AlarmListItem:
         is_tamper=alarm.is_tamper,
         location_distance_m=alarm.location_distance_m,
         location_side=alarm.location_side,
+        latitude=lat,
+        longitude=lng,
+        altitude=alt,
         acknowledged_by=alarm.acknowledged_by,
         acknowledged_at=alarm.acknowledged_at,
         raised_at=alarm.raised_at,
@@ -80,7 +88,13 @@ class AlarmService:
         if until is not None:
             conditions.append(PIDSAlarm.raised_at <= until)
         if search:
-            conditions.append(PIDSAlarm.alarm_type.ilike(f"%{search}%"))
+            stmt = stmt.join(PIDSDevice, PIDSAlarm.device_id == PIDSDevice.id)
+            conditions.append(
+                or_(
+                    PIDSAlarm.alarm_type.ilike(f"%{search}%"),
+                    PIDSDevice.name.ilike(f"%{search}%")
+                )
+            )
         if conditions:
             stmt = stmt.where(*conditions)
 

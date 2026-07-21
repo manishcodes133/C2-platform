@@ -11,6 +11,9 @@ const COLORS: Record<string, { bg: string; fg: string; dot: string }> = {
   alarm:       { bg: "rgba(255,72,72,0.12)",  fg: "#ff6a6a", dot: "#ff6a6a" },
   offline:     { bg: "rgba(120,120,140,0.12)", fg: "#8f97a8", dot: "#8f97a8" },
   maintenance: { bg: "rgba(180,120,255,0.12)", fg: "#c9a5ff", dot: "#c9a5ff" },
+  active:      { bg: "rgba(255,72,72,0.12)",  fg: "#ff6a6a", dot: "#ff6a6a" },
+  acknowledged:{ bg: "rgba(255,180,0,0.10)",  fg: "#ffc74a", dot: "#ffc74a" },
+  cleared:     { bg: "rgba(50,200,110,0.10)", fg: "#4dd884", dot: "#4dd884" },
 };
 
 export default function StatusPill({
