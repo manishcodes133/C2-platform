@@ -231,7 +231,6 @@ import Topbar from "../../../components/layout/Topbar";
 
 import { ThemeContext } from "../../../context/ThemeContext";
 import { useAlerts } from "../hooks/useAlerts";
-import { useAlertSocket } from "../hooks/useAlertSocket";
 import { useAlertStore } from "../store/alertStore";
 
 import AlertList from "../components/AlertList";
@@ -241,6 +240,7 @@ import MetricsBar from "../components/MetricsBar";
 import { Alert } from "../types/alert.types";
 import SOCMapView from "../components/SOCMapView";
 import AlertOverviewDashboard from "../pages/AlertOverviewDashboard";
+import DfIntersectionNotificationPopup from "../components/DfIntersectionNotificationPopup";
 
 /* ================= UI THEME ================= */
 
@@ -261,7 +261,6 @@ function getUI(isDark: boolean) {
 
 export default function AlertDashboard() {
   useAlerts();
-  useAlertSocket();
 
   const theme = useContext(ThemeContext);
 
@@ -555,6 +554,7 @@ export default function AlertDashboard() {
         </div>
         {/* CONTENT */}
         <div style={{ flex: 1, overflow: "hidden" }}>
+          <DfIntersectionNotificationPopup />
           {activeTab === "dashboard" ? (
             <AlertOverviewDashboard />
           ) : activeTab === "sop" ? (

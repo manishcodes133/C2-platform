@@ -8,6 +8,7 @@ export interface Station {
   lat: number;
   lon: number;
   bearing: number; // degrees from north, clockwise
+  power?: number;
 }
 
 export interface LatLng { lat: number; lng: number }

@@ -63,7 +63,7 @@ function destinationPoint(
 
   const lat2 = Math.asin(
     Math.sin(lat1) * Math.cos(distance / R) +
-      Math.cos(lat1) * Math.sin(distance / R) * Math.cos(brng),
+    Math.cos(lat1) * Math.sin(distance / R) * Math.cos(brng),
   );
 
   const lon2 =
@@ -290,7 +290,7 @@ export default function OperatorMapPage() {
     try {
       const raw = localStorage.getItem("ui.operator.expandedTypes");
       if (raw) return JSON.parse(raw) as string[];
-    } catch {}
+    } catch { }
     return [];
   });
 
@@ -464,7 +464,7 @@ export default function OperatorMapPage() {
         }
       };
 
-      ws.onerror = () => {};
+      ws.onerror = () => { };
 
       ws.onclose = () => {
         assetsWsRef.current = null;
@@ -513,7 +513,7 @@ export default function OperatorMapPage() {
               prev.map(a => a.id === msg.alert.id ? msg.alert : a)
             );
           }
-        } catch {}
+        } catch { }
       };
 
       ws.onclose = () => {
@@ -523,11 +523,11 @@ export default function OperatorMapPage() {
             alertsReconnectRef.current = null;
             connect();
             load();
-            
+
           }, 3000);
         }
       };
-      ws.onerror = () => {};
+      ws.onerror = () => { };
     };
 
     connect();
@@ -847,7 +847,7 @@ export default function OperatorMapPage() {
     }
     return map;
   }, [assets]);
-  
+
   const assetsByType = useMemo(() => {
     const grouped = new Map<string, AssetRecord[]>();
     for (const asset of assets) {
@@ -1684,7 +1684,7 @@ export default function OperatorMapPage() {
 
                           <button
                             onClick={() => toggleGroupExpanded(isMultiSubtype ? parent : type)}
-                            
+
                             style={{
                               width: 20,
                               height: 20,
@@ -1716,7 +1716,7 @@ export default function OperatorMapPage() {
                               checked={isGroupChecked(type)}
                               onChange={() => toggleAssetType(type)}
                             /> */}
-                            
+
                             <input
                               type="checkbox"
                               style={{ accentColor: "#38bdf8" }}
@@ -1754,7 +1754,7 @@ export default function OperatorMapPage() {
                           {/* {groupSummary(type)} */}
 
                           {isMultiSubtype ? `${parentSummaryCount}/${parentAssets.length}` : groupSummary(type)}
-                          
+
                         </span>
                       </div>
 
@@ -1826,7 +1826,7 @@ export default function OperatorMapPage() {
                                         )}
                                       </div>
                                     ))}
-                                    
+
                                   </div>
                                 )}
                               </div>
@@ -1834,7 +1834,7 @@ export default function OperatorMapPage() {
                           })}
                           {!isMultiSubtype && groupAssets.map((asset) => {
 
-                          // {groupAssets.map((asset) => {
+                            // {groupAssets.map((asset) => {
                             const isJammer = type === "JAMMER";
                             const isJamming =
                               (
@@ -1981,8 +1981,8 @@ export default function OperatorMapPage() {
                                         label: "Created",
                                         value: asset.created_at
                                           ? new Date(
-                                              asset.created_at,
-                                            ).toLocaleDateString()
+                                            asset.created_at,
+                                          ).toLocaleDateString()
                                           : "—",
                                       },
                                     ].map(({ label, value }) => (
@@ -2055,20 +2055,20 @@ export default function OperatorMapPage() {
                                         },
                                         ...(nodeHealth.metrics?.cpu != null
                                           ? [
-                                              {
-                                                label: "CPU",
-                                                value: `${nodeHealth.metrics.cpu}%`,
-                                              },
-                                            ]
+                                            {
+                                              label: "CPU",
+                                              value: `${nodeHealth.metrics.cpu}%`,
+                                            },
+                                          ]
                                           : []),
                                         ...(nodeHealth.metrics?.temperature_c !=
-                                        null
+                                          null
                                           ? [
-                                              {
-                                                label: "Temp",
-                                                value: `${nodeHealth.metrics.temperature_c}°C`,
-                                              },
-                                            ]
+                                            {
+                                              label: "Temp",
+                                              value: `${nodeHealth.metrics.temperature_c}°C`,
+                                            },
+                                          ]
                                           : []),
                                       ].map(({ label, value }) => (
                                         <div

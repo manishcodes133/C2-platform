@@ -383,3 +383,30 @@ export const addSopStepNote = async (
 };
 
 
+export type DfIntersectionPayload = {
+  lat: number;
+  lon: number;
+  df1?: string;
+  df2?: string;
+  confidence?: number;
+  description?: string;
+};
+
+export const postDfIntersectionAlert = async (payload: DfIntersectionPayload): Promise<any> => {
+  const res = await fetch(`${API_BASE_URL}/alerts/df-intersection`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const errorText = await res.text();
+    console.error("❌ POST DF INTERSECTION ALERT ERROR:", errorText);
+    throw new Error(`Failed to post DF intersection alert: ${res.status}`);
+  }
+
+  const data = await res.json();
+  return data;
+};
+
+

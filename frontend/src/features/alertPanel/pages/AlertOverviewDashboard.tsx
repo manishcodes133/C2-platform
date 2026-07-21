@@ -1,4 +1,4 @@
-import { useEffect, useState, useContext } from "react";
+import { useEffect, useState, useContext, useMemo } from "react";
 
 import { ThemeContext } from "../../../context/ThemeContext";
 
@@ -264,16 +264,17 @@ export default function AlertOverviewDashboard() {
         height: "100%",
         overflow: "auto",
         background: ui.bg,
+        width: "100%",
+        boxSizing: "border-box",
       }}
     >
-      {/* ================= METRICS ================= */}
-      <MetricsBar />
+      {/* ================= TOP METRICS ================= */}
 
       {/* ================= ROW 1 ================= */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(3, 1fr)",
+          gridTemplateColumns: "1fr 1fr 1fr",
           gridAutoRows: "420px",
           alignItems: "stretch",
           gap: 16,

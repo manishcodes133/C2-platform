@@ -12,5 +12,9 @@ export type Alert = {
     lon: number;
   };
   assignedTo?: string;
-  description?: string; 
+  description?: string;
+  module?: string;
+  locationName?: string;
+  source?: string;
+  alertType?: string;
 };
