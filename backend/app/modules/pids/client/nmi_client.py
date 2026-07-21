@@ -403,6 +403,7 @@ class NMIClient:
                 "pids.client.parse_failed type=0x%02X err=%s length=%d hex=%s",
                 frame.msg_type, parsed_result.error, parsed_result.packet_length, parsed_result.raw_hex,
             )
+            trace_packet(frame, parsed_result, [], t_parse, 0.0, t_parse)
             return
 
         if frame.msg_type == 0x06:
@@ -414,6 +415,7 @@ class NMIClient:
         if parsed is None:
             # Message type not implemented in this build — ignore quietly.
             logger.debug("pids.client.unhandled_message type=0x%02X", frame.msg_type)
+            trace_packet(frame, parsed_result, [], t_parse, 0.0, t_parse)
             return
 
         logger.debug(

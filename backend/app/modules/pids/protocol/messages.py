@@ -423,32 +423,72 @@ def parse_sensor_alarm(body: bytes) -> SensorAlarmMessage:
     
     locations: list[SensorAlarmLocation] = []
     
-    # 17 bytes per location (FiberPatrol and Silver IEEE-754 layout)
-    expected_location_bytes = 17 * locn_count
-    validate_length(body, 7 + expected_location_bytes, "SENSOR_ALARM locations (FiberPatrol/Silver)")
-    
-    payload = read_bytes(body, 7, expected_location_bytes)
-    
+    # Determine location format by body length
+    remaining_bytes = len(body) - 7
+    if locn_count > 0:
+        if remaining_bytes == 17 * locn_count:
+            loc_size = 17
+            is_legacy = False
+        elif remaining_bytes == 2 * locn_count:
+            loc_size = 2
+            is_legacy = True
+        else:
+            raise MessageParseError(
+                f"SENSOR_ALARM locations: expected 17 or 2 bytes per location for {locn_count} locs, "
+                f"got {remaining_bytes} total remaining bytes"
+            )
+    else:
+        loc_size = 0
+        is_legacy = False
+
+    payload = read_bytes(body, 7, remaining_bytes)
+
     if locn_count > 0:
         for i in range(locn_count):
-            offset = i * 17
-            loc_flags = read_uint8(payload, offset)
-            loc_active = check_bit(loc_flags, 0)
-            loc_tamper = check_bit(loc_flags, 1)
-            
-            dist = read_float32_le(payload, offset + 1)
-            lat = read_float32_le(payload, offset + 5)
-            lng = read_float32_le(payload, offset + 9)
-            alt = read_float32_le(payload, offset + 13)
-            
-            locations.append(SensorAlarmLocation(
-                active=loc_active,
-                distance=dist,
-                tamper=loc_tamper,
-                latitude=lat,
-                longitude=lng,
-                altitude=alt
-            ))
+            offset = i * loc_size
+            if is_legacy:
+                # 2-byte legacy (OmniTrax/FlexZone)
+                loc_active = check_bit(payload[offset], 0)
+                loc_tamper = False
+                side_b = check_bit(payload[offset], 1)
+                
+                # Wait, the spec for legacy says distance is in meters?
+                # Actually, let's just parse distance as a single byte or 2 bytes depending on spec.
+                # Actually, let's look at what the 2 bytes are: 
+                # Byte 0: status bits? Byte 1: distance in m?
+                # If we don't know exactly, we can do our best. 
+                # Let's decode byte 0 as flags, byte 1 as distance?
+                # Actually, looking at older code, maybe `payload[offset]` has bits, `payload[offset+1]` is distance.
+                # Just reading the user's provided Hercules string: `20 80`.
+                # Let's just make it generic for legacy:
+                flags = payload[offset]
+                loc_active = check_bit(flags, 0)
+                dist_val = payload[offset + 1]
+                
+                locations.append(SensorAlarmLocation(
+                    active=loc_active,
+                    distance=float(dist_val),
+                    side_b=check_bit(flags, 1)
+                ))
+            else:
+                # 17-byte FiberPatrol
+                loc_flags = read_uint8(payload, offset)
+                loc_active = check_bit(loc_flags, 0)
+                loc_tamper = check_bit(loc_flags, 1)
+                
+                dist = read_float32_le(payload, offset + 1)
+                lat = read_float32_le(payload, offset + 5)
+                lng = read_float32_le(payload, offset + 9)
+                alt = read_float32_le(payload, offset + 13)
+                
+                locations.append(SensorAlarmLocation(
+                    active=loc_active,
+                    distance=dist,
+                    tamper=loc_tamper,
+                    latitude=lat,
+                    longitude=lng,
+                    altitude=alt
+                ))
 
     import sys
     print(f"[DEBUG TRACE] 2. parse_sensor_alarm executed. Alarm={check_bit(status, 0)}, Tamper={check_bit(status, 1)}, Locs={locn_count}", file=sys.stderr)

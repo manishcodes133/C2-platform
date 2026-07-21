@@ -27,7 +27,6 @@ const STATUSES: (PIDSAlarmStatus | "ALL")[] = [
 const SEVERITIES: (PIDSAlarmSeverity | "ALL")[] = [
   "CRITICAL",
   "MAJOR",
-  "MINOR",
   "WARNING",
   "ALL",
 ];
@@ -48,8 +47,9 @@ export default function AlarmsTab({ onOpenDevice }: Props) {
   const filters = usePIDSStore((s) => s.alarmFilters);
   const setFilters = usePIDSStore((s) => s.setAlarmFilters);
   const live = usePIDSStore((s) => s.liveAlarms);
-  const selectedAlarmId = usePIDSStore((s) => s.selectedAlarmId);
-  const setSelectedAlarmId = usePIDSStore((s) => s.setSelectedAlarmId);
+  const selectedAlarmId = usePIDSStore((s: any) => s.selectedAlarmId);
+  const setSelectedAlarmId = usePIDSStore((s: any) => s.setSelectedAlarmId);
+  const markAlarmAcknowledged = usePIDSStore((s: any) => s.markAlarmAcknowledged);
 
   const [rows, setRows] = useState<PIDSAlarm[]>([]);
   const [total, setTotal] = useState(0);
@@ -85,17 +85,30 @@ export default function AlarmsTab({ onOpenDevice }: Props) {
   }, [load]);
 
   const merged = useMemo(() => {
-    if (filters.status !== "ACTIVE" && filters.status !== "ALL") return rows;
+    const activeFilters = filters;
+    const filteredLive = live.filter((a) => {
+      if (activeFilters.status !== "ALL" && a.status !== activeFilters.status) return false;
+      if (activeFilters.severity !== "ALL" && a.severity !== activeFilters.severity) return false;
+      if (activeFilters.category !== "ALL" && a.category !== activeFilters.category) return false;
+      if (activeFilters.search.trim()) {
+        const q = activeFilters.search.trim().toLowerCase();
+        const matchType = a.alarm_type.toLowerCase().includes(q);
+        const matchDevice = a.device_name?.toLowerCase().includes(q);
+        if (!matchType && !matchDevice) return false;
+      }
+      return true;
+    });
+
     const ids = new Set(rows.map((r) => r.id));
-    const additions = live.filter(
-      (a) => !ids.has(a.id) && a.status === "ACTIVE",
-    );
+    const additions = filteredLive.filter((a) => !ids.has(a.id));
+    
     return [...additions, ...rows];
-  }, [rows, live, filters.status]);
+  }, [rows, live, filters]);
 
   const handleAck = async (alarm: PIDSAlarm) => {
     try {
       await pidsAckAlarm(alarm.id);
+      markAlarmAcknowledged(alarm.id);
     } finally {
       load(offset);
     }
@@ -107,7 +120,13 @@ export default function AlarmsTab({ onOpenDevice }: Props) {
     );
     if (acking.length === 0) return;
     try {
-      await Promise.all(acking.map((a) => pidsAckAlarm(a.id).catch(() => null)));
+      await Promise.all(
+        acking.map((a) =>
+          pidsAckAlarm(a.id)
+            .then(() => markAlarmAcknowledged(a.id))
+            .catch(() => null)
+        )
+      );
     } finally {
       load(offset);
     }
