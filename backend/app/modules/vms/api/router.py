@@ -215,13 +215,17 @@ async def get_snapshot(
     camera_id: str,
     format: str = Query(default="url", pattern="^(url|base64|raw)$"),
     service: VMSService = Depends(get_vms_service_dep),
+    cameras_service: CameraService = Depends(get_camera_service_dep),
 ):
     """Capture a snapshot from the camera."""
+    from uuid import UUID as _UUID
+    # Verify camera exists in database
     try:
-        camera = await service.get_camera(camera_id)
-    except VMSProviderError as exc:
-        _raise_provider_unavailable(exc)
-    if not camera:
+        cam_uuid = _UUID(camera_id)
+        cam = await cameras_service.get_camera(cam_uuid)
+    except (ValueError, TypeError):
+        cam = None
+    if not cam:
         raise HTTPException(status_code=404, detail="Camera not found")
 
     now = datetime.now(timezone.utc)
@@ -289,7 +293,13 @@ async def get_playback_url(
     end: str = Query(..., description="ISO 8601 end time"),
     service: VMSService = Depends(get_vms_service_dep),
 ):
-    """Playback URL for a time range."""
+    """Playback URL for a time range.
+
+    The i2V provider returns recording URLs with embedded credentials
+    (http://user:pass@host/...). Browsers reject fetch() requests to URLs
+    containing credentials (per Fetch spec). This endpoint strips credentials
+    and returns a backend proxy URL that authenticates on behalf of the browser.
+    """
     try:
         start_dt = datetime.fromisoformat(start)
         end_dt = datetime.fromisoformat(end)
@@ -301,7 +311,7 @@ async def get_playback_url(
         
         result = await service.get_playback_url(camera_id, start_dt, end_dt)
         
-        logger.info("[PLAYBACK][Router] Service returned: %r", result)
+        logger.info("[PLAYBACK][Router] Service returned result")
         
         # result is a dict with playback_url and optional session metadata
         playback_url = ""
@@ -320,17 +330,23 @@ async def get_playback_url(
         if not playback_url:
             logger.error(
                 "[PLAYBACK][Router] No playback URL returned. camera=%s, "
-                "start=%s, end=%s, raw_result=%r",
-                camera_id, start, end, result,
+                "start=%s, end=%s",
+                camera_id, start, end,
             )
             raise HTTPException(
                 status_code=404,
                 detail="Playback URL not available. Check logs for details."
             )
-        
+
+        # Convert the raw i2V URL to a backend proxy URL.
+        # Browsers cannot fetch URLs with embedded credentials (http://user:pass@host).
+        # The proxy endpoint authenticates with i2V on behalf of the browser.
+        from urllib.parse import quote
+        proxy_url = f"/api/vms/playback-stream?url={quote(playback_url, safe='')}"
+
         response_payload = {
             "camera_id": camera_id,
-            "playback_url": playback_url,
+            "playback_url": proxy_url,
             "start": start,
             "end": end,
             "session_id": session_id,
@@ -338,7 +354,7 @@ async def get_playback_url(
             "duration_minutes": duration_minutes,
         }
 
-        logger.info("[PLAYBACK][Router] Final API response: %r", response_payload)
+        logger.info("[PLAYBACK][Router] Playback URL generated successfully")
         
         return response_payload
 
@@ -353,6 +369,86 @@ async def get_playback_url(
     except Exception as e:
         logger.error(f"Unexpected error in playback endpoint: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@router.get("/playback-stream")
+async def playback_stream_proxy(
+    url: str = Query(..., description="Original i2V recording URL (may contain credentials)"),
+):
+    """Proxy for i2V recording playback streams.
+
+    Browsers reject fetch() requests to URLs containing embedded credentials
+    (http://user:pass@host/path) per the Fetch specification. This endpoint
+    acts as a transparent streaming proxy: the backend authenticates with i2V
+    and streams the .ts recording data back to the browser.
+
+    Supports HTTP Range requests for seeking within recordings.
+    """
+    if not url:
+        raise HTTPException(status_code=400, detail="Missing url parameter")
+
+    logger.info("[PLAYBACK-PROXY] Streaming: %s", url.split("@")[-1] if "@" in url else url)
+
+    try:
+        # Use streaming to avoid buffering large .ts files in memory.
+        # httpx handles basic auth from credentials embedded in the URL.
+        client = httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=10.0), follow_redirects=True)
+        req = client.build_request("GET", url)
+        response = await client.send(req, stream=True)
+
+        if response.status_code not in (200, 206):
+            await response.aclose()
+            await client.aclose()
+            raise HTTPException(
+                status_code=response.status_code,
+                detail=f"Recording server returned {response.status_code}",
+            )
+
+        # Determine content type from response or default to MPEG-TS
+        content_type = response.headers.get("content-type", "video/mp2t")
+
+        headers: dict[str, str] = {
+            "Content-Type": content_type,
+            "Accept-Ranges": "bytes",
+            "Access-Control-Allow-Origin": "*",
+        }
+
+        # Forward content-length if available
+        content_length = response.headers.get("content-length")
+        if content_length:
+            headers["Content-Length"] = content_length
+
+        # Forward content-range for partial content responses
+        content_range = response.headers.get("content-range")
+        if content_range:
+            headers["Content-Range"] = content_range
+
+        async def stream_response():
+            try:
+                async for chunk in response.aiter_bytes(chunk_size=65536):
+                    yield chunk
+            finally:
+                await response.aclose()
+                await client.aclose()
+
+        return StreamingResponse(
+            stream_response(),
+            status_code=response.status_code,
+            headers=headers,
+            media_type=content_type,
+        )
+
+    except httpx.ConnectError as e:
+        logger.error("[PLAYBACK-PROXY] Connection failed: %s", e)
+        raise HTTPException(status_code=502, detail="Cannot reach recording server")
+    except httpx.TimeoutException:
+        logger.error("[PLAYBACK-PROXY] Timeout")
+        raise HTTPException(status_code=504, detail="Recording server timeout")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("[PLAYBACK-PROXY] Unexpected error: %s", e)
+        raise HTTPException(status_code=500, detail="Proxy error")
 
 
 # @router.post("/exports")

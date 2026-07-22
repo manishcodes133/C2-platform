@@ -170,7 +170,7 @@ export default function VMSDiagnosticsPage() {
       const res = await vmsCameras();
       const cameras = res.data || [];
       const online = cameras.filter((c: any) => c.status === "online").length;
-      const ptz = cameras.filter((c: any) => c.ptz_capable).length;
+      const ptz = cameras.filter((c: any) => c.is_ptz).length;
       
       setCamerasDiag({
         name: "Camera Discovery",

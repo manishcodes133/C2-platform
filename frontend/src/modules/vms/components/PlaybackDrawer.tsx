@@ -242,7 +242,7 @@ export default function PlaybackDrawer({
         color: theme.colors.textPrimary,
       }}
     >
-      PLAYBACK
+      Live Monitoring
     </span>
 
     <button

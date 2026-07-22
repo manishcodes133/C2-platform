@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..adapters.factory import VMSProviderError, VMSProviderFactory
 from ..adapters.provider import VMSProvider
 # from ..models.configuration import VMSConfiguration
-from app.models import VMSConfiguration
+from app.models import VMSConfiguration, VMSCamera
 
 logger = logging.getLogger(__name__)
 
@@ -163,14 +163,58 @@ class VMSService:
         return None
 
     async def get_snapshot(self, camera_id: str) -> bytes:
+        provider_id = await self._resolve_provider_camera_id(camera_id)
         provider = await self.get_active_provider()
-        return await provider.get_snapshot(camera_id)
+        return await provider.get_snapshot(provider_id)
 
     async def get_snapshot_base64(self, camera_id: str) -> str:
+        provider_id = await self._resolve_provider_camera_id(camera_id)
         provider = await self.get_active_provider()
-        return await provider.get_snapshot_base64(camera_id)
+        return await provider.get_snapshot_base64(provider_id)
 
     # ─── Recordings & Playback ────────────────────────────────────────────────
+
+    async def _resolve_provider_camera_id(self, camera_id: str) -> str:
+        """Resolve a C2 camera UUID to the provider-specific identifier.
+
+        The frontend always sends the database UUID. The provider (i2V) only
+        understands its own ResourceId. This method performs the lookup.
+
+        If ``camera_id`` is already a short provider ID (not a UUID), it is
+        returned as-is for backward compatibility.
+
+        Raises:
+            HTTPException 404 if the camera does not exist.
+            HTTPException 400 if provider_camera_id is not configured.
+        """
+        from fastapi import HTTPException
+
+        # Short-circuit: if it's not a UUID (e.g., direct provider id), pass through
+        try:
+            camera_uuid = UUID(camera_id)
+        except (ValueError, TypeError):
+            # Not a UUID — assume it's already a provider camera id
+            return camera_id
+
+        result = await self.db.execute(
+            select(VMSCamera.provider_camera_id).where(VMSCamera.id == camera_uuid)
+        )
+        provider_camera_id = result.scalar_one_or_none()
+
+        if provider_camera_id is None:
+            raise HTTPException(status_code=404, detail="Camera not found")
+
+        if not provider_camera_id.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Provider camera identifier not configured",
+            )
+
+        logger.info(
+            "[PLAYBACK] Resolved UUID %s → provider_camera_id %s",
+            camera_id, provider_camera_id,
+        )
+        return provider_camera_id
 
     async def get_recordings(
         self,
@@ -179,7 +223,8 @@ class VMSService:
         end: datetime,
     ) -> list[dict]:
         provider = await self.get_active_provider()
-        return await provider.get_recordings(camera_id, start, end)
+        provider_id = await self._resolve_provider_camera_id(camera_id)
+        return await provider.get_recordings(provider_id, start, end)
 
     async def get_playback_url(
         self,
@@ -187,9 +232,18 @@ class VMSService:
         start: datetime,
         end: datetime,
     ) -> Optional[dict]:
+        logger.info("[PLAYBACK] Incoming camera UUID: %s", camera_id)
+        provider_id = await self._resolve_provider_camera_id(camera_id)
         provider = await self.get_active_provider()
-        result = await provider.get_playback_url(camera_id, start, end)
-        logger.info("[PLAYBACK][VMSService] Provider returned: %r", result)
+        logger.info(
+            "[PLAYBACK] Provider=%s, provider_camera_id=%s",
+            provider.provider_name, provider_id,
+        )
+        result = await provider.get_playback_url(provider_id, start, end)
+        if result and isinstance(result, dict) and result.get("playback_url"):
+            logger.info("[PLAYBACK] Playback URL generated successfully")
+        else:
+            logger.warning("[PLAYBACK] No playback URL returned from provider")
         return result
 
     async def export_recording(
@@ -200,7 +254,8 @@ class VMSService:
         format: str,
     ) -> dict:
         provider = await self.get_active_provider()
-        return await provider.export_recording(camera_id, start, end, format)
+        provider_id = await self._resolve_provider_camera_id(camera_id)
+        return await provider.export_recording(provider_id, start, end, format)
 
     async def get_export_status(self, export_id: str) -> dict:
         provider = await self.get_active_provider()
@@ -235,28 +290,40 @@ class VMSService:
     # ─── PTZ ──────────────────────────────────────────────────────────────────
 
     async def ptz(self, camera_id: str, action: str, **kwargs: Any) -> dict:
+        provider_id = await self._resolve_provider_camera_id(camera_id)
         provider = await self.get_active_provider()
-        # print("!!!!!!!!!!!", provider.config.base_url, camera_id, action, kwargs)
-        return await provider.ptz(camera_id, action, **kwargs)
+        return await provider.ptz(provider_id, action, **kwargs)
 
     async def ptz_get_presets(self, camera_id: str) -> list[dict]:
+        provider_id = await self._resolve_provider_camera_id(camera_id)
         provider = await self.get_active_provider()
-        return await provider.ptz_get_presets(camera_id)
+        return await provider.ptz_get_presets(provider_id)
 
     async def ptz_save_preset(self, camera_id: str, preset_name: str) -> dict:
+        provider_id = await self._resolve_provider_camera_id(camera_id)
         provider = await self.get_active_provider()
-        return await provider.ptz_save_preset(camera_id, preset_name)
+        return await provider.ptz_save_preset(provider_id, preset_name)
 
     async def ptz_get_status(self, camera_id: str) -> dict:
+        provider_id = await self._resolve_provider_camera_id(camera_id)
         provider = await self.get_active_provider()
         getter = getattr(provider, "ptz_get_status", None)
         if getter is None:
             return {"camera_id": camera_id, "status": "unknown"}
-        return await getter(camera_id)
+        return await getter(provider_id)
 
     async def ptz_supported(self, camera_id: str) -> bool:
-        camera = await self.get_camera(camera_id)
-        return bool(camera and camera.get("ptz_capable"))
+        """Check if camera supports PTZ by looking up the database record."""
+        from uuid import UUID as _UUID
+        try:
+            cam_uuid = _UUID(camera_id)
+        except (ValueError, TypeError):
+            return False
+        result = await self.db.execute(
+            select(VMSCamera.is_ptz).where(VMSCamera.id == cam_uuid)
+        )
+        is_ptz = result.scalar_one_or_none()
+        return bool(is_ptz)
 
     # ─── Events ───────────────────────────────────────────────────────────────
 

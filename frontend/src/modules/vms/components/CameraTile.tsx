@@ -45,12 +45,14 @@ export default function CameraTile({
   onDoubleClick,
   onOpenPtz,
   onOpenPlayback,
+  onSnapshot,
   draggable,
 }: {
   camera: VMSCamera;
   onDoubleClick: () => void;
   onOpenPtz: () => void;
   onOpenPlayback: () => void;
+  onSnapshot?: (cameraId: string, cameraName: string) => void;
   draggable?: boolean;
 }) {
   const { theme } = useTheme();
@@ -78,17 +80,21 @@ export default function CameraTile({
   const [streamStatus, setStreamStatus] = useState<WebRTCStatus>("idle");
 
   const handleSnapshot = useCallback(async () => {
+    if (onSnapshot) {
+      onSnapshot(camera.id, camera.name);
+      return;
+    }
+    // Fallback: open in new tab (legacy behavior)
     try {
       const response = await vmsSnapshot(camera.id, 'url');
       const url = response.data?.snapshot_url;
       if (url) {
-        // Open snapshot in new tab
         window.open(url, '_blank');
       }
     } catch (err) {
       console.error(`Snapshot failed for ${camera.id}:`, err);
     }
-  }, [camera.id]);
+  }, [camera.id, camera.name, onSnapshot]);
 
   const handleFullscreen = () => {
     // For demo, just maximize
@@ -270,7 +276,7 @@ export default function CameraTile({
         )}
 
         {/* PTZ indicator */}
-        {camera.ptz_capable && (
+        {camera.is_ptz && (
           <span title="PTZ enabled" style={{ color: "#00E5FF" }}>
             <Move3d size={12} />
           </span>
@@ -306,7 +312,7 @@ export default function CameraTile({
             title={isMuted ? "Unmute" : "Mute"}
             onClick={() => toggleMute(camera.id)}
           />
-          {camera.ptz_capable && (
+          {camera.is_ptz && (
             <ToolbarBtn
               icon={<Move3d size={13} />}
               title="PTZ Controls"
@@ -319,7 +325,7 @@ export default function CameraTile({
           )}
           <ToolbarBtn
             icon={<Play size={13} />}
-            title="Playback"
+            title="Live Monitoring"
             onClick={onOpenPlayback}
           />
           <div style={{ position: "relative" }}>
@@ -368,7 +374,7 @@ export default function CameraTile({
         </div>
         
       )}
-      {/* {showPTZ && camera.ptz_capable && (
+      {/* {showPTZ && camera.is_ptz && (
         <div
           onClick={(e) => e.stopPropagation()}
           style={{

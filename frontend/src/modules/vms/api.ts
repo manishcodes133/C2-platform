@@ -19,7 +19,8 @@ export type VMSCamera = {
   stream_url: string;
   resolution: string;
   codec: string;
-  ptz_capable: boolean;
+  ptz_capable?: boolean;
+  is_ptz: boolean;
   has_audio?: boolean;
   lat?: number;
   lon?: number;

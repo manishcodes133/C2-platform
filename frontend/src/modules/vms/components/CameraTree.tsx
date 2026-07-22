@@ -114,7 +114,7 @@ export default function CameraTree({
         case 'offline':
           return c.status === 'offline';
         case 'ptz':
-          return c.ptz_capable;
+          return c.is_ptz;
         case 'favorites':
           return favoriteIds.includes(c.id);
         case 'recording':
@@ -171,7 +171,7 @@ export default function CameraTree({
     }
     
     const online = safeCameras.filter((c) => c?.status === 'online').length;
-    const ptz = safeCameras.filter((c) => c?.ptz_capable).length;
+    const ptz = safeCameras.filter((c) => c?.is_ptz).length;
     const favs = safeCameras.filter((c) => c && favoriteIds.includes(c.id)).length;
     const recording = safeCameras.filter((c) => c?.recording).length;
     
@@ -493,7 +493,7 @@ function CameraItem({
       
       {/* Badges */}
       <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-        {camera.ptz_capable && (
+        {camera.is_ptz && (
           <span
             style={{
               fontSize: 8,

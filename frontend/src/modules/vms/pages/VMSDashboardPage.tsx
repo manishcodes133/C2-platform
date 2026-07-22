@@ -37,7 +37,8 @@ import { useVmsStore, GridLayout } from "../store/vmsStore";
 import CameraTile from "../components/CameraTile";
 import CameraTree from "../components/CameraTree";
 import PTZPanel from "../components/PTZPanel";
-import PlaybackDrawer from "../components/PlaybackDrawer";
+import SnapshotDialog from "../components/SnapshotDialog";
+import { useSnapshot } from "../hooks/useSnapshot";
 import { useVMSWebSocket } from "../hooks/useVMSWebSocket";
 
 const LAYOUTS: { value: GridLayout; icon: React.ReactNode; cols: number }[] = [
@@ -55,7 +56,7 @@ export default function VMSDashboardPage() {
   // Active tab
   const [activeTab, setActiveTab] = useState<"live" | "playback">("live");
 
-  const [rightPanel, setRightPanel] = useState<"alerts" | "ptz" | "playback">("alerts");
+  const [rightPanel, setRightPanel] = useState<"alerts" | "ptz">("alerts");
 
   // Data
   const [cameras, setCameras] = useState<VMSCamera[]>([]);
@@ -65,6 +66,7 @@ export default function VMSDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [syncResult, setSyncResult] = useState<string | null>(null);
 
   // WebSocket for real-time events
   const { events: wsEvents, connected: wsConnected } = useVMSWebSocket({
@@ -83,15 +85,18 @@ export default function VMSDashboardPage() {
   const ptzCameraId = useVmsStore((s) => s.ptzCameraId);
   const openPtz = useVmsStore((s) => s.openPtz);
   const closePtz = useVmsStore((s) => s.closePtz);
-  const playbackCameraId = useVmsStore((s) => s.playbackCameraId);
-  const openPlayback = useVmsStore((s) => s.openPlayback);
-  const closePlayback = useVmsStore((s) => s.closePlayback);
   const savedLayouts = useVmsStore((s) => s.savedLayouts);
   const saveLayout = useVmsStore((s) => s.saveLayout);
   const loadLayout = useVmsStore((s) => s.loadLayout);
   const autoRotate = useVmsStore((s) => s.autoRotate);
   const setAutoRotate = useVmsStore((s) => s.setAutoRotate);
   const autoRotateInterval = useVmsStore((s) => s.autoRotateInterval);
+
+  // Snapshot
+  const { capture: captureSnapshot, snapshot, reset: resetSnapshot } = useSnapshot();
+  const handleSnapshot = useCallback((cameraId: string, cameraName: string) => {
+    captureSnapshot(cameraId, cameraName);
+  }, [captureSnapshot]);
 
   const fetchData = useCallback(
     async (showLoading = true) => {
@@ -138,11 +143,18 @@ export default function VMSDashboardPage() {
 
   const handleSync = async () => {
     setSyncing(true);
+    setSyncResult(null);
     try {
-      await vmsSyncCameras();
+      const { data } = await vmsSyncCameras();
       await fetchData(false);
+      const msg = `Sync complete: ${data.created || 0} created, ${data.updated || 0} updated, ${data.registered || 0} registered`;
+      setSyncResult(msg);
+      // Auto-clear notification after 5 seconds
+      setTimeout(() => setSyncResult(null), 5000);
     } catch (err) {
       console.error("Sync failed:", err);
+      setSyncResult("Sync failed. Check connection.");
+      setTimeout(() => setSyncResult(null), 5000);
     } finally {
       setSyncing(false);
     }
@@ -211,7 +223,6 @@ export default function VMSDashboardPage() {
     : sortedCameras.slice(0, maxTiles);
 
   const ptzCamera = cameras.find((c) => c.id === ptzCameraId);
-  const playbackCamera = cameras.find((c) => c.id === playbackCameraId);
 
   const handleSaveLayout = () => {
     const name = prompt("Layout name:", `View ${savedLayouts.length + 1}`);
@@ -423,7 +434,8 @@ export default function VMSDashboardPage() {
                         camera={cam}
                         onDoubleClick={() => setMaximizedCamera(maximizedCameraId === cam.id ? null : cam.id)}
                         onOpenPtz={() => { openPtz(cam.id); setRightPanel("ptz"); }}
-                        onOpenPlayback={() => { openPlayback(cam.id); setRightPanel("playback"); }}
+                        onOpenPlayback={() => navigate(`/vms/playback?camera=${cam.id}`)}
+                        onSnapshot={handleSnapshot}
                         draggable={!maximizedCameraId}
                       />
                     ))}
@@ -442,19 +454,6 @@ export default function VMSDashboardPage() {
                     </div>
                     <div style={{ flex: 1, overflowY: "auto", padding: 12 }}>
                       <PTZPanel camera={ptzCamera} onClose={() => { closePtz(); setRightPanel("alerts"); }} />
-                    </div>
-                  </div>
-                )}
-
-                {/* Playback Drawer */}
-                {rightPanel === "playback" && playbackCamera && (
-                  <div style={{ background: theme.colors.surface, border: `1px solid ${theme.colors.border}`, borderRadius: 10, flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-                    <div style={{ padding: "10px 14px", borderBottom: `1px solid ${theme.colors.border}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <span style={{ fontWeight: 700, fontSize: 11, color: theme.colors.textMuted }}>PLAYBACK</span>
-                      <button onClick={() => { closePlayback(); setRightPanel("alerts"); }} style={{ background: "transparent", border: "none", color: "#fff", cursor: "pointer", fontSize: 18 }}>✕</button>
-                    </div>
-                    <div style={{ flex: 1, overflow: "hidden" }}>
-                      <PlaybackDrawer camera={playbackCamera} cameras={cameras} onSelectCamera={(id) => openPlayback(id)} onClose={() => { closePlayback(); setRightPanel("alerts"); }} embedded={true} />
                     </div>
                   </div>
                 )}
@@ -486,6 +485,34 @@ export default function VMSDashboardPage() {
           </div>
         </div>
       </PageContainer>
+
+      {/* Snapshot preview dialog */}
+      <SnapshotDialog snapshot={snapshot} onClose={resetSnapshot} />
+
+      {/* Sync notification toast */}
+      {syncResult && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 24,
+            right: 24,
+            padding: '12px 20px',
+            borderRadius: 8,
+            background: syncResult.includes('failed') ? 'rgba(255,59,59,0.9)' : 'rgba(0,229,255,0.9)',
+            color: '#fff',
+            fontSize: 12,
+            fontWeight: 600,
+            zIndex: 9999,
+            boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+          }}
+        >
+          {syncResult.includes('failed') ? <AlertCircle size={14} /> : <RefreshCw size={14} />}
+          {syncResult}
+        </div>
+      )}
 
       <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
     </AppLayout>

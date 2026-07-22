@@ -348,39 +348,52 @@ class I2VProvider(VMSProvider):
     async def get_snapshot(self, camera_id: str) -> bytes:
         """
         Capture current frame as JPEG bytes.
-        
-        Calls: GET /RestService/server/GetSnapshot
+
+        i2V's GetSnapshot returns a URL (often an internal camera address),
+        so we use GetSnapshotbase64format instead which returns the actual
+        image data as a base64 string — more reliable for external access.
+
+        Calls: GET /RestService/server/GetSnapshotbase64format?cameraId={id}
         """
         try:
-            params = {"ResourceId": camera_id}
-            return await self.client.get_raw(f"{self.API_BASE}/GetSnapshot", params=params)
-        except I2VClientError as e:
-            logger.error(f"Failed to get snapshot for camera {camera_id}: {e}")
+            params = {"cameraId": camera_id}
+            data = await self.client.get(f"{self.API_BASE}/GetSnapshotbase64format", params=params)
+
+            # Response is a base64-encoded JPEG string (may be JSON-wrapped)
+            b64_str = ""
+            if isinstance(data, str):
+                b64_str = data
+            elif isinstance(data, dict):
+                b64_str = data.get("Base64", data.get("Image", ""))
+
+            if not b64_str:
+                raise I2VClientError("Empty snapshot response from i2V")
+
+            return base64.b64decode(b64_str)
+
+        except I2VClientError:
             raise
-    
+        except Exception as e:
+            logger.error("Failed to get snapshot for camera %s: %s", camera_id, e)
+            raise I2VClientError(f"Snapshot failed: {e}") from e
+
     async def get_snapshot_base64(self, camera_id: str) -> str:
         """
         Capture current frame as base64-encoded string.
-        
-        Calls: GET /RestService/server/GetSnapshotbase64format
+
+        Calls: GET /RestService/server/GetSnapshotbase64format?cameraId={id}
         """
         try:
-            params = {"ResourceId": camera_id}
+            params = {"cameraId": camera_id}
             data = await self.client.get(f"{self.API_BASE}/GetSnapshotbase64format", params=params)
-            
-            # Response may be string or object with base64 field
+
             if isinstance(data, str):
                 return data
             return data.get("Base64", data.get("Image", ""))
-            
+
         except I2VClientError as e:
-            logger.error(f"Failed to get base64 snapshot for camera {camera_id}: {e}")
-            # Fallback: get binary and encode
-            try:
-                image_bytes = await self.get_snapshot(camera_id)
-                return base64.b64encode(image_bytes).decode("utf-8")
-            except Exception:
-                return ""
+            logger.error("Failed to get base64 snapshot for camera %s: %s", camera_id, e)
+            raise
     
     async def get_recording_snapshot(
         self,
@@ -729,72 +742,100 @@ class I2VProvider(VMSProvider):
 
     
     async def _ptz_goto_preset(self, camera_id: str, preset_id: str) -> dict:
-        """Go to PTZ preset."""
+        """Go to PTZ preset.
+
+        The preset_id is the full presetNameToken from FetchPreset
+        (e.g. "1,Preset 1"). For home, we use "1,Preset 1" as default.
+        """
         try:
             params = {
-                "ResourceId": camera_id,
-                "PresetId": preset_id,
+                "cameraId": camera_id,
+                "presetNameToken": preset_id,
             }
             await self.client.get(f"{self.API_BASE}/GoToPreset", params=params)
-            
+
             return {
                 "camera_id": camera_id,
                 "action": "preset",
                 "preset_id": preset_id,
                 "status": "ok",
             }
-            
+
         except I2VClientError as e:
-            logger.error(f"PTZ preset command failed: {e}")
+            logger.error("PTZ preset command failed for camera %s: %s", camera_id, e)
             return {"error": str(e)}
     
     async def ptz_get_presets(self, camera_id: str) -> list[dict]:
         """
         Get PTZ presets for a camera.
-        
-        Calls: GET /RestService/server/FetchPreset
+
+        Calls: GET /RestService/server/FetchPreset?cameraId={id}
+
+        i2V returns a JSON array of strings in format "id,name":
+            ["1,Preset 1", "2,Preset_1", "33,Auto-flip", ...]
         """
         try:
-            params = {"ResourceId": camera_id}
+            params = {"cameraId": camera_id}
             data = await self.client.get(f"{self.API_BASE}/FetchPreset", params=params)
-            
+
             if not isinstance(data, list):
                 return []
-            
+
             presets = []
             for item in data:
-                presets.append({
-                    "id": str(item.get("PresetId", item.get("Id"))),
-                    "name": item.get("PresetName", item.get("Name", f"Preset {item.get('PresetId')}")),
-                    "is_home": item.get("IsHome", False) or str(item.get("PresetId")) == "1",
-                })
-            
+                if isinstance(item, str) and "," in item:
+                    # Format: "id,name" e.g. "1,Preset 1"
+                    parts = item.split(",", 1)
+                    preset_id = parts[0].strip()
+                    preset_name = parts[1].strip() if len(parts) > 1 else f"Preset {preset_id}"
+                    presets.append({
+                        "id": item,  # Full token needed for GoToPreset
+                        "name": preset_name,
+                        "is_home": preset_id == "1",
+                    })
+                elif isinstance(item, dict):
+                    presets.append({
+                        "id": str(item.get("PresetId", item.get("Id", ""))),
+                        "name": item.get("PresetName", item.get("Name", "")),
+                        "is_home": item.get("IsHome", False),
+                    })
+
             return presets
-            
+
         except I2VClientError as e:
-            logger.error(f"Failed to get PTZ presets: {e}")
+            logger.error("Failed to get PTZ presets for camera %s: %s", camera_id, e)
             return []
     
     async def ptz_get_status(self, camera_id: str) -> dict:
         """
         Get current PTZ status/position.
         
-        Calls: GET /RestService/server/GetPtzStatus
+        Calls: GET /RestService/server/GetPtzStatus?cameraId={id}
         """
         try:
-            params = {"ResourceId": camera_id}
+            params = {"cameraId": camera_id}
             data = await self.client.get(f"{self.API_BASE}/GetPtzStatus", params=params)
             
+            if isinstance(data, dict):
+                return {
+                    "camera_id": camera_id,
+                    "pan": data.get("Pan"),
+                    "tilt": data.get("Tilt"),
+                    "zoom": data.get("Zoom"),
+                    "is_moving": data.get("IsMoving", False),
+                }
+            
+            # i2V may return a non-dict response for unsupported cameras
             return {
                 "camera_id": camera_id,
-                "pan": data.get("Pan"),
-                "tilt": data.get("Tilt"),
-                "zoom": data.get("Zoom"),
-                "is_moving": data.get("IsMoving", False),
+                "pan": None,
+                "tilt": None,
+                "zoom": None,
+                "is_moving": False,
             }
             
         except I2VClientError as e:
-            logger.error(f"Failed to get PTZ status: {e}")
+            logger.error("Failed to get PTZ status for camera %s: %s", camera_id, e)
             return {"camera_id": camera_id, "error": str(e)}
     
     async def ptz_save_preset(self, camera_id: str, preset_name: str) -> dict:

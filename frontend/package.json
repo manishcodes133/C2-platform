@@ -27,6 +27,7 @@
     "leaflet-ellipse": "^0.9.1",
     "leaflet.heat": "^0.2.0",
     "lucide-react": "^0.577.0",
+    "mpegts.js": "^1.8.0",
     "plotly.js": "^3.4.0",
     "react": "18.2.0",
     "react-chartjs-2": "^5.3.1",
