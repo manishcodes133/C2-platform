@@ -89,10 +89,18 @@ function FallbackRedirect() {
   return <Navigate to="/operator/map" replace />;
 }
 
+import { useAlertSocket } from "./features/alertPanel/hooks/useAlertSocket";
+
+function GlobalAlertSocketListener() {
+  useAlertSocket();
+  return null;
+}
+
 export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <GlobalAlertSocketListener />
         <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/" element={<Navigate to="/login" replace />} />

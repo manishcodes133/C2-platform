@@ -8,9 +8,10 @@ from app.services.alert_service import (
     clear_alert,
     list_alerts,
     simulate_alerts_batch,
-     get_alert_calendar_data,
+    get_alert_calendar_data,
+    create_df_intersection_alert,
 )
-from app.schemas import AlertAcknowledgeRequest, AlertRead
+from app.schemas import AlertAcknowledgeRequest, AlertRead, DfIntersectionCreateRequest
 from app.deps import get_current_user_claims
 
 
@@ -30,6 +31,15 @@ async def get_alerts(
     _claims: dict = Depends(get_current_user_claims),
 ):
     return await list_alerts(db, status)
+
+
+@router.post("/df-intersection")
+async def create_df_intersection_alert_endpoint(
+    payload: DfIntersectionCreateRequest,
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(get_current_user_claims),
+):
+    return await create_df_intersection_alert(db, payload)
 
 
 @router.post("/simulate")

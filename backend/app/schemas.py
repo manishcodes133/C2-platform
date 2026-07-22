@@ -109,11 +109,23 @@ class AlertRead(BaseModel):
     acknowledged_by: uuid.UUID | None = None
     acknowledged_by_name: str | None = None
     acknowledged_at: datetime | None = None
-    created_at: datetime | None = None
     latitude: float | None = None
     longitude: float | None = None
+    updated_at: datetime | None = None
+    last_seen: datetime | None = None
+    confidence: float | None = None
+    occurrence_count: int | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class DfIntersectionCreateRequest(BaseModel):
+    lat: float
+    lon: float
+    df1: str | None = None
+    df2: str | None = None
+    confidence: float | None = 1.0
+    description: str | None = None
 
 
 class DecodioConfigUpdate(BaseModel):

@@ -1,4 +1,4 @@
-import { useEffect, useState, useContext } from "react";
+import { useEffect, useState, useContext, useMemo } from "react";
 
 import { ThemeContext } from "../../../context/ThemeContext";
 import AppLayout from "../../../components/layout/AppLayout";
@@ -261,36 +261,36 @@ const assetChartDataWithPercent = assetChartData.map(item => ({
 
 
   return (
-    <AppLayout>
+    <div
+      style={{
+        padding: 16,
+        display: "flex",
+        flexDirection: "column",
+        gap: 16,
+        height: "100%",
+        overflow: "auto",
+        background: ui.bg,
+        width: "100%",
+        boxSizing: "border-box",
+      }}
+    >
+      {/* ================= TOP METRICS ================= */}
+
+      {/* ================= ROW 1 ================= */}
       <div
         style={{
-          padding: 8,
-          display: "flex",
-          flexDirection: "column",
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr 1fr",
+          gridAutoRows: "420px",
+          alignItems: "stretch",
           gap: 16,
-          height: "100%",
-          overflow: "auto",
-          background: ui.bg,
         }}
       >
-        {/* ================= METRICS ================= */}
-        <MetricsBar />
-
-        {/* ================= ROW 1 ================= */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(3, 1fr)",
-            gridAutoRows: "420px",
-            alignItems: "stretch",
-            gap: 16,
-          }}
-        >
-          <div style={cardStyle}>
-            <div style={cardContentStyle}>
-              <ModuleAlerts data={dashboard?.moduleAlerts ?? []} />
-            </div>
+        <div style={cardStyle}>
+          <div style={cardContentStyle}>
+            <ModuleAlerts data={dashboard?.moduleAlerts ?? []} />
           </div>
+        </div>
 
           <div style={cardStyle}>
             <div style={cardContentStyle}>
@@ -763,7 +763,7 @@ const assetChartDataWithPercent = assetChartData.map(item => ({
 </div>
 </div>
       </div>
-    </AppLayout>
+    // </AppLayout>
   );
 }
 

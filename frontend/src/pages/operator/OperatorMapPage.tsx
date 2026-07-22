@@ -38,8 +38,6 @@ import { getLiveVehicles } from "../../api/vehicles";
 import { mapVehicleToAsset } from "../../features/vehicle-tracking/utils";
 import { getGeofences, type GeofenceRecord } from "../../api/geofences";
 import { useMultiRadar } from "../../features/anti-drone/radar/useMultiRadar";
-import AssetMapFilterSidebar from "../../components/AssetMapFilterSidebar";
-import AssetDetailsPanel from "./AssetDetailsPanel";
 // (path apne project structure ke hisab se adjust karo)
 
 // ============================================================================
@@ -65,7 +63,7 @@ function destinationPoint(
 
   const lat2 = Math.asin(
     Math.sin(lat1) * Math.cos(distance / R) +
-      Math.cos(lat1) * Math.sin(distance / R) * Math.cos(brng),
+    Math.cos(lat1) * Math.sin(distance / R) * Math.cos(brng),
   );
 
   const lon2 =
@@ -292,7 +290,7 @@ export default function OperatorMapPage() {
     try {
       const raw = localStorage.getItem("ui.operator.expandedTypes");
       if (raw) return JSON.parse(raw) as string[];
-    } catch {}
+    } catch { }
     return [];
   });
 
@@ -344,17 +342,6 @@ export default function OperatorMapPage() {
     [],
     simulationMode ? "SIMULATOR" : "LIVE",
   );
-
-
-
-const [searchText, setSearchText] = useState("");
-
-const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
-
-const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
-
-const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
-
 
   // =========================================================================
   // DF WEBSOCKET SETUP (IMPROVED - SEPARATE FROM ALERTS)
@@ -477,7 +464,7 @@ const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
         }
       };
 
-      ws.onerror = () => {};
+      ws.onerror = () => { };
 
       ws.onclose = () => {
         assetsWsRef.current = null;
@@ -526,7 +513,7 @@ const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
               prev.map(a => a.id === msg.alert.id ? msg.alert : a)
             );
           }
-        } catch {}
+        } catch { }
       };
 
       ws.onclose = () => {
@@ -536,11 +523,11 @@ const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
             alertsReconnectRef.current = null;
             connect();
             load();
-            
+
           }, 3000);
         }
       };
-      ws.onerror = () => {};
+      ws.onerror = () => { };
     };
 
     connect();
@@ -860,7 +847,7 @@ const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
     }
     return map;
   }, [assets]);
-  
+
   const assetsByType = useMemo(() => {
     const grouped = new Map<string, AssetRecord[]>();
     for (const asset of assets) {
@@ -906,39 +893,39 @@ const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
     });
   }, [assets, assetTypeGroups, showAllAssets]);
 
-  // const filteredAssets = useMemo(() => {
-  //   if (showAllAssets) {
-  //     return assets;
-  //   }
+  const filteredAssets = useMemo(() => {
+    if (showAllAssets) {
+      return assets;
+    }
 
-  //   const allowedTypes = new Set(selectedAssetTypes);
-  //   const allowedIds = new Set(selectedAssetIds);
-  //   return assets.filter((asset) => {
-  //     const typeKey = (asset.type ?? "UNKNOWN").toUpperCase();
-  //     return allowedTypes.has(typeKey) && allowedIds.has(asset.id);
-  //   });
-  // }, [assets, selectedAssetIds, selectedAssetTypes, showAllAssets]);
+    const allowedTypes = new Set(selectedAssetTypes);
+    const allowedIds = new Set(selectedAssetIds);
+    return assets.filter((asset) => {
+      const typeKey = (asset.type ?? "UNKNOWN").toUpperCase();
+      return allowedTypes.has(typeKey) && allowedIds.has(asset.id);
+    });
+  }, [assets, selectedAssetIds, selectedAssetTypes, showAllAssets]);
 
-  // // Merge filtered non-vehicle assets with live vehicle assets for the tactical map.
-  // // Deduplicate by id — vehicle assets from /vehicles/live take precedence over
-  // // any stale entry that might exist in the /assets response.
-  // const mapAssets = useMemo(() => {
-  //   const map = new Map<string, AssetRecord>();
-  //   // Static assets first (lower priority)
-  //   filteredAssets.forEach((a) => map.set(a.id, a));
-  //   // Live vehicle assets override (higher priority — fresher data)
-  //   vehicleAssets.forEach((a) => map.set(a.id, a));
-  //   return Array.from(map.values());
-  // }, [filteredAssets, vehicleAssets]);
-  // const mapAlerts = simulationMode
-  //   ? (simulationSnapshot?.alerts ?? [])
-  //   : alerts;
-  // const mapSignals = simulationMode
-  //   ? (simulationSnapshot?.signals ?? [])
-  //   : signals;
-  // const mapHeatCells = simulationMode
-  //   ? (simulationSnapshot?.heatCells ?? [])
-  //   : heatCells;
+  // Merge filtered non-vehicle assets with live vehicle assets for the tactical map.
+  // Deduplicate by id — vehicle assets from /vehicles/live take precedence over
+  // any stale entry that might exist in the /assets response.
+  const mapAssets = useMemo(() => {
+    const map = new Map<string, AssetRecord>();
+    // Static assets first (lower priority)
+    filteredAssets.forEach((a) => map.set(a.id, a));
+    // Live vehicle assets override (higher priority — fresher data)
+    vehicleAssets.forEach((a) => map.set(a.id, a));
+    return Array.from(map.values());
+  }, [filteredAssets, vehicleAssets]);
+  const mapAlerts = simulationMode
+    ? (simulationSnapshot?.alerts ?? [])
+    : alerts;
+  const mapSignals = simulationMode
+    ? (simulationSnapshot?.signals ?? [])
+    : signals;
+  const mapHeatCells = simulationMode
+    ? (simulationSnapshot?.heatCells ?? [])
+    : heatCells;
   const mapTriangulation = simulationMode
     ? (simulationSnapshot?.triangulation ?? null)
     : null;
@@ -1268,44 +1255,6 @@ const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
     return `${selectedCount}/${groupAssetIds.length}`;
   };
 
-
-
-  // FUNCTION 
-
-const filteredAssets = (assets ?? []).filter((asset) => {
-  const search = searchText.trim().toLowerCase();
-
-  const matchesSearch =
-    search === "" ||
-    asset.name.toLowerCase().includes(search) ||
-    (asset.type ?? "").toLowerCase().includes(search) ||
-    asset.status.toLowerCase().includes(search);
-
-  const matchesType =
-    selectedTypes.length === 0 ||
-    selectedTypes.includes(asset.type ?? "");
-
-  const matchesStatus =
-    selectedStatuses.length === 0 ||
-    selectedStatuses.includes(asset.status);
-
-  const matchesLocation =
-    !onlyLocatedAssets ||
-    asset.location != null ||
-    (
-      asset.latitude !== undefined &&
-      asset.longitude !== undefined
-    );
-
-  return (
-    matchesSearch &&
-    matchesType &&
-    matchesStatus &&
-    matchesLocation
-  );
-});
-
-
   // =========================================================================
   // RENDER
   // =========================================================================
@@ -1477,10 +1426,10 @@ const filteredAssets = (assets ?? []).filter((asset) => {
 
             <DFProvider>
               <MapView
-                assets={assets}
-                alerts={alerts}
-                signals={signals}
-                heatCells={heatCells}
+                assets={mapAssets}
+                alerts={mapAlerts}
+                signals={mapSignals}
+                heatCells={mapHeatCells}
                 tcpRecentMessages={tcpRecentMessages}
                 triangulation={mapTriangulation}
                 jammerLifecycleByAssetId={jammerLifecycleByAssetId}
@@ -1535,49 +1484,860 @@ const filteredAssets = (assets ?? []).filter((asset) => {
           )}
 
           {/* SIDEBAR */}
-         
-         {isTreeVisible && (
-  <div
-    onMouseLeave={() => {
-      if (!isTreePinned) {
-        setIsTreeVisible(false);
-      }
-    }}
-    style={{
-      display: "flex",
-      gap: 16,
-      maxHeight: OPERATOR_MAP_PANEL_HEIGHT,
-    }}
-  >
-    {/* LEFT FILTER SIDEBAR */}
-    {/* <AssetMapFilterSidebar
-                assets={assets}
-                // isDark={isDark}
-                searchText={searchText}
-                setSearchText={setSearchText}
-                selectedTypes={selectedTypes}
-                setSelectedTypes={setSelectedTypes}
-                selectedStatuses={selectedStatuses}
-                setSelectedStatuses={setSelectedStatuses}
-                onlyLocatedAssets={onlyLocatedAssets}
-                setOnlyLocatedAssets={setOnlyLocatedAssets}
-                filteredCount={filteredAssets.length} isDark={false}    /> */}
+          {isTreeVisible && (
+            <div
+              // onMouseLeave={() => !isTreePinned && setIsTreeVisible(false)}
 
-    {/* RIGHT DETAILS PANEL */}
-   <AssetDetailsPanel
-    assets={filteredAssets}
-    selectedAssetId={selectedAssetId}
-    setSelectedAssetId={setSelectedAssetId}
-    nodeHealthList={nodeHealthList}
-    jammerLifecycleByAssetId={jammerLifecycleByAssetId}
-    jammerTreeControlByAssetId={jammerTreeControlByAssetId}
-    setJammerTreeControlField={setJammerTreeControlField}
-    handleJammerToggle={handleJammerToggle}
-/>
-  </div>
-)}
+              onMouseLeave={() => {
+                if (!isTreePinned) {
+                  setIsTreeVisible(false);
+                  setExpandedAssetTypes([]);
+                }
+              }}
 
+              style={{
+                borderRadius: 16,
+                padding: 20,
+                background: "rgba(15, 23, 42, 0.95)",
+                backdropFilter: "blur(12px)",
+                border: `1px solid rgba(56, 189, 248, 0.2)`,
+                overflowY: "auto",
+                boxShadow: "-10px 0 30px rgba(0,0,0,0.5)",
+                maxHeight: OPERATOR_MAP_PANEL_HEIGHT,
+              }}
+            >
+              {/* HEADER */}
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 20,
+                  paddingBottom: 10,
+                  borderBottom: "1px solid rgba(56, 189, 248, 0.1)",
+                }}
+              >
+                <strong
+                  style={{
+                    fontSize: 16,
+                    color: "#f8fafc",
+                    letterSpacing: "1px",
+                  }}
+                >
+                  SYSTEM ASSETS
+                </strong>
 
+                <button
+                  onClick={() => setIsTreePinned((p) => !p)}
+                  style={{
+                    borderRadius: 6,
+                    border: "1px solid rgba(56, 189, 248, 0.3)",
+                    background: isTreePinned ? "#38bdf8" : "transparent",
+                    color: isTreePinned ? "#0f172a" : "#38bdf8",
+                    padding: "4px 12px",
+                    fontSize: 11,
+                    fontWeight: "bold",
+                    cursor: "pointer",
+                    transition: "all 0.2s",
+                  }}
+                >
+                  {isTreePinned ? "PINNED" : "PIN"}
+                </button>
+              </div>
+
+              {/* DF BEARINGS CONTROLS (NEW) */}
+              <div
+                style={{
+                  marginBottom: 20,
+                  paddingBottom: 16,
+                  borderBottom: "1px solid rgba(56, 189, 248, 0.1)",
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 11,
+                    fontWeight: "bold",
+                    color: "#64748b",
+                    marginBottom: 8,
+                    letterSpacing: "0.5px",
+                  }}
+                >
+                  DF OVERLAY
+                </div>
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    marginBottom: 10,
+                    cursor: "pointer",
+                    fontSize: 12,
+                    color: "#94a3b8",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    style={{ accentColor: "#38bdf8", width: 16, height: 16 }}
+                    checked={showDFBearings}
+                    onChange={(e) => setShowDFBearings(e.target.checked)}
+                  />
+                  SHOW BEARINGS ({dfBearingLines.length})
+                </label>
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    cursor: "pointer",
+                    fontSize: 12,
+                    color: "#94a3b8",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    style={{ accentColor: "#38bdf8", width: 16, height: 16 }}
+                    checked={showDFSensors}
+                    onChange={(e) => setShowDFSensors(e.target.checked)}
+                  />
+                  SHOW SENSORS ({Object.keys(dfDetections).length})
+                </label>
+              </div>
+
+              {/* SHOW ALL */}
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  marginBottom: 16,
+                  cursor: "pointer",
+                  fontSize: 13,
+                  color: "#94a3b8",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  style={{ accentColor: "#38bdf8", width: 16, height: 16 }}
+                  // checked={showAllAssets}
+
+                  checked={showAllAssets || isAllSelected}
+
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setShowAllAssets(checked);
+                    checked
+                      ? setAllSelections()
+                      : (setSelectedAssetTypes([]), setSelectedAssetIds([]));
+                  }}
+                />
+                SELECT ALL ASSETS
+              </label>
+
+              {/* GROUPS */}
+              <div style={{ display: "grid", gap: 12 }}>
+                {/* {assetTypeGroups.map((type) => { */}
+
+                {parentGroups.map((parent) => {
+                  const subtypes = Array.from(subtypesByParent.get(parent) ?? []).sort();
+                  const isMultiSubtype = subtypes.length > 1;
+                  const parentExpanded = expandedAssetTypes.includes(parent);
+                  const parentAssets = subtypes.flatMap(st => assetsByType.get(st) ?? []);
+                  const parentChecked = showAllAssets || parentAssets.every(a => selectedAssetIds.includes(a.id));
+                  const parentSummaryCount = showAllAssets ? parentAssets.length : parentAssets.filter(a => selectedAssetIds.includes(a.id)).length;
+                  const type = isMultiSubtype ? parent : subtypes[0];
+
+                  // const groupAssets = assetsByType.get(type) ?? [];
+                  // const expanded = expandedAssetTypes.includes(type);
+                  const groupAssets = isMultiSubtype ? parentAssets : (assetsByType.get(type) ?? []);
+                  const expanded = isMultiSubtype ? parentExpanded : expandedAssetTypes.includes(type);
+
+                  return (
+                    <div
+                      key={type}
+                      style={{
+                        borderRadius: 12,
+                        border: `1px solid ${expanded ? "rgba(56, 189, 248, 0.3)" : "rgba(255,255,255,0.05)"}`,
+                        background: expanded
+                          ? "rgba(30, 41, 59, 0.5)"
+                          : "rgba(30, 41, 59, 0.2)",
+                        overflow: "hidden",
+                      }}
+                    >
+                      {/* GROUP HEADER */}
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          padding: "12px",
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            gap: 10,
+                            alignItems: "center",
+                          }}
+                        >
+                          {/* <button
+                            onClick={() => toggleGroupExpanded(type)} */}
+
+                          <button
+                            onClick={() => toggleGroupExpanded(isMultiSubtype ? parent : type)}
+
+                            style={{
+                              width: 20,
+                              height: 20,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              borderRadius: 4,
+                              border: "1px solid rgba(56, 189, 248, 0.4)",
+                              background: "transparent",
+                              color: "#38bdf8",
+                              cursor: "pointer",
+                              fontSize: 14,
+                            }}
+                          >
+                            {expanded ? "−" : "+"}
+                          </button>
+
+                          <label
+                            style={{
+                              display: "flex",
+                              gap: 8,
+                              alignItems: "center",
+                              cursor: "pointer",
+                            }}
+                          >
+                            {/* <input
+                              type="checkbox"
+                              style={{ accentColor: "#38bdf8" }}
+                              checked={isGroupChecked(type)}
+                              onChange={() => toggleAssetType(type)}
+                            /> */}
+
+                            <input
+                              type="checkbox"
+                              style={{ accentColor: "#38bdf8" }}
+                              checked={isMultiSubtype ? parentChecked : isGroupChecked(type)}
+                              onChange={() => {
+                                if (isMultiSubtype) {
+                                  subtypes.forEach(st => toggleAssetType(st));
+                                } else {
+                                  toggleAssetType(type);
+                                }
+                              }}
+                            />
+
+                            <span
+                              style={{
+                                fontWeight: 600,
+                                color: expanded ? "#fff" : "#cbd5e1",
+                                fontSize: 13,
+                              }}
+                            >
+                              {/* {type} */}
+                              {isMultiSubtype ? parent : type}
+
+                            </span>
+                          </label>
+                        </div>
+
+                        <span
+                          style={{
+                            fontSize: 10,
+                            color: "#64748b",
+                            fontWeight: "bold",
+                          }}
+                        >
+                          {/* {groupSummary(type)} */}
+
+                          {isMultiSubtype ? `${parentSummaryCount}/${parentAssets.length}` : groupSummary(type)}
+
+                        </span>
+                      </div>
+
+                      {/* ITEMS */}
+                      {expanded && (
+                        <div
+                          style={{
+                            padding: "0 12px 12px 40px",
+                            display: "grid",
+                            gap: 8,
+                            borderTop: "1px solid rgba(56, 189, 248, 0.1)",
+                            paddingTop: 12,
+                          }}
+                        >
+
+                          {isMultiSubtype && subtypes.map(subtype => {
+                            const subAssets = assetsByType.get(subtype) ?? [];
+                            const subExpanded = expandedAssetTypes.includes(subtype);
+                            return (
+                              <div key={subtype} style={{ marginBottom: 8, borderRadius: 8, border: "1px solid rgba(56,189,248,0.15)", overflow: "hidden" }}>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 10px" }}>
+                                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                                    <button onClick={() => toggleGroupExpanded(subtype)} style={{ width: 18, height: 18, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 3, border: "1px solid rgba(56,189,248,0.4)", background: "transparent", color: "#38bdf8", cursor: "pointer", fontSize: 11 }}>
+                                      {subExpanded ? "−" : "+"}
+                                    </button>
+                                    <label style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
+                                      <input type="checkbox" style={{ accentColor: "#38bdf8" }} checked={isGroupChecked(subtype)} onChange={() => toggleAssetType(subtype)} />
+                                      <span style={{ fontSize: 12, color: subExpanded ? "#fff" : "#94a3b8", fontWeight: 600 }}>{subtype}</span>
+                                    </label>
+                                  </div>
+                                  <span style={{ fontSize: 10, color: "#64748b", fontWeight: "bold" }}>{groupSummary(subtype)}</span>
+                                </div>
+                                {subExpanded && (
+                                  <div style={{ padding: "0 10px 10px 32px", display: "grid", gap: 6, borderTop: "1px solid rgba(56,189,248,0.1)", paddingTop: 8 }}>
+                                    {/* {subAssets.map(asset => (
+                                      <label key={asset.id} style={{ display: "flex", gap: 8, fontSize: 12, color: "#e2e8f0", cursor: "pointer", alignItems: "center" }}>
+                                        <input type="checkbox" style={{ accentColor: "#38bdf8" }} checked={showAllAssets || selectedAssetIds.includes(asset.id)} onChange={() => toggleAssetId(asset.id, subtype)} />
+                                        {asset.name}
+                                      </label>
+                                    ))} */}
+
+                                    {subAssets.map(asset => (
+                                      <div key={asset.id} style={{ paddingBottom: 6 }}>
+                                        <label style={{ display: "flex", gap: 8, fontSize: 12, color: "#e2e8f0", cursor: "pointer", alignItems: "center" }}>
+                                          <input type="checkbox" style={{ accentColor: "#38bdf8" }} checked={showAllAssets || selectedAssetIds.includes(asset.id)} onChange={() => toggleAssetId(asset.id, subtype)} />
+                                          {asset.name}
+                                        </label>
+                                        <div style={{ fontSize: 10, color: "#64748b", paddingLeft: 22, fontFamily: "monospace", marginTop: 2 }}>
+                                          {asset.latitude?.toFixed(5)}, {asset.longitude?.toFixed(5)}
+                                        </div>
+                                        <div onClick={() => toggleAssetDetails(asset.id)} style={{ paddingLeft: 22, marginTop: 4, fontSize: 11, color: selectedAssetId === asset.id ? "#38bdf8" : "#64748b", cursor: "pointer", userSelect: "none" as const }}>
+                                          {selectedAssetId === asset.id ? "▲ hide details" : "▼ show details"}
+                                        </div>
+                                        {selectedAssetId === asset.id && (
+                                          <div style={{ marginTop: 6, marginLeft: 22, padding: "8px 10px", borderRadius: 8, background: "rgba(15,23,42,0.8)", border: "1px solid rgba(56,189,248,0.2)", display: "grid", gap: 5, fontSize: 11, fontFamily: "monospace" }}>
+                                            {[
+                                              { label: "ID", value: asset.id },
+                                              { label: "Type", value: asset.type ?? "—" },
+                                              { label: "Status", value: asset.status },
+                                              { label: "Lat", value: asset.latitude?.toFixed(6) ?? "—" },
+                                              { label: "Lon", value: asset.longitude?.toFixed(6) ?? "—" },
+                                            ].map(({ label, value }) => (
+                                              <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
+                                                <span style={{ color: "#64748b" }}>{label}</span>
+                                                <span style={{ color: label === "Status" ? (value === "ACTIVE" ? "#4ade80" : "#fb7185") : "#e2e8f0", textAlign: "right", wordBreak: "break-all" }}>{String(value)}</span>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    ))}
+
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                          {!isMultiSubtype && groupAssets.map((asset) => {
+
+                            // {groupAssets.map((asset) => {
+                            const isJammer = type === "JAMMER";
+                            const isJamming =
+                              (
+                                jammerLifecycleByAssetId[asset.id] ?? ""
+                              ).toUpperCase() === "JAMMING";
+
+                            const control =
+                              jammerTreeControlByAssetId[asset.id] ??
+                              DEFAULT_JAMMER_TREE_CONTROL_STATE;
+
+                            return (
+                              <div key={asset.id} style={{ paddingBottom: 8 }}>
+                                {/* ASSET LABEL */}
+                                <label
+                                  style={{
+                                    display: "flex",
+                                    gap: 10,
+                                    fontSize: 13,
+                                    color: "#e2e8f0",
+                                    cursor: "pointer",
+                                    alignItems: "center",
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    style={{ accentColor: "#38bdf8" }}
+                                    checked={
+                                      showAllAssets ||
+                                      selectedAssetIds.includes(asset.id)
+                                    }
+                                    onChange={() =>
+                                      toggleAssetId(asset.id, type)
+                                    }
+                                  />
+                                  {asset.name}
+                                </label>
+
+                                <div
+                                  style={{
+                                    fontSize: 10,
+                                    color: "#64748b",
+                                    paddingLeft: 26,
+                                    fontFamily: "monospace",
+                                    marginTop: 2,
+                                  }}
+                                >
+                                  {asset.latitude.toFixed(5)},{" "}
+                                  {asset.longitude.toFixed(5)}
+                                </div>
+
+                                {/* <div
+                                  onClick={() => toggleAssetDetails(asset.id)}
+                                  style={{
+                                    paddingLeft: 26,
+                                    marginTop: 6,
+                                    fontSize: 11,
+                                    color: selectedAssetId === asset.id ? "#38bdf8" : "#64748b",
+                                    cursor: "pointer",
+                                    userSelect: "none",
+                                  }}
+                                >
+                                  {selectedAssetId === asset.id ? "▲ hide details" : "▼ show details"}
+                                </div> */}
+
+                                <div
+                                  onClick={() => toggleAssetDetails(asset.id)}
+                                  style={{
+                                    paddingLeft: 26,
+                                    marginTop: 6,
+                                    fontSize: 11,
+                                    color:
+                                      selectedAssetId === asset.id
+                                        ? "#38bdf8"
+                                        : "#64748b",
+                                    cursor: "pointer",
+                                    userSelect: "none" as const,
+                                  }}
+                                >
+                                  {selectedAssetId === asset.id
+                                    ? "▲ hide details"
+                                    : "▼ show details"}
+                                </div>
+
+                                {selectedAssetId === asset.id && (
+                                  <div
+                                    style={{
+                                      marginTop: 8,
+                                      marginLeft: 26,
+                                      padding: "10px 12px",
+                                      borderRadius: 8,
+                                      background: "rgba(15, 23, 42, 0.8)",
+                                      border:
+                                        "1px solid rgba(56, 189, 248, 0.2)",
+                                      display: "grid",
+                                      gap: 6,
+                                      fontSize: 11,
+                                      fontFamily: "monospace",
+                                    }}
+                                  >
+                                    {[
+                                      { label: "ID", value: asset.id },
+                                      {
+                                        label: "Type",
+                                        value: asset.type ?? "—",
+                                      },
+                                      { label: "Status", value: asset.status },
+                                      {
+                                        label: "Lat",
+                                        value: asset.latitude.toFixed(6),
+                                      },
+                                      {
+                                        label: "Lon",
+                                        value: asset.longitude.toFixed(6),
+                                      },
+                                      {
+                                        label: "Height",
+                                        value:
+                                          asset.height_m != null
+                                            ? `${asset.height_m} m`
+                                            : "—",
+                                      },
+                                      {
+                                        label: "Range",
+                                        value:
+                                          asset.range_m != null
+                                            ? `${asset.range_m} m`
+                                            : "—",
+                                      },
+                                      {
+                                        label: "Bearing",
+                                        value:
+                                          asset.bearing_deg != null
+                                            ? `${asset.bearing_deg}°`
+                                            : "—",
+                                      },
+                                      {
+                                        label: "FOV",
+                                        value:
+                                          asset.fov_deg != null
+                                            ? `${asset.fov_deg}°`
+                                            : "—",
+                                      },
+                                      {
+                                        label: "Created",
+                                        value: asset.created_at
+                                          ? new Date(
+                                            asset.created_at,
+                                          ).toLocaleDateString()
+                                          : "—",
+                                      },
+                                    ].map(({ label, value }) => (
+                                      <div
+                                        key={label}
+                                        style={{
+                                          display: "flex",
+                                          justifyContent: "space-between",
+                                          gap: 12,
+                                        }}
+                                      >
+                                        <span style={{ color: "#64748b" }}>
+                                          {label}
+                                        </span>
+                                        <span
+                                          style={{
+                                            color:
+                                              label === "Status"
+                                                ? value === "ACTIVE"
+                                                  ? "#4ade80"
+                                                  : "#fb7185"
+                                                : "#e2e8f0",
+                                            fontWeight:
+                                              label === "Status" ? 700 : 400,
+                                            wordBreak: "break-all",
+                                            textAlign: "right",
+                                          }}
+                                        >
+                                          {String(value)}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {(() => {
+                                  const nodeHealth = nodeHealthList.find(
+                                    (n) =>
+                                      n.source_node === asset.name ||
+                                      n.source_node
+                                        .toLowerCase()
+                                        .includes(asset.name.toLowerCase()),
+                                  );
+                                  if (!nodeHealth) return null;
+                                  return (
+                                    <>
+                                      <div
+                                        style={{
+                                          borderTop:
+                                            "1px solid rgba(56,189,248,0.15)",
+                                          margin: "6px 0",
+                                        }}
+                                      />
+                                      {[
+                                        {
+                                          label: "Node",
+                                          value: nodeHealth.source_node,
+                                        },
+                                        {
+                                          label: "Online",
+                                          value: nodeHealth.online
+                                            ? "✅ YES"
+                                            : "❌ NO",
+                                        },
+                                        {
+                                          label: "Heartbeat",
+                                          value: new Date(
+                                            nodeHealth.last_heartbeat,
+                                          ).toLocaleTimeString(),
+                                        },
+                                        ...(nodeHealth.metrics?.cpu != null
+                                          ? [
+                                            {
+                                              label: "CPU",
+                                              value: `${nodeHealth.metrics.cpu}%`,
+                                            },
+                                          ]
+                                          : []),
+                                        ...(nodeHealth.metrics?.temperature_c !=
+                                          null
+                                          ? [
+                                            {
+                                              label: "Temp",
+                                              value: `${nodeHealth.metrics.temperature_c}°C`,
+                                            },
+                                          ]
+                                          : []),
+                                      ].map(({ label, value }) => (
+                                        <div
+                                          key={label}
+                                          style={{
+                                            display: "flex",
+                                            justifyContent: "space-between",
+                                            gap: 12,
+                                          }}
+                                        >
+                                          <span style={{ color: "#64748b" }}>
+                                            {label}
+                                          </span>
+                                          <span
+                                            style={{
+                                              color: "#e2e8f0",
+                                              textAlign: "right",
+                                            }}
+                                          >
+                                            {String(value)}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </>
+                                  );
+                                })()}
+
+                                {/* JAMMER PANEL */}
+                                {isJammer && (
+                                  <div
+                                    style={{
+                                      marginTop: 10,
+                                      padding: 12,
+                                      borderRadius: 8,
+                                      background: "#0f172a",
+                                      border: `1px solid ${isJamming ? "#ef4444" : "rgba(56, 189, 248, 0.2)"}`,
+                                      display: "grid",
+                                      gap: 10,
+                                      boxShadow: isJamming
+                                        ? "0 0 15px rgba(239, 68, 68, 0.1)"
+                                        : "none",
+                                    }}
+                                  >
+                                    <div
+                                      style={{
+                                        fontSize: 10,
+                                        color: isJamming
+                                          ? "#f87171"
+                                          : "#94a3b8",
+                                        fontWeight: "bold",
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: 5,
+                                      }}
+                                    >
+                                      <div
+                                        style={{
+                                          width: 6,
+                                          height: 6,
+                                          borderRadius: "50%",
+                                          background: isJamming
+                                            ? "#ef4444"
+                                            : "#38bdf8",
+                                        }}
+                                      />
+                                      STATUS:{" "}
+                                      {jammerLifecycleByAssetId[asset.id] ||
+                                        "IDLE"}
+                                    </div>
+
+                                    <div
+                                      style={{
+                                        display: "grid",
+                                        gridTemplateColumns: "1fr 1fr",
+                                        gap: 8,
+                                      }}
+                                    >
+                                      <div style={{ display: "grid", gap: 4 }}>
+                                        <span
+                                          style={{
+                                            fontSize: 9,
+                                            color: "#64748b",
+                                          }}
+                                        >
+                                          MODULE
+                                        </span>
+                                        <select
+                                          style={{
+                                            background: "#1e293b",
+                                            color: "#fff",
+                                            border: "1px solid #334155",
+                                            borderRadius: 4,
+                                            padding: "4px",
+                                            fontSize: 11,
+                                          }}
+                                          value={control.moduleId}
+                                          onChange={(e) =>
+                                            setJammerTreeControlField(
+                                              asset.id,
+                                              "moduleId",
+                                              e.target.value,
+                                            )
+                                          }
+                                        >
+                                          {MODULE_ID_OPTIONS.map((m) => (
+                                            <option key={m}>{m}</option>
+                                          ))}
+                                        </select>
+                                      </div>
+
+                                      <div style={{ display: "grid", gap: 4 }}>
+                                        <span
+                                          style={{
+                                            fontSize: 9,
+                                            color: "#64748b",
+                                          }}
+                                        >
+                                          GAIN
+                                        </span>
+                                        <select
+                                          style={{
+                                            background: "#1e293b",
+                                            color: "#fff",
+                                            border: "1px solid #334155",
+                                            borderRadius: 4,
+                                            padding: "4px",
+                                            fontSize: 11,
+                                          }}
+                                          value={control.gain}
+                                          onChange={(e) =>
+                                            setJammerTreeControlField(
+                                              asset.id,
+                                              "gain",
+                                              e.target.value,
+                                            )
+                                          }
+                                        >
+                                          {GAIN_OPTIONS.map((g) => (
+                                            <option key={g}>{g}</option>
+                                          ))}
+                                        </select>
+                                      </div>
+                                    </div>
+
+                                    <div style={{ display: "grid", gap: 4 }}>
+                                      <span
+                                        style={{
+                                          fontSize: 9,
+                                          color: "#64748b",
+                                        }}
+                                      >
+                                        JAMMING CODE
+                                      </span>
+                                      <select
+                                        style={{
+                                          background: "#1e293b",
+                                          color: "#fff",
+                                          border: "1px solid #334155",
+                                          borderRadius: 4,
+                                          padding: "4px",
+                                          fontSize: 11,
+                                        }}
+                                        value={control.jammingCode}
+                                        onChange={(e) =>
+                                          setJammerTreeControlField(
+                                            asset.id,
+                                            "jammingCode",
+                                            e.target.value,
+                                          )
+                                        }
+                                      >
+                                        {JAMMING_CODE_OPTIONS.map((o) => (
+                                          <option key={o.code} value={o.code}>
+                                            {o.code} - {o.name}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+
+                                    <div style={{ display: "grid", gap: 4 }}>
+                                      <span
+                                        style={{
+                                          fontSize: 9,
+                                          color: "#64748b",
+                                        }}
+                                      >
+                                        FREQUENCY (MHz)
+                                      </span>
+                                      <input
+                                        type="number"
+                                        placeholder="0.00"
+                                        style={{
+                                          background: "#1e293b",
+                                          color: "#fff",
+                                          border: "1px solid #334155",
+                                          borderRadius: 4,
+                                          padding: "4px",
+                                          fontSize: 11,
+                                        }}
+                                        value={control.frequency}
+                                        onChange={(e) =>
+                                          setJammerTreeControlField(
+                                            asset.id,
+                                            "frequency",
+                                            e.target.value,
+                                          )
+                                        }
+                                      />
+                                    </div>
+
+                                    <button
+                                      onClick={() => {
+                                        if (isJamming) {
+                                          handleJammerToggle(asset.id, "stop");
+                                        } else {
+                                          handleJammerToggle(
+                                            asset.id,
+                                            "start",
+                                            {
+                                              moduleId: Number(
+                                                control.moduleId,
+                                              ),
+                                              jammingCode: Number(
+                                                control.jammingCode,
+                                              ),
+                                              gain: Number(control.gain),
+                                              frequency: control.frequency
+                                                ? Number(control.frequency)
+                                                : undefined,
+                                            },
+                                          );
+                                        }
+                                      }}
+                                      style={{
+                                        borderRadius: 6,
+                                        border: "none",
+                                        padding: "10px",
+                                        background: isJamming
+                                          ? "linear-gradient(to bottom, #ef4444, #991b1b)"
+                                          : "linear-gradient(to bottom, #10b981, #065f46)",
+                                        color: "#fff",
+                                        fontWeight: "bold",
+                                        fontSize: 11,
+                                        cursor: "pointer",
+                                        textTransform: "uppercase",
+                                        letterSpacing: "1px",
+                                        marginTop: 4,
+                                        boxShadow: isJamming
+                                          ? "0 4px 12px rgba(239, 68, 68, 0.2)"
+                                          : "0 4px 12px rgba(16, 185, 129, 0.2)",
+                                      }}
+                                    >
+                                      {isJamming
+                                        ? "⚡ TERMINATE JAMMING"
+                                        : "▶ INITIATE JAMMING"}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </PageContainer>
     </AppLayout>

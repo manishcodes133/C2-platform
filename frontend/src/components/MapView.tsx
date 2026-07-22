@@ -115,6 +115,7 @@ import {
 } from "../features/df-intelligence/utils/triangulation";
 
 import type { DroneTarget } from "../features/anti-drone/useAntiDroneData";
+import { processActiveIntersections } from "../features/df-intelligence/services/dfIntersectionLifecycle";
 // // ...
 // type Props = {
 //   // ... existing props ...
@@ -133,12 +134,12 @@ const ASSET_ICON_COLOR_OVERRIDES_KEY =
 type Props = {
   assets?: AssetRecord[];
   alerts?: AlertRecord[];
-  // signals?: RFSignal[];
+  signals?: RFSignal[];
   tcpRecentMessages?: TcpClientStatus["recent_messages"];
   radarTracks?: (DroneTarget & { radarId?: string })[];
-  // heatCells?: HeatCell[];
+  heatCells?: HeatCell[];
   coveragePoints?: CoveragePoint[];
-  // triangulation?: TriangulationResult | null;
+  triangulation?: TriangulationResult | null;
   assetConnectionMode?: "none" | "mesh";
   mapHeight?: string;
   showOnlyDirectionFinders?: boolean;
@@ -1229,6 +1230,34 @@ function DFLines({
   const map = useMap();
   const groupRef = useRef<L.LayerGroup | null>(null);
 
+  const stationsGeometryKey = useMemo(
+    () =>
+      JSON.stringify(
+        stations.map((st) => ({
+          id: st.system_id,
+          lat: st.lat,
+          lon: st.lon,
+          bearing: st.bearing,
+          power: st.power,
+        })),
+      ),
+    [stations],
+  );
+
+  const triangulationGeometryKey = useMemo(
+    () =>
+      triangulation
+        ? JSON.stringify({
+          centroid: triangulation.centroid,
+          intersections: triangulation.intersections,
+          ellipse: triangulation.ellipse,
+        })
+        : "null",
+    [triangulation],
+  );
+
+  const systemIdsKey = useMemo(() => systemIds.join(","), [systemIds]);
+
   useEffect(() => {
     injectAnim();
 
@@ -1251,29 +1280,116 @@ function DFLines({
 
         const color = systemColor(st.system_id, systemIds);
 
-        const coords = getBearingLine(
+        const pwr = Number.isFinite(st.power) ? Math.max(-120, Math.min(0, st.power)) : -60;
+        const pwrFraction = (pwr + 120) / 120; // 0 at -120 dBm, 1 at 0 dBm
+
+        const latRad = (st.lat * Math.PI) / 180;
+        const metersPerPixel =
+          (156543.033928 * Math.cos(latRad)) / Math.pow(2, map.getZoom() || 13);
+        const solidDistanceM = 180 * metersPerPixel;
+
+        const minLengthKm = Math.max(30, (solidDistanceM / 1000) + 15);
+        const totalLengthKm = minLengthKm + pwrFraction * (150 - minLengthKm);
+        const totalLengthM = totalLengthKm * 1000;
+
+        // Immutable baseline geometry (150 km) fixed until DOA changes
+        const baselineCoords = getBearingLine(
           st.lat,
           st.lon,
           st.bearing,
           150,
         );
+        const style = getBearingStyleFromPower(st.power, 2.5, 0.9);
 
-        const line = L.polyline(coords, {
+        if (!baselineCoords || baselineCoords.length < 2) return;
+        const startPos = baselineCoords[0];
+        const baselineEnd = baselineCoords[1];
+
+        const splitPoint = destinationPointFromBearing(
+          startPos,
+          st.bearing,
+          solidDistanceM,
+        );
+
+        const solidLine = L.polyline([startPos, splitPoint], {
           color,
-          weight: 2.5,
-          opacity: 0.9,
-          dashArray: "8 5",
+          weight: style.weight,
+          opacity: style.opacity,
+          interactive: false,
         });
 
-        line.on("add", () => {
-          const el = (line as any)._path as SVGPathElement;
-
+        solidLine.on("add", () => {
+          const el = (solidLine as any)._path as SVGPathElement;
           if (el) {
             el.classList.add("df-line");
           }
         });
+        solidLine.addTo(group);
 
-        line.addTo(group);
+        const interpolateAlongBaseline = (distanceM: number): [number, number] => {
+          if (distanceM <= solidDistanceM) return splitPoint;
+          const fraction = Math.min(
+            1,
+            Math.max(0, (distanceM - solidDistanceM) / (150000 - solidDistanceM)),
+          );
+          return [
+            splitPoint[0] + fraction * (baselineEnd[0] - splitPoint[0]),
+            splitPoint[1] + fraction * (baselineEnd[1] - splitPoint[1]),
+          ];
+        };
+
+        if (totalLengthM > solidDistanceM) {
+          const fadeFraction = 0.35; // Final 35% of total length smoothly fades to 0 opacity
+          const fadeStartM = Math.max(
+            solidDistanceM,
+            totalLengthM * (1 - fadeFraction),
+          );
+
+          if (fadeStartM > solidDistanceM) {
+            const fadeStartPoint = interpolateAlongBaseline(fadeStartM);
+            const mainDashed = L.polyline([splitPoint, fadeStartPoint], {
+              color,
+              weight: style.weight,
+              opacity: style.opacity,
+              dashArray: "8 5",
+              interactive: false,
+            });
+            mainDashed.on("add", () => {
+              const el = (mainDashed as any)._path as SVGPathElement;
+              if (el) el.classList.add("df-line");
+            });
+            mainDashed.addTo(group);
+          }
+
+          const numFadeSegments = 8;
+          for (let i = 0; i < numFadeSegments; i++) {
+            const d1 =
+              fadeStartM + (totalLengthM - fadeStartM) * (i / numFadeSegments);
+            const d2 =
+              fadeStartM +
+              (totalLengthM - fadeStartM) * ((i + 1) / numFadeSegments);
+            const midFraction = (i + 0.5) / numFadeSegments;
+            const segOpacity = style.opacity * (1 - midFraction);
+
+            if (segOpacity <= 0.01) continue;
+
+            const p1 = interpolateAlongBaseline(d1);
+            const p2 = interpolateAlongBaseline(d2);
+
+            const fadeSeg = L.polyline([p1, p2], {
+              color,
+              weight: style.weight,
+              opacity: segOpacity,
+              dashArray: "8 5",
+              interactive: false,
+            });
+            fadeSeg.on("add", () => {
+              const el = (fadeSeg as any)._path as SVGPathElement;
+              if (el) el.classList.add("df-line");
+            });
+            fadeSeg.addTo(group);
+          }
+        }
       });
 
       // -----------------------------------
@@ -1290,6 +1406,7 @@ function DFLines({
             fillColor: "#facc15",
             fillOpacity: 0.9,
             weight: 2,
+            interactive: false,
           })
             .bindTooltip("RF Intersection")
             .addTo(group);
@@ -1314,6 +1431,7 @@ function DFLines({
             fillColor: "#60a5fa",
             fillOpacity: 0.15,
             dashArray: "12 8",
+            interactive: false,
           },
         );
 
@@ -1342,9 +1460,9 @@ function DFLines({
     };
 
   }, [
-    stations,
-    systemIds,
-    triangulation,
+    stationsGeometryKey,
+    systemIdsKey,
+    triangulationGeometryKey,
     showOverlay,
     map,
   ]);
@@ -1381,6 +1499,28 @@ type DFSystemRecord = {
   doa: number;
   lastUpdate?: number;
 };
+
+function getBearingStyleFromPower(
+  power: number | undefined | null,
+  defaultWeight: number = 2.5,
+  defaultOpacity: number = 0.9,
+): { opacity: number; weight: number } {
+  if (power === undefined || power === null || isNaN(power)) {
+    return { opacity: defaultOpacity, weight: defaultWeight };
+  }
+  const clampedPower = Math.max(-120, Math.min(0, power));
+  const t = (clampedPower + 120) / 120; // 0.0 at -120 dBm, 1.0 at 0 dBm
+  const opacity = Number((0.20 + t * 0.80).toFixed(2));
+
+  let weightMult = 1.0;
+  if (clampedPower > -60) {
+    const s = (clampedPower + 60) / 60; // 0.0 at -60 dBm, 1.0 at 0 dBm
+    weightMult = 1.0 + s * 0.5;
+  }
+  const weight = Number((defaultWeight * weightMult).toFixed(2));
+
+  return { opacity, weight };
+}
 
 export default function MapView({
   assets = [],
@@ -1429,7 +1569,18 @@ const [isDark, setIsDark] = useState(false);
   const [mousePosition, setMousePosition] = useState<[number, number] | null>(
     null,
   );
-  const [now, setNow] = useState(Date.now());
+  const [hiddenIntersectionCardIds, setHiddenIntersectionCardIds] = useState<Set<string>>(new Set());
+  const [showDfInfoPanel, setShowDfInfoPanel] = useState(false);
+
+  const activeDirectionFinderAssetsRef = useRef<AssetRecord[] | null>(null);
+
+  const doaIconCacheRef = useRef<Map<string, {
+    doa: number | null;
+    doaColor: string;
+    doaLabelText: string;
+    labelIcon?: L.DivIcon;
+    arrowIcon?: L.DivIcon;
+  }>>(new Map());
 
 
   const [searchText, setSearchText] = useState("");
@@ -1457,37 +1608,27 @@ const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
   const activeIds =
     (selectedSystems?.length ?? 0) > 0 ? selectedSystems : systemIds;
 
-  const stations: Station[] = activeIds
-    .map((sid) => {
+  const stations: Station[] = useMemo(() => {
+    return activeIds
+      .map((sid) => {
+        const r = latestBySystem[sid];
+        if (!r) return null;
 
+        const lat = Number(r.lat);
+        const lon = Number(r.lon);
 
-      const r = latestBySystem[sid];
-      if (!r) return null;
+        if (isNaN(lat) || isNaN(lon)) return null;
 
-      const ts = new Date(
-        r.timestamp ?? 0
-      ).getTime();
-
-      if (
-        !ts ||
-        now - ts > 2000
-      ) {
-        return null;
-      }
-
-      const lat = Number(r.lat);
-      const lon = Number(r.lon);
-
-      if (isNaN(lat) || isNaN(lon)) return null;
-
-      return {
-        system_id: sid,
-        lat,
-        lon,
-        bearing: r.doa,
-      };
-    })
-    .filter(Boolean) as Station[];
+        return {
+          system_id: sid,
+          lat,
+          lon,
+          bearing: r.doa,
+          power: r.power,
+        };
+      })
+      .filter(Boolean) as Station[];
+  }, [activeIds, latestBySystem]);
 
 
   // 👇 ADD THIS HERE
@@ -2315,8 +2456,13 @@ const visibleAssets = useMemo(() => {
     return result;
   }, [alertsByLocation]);
 
-  const directionFinderAssets = visibleAssets.filter(
-    (asset) => (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER",
+  const directionFinderAssets = useMemo(
+    () =>
+      visibleAssets.filter(
+        (asset) =>
+          (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER",
+      ),
+    [visibleAssets],
   );
   const pointerAnchorAsset =
     directionFinderAssets.find((asset) =>
@@ -2325,10 +2471,48 @@ const visibleAssets = useMemo(() => {
     directionFinderAssets[0] ??
     null;
 
-  const visibleStations = useMemo(() => {
+  const activeDirectionFinderAssets = useMemo(() => {
     if (!directionFinderAssets || directionFinderAssets.length === 0) return [];
+    return directionFinderAssets.filter((asset) => {
+      const rawDoa =
+        dfBearingLines?.find(
+          (l) =>
+            l.key.includes(asset.id) ||
+            l.key.includes(asset.name) ||
+            (asset.signal_source && l.key.includes(asset.signal_source)),
+        )?.bearing ??
+        stations?.find(
+          (s) =>
+            s.system_id === asset.id ||
+            s.system_id === asset.name ||
+            (asset.signal_source && s.system_id === asset.signal_source),
+        )?.bearing ??
+        latestBySystem[asset.id]?.doa ??
+        latestBySystem[asset.name]?.doa ??
+        (asset.signal_source ? latestBySystem[asset.signal_source]?.doa : undefined) ??
+        stations?.find(
+          (s) =>
+            Math.abs(s.lat - asset.latitude) < 0.0001 &&
+            Math.abs(s.lon - asset.longitude) < 0.0001,
+        )?.bearing ??
+        dfBearingLines?.find(
+          (l) =>
+            l.positions &&
+            l.positions[0] &&
+            Math.abs(l.positions[0][0] - asset.latitude) < 0.0001 &&
+            Math.abs(l.positions[0][1] - asset.longitude) < 0.0001,
+        )?.bearing;
+
+      return typeof rawDoa === "number" && !isNaN(rawDoa);
+    });
+  }, [directionFinderAssets, dfBearingLines, stations, latestBySystem]);
+
+  activeDirectionFinderAssetsRef.current = activeDirectionFinderAssets;
+
+  const visibleStations = useMemo(() => {
+    if (!activeDirectionFinderAssets || activeDirectionFinderAssets.length === 0) return [];
     return stations.filter((st) =>
-      directionFinderAssets.some(
+      activeDirectionFinderAssets.some(
         (asset) =>
           st.system_id === asset.id ||
           st.system_id === asset.name ||
@@ -2337,13 +2521,13 @@ const visibleAssets = useMemo(() => {
             Math.abs(st.lon - asset.longitude) < 0.0001),
       ),
     );
-  }, [stations, directionFinderAssets]);
+  }, [stations, activeDirectionFinderAssets]);
 
   const visibleDfBearingLines = useMemo(() => {
-    if (!directionFinderAssets || directionFinderAssets.length === 0) return [];
+    if (!activeDirectionFinderAssets || activeDirectionFinderAssets.length === 0) return [];
     if (!dfBearingLines) return [];
     return dfBearingLines.filter((line) =>
-      directionFinderAssets.some(
+      activeDirectionFinderAssets.some(
         (asset) =>
           line.key.includes(asset.id) ||
           line.key.includes(asset.name) ||
@@ -2354,13 +2538,13 @@ const visibleAssets = useMemo(() => {
             Math.abs(line.positions[0][1] - asset.longitude) < 0.0001),
       ),
     );
-  }, [dfBearingLines, directionFinderAssets]);
+  }, [dfBearingLines, activeDirectionFinderAssets]);
 
   const visibleTriangulation = useMemo(() => {
-    if (!directionFinderAssets || directionFinderAssets.length === 0) return null;
+    if (!activeDirectionFinderAssets || activeDirectionFinderAssets.length === 0) return null;
     if (!triangulation) return null;
     const filteredRays = (triangulation.rays ?? []).filter((ray) =>
-      directionFinderAssets.some(
+      activeDirectionFinderAssets.some(
         (asset) =>
           ray.source_id.includes(asset.id) ||
           ray.source_id.includes(asset.name) ||
@@ -2370,13 +2554,13 @@ const visibleAssets = useMemo(() => {
       ),
     );
     return { ...triangulation, rays: filteredRays };
-  }, [triangulation, directionFinderAssets]);
+  }, [triangulation, activeDirectionFinderAssets]);
 
   const visibleTriangulationData = useMemo(() => {
-    if (!directionFinderAssets || directionFinderAssets.length === 0) return null;
+    if (!activeDirectionFinderAssets || activeDirectionFinderAssets.length === 0) return null;
     if (!triangulationData) return null;
     const filteredRays = (triangulationData.rays ?? []).filter((ray) =>
-      directionFinderAssets.some(
+      activeDirectionFinderAssets.some(
         (asset) =>
           ray.source_id.includes(asset.id) ||
           ray.source_id.includes(asset.name) ||
@@ -2386,7 +2570,7 @@ const visibleAssets = useMemo(() => {
       ),
     );
     return { ...triangulationData, rays: filteredRays };
-  }, [triangulationData, directionFinderAssets]);
+  }, [triangulationData, activeDirectionFinderAssets]);
   const latestTcpFrame = useMemo(() => {
     if (tcpRecentMessages.length === 0) {
       return null;
@@ -2832,47 +3016,88 @@ const visibleAssets = useMemo(() => {
   const getCleanDfName = useCallback((rawId: string, defaultIdx: number = 0) => {
     if (!rawId) return directionFinderAssets[defaultIdx]?.name || `DF ${defaultIdx + 1}`;
 
-    const allCandidates: { id?: string; name?: string; system_id?: string; signal_source?: string }[] = [
-      ...directionFinderAssets,
-      ...(assets ?? []),
+    const clean = rawId.replace(/^(station-|dfline-|ray-|lob-overlay-int-|dfnode-|df-)/i, "").trim();
+    if (!clean) return directionFinderAssets[defaultIdx]?.name || `DF ${defaultIdx + 1}`;
+
+    // 1. Direct string match against human-readable assets (directionFinderAssets & assets)
+    const assetCandidates = [...directionFinderAssets, ...(assets ?? [])];
+    const stringMatched = assetCandidates.find((a) => {
+      const id = a.id || a.system_id || "";
+      const name = a.name || "";
+      const sig = a.signal_source || "";
+      if (!id && !name && !sig) return false;
+      if (rawId === id || rawId === name || rawId === sig) return true;
+      if (clean === id || clean === name || clean === sig) return true;
+      if (id && (rawId.includes(id) || id.includes(rawId) || clean.includes(id) || id.includes(clean))) return true;
+      if (name && (rawId.toLowerCase().includes(name.toLowerCase()) || name.toLowerCase().includes(rawId.toLowerCase()) || clean.toLowerCase().includes(name.toLowerCase()) || name.toLowerCase().includes(clean.toLowerCase()))) return true;
+      if (sig && (rawId.includes(sig) || sig.includes(rawId) || clean.includes(sig) || sig.includes(clean))) return true;
+      return false;
+    });
+
+    if (stringMatched && stringMatched.name && stringMatched.name.trim().length > 0) {
+      return stringMatched.name;
+    }
+
+    // 2. Coordinate & registry cross-reference: check if rawId / clean corresponds to a station, bearing line, or detection with coordinates
+    let targetLat: number | undefined;
+    let targetLon: number | undefined;
+
+    const matchedStation = stations?.find((s) => s.system_id === rawId || s.system_id === clean || s.system_id.includes(clean) || clean.includes(s.system_id));
+    if (matchedStation && typeof matchedStation.lat === "number" && typeof matchedStation.lon === "number") {
+      targetLat = matchedStation.lat;
+      targetLon = matchedStation.lon;
+    } else {
+      const matchedLine = dfBearingLines?.find((l) => l.key === rawId || l.key === clean || l.key.includes(clean) || clean.includes(l.key));
+      if (matchedLine && matchedLine.positions && matchedLine.positions[0]) {
+        targetLat = matchedLine.positions[0][0];
+        targetLon = matchedLine.positions[0][1];
+      } else if (latestBySystem) {
+        const matchedDet = latestBySystem[rawId] || latestBySystem[clean] || Object.values(latestBySystem).find((d) => d.source_node === rawId || d.source_node === clean || (d.source_node && (d.source_node.includes(clean) || clean.includes(d.source_node))));
+        if (matchedDet && typeof matchedDet.lat === "number" && typeof matchedDet.lon === "number") {
+          targetLat = matchedDet.lat;
+          targetLon = matchedDet.lon;
+        }
+      }
+    }
+
+    if (typeof targetLat === "number" && typeof targetLon === "number" && !isNaN(targetLat) && !isNaN(targetLon)) {
+      const coordMatched = assetCandidates.find((a) => {
+        if (typeof a.latitude === "number" && typeof a.longitude === "number" && !isNaN(a.latitude) && !isNaN(a.longitude)) {
+          return Math.abs(a.latitude - targetLat) < 0.0001 && Math.abs(a.longitude - targetLon) < 0.0001;
+        }
+        return false;
+      });
+      if (coordMatched && coordMatched.name && coordMatched.name.trim().length > 0) {
+        return coordMatched.name;
+      }
+    }
+
+    // 3. Fallback check on all candidates (including dfSensorMarkers or stations if they have names)
+    const allCandidates = [
+      ...assetCandidates,
       ...(stations ?? []),
       ...(dfSensorMarkers ?? []),
     ];
 
-    const matched = allCandidates.find(
-      (a) => {
-        const id = a.id || a.system_id || "";
-        const name = a.name || "";
-        const sig = a.signal_source || "";
-        if (!id && !name && !sig) return false;
-        if (rawId === id || rawId === name || rawId === sig) return true;
-        if (id && (rawId.includes(id) || id.includes(rawId))) return true;
-        if (name && (rawId.toLowerCase().includes(name.toLowerCase()) || name.toLowerCase().includes(rawId.toLowerCase()))) return true;
-        if (sig && (rawId.includes(sig) || sig.includes(rawId))) return true;
-        return false;
-      }
-    );
+    const fallbackMatched = allCandidates.find((a) => {
+      const id = a.id || a.system_id || "";
+      const name = a.name || "";
+      const sig = a.signal_source || "";
+      if (rawId === id || rawId === name || rawId === sig || clean === id || clean === name || clean === sig) return true;
+      return false;
+    });
 
-    if (matched && matched.name) return matched.name;
-    if (matched && (matched.id || matched.system_id)) return matched.id || matched.system_id;
+    if (fallbackMatched && fallbackMatched.name && fallbackMatched.name.trim().length > 0) {
+      return fallbackMatched.name;
+    }
 
-    const clean = rawId.replace(/^(station-|dfline-|ray-|lob-overlay-int-|dfnode-|df-)/i, "").trim();
-    if (clean && clean !== rawId) {
-      const cleanMatched = allCandidates.find(
-        (a) => {
-          const id = a.id || a.system_id || "";
-          const name = a.name || "";
-          if (id && (id.toLowerCase().includes(clean.toLowerCase()) || clean.toLowerCase().includes(id.toLowerCase()))) return true;
-          if (name && (name.toLowerCase().includes(clean.toLowerCase()) || clean.toLowerCase().includes(name.toLowerCase()))) return true;
-          return false;
-        }
-      );
-      if (cleanMatched && cleanMatched.name) return cleanMatched.name;
+    if (fallbackMatched && (fallbackMatched.id || fallbackMatched.system_id)) {
+      return fallbackMatched.id || fallbackMatched.system_id;
     }
 
     if (clean && !clean.match(/^\d+$/)) return clean;
     return directionFinderAssets[defaultIdx]?.name || `DF ${defaultIdx + 1}`;
-  }, [directionFinderAssets, assets, stations, dfSensorMarkers]);
+  }, [directionFinderAssets, assets, stations, dfSensorMarkers, dfBearingLines, latestBySystem]);
 
   const lobIntersections = useMemo(() => {
     if (!showTriangulationOverlay) return [];
@@ -2931,7 +3156,9 @@ const visibleAssets = useMemo(() => {
       });
     }
 
-    if (showSignals && visibleTriangulation?.rays && visibleTriangulation.rays.length > 0) {
+    if (showSignals && triangulationIntersections && triangulationIntersections.length > 0) {
+      // Backend already provided intersection coordinates; do not re-intersect rays on frontend.
+    } else if (showSignals && visibleTriangulation?.rays && visibleTriangulation.rays.length > 0) {
       visibleTriangulation.rays.forEach((ray, idx) => {
         if (
           Number.isFinite(ray.source_latitude) &&
@@ -2957,80 +3184,218 @@ const visibleAssets = useMemo(() => {
       });
     }
 
-    if (segments.length < 2) return [];
+    const results: { id: string; lat: number; lon: number; df1?: string; df2?: string; distanceKm?: number; dfDistances?: { name: string; distanceKm: number }[] }[] = [];
 
-    const results: { id: string; lat: number; lon: number; df1?: string; df2?: string }[] = [];
+    if (showSignals && triangulationIntersections && triangulationIntersections.length > 0) {
+      triangulationIntersections.forEach((pt: any, idx: number) => {
+        const lat = typeof pt.latitude === "number" ? pt.latitude : pt.lat;
+        const lon = typeof pt.longitude === "number" ? pt.longitude : pt.lon;
+        if (typeof lat === "number" && typeof lon === "number" && Number.isFinite(lat) && Number.isFinite(lon)) {
+          const sources = pt.sourceSystemIds || pt.sourceSensorIds || [];
+          const dfDistances: { name: string; distanceKm: number }[] = [];
+          let df1 = sources[0] ? getCleanDfName(sources[0], 0) : (directionFinderAssets[0]?.name || "DF 1");
+          let df2 = sources[1] ? getCleanDfName(sources[1], 1) : (directionFinderAssets[1]?.name || "DF 2");
 
-    for (let i = 0; i < segments.length; i++) {
-      for (let j = i + 1; j < segments.length; j++) {
-        const s1 = segments[i];
-        const s2 = segments[j];
-
-        const x1 = s1.p1[1], y1 = s1.p1[0];
-        const x2 = s1.p2[1], y2 = s1.p2[0];
-        const x3 = s2.p1[1], y3 = s2.p1[0];
-        const x4 = s2.p2[1], y4 = s2.p2[0];
-
-        const dx1 = x2 - x1, dy1 = y2 - y1;
-        const dx2 = x4 - x3, dy2 = y4 - y3;
-
-        const det = dx1 * dy2 - dy1 * dx2;
-        if (Math.abs(det) < 1e-10) continue;
-
-        const t = ((x3 - x1) * dy2 - (y3 - y1) * dx2) / det;
-        const u = ((x3 - x1) * dy1 - (y3 - y1) * dx1) / det;
-
-        if (t < 0 || t > 1 || u < 0 || u > 1) continue;
-
-        const lon_int = x1 + t * dx1;
-        const lat_int = y1 + t * dy1;
-
-        if (
-          !Number.isFinite(lat_int) ||
-          !Number.isFinite(lon_int) ||
-          isNaN(lat_int) ||
-          isNaN(lon_int) ||
-          Math.abs(lat_int) > 90 ||
-          Math.abs(lon_int) > 180
-        ) {
-          continue;
-        }
-
-        const isDuplicate = results.some(
-          (ex) =>
-            Math.abs(ex.lat - lat_int) < 1e-6 &&
-            Math.abs(ex.lon - lon_int) < 1e-6
-        );
-        if (!isDuplicate) {
-          let df1Label = getCleanDfName(s1.id, 0);
-          let df2Label = getCleanDfName(s2.id, 1);
-          if (df1Label === df2Label && directionFinderAssets.length >= 2) {
-            df1Label = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
-            df2Label = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
+          if (Array.isArray(sources) && sources.length > 0) {
+            sources.forEach((src: string, srcIdx: number) => {
+              const cleanName = getCleanDfName(src, srcIdx);
+              let srcLat: number | undefined;
+              let srcLon: number | undefined;
+              const matchedAsset = directionFinderAssets.find((a) => a.id === src || a.name === src || a.signal_source === src || a.system_id === src);
+              if (matchedAsset && typeof matchedAsset.latitude === "number" && typeof matchedAsset.longitude === "number") {
+                srcLat = matchedAsset.latitude;
+                srcLon = matchedAsset.longitude;
+              } else {
+                const matchedStation = visibleStations?.find((s) => s.system_id === src || s.name === src || s.id === src);
+                if (matchedStation && typeof matchedStation.lat === "number" && typeof matchedStation.lon === "number") {
+                  srcLat = matchedStation.lat;
+                  srcLon = matchedStation.lon;
+                } else if (directionFinderAssets[srcIdx] && typeof directionFinderAssets[srcIdx].latitude === "number" && typeof directionFinderAssets[srcIdx].longitude === "number") {
+                  srcLat = directionFinderAssets[srcIdx].latitude;
+                  srcLon = directionFinderAssets[srcIdx].longitude;
+                }
+              }
+              if (typeof srcLat === "number" && typeof srcLon === "number" && Number.isFinite(srcLat) && Number.isFinite(srcLon)) {
+                const dKm = L.latLng(srcLat, srcLon).distanceTo(L.latLng(lat, lon)) / 1000;
+                dfDistances.push({ name: cleanName, distanceKm: dKm });
+              }
+            });
+            if (dfDistances[0]) df1 = dfDistances[0].name;
+            if (dfDistances[1]) df2 = dfDistances[1].name;
+          } else if (directionFinderAssets.length >= 2) {
+            directionFinderAssets.slice(0, Math.max(2, directionFinderAssets.length)).forEach((asset, aIdx) => {
+              const cleanName = asset.name || asset.id || `DF ${aIdx + 1}`;
+              if (typeof asset.latitude === "number" && typeof asset.longitude === "number" && Number.isFinite(asset.latitude) && Number.isFinite(asset.longitude)) {
+                const dKm = L.latLng(asset.latitude, asset.longitude).distanceTo(L.latLng(lat, lon)) / 1000;
+                dfDistances.push({ name: cleanName, distanceKm: dKm });
+              }
+            });
+            if (dfDistances[0]) df1 = dfDistances[0].name;
+            if (dfDistances[1]) df2 = dfDistances[1].name;
           }
+
+          const distanceKm = dfDistances[0]?.distanceKm;
           results.push({
-            id: `lob-overlay-int-${s1.id}-${s2.id}-${results.length}`,
-            lat: lat_int,
-            lon: lon_int,
-            df1: df1Label,
-            df2: df2Label,
+            id: pt.id || `backend-int-${lat.toFixed(5)}-${lon.toFixed(5)}`,
+            lat,
+            lon,
+            df1,
+            df2,
+            distanceKm,
+            dfDistances,
           });
+        }
+      });
+    }
+
+    if (segments.length >= 2) {
+      for (let i = 0; i < segments.length; i++) {
+        for (let j = i + 1; j < segments.length; j++) {
+          const s1 = segments[i];
+          const s2 = segments[j];
+
+          const P1 = L.CRS.EPSG3857.project(L.latLng(s1.p1[0], s1.p1[1]));
+          const P2 = L.CRS.EPSG3857.project(L.latLng(s1.p2[0], s1.p2[1]));
+          const P3 = L.CRS.EPSG3857.project(L.latLng(s2.p1[0], s2.p1[1]));
+          const P4 = L.CRS.EPSG3857.project(L.latLng(s2.p2[0], s2.p2[1]));
+
+          const x1 = P1.x, y1 = P1.y;
+          const x2 = P2.x, y2 = P2.y;
+          const x3 = P3.x, y3 = P3.y;
+          const x4 = P4.x, y4 = P4.y;
+
+          const dx1 = x2 - x1, dy1 = y2 - y1;
+          const dx2 = x4 - x3, dy2 = y4 - y3;
+
+          const det = dx1 * dy2 - dy1 * dx2;
+          if (Math.abs(det) < 1e-10) continue;
+
+          const t = ((x3 - x1) * dy2 - (y3 - y1) * dx2) / det;
+          const u = ((x3 - x1) * dy1 - (y3 - y1) * dx1) / det;
+
+          if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+
+          const X_int = x1 + t * dx1;
+          const Y_int = y1 + t * dy1;
+
+          const unproj = L.CRS.EPSG3857.unproject(L.point(X_int, Y_int));
+          const lat_int = unproj.lat;
+          const lon_int = unproj.lng;
+
+          if (
+            !Number.isFinite(lat_int) ||
+            !Number.isFinite(lon_int) ||
+            isNaN(lat_int) ||
+            isNaN(lon_int) ||
+            Math.abs(lat_int) > 90 ||
+            Math.abs(lon_int) > 180
+          ) {
+            continue;
+          }
+
+          const isDuplicate = results.some(
+            (ex) =>
+              Math.abs(ex.lat - lat_int) < 1e-6 &&
+              Math.abs(ex.lon - lon_int) < 1e-6
+          );
+          if (!isDuplicate) {
+            let df1Label = getCleanDfName(s1.id, 0);
+            let df2Label = getCleanDfName(s2.id, 1);
+            let df1Lat = s1.p1[0];
+            let df1Lon = s1.p1[1];
+            let df2Lat = s2.p1[0];
+            let df2Lon = s2.p1[1];
+            if (df1Label === df2Label && directionFinderAssets.length >= 2) {
+              df1Label = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
+              df2Label = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
+              if (typeof directionFinderAssets[0].latitude === "number" && typeof directionFinderAssets[0].longitude === "number") {
+                df1Lat = directionFinderAssets[0].latitude;
+                df1Lon = directionFinderAssets[0].longitude;
+              }
+              if (typeof directionFinderAssets[1].latitude === "number" && typeof directionFinderAssets[1].longitude === "number") {
+                df2Lat = directionFinderAssets[1].latitude;
+                df2Lon = directionFinderAssets[1].longitude;
+              }
+            }
+            let distanceKm: number | undefined;
+            let dist2: number | undefined;
+            if (Number.isFinite(df1Lat) && Number.isFinite(df1Lon) && Number.isFinite(lat_int) && Number.isFinite(lon_int)) {
+              distanceKm = L.latLng(df1Lat, df1Lon).distanceTo(L.latLng(lat_int, lon_int)) / 1000;
+            }
+            if (Number.isFinite(df2Lat) && Number.isFinite(df2Lon) && Number.isFinite(lat_int) && Number.isFinite(lon_int)) {
+              dist2 = L.latLng(df2Lat, df2Lon).distanceTo(L.latLng(lat_int, lon_int)) / 1000;
+            }
+            const dfDistances: { name: string; distanceKm: number }[] = [];
+            if (typeof distanceKm === "number" && !isNaN(distanceKm)) {
+              dfDistances.push({ name: df1Label, distanceKm });
+            }
+            if (typeof dist2 === "number" && !isNaN(dist2)) {
+              dfDistances.push({ name: df2Label, distanceKm: dist2 });
+            }
+            results.push({
+              id: `lob-overlay-int-${s1.id}-${s2.id}-${lat_int.toFixed(5)}-${lon_int.toFixed(5)}`,
+              lat: lat_int,
+              lon: lon_int,
+              df1: df1Label,
+              df2: df2Label,
+              distanceKm,
+              dfDistances,
+            });
+          }
         }
       }
     }
 
     return results;
-  }, [showTriangulationOverlay, directionFinderAssets, visibleStations, visibleDfBearingLines, showSignals, visibleTriangulation, getCleanDfName]);
+  }, [showTriangulationOverlay, directionFinderAssets, visibleStations, visibleDfBearingLines, showSignals, visibleTriangulation, triangulationIntersections, getCleanDfName]);
 
   const panelIntersections = useMemo(() => {
-    const list: { id: string; lat: number; lon: number; df1: string; df2: string }[] = [];
+    if (!showTriangulationOverlay) return [];
+    const list: { id: string; lat: number; lon: number; df1: string; df2: string; distanceKm?: number; dfDistances?: { name: string; distanceKm: number }[] }[] = [];
 
     lobIntersections.forEach((pt) => {
       let df1 = pt.df1 ? getCleanDfName(pt.df1, 0) : (directionFinderAssets[0]?.name || "DF 1");
       let df2 = pt.df2 ? getCleanDfName(pt.df2, 1) : (directionFinderAssets[1]?.name || "DF 2");
+      let df1Lat: number | undefined;
+      let df1Lon: number | undefined;
+      let df2Lat: number | undefined;
+      let df2Lon: number | undefined;
       if (df1 === df2 && directionFinderAssets.length >= 2) {
         df1 = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
         df2 = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
+        if (typeof directionFinderAssets[0].latitude === "number" && typeof directionFinderAssets[0].longitude === "number") {
+          df1Lat = directionFinderAssets[0].latitude;
+          df1Lon = directionFinderAssets[0].longitude;
+        }
+        if (typeof directionFinderAssets[1].latitude === "number" && typeof directionFinderAssets[1].longitude === "number") {
+          df2Lat = directionFinderAssets[1].latitude;
+          df2Lon = directionFinderAssets[1].longitude;
+        }
+      }
+      let distanceKm = pt.distanceKm;
+      let dfDistances = pt.dfDistances ? [...pt.dfDistances] : undefined;
+      if (!dfDistances || dfDistances.length === 0) {
+        dfDistances = [];
+        if (typeof distanceKm !== "number" && typeof df1Lat === "number" && typeof df1Lon === "number" && Number.isFinite(df1Lat) && Number.isFinite(df1Lon)) {
+          distanceKm = L.latLng(df1Lat, df1Lon).distanceTo(L.latLng(pt.lat, pt.lon)) / 1000;
+        }
+        if (typeof distanceKm === "number" && !isNaN(distanceKm)) {
+          dfDistances.push({ name: df1, distanceKm });
+        }
+        let dist2: number | undefined;
+        if (typeof df2Lat === "number" && typeof df2Lon === "number" && Number.isFinite(df2Lat) && Number.isFinite(df2Lon)) {
+          dist2 = L.latLng(df2Lat, df2Lon).distanceTo(L.latLng(pt.lat, pt.lon)) / 1000;
+        } else if (directionFinderAssets[1] && typeof directionFinderAssets[1].latitude === "number" && typeof directionFinderAssets[1].longitude === "number") {
+          dist2 = L.latLng(directionFinderAssets[1].latitude, directionFinderAssets[1].longitude).distanceTo(L.latLng(pt.lat, pt.lon)) / 1000;
+        }
+        if (typeof dist2 === "number" && !isNaN(dist2)) {
+          dfDistances.push({ name: df2, distanceKm: dist2 });
+        }
+      } else {
+        dfDistances = dfDistances.map((d, dIdx) => ({
+          name: getCleanDfName(d.name, dIdx),
+          distanceKm: d.distanceKm,
+        }));
       }
       list.push({
         id: pt.id,
@@ -3038,6 +3403,8 @@ const visibleAssets = useMemo(() => {
         lon: pt.lon,
         df1,
         df2,
+        distanceKm,
+        dfDistances,
       });
     });
 
@@ -3051,26 +3418,70 @@ const visibleAssets = useMemo(() => {
       );
       if (!isDup) {
         const sources = pt.sourceSystemIds || pt.sourceSensorIds || [];
+        const dfDistances: { name: string; distanceKm: number }[] = [];
         let df1 = sources[0] ? getCleanDfName(sources[0], 0) : (directionFinderAssets[0]?.name || "DF 1");
         let df2 = sources[1] ? getCleanDfName(sources[1], 1) : (directionFinderAssets[1]?.name || "DF 2");
-        if (df1 === df2 && directionFinderAssets.length >= 2) {
-          df1 = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
-          df2 = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
+
+        if (Array.isArray(sources) && sources.length > 0) {
+          sources.forEach((src: string, srcIdx: number) => {
+            const cleanName = getCleanDfName(src, srcIdx);
+            let srcLat: number | undefined;
+            let srcLon: number | undefined;
+            const matchedAsset = directionFinderAssets.find((a) => a.id === src || a.name === src || a.signal_source === src || a.system_id === src);
+            if (matchedAsset && typeof matchedAsset.latitude === "number" && typeof matchedAsset.longitude === "number") {
+              srcLat = matchedAsset.latitude;
+              srcLon = matchedAsset.longitude;
+            } else {
+              const matchedStation = stations.find((s) => s.system_id === src || s.name === src || s.id === src);
+              if (matchedStation && typeof matchedStation.lat === "number" && typeof matchedStation.lon === "number") {
+                srcLat = matchedStation.lat;
+                srcLon = matchedStation.lon;
+              } else if (directionFinderAssets[srcIdx] && typeof directionFinderAssets[srcIdx].latitude === "number" && typeof directionFinderAssets[srcIdx].longitude === "number") {
+                srcLat = directionFinderAssets[srcIdx].latitude;
+                srcLon = directionFinderAssets[srcIdx].longitude;
+              }
+            }
+            if (typeof srcLat === "number" && typeof srcLon === "number" && Number.isFinite(srcLat) && Number.isFinite(srcLon) && Number.isFinite(lat) && Number.isFinite(lon)) {
+              const dKm = L.latLng(srcLat, srcLon).distanceTo(L.latLng(lat, lon)) / 1000;
+              dfDistances.push({ name: cleanName, distanceKm: dKm });
+            }
+          });
+          if (dfDistances[0]) df1 = dfDistances[0].name;
+          if (dfDistances[1]) df2 = dfDistances[1].name;
+        } else if (directionFinderAssets.length >= 2) {
+          directionFinderAssets.slice(0, Math.max(2, directionFinderAssets.length)).forEach((asset, aIdx) => {
+            const cleanName = asset.name || asset.id || `DF ${aIdx + 1}`;
+            if (typeof asset.latitude === "number" && typeof asset.longitude === "number" && Number.isFinite(asset.latitude) && Number.isFinite(asset.longitude) && Number.isFinite(lat) && Number.isFinite(lon)) {
+              const dKm = L.latLng(asset.latitude, asset.longitude).distanceTo(L.latLng(lat, lon)) / 1000;
+              dfDistances.push({ name: cleanName, distanceKm: dKm });
+            }
+          });
+          if (dfDistances[0]) df1 = dfDistances[0].name;
+          if (dfDistances[1]) df2 = dfDistances[1].name;
         }
+
+        let distanceKm = dfDistances[0]?.distanceKm;
         list.push({
           id: `backend-int-${idx}`,
           lat,
           lon,
           df1,
           df2,
+          distanceKm,
+          dfDistances,
         });
       }
     });
 
     return list;
-  }, [lobIntersections, triangulationIntersections, directionFinderAssets, getCleanDfName]);
+  }, [showTriangulationOverlay, lobIntersections, triangulationIntersections, directionFinderAssets, stations, getCleanDfName]);
 
-  // ── MODULAR COMPASS OVERLAY DEFINITIONS & GEOMETRY MEMOIZATION ──
+  useEffect(() => {
+    if (!showTriangulationOverlay) return;
+    processActiveIntersections(panelIntersections);
+  }, [showTriangulationOverlay, panelIntersections]);
+
+  // ── COMPASS OVERLAY ADDED ──
   const COMPASS_DEGREE_HEADINGS = useMemo(() => [45, 90, 135, 180, 225, 270, 315], []);
   const COMPASS_CARDINAL_HEADINGS = useMemo(() => [
     { heading: 0, label: "N" },
@@ -3079,23 +3490,153 @@ const visibleAssets = useMemo(() => {
     { heading: 270, label: "W" },
   ], []);
 
+  const dfCircleScaleFactors = useMemo(() => {
+    const scaleMap = new Map<string, number>();
+    if (!showAssets || !showRangeOverlays || !activeDirectionFinderAssets || activeDirectionFinderAssets.length <= 2) {
+      return scaleMap;
+    }
+
+    activeDirectionFinderAssets.forEach((asset) => {
+      const key = asset.id || asset.name || `${asset.latitude}-${asset.longitude}`;
+      const nominalRadiusM = getAssetCircleRadiusMeters(asset);
+      if (!nominalRadiusM || nominalRadiusM <= 0) {
+        scaleMap.set(key, 1);
+        return;
+      }
+
+      const overlappingNeighbors: { distM: number }[] = [];
+      activeDirectionFinderAssets.forEach((other) => {
+        if (other === asset) return;
+        const otherRadiusM = getAssetCircleRadiusMeters(other);
+        if (!otherRadiusM || otherRadiusM <= 0) return;
+
+        const dy = (asset.latitude - other.latitude) * 111320;
+        const dx = (asset.longitude - other.longitude) * 111320 * Math.cos((asset.latitude * Math.PI) / 180);
+        const distM = Math.sqrt(dx * dx + dy * dy);
+
+        if (distM < (nominalRadiusM + otherRadiusM) * 0.75) {
+          overlappingNeighbors.push({ distM });
+        }
+      });
+
+      // Scenario 1: Only 1 or 2 DFs total (self + <= 1 neighbor)
+      if (overlappingNeighbors.length + 1 <= 2) {
+        scaleMap.set(key, 1);
+        return;
+      }
+
+      // Scenario 2: Clustered DFs (> 2 DFs occupying very similar lat/lon positions)
+      const minDist = Math.min(...overlappingNeighbors.map((n) => n.distM));
+      const targetRadiusM = Math.min(nominalRadiusM * 0.55, Math.max(nominalRadiusM * 0.15, minDist * 0.45));
+      scaleMap.set(key, targetRadiusM / nominalRadiusM);
+    });
+
+    return scaleMap;
+  }, [showAssets, showRangeOverlays, activeDirectionFinderAssets]);
+
+  const dfClusterVisualStyles = useMemo(() => {
+    const styleMap = new Map<string, { fillColor: string; fillOpacity: number; isClustered: boolean }>();
+    if (!showAssets || !showRangeOverlays || !activeDirectionFinderAssets) {
+      return styleMap;
+    }
+
+    const isLightMode = mode === "light";
+    const defaultFill = isLightMode ? "#1e40af" : "#000000";
+    const defaultOpacity = isLightMode ? 0.26 : 0.30;
+
+    // Filter to only clustered DFs (reusing existing detection where scaleFactor < 1)
+    const clusteredAssets = activeDirectionFinderAssets.filter((a) => {
+      const key = a.id || a.name || `${a.latitude}-${a.longitude}`;
+      const scale = dfCircleScaleFactors.get(key) ?? 1;
+      return scale < 1;
+    });
+
+    // Sort clustered assets deterministically by id/name so DF 1, DF 2, DF 3 get consistent colors
+    const sortedClustered = [...clusteredAssets].sort((a, b) =>
+      (a.id || a.name || "").localeCompare(b.id || b.name || "")
+    );
+
+    // Tactical palette for clustered DFs (Blue, Green, Amber, Purple, Cyan)
+    const palette = isLightMode
+      ? ["#1e40af", "#16a34a", "#d97706", "#70637dff", "#0891b2"]
+      : ["#000000", "#064e3b", "#78350f", "#260a51ff", "#164e63"];
+
+    // Check if any clustered DF is currently selected
+    const isAnyClusteredSelected = sortedClustered.some((a) => {
+      const sid = a.id || a.name || "";
+      if (highlightedAssetId && (highlightedAssetId === sid || highlightedAssetId === a.id)) return true;
+      if (highlightedDfSensorId && (highlightedDfSensorId === sid || highlightedDfSensorId === a.id)) return true;
+      if (selectedSystems && selectedSystems.length > 0 && (selectedSystems.includes(sid) || selectedSystems.includes(a.id || ""))) return true;
+      return false;
+    });
+
+    activeDirectionFinderAssets.forEach((asset) => {
+      const key = asset.id || asset.name || `${asset.latitude}-${asset.longitude}`;
+      const scale = dfCircleScaleFactors.get(key) ?? 1;
+
+      if (scale >= 1) {
+        // Non-clustered DF: continue rendering exactly as today with zero visual changes
+        styleMap.set(key, { fillColor: defaultFill, fillOpacity: defaultOpacity, isClustered: false });
+      } else {
+        // Clustered DF: assign unique tactical color
+        const idx = sortedClustered.indexOf(asset);
+        const fillColor = palette[idx % palette.length];
+
+        // Check if this specific DF is selected
+        const sid = asset.id || asset.name || "";
+        const isThisSelected =
+          (highlightedAssetId && (highlightedAssetId === sid || highlightedAssetId === asset.id)) ||
+          (highlightedDfSensorId && (highlightedDfSensorId === sid || highlightedDfSensorId === asset.id)) ||
+          (selectedSystems && selectedSystems.length > 0 && (selectedSystems.includes(sid) || selectedSystems.includes(asset.id || "")));
+
+        // If another clustered DF is selected and this one is not, slightly reduce opacity to improve readability
+        const fillOpacity = (isAnyClusteredSelected && !isThisSelected) ? defaultOpacity * 0.55 : defaultOpacity;
+
+        styleMap.set(key, { fillColor, fillOpacity, isClustered: true });
+      }
+    });
+
+    return styleMap;
+  }, [showAssets, showRangeOverlays, activeDirectionFinderAssets, dfCircleScaleFactors, mode, highlightedAssetId, highlightedDfSensorId, selectedSystems]);
+
+  const activeDfGeometryFingerprint = useMemo(() => {
+    if (!showAssets || !showRangeOverlays || !showTriangulationOverlay || !activeDirectionFinderAssets || activeDirectionFinderAssets.length === 0) {
+      return "inactive";
+    }
+    return activeDirectionFinderAssets
+      .map((asset) => {
+        const nominalRadiusM = getAssetCircleRadiusMeters(asset) || 0;
+        const key = asset.id || asset.name || `${asset.latitude}-${asset.longitude}`;
+        const scaleFactor = dfCircleScaleFactors.get(key) ?? 1;
+        return `${key}:${asset.latitude.toFixed(6)},${asset.longitude.toFixed(6)}:${nominalRadiusM}:${scaleFactor}`;
+      })
+      .sort()
+      .join("|");
+  }, [showAssets, showRangeOverlays, showTriangulationOverlay, activeDirectionFinderAssets, dfCircleScaleFactors]);
+
   const dfCompassGeometry = useMemo(() => {
-    if (!showAssets || !showRangeOverlays || !showTriangulationOverlay || !directionFinderAssets) {
+    if (!showAssets || !showRangeOverlays || !showTriangulationOverlay || activeDfGeometryFingerprint === "inactive") {
       return new Map();
     }
     const geomMap = new Map<string, {
       visibilityMode: "HIGH" | "MEDIUM" | "LOW";
-      degreeLabels: { heading: number; label: string; pos: [number, number] }[];
-      cardinalLabels: { heading: number; label: string; pos: [number, number] }[];
+      degreeLabels: { heading: number; label: string; pos: [number, number]; icon?: L.DivIcon }[];
+      cardinalLabels: { heading: number; label: string; pos: [number, number]; icon?: L.DivIcon }[];
       majorTicks: [[number, number], [number, number]][];
       mediumTicks: [[number, number], [number, number]][];
       minorTicks: [[number, number], [number, number]][];
       northPointerPos: [number, number];
+      northPointerIcon?: L.DivIcon;
+      northLabelIcon?: L.DivIcon;
     }>();
 
-    directionFinderAssets.forEach((asset) => {
-      const radiusM = getAssetCircleRadiusMeters(asset);
-      if (!radiusM || radiusM <= 0) return;
+    const assetsToProcess = activeDirectionFinderAssetsRef.current || activeDirectionFinderAssets;
+    assetsToProcess.forEach((asset) => {
+      const nominalRadiusM = getAssetCircleRadiusMeters(asset);
+      if (!nominalRadiusM || nominalRadiusM <= 0) return;
+      const key = asset.id || asset.name || `${asset.latitude}-${asset.longitude}`;
+      const scaleFactor = dfCircleScaleFactors.get(key) ?? 1;
+      const radiusM = nominalRadiusM * scaleFactor;
       const center: [number, number] = [asset.latitude, asset.longitude];
 
       // Determine actual rendered size in screen pixels based on current mapZoom
@@ -3110,15 +3651,23 @@ const visibleAssets = useMemo(() => {
         visibilityMode = "MEDIUM";
       }
 
+      const northLabelIcon = L.divIcon({
+        className: "",
+        html: `<div style="color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center;">0°</div>`,
+        iconSize: [26, 18],
+        iconAnchor: [13, 9],
+      });
+
       if (visibilityMode === "LOW") {
-        geomMap.set(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`, {
+        geomMap.set(key, {
           visibilityMode,
           degreeLabels: [],
           cardinalLabels: [],
           majorTicks: [],
           mediumTicks: [],
           minorTicks: [],
-          northPointerPos: [0, 0],
+          northPointerPos: [center[0], center[1]],
+          northLabelIcon,
         });
         return;
       }
@@ -3129,7 +3678,7 @@ const visibleAssets = useMemo(() => {
           ? COMPASS_DEGREE_HEADINGS.filter((h) => h % 90 === 0)
           : COMPASS_DEGREE_HEADINGS;
 
-      // Degree labels: 270° uses 0.66R; 0°/90°/180° use 0.71R; intermediate degrees stay at 0.81R to maintain clean consistent gap beneath/beside repositioned cardinal markers
+      // Degree labels: 270° uses 0.66R; 0°/90°/180° use 0.71R
       const degreeLabels = activeDegreeHeadings.map((heading) => {
         let offsetMultiplier = 0.81;
         if (heading === 270) {
@@ -3137,24 +3686,43 @@ const visibleAssets = useMemo(() => {
         } else if (heading % 90 === 0) {
           offsetMultiplier = 0.71;
         }
+        const label = `${heading}°`;
         return {
           heading,
-          label: `${heading}°`,
+          label,
           pos: destinationPointFromBearing(center, heading, radiusM * offsetMultiplier),
+          icon: L.divIcon({
+            className: "",
+            html: `<div style="color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center;">${label}</div>`,
+            iconSize: [30, 18],
+            iconAnchor: [15, 9],
+          }),
         };
       });
 
-      // Cardinal labels: N(0), E(90), S(180), W(270) moved inward slightly to 0.88R to avoid overlapping major tick marks
+      // Cardinal labels: N(0), E(90), S(180), W(270) moved inward slightly
       const cardinalLabels = COMPASS_CARDINAL_HEADINGS.map(({ heading, label }) => ({
         heading,
         label,
         pos: destinationPointFromBearing(center, heading, radiusM * 0.88),
+        icon: L.divIcon({
+          className: "",
+          html: `<div style="color: #FF3B30; font-weight: 900; font-size: 18px; white-space: nowrap; text-align: center; font-family: monospace, sans-serif; letter-spacing: 1px;">${label}</div>`,
+          iconSize: [26, 26],
+          iconAnchor: [13, 13],
+        }),
       }));
 
       // Tactical North Pointer above 0°
       const northPointerPos = destinationPointFromBearing(center, 0, radiusM * 1.05);
+      const northPointerIcon = L.divIcon({
+        className: "",
+        html: `<div style="display: flex; align-items: center; justify-content: center; width: 16px; height: 22px;"><svg viewBox="0 0 16 22" width="14" height="20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M7 0L14 11L7 22L0 11L7 0Z" fill="#18181b" stroke="#cbd5e1" stroke-width="1.5"/><path d="M7 4L10 11L7 18L4 11L7 4Z" fill="#f8fafc" opacity="0.6"/></svg></div>`,
+        iconSize: [16, 22],
+        iconAnchor: [8, 11],
+      });
 
-      // Tactical Compass Perimeter Ticks (Major: 45°, Medium: 15°, Minor: 5°)
+      // Tactical Compass Perimeter Ticks
       const majorTicks: [[number, number], [number, number]][] = [];
       const mediumTicks: [[number, number], [number, number]][] = [];
       const minorTicks: [[number, number], [number, number]][] = [];
@@ -3177,7 +3745,7 @@ const visibleAssets = useMemo(() => {
         }
       }
 
-      geomMap.set(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`, {
+      geomMap.set(key, {
         visibilityMode,
         degreeLabels,
         cardinalLabels,
@@ -3185,11 +3753,13 @@ const visibleAssets = useMemo(() => {
         mediumTicks,
         minorTicks,
         northPointerPos,
+        northPointerIcon,
+        northLabelIcon,
       });
     });
 
     return geomMap;
-  }, [showAssets, showRangeOverlays, showTriangulationOverlay, directionFinderAssets, COMPASS_DEGREE_HEADINGS, COMPASS_CARDINAL_HEADINGS, mapZoom]);
+  }, [showAssets, showRangeOverlays, showTriangulationOverlay, activeDfGeometryFingerprint, COMPASS_DEGREE_HEADINGS, COMPASS_CARDINAL_HEADINGS, mapZoom, dfCircleScaleFactors]);
 
   console.log("STATIONS:", stations);
   return (
@@ -3317,13 +3887,23 @@ const visibleAssets = useMemo(() => {
             }
 
             const assetTypeKey = (asset.type ?? "UNKNOWN").trim().toUpperCase();
+            const isDfActive =
+              assetTypeKey === "DIRECTION_FINDER" &&
+              activeDirectionFinderAssets.some(
+                (a) => a === asset || (a.id && a.id === asset.id) || (a.name && a.name === asset.name),
+              );
+            const displayStatus =
+              assetTypeKey === "DIRECTION_FINDER"
+                ? (isDfActive ? "ACTIVE" : "INACTIVE")
+                : asset.status;
+
             const jammerLifecycleState =
               jammerLifecycleByAssetId[asset.id] ?? "ACTIVE_SERVICE";
             const isJammer = assetTypeKey === "JAMMER";
             const isJamming = jammerLifecycleState.toUpperCase() === "JAMMING";
             const actionPending = jammerActionInProgressId === asset.id;
             const markerStatus =
-              isJammer && isJamming ? "JAMMING" : asset.status;
+              isJammer && isJamming ? "JAMMING" : displayStatus;
 
             const baseAssetSettings = getAssetTypeSettings(asset.type);
             const overrideColor = assetIconColorOverrides[assetTypeKey];
@@ -3408,18 +3988,18 @@ const visibleAssets = useMemo(() => {
                           <span
                             style={{
                               color:
-                                asset.status === "ACTIVE" ? "#4ade80" : "#fb7185",
+                                displayStatus === "ACTIVE" ? "#4ade80" : "#fb7185",
                               fontWeight: "bold",
                               fontSize: "11px",
                               background:
-                                asset.status === "ACTIVE"
+                                displayStatus === "ACTIVE"
                                   ? "rgba(74, 222, 128, 0.1)"
                                   : "rgba(251, 113, 133, 0.1)",
                               padding: "1px 6px",
                               borderRadius: "10px",
                             }}
                           >
-                            {asset.status}
+                            {displayStatus}
                           </span>
                         </div>
 
@@ -3748,27 +4328,60 @@ const visibleAssets = useMemo(() => {
 
         {showAssets &&
           showRangeOverlays &&
-          directionFinderAssets.map((asset) => {
-            const radiusM = getAssetCircleRadiusMeters(asset);
-            const compassGeom = dfCompassGeometry.get(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`);
-            const isTacticalCompass = showTriangulationOverlay && compassGeom && compassGeom.visibilityMode !== "LOW";
-            const isLightMode = mode === "light";
-            const tacticalFillColor = isLightMode ? "#1e40af" : "#000000";
-            const tacticalFillOpacity = isLightMode ? 0.26 : 0.30;
-            return radiusM ? (
-              <Circle
-                key={`df-circle-${asset.id}`}
-                center={[asset.latitude, asset.longitude]}
-                radius={radiusM}
-                pathOptions={{
-                  color: dfRangeColor,
-                  weight: 2,
-                  fillColor: isTacticalCompass ? tacticalFillColor : dfRangeColor,
-                  fillOpacity: isTacticalCompass ? tacticalFillOpacity : 0.08,
-                }}
-              />
-            ) : null;
-          })}
+          [...activeDirectionFinderAssets]
+            .filter((asset) => !["INACTIVE", "OFFLINE", "DISABLED"].includes(String(asset.status ?? "").toUpperCase()))
+            .sort((a, b) => {
+              const aKey = a.id || a.name || `${a.latitude}-${a.longitude}`;
+              const bKey = b.id || b.name || `${b.latitude}-${b.longitude}`;
+              const aStyle = dfClusterVisualStyles.get(aKey);
+              const bStyle = dfClusterVisualStyles.get(bKey);
+              if (!aStyle?.isClustered && !bStyle?.isClustered) return 0;
+
+              const isSelected = (asset: any) => {
+                const sid = asset.id || asset.name || "";
+                return (
+                  (highlightedAssetId && (highlightedAssetId === sid || highlightedAssetId === asset.id)) ||
+                  (highlightedDfSensorId && (highlightedDfSensorId === sid || highlightedDfSensorId === asset.id)) ||
+                  (selectedSystems && selectedSystems.length > 0 && (selectedSystems.includes(sid) || selectedSystems.includes(asset.id || "")))
+                );
+              };
+              const aSel = isSelected(a) ? 1 : 0;
+              const bSel = isSelected(b) ? 1 : 0;
+              return aSel - bSel;
+            })
+            .map((asset) => {
+              const nominalRadiusM = getAssetCircleRadiusMeters(asset);
+              const key = asset.id || asset.name || `${asset.latitude}-${asset.longitude}`;
+              const scaleFactor = dfCircleScaleFactors.get(key) ?? 1;
+              const radiusM = nominalRadiusM ? nominalRadiusM * scaleFactor : null;
+              const compassGeom = dfCompassGeometry.get(key);
+              const isTacticalCompass = showTriangulationOverlay && compassGeom && compassGeom.visibilityMode !== "LOW";
+              const isLightMode = mode === "light";
+              const defaultTacticalFillColor = isLightMode ? "#1e40af" : "#000000";
+              const defaultTacticalOpacity = isLightMode ? 0.26 : 0.30;
+
+              const style = dfClusterVisualStyles.get(key);
+              const fillColor = isTacticalCompass
+                ? (style?.fillColor ?? defaultTacticalFillColor)
+                : dfRangeColor;
+              const fillOpacity = isTacticalCompass
+                ? (style?.fillOpacity ?? defaultTacticalOpacity)
+                : 0.08;
+
+              return radiusM ? (
+                <Circle
+                  key={`df-circle-${asset.id}`}
+                  center={[asset.latitude, asset.longitude]}
+                  radius={radiusM}
+                  pathOptions={{
+                    color: dfRangeColor,
+                    weight: 2,
+                    fillColor,
+                    fillOpacity,
+                  }}
+                />
+              ) : null;
+            })}
 
         {showAssets &&
           showRangeOverlays &&
@@ -4279,70 +4892,60 @@ const visibleAssets = useMemo(() => {
 
         {showSignals &&
           showTriangulationOverlay &&
-          visibleTriangulation?.rays.map((ray) => (
-            <Fragment key={`tri-ray-group-${ray.source_id}`}>
-              <Polyline
-                key={`tri-ray-halo-${ray.source_id}`}
-                positions={[
-                  [ray.source_latitude, ray.source_longitude],
-                  [ray.end_latitude, ray.end_longitude],
-                ]}
-                pathOptions={{
-                  color: "#f8fafc",
-                  weight: Math.min(6.8, 4.2 * lowZoomStyleScale),
-                  opacity: 0.5,
-                }}
-              />
-              <Polyline
-                key={`tri-ray-${ray.source_id}`}
-                positions={[
-                  [ray.source_latitude, ray.source_longitude],
-                  [ray.end_latitude, ray.end_longitude],
-                ]}
-                pathOptions={{
-                  color:
-                    triangulationRayColorBySource.get(ray.source_id) ??
-                    "#ef4444",
-                  weight: Math.min(5.4, 3.2 * lowZoomStyleScale),
-                  dashArray: "8 6",
-                  opacity: 0.9,
-                }}
-              >
-                <Popup>
-                  <div>
-                    <strong>{ray.source_id}</strong>
-                    <div>Bearing: {ray.bearing_deg.toFixed(1)} deg</div>
-                    <div>Confidence: {(ray.confidence * 100).toFixed(1)}%</div>
-                  </div>
-                </Popup>
-              </Polyline>
-            </Fragment>
-          ))}
+          visibleTriangulation?.rays.map((ray) => {
+            const pwr =
+              typeof (ray as any).power === "number"
+                ? (ray as any).power
+                : latestBySystem[ray.source_id]?.power;
+            const style = getBearingStyleFromPower(
+              pwr,
+              Math.min(5.4, 3.2 * lowZoomStyleScale),
+              0.9,
+            );
 
-        {showSignals &&
-          showTriangulationOverlay &&
-          triangulationIntersections.map((point, index) => (
-            <CircleMarker
-              key={`tri-x-${index}`}
-              center={[point.latitude, point.longitude]}
-              radius={4.2 * lowZoomStyleScale}
-              pathOptions={{
-                color: "#f8fafc",
-                fillColor: "#f59e0b",
-                fillOpacity: 0.92,
-                weight: 1.5,
-              }}
-            >
-              <Popup>
-                <div>
-                  <strong>Triangulation Intersection</strong>
-                  <div>
-                    {point.latitude.toFixed(5)}, {point.longitude.toFixed(5)}
-                  </div>
-                </div>
-              </Popup>
-            </CircleMarker>
-          ))}
+            return (
+              <Fragment key={`tri-ray-group-${ray.source_id}`}>
+                <Polyline
+                  key={`tri-ray-halo-${ray.source_id}`}
+                  positions={[
+                    [ray.source_latitude, ray.source_longitude],
+                    [ray.end_latitude, ray.end_longitude],
+                  ]}
+                  pathOptions={{
+                    color: "#f8fafc",
+                    weight: Math.min(6.8, 4.2 * lowZoomStyleScale),
+                    opacity: 0.5,
+                    interactive: false,
+                  }}
+                />
+                <Polyline
+                  key={`tri-ray-${ray.source_id}`}
+                  positions={[
+                    [ray.source_latitude, ray.source_longitude],
+                    [ray.end_latitude, ray.end_longitude],
+                  ]}
+                  pathOptions={{
+                    color:
+                      triangulationRayColorBySource.get(ray.source_id) ??
+                      "#ef4444",
+                    weight: style.weight,
+                    dashArray: "8 6",
+                    opacity: style.opacity,
+                  }}
+                >
+                  <Popup>
+                    <div>
+                      <strong>{ray.source_id}</strong>
+                      <div>Bearing: {ray.bearing_deg.toFixed(1)} deg</div>
+                      <div>Confidence: {(ray.confidence * 100).toFixed(1)}%</div>
+                    </div>
+                  </Popup>
+                </Polyline>
+              </Fragment>
+            );
+          })}
+
+        {/* Backend intersections are unified inside lobIntersections for consistent single-source interactive markers */}
 
         {showSignals && showTriangulationOverlay && triangulationCentroid && (
           <>
@@ -4396,6 +4999,7 @@ const visibleAssets = useMemo(() => {
                 weight: Math.min(3.8, 2.4 * lowZoomStyleScale),
                 dashArray: "11 7",
                 fillOpacity: 0.16,
+                interactive: false,
               }}
             />
           )}
@@ -4433,24 +5037,27 @@ const visibleAssets = useMemo(() => {
               weight: 3,
               dashArray: "10 5",
               opacity: 0.9,
+              interactive: false,
             }}
           />
         )}
-        {/* 🔥 DF BEARING LINES (NEW) */}
+        {/* DF BEARING LINES (NEW) */}
         {showTriangulationOverlay &&
           visibleDfBearingLines &&
           visibleDfBearingLines.map((line) => {
             const color = getColorFromId(line.key); // 👈 ADD THIS
+            const style = getBearingStyleFromPower(line.power, 4, 0.95);
 
             return (
               <Polyline
                 key={line.key}
                 positions={line.positions}
                 pathOptions={{
-                  color, // 👈 USE THIS
-                  weight: 4,
+                  color, //  USE THIS
+                  weight: style.weight,
                   dashArray: "10 6",
-                  opacity: 0.95,
+                  opacity: style.opacity,
+                  interactive: false,
                 }}
               />
             );
@@ -4462,22 +5069,75 @@ const visibleAssets = useMemo(() => {
               key={pt.id}
               center={[pt.lat, pt.lon]}
               radius={5 * lowZoomStyleScale}
+              bubbleEvents={false}
               pathOptions={{
                 color: "#ffffff",
                 fillColor: "#f97316",
                 fillOpacity: 0.95,
                 weight: 1.5,
               }}
+              eventHandlers={{
+                click: (e) => {
+                  e.originalEvent?.stopPropagation();
+                  setHiddenIntersectionCardIds((prev) => {
+                    if (!prev.has(pt.id)) return prev;
+                    const next = new Set(prev);
+                    next.delete(pt.id);
+                    return next;
+                  });
+                },
+              }}
             >
               <Tooltip
                 permanent={true}
                 direction="right"
                 offset={[8, 0]}
-                className="lob-persistent-annotation"
+                className="lob-interactive-annotation-container"
               >
-                <div>
-                  <div>Latitude: {pt.lat.toFixed(6)}</div>
-                  <div>Longitude: {pt.lon.toFixed(6)}</div>
+                <div
+                  className={`lob-interactive-card ${hiddenIntersectionCardIds.has(pt.id) ? "lob-card-hidden" : "lob-card-visible"}`}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px" }}>
+                    <div>
+                      <div>Latitude: {pt.lat.toFixed(6)}</div>
+                      <div>Longitude: {pt.lon.toFixed(6)}</div>
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        setHiddenIntersectionCardIds((prev) => new Set(prev).add(pt.id));
+                      }}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "#64748b",
+                        cursor: "pointer",
+                        padding: "0 2px",
+                        fontSize: "14px",
+                        lineHeight: "1",
+                        fontWeight: "bold",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        transition: "color 0.15s ease",
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.color = "#0f172a")}
+                      onMouseLeave={(e) => (e.currentTarget.style.color = "#64748b")}
+                      title="Dismiss card (Click marker to restore)"
+                    >
+                      ×
+                    </button>
+                  </div>
+                  {pt.dfDistances && pt.dfDistances.length > 0
+                    ? pt.dfDistances.map((d, dIdx) => (
+                        <div key={dIdx}>
+                          Distance from {d.name}: {d.distanceKm.toFixed(1)} km
+                        </div>
+                      ))
+                    : typeof pt.distanceKm === "number" && !isNaN(pt.distanceKm) && (
+                        <div>Distance from {pt.df1 || "DF"}: {pt.distanceKm.toFixed(1)} km</div>
+                      )}
                 </div>
               </Tooltip>
             </CircleMarker>
@@ -4486,271 +5146,281 @@ const visibleAssets = useMemo(() => {
         {showAssets &&
           showRangeOverlays &&
           showTriangulationOverlay &&
-          directionFinderAssets.map((asset) => {
-            const radiusM = getAssetCircleRadiusMeters(asset);
-            if (!radiusM || radiusM <= 0) return null;
+          activeDirectionFinderAssets
+            .filter((asset) => !["INACTIVE", "OFFLINE", "DISABLED"].includes(String(asset.status ?? "").toUpperCase()))
+            .map((asset) => {
+              const nominalRadiusM = getAssetCircleRadiusMeters(asset);
+              if (!nominalRadiusM || nominalRadiusM <= 0) return null;
+              const scaleFactor = dfCircleScaleFactors.get(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`) ?? 1;
+              const radiusM = nominalRadiusM * scaleFactor;
 
-            const center: [number, number] = [asset.latitude, asset.longitude];
+              const center: [number, number] = [asset.latitude, asset.longitude];
 
-            // 1. North Reference Line (0° True North)
-            const northEnd = destinationPointFromBearing(center, 0, radiusM);
-            const northLabelPos = destinationPointFromBearing(
-              center,
-              0,
-              radiusM * 0.76,
-            );
+              // 1. North Reference Line (0° True North)
+              const northEnd = destinationPointFromBearing(center, 0, radiusM);
+              const northLabelPos = destinationPointFromBearing(
+                center,
+                0,
+                radiusM * 0.76,
+              );
 
-            // Fetch Backend DOA accurately from existing state without modifying backend/state
-            const rawDoa =
-              typeof asset.bearing_deg === "number" && !isNaN(asset.bearing_deg)
-                ? asset.bearing_deg
-                : dfBearingLines?.find(
-                  (l) =>
-                    l.key.includes(asset.id) ||
-                    l.key.includes(asset.name) ||
-                    (asset.signal_source && l.key.includes(asset.signal_source)),
-                )?.bearing ??
-                stations?.find(
-                  (s) =>
-                    s.system_id === asset.id ||
-                    s.system_id === asset.name ||
-                    (asset.signal_source && s.system_id === asset.signal_source),
-                )?.bearing ??
-                latestBySystem[asset.id]?.doa ??
-                latestBySystem[asset.name]?.doa ??
-                (asset.signal_source
-                  ? latestBySystem[asset.signal_source]?.doa
-                  : undefined) ??
-                stations?.find(
-                  (s) =>
-                    Math.abs(s.lat - asset.latitude) < 0.0001 &&
-                    Math.abs(s.lon - asset.longitude) < 0.0001,
-                )?.bearing ??
-                dfBearingLines?.find(
-                  (l) =>
-                    l.positions &&
-                    l.positions[0] &&
-                    Math.abs(l.positions[0][0] - asset.latitude) < 0.0001 &&
-                    Math.abs(l.positions[0][1] - asset.longitude) < 0.0001,
-                )?.bearing;
+              // Fetch Backend DOA accurately from existing state without modifying backend/state
+              const rawDoa =
+                typeof asset.bearing_deg === "number" && !isNaN(asset.bearing_deg)
+                  ? asset.bearing_deg
+                  : dfBearingLines?.find(
+                    (l) =>
+                      l.key.includes(asset.id) ||
+                      l.key.includes(asset.name) ||
+                      (asset.signal_source && l.key.includes(asset.signal_source)),
+                  )?.bearing ??
+                  stations?.find(
+                    (s) =>
+                      s.system_id === asset.id ||
+                      s.system_id === asset.name ||
+                      (asset.signal_source && s.system_id === asset.signal_source),
+                  )?.bearing ??
+                  latestBySystem[asset.id]?.doa ??
+                  latestBySystem[asset.name]?.doa ??
+                  (asset.signal_source
+                    ? latestBySystem[asset.signal_source]?.doa
+                    : undefined) ??
+                  stations?.find(
+                    (s) =>
+                      Math.abs(s.lat - asset.latitude) < 0.0001 &&
+                      Math.abs(s.lon - asset.longitude) < 0.0001,
+                  )?.bearing ??
+                  dfBearingLines?.find(
+                    (l) =>
+                      l.positions &&
+                      l.positions[0] &&
+                      Math.abs(l.positions[0][0] - asset.latitude) < 0.0001 &&
+                      Math.abs(l.positions[0][1] - asset.longitude) < 0.0001,
+                  )?.bearing;
 
-            const doa =
-              typeof rawDoa === "number" && !isNaN(rawDoa)
-                ? ((rawDoa % 360) + 360) % 360
-                : null;
+              const isDoaValid =
+                typeof rawDoa === "number" && !isNaN(rawDoa);
 
-            if (doa === null) return null;
+              if (!isDoaValid) return null;
 
-            // 2. DOA Angle Arc (clockwise from North to Existing LOB)
-            const arcPositions: [number, number][] = [];
-            const arcRadiusM = radiusM * 0.35;
-            if (doa !== null) {
-              const steps = Math.max(15, Math.ceil(doa / 3));
-              for (let i = 0; i <= steps; i++) {
-                const angle = (i / steps) * doa;
-                arcPositions.push(
-                  destinationPointFromBearing(center, angle, arcRadiusM),
-                );
+              const isNegativeDoa = rawDoa < 0;
+              const doa = isNegativeDoa ? rawDoa : ((rawDoa % 360) + 360) % 360;
+
+              // 2. DOA Angle Arc (clockwise from North to Existing LOB)
+              const arcPositions: [number, number][] = [];
+              const arcRadiusM = radiusM * 0.35;
+              if (doa !== null) {
+                const steps = Math.max(15, Math.ceil(Math.abs(doa) / 3));
+                for (let i = 0; i <= steps; i++) {
+                  const angle = (i / steps) * doa;
+                  arcPositions.push(
+                    destinationPointFromBearing(center, angle, arcRadiusM),
+                  );
+                }
               }
-            }
 
-            // 3. DOA Degree Label (near midpoint of angle arc, slightly offset)
-            const midAngleDeg = doa !== null ? doa / 2 : 0;
-            const labelRadiusM = arcRadiusM * 1.18;
-            const doaLabelPos =
-              doa !== null
-                ? destinationPointFromBearing(center, midAngleDeg, labelRadiusM)
-                : null;
-            const doaLabelText =
-              doa !== null
-                ? Number.isInteger(doa)
-                  ? `${doa}°`
-                  : `${Number(doa.toFixed(1))}°`
-                : "";
+              // 3. DOA Degree Label (outside DF circle along the bearing line after circle boundary & arrow)
+              const labelRadiusM = radiusM * 1.12;
+              const circumferencePos =
+                doa !== null
+                  ? destinationPointFromBearing(center, doa, labelRadiusM)
+                  : null;
+              const doaLabelText =
+                doa !== null
+                  ? Number.isInteger(doa)
+                    ? `${doa}°`
+                    : `${Number(doa.toFixed(1))}°`
+                  : "";
 
-            const compassGeom = dfCompassGeometry.get(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`);
+              const compassGeom = dfCompassGeometry.get(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`);
+              const doaLabelPos = circumferencePos;
+              const doaLabelAnchor: [number, number] = [21, 10];
 
-            // Internal tactical DOA arrow positions (from near center 0.04R to inner compass perimeter 0.94R)
-            const doaArrowStart =
-              doa !== null
-                ? destinationPointFromBearing(center, doa, radiusM * 0.04)
-                : null;
-            const doaArrowEnd =
-              doa !== null
-                ? destinationPointFromBearing(center, doa, radiusM * 0.94)
-                : null;
-            const matchingLine = dfBearingLines?.find(
-              (l) =>
-                l.key.includes(asset.id) ||
-                l.key.includes(asset.name) ||
-                (asset.signal_source && l.key.includes(asset.signal_source)),
-            );
-            const doaColor = matchingLine
-              ? getColorFromId(matchingLine.key)
-              : getColorFromId(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`);
+              // Internal tactical DOA arrow positions (from near center 0.04R to inner compass perimeter 0.94R)
+              const doaArrowStart =
+                doa !== null
+                  ? destinationPointFromBearing(center, doa, radiusM * 0.04)
+                  : null;
+              const doaArrowEnd =
+                doa !== null
+                  ? destinationPointFromBearing(center, doa, radiusM * 0.94)
+                  : null;
+              const matchingLine = dfBearingLines?.find(
+                (l) =>
+                  l.key.includes(asset.id) ||
+                  l.key.includes(asset.name) ||
+                  (asset.signal_source && l.key.includes(asset.signal_source)),
+              );
+              const doaColor = matchingLine
+                ? getColorFromId(matchingLine.key)
+                : getColorFromId(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`);
 
-            return (
-              <Fragment key={`doa-vis-${asset.id}`}>
-                {/* North Reference Line */}
-                <Polyline
-                  positions={[center, northEnd]}
-                  pathOptions={{
-                    color: "#18181b",
-                    weight: 2,
-                    dashArray: "3 5",
-                    opacity: 0.85,
-                    interactive: false,
-                  }}
-                />
-                {(!compassGeom || compassGeom.visibilityMode !== "LOW") && (
-                  <Marker
-                    position={northLabelPos}
-                    icon={L.divIcon({
-                      className: "",
-                      html: `<div style="color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center;">0°</div>`,
-                      iconSize: [26, 18],
-                      iconAnchor: [13, 9],
-                    })}
-                    interactive={false}
-                  />
-                )}
+              const assetKey = asset.id || asset.name || `${asset.latitude}-${asset.longitude}`;
+              let cachedDoaIcons = doaIconCacheRef.current.get(assetKey);
+              if (
+                !cachedDoaIcons ||
+                cachedDoaIcons.doa !== doa ||
+                cachedDoaIcons.doaColor !== doaColor ||
+                cachedDoaIcons.doaLabelText !== doaLabelText
+              ) {
+                cachedDoaIcons = {
+                  doa,
+                  doaColor,
+                  doaLabelText,
+                  labelIcon:
+                    doa !== null && doaLabelPos
+                      ? L.divIcon({
+                          className: "",
+                          html: `<div style="color: #ef4444; font-weight: 800; font-size: 12px; background: rgba(255, 255, 255, 0.95); padding: 1px 6px; border-radius: 4px; border: 1.5px solid #f87171; box-shadow: 0 1px 3px rgba(0,0,0,0.25); white-space: nowrap; text-align: center;">${doaLabelText}</div>`,
+                          iconSize: [42, 20],
+                          iconAnchor: doaLabelAnchor,
+                        })
+                      : undefined,
+                  arrowIcon:
+                    doa !== null && doaArrowEnd
+                      ? L.divIcon({
+                          className: "",
+                          html: `<div style="display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; transform: rotate(${doa}deg); transform-origin: center center;"><svg viewBox="0 0 22 22" width="20" height="20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M11 2L18 19L11 15L4 19L11 2Z" fill="${doaColor}" stroke="#18181b" stroke-width="1.5" stroke-linejoin="round"/></svg></div>`,
+                          iconSize: [22, 22],
+                          iconAnchor: [11, 11],
+                        })
+                      : undefined,
+                };
+                doaIconCacheRef.current.set(assetKey, cachedDoaIcons);
+              }
 
-                {/* Red DOA Arc */}
-                {doa !== null && arcPositions.length > 1 && (
+              return (
+                <Fragment key={`doa-vis-${asset.id}`}>
+                  {/* North Reference Line */}
                   <Polyline
-                    positions={arcPositions}
+                    positions={[center, northEnd]}
                     pathOptions={{
-                      color: "#ef4444",
-                      weight: 3.5,
-                      opacity: 0.95,
-                      lineCap: "round",
-                      lineJoin: "round",
+                      color: "#18181b",
+                      weight: 2,
+                      dashArray: "3 5",
+                      opacity: 0.85,
                       interactive: false,
                     }}
                   />
-                )}
-
-                {/* DOA Degree Label */}
-                {doa !== null && doaLabelPos && (
-                  <Marker
-                    position={doaLabelPos}
-                    icon={L.divIcon({
-                      className: "",
-                      html: `<div style="color: #ef4444; font-weight: 800; font-size: 12px; background: rgba(255, 255, 255, 0.9); padding: 1px 6px; border-radius: 4px; border: 1.5px solid #f87171; box-shadow: 0 1px 2px rgba(0,0,0,0.15); white-space: nowrap; text-align: center;">${doaLabelText}</div>`,
-                      iconSize: [40, 20],
-                      iconAnchor: [20, 10],
-                    })}
-                    interactive={false}
-                  />
-                )}
-
-                {/* ── VISUAL COMPASS PERIMETER TICKS ── */}
-                {compassGeom && compassGeom.majorTicks && compassGeom.majorTicks.length > 0 && (
-                  <Polyline
-                    positions={compassGeom.majorTicks}
-                    pathOptions={{
-                      color: "#f8fafc",
-                      weight: 2.5,
-                      opacity: 0.9,
-                      interactive: false,
-                    }}
-                  />
-                )}
-                {compassGeom && compassGeom.mediumTicks && compassGeom.mediumTicks.length > 0 && (
-                  <Polyline
-                    positions={compassGeom.mediumTicks}
-                    pathOptions={{
-                      color: "#cbd5e1",
-                      weight: 1.5,
-                      opacity: 0.7,
-                      interactive: false,
-                    }}
-                  />
-                )}
-                {compassGeom && compassGeom.minorTicks && compassGeom.minorTicks.length > 0 && (
-                  <Polyline
-                    positions={compassGeom.minorTicks}
-                    pathOptions={{
-                      color: "#94a3b8",
-                      weight: 1,
-                      opacity: 0.45,
-                      interactive: false,
-                    }}
-                  />
-                )}
-
-                {/* ── TACTICAL NORTH POINTER ABOVE 0° ── */}
-                {compassGeom && compassGeom.northPointerPos && compassGeom.northPointerPos[0] !== 0 && (
-                  <Marker
-                    position={compassGeom.northPointerPos}
-                    icon={L.divIcon({
-                      className: "",
-                      html: `<div style="display: flex; align-items: center; justify-content: center; width: 16px; height: 22px;"><svg viewBox="0 0 16 22" width="14" height="20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M7 0L14 11L7 22L0 11L7 0Z" fill="#18181b" stroke="#cbd5e1" stroke-width="1.5"/><path d="M7 4L10 11L7 18L4 11L7 4Z" fill="#f8fafc" opacity="0.6"/></svg></div>`,
-                      iconSize: [16, 22],
-                      iconAnchor: [8, 11],
-                    })}
-                    interactive={false}
-                  />
-                )}
-
-                {/* ── INTERNAL TACTICAL DOA ARROW OVERLAY ── */}
-                {doa !== null && doaArrowStart && doaArrowEnd && (!compassGeom || compassGeom.visibilityMode !== "LOW") && (
-                  <Polyline
-                    positions={[doaArrowStart, doaArrowEnd]}
-                    pathOptions={{
-                      color: doaColor,
-                      weight: 3.5,
-                      opacity: 0.95,
-                      interactive: false,
-                    }}
-                  />
-                )}
-                {doa !== null && doaArrowEnd && (!compassGeom || compassGeom.visibilityMode !== "LOW") && (
-                  <Marker
-                    position={doaArrowEnd}
-                    icon={L.divIcon({
-                      className: "",
-                      html: `<div style="display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; transform: rotate(${doa}deg); transform-origin: center center;"><svg viewBox="0 0 22 22" width="20" height="20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M11 2L18 19L11 15L4 19L11 2Z" fill="${doaColor}" stroke="#18181b" stroke-width="1.5" stroke-linejoin="round"/></svg></div>`,
-                      iconSize: [22, 22],
-                      iconAnchor: [11, 11],
-                    })}
-                    interactive={false}
-                  />
-                )}
-
-                {/* ── VISUAL COMPASS MARKINGS (DEGREE LABELS & CARDINALS) ── */}
-                {compassGeom &&
-                  compassGeom.degreeLabels.map((item) => (
+                  {(!compassGeom || compassGeom.visibilityMode !== "LOW") && compassGeom && compassGeom.northLabelIcon && (
                     <Marker
-                      key={`compass-deg-${asset.id}-${item.heading}`}
-                      position={item.pos}
-                      icon={L.divIcon({
-                        className: "",
-                        html: `<div style="color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center;">${item.label}</div>`,
-                        iconSize: [30, 18],
-                        iconAnchor: [15, 9],
-                      })}
+                      position={northLabelPos}
+                      icon={compassGeom.northLabelIcon}
                       interactive={false}
                     />
-                  ))}
+                  )}
 
-                {compassGeom &&
-                  compassGeom.cardinalLabels.map((item) => (
+                  {/* Red DOA Arc */}
+                  {doa !== null && arcPositions.length > 1 && (
+                    <Polyline
+                      positions={arcPositions}
+                      pathOptions={{
+                        color: isNegativeDoa ? "#ef4444" : dfRangeColor,
+                        weight: 3.5,
+                        opacity: 0.95,
+                        lineCap: "round",
+                        lineJoin: "round",
+                        interactive: false,
+                      }}
+                    />
+                  )}
+
+                  {/* DOA Degree Label */}
+                  {doa !== null && doaLabelPos && cachedDoaIcons.labelIcon && (
                     <Marker
-                      key={`compass-cardinal-${asset.id}-${item.heading}`}
-                      position={item.pos}
-                      icon={L.divIcon({
-                        className: "",
-                        html: `<div style="color: #FF3B30; font-weight: 900; font-size: 18px; white-space: nowrap; text-align: center; font-family: monospace, sans-serif; letter-spacing: 1px;">${item.label}</div>`,
-                        iconSize: [26, 26],
-                        iconAnchor: [13, 13],
-                      })}
+                      position={doaLabelPos}
+                      icon={cachedDoaIcons.labelIcon}
                       interactive={false}
                     />
-                  ))}
-              </Fragment>
-            );
-          })}
+                  )}
+
+                  {/* ── VISUAL COMPASS PERIMETER TICKS ── */}
+                  {compassGeom && compassGeom.majorTicks && compassGeom.majorTicks.length > 0 && (
+                    <Polyline
+                      positions={compassGeom.majorTicks}
+                      pathOptions={{
+                        color: "#f8fafc",
+                        weight: 2.5,
+                        opacity: 0.9,
+                        interactive: false,
+                      }}
+                    />
+                  )}
+                  {compassGeom && compassGeom.mediumTicks && compassGeom.mediumTicks.length > 0 && (
+                    <Polyline
+                      positions={compassGeom.mediumTicks}
+                      pathOptions={{
+                        color: "#cbd5e1",
+                        weight: 1.5,
+                        opacity: 0.7,
+                        interactive: false,
+                      }}
+                    />
+                  )}
+                  {compassGeom && compassGeom.minorTicks && compassGeom.minorTicks.length > 0 && (
+                    <Polyline
+                      positions={compassGeom.minorTicks}
+                      pathOptions={{
+                        color: "#94a3b8",
+                        weight: 1,
+                        opacity: 0.45,
+                        interactive: false,
+                      }}
+                    />
+                  )}
+
+                  {/* ── TACTICAL NORTH POINTER ABOVE 0° ── */}
+                  {compassGeom && compassGeom.northPointerPos && compassGeom.northPointerPos[0] !== 0 && compassGeom.northPointerIcon && (
+                    <Marker
+                      position={compassGeom.northPointerPos}
+                      icon={compassGeom.northPointerIcon}
+                      interactive={false}
+                    />
+                  )}
+
+                  {/* ── INTERNAL TACTICAL DOA ARROW OVERLAY ── */}
+                  {doa !== null && doaArrowStart && doaArrowEnd && (!compassGeom || compassGeom.visibilityMode !== "LOW") && (
+                    <Polyline
+                      positions={[doaArrowStart, doaArrowEnd]}
+                      pathOptions={{
+                        color: doaColor,
+                        weight: 3.5,
+                        opacity: 0.95,
+                        interactive: false,
+                      }}
+                    />
+                  )}
+                  {doa !== null && doaArrowEnd && (!compassGeom || compassGeom.visibilityMode !== "LOW") && cachedDoaIcons.arrowIcon && (
+                    <Marker
+                      position={doaArrowEnd}
+                      icon={cachedDoaIcons.arrowIcon}
+                      interactive={false}
+                    />
+                  )}
+
+                  {/* ── VISUAL COMPASS MARKINGS (DEGREE LABELS & CARDINALS) ── */}
+                  {compassGeom &&
+                    compassGeom.degreeLabels.map((item) => item.icon && (
+                      <Marker
+                        key={`compass-deg-${asset.id}-${item.heading}`}
+                        position={item.pos}
+                        icon={item.icon}
+                        interactive={false}
+                      />
+                    ))}
+
+                  {compassGeom &&
+                    compassGeom.cardinalLabels.map((item) => item.icon && (
+                      <Marker
+                        key={`compass-cardinal-${asset.id}-${item.heading}`}
+                        position={item.pos}
+                        icon={item.icon}
+                        interactive={false}
+                      />
+                    ))}
+                </Fragment>
+              );
+            })}
         {/* DF SENSOR MARKERS */}
         {dfSensorMarkers &&
           dfSensorMarkers.map((sensor) => {
@@ -5562,80 +6232,207 @@ const visibleAssets = useMemo(() => {
         )}
       </div>
 
-      {/* ── DF INFORMATION FLOATING PANEL (BOTTOM-RIGHT ABOVE COMPASS) ── */}
+      {/* ── DF INFORMATION FLOATING TOGGLE BUTTON & PANEL (BOTTOM-RIGHT ABOVE COMPASS) ── */}
       {directionFinderAssets && directionFinderAssets.length > 0 && (
-        <div
-          style={{
-            position: "absolute",
-            right: "clamp(10px, 1.8vw, 24px)",
-            bottom: "calc(clamp(10px, 2.2vh, 24px) + clamp(48px, 5.5vw, 64px) + 14px)",
-            width: "clamp(280px, 22vw, 320px)",
-            maxHeight: "clamp(260px, 45vh, 420px)",
-            background: "rgba(11, 26, 46, 0.88)",
-            backdropFilter: "blur(10px)",
-            WebkitBackdropFilter: "blur(10px)",
-            border: "1px solid rgba(0, 229, 255, 0.25)",
-            borderRadius: "8px",
-            boxShadow: "0 8px 32px rgba(0, 0, 0, 0.4), 0 0 15px rgba(0, 229, 255, 0.1)",
-            padding: "10px 12px",
-            zIndex: 1000,
-            color: "#d7f3ff",
-            fontFamily: "system-ui, -apple-system, sans-serif",
-            fontSize: "12px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "10px",
-            pointerEvents: "auto",
-            overflow: "hidden",
-          }}
-        >
-          {/* Panel Title Header */}
-          <div
+        <>
+          {/* Floating Toggle Button */}
+          <button
+            type="button"
+            onClick={() => setShowDfInfoPanel((prev) => !prev)}
+            title="Toggle DF Information Panel"
             style={{
+              position: "absolute",
+              right: "clamp(10px, 1.8vw, 24px)",
+              bottom: "calc(clamp(10px, 2.2vh, 24px) + clamp(48px, 5.5vw, 64px) + 14px)",
+              zIndex: 1000,
+              background: showDfInfoPanel
+                ? "rgba(0, 229, 255, 0.25)"
+                : "rgba(11, 26, 46, 0.88)",
+              backdropFilter: "blur(10px)",
+              WebkitBackdropFilter: "blur(10px)",
+              border: showDfInfoPanel
+                ? "1px solid rgba(0, 229, 255, 0.8)"
+                : "1px solid rgba(0, 229, 255, 0.35)",
+              borderRadius: "20px",
+              boxShadow: showDfInfoPanel
+                ? "0 0 16px rgba(0, 229, 255, 0.35), 0 4px 12px rgba(0, 0, 0, 0.4)"
+                : "0 4px 14px rgba(0, 0, 0, 0.35), 0 0 10px rgba(0, 229, 255, 0.12)",
+              padding: "6px 14px",
+              color: showDfInfoPanel ? "#ffffff" : "#00e5ff",
+              fontFamily: "system-ui, -apple-system, sans-serif",
+              fontSize: "12px",
+              fontWeight: 600,
               display: "flex",
               alignItems: "center",
-              justifyContent: "space-between",
-              borderBottom: "1px solid rgba(0, 229, 255, 0.18)",
-              paddingBottom: "6px",
+              gap: "7px",
+              cursor: "pointer",
+              transition: "all 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
+              outline: "none",
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = showDfInfoPanel
+                ? "rgba(0, 229, 255, 0.35)"
+                : "rgba(11, 26, 46, 0.95)";
+              e.currentTarget.style.borderColor = "rgba(0, 229, 255, 0.8)";
+              e.currentTarget.style.boxShadow = "0 0 18px rgba(0, 229, 255, 0.4), 0 4px 14px rgba(0, 0, 0, 0.5)";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = showDfInfoPanel
+                ? "rgba(0, 229, 255, 0.25)"
+                : "rgba(11, 26, 46, 0.88)";
+              e.currentTarget.style.borderColor = showDfInfoPanel
+                ? "1px solid rgba(0, 229, 255, 0.8)"
+                : "rgba(0, 229, 255, 0.35)";
+              e.currentTarget.style.boxShadow = showDfInfoPanel
+                ? "0 0 16px rgba(0, 229, 255, 0.35), 0 4px 12px rgba(0, 0, 0, 0.4)"
+                : "0 4px 14px rgba(0, 0, 0, 0.35), 0 0 10px rgba(0, 229, 255, 0.12)";
             }}
           >
-            <span
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="16" x2="12" y2="12" />
+              <line x1="12" y1="8" x2="12.01" y2="8" />
+            </svg>
+            <span>DF Info</span>
+            {activeDirectionFinderAssets.length > 0 && (
+              <span
+                style={{
+                  background: "rgba(0, 255, 156, 0.18)",
+                  color: "#00ff9c",
+                  fontSize: "10px",
+                  fontWeight: 700,
+                  padding: "1px 6px",
+                  borderRadius: "10px",
+                  border: "1px solid rgba(0, 255, 156, 0.35)",
+                }}
+              >
+                {activeDirectionFinderAssets.length}
+              </span>
+            )}
+          </button>
+
+          {/* Dismissible Floating Panel */}
+          <div
+            style={{
+              position: "absolute",
+              right: "clamp(10px, 1.8vw, 24px)",
+              bottom: "calc(clamp(10px, 2.2vh, 24px) + clamp(48px, 5.5vw, 64px) + 14px + 36px + 10px)",
+              width: "clamp(280px, 22vw, 320px)",
+              maxHeight: "clamp(260px, 45vh, 420px)",
+              background: "rgba(11, 26, 46, 0.88)",
+              backdropFilter: "blur(10px)",
+              WebkitBackdropFilter: "blur(10px)",
+              border: "1px solid rgba(0, 229, 255, 0.25)",
+              borderRadius: "8px",
+              boxShadow: "0 8px 32px rgba(0, 0, 0, 0.4), 0 0 15px rgba(0, 229, 255, 0.1)",
+              padding: "10px 12px",
+              zIndex: 1000,
+              color: "#d7f3ff",
+              fontFamily: "system-ui, -apple-system, sans-serif",
+              fontSize: "12px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "10px",
+              pointerEvents: showDfInfoPanel ? "auto" : "none",
+              overflow: "hidden",
+              opacity: showDfInfoPanel ? 1 : 0,
+              transform: showDfInfoPanel ? "translateY(0) scale(1)" : "translateY(12px) scale(0.96)",
+              visibility: showDfInfoPanel ? "visible" : "hidden",
+              transition: "opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1), transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.22s",
+            }}
+          >
+            {/* Panel Title Header */}
+            <div
               style={{
-                fontSize: "11px",
-                fontWeight: 800,
-                letterSpacing: "0.8px",
-                textTransform: "uppercase",
-                color: "#00e5ff",
                 display: "flex",
                 alignItems: "center",
-                gap: "6px",
+                justifyContent: "space-between",
+                borderBottom: "1px solid rgba(0, 229, 255, 0.18)",
+                paddingBottom: "6px",
               }}
             >
               <span
                 style={{
-                  width: "6px",
-                  height: "6px",
-                  borderRadius: "50%",
-                  background: "#00ff9c",
-                  boxShadow: "0 0 6px #00ff9c",
+                  fontSize: "11px",
+                  fontWeight: 800,
+                  letterSpacing: "0.8px",
+                  textTransform: "uppercase",
+                  color: "#00e5ff",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
                 }}
-              />
-              DF Information
-            </span>
-            <span
-              style={{
-                fontSize: "10px",
-                color: "#7fb3d5",
-                fontWeight: 600,
-                background: "rgba(0, 229, 255, 0.1)",
-                padding: "1px 6px",
-                borderRadius: "10px",
-                border: "1px solid rgba(0, 229, 255, 0.2)",
-              }}
-            >
-              {directionFinderAssets.length} ACTIVE
-            </span>
-          </div>
+              >
+                <span
+                  style={{
+                    width: "6px",
+                    height: "6px",
+                    borderRadius: "50%",
+                    background: "#00ff9c",
+                    boxShadow: "0 0 6px #00ff9c",
+                  }}
+                />
+                DF Information
+              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <span
+                  style={{
+                    fontSize: "10px",
+                    color: "#7fb3d5",
+                    fontWeight: 600,
+                    background: "rgba(0, 229, 255, 0.1)",
+                    padding: "1px 6px",
+                    borderRadius: "10px",
+                    border: "1px solid rgba(0, 229, 255, 0.2)",
+                  }}
+                >
+                  {activeDirectionFinderAssets.length} ACTIVE
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowDfInfoPanel(false)}
+                  title="Close DF Information Panel"
+                  style={{
+                    background: "rgba(0, 229, 255, 0.08)",
+                    border: "1px solid rgba(0, 229, 255, 0.25)",
+                    borderRadius: "4px",
+                    color: "#00e5ff",
+                    width: "22px",
+                    height: "22px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: "pointer",
+                    fontSize: "13px",
+                    fontWeight: "bold",
+                    lineHeight: 1,
+                    padding: 0,
+                    transition: "all 0.15s ease",
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.background = "rgba(0, 229, 255, 0.2)";
+                    e.currentTarget.style.borderColor = "rgba(0, 229, 255, 0.5)";
+                    e.currentTarget.style.color = "#ffffff";
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.background = "rgba(0, 229, 255, 0.08)";
+                    e.currentTarget.style.borderColor = "rgba(0, 229, 255, 0.25)";
+                    e.currentTarget.style.color = "#00e5ff";
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            </div>
 
           {/* Scrollable Container for both sections */}
           <div
@@ -5668,7 +6465,7 @@ const visibleAssets = useMemo(() => {
                   gap: "6px",
                 }}
               >
-                {directionFinderAssets.map((asset, idx) => {
+                {activeDirectionFinderAssets.map((asset, idx) => {
                   const name = asset.name || asset.id || `DF ${idx + 1}`;
                   const lat = typeof asset.latitude === "number" ? asset.latitude.toFixed(5) : "N/A";
                   const lon = typeof asset.longitude === "number" ? asset.longitude.toFixed(5) : "N/A";
@@ -5809,6 +6606,19 @@ const visibleAssets = useMemo(() => {
                         <span style={{ color: "#d7f3ff" }}>{intItem.lat.toFixed(6)}</span>
                         <span>Longitude:</span>
                         <span style={{ color: "#d7f3ff" }}>{intItem.lon.toFixed(6)}</span>
+                        {intItem.dfDistances && intItem.dfDistances.length > 0
+                          ? intItem.dfDistances.map((d, dIdx) => (
+                              <Fragment key={dIdx}>
+                                <span>Distance from {d.name}:</span>
+                                <span style={{ color: "#d7f3ff" }}>{d.distanceKm.toFixed(1)} km</span>
+                              </Fragment>
+                            ))
+                          : typeof intItem.distanceKm === "number" && !isNaN(intItem.distanceKm) && (
+                              <>
+                                <span>Distance from {intItem.df1 || "DF"}:</span>
+                                <span style={{ color: "#d7f3ff" }}>{intItem.distanceKm.toFixed(1)} km</span>
+                              </>
+                            )}
                       </div>
                     </div>
                   ))
@@ -5817,6 +6627,7 @@ const visibleAssets = useMemo(() => {
             </div>
           </div>
         </div>
+        </>
       )}
 
       {/* Compact Tactical Compass (BOTTOM RIGHT, RESOLUTION AWARE) */}

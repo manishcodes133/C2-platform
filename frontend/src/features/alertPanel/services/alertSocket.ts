@@ -1,9 +1,24 @@
 import { Alert } from "../types/alert.types";
+import { useAlertStore } from "../store/alertStore";
 
-const WS_URL = "ws://localhost:8000/ws"; // adjust if your backend uses different path
+const resolveAlertsWsUrl = () => {
+  const token =
+    typeof window !== "undefined"
+      ? localStorage.getItem("token") ||
+        localStorage.getItem("access_token") ||
+        localStorage.getItem("authToken") ||
+        ""
+      : "";
+  const query = token ? `?token=${encodeURIComponent(token)}` : "";
+  if (typeof window === "undefined") {
+    return `ws://localhost:8000/ws/alerts${query}`;
+  }
+  const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${wsProtocol}//${window.location.hostname}:8000/ws/alerts${query}`;
+};
 
 export const connectAlertSocket = (onMessage: (a: Alert) => void) => {
-  const socket = new WebSocket(WS_URL);
+  const socket = new WebSocket(resolveAlertsWsUrl());
 
   socket.onopen = () => {
     console.log("✅ WebSocket connected");
@@ -36,19 +51,25 @@ export const connectAlertSocket = (onMessage: (a: Alert) => void) => {
 
         const mapped: Alert = {
           id: a.id,
-          title: a.alert_name,
-          type: a.alert_type,
-          severity: a.severity.toLowerCase(),
-          status: a.status.toLowerCase(),
+          title: a.alert_name || "DF INTERSECTION",
+          type: a.alert_type || "DF_INTERSECTION",
+          severity: (a.severity || "critical").toLowerCase(),
+          status: (a.status || "new").toLowerCase(),
           sourceDevice: a.asset_id || "UNKNOWN",
           sector: "A1",
-          timestamp: a.created_at,
+          timestamp:
+            a.created_at || a.timestamp || new Date().toISOString(),
           location: {
-            lat: a.latitude,
-            lon: a.longitude,
+            lat: a.latitude ?? 0,
+            lon: a.longitude ?? 0,
           },
         };
 
+        if (data.event === "alert_updated") {
+          useAlertStore.getState().addAlert(mapped);
+        } else {
+          useAlertStore.getState().dispatchLiveAlert(mapped);
+        }
         onMessage(mapped);
       }
 

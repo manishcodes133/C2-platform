@@ -41,10 +41,10 @@ export default function MetricsBar() {
   const metrics = useMemo(() => {
     const total = alerts.length;
 
-    const critical = alerts.filter((a) => a.severity === "critical").length;
-    const high = alerts.filter((a) => a.severity === "high").length;
-    const medium = alerts.filter((a) => a.severity === "medium").length;
-    const low = alerts.filter((a) => a.severity === "low").length;
+    const critical = alerts.filter((a) => a.severity?.toLowerCase() === "critical").length;
+    const high = alerts.filter((a) => a.severity?.toLowerCase() === "high").length;
+    const medium = alerts.filter((a) => a.severity?.toLowerCase() === "medium").length;
+    const low = alerts.filter((a) => a.severity?.toLowerCase() === "low").length;
 
     return { total, critical, high, medium, low };
   }, [alerts]);

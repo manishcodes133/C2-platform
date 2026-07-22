@@ -72,7 +72,7 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
   const [ackInProgressId, setAckInProgressId] = useState<string | null>(null);
   const [clearInProgressId, setClearInProgressId] = useState<string | null>(null);
   const [progressInProgressId, setProgressInProgressId] = useState<string | null>(null);
-  
+
   const [bulkActionInProgress, setBulkActionInProgress] = useState<"ack" | "clear" | null>(null);
   const [pdfExportInProgress, setPdfExportInProgress] = useState(false);
   const [assetNameById, setAssetNameById] = useState<Record<string, string>>({});
@@ -429,7 +429,7 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
               prev.map(a => a.id === msg.alert.id ? msg.alert : a)
             );
           }
-        } catch {}
+        } catch { }
       };
 
       // ws.onclose = () => {
@@ -442,7 +442,7 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
         }, 3000);
       };
 
-      ws.onerror = () => {};
+      ws.onerror = () => { };
 
       return ws;
     };
@@ -1020,10 +1020,10 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
             // <tr key={alert.id}>
             <tr key={alert.id} style={{
               background: alert.severity?.toUpperCase() === "CRITICAL" ? "rgba(239, 68, 68, 0.08)" :
-                          alert.severity?.toUpperCase() === "HIGH"     ? "rgba(249, 115, 22, 0.08)" :
-                          alert.severity?.toUpperCase() === "MEDIUM"   ? "rgba(245, 158, 11, 0.08)" :
-                          alert.severity?.toUpperCase() === "LOW"      ? "rgba(132, 204, 18, 0.08)" :
-                          "transparent",
+                alert.severity?.toUpperCase() === "HIGH" ? "rgba(249, 115, 22, 0.08)" :
+                  alert.severity?.toUpperCase() === "MEDIUM" ? "rgba(245, 158, 11, 0.08)" :
+                    alert.severity?.toUpperCase() === "LOW" ? "rgba(132, 204, 18, 0.08)" :
+                      "transparent",
             }}>
 
               <td style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>{displayIdByAlertId[alert.id] ?? "AL000"}</td>
@@ -1049,15 +1049,15 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
                     borderRadius: 10,
                     display: "inline-block",
                     background: alert.severity?.toUpperCase() === "CRITICAL" ? "rgba(239,68,68,0.2)" :
-                                alert.severity?.toUpperCase() === "HIGH"     ? "rgba(249,115,22,0.2)" :
-                                alert.severity?.toUpperCase() === "MEDIUM"   ? "rgba(245,158,11,0.2)" :
-                                alert.severity?.toUpperCase() === "LOW"      ? "rgba(132,204,18,0.2)" :
-                                "rgba(148,163,184,0.2)",
+                      alert.severity?.toUpperCase() === "HIGH" ? "rgba(249,115,22,0.2)" :
+                        alert.severity?.toUpperCase() === "MEDIUM" ? "rgba(245,158,11,0.2)" :
+                          alert.severity?.toUpperCase() === "LOW" ? "rgba(132,204,18,0.2)" :
+                            "rgba(148,163,184,0.2)",
                     color: alert.severity?.toUpperCase() === "CRITICAL" ? "#ef4444" :
-                          alert.severity?.toUpperCase() === "HIGH"     ? "#f97316" :
-                          alert.severity?.toUpperCase() === "MEDIUM"   ? "#f59e0b" :
-                          alert.severity?.toUpperCase() === "LOW"      ? "#84cc16" :
-                          "#94a3b8",
+                      alert.severity?.toUpperCase() === "HIGH" ? "#f97316" :
+                        alert.severity?.toUpperCase() === "MEDIUM" ? "#f59e0b" :
+                          alert.severity?.toUpperCase() === "LOW" ? "#84cc16" :
+                            "#94a3b8",
                   }}>
                     {alert.severity ?? "—"}
                   </span>
@@ -1074,15 +1074,15 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
                   >
                     {ackInProgressId === alert.id ? "Acknowledging..." : "Ack"}
                   </button>
-                // ) : alert.status === "ACKNOWLEDGED" ? (
-                //   <button
-                //     style={{ border: "none", borderRadius: theme.radius.md, background: theme.colors.warning, color: "#fff", cursor: "pointer", padding: `${theme.spacing.xs} ${theme.spacing.sm}` }}
-                //     disabled={clearInProgressId === alert.id}
-                //     onClick={() => handleClear(alert.id)}
-                //   >
-                //     {clearInProgressId === alert.id ? "Clearing..." : "Clear"}
-                //   </button>
-                // ) : alert.acknowledged_at ? "Acknowledged" : "-"}
+                  // ) : alert.status === "ACKNOWLEDGED" ? (
+                  //   <button
+                  //     style={{ border: "none", borderRadius: theme.radius.md, background: theme.colors.warning, color: "#fff", cursor: "pointer", padding: `${theme.spacing.xs} ${theme.spacing.sm}` }}
+                  //     disabled={clearInProgressId === alert.id}
+                  //     onClick={() => handleClear(alert.id)}
+                  //   >
+                  //     {clearInProgressId === alert.id ? "Clearing..." : "Clear"}
+                  //   </button>
+                  // ) : alert.acknowledged_at ? "Acknowledged" : "-"}
                 ) : alert.status === "ACKNOWLEDGED" ? (
                   <button
                     style={{ border: "none", borderRadius: theme.radius.md, background: theme.colors.warning, color: "#fff", cursor: "pointer", padding: `${theme.spacing.xs} ${theme.spacing.sm}` }}
@@ -1100,7 +1100,7 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
                     {clearInProgressId === alert.id ? "Resolving..." : "Resolve"}
                   </button>
                 ) : alert.status === "RESOLVED" ? "Resolved" : "-"}
-                
+
               </td>
               <td style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>{renderOthers(alert)}</td>
             </tr>

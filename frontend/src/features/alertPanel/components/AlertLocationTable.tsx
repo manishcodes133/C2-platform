@@ -18,22 +18,26 @@ export default function AlertLocationTable({ alerts }: Props) {
 
     alerts.forEach((alert) => {
       const key =
-        typeof alert.location === "string"
+        typeof alert.locationName === "string" && alert.locationName
+          ? alert.locationName
+          : typeof alert.location === "string"
           ? alert.location
           : "Unknown";
 
       const existing = map.get(key);
+      const lat =
+        typeof alert.location === "object" && alert.location?.lat
+          ? alert.location.lat
+          : existing?.lat;
+      const lon =
+        typeof alert.location === "object" && alert.location?.lon
+          ? alert.location.lon
+          : existing?.lon;
 
       map.set(key, {
         count: (existing?.count || 0) + 1,
-        lat:
-          typeof alert.location === "object"
-            ? alert.location.lat
-            : existing?.lat,
-        lon:
-          typeof alert.location === "object"
-            ? alert.location.lon
-            : existing?.lon,
+        lat,
+        lon,
       });
     });
 
@@ -95,10 +99,10 @@ export default function AlertLocationTable({ alerts }: Props) {
                 <td style={tdStyle}>{item.location}</td>
                 <td style={tdStyleCount}>{item.count}</td>
                 <td style={tdStyleMuted}>
-                  {item.lat ? item.lat.toFixed(3) : "-"}
+                  {typeof item.lat === "number" ? item.lat : "-"}
                 </td>
                 <td style={tdStyleMuted}>
-                  {item.lon ? item.lon.toFixed(3) : "-"}
+                  {typeof item.lon === "number" ? item.lon : "-"}
                 </td>
               </tr>
             ))}

@@ -1,6 +1,7 @@
-﻿import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
+import { useAlertStore } from "../../features/alertPanel/store/alertStore";
 import { branding } from "../../theme/branding";
 import {
   LayoutDashboard,
@@ -29,6 +30,9 @@ export default function Sidebar({
   const { theme } = useTheme();
   const { user } = useAuth();
   const location = useLocation();
+  const alerts = useAlertStore((s) => s.alerts) || [];
+  const totalAlertsCount = alerts.length;
+  const hasUnreadAlerts = alerts.some((a) => a.status?.toUpperCase() === "NEW");
 
   const isDark = theme.mode === "dark";
   const ACCENT = "#11c1ca";
@@ -45,7 +49,13 @@ export default function Sidebar({
     );
   };
 
-  const navItem = (to: string, label: string, Icon?: any, badge?: number) => {
+  const navItem = (
+    to: string,
+    label: string,
+    Icon?: any,
+    badge?: number,
+    showUnreadDot?: boolean
+  ) => {
     const active = location.pathname === to;
     const SafeIcon = Icon ?? LayoutDashboard;
 
@@ -124,23 +134,38 @@ export default function Sidebar({
 
         {isExpanded && <span>{label}</span>}
 
-        {isExpanded && badge && badge > 0 && (
-          <span
-            style={{
-              marginLeft: "auto",
-              background: "rgba(255,0,0,0.15)",
-              color: "#ff4d4f",
-              fontSize: 10,
-              padding: "2px 6px",
-              borderRadius: 6,
-              boxShadow: "0 0 6px rgba(255,0,0,0.6)",
-            }}
-          >
-            {badge}
-          </span>
+        {isExpanded && (
+          <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6 }}>
+            {badge && badge > 0 ? (
+              <span
+                style={{
+                  background: "rgba(255,0,0,0.15)",
+                  color: "#ff4d4f",
+                  fontSize: 10,
+                  padding: "2px 6px",
+                  borderRadius: 6,
+                  boxShadow: "0 0 6px rgba(255,0,0,0.6)",
+                }}
+              >
+                {badge}
+              </span>
+            ) : null}
+            {showUnreadDot && (
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: "50%",
+                  background: "#ff4d4f",
+                  boxShadow: "0 0 8px rgba(255,0,0,0.8)",
+                  flexShrink: 0,
+                }}
+              />
+            )}
+          </div>
         )}
 
-        {!isExpanded && badge && badge > 0 && (
+        {!isExpanded && (showUnreadDot || (badge && badge > 0)) && (
           <span
             style={{
               position: "absolute",
@@ -226,7 +251,7 @@ export default function Sidebar({
           <>
             {sectionTitle("ADMIN")}
             {navItem("/admin/command-center", "Command Center", LayoutDashboard)}
-            {navItem("/admin/alerts", "Alerts", Bell, 5)}
+            {navItem("/admin/alerts", "Alerts", Bell, totalAlertsCount, hasUnreadAlerts)}
             {navItem("/admin/users", "Identity & Access", Users)}
             {navItem("/admin/assets", "Assets & Systems", Database)}
             {navItem("/admin/geospatial", "Geospatial", Map)}
@@ -244,10 +269,8 @@ export default function Sidebar({
               "Command Center",
               LayoutDashboard
             )}
-            {/* {navItem("/operator/dashboard", "Operator Dashboard", Radio)} */}
-            {navItem("/operator/dashboard", "Dashboard", Radio)}
-
-            {navItem("/operator/alerts", "Alerts", Bell)}
+            {navItem("/operator/dashboard", "Operator Dashboard", Radio)}
+            {navItem("/operator/alerts", "Alerts", Bell, totalAlertsCount, hasUnreadAlerts)}
             {navItem("/operator/map", "Tactical Map", Map)}
             {navItem("/operator/electric-fence", "Electric Fence", Shield)}
             {navItem("/operator/signal-analyzer", "Signal Analyzer", Signal)}

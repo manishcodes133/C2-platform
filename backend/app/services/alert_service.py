@@ -51,8 +51,12 @@ def serialize_alert_row(row):
         "description": row.description,
         "acknowledged_by": str(row.acknowledged_by) if row.acknowledged_by else None,
         "acknowledged_by_name": row.acknowledged_by_name,
-        "acknowledged_at": row.acknowledged_at,
-        "created_at": row.created_at,
+        "acknowledged_at": row.acknowledged_at.isoformat() if hasattr(row.acknowledged_at, "isoformat") else str(row.acknowledged_at) if row.acknowledged_at else None,
+        "created_at": row.created_at.isoformat() if hasattr(row.created_at, "isoformat") else str(row.created_at) if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if hasattr(row.updated_at, "isoformat") else str(row.updated_at) if getattr(row, "updated_at", None) else None,
+        "last_seen": row.last_seen.isoformat() if hasattr(row.last_seen, "isoformat") else str(row.last_seen) if getattr(row, "last_seen", None) else None,
+        "confidence": getattr(row, "confidence", None),
+        "occurrence_count": getattr(row, "occurrence_count", None),
         "latitude": row.latitude,
         "longitude": row.longitude,
     }
@@ -72,6 +76,10 @@ async def get_alert_by_id(db: AsyncSession, alert_id):
             User.username.label("acknowledged_by_name"),
             Alert.acknowledged_at,
             Alert.created_at,
+            Alert.updated_at,
+            Alert.last_seen,
+            Alert.confidence,
+            Alert.occurrence_count,
             func.ST_Y(Alert.location.cast(Geometry)).label("latitude"),
             func.ST_X(Alert.location.cast(Geometry)).label("longitude"),
         )
@@ -102,6 +110,10 @@ async def list_alerts(db: AsyncSession, status: str | None = None):
             User.username.label("acknowledged_by_name"),
             Alert.acknowledged_at,
             Alert.created_at,
+            Alert.updated_at,
+            Alert.last_seen,
+            Alert.confidence,
+            Alert.occurrence_count,
             func.ST_Y(Alert.location.cast(Geometry)).label("latitude"),
             func.ST_X(Alert.location.cast(Geometry)).label("longitude"),
         )
@@ -834,3 +846,74 @@ async def get_alert_calendar_data(
         "view": view,
         "data": [],
     }
+
+
+async def create_df_intersection_alert(db: AsyncSession, payload):
+    """
+    Creates or updates a DF_INTERSECTION alert with server-side spatial and temporal deduplication.
+    """
+    from datetime import datetime, timezone
+    from uuid import uuid4
+
+    now_utc = datetime.now(timezone.utc)
+    point_wkt = WKTElement(f"POINT({payload.lon} {payload.lat})", srid=4326)
+
+    query = (
+        select(Alert)
+        .where(Alert.alert_type == "DF_INTERSECTION")
+        .where(Alert.status.in_(["NEW", "ACKNOWLEDGED", "IN_PROGRESS"]))
+        .where(
+            func.ST_DWithin(
+                Alert.location,
+                point_wkt,
+                500.0,
+            )
+        )
+    )
+    result = await db.execute(query)
+    existing_alert = result.scalars().first()
+
+    if existing_alert:
+        existing_alert.last_seen = now_utc
+        existing_alert.updated_at = now_utc
+        if getattr(payload, "confidence", None) is not None:
+            existing_alert.confidence = payload.confidence
+        existing_alert.occurrence_count = (existing_alert.occurrence_count or 1) + 1
+        await db.commit()
+        await db.refresh(existing_alert)
+        alert_data = await get_alert_by_id(db, existing_alert.id)
+        await manager.broadcast({
+            "event": "alert_updated",
+            "alert": alert_data,
+        })
+        return alert_data
+
+    new_id = uuid4()
+    description = (
+        getattr(payload, "description", None)
+        or f"DF Intersection at Lat: {payload.lat:.6f}, Lon: {payload.lon:.6f} between {payload.df1 or 'DF 1'} & {payload.df2 or 'DF 2'}"
+    )
+
+    new_alert = Alert(
+        id=new_id,
+        alert_name="DF INTERSECTION",
+        alert_type="DF_INTERSECTION",
+        severity="CRITICAL",
+        status="NEW",
+        description=description,
+        location=point_wkt,
+        created_at=now_utc,
+        updated_at=now_utc,
+        last_seen=now_utc,
+        confidence=getattr(payload, "confidence", 1.0) or 1.0,
+        occurrence_count=1,
+    )
+    db.add(new_alert)
+    await db.commit()
+    await db.refresh(new_alert)
+    alert_data = await get_alert_by_id(db, new_id)
+    await manager.broadcast({
+        "event": "alert_created",
+        "alert": alert_data,
+    })
+    return alert_data
