@@ -1,13 +1,14 @@
-import React from "react";
+import React, { useState } from "react";
 import { useTheme } from "../../context/ThemeContext";
 
 interface Props {
-  assets: any[];
+   assets: any[];
   selectedAssetId: string | null;
   setSelectedAssetId: (id: string) => void;
 
-  nodeHealthList: any[];
+onAssetClick?: (asset: any | null) => void;
 
+  nodeHealthList: any[];
   jammerLifecycleByAssetId: Record<string, string>;
   jammerTreeControlByAssetId: Record<string, any>;
   setJammerTreeControlField: any;
@@ -15,11 +16,15 @@ interface Props {
 }
 
 export default function AssetDetailsPanel({
-  assets,
-  selectedAssetId,
-  setSelectedAssetId,
-  nodeHealthList,
-}: Props) {
+   assets,
+    selectedAssetId,
+    setSelectedAssetId,
+    nodeHealthList,
+    onAssetClick,
+}: Props) 
+
+{
+     const { theme } = useTheme();
   const selectedAsset =
     assets.find((a) => a.id === selectedAssetId) ?? assets[0];
 
@@ -49,7 +54,14 @@ export default function AssetDetailsPanel({
       n.source_node?.toLowerCase().includes(selectedAsset?.name?.toLowerCase()),
   );
 
-  return (
+
+//   const [focusLocation, setFocusLocation] = useState<{
+//   lat: number;
+//   lng: number;
+//   zoom?: number;
+// } | null>(null);
+
+return (
   <div
     style={{
       width: 360,
@@ -57,42 +69,44 @@ export default function AssetDetailsPanel({
       display: "flex",
       flexDirection: "column",
 
-      background: "var(--panel-bg)",
+      background: theme.colors.surface,
 
       backdropFilter: "blur(25px)",
       WebkitBackdropFilter: "blur(25px)",
 
-      borderLeft: "1px solid var(--panel-border)",
+      borderLeft: `1px solid ${theme.colors.border}`,
 
-      fontFamily: "Inter,system-ui,sans-serif",
+      fontFamily: theme.typography.fontFamily,
 
-      color: "var(--text-primary)",
+      color: theme.colors.textPrimary,
 
-      boxShadow: "var(--glass-shadow)",
+      boxShadow:
+        theme.mode === "dark"
+          ? "0 12px 40px rgba(0,0,0,.35)"
+          : "0 10px 25px rgba(0,0,0,.08)",
 
       overflow: "hidden",
 
       transition: "all .3s ease",
     }}
   >
-
-
     {/* ================= HEADER ================= */}
 
     <div
       style={{
-        padding: "18px",
+        padding: 18,
 
-        background:
-          "linear-gradient(135deg,rgba(14,165,233,.35),rgba(15,23,42,.75))",
+        background: `linear-gradient(
+          135deg,
+          ${theme.colors.primary}30,
+          ${theme.colors.surface}
+        )`,
 
         backdropFilter: "blur(20px)",
 
-        borderBottom:
-          "1px solid var(--panel-border)",
+        borderBottom: `1px solid ${theme.colors.border}`,
       }}
     >
-
       <div
         style={{
           display: "flex",
@@ -100,640 +114,365 @@ export default function AssetDetailsPanel({
           justifyContent: "space-between",
         }}
       >
-
         <div>
-
           <div
             style={{
               fontSize: 18,
               fontWeight: 900,
-              color: "var(--accent)",
+              color: theme.colors.primary,
             }}
           >
             Asset Details
           </div>
 
-
           <div
             style={{
               fontSize: 12,
               marginTop: 5,
-              color: "var(--text-secondary)",
+              color: theme.colors.textSecondary,
             }}
           >
             Tracking {assets.length} Assets
           </div>
-
         </div>
-
-
 
         <div
           style={{
             padding: "5px 12px",
-
             borderRadius: 30,
-
             fontSize: 11,
-
             fontWeight: 800,
-
-            background:
-              "rgba(34,197,94,.18)",
-
-            border:
-              "1px solid rgba(34,197,94,.35)",
-
-            color: "#22c55e",
+            background: "rgba(34,197,94,.18)",
+            border: "1px solid rgba(34,197,94,.35)",
+            color: theme.colors.success,
           }}
         >
           ONLINE
         </div>
-
-
       </div>
-
     </div>
-
-
-
-
 
     {/* ================= ASSET LIST ================= */}
 
-
     <div
       style={{
-        padding: "16px",
-
-        borderBottom:
-          "1px solid var(--panel-border)",
+        padding: 16,
+        borderBottom: `1px solid ${theme.colors.border}`,
       }}
     >
-
-
       <div
         style={{
           fontSize: 11,
-
           fontWeight: 900,
-
           letterSpacing: 1,
-
-          color:
-            "var(--text-secondary)",
-
+          color: theme.colors.textSecondary,
           marginBottom: 12,
         }}
       >
         ASSETS
       </div>
 
-
-
-
       <div
         style={{
           display: "flex",
-
           flexDirection: "column",
-
           gap: 10,
-
           maxHeight: 230,
-
           overflowY: "auto",
-
           scrollbarWidth: "none",
         }}
       >
-
-
         {assets.map((asset) => {
+          const active = asset.id === selectedAsset?.id;
 
-
-          const active =
-            asset.id === selectedAsset?.id;
-
-
+       
 
           return (
-
             <div
               key={asset.id}
+onClick={() => {
+    if (selectedAssetId === asset.id) {
+        setSelectedAssetId(null);
+        onAssetClick?.(null);
+        return;
+    }
 
-              onClick={() =>
-                setSelectedAssetId(asset.id)
-              }
-
-
-              style={{
+    setSelectedAssetId(asset.id);
+    onAssetClick?.(asset);
+}}         style={{
                 padding: "13px 14px",
-
                 borderRadius: 16,
-
                 cursor: "pointer",
-
                 display: "flex",
-
                 alignItems: "center",
-
                 justifyContent: "space-between",
 
+                background: active
+                  ? `linear-gradient(135deg,${theme.colors.primary},${theme.colors.surface})`
+                  : theme.colors.surfaceAlt,
 
+                border: `1px solid ${theme.colors.border}`,
 
-                background:
+                backdropFilter: "blur(15px)",
 
-                  active
+                boxShadow: active
+                  ? `0 10px 30px ${theme.colors.primary}33`
+                  : "0 5px 15px rgba(0,0,0,.08)",
 
-                    ?
-
-                    "linear-gradient(135deg,rgba(14,165,233,.75),rgba(15,23,42,.85))"
-
-                    :
-
-                    "var(--card-bg)",
-
-
-
-
-                border:
-                  "1px solid var(--panel-border)",
-
-
-
-                backdropFilter:
-                  "blur(15px)",
-
-
-
-                boxShadow:
-
-                  active
-
-                    ?
-
-                    "0 10px 30px rgba(14,165,233,.25)"
-
-                    :
-
-                    "0 5px 20px rgba(0,0,0,.08)",
-
-
-
-                transition:
-                  "all .25s ease",
+                transition: "all .25s ease",
               }}
             >
-
-
               <div>
-
-
                 <div
                   style={{
                     fontWeight: 800,
-
                     fontSize: 14,
-
-                    color:
-
-                      active
-
-                        ? "#fff"
-
-                        :
-
-                        "var(--text-primary)",
+                    color: active
+                      ? "#fff"
+                      : theme.colors.textPrimary,
                   }}
                 >
                   {asset.name}
                 </div>
 
-
-
                 <div
                   style={{
                     marginTop: 4,
-
                     fontSize: 11,
-
-                    color:
-
-                      active
-
-                        ? "#bae6fd"
-
-                        :
-
-                        "var(--text-secondary)",
+                    color: active
+                      ? "#fff"
+                      : theme.colors.textSecondary,
                   }}
                 >
                   {asset.type}
                 </div>
-
-
               </div>
-
-
-
 
               <div
                 style={{
                   padding: "5px 10px",
-
                   borderRadius: 30,
-
                   fontSize: 10,
-
                   fontWeight: 900,
 
-
                   background:
-
                     asset.status === "ACTIVE"
-
-                      ?
-
-                      "rgba(34,197,94,.18)"
-
-                      :
-
-                      "rgba(239,68,68,.18)",
-
-
+                      ? "rgba(34,197,94,.18)"
+                      : "rgba(239,68,68,.18)",
 
                   border:
-
                     asset.status === "ACTIVE"
-
-                      ?
-
-                      "1px solid rgba(34,197,94,.35)"
-
-                      :
-
-                      "1px solid rgba(239,68,68,.35)",
-
-
+                      ? "1px solid rgba(34,197,94,.35)"
+                      : "1px solid rgba(239,68,68,.35)",
 
                   color:
-
                     asset.status === "ACTIVE"
-
-                      ?
-
-                      "#22c55e"
-
-                      :
-
-                      "#ef4444",
+                      ? theme.colors.success
+                      : theme.colors.danger,
                 }}
               >
                 {asset.status}
               </div>
-
-
-
             </div>
-
           );
-
         })}
-
-
       </div>
-
-
     </div>
-
-
-
-
-
-
-
 
     {/* ================= DETAILS ================= */}
 
-
     {selectedAsset && (
-
       <div
         style={{
           flex: 1,
-
           overflowY: "auto",
-
-          padding: "16px",
-
+          padding: 16,
           scrollbarWidth: "none",
         }}
       >
-
-
-
-
-        {/* MAIN CARD */}
-
-
         <div
           style={{
             padding: 18,
-
             borderRadius: 20,
 
+            background: `linear-gradient(
+              135deg,
+              ${theme.colors.surface},
+              ${theme.colors.primary}
+            )`,
 
-            background:
+            border: `1px solid ${theme.colors.border}`,
 
-              "linear-gradient(135deg,rgba(15,23,42,.85),rgba(30,64,175,.75))",
+            backdropFilter: "blur(20px)",
 
-
-
-            border:
-              "1px solid rgba(255,255,255,.15)",
-
-
-
-            backdropFilter:
-              "blur(20px)",
-
-
-
-            boxShadow:
-              "0 15px 40px rgba(0,0,0,.3)",
+            boxShadow: "0 15px 35px rgba(0,0,0,.2)",
           }}
         >
-
-
           <div
             style={{
               fontSize: 20,
-
               fontWeight: 900,
-
               color: "#fff",
             }}
           >
             {selectedAsset.name}
           </div>
 
-
-
           <div
             style={{
               marginTop: 8,
-
               fontSize: 11,
-
-              color: "#7dd3fc",
-
+              color: "#fff",
               wordBreak: "break-all",
             }}
           >
             ID : {selectedAsset.id}
           </div>
-
-
         </div>
-
-
-
-
-
 
         <div
           style={{
             marginTop: 20,
-
             fontSize: 12,
-
             fontWeight: 900,
-
             letterSpacing: 1,
-
-            color: "var(--accent)",
+            color: theme.colors.primary,
           }}
         >
           ASSET INFORMATION
         </div>
 
-
-
-
-
         <div
           style={{
             marginTop: 12,
-
             display: "flex",
-
             flexDirection: "column",
-
             gap: 9,
           }}
         >
-
-
           {[
             ["Type", selectedAsset.type],
-
             ["Status", selectedAsset.status],
-
             ["Latitude", selectedAsset.latitude?.toFixed(5)],
-
             ["Longitude", selectedAsset.longitude?.toFixed(5)],
-
-
             [
               "Height",
               selectedAsset.height_m
                 ? `${selectedAsset.height_m} m`
                 : "--",
             ],
-
-
             [
               "Range",
               selectedAsset.range_m
                 ? `${selectedAsset.range_m} m`
                 : "--",
             ],
-
-
             [
               "Bearing",
               selectedAsset.bearing_deg
                 ? `${selectedAsset.bearing_deg}°`
                 : "--",
             ],
-
-
-          ].map(([label,value]) => (
-
-
+          ].map(([label, value]) => (
             <div
               key={label}
-
               style={{
-                display:"grid",
+                display: "grid",
+                gridTemplateColumns: "110px 1fr",
+                alignItems: "center",
 
-                gridTemplateColumns:"110px 1fr",
+                padding: "12px 14px",
 
-                alignItems:"center",
+                borderRadius: 14,
 
-                padding:"12px 14px",
+                background: theme.colors.surfaceAlt,
 
-                borderRadius:14,
+                border: `1px solid ${theme.colors.border}`,
 
-
-                background:
-                  "var(--card-bg)",
-
-
-                border:
-                  "1px solid var(--panel-border)",
-
-
-                backdropFilter:
-                  "blur(15px)",
-
-
-                boxShadow:
-                  "0 4px 15px rgba(0,0,0,.05)",
+                backdropFilter: "blur(15px)",
               }}
             >
-
-
               <div
                 style={{
-                  fontSize:12,
-
-                  color:
-                    "var(--text-secondary)",
-
-                  fontWeight:600,
+                  fontSize: 12,
+                  color: theme.colors.textSecondary,
+                  fontWeight: 600,
                 }}
               >
                 {label}
               </div>
 
-
-
               <div
                 style={{
-                  textAlign:"right",
-
-                  fontWeight:900,
-
-                  fontSize:12,
-
-                  color:
-                    "var(--text-primary)",
+                  textAlign: "right",
+                  fontWeight: 900,
+                  fontSize: 12,
+                  color: theme.colors.textPrimary,
                 }}
               >
                 {value || "--"}
               </div>
-
-
             </div>
-
-
           ))}
-
-
         </div>
 
-
-
-
-
-
-        {/* HEALTH */}
-
-
         {nodeHealth && (
-
           <div
             style={{
-              marginTop:18,
+              marginTop: 18,
 
-              padding:16,
+              padding: 16,
 
-              borderRadius:18,
+              borderRadius: 18,
 
+              background: `${theme.colors.primary}15`,
 
-              background:
-                "rgba(14,165,233,.12)",
+              border: `1px solid ${theme.colors.primary}55`,
 
-
-              border:
-                "1px solid rgba(14,165,233,.25)",
-
-
-              backdropFilter:
-                "blur(15px)",
+              backdropFilter: "blur(15px)",
             }}
           >
-
-
             <div
               style={{
-                fontWeight:900,
-
-                fontSize:12,
-
-                color:
-                  "var(--accent)",
-
-                marginBottom:12,
+                fontWeight: 900,
+                fontSize: 12,
+                color: theme.colors.primary,
+                marginBottom: 12,
               }}
             >
               🟢 NODE HEALTH
             </div>
 
-
-
-            <div style={{fontSize:13,marginBottom:8}}>
-              Online :
-              <b>
-                {" "}
-                {nodeHealth.online ? "YES":"NO"}
-              </b>
+            <div
+              style={{
+                color: theme.colors.textPrimary,
+                marginBottom: 8,
+              }}
+            >
+              Online : <b>{nodeHealth.online ? "YES" : "NO"}</b>
             </div>
 
-
-
-            <div style={{fontSize:13,marginBottom:8}}>
-              CPU :
-              <b>
-                {" "}
-                {nodeHealth.metrics?.cpu ?? "--"}%
-              </b>
+            <div
+              style={{
+                color: theme.colors.textPrimary,
+                marginBottom: 8,
+              }}
+            >
+              CPU : <b>{nodeHealth.metrics?.cpu ?? "--"}%</b>
             </div>
 
-
-
-            <div style={{fontSize:13}}>
-              Temperature :
-              <b>
-                {" "}
-                {nodeHealth.metrics?.temperature_c ?? "--"}°C
-              </b>
+            <div
+              style={{
+                color: theme.colors.textPrimary,
+              }}
+            >
+              Temperature :{" "}
+              <b>{nodeHealth.metrics?.temperature_c ?? "--"}°C</b>
             </div>
-
-
           </div>
-
         )}
-
-
-
       </div>
-
     )}
-
-
   </div>
 );
 }

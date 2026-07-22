@@ -237,6 +237,23 @@ function MapCenterController({
     },
   });
 
+
+ useEffect(() => {
+    console.log("focusLocation =", focusLocation);
+
+    if (!focusLocation) return;
+
+    map.flyTo(
+        [focusLocation.lat, focusLocation.lng],
+        focusLocation.zoom ?? 18,
+        {
+            animate: true,
+            duration: 1.5,
+        }
+    );
+}, [focusLocation, map]);
+
+
   useEffect(() => {
     const focusKey = focusLocation
       ? `${focusLocation.lat},${focusLocation.lng},${focusLocation.zoom ?? ""}`
@@ -254,6 +271,8 @@ function MapCenterController({
       lastTargetKeyRef.current = null;
     }
   }, [resetCounter]);
+
+
 
   useEffect(() => {
     if (!shouldFollowCenter || !center) return;
@@ -281,6 +300,8 @@ function MapCenterController({
     lastTargetKeyRef.current = targetKey;
     map.setView([lat, lng], map.getZoom(), { animate: false });
   }, [center, map, shouldFollowCenter]);
+
+  
 
   useEffect(() => {
     onZoomChange(map.getZoom());
@@ -1408,6 +1429,10 @@ export default function MapView({
 }: Props) {
 
 
+const [latitude, setLatitude] = useState("");
+const [longitude, setLongitude] = useState("");
+const [radius, setRadius] = useState("");
+
   const { latestBySystem, systemIds, selectedSystems } = useDFContext();
 const [isDark, setIsDark] = useState(false);
   const { mode } = useTheme();
@@ -2137,44 +2162,109 @@ const visibleAssets = useMemo(() => {
 ]);
 
   
-  const filteredAssets = useMemo(() => {
-  return visibleAssets.filter((asset) => {
-    const keyword = searchText.trim().toLowerCase();
+const getDistanceKm = (
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number
+) => {
+  const R = 6371;
 
-    const matchesSearch =
-      !keyword ||
-      asset.name?.toLowerCase().includes(keyword) ||
-      asset.type?.toLowerCase().includes(keyword) ||
-      asset.status?.toLowerCase().includes(keyword);
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
 
-    const matchesType =
-      selectedTypes.length === 0 ||
-      selectedTypes.includes(asset.type ?? "");
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) ** 2;
 
-    const matchesStatus =
-      selectedStatuses.length === 0 ||
-      selectedStatuses.includes(asset.status ?? "");
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
 
-    const hasLocation =
-      asset.latitude != null &&
-      asset.longitude != null;
 
-    const matchesLocation =
-      !onlyLocatedAssets || hasLocation;
+const filteredAssets = useMemo(() => {
+  const lat = Number(latitude);
+  const lng = Number(longitude);
+  const searchRadius = Number(radius);
 
-    return (
-      matchesSearch &&
-      matchesType &&
-      matchesStatus &&
-      matchesLocation
-    );
-  });
+  return visibleAssets
+    .filter((asset) => {
+      const keyword = searchText.trim().toLowerCase();
+
+      const matchesSearch =
+        !keyword ||
+        asset.name?.toLowerCase().includes(keyword) ||
+        asset.type?.toLowerCase().includes(keyword) ||
+        asset.status?.toLowerCase().includes(keyword);
+
+      const matchesType =
+        selectedTypes.length === 0 ||
+        selectedTypes.includes(asset.type ?? "");
+
+      const matchesStatus =
+        selectedStatuses.length === 0 ||
+        selectedStatuses.includes(asset.status ?? "");
+
+      const hasLocation =
+        asset.latitude != null &&
+        asset.longitude != null;
+
+      const matchesLocation =
+        !onlyLocatedAssets || hasLocation;
+
+      // Location Radius Filter
+      let withinRadius = true;
+
+      if (
+        latitude &&
+        longitude &&
+        radius &&
+        hasLocation
+      ) {
+        const distance = getDistanceKm(
+          lat,
+          lng,
+          Number(asset.latitude),
+          Number(asset.longitude)
+        );
+
+        withinRadius = distance <= searchRadius;
+      }
+
+      return (
+        matchesSearch &&
+        matchesType &&
+        matchesStatus &&
+        matchesLocation &&
+        withinRadius
+      );
+    })
+    .map((asset) => ({
+      ...asset,
+      distance:
+        latitude &&
+        longitude &&
+        asset.latitude != null &&
+        asset.longitude != null
+          ? getDistanceKm(
+              lat,
+              lng,
+              Number(asset.latitude),
+              Number(asset.longitude)
+            )
+          : Number.MAX_VALUE,
+    }))
+    .sort((a, b) => a.distance - b.distance);
 }, [
   visibleAssets,
   searchText,
   selectedTypes,
   selectedStatuses,
   onlyLocatedAssets,
+  latitude,
+  longitude,
+  radius,
 ]);
 
   const setJammerControlField = useCallback(
@@ -3186,18 +3276,29 @@ const visibleAssets = useMemo(() => {
         } as React.CSSProperties
       }
     >
-      <AssetMapFilterSidebar
-        assets={assets}
-        searchText={searchText}
-        setSearchText={setSearchText}
-        selectedTypes={selectedTypes}
-        setSelectedTypes={setSelectedTypes}
-        selectedStatuses={selectedStatuses}
-        setSelectedStatuses={setSelectedStatuses}
-        onlyLocatedAssets={onlyLocatedAssets}
-        setOnlyLocatedAssets={setOnlyLocatedAssets}
-        filteredCount={visibleAssets.length} 
-  isDark={isDark}/>
+<AssetMapFilterSidebar
+  assets={assets}
+  searchText={searchText}
+  setSearchText={setSearchText}
+  selectedTypes={selectedTypes}
+  setSelectedTypes={setSelectedTypes}
+  selectedStatuses={selectedStatuses}
+  setSelectedStatuses={setSelectedStatuses}
+  onlyLocatedAssets={onlyLocatedAssets}
+  setOnlyLocatedAssets={setOnlyLocatedAssets}
+
+  latitude={latitude}
+  setLatitude={setLatitude}
+
+  longitude={longitude}
+  setLongitude={setLongitude}
+
+  radius={radius}
+  setRadius={setRadius}
+
+  filteredCount={filteredAssets.length}
+  isDark={isDark}
+/>
 
       <MapContainer
         className={mapDarkFilterClass}

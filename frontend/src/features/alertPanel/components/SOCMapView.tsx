@@ -92,6 +92,11 @@ export default function SOCMapView({ alerts = [] }: Props) {
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
+
+const [latitude, setLatitude] = useState("");
+const [longitude, setLongitude] = useState("");
+const [onlyLocatedAlerts, setOnlyLocatedAlerts] = useState(false);
+
   // const validAlerts = alerts.filter(
   //   (a) =>
   //     a.location &&
@@ -1054,23 +1059,32 @@ export default function SOCMapView({ alerts = [] }: Props) {
           ))}
         </div>
         {/* ================= FILTER SIDEBAR ================= */}
-        <MapFilterSidebar
-          alerts={alerts}
-          isDark={isDark}
-          searchText={searchText}
-          setSearchText={setSearchText}
-          selectedTypes={selectedTypes}
-          setSelectedTypes={setSelectedTypes}
-          trackOnlyActive={trackOnlyActive}
-          setTrackOnlyActive={setTrackOnlyActive}
-          trackAcknowledged={trackAcknowledged}
-          setTrackAcknowledged={setTrackAcknowledged}
-          trackResolved={trackResolved}
-          setTrackResolved={setTrackResolved}
-          radius={radius}
-          setRadius={setRadius}
-          filteredCount={filteredAlerts.length}
-        />{" "}
+       <MapFilterSidebar
+  alerts={alerts}
+  isDark={isDark}
+  searchText={searchText}
+  setSearchText={setSearchText}
+  selectedTypes={selectedTypes}
+  setSelectedTypes={setSelectedTypes}
+  trackOnlyActive={trackOnlyActive}
+  setTrackOnlyActive={setTrackOnlyActive}
+  trackAcknowledged={trackAcknowledged}
+  setTrackAcknowledged={setTrackAcknowledged}
+  trackResolved={trackResolved}
+  setTrackResolved={setTrackResolved}
+  radius={radius}
+  setRadius={setRadius}
+  filteredCount={filteredAlerts.length}
+
+  latitude={latitude}
+  setLatitude={setLatitude}
+
+  longitude={longitude}
+  setLongitude={setLongitude}
+
+  onlyLocatedAlerts={onlyLocatedAlerts}
+  setOnlyLocatedAlerts={setOnlyLocatedAlerts}
+/>{" "}
         {/* ================= MAP ================= */}
         <MapContainer
           center={mapCenter}

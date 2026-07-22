@@ -356,6 +356,14 @@ const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
 const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
 
 
+
+const [focusLocation, setFocusLocation] = useState<{
+  lat: number;
+  lng: number;
+  zoom?: number;
+} | null>(null);
+
+
   // =========================================================================
   // DF WEBSOCKET SETUP (IMPROVED - SEPARATE FROM ALERTS)
   // =========================================================================
@@ -1306,6 +1314,12 @@ const filteredAssets = (assets ?? []).filter((asset) => {
 });
 
 
+
+
+  function setResetCounter(arg0: (v: any) => any) {
+    throw new Error("Function not implemented.");
+  }
+
   // =========================================================================
   // RENDER
   // =========================================================================
@@ -1491,6 +1505,7 @@ const filteredAssets = (assets ?? []).filter((asset) => {
                 mapHeight={OPERATOR_MAP_PANEL_HEIGHT}
                 geofencePolygons={geofencePolygons}
                 radarTracks={radarTracks}
+                focusLocation={focusLocation}
               />
             </DFProvider>
           </div>
@@ -1549,22 +1564,10 @@ const filteredAssets = (assets ?? []).filter((asset) => {
       maxHeight: OPERATOR_MAP_PANEL_HEIGHT,
     }}
   >
-    {/* LEFT FILTER SIDEBAR */}
-    {/* <AssetMapFilterSidebar
-                assets={assets}
-                // isDark={isDark}
-                searchText={searchText}
-                setSearchText={setSearchText}
-                selectedTypes={selectedTypes}
-                setSelectedTypes={setSelectedTypes}
-                selectedStatuses={selectedStatuses}
-                setSelectedStatuses={setSelectedStatuses}
-                onlyLocatedAssets={onlyLocatedAssets}
-                setOnlyLocatedAssets={setOnlyLocatedAssets}
-                filteredCount={filteredAssets.length} isDark={false}    /> */}
+   
 
     {/* RIGHT DETAILS PANEL */}
-   <AssetDetailsPanel
+<AssetDetailsPanel
     assets={filteredAssets}
     selectedAssetId={selectedAssetId}
     setSelectedAssetId={setSelectedAssetId}
@@ -1573,6 +1576,22 @@ const filteredAssets = (assets ?? []).filter((asset) => {
     jammerTreeControlByAssetId={jammerTreeControlByAssetId}
     setJammerTreeControlField={setJammerTreeControlField}
     handleJammerToggle={handleJammerToggle}
+  onAssetClick={(asset) => {
+    if (!asset) {
+        setFocusLocation(null);
+
+        // Resume normal auto-follow
+        setResetCounter((v) => v + 1);
+
+        return;
+    }
+
+    setFocusLocation({
+        lat: Number(asset.latitude),
+        lng: Number(asset.longitude),
+        zoom: 18,
+    });
+}}
 />
   </div>
 )}

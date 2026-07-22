@@ -14,6 +14,11 @@ import {
 } from "lucide-react";
 
 export interface AlertRecord {
+  alert_name: any;
+  alert_type: any;
+  latitude: null;
+  longitude: null;
+  distance: number;
   id: string;
   type?: string;
   severity?: string;
@@ -52,7 +57,18 @@ interface Props {
   setRadius: React.Dispatch<React.SetStateAction<number>>;
 
   filteredCount: number;
+  latitude: string;
+  setLatitude: React.Dispatch<React.SetStateAction<string>>;
+
+  longitude: string;
+  setLongitude: React.Dispatch<React.SetStateAction<string>>;
+
+  onlyLocatedAlerts: boolean;
+  setOnlyLocatedAlerts: React.Dispatch<React.SetStateAction<boolean>>;
+
+  
 }
+
 
 const ALERT_TYPES = [
   "HF",
@@ -85,6 +101,14 @@ export default function MapFilterSidebar({
   radius,
   setRadius,
   filteredCount,
+  latitude,
+  setLatitude,
+
+  longitude,
+  setLongitude,
+
+  onlyLocatedAlerts,
+  setOnlyLocatedAlerts,
 }: Props) {
   const [collapsed, setCollapsed] = useState(false);
 
@@ -93,7 +117,7 @@ export default function MapFilterSidebar({
   const [toDate, setToDate] = useState("");
 
   const [fromTime, setFromTime] = useState("00:00");
- 
+
   const [toTime, setToTime] = useState("23:59");
   const colors = {
     background: isDark ? "rgba(7,11,20,.96)" : "#ffffff",
@@ -119,7 +143,7 @@ export default function MapFilterSidebar({
     ].sort();
   }, [alerts]);
 
-  const resetFilters = () => {
+    const resetFilters = () => {
     setSearchText("");
 
     setSelectedTypes([]);
@@ -137,7 +161,150 @@ export default function MapFilterSidebar({
 
     setFromTime("00:00");
     setToTime("23:59");
+    setLatitude("");
+    setLongitude("");
+    setOnlyLocatedAlerts(false);
   };
+
+
+
+const getDistanceKm = (
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+) => {
+  const R = 6371;
+
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return R * c;
+};
+
+const filteredAlerts = (() => {
+  let filtered = alerts.filter((alert) => {
+    // -----------------------------
+    // Search
+    // -----------------------------
+    const search = searchText.trim().toLowerCase();
+
+    if (search) {
+      const matches =
+        alert.alert_name?.toLowerCase().includes(search) ||
+        alert.alert_type?.toLowerCase().includes(search) ||
+        alert.description?.toLowerCase().includes(search) ||
+        alert.status?.toLowerCase().includes(search) ||
+        alert.severity?.toLowerCase().includes(search);
+
+      if (!matches) return false;
+    }
+
+    // -----------------------------
+    // Type
+    // -----------------------------
+    if (
+      selectedTypes.length > 0 &&
+      !selectedTypes.includes(alert.alert_type ?? "")
+    ) {
+      return false;
+    }
+
+    // -----------------------------
+    // Status
+    // -----------------------------
+    if (
+      trackOnlyActive &&
+      alert.status?.toUpperCase() !== "ACTIVE" &&
+      alert.status?.toUpperCase() !== "NEW"
+    ) {
+      return false;
+    }
+
+    if (
+      trackAcknowledged &&
+      alert.status?.toUpperCase() !== "ACKNOWLEDGED"
+    ) {
+      return false;
+    }
+
+    if (
+      trackResolved &&
+      alert.status?.toUpperCase() !== "RESOLVED"
+    ) {
+      return false;
+    }
+
+    // -----------------------------
+    // Has Coordinates
+    // -----------------------------
+    if (
+      onlyLocatedAlerts &&
+      (alert.latitude == null || alert.longitude == null)
+    ) {
+      return false;
+    }
+
+    return true;
+  });
+
+  // =====================================
+  // LOCATION SEARCH
+  // =====================================
+
+  const hasLat = latitude.trim() !== "";
+  const hasLon = longitude.trim() !== "";
+
+  if (hasLat && hasLon) {
+    const searchLat = Number(latitude);
+    const searchLon = Number(longitude);
+
+    filtered = filtered
+      .map((alert) => {
+        if (alert.latitude == null || alert.longitude == null) {
+          return {
+            ...alert,
+            distance: Number.MAX_SAFE_INTEGER,
+          };
+        }
+
+        return {
+          ...alert,
+          distance: getDistanceKm(
+            searchLat,
+            searchLon,
+            Number(alert.latitude),
+            Number(alert.longitude)
+          ),
+        };
+      })
+      .sort((a, b) => a.distance - b.distance);
+
+    // Radius entered → return all alerts within radius
+    if (radius > 0) {
+      filtered = filtered.filter(
+        (a) => a.distance <= radius
+      );
+    } else {
+      // No radius → only nearest alert
+      filtered = filtered.slice(0, 1);
+    }
+  }
+
+  return filtered;
+})();
+  
+
+
 
   function setTrackCritical(arg0: boolean) {
     throw new Error("Function not implemented.");
@@ -453,6 +620,121 @@ export default function MapFilterSidebar({
               background: colors.border,
             }}
           />
+
+
+          {/* location search  */}
+
+            <div
+  style={{
+    display: "flex",
+    flexDirection: "column",
+    gap: 16,
+  }}
+>
+  <div
+    style={{
+      display: "flex",
+      alignItems: "center",
+      gap: 8,
+      color: colors.text,
+      fontWeight: 700,
+      fontSize: 15,
+    }}
+  >
+    <MapPin size={18} color="#0ea5e9" />
+    Location Search
+  </div>
+
+  <input
+    type="number"
+    placeholder="Latitude"
+    value={latitude}
+    onChange={(e) => setLatitude(e.target.value)}
+    style={{
+      width: "100%",
+      height: 42,
+      borderRadius: 10,
+      border: `1px solid ${colors.border}`,
+      background: colors.card,
+      color: colors.text,
+      padding: "0 12px",
+      outline: "none",
+    }}
+  />
+
+  <input
+    type="number"
+    placeholder="Longitude"
+    value={longitude}
+    onChange={(e) => setLongitude(e.target.value)}
+    style={{
+      width: "100%",
+      height: 42,
+      borderRadius: 10,
+      border: `1px solid ${colors.border}`,
+      background: colors.card,
+      color: colors.text,
+      padding: "0 12px",
+      outline: "none",
+    }}
+  />
+
+  <input
+    type="number"
+    placeholder="Radius (km)"
+    value={radius}
+    onChange={(e) => setRadius(Number(e.target.value) || 0)}
+    style={{
+      width: "100%",
+      height: 42,
+      borderRadius: 10,
+      border: `1px solid ${colors.border}`,
+      background: colors.card,
+      color: colors.text,
+      padding: "0 12px",
+      outline: "none",
+    }}
+  />
+
+  <label
+    style={{
+      display: "flex",
+      alignItems: "center",
+      gap: 12,
+      padding: "12px",
+      borderRadius: 10,
+      background: colors.card,
+      border: `1px solid ${colors.border}`,
+      cursor: "pointer",
+    }}
+  >
+    <input
+      type="checkbox"
+      checked={onlyLocatedAlerts}
+      onChange={(e) =>
+        setOnlyLocatedAlerts(e.target.checked)
+      }
+    />
+
+    <span
+      style={{
+        color: colors.text,
+        fontSize: 14,
+      }}
+    >
+      Only alerts with coordinates
+    </span>
+  </label>
+</div>
+
+<div
+  style={{
+    height: 1,
+    background: colors.border,
+  }}
+/>
+
+
 
           {/* =======================================================
                     ALERT TYPE FILTERS
