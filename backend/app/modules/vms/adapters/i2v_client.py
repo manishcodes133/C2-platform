@@ -191,13 +191,27 @@ class I2VClient:
         client = await self._get_client()
         
         try:
-            logger.debug(f"i2V GET (raw): {endpoint}")
-            response = await client.get(endpoint, params=params, **kwargs)
+            # Build request for full URL logging
+            request = client.build_request("GET", endpoint, params=params)
+            logger.info(
+                "[I2V_CLIENT] >>> RAW REQUEST: %s", str(request.url)
+            )
+
+            response = await client.send(request, **kwargs)
+
+            logger.info(
+                "[I2V_CLIENT] <<< RAW Response: status=%d, content_type=%s, body_len=%d, body_preview=%s",
+                response.status_code,
+                response.headers.get("content-type", "unknown"),
+                len(response.content),
+                response.text[:500] if response.status_code >= 400 else f"<{len(response.content)} bytes>",
+            )
             
             if response.status_code != 200:
                 raise I2VAPIError(
-                    f"i2V API error: {response.status_code}",
+                    f"i2V API error: {response.status_code} - {response.text[:300]}",
                     status_code=response.status_code,
+                    response=response.text,
                 )
             
             return response.content

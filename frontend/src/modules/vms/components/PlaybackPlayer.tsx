@@ -3,23 +3,22 @@
  * ========================
  * Dedicated video player for recorded video playback.
  * ONLY displays recorded video - NEVER shows live stream.
- * 
+ *
  * Supports:
- * - HTML5 video
- * - HLS streams
- * - MPEG-TS playback URLs
- * - Separate from LivePlayer
- * 
+ * - HTML5 video (MP4, WebM)
+ * - HLS streams (.m3u8) via native or hls.js
+ * - MPEG-TS (.ts) via mpegts.js
+ *
  * Usage:
  *   <PlaybackPlayer
- *     playbackUrl="https://vms.example.com/playback/xyz"
+ *     playbackUrl="https://vms.example.com/playback/xyz.ts"
  *     start={new Date('2024-01-15T10:00:00Z')}
  *     end={new Date('2024-01-15T11:00:00Z')}
  *     onError={handleError}
  *   />
  */
 
-import { useRef, useEffect, useState } from 'react';
+import { useRef, useEffect, useState, useCallback } from 'react';
 import {
   Play,
   Pause,
@@ -32,7 +31,10 @@ import {
   AlertTriangle,
   RefreshCw,
   Clock,
+  Camera,
 } from 'lucide-react';
+import mpegts from 'mpegts.js';
+import type { Player as MpegtsPlayer } from 'mpegts.js';
 import { useTheme } from '../../../context/ThemeContext';
 
 interface PlaybackPlayerProps {
@@ -41,6 +43,7 @@ interface PlaybackPlayerProps {
   end: Date;
   autoPlay?: boolean;
   seekTimeSeconds?: number;
+  onSnapshot?: () => void;
   onError?: (error: string) => void;
   onStatusChange?: (status: 'idle' | 'loading' | 'playing' | 'paused' | 'error') => void;
   className?: string;
@@ -49,12 +52,44 @@ interface PlaybackPlayerProps {
 
 type PlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
 
+/**
+ * Resolve a playback URL to an absolute URL.
+ * The backend returns relative proxy paths like "/api/vms/playback-stream?url=..."
+ * which need to be resolved against the API base for mpegts.js fetch() calls.
+ */
+function resolvePlaybackUrl(url: string): string {
+  if (!url) return url;
+  // Already absolute
+  if (url.startsWith('http://') || url.startsWith('https://')) return url;
+  // Relative to API host — use same pattern as useWebRTC.ts
+  const apiBase = (import.meta as any).env?.VITE_API_BASE_URL
+    || (import.meta as any).env?.VITE_API_URL
+    || `${window.location.protocol}//${window.location.hostname}:8000`;
+  return `${apiBase}${url}`;
+}
+
+/**
+ * Detect media type from URL to determine playback strategy.
+ */
+function detectMediaType(url: string): 'mpegts' | 'hls' | 'native' {
+  const lower = url.toLowerCase();
+  const path = lower.split('?')[0];
+
+  if (path.endsWith('.ts')) return 'mpegts';
+  if (path.endsWith('.m3u8')) return 'hls';
+  // If the URL is a proxy endpoint that serves .ts content, detect from query param
+  if (lower.includes('playback-stream') && lower.includes('.ts')) return 'mpegts';
+  // MP4, WebM, etc. — native HTML5 playback
+  return 'native';
+}
+
 export default function PlaybackPlayer({
   playbackUrl,
   start,
   end,
   autoPlay = false,
   seekTimeSeconds = 0,
+  onSnapshot,
   onError,
   onStatusChange,
   className,
@@ -63,6 +98,7 @@ export default function PlaybackPlayer({
   const { theme } = useTheme();
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const mpegtsPlayerRef = useRef<MpegtsPlayer | null>(null);
 
   const [status, setStatus] = useState<PlaybackStatus>('idle');
   const [isPlaying, setIsPlaying] = useState(false);
@@ -74,13 +110,102 @@ export default function PlaybackPlayer({
   const [bufferPercent, setBufferPercent] = useState(0);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
 
-  // Update status
-  const updateStatus = (newStatus: PlaybackStatus) => {
+  const updateStatus = useCallback((newStatus: PlaybackStatus) => {
     setStatus(newStatus);
     onStatusChange?.(newStatus);
-  };
+  }, [onStatusChange]);
 
-  // Load metadata
+  /**
+   * Destroy the mpegts.js player instance and release resources.
+   */
+  const destroyMpegtsPlayer = useCallback(() => {
+    const player = mpegtsPlayerRef.current;
+    if (player) {
+      try {
+        player.pause();
+        player.unload();
+        player.detachMediaElement();
+        player.destroy();
+      } catch (e) {
+        console.warn('[PlaybackPlayer] mpegts cleanup error:', e);
+      }
+      mpegtsPlayerRef.current = null;
+    }
+  }, []);
+
+  /**
+   * Initialize mpegts.js player for MPEG-TS streams.
+   */
+  const initMpegtsPlayer = useCallback((url: string) => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    if (!mpegts.isSupported()) {
+      const msg = 'MPEG-TS playback is not supported in this browser';
+      console.error('[PlaybackPlayer]', msg);
+      setError(msg);
+      updateStatus('error');
+      onError?.(msg);
+      return;
+    }
+
+    console.info('[PlaybackPlayer] Initializing mpegts.js for:', url);
+
+    const player = mpegts.createPlayer({
+      type: 'mpegts',
+      url,
+      isLive: false,
+    }, {
+      enableWorker: true,
+      lazyLoadMaxDuration: 3 * 60,
+      seekType: 'range',
+    });
+
+    player.attachMediaElement(video);
+    player.load();
+
+    player.on(mpegts.Events.ERROR, (errorType: unknown, errorDetail: unknown, errorInfo: unknown) => {
+      console.error('[PlaybackPlayer] mpegts error:', errorType, errorDetail, errorInfo);
+      const msg = `Playback error: ${errorDetail || errorType}`;
+      setError(msg);
+      setIsPlaying(false);
+      updateStatus('error');
+      onError?.(msg);
+    });
+
+    player.on(mpegts.Events.LOADING_COMPLETE, () => {
+      console.info('[PlaybackPlayer] mpegts loading complete');
+    });
+
+    mpegtsPlayerRef.current = player;
+
+    if (autoPlay) {
+      video.play().catch((err) => {
+        console.warn('[PlaybackPlayer] Autoplay failed:', err.message);
+      });
+    }
+  }, [autoPlay, onError, updateStatus]);
+
+  /**
+   * Initialize native HTML5 playback (MP4, WebM, or native HLS on Safari).
+   */
+  const initNativePlayer = useCallback((url: string) => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    console.info('[PlaybackPlayer] Using native HTML5 playback for:', url);
+
+    video.src = url;
+    video.load();
+
+    if (autoPlay) {
+      video.play().catch((err) => {
+        console.warn('[PlaybackPlayer] Autoplay failed:', err.message);
+      });
+    }
+  }, [autoPlay]);
+
+  // ─── Video element event listeners ─────────────────────────────────────────
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -89,7 +214,6 @@ export default function PlaybackPlayer({
       setDuration(video.duration);
       setError(null);
       updateStatus('paused');
-      // Apply seek offset from backend if provided
       if (seekTimeSeconds > 0) {
         video.currentTime = seekTimeSeconds;
       }
@@ -114,24 +238,29 @@ export default function PlaybackPlayer({
     };
 
     const handleCanPlay = () => {
-      if (isPlaying) {
-        updateStatus('playing');
-      } else {
+      if (video.paused) {
         updateStatus('paused');
+      } else {
+        updateStatus('playing');
       }
     };
 
     const handleError = () => {
-      const errorMsg = video.error?.message || 'Playback error';
+      // Only handle native errors when mpegts.js is NOT in use
+      // (mpegts.js handles its own errors via events)
+      if (mpegtsPlayerRef.current) return;
+
+      const mediaError = video.error;
+      const errorMsg = mediaError?.message || `Media error code ${mediaError?.code || 'unknown'}`;
+      console.error('[PlaybackPlayer] Native video error:', mediaError);
       setError(errorMsg);
       setIsPlaying(false);
       updateStatus('error');
       onError?.(errorMsg);
     };
 
-    // Track buffer progress
     const handleProgress = () => {
-      if (video.buffered.length > 0) {
+      if (video.buffered.length > 0 && video.duration > 0) {
         const bufferedEnd = video.buffered.end(video.buffered.length - 1);
         const percent = (bufferedEnd / video.duration) * 100;
         setBufferPercent(Math.min(100, percent));
@@ -157,22 +286,41 @@ export default function PlaybackPlayer({
       video.removeEventListener('error', handleError);
       video.removeEventListener('progress', handleProgress);
     };
-  }, [isPlaying, onError, onStatusChange, seekTimeSeconds]);
+  }, [onError, seekTimeSeconds, updateStatus]);
 
-  // Handle playback URL changes
+  // ─── Load media when playbackUrl changes ───────────────────────────────────
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !playbackUrl) return;
+    if (!playbackUrl) return;
 
-    video.src = playbackUrl;
-    video.load();
+    const resolvedUrl = resolvePlaybackUrl(playbackUrl);
+    const mediaType = detectMediaType(resolvedUrl);
+    console.info('[PlaybackPlayer] URL changed. Detected type:', mediaType, '| URL:', resolvedUrl);
 
-    if (autoPlay) {
-      video.play().catch((err) => {
-        console.warn('Autoplay failed:', err);
-      });
+    // Cleanup previous mpegts player if any
+    destroyMpegtsPlayer();
+
+    // Reset state
+    setError(null);
+    setCurrentTime(0);
+    setDuration(0);
+    setBufferPercent(0);
+
+    if (mediaType === 'mpegts') {
+      initMpegtsPlayer(resolvedUrl);
+    } else {
+      // Native HTML5 for MP4, WebM, or HLS (Safari supports natively)
+      initNativePlayer(resolvedUrl);
     }
-  }, [playbackUrl, autoPlay]);
+  }, [playbackUrl, destroyMpegtsPlayer, initMpegtsPlayer, initNativePlayer]);
+
+  // ─── Cleanup on unmount ────────────────────────────────────────────────────
+  useEffect(() => {
+    return () => {
+      destroyMpegtsPlayer();
+    };
+  }, [destroyMpegtsPlayer]);
+
+  // ─── Controls ──────────────────────────────────────────────────────────────
 
   const handlePlayPause = () => {
     if (videoRef.current) {
@@ -199,10 +347,9 @@ export default function PlaybackPlayer({
 
   const handleFrameStep = (direction: 'forward' | 'backward') => {
     if (videoRef.current) {
-      // Approximate frame stepping: assume 30fps
       const frameStep = 1 / 30;
-      const newTime = direction === 'forward' 
-        ? videoRef.current.currentTime + frameStep 
+      const newTime = direction === 'forward'
+        ? videoRef.current.currentTime + frameStep
         : videoRef.current.currentTime - frameStep;
       handleSeek(Math.max(0, Math.min(newTime, duration)));
     }
@@ -221,7 +368,6 @@ export default function PlaybackPlayer({
 
   const handleToggleFullscreen = async () => {
     if (!containerRef.current) return;
-
     try {
       if (!isFullscreen) {
         if (containerRef.current.requestFullscreen) {
@@ -235,7 +381,21 @@ export default function PlaybackPlayer({
         }
       }
     } catch (err) {
-      console.error('Fullscreen error:', err);
+      console.error('[PlaybackPlayer] Fullscreen error:', err);
+    }
+  };
+
+  const handleRetry = () => {
+    setError(null);
+    if (playbackUrl) {
+      destroyMpegtsPlayer();
+      const resolvedUrl = resolvePlaybackUrl(playbackUrl);
+      const mediaType = detectMediaType(resolvedUrl);
+      if (mediaType === 'mpegts') {
+        initMpegtsPlayer(resolvedUrl);
+      } else {
+        initNativePlayer(resolvedUrl);
+      }
     }
   };
 
@@ -246,6 +406,8 @@ export default function PlaybackPlayer({
     const secs = Math.floor(seconds % 60);
     return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   };
+
+  // ─── Render ────────────────────────────────────────────────────────────────
 
   return (
     <div
@@ -268,6 +430,7 @@ export default function PlaybackPlayer({
         ref={videoRef}
         style={{
           flex: 1,
+          minHeight: 0,
           width: '100%',
           objectFit: 'contain',
           background: '#000',
@@ -297,12 +460,7 @@ export default function PlaybackPlayer({
             <div style={{ fontSize: 12, color: theme.colors.textSecondary }}>{error}</div>
           </div>
           <button
-            onClick={() => {
-              setError(null);
-              if (videoRef.current) {
-                videoRef.current.load();
-              }
-            }}
+            onClick={handleRetry}
             style={{
               padding: '8px 16px',
               borderRadius: 6,
@@ -346,17 +504,19 @@ export default function PlaybackPlayer({
         </div>
       )}
 
-      {/* Control bar */}
+      {/* Control bar — pinned to bottom, never hidden by video */}
       <div
         style={{
-          background: 'linear-gradient(to top, rgba(0,0,0,0.8), transparent)',
-          padding: '20px 16px 12px',
+          flexShrink: 0,
+          background: 'rgba(0,0,0,0.85)',
+          padding: '12px 16px',
           display: 'flex',
           flexDirection: 'column',
           gap: 8,
+          zIndex: 20,
         }}
       >
-        {/* Progress bar with buffer indicator */}
+        {/* Progress bar */}
         <div
           style={{
             position: 'relative',
@@ -372,7 +532,6 @@ export default function PlaybackPlayer({
             handleSeek(percent * duration);
           }}
         >
-          {/* Buffer indicator */}
           <div
             style={{
               position: 'absolute',
@@ -383,7 +542,6 @@ export default function PlaybackPlayer({
               background: 'rgba(255,255,255,0.2)',
             }}
           />
-          {/* Progress indicator */}
           <div
             style={{
               position: 'absolute',
@@ -394,7 +552,6 @@ export default function PlaybackPlayer({
               background: '#00E5FF',
             }}
           />
-          {/* Scrubber */}
           <div
             style={{
               position: 'absolute',
@@ -422,7 +579,6 @@ export default function PlaybackPlayer({
         >
           {/* Left controls */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {/* Play/Pause */}
             <button
               onClick={handlePlayPause}
               title={isPlaying ? 'Pause' : 'Play'}
@@ -442,7 +598,6 @@ export default function PlaybackPlayer({
               {isPlaying ? <Pause size={18} /> : <Play size={18} />}
             </button>
 
-            {/* Frame backward */}
             <button
               onClick={() => handleFrameStep('backward')}
               title="Previous frame"
@@ -462,7 +617,6 @@ export default function PlaybackPlayer({
               <SkipBack size={14} />
             </button>
 
-            {/* Frame forward */}
             <button
               onClick={() => handleFrameStep('forward')}
               title="Next frame"
@@ -482,7 +636,6 @@ export default function PlaybackPlayer({
               <SkipForward size={14} />
             </button>
 
-            {/* Time display */}
             <div
               style={{
                 display: 'flex',
@@ -502,7 +655,26 @@ export default function PlaybackPlayer({
 
           {/* Right controls */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {/* Speed */}
+            {onSnapshot && (
+              <button
+                onClick={onSnapshot}
+                title="Capture snapshot"
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 6,
+                  background: 'transparent',
+                  border: `1px solid ${theme.colors.border}`,
+                  color: theme.colors.textSecondary,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                }}
+              >
+                <Camera size={14} />
+              </button>
+            )}
             <button
               onClick={handleSpeedChange}
               title={`Playback speed: ${playbackSpeed}x (click to cycle)`}
@@ -525,7 +697,6 @@ export default function PlaybackPlayer({
               {playbackSpeed}x
             </button>
 
-            {/* Mute */}
             <button
               onClick={handleToggleMute}
               title={isMuted ? 'Unmute' : 'Mute'}
@@ -545,7 +716,6 @@ export default function PlaybackPlayer({
               {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
             </button>
 
-            {/* Fullscreen */}
             <button
               onClick={handleToggleFullscreen}
               title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}

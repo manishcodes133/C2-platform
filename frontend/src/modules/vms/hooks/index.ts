@@ -12,3 +12,6 @@ export type { PTZDirection, ZoomDirection, PTZPreset, PTZStatus } from './usePTZ
 
 export { useVMSWebSocket } from './useVMSWebSocket';
 export type { VMSWebSocketEvent } from './useVMSWebSocket';
+
+export { useSnapshot } from './useSnapshot';
+export type { SnapshotResult, UseSnapshotReturn } from './useSnapshot';
