@@ -174,6 +174,8 @@ type Props = {
     severity: string;
     zone_type: string;
   }[];
+  children?: React.ReactNode;
+  hideToolbar?: boolean;
 };
 
 export type JammerControlConfig = {
@@ -1356,6 +1358,8 @@ export default function MapView({
   focusLocation = null,
   onDfSensorClick,
   highlightedDfSensorId = null,
+  children,
+  hideToolbar = false,
 }: Props) {
 
   
@@ -2663,6 +2667,8 @@ console.log("STATIONS:", stations);
           onDrawControlReady={handleDrawControlReady}
         />
         <ScaleControl position="bottomleft" />
+        
+        {children}
 
         {selectedBaseMap.requiresQuadKey ? (
           <BingTileLayer
@@ -4201,7 +4207,8 @@ console.log("STATIONS:", stations);
       })()}
 
       {/* --- TACTICAL GLASS TOOLBAR (TOP HORIZONTAL) --- */}
-      <div
+      {!hideToolbar && (
+        <div
         style={{
           position: "absolute",
           left: 16,
@@ -4416,9 +4423,11 @@ console.log("STATIONS:", stations);
           </button>
         ))}
       </div>
+      )}
 
       {/* Radar Trail Duration Control */}
-      <div
+      {!hideToolbar && (
+        <div
         style={{
           position: "absolute",
           left: 16,
@@ -4455,8 +4464,9 @@ console.log("STATIONS:", stations);
           <option value={0}>Off</option>
         </select>
       </div>
+      )}
 
-      {showColorPanel && (
+      {!hideToolbar && showColorPanel && (
         <div
           style={{
             position: "absolute",

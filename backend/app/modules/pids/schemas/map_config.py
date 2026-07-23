@@ -38,6 +38,7 @@ class PIDSMapZoneRead(BaseModel):
     id: UUID
     zone_number: int
     name: str
+    asset_id: UUID | None = None
     min_latitude: float | None
     max_latitude: float | None
     min_longitude: float | None

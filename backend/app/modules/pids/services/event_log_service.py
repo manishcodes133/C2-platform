@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from ..models import PIDSCommunicationLog
+from ..models import PIDSCommunicationLog, PIDSDevice
 from ..schemas import EventListItem, EventListResponse, PageMeta
 
 
@@ -24,6 +24,7 @@ class EventLogService:
         offset: int = 0,
         event_type: str | None = None,
         device_id: UUID | None = None,
+        unit_ids: list[int] | None = None,
         since: datetime | None = None,
         until: datetime | None = None,
     ) -> EventListResponse:
@@ -35,6 +36,11 @@ class EventLogService:
             conditions.append(PIDSCommunicationLog.event_type == event_type)
         if device_id is not None:
             conditions.append(PIDSCommunicationLog.device_id == device_id)
+            
+        if unit_ids is not None:
+            stmt = stmt.join(PIDSDevice, PIDSCommunicationLog.device_id == PIDSDevice.id)
+            conditions.append(PIDSDevice.network_manager_id.in_(unit_ids))
+
         if since is not None:
             conditions.append(PIDSCommunicationLog.at >= since)
         if until is not None:

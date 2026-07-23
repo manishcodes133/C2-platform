@@ -55,6 +55,7 @@ def serialize_alert_row(row):
         "created_at": row.created_at,
         "latitude": row.latitude,
         "longitude": row.longitude,
+        "other": row.other,
     }
 
 
@@ -74,6 +75,7 @@ async def get_alert_by_id(db: AsyncSession, alert_id):
             Alert.created_at,
             func.ST_Y(Alert.location.cast(Geometry)).label("latitude"),
             func.ST_X(Alert.location.cast(Geometry)).label("longitude"),
+            Alert.other,
         )
         .outerjoin(User, User.id == Alert.acknowledged_by)
         .where(Alert.id == alert_id)
@@ -104,6 +106,7 @@ async def list_alerts(db: AsyncSession, status: str | None = None):
             Alert.created_at,
             func.ST_Y(Alert.location.cast(Geometry)).label("latitude"),
             func.ST_X(Alert.location.cast(Geometry)).label("longitude"),
+            Alert.other,
         )
         .outerjoin(User, User.id == Alert.acknowledged_by)
         .order_by(Alert.created_at.desc())
@@ -127,6 +130,7 @@ async def create_module_alert(
     latitude: float | None = None,
     longitude: float | None = None,
     asset_id=None,
+    other: dict | None = None,
 ):
     """
     This is the common function that every module should call.
@@ -150,6 +154,7 @@ async def create_module_alert(
         status="NEW",
         description=description,
         location=build_point(latitude, longitude),
+        other=other,
     )
 
     db.add(alert)
@@ -168,6 +173,63 @@ async def create_module_alert(
     return alert_data
 
 
+async def update_module_alert(
+    db: AsyncSession,
+    alert_id: str,
+    severity: str | None = None,
+    latitude: float | None = None,
+    longitude: float | None = None,
+):
+    async with db.begin():
+        result = await db.execute(
+            select(Alert).where(Alert.id == alert_id).with_for_update()
+        )
+        alert = result.scalar_one_or_none()
+
+        if not alert:
+            return None
+
+        if severity is not None:
+            alert.severity = normalize_severity(severity)
+        
+        if latitude is not None and longitude is not None:
+            alert.location = build_point(latitude, longitude)
+
+    alert_data = await get_alert_by_id(db, alert_id)
+
+    await manager.broadcast(
+        {
+            "event": "alert_updated",
+            "alert": alert_data,
+        }
+    )
+
+    return alert_data
+
+
+async def update_module_alert_by_pids_id(
+    db: AsyncSession,
+    pids_alarm_id: str,
+    severity: str | None = None,
+    latitude: float | None = None,
+    longitude: float | None = None,
+):
+    query = select(Alert).where(Alert.other["pids_alarm_id"].astext == pids_alarm_id)
+    result = await db.execute(query)
+    alert = result.scalar_one_or_none()
+
+    if not alert:
+        return None
+
+    return await update_module_alert(
+        db,
+        str(alert.id),
+        severity=severity,
+        latitude=latitude,
+        longitude=longitude,
+    )
+
+
 async def acknowledge_alert(db: AsyncSession, alert_id, user_id):
     async with db.begin():
         result = await db.execute(
@@ -184,6 +246,19 @@ async def acknowledge_alert(db: AsyncSession, alert_id, user_id):
         alert.status = "ACKNOWLEDGED"
         alert.acknowledged_by = user_id
         alert.acknowledged_at = datetime.utcnow()
+
+        if alert.alert_type == "PIDS" and alert.other and "pids_alarm_id" in alert.other:
+            import uuid
+            from app.modules.pids.services.alarm_service import AlarmService
+            from app.modules.pids.schemas.alarm import AlarmAcknowledge
+            try:
+                pids_alarm_id = uuid.UUID(alert.other["pids_alarm_id"])
+                await AlarmService(db).acknowledge(
+                    pids_alarm_id, user_id, AlarmAcknowledge(comment="Acknowledged via Global SOP")
+                )
+            except Exception as e:
+                import logging
+                logging.getLogger(__name__).error(f"Failed to sync PIDS acknowledgement: {e}")
 
     alert_data = await get_alert_by_id(db, alert_id)
 

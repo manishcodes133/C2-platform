@@ -17,6 +17,7 @@ from app.services.asset_service import (
     delete_asset,
     get_asset_count,   # <-- add this
 )
+import app.modules.pids.runtime as pids_runtime
 
 router = APIRouter(prefix="/assets", tags=["assets"])
 
@@ -53,6 +54,8 @@ async def create(
     _claims: dict = Depends(require_permission("assets", "write")),
 ):
     row = await create_asset(data, db)
+    if row.type == "PIDS_NODE" and pids_runtime._manager:
+        await pids_runtime._manager.start_runtime(row)
     return _to_asset_read(row)
 
 
@@ -64,6 +67,13 @@ async def update(
     _claims: dict = Depends(require_permission("assets", "write")),
 ):
     row = await update_asset(asset_id, data, db)
+    if row.type == "PIDS_NODE" and pids_runtime._manager:
+        if getattr(row, "status", "ACTIVE") == "ACTIVE":
+            # (Re)start the TCP connection for active assets
+            await pids_runtime._manager.start_runtime(row)
+        else:
+            # Asset was set to INACTIVE — tear down any existing TCP connection
+            await pids_runtime._manager.stop_runtime(row.id)
     return _to_asset_read(row)
 
 
@@ -73,7 +83,16 @@ async def remove(
     db: AsyncSession = Depends(get_db),
     _claims: dict = Depends(require_permission("assets", "write")),
 ):
+    from app.models import Asset
+    from sqlalchemy import select
+    result = await db.execute(select(Asset).where(Asset.id == asset_id))
+    asset = result.scalar_one_or_none()
+    
     await delete_asset(asset_id, db)
+    
+    if asset and asset.type == "PIDS_NODE" and pids_runtime._manager:
+        await pids_runtime._manager.stop_runtime(asset_id)
+        
     return {"status": "ok"}
 
 

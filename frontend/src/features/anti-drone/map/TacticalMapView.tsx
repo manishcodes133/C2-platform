@@ -46,6 +46,8 @@ interface Props {
   onLockTarget: (id: string) => void;
   isLive:       boolean;
   isDark:       boolean;
+  hideRadarLayers?: boolean;
+  children?:    React.ReactNode;
 }
 
 // ── Map invalidate on resize ──────────────────────────────────────────────────
@@ -81,7 +83,15 @@ function FocusController({ focusTrack }: { focusTrack: RadarTrack | null }) {
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
-export default function TacticalMapView({ demoTargets, lockedTarget, onLockTarget, isLive, isDark }: Props) {
+export default function TacticalMapView({
+  demoTargets,
+  lockedTarget,
+  onLockTarget,
+  isLive,
+  isDark,
+  hideRadarLayers = false,
+  children,
+}: Props) {
   injectMapStyles();
 
   const [layers, setLayers] = useState<LayerState>({
@@ -170,46 +180,50 @@ export default function TacticalMapView({ demoTargets, lockedTarget, onLockTarge
         </span>
         <span style={{ fontSize: 9, color: muted }}>ANTI-DRONE RADAR</span>
 
-        {/* Status badges */}
-        <div style={{ display: "flex", gap: 5, marginLeft: 4 }}>
-          {isLive && (
-            <span style={{ fontSize: 8, fontWeight: 700, color: status === "live" ? "#4ade80" : "#ef4444", background: (status === "live" ? "#4ade80" : "#ef4444") + "15", border: `1px solid ${(status === "live" ? "#4ade80" : "#ef4444")}40`, padding: "1px 6px", borderRadius: 3 }}>
-              WS: {status.toUpperCase()}
-            </span>
-          )}
-          {criticalCount > 0 && (
-            <span style={{ fontSize: 8, fontWeight: 700, color: "#ef4444", background: "rgba(239,68,68,0.15)", border: "1px solid rgba(239,68,68,0.4)", padding: "1px 6px", borderRadius: 3, animation: "adBlink 0.6s ease-in-out infinite" }}>
-              {criticalCount} CRITICAL
-            </span>
-          )}
-          {highCount > 0 && (
-            <span style={{ fontSize: 8, fontWeight: 700, color: "#f97316", background: "rgba(249,115,22,0.15)", border: "1px solid rgba(249,115,22,0.4)", padding: "1px 6px", borderRadius: 3 }}>
-              {highCount} HIGH
-            </span>
-          )}
-        </div>
-
-        {/* Stats */}
-        <div style={{ display: "flex", gap: 14, marginLeft: "auto" }}>
-          {[
-            { label: "TRACKS",   value: tracks.size,    color: accent },
-            { label: "CRITICAL", value: criticalCount,  color: "#ef4444" },
-            { label: "HIGH",     value: highCount,       color: "#f97316" },
-          ].map(({ label, value, color }: { label: string; value: number; color: string }) => (
-            <div key={label} style={{ textAlign: "center" }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color, lineHeight: 1 }}>{value}</div>
-              <div style={{ fontSize: 8, color: muted, marginTop: 1 }}>{label}</div>
+        {!hideRadarLayers && (
+          <>
+            {/* Status badges */}
+            <div style={{ display: "flex", gap: 5, marginLeft: 4 }}>
+              {isLive && (
+                <span style={{ fontSize: 8, fontWeight: 700, color: status === "live" ? "#4ade80" : "#ef4444", background: (status === "live" ? "#4ade80" : "#ef4444") + "15", border: `1px solid ${(status === "live" ? "#4ade80" : "#ef4444")}40`, padding: "1px 6px", borderRadius: 3 }}>
+                  WS: {status.toUpperCase()}
+                </span>
+              )}
+              {criticalCount > 0 && (
+                <span style={{ fontSize: 8, fontWeight: 700, color: "#ef4444", background: "rgba(239,68,68,0.15)", border: "1px solid rgba(239,68,68,0.4)", padding: "1px 6px", borderRadius: 3, animation: "adBlink 0.6s ease-in-out infinite" }}>
+                  {criticalCount} CRITICAL
+                </span>
+              )}
+              {highCount > 0 && (
+                <span style={{ fontSize: 8, fontWeight: 700, color: "#f97316", background: "rgba(249,115,22,0.15)", border: "1px solid rgba(249,115,22,0.4)", padding: "1px 6px", borderRadius: 3 }}>
+                  {highCount} HIGH
+                </span>
+              )}
             </div>
-          ))}
-        </div>
 
-        {/* Debug toggle */}
-        <button onClick={() => setDebugMode((v) => !v)} style={{
-          padding: "2px 8px", borderRadius: 4, fontSize: 8, fontWeight: 700, cursor: "pointer",
-          border: `1px solid ${debugMode ? accent + "80" : border}`,
-          background: debugMode ? accent + "15" : "transparent",
-          color: debugMode ? accent : muted,
-        }}>DBG</button>
+            {/* Stats */}
+            <div style={{ display: "flex", gap: 14, marginLeft: "auto" }}>
+              {[
+                { label: "TRACKS",   value: tracks.size,    color: accent },
+                { label: "CRITICAL", value: criticalCount,  color: "#ef4444" },
+                { label: "HIGH",     value: highCount,       color: "#f97316" },
+              ].map(({ label, value, color }: { label: string; value: number; color: string }) => (
+                <div key={label} style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color, lineHeight: 1 }}>{value}</div>
+                  <div style={{ fontSize: 8, color: muted, marginTop: 1 }}>{label}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Debug toggle */}
+            <button onClick={() => setDebugMode((v) => !v)} style={{
+              padding: "2px 8px", borderRadius: 4, fontSize: 8, fontWeight: 700, cursor: "pointer",
+              border: `1px solid ${debugMode ? accent + "80" : border}`,
+              background: debugMode ? accent + "15" : "transparent",
+              color: debugMode ? accent : muted,
+            }}>DBG</button>
+          </>
+        )}
       </div>
 
       {/* ── Map ────────────────────────────────────────────────────────── */}
@@ -227,8 +241,10 @@ export default function TacticalMapView({ demoTargets, lockedTarget, onLockTarge
 
           <TileLayer url={tileUrl} />
 
+          {children}
+
           {/* Restricted zones */}
-          {layers.zones && RESTRICTED_ZONES.map((z) => (
+          {!hideRadarLayers && layers.zones && RESTRICTED_ZONES.map((z) => (
             <Circle key={z.name}
               center={[z.lat, z.lon]}
               radius={z.radius}
@@ -241,7 +257,7 @@ export default function TacticalMapView({ demoTargets, lockedTarget, onLockTarge
           ))}
 
           {/* Base marker */}
-          {layers.base && (
+          {!hideRadarLayers && layers.base && (
             <Marker position={[BASE_LAT, BASE_LON]} icon={makeBaseIcon()}>
               <Tooltip permanent direction="top" className="tac-tooltip" offset={[0, -18]}>
                 <span style={{ color: "#a78bfa", fontSize: 9 }}>BASE</span>
@@ -250,24 +266,26 @@ export default function TacticalMapView({ demoTargets, lockedTarget, onLockTarge
           )}
 
           {/* Track trails */}
-          <HistoryLayer tracks={tracks} visible={layers.trails} />
+          {!hideRadarLayers && <HistoryLayer tracks={tracks} visible={layers.trails} />}
 
           {/* Alert circles */}
-          <AlertLayer tracks={tracks} visible={layers.alerts} />
+          {!hideRadarLayers && <AlertLayer tracks={tracks} visible={layers.alerts} />}
 
           {/* Live markers */}
-          <MarkerLayer
-            tracks={tracks}
-            lockedId={selectedId ?? lockedTarget}
-            onSelect={handleSelect}
-            visible={layers.tracks}
-            isDark={isDark}
-          />
+          {!hideRadarLayers && (
+            <MarkerLayer
+              tracks={tracks}
+              lockedId={selectedId ?? lockedTarget}
+              onSelect={handleSelect}
+              visible={layers.tracks}
+              isDark={isDark}
+            />
+          )}
         </MapContainer>
         </div>{/* end absolute map wrapper */}
 
         {/* Layer control overlay */}
-        <LayerControl layers={layers} onChange={setLayers} isDark={isDark} />
+        {!hideRadarLayers && <LayerControl layers={layers} onChange={setLayers} isDark={isDark} />}
 
         {/* Debug overlay */}
         {debugMode && (
@@ -290,7 +308,7 @@ export default function TacticalMapView({ demoTargets, lockedTarget, onLockTarge
         )}
 
         {/* Recent events ticker */}
-        {events.length > 0 && (
+        {!hideRadarLayers && events.length > 0 && (
           <div style={{
             position: "absolute", bottom: 12, left: debugMode ? 250 : 12, right: 200, zIndex: 1000,
             background: isDark ? "rgba(5,11,20,0.88)" : "rgba(240,246,252,0.92)",

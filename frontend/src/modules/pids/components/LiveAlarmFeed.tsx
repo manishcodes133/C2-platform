@@ -8,6 +8,7 @@
 import type { PIDSAlarm } from "../api";
 import { useTheme } from "../../../context/ThemeContext";
 import SeverityBadge from "./SeverityBadge";
+import { useState } from "react";
 
 function formatTime(ts: string): string {
   const d = new Date(ts);
@@ -19,6 +20,7 @@ interface Props {
   emptyLabel?: string;
   onAlarmClick?: (alarm: PIDSAlarm) => void;
   onDeviceClick?: (deviceId: string) => void;
+  onAckAlarm?: (alarm: PIDSAlarm) => Promise<void>;
   selectedAlarmId?: string | null;
   showAllAlarms?: boolean;
   onToggleShowAll?: () => void;
@@ -29,11 +31,13 @@ export default function LiveAlarmFeed({
   emptyLabel = "No alarms yet",
   onAlarmClick,
   onDeviceClick,
+  onAckAlarm,
   selectedAlarmId,
   showAllAlarms,
   onToggleShowAll,
 }: Props) {
   const { theme } = useTheme();
+  const [ackingIds, setAckingIds] = useState<Set<string>>(new Set());
 
   console.log("[FRONTEND TRACE] LiveAlarmFeed rendered. Alarms prop:", alarms);
 
@@ -200,6 +204,41 @@ export default function LiveAlarmFeed({
                     <span style={{ fontFamily: "monospace", fontSize: 10 }}>{a.sdk_message_type || "—"}</span>
                   </div>
                 </div>
+                {onAckAlarm && a.status === "ACTIVE" && (
+                  <div style={{ marginTop: 6, display: "flex", justifyContent: "flex-end" }}>
+                    <button
+                      disabled={ackingIds.has(a.id)}
+                      onClick={async (ev) => {
+                        ev.stopPropagation();
+                        setAckingIds(prev => new Set(prev).add(a.id));
+                        try {
+                          await onAckAlarm(a);
+                        } finally {
+                          setAckingIds(prev => {
+                            const next = new Set(prev);
+                            next.delete(a.id);
+                            return next;
+                          });
+                        }
+                      }}
+                      style={{
+                        padding: "4px 14px",
+                        fontSize: 11,
+                        fontWeight: 600,
+                        borderRadius: 4,
+                        border: `1px solid ${theme.colors.success ?? "#22c55e"}`,
+                        background: ackingIds.has(a.id)
+                          ? `color-mix(in srgb, ${theme.colors.success ?? "#22c55e"} 30%, transparent)`
+                          : `color-mix(in srgb, ${theme.colors.success ?? "#22c55e"} 15%, transparent)`,
+                        color: theme.colors.success ?? "#22c55e",
+                        cursor: ackingIds.has(a.id) ? "wait" : "pointer",
+                        transition: "all 0.15s",
+                      }}
+                    >
+                      {ackingIds.has(a.id) ? "Acknowledging…" : "✓ Acknowledge"}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>

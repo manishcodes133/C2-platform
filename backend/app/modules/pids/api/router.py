@@ -84,15 +84,28 @@ _ACK = get_current_user_claims
 _CONFIGURE = get_current_user_claims
 
 
+async def _get_unit_ids(asset_ids: list[UUID] | None, db: AsyncSession) -> list[int] | None:
+    if not asset_ids:
+        return None
+    from app.models import Asset
+    from sqlalchemy import select
+    res = await db.execute(select(Asset.port).where(Asset.id.in_(asset_ids)))
+    ports = res.scalars().all()
+    return [(p - 849) for p in ports if p is not None]
+
 # ── Dashboard ────────────────────────────────────────────────────────────────
 
 @router.get("/dashboard", response_model=DashboardSummary)
 async def dashboard(
+    asset_ids: list[UUID] | None = Query(None),
     db: AsyncSession = Depends(get_db),
     _claims=Depends(_READ),
 ) -> DashboardSummary:
-    runtime = get_runtime()
-    return await DashboardService(db).summary(runtime_snapshot=runtime.snapshot())
+    from app.modules.pids.runtime import get_runtimes
+    runtimes = get_runtimes(asset_ids)
+    snapshots = [r.snapshot() for r in runtimes]
+    unit_ids = await _get_unit_ids(asset_ids, db)
+    return await DashboardService(db).summary(runtime_snapshots=snapshots, unit_ids=unit_ids)
 
 
 # ── Devices ──────────────────────────────────────────────────────────────────
@@ -106,9 +119,11 @@ async def list_devices(
     model: str | None = Query(None),
     family: str | None = Query(None),
     zone_id: UUID | None = Query(None),
+    asset_ids: list[UUID] | None = Query(None),
     db: AsyncSession = Depends(get_db),
     _claims=Depends(_READ),
 ) -> DeviceListResponse:
+    unit_ids = await _get_unit_ids(asset_ids, db)
     return await DeviceService(db).list_devices(
         limit=limit,
         offset=offset,
@@ -117,6 +132,7 @@ async def list_devices(
         model=model,
         family=family,
         zone_id=zone_id,
+        unit_ids=unit_ids,
     )
 
 
@@ -168,12 +184,14 @@ async def list_alarms(
     severity: str | None = Query(None),
     category: str | None = Query(None),
     device_id: UUID | None = Query(None),
+    asset_ids: list[UUID] | None = Query(None),
     search: str | None = Query(None, max_length=128),
     since: datetime | None = Query(None),
     until: datetime | None = Query(None),
     db: AsyncSession = Depends(get_db),
     _claims=Depends(_READ),
 ) -> AlarmListResponse:
+    unit_ids = await _get_unit_ids(asset_ids, db)
     return await AlarmService(db).list_alarms(
         limit=limit,
         offset=offset,
@@ -181,6 +199,7 @@ async def list_alarms(
         severity=severity,
         category=category,
         device_id=device_id,
+        unit_ids=unit_ids,
         search=search,
         since=since,
         until=until,
@@ -216,10 +235,12 @@ async def alarm_history(
 )
 async def recent_global_history(
     limit: int = Query(20, ge=1, le=100),
+    asset_ids: list[UUID] | None = Query(None),
     db: AsyncSession = Depends(get_db),
     _claims=Depends(_READ),
 ) -> list[GlobalAlarmEventRead]:
-    return await AlarmService(db).recent_global_history(limit)
+    unit_ids = await _get_unit_ids(asset_ids, db)
+    return await AlarmService(db).recent_global_history(limit, unit_ids=unit_ids)
 
 
 @router.post("/alarm/{alarm_id}/ack", response_model=AlarmDetail)
@@ -250,16 +271,19 @@ async def list_events(
     offset: int = Query(0, ge=0),
     event_type: str | None = Query(None, max_length=32),
     device_id: UUID | None = Query(None),
+    asset_ids: list[UUID] | None = Query(None),
     since: datetime | None = Query(None),
     until: datetime | None = Query(None),
     db: AsyncSession = Depends(get_db),
     _claims=Depends(_READ),
 ) -> EventListResponse:
+    unit_ids = await _get_unit_ids(asset_ids, db)
     return await EventLogService(db).list_events(
         limit=limit,
         offset=offset,
         event_type=event_type,
         device_id=device_id,
+        unit_ids=unit_ids,
         since=since,
         until=until,
     )
@@ -269,23 +293,31 @@ async def list_events(
 
 @router.get("/health", response_model=ModuleHealth)
 async def module_health(
+    asset_ids: list[UUID] | None = Query(None),
     db: AsyncSession = Depends(get_db),
     _claims=Depends(_READ),
 ) -> ModuleHealth:
-    runtime = get_runtime()
+    from app.modules.pids.runtime import get_runtimes
+    runtimes = get_runtimes(asset_ids)
+    snapshots = [r.snapshot() for r in runtimes]
+    unit_ids = await _get_unit_ids(asset_ids, db)
     return await HealthService(db).module_health(
-        runtime_snapshot=runtime.snapshot(),
-        enabled=runtime.settings.enabled,
+        runtime_snapshots=snapshots,
+        unit_ids=unit_ids,
     )
 
 
 @router.get("/topology", response_model=TopologyNode)
 async def topology(
+    asset_ids: list[UUID] | None = Query(None),
     db: AsyncSession = Depends(get_db),
     _claims=Depends(_READ),
 ) -> TopologyNode:
-    runtime = get_runtime()
-    return await TopologyService(db).build(runtime_snapshot=runtime.snapshot())
+    from app.modules.pids.runtime import get_runtimes
+    runtimes = get_runtimes(asset_ids)
+    snapshots = [r.snapshot() for r in runtimes]
+    unit_ids = await _get_unit_ids(asset_ids, db)
+    return await TopologyService(db).build(runtime_snapshots=snapshots, unit_ids=unit_ids)
 
 
 @router.get("/zones", response_model=list[ZoneRead])
@@ -365,23 +397,21 @@ async def update_configuration(
 
 @router.get("/map-config", response_model=MapConfigSummary)
 async def get_map_config(
+    asset_ids: list[UUID] | None = Query(None, description="Filter map configuration by asset_ids"),
     db: AsyncSession = Depends(get_db),
     _claims=Depends(_READ),
 ) -> MapConfigSummary:
-    summary = await MapConfigService(db).get_summary()
-    import json
-    with open("trace.json", "w") as f:
-        f.write(summary.model_dump_json(indent=2))
-    return summary
+    return await MapConfigService(db).get_combined_map_config(asset_ids=asset_ids)
 
 
 @router.post("/map-config/upload", response_model=MapConfigSummary)
 async def upload_map_config(
+    asset_id: UUID = Query(..., description="The ID of the PIDS asset this configuration belongs to"),
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
     _claims=Depends(_CONFIGURE),
 ) -> MapConfigSummary:
-    return await MapConfigService(db).upload_config(file)
+    return await MapConfigService(db).upload_config(file, asset_id=asset_id)
 
 
 @router.delete("/map-config/uploads/{meta_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -394,10 +424,11 @@ async def delete_map_config(
 
 @router.get("/map-config/uploads", response_model=list[PIDSZoneUploadMetaListRead])
 async def list_map_configs(
+    asset_id: UUID = Query(None, description="Filter map configurations by asset_id"),
     db: AsyncSession = Depends(get_db),
     _claims=Depends(_READ),
 ) -> list[PIDSZoneUploadMetaListRead]:
-    return await MapConfigService(db).list_configs()
+    return await MapConfigService(db).list_configs(asset_id=asset_id)
 
 @router.patch("/map-config/uploads/{meta_id}/active", status_code=status.HTTP_204_NO_CONTENT)
 async def activate_map_config(

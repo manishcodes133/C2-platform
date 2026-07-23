@@ -100,6 +100,7 @@ export default function AssetsManagementPage() {
   const isVehicleSelected = assetType === "VEHICLE";
   const isRadarSelected = assetType === "RADAR";
   const isSignalAnalyzerSelected = assetType === "SIGNAL_ANALYZER";
+  const isPidsSelected = assetType === "PIDS_NODE";
 
   // Signal Analyzer specific fields
   const [signalSource, setSignalSource] = useState("Streamer");
@@ -146,6 +147,11 @@ export default function AssetsManagementPage() {
   const [jammerRfMaxMhz, setJammerRfMaxMhz] = useState("");
   const [jammerSecurityClassification, setJammerSecurityClassification] = useState("");
   const [creating, setCreating] = useState(false);
+
+  // PIDS specific fields
+  const [pidsIpAddress, setPidsIpAddress] = useState("");
+  const [pidsUnitId, setPidsUnitId] = useState("");
+  const [pidsExcelFile, setPidsExcelFile] = useState<File | null>(null);
 
   // Vehicle fields
   const [vehicleNumber, setVehicleNumber] = useState("");
@@ -195,6 +201,10 @@ export default function AssetsManagementPage() {
   const [editingJammerRfMaxMhz, setEditingJammerRfMaxMhz] = useState("");
   const [editingJammerSecurityClassification, setEditingJammerSecurityClassification] = useState("");
 
+  const [editingPidsIpAddress, setEditingPidsIpAddress] = useState("");
+  const [editingPidsUnitId, setEditingPidsUnitId] = useState("");
+  const [editingPidsExcelFile, setEditingPidsExcelFile] = useState<File | null>(null);
+
   const [savingAssetId, setSavingAssetId] = useState<string | null>(null);
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
 
@@ -210,9 +220,9 @@ export default function AssetsManagementPage() {
       setLoading(true);
       setError(null);
       const [assetsResponse, directionFinderProfilesResponse, jammerProfilesResponse] = await Promise.all([
-        getAssets(),
-        getDirectionFinderProfiles(),
-        getJammerProfiles(),
+        getAssets().catch(() => ({ data: [] })),
+        getDirectionFinderProfiles().catch(() => ({ data: [] })),
+        getJammerProfiles().catch(() => ({ data: [] })),
       ]);
       setAssets(assetsResponse.data);
       setDirectionFinderProfiles(directionFinderProfilesResponse.data);
@@ -277,6 +287,10 @@ export default function AssetsManagementPage() {
     setJammerRfMaxMhz("");
     setJammerSecurityClassification("");
 
+    setPidsIpAddress("");
+    setPidsUnitId("");
+    setPidsExcelFile(null);
+
     setVehicleNumber("");
     setVehicleSubType("VEHICLE_PATROL");
     setVehicleManufacturer("");
@@ -289,9 +303,16 @@ export default function AssetsManagementPage() {
   };
 
   const handleCreateAsset = async () => {
-    if (!validateRequired([name, latitude, longitude])) {
-      setError("Name, Lat, and Long are mandatory.");
-      return;
+    if (isPidsSelected) {
+      if (!validateRequired([name])) {
+        setError("Name is mandatory.");
+        return;
+      }
+    } else {
+      if (!validateRequired([name, latitude, longitude])) {
+        setError("Name, Lat, and Long are mandatory.");
+        return;
+      }
     }
 
     if (isDirectionFinderSelected) {
@@ -339,7 +360,18 @@ export default function AssetsManagementPage() {
       }
     }
 
-    if (!isVehicleSelected && !isSignalAnalyzerSelected && !isRadarSelected && !validateRequired([rangeM])) {
+    if (isPidsSelected) {
+      if (!validateRequired([pidsIpAddress, pidsUnitId])) {
+        setError("IP Address and Unit ID are mandatory for PIDS Node.");
+        return;
+      }
+      if (!pidsExcelFile) {
+        setError("Map Configuration (Excel) is mandatory for PIDS Node.");
+        return;
+      }
+    }
+
+    if (!isVehicleSelected && !isSignalAnalyzerSelected && !isRadarSelected && !isPidsSelected && !validateRequired([rangeM])) {
       setError("Circle Range (km) is mandatory.");
       return;
     }
@@ -395,8 +427,8 @@ export default function AssetsManagementPage() {
         fov_deg: isC2Selected ? Number(fovDeg) : undefined,
         signal_source: isSignalAnalyzerSelected ? signalSource : undefined,
         frequency: isSignalAnalyzerSelected ? frequency : undefined,
-        ip_address: isSignalAnalyzerSelected ? ipAddress : undefined,
-        port: isSignalAnalyzerSelected ? Number(port) : undefined,
+        ip_address: isSignalAnalyzerSelected ? ipAddress : isPidsSelected ? pidsIpAddress : undefined,
+        port: isSignalAnalyzerSelected ? Number(port) : isPidsSelected ? 849 + Number(pidsUnitId) : undefined,
         operator_id: isSignalAnalyzerSelected ? Number(operatorId) : undefined,
       };
       console.log("[ASSET PAYLOAD]", assetPayload);
@@ -435,6 +467,21 @@ export default function AssetsManagementPage() {
         } catch {
           await deleteAsset(createdAsset.data.id);
           throw new Error("Failed to add direction finder configuration.");
+        }
+      } else if (isPidsSelected && pidsExcelFile) {
+        try {
+          const { default: api } = await import("../../api/axios");
+          const formData = new FormData();
+          formData.append("file", pidsExcelFile);
+          
+          await api.post(`/api/pids/map-config/upload?asset_id=${createdAsset.data.id}`, formData, {
+            headers: {
+              "Content-Type": "multipart/form-data",
+            },
+          });
+        } catch (error) {
+          await deleteAsset(createdAsset.data.id);
+          throw new Error("Failed to upload PIDS excel configuration.");
         }
       } else if (isJammerSelected) {
         try {
@@ -535,6 +582,12 @@ export default function AssetsManagementPage() {
     );
     setEditingJammerSecurityClassification(jammerProfile?.security_classification ?? "");
 
+    if (asset.type === "PIDS_NODE") {
+      setEditingPidsIpAddress(asset.ip_address ?? "");
+      setEditingPidsUnitId(asset.port ? String(asset.port - 849) : "");
+      setEditingPidsExcelFile(null);
+    }
+
     setError(null);
     setSuccess(null);
   };
@@ -575,12 +628,25 @@ export default function AssetsManagementPage() {
     setEditingJammerRfMinMhz("");
     setEditingJammerRfMaxMhz("");
     setEditingJammerSecurityClassification("");
+
+    setEditingPidsIpAddress("");
+    setEditingPidsUnitId("");
+    setEditingPidsExcelFile(null);
+
+    setError(null);
   };
 
   const handleSaveAsset = async (assetId: string) => {
-    if (!validateRequired([editingName, editingLatitude, editingLongitude])) {
-      setError("Name, Lat, and Long are mandatory.");
-      return;
+    if (isPidsSelected) {
+      if (!validateRequired([editingName, editingPidsIpAddress, editingPidsUnitId])) {
+        setError("Name, IP Address, and Unit ID are mandatory for PIDS Node.");
+        return;
+      }
+    } else {
+      if (!validateRequired([editingName, editingLatitude, editingLongitude])) {
+        setError("Name, Lat, and Long are mandatory.");
+        return;
+      }
     }
 
     if (isDirectionFinderSelected) {
@@ -623,24 +689,18 @@ export default function AssetsManagementPage() {
         setError("Jammer fields are mandatory.");
         return;
       }
-    } else if (!validateRequired([editingHeightM, editingBearingDeg, editingFovDeg])) {
-      setError("Height, Bearing, and FOV are mandatory for C2 Node.");
-      return;
-    }
-      else if (
-      !isRadarSelected &&
-      !validateRequired([
-        editingHeightM,
-        editingBearingDeg,
-        editingFovDeg,
-      ])
-    ) {
+    } else if (isC2Selected && !validateRequired([editingHeightM, editingBearingDeg, editingFovDeg])) {
       setError("Height, Bearing, and FOV are mandatory for C2 Node.");
       return;
     }
 
-    if (!validateRequired([editingRangeM])) {
+    if (!isVehicleSelected && !isSignalAnalyzerSelected && !isRadarSelected && !isPidsSelected && !validateRequired([editingRangeM])) {
       setError("Circle Range (km) is mandatory.");
+      return;
+    }
+
+    if (isRadarSelected && !validateRequired([editingRangeM])) {
+      setError("Circle Range (km) is mandatory for Radar.");
       return;
     }
 
@@ -652,14 +712,32 @@ export default function AssetsManagementPage() {
       await updateAsset(assetId, {
         name: editingName.trim(),
         type: assetType,
-        status: (isC2Selected || isRadarSelected) ? editingC2Status : "ACTIVE",
+        status: (isC2Selected || isRadarSelected || isPidsSelected) ? editingC2Status : "ACTIVE",
         latitude: Number(editingLatitude),
         longitude: Number(editingLongitude),
         height_m: isC2Selected ? Number(editingHeightM) : undefined,
-        range_m: kmInputToMeters(editingRangeM),
+        range_m: isSignalAnalyzerSelected || isPidsSelected ? undefined : kmInputToMeters(editingRangeM),
         bearing_deg: isC2Selected ? Number(editingBearingDeg) : undefined,
         fov_deg: isC2Selected ? Number(editingFovDeg) : undefined,
+        ip_address: isPidsSelected ? editingPidsIpAddress : undefined,
+        port: isPidsSelected ? 849 + Number(editingPidsUnitId) : undefined,
       });
+
+      if (isPidsSelected && editingPidsExcelFile) {
+        try {
+          const { default: api } = await import("../../api/axios");
+          const formData = new FormData();
+          formData.append("file", editingPidsExcelFile);
+          
+          await api.post(`/api/pids/map-config/upload?asset_id=${assetId}`, formData, {
+            headers: {
+              "Content-Type": "multipart/form-data",
+            },
+          });
+        } catch (error) {
+          throw new Error("Failed to upload updated PIDS excel configuration.");
+        }
+      }
 
       if (isDirectionFinderSelected) {
         const existingProfile = directionFinderProfileByAssetId[assetId];
@@ -812,7 +890,7 @@ export default function AssetsManagementPage() {
   const primaryBtn = (themeArg: any): React.CSSProperties => ({
     border: "none",
     borderRadius: themeArg.radius.md,
-    background: themeArg.colors.primary,
+    background: theme.colors.primary,
     color: "#fff",
     padding: "10px 16px",
     cursor: "pointer",
@@ -821,7 +899,7 @@ export default function AssetsManagementPage() {
   const secondaryBtn = (themeArg: any): React.CSSProperties => ({
     border: `1px solid ${themeArg.colors.border}`,
     borderRadius: themeArg.radius.md,
-    background: themeArg.colors.surface,
+    background: theme.colors.surface,
     padding: "10px 16px",
     cursor: "pointer",
   });
@@ -889,9 +967,13 @@ export default function AssetsManagementPage() {
             >
               {/* COMMON FIELDS */}
               <FloatingInput label="Name*" value={name} onChange={(e: any) => setName(e.target.value)} />
-              <FloatingInput type="number" label="Latitude*" value={latitude} onChange={(e: any) => setLatitude(e.target.value)} />
-              <FloatingInput type="number" label="Longitude*" value={longitude} onChange={(e: any) => setLongitude(e.target.value)} />
-              {!isSignalAnalyzerSelected && (
+              {!isPidsSelected && (
+                <>
+                  <FloatingInput type="number" label="Latitude*" value={latitude} onChange={(e: any) => setLatitude(e.target.value)} />
+                  <FloatingInput type="number" label="Longitude*" value={longitude} onChange={(e: any) => setLongitude(e.target.value)} />
+                </>
+              )}
+              {!isSignalAnalyzerSelected && !isPidsSelected && (
                 <FloatingInput type="number" label="Circle Range (km)*" value={rangeM} onChange={(e: any) => setRangeM(e.target.value)} />
               )}
 
@@ -965,6 +1047,34 @@ export default function AssetsManagementPage() {
                 </>
               )}
 
+              {/* PIDS NODE */}
+              {isPidsSelected && (
+                <>
+                  <FloatingInput label="IP Address*" value={pidsIpAddress} onChange={(e: any) => setPidsIpAddress(e.target.value)} />
+                  <FloatingInput type="number" label="Unit ID (1-10)*" value={pidsUnitId} onChange={(e: any) => setPidsUnitId(e.target.value)} />
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <label style={{ fontSize: 12, color: theme.colors.textSecondary, marginLeft: 12 }}>
+                      Map Configuration (Excel)*
+                    </label>
+                    <input
+                      type="file"
+                      accept=".xlsx,.xls"
+                      onChange={(e) => {
+                        if (e.target.files && e.target.files.length > 0) {
+                          setPidsExcelFile(e.target.files[0]);
+                        }
+                      }}
+                      style={{
+                        padding: "8px 12px",
+                        border: `1px solid ${theme.colors.border}`,
+                        borderRadius: theme.radius.sm,
+                        background: theme.colors.surface,
+                      }}
+                    />
+                  </div>
+                </>
+              )}
+
                  {/* ===================== RADAR ===================== */}
               {isRadarSelected && (
                 <>
@@ -976,7 +1086,7 @@ export default function AssetsManagementPage() {
               )}
 
               {/* C2 NODE */}
-              {!isDirectionFinderSelected && !isJammerSelected && !isVehicleSelected && !isSignalAnalyzerSelected && (
+              {!isDirectionFinderSelected && !isJammerSelected && !isVehicleSelected && !isSignalAnalyzerSelected && !isPidsSelected && (
                 <>
                   <select value={c2Status} onChange={(e) => setC2Status(e.target.value)}>
                     <option value="ACTIVE">ACTIVE</option>
@@ -1048,9 +1158,21 @@ export default function AssetsManagementPage() {
                 <thead style={{ background: theme.colors.surface }}>
                   <tr>
                     <th style={thStyle(theme)}>Name</th>
-                    <th style={thStyle(theme)}>Lat</th>
-                    <th style={thStyle(theme)}>Long</th>
-                    {!isSignalAnalyzerSelected && <th style={thStyle(theme)}>Circle Range (km)</th>}
+                    {!isPidsSelected && (
+                      <>
+                        <th style={thStyle(theme)}>Lat</th>
+                        <th style={thStyle(theme)}>Long</th>
+                      </>
+                    )}
+                    {!isSignalAnalyzerSelected && !isPidsSelected && <th style={thStyle(theme)}>Circle Range (km)</th>}
+
+                    {isPidsSelected && (
+                      <>
+                        <th style={thStyle(theme)}>IP Address</th>
+                        <th style={thStyle(theme)}>Port</th>
+                        <th style={thStyle(theme)}>Status</th>
+                      </>
+                    )}
 
                     {isDirectionFinderSelected ? (
                       <>
@@ -1086,14 +1208,14 @@ export default function AssetsManagementPage() {
                         <th style={thStyle(theme)}>Status</th>
                         <th style={thStyle(theme)}>Operator ID</th>
                       </>
-                    ) : (
+                    ) : !isPidsSelected && !isVehicleSelected ? (
                       <>
                         <th style={thStyle(theme)}>Status</th>
                         <th style={thStyle(theme)}>Height</th>
                         <th style={thStyle(theme)}>Bearing</th>
                         <th style={thStyle(theme)}>FOV</th>
                       </>
-                    )}
+                    ) : null}
 
                     <th style={thStyle(theme)}>Actions</th>
                   </tr>
@@ -1103,10 +1225,22 @@ export default function AssetsManagementPage() {
                   {filteredAssets.map((asset) => (
                     <tr key={asset.id} style={{ borderTop: `1px solid ${theme.colors.border}` }}>
                       <td style={tdStyle(theme)}>{asset.name}</td>
-                      <td style={tdStyle(theme)}>{asset.latitude}</td>
-                      <td style={tdStyle(theme)}>{asset.longitude}</td>
-                      {!isSignalAnalyzerSelected && (
+                      {!isPidsSelected && (
+                        <>
+                          <td style={tdStyle(theme)}>{asset.latitude}</td>
+                          <td style={tdStyle(theme)}>{asset.longitude}</td>
+                        </>
+                      )}
+                      {!isSignalAnalyzerSelected && !isPidsSelected && (
                         <td style={tdStyle(theme)}>{asset.range_m && asset.range_m > 0 ? (asset.range_m / 1000).toFixed(2) : "-"}</td>
+                      )}
+                      
+                      {isPidsSelected && (
+                        <>
+                          <td style={tdStyle(theme)}>{asset.ip_address ?? "-"}</td>
+                          <td style={tdStyle(theme)}>{asset.port ?? "-"}</td>
+                          <td style={tdStyle(theme)}>{asset.status ?? "ACTIVE"}</td>
+                        </>
                       )}
 
                       {isDirectionFinderSelected && (
@@ -1149,7 +1283,7 @@ export default function AssetsManagementPage() {
                         </>
                       )}
 
-                      {isC2Selected && (
+                      {!isDirectionFinderSelected && !isJammerSelected && !isSignalAnalyzerSelected && !isPidsSelected && !isVehicleSelected && (
                         <>
                           <td style={tdStyle(theme)}>{asset.status}</td>
                           <td style={tdStyle(theme)}>{(asset as any).height_m ?? "-"}</td>
@@ -1189,11 +1323,38 @@ export default function AssetsManagementPage() {
               <h3>Edit Asset</h3>
               <div style={formGrid}>
                 <FloatingInput value={editingName} onChange={(e: any) => setEditingName(e.target.value)} label="Name*" />
-                <FloatingInput value={editingLatitude} onChange={(e: any) => setEditingLatitude(e.target.value)} label="Lat*" type="number" />
-                <FloatingInput value={editingLongitude} onChange={(e: any) => setEditingLongitude(e.target.value)} label="Long*" type="number" />
+                {!isPidsSelected && (
+                  <>
+                    <FloatingInput value={editingLatitude} onChange={(e: any) => setEditingLatitude(e.target.value)} label="Lat*" type="number" />
+                    <FloatingInput value={editingLongitude} onChange={(e: any) => setEditingLongitude(e.target.value)} label="Long*" type="number" />
+                  </>
+                )}
                 {/* <FloatingInput value={editingRangeM} onChange={(e: any) => setEditingRangeM(e.target.value)} label="Range*" /> */}
-                {!isSignalAnalyzerSelected && (
+                {!isSignalAnalyzerSelected && !isPidsSelected && (
                   <FloatingInput value={editingRangeM} onChange={(e: any) => setEditingRangeM(e.target.value)} label="Circle Range (km)*" />
+                )}
+
+                {isPidsSelected && (
+                  <>
+                    <FloatingInput value={editingPidsIpAddress} onChange={(e: any) => setEditingPidsIpAddress(e.target.value)} label="IP Address*" />
+                    <FloatingInput value={editingPidsUnitId} onChange={(e: any) => setEditingPidsUnitId(e.target.value)} label="Unit ID (1-10)*" />
+                    <select value={editingC2Status} onChange={(e) => setEditingC2Status(e.target.value)}
+                      style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface }}>
+                      <option value="ACTIVE">ACTIVE</option>
+                      <option value="INACTIVE">INACTIVE</option>
+                    </select>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.8rem", color: theme.colors.textMuted, marginBottom: theme.spacing.xs }}>
+                        Update Map Configuration (Excel)
+                      </label>
+                      <input
+                        type="file"
+                        accept=".xlsx, .xls"
+                        onChange={(e) => setEditingPidsExcelFile(e.target.files ? e.target.files[0] : null)}
+                        style={{ padding: theme.spacing.sm, border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.md, width: "100%", background: theme.colors.surface }}
+                      />
+                    </div>
+                  </>
                 )}
 
                 {/* DIRECTION FINDER */}

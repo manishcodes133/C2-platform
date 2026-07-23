@@ -112,6 +112,7 @@ class AlertRead(BaseModel):
     created_at: datetime | None = None
     latitude: float | None = None
     longitude: float | None = None
+    other: dict | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

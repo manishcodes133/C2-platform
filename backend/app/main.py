@@ -186,7 +186,6 @@ app.include_router(vms_router)
 # PIDS Module — Senstar Network Manager Interface
 from app.modules.pids import models as _pids_models  # noqa: F401 — register tables
 from app.modules.pids.api.router import router as pids_router
-from app.modules.pids.runtime import get_runtime as get_pids_runtime
 app.include_router(pids_router)
 
 
@@ -863,13 +862,6 @@ async def startup_services() -> None:
         except Exception as exc2:
             print(f"[STARTUP] Fallback ingestion start failed: {exc2}")
 
-    # PIDS — Senstar Network Manager Interface TCP client
-    try:
-        await get_pids_runtime().start()
-        print("[STARTUP] PIDS runtime started")
-    except Exception as exc:
-        print(f"[STARTUP] PIDS runtime start failed: {exc}")
-
 
 # @app.on_event("startup")
 # async def startup_services() -> None:
@@ -895,10 +887,6 @@ async def shutdown_services() -> None:
     stop_monitor()
     stop_writer()
     stop_simulator_client()
-    try:
-        await get_pids_runtime().stop()
-    except Exception as exc:                                # noqa: BLE001
-        print(f"[SHUTDOWN] PIDS runtime stop failed: {exc}")
     try:
         from app.modules.pids.protocol.tracer import clear_trace_log
         clear_trace_log()

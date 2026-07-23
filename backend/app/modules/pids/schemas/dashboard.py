@@ -13,6 +13,7 @@ class KPIStat(BaseModel):
     trend: str | None = None      # "up" | "down" | "flat" | None
     delta: int | None = None
     tone: str = "neutral"         # "healthy" | "warning" | "critical" | "neutral"
+    tooltip: str | None = None
 
 
 class DashboardSummary(BaseModel):
