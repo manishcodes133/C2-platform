@@ -9,9 +9,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DroneTarget } from "../useAntiDroneData";
 
-const WS_BASE = typeof window !== "undefined"
-  ? `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1" ? `${window.location.hostname}:8000` : window.location.host}`
-  : "ws://localhost:8000";
+import { getWsUrl } from "../../../utils/url";
+const WS_BASE = getWsUrl("");
 
 export const RADAR_COLORS: Record<string, string> = {
   RADAR_1: "#00E5FF",

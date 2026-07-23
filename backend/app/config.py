@@ -126,13 +126,16 @@ class Settings(BaseSettings):
             )
 
         # Guard: reject Docker-internal hostnames — backend runs on host machine
-        for bad in ("@c2_postgres:", "@postgres:", "@db:"):
-            if bad in self.DATABASE_URL:
-                raise ValueError(
-                    f"DATABASE_URL contains Docker-internal hostname {bad!r}. "
-                    "The backend runs on the host machine — use @localhost:5432 instead.\n"
-                    "Fix backend/.env: DATABASE_URL=postgresql+asyncpg://c2user:postgres@localhost:5432/c2db"
-                )
+        import os
+        is_docker = os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
+        if not is_docker:
+            for bad in ("@c2_postgres:", "@postgres:", "@db:"):
+                if bad in self.DATABASE_URL:
+                    raise ValueError(
+                        f"DATABASE_URL contains Docker-internal hostname {bad!r}. "
+                        "The backend runs on the host machine — use @localhost:5432 instead.\n"
+                        "Fix backend/.env: DATABASE_URL=postgresql+asyncpg://c2user:postgres@localhost:5432/c2db"
+                    )
 
         return self
 

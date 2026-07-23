@@ -47,9 +47,8 @@ export interface RadarEvent {
 
 export type WsStatus = "offline" | "connecting" | "live" | "error";
 
-const WS_BASE = (typeof window !== "undefined" && window.location.hostname !== "localhost")
-  ? `ws://${window.location.host}`
-  : "ws://localhost:8000";
+import { getWsUrl } from "../../../utils/url";
+const WS_BASE = getWsUrl("");
 
 function fusionToTrack(ft: Record<string, unknown>, prev?: RadarTrack): RadarTrack {
   const lat = (ft.lat as number) ?? 0;

@@ -11,12 +11,8 @@ const C = { bg: "var(--ad-panel)", border: "var(--ad-border)", cyan: "var(--ad-a
 const FREQ_COLOR: Record<string, string> = { "2.4GHz": "#fbbf24", "5.8GHz": "#f97316", "900MHz": "#a78bfa", "433MHz": "#34d399", "OTHER": "#8ba3c0" };
 const TYPE_COLOR: Record<string, string> = { DRONE: "#ef4444", WIFI: "#4ade80", BLUETOOTH: "#60a5fa", UNKNOWN: "#8ba3c0" };
 
-const WS_URL = (() => {
-  const base = (typeof window !== "undefined" && window.location.hostname !== "localhost")
-    ? `ws://${window.location.host}`
-    : "ws://localhost:8000";
-  return `${base}/anti-drone/ws/rf`;
-})();
+import { getWsUrl } from "../../utils/url";
+const WS_URL = getWsUrl("/anti-drone/ws/rf");
 
 interface Props {
   targets: DroneTarget[];

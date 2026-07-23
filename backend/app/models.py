@@ -364,6 +364,28 @@ class ElectricFenceProfile(Base):
 
     asset = relationship("Asset", backref="electric_fence_profile")
 
+class ElectricFenceFencePath(Base):
+    __tablename__ = "electric_fence_paths"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False, unique=True)
+
+    # Fixed reference points (always known, never ambiguous)
+    start_lat = Column(Float, nullable=False)
+    start_lon = Column(Float, nullable=False)
+    end_lat = Column(Float, nullable=False)
+    end_lon = Column(Float, nullable=False)
+
+    # Single source of truth for rendering + future edits.
+    # Ordered list from start -> end, including all mid-points, each with a stable id:
+    # [{"id": "pt_...", "lat": .., "lon": ..}, ...]
+    ordered_points = Column(JSONB, nullable=False, default=list)
+
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    asset = relationship("Asset", backref="electric_fence_path")
+
 class ElectricFenceStatus(Base):
     __tablename__ = "electric_fence_status"
     asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id"), primary_key=True)

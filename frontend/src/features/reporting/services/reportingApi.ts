@@ -2,8 +2,8 @@
   DashboardFilters,
   ReportingDashboardResponse,
 } from "../types/reporting.types";
- 
-const API_BASE_URL = "http://localhost:8000";
+ import { getHttpUrl } from "../../../utils/url";
+const API_BASE_URL = getHttpUrl("");
  
 /* ================= AUTH HEADERS ================= */
  

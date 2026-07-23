@@ -13,15 +13,9 @@
  * Note: This panel monitors the EXTERNAL simulator client, not the internal one.
  * The external simulator runs as a TCP server on port 9100.
  */
-import React, { useCallback, useEffect, useRef, useState } from "react";
-
-const WS_BASE = (typeof window !== "undefined" && window.location.hostname !== "localhost")
-  ? `ws://${window.location.host}`
-  : "ws://localhost:8000";
-
-const API_BASE = (typeof window !== "undefined" && window.location.hostname !== "localhost")
-  ? ""
-  : "http://localhost:8000";
+import { getWsUrl, getHttpUrl } from "../../../utils/url";
+const WS_BASE = getWsUrl("");
+const API_BASE = getHttpUrl("");
 
 interface SimClientStatus {
   connected:         boolean;

@@ -1,6 +1,7 @@
 import { Alert } from "../types/alert.types";
 
-const WS_URL = "ws://localhost:8000/ws"; // adjust if your backend uses different path
+import { getWsUrl } from "../../../utils/url";
+const WS_URL = getWsUrl("/ws"); // adjust if your backend uses different path
 
 export const connectAlertSocket = (onMessage: (a: Alert) => void) => {
   const socket = new WebSocket(WS_URL);

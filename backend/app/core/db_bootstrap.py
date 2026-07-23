@@ -21,6 +21,11 @@ SCHEMA_PATCH_STATEMENTS = [
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS bearing_deg DOUBLE PRECISION",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS fov_deg DOUBLE PRECISION",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS device_code VARCHAR(100)",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS signal_source VARCHAR(255)",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS frequency DOUBLE PRECISION",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS ip_address VARCHAR(64)",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS port INTEGER",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS operator_id INTEGER",
     # Ensure the proper full UNIQUE constraint exists (not a partial index).
     # ON CONFLICT (device_code) requires a full constraint, not a partial index.
     "ALTER TABLE assets ADD CONSTRAINT IF NOT EXISTS uq_assets_device_code UNIQUE (device_code)",
@@ -83,11 +88,15 @@ SCHEMA_PATCH_STATEMENTS = [
     "INSERT INTO permissions (resource, action, scope) VALUES ('electric_fence','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'ADMIN' AND (p.resource, p.action) IN (('electric_fence','read'),('electric_fence','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
     "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'OPERATOR' AND (p.resource, p.action) IN (('electric_fence','read'),('electric_fence','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
+    "INSERT INTO permissions (resource, action, scope) VALUES ('electric_fence_path','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
+    "INSERT INTO permissions (resource, action, scope) VALUES ('electric_fence_path','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
+    "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'ADMIN' AND (p.resource, p.action) IN (('electric_fence_path','read'),('electric_fence_path','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
+    "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'OPERATOR' AND (p.resource, p.action) IN (('electric_fence_path','read')) ON CONFLICT (role_id, permission_id) DO NOTHING",
 ]
 
 
 async def bootstrap_database(conn: AsyncConnection) -> None:
-    # await conn.run_sync(Base.metadata.create_all)
+    await conn.run_sync(Base.metadata.create_all)
     try:
         await _apply_schema_patches(conn)
     except Exception as exc:
