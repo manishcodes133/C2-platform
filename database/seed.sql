@@ -183,37 +183,82 @@ VALUES
         ST_GeogFromText('SRID=4326;POINT(77.5720 12.9750)')
     ),
     -- ADDED: Vehicle assets
-    (
-        'Armored Unit 01',
-        'VEHICLE_ARMORED',
-        'ACTIVE',
-        ST_GeogFromText('SRID=4326;POINT(77.6050 12.9720)')
-    ),
-    (
-        'Patrol Car 01',
-        'VEHICLE_PATROL',
-        'ACTIVE',
-        ST_GeogFromText('SRID=4326;POINT(77.6120 12.9680)')
-    ),
-    (
-        'Truck Unit 01',
-        'VEHICLE_TRUCK',
-        'ACTIVE',
-        ST_GeogFromText('SRID=4326;POINT(77.5980 12.9650)')
-    ),
-    (
-        'Medical Unit 01',
-        'VEHICLE_MEDICAL',
-        'ACTIVE',
-        ST_GeogFromText('SRID=4326;POINT(77.5900 12.9710)')
-    ),
-    (
-        'Convoy Lead 01',
-        'VEHICLE_CONVOY',
-        'ACTIVE',
-        ST_GeogFromText('SRID=4326;POINT(77.6200 12.9740)')
-    )
+    -- (
+    --     'Armored Unit 01',
+    --     'VEHICLE_ARMORED',
+    --     'ACTIVE',
+    --     ST_GeogFromText('SRID=4326;POINT(77.6050 12.9720)')
+    -- ),
+    -- (
+    --     'Patrol Car 01',
+    --     'VEHICLE_PATROL',
+    --     'ACTIVE',
+    --     ST_GeogFromText('SRID=4326;POINT(77.6120 12.9680)')
+    -- ),
+    -- (
+    --     'Truck Unit 01',
+    --     'VEHICLE_TRUCK',
+    --     'ACTIVE',
+    --     ST_GeogFromText('SRID=4326;POINT(77.5980 12.9650)')
+    -- ),
+    -- (
+    --     'Medical Unit 01',
+    --     'VEHICLE_MEDICAL',
+    --     'ACTIVE',
+    --     ST_GeogFromText('SRID=4326;POINT(77.5900 12.9710)')
+    -- ),
+    -- (
+    --     'Convoy Lead 01',
+    --     'VEHICLE_CONVOY',
+    --     'ACTIVE',
+    --     ST_GeogFromText('SRID=4326;POINT(77.6200 12.9740)')
+    -- )
 -- CHANGES END
+ON CONFLICT (name) DO NOTHING;
+
+INSERT INTO assets (
+    device_code,
+    name,
+    type,
+    status,
+    location
+)
+VALUES
+(
+    'ARMR-01',
+    'Armored Unit 01',
+    'VEHICLE_ARMORED',
+    'ACTIVE',
+    ST_GeogFromText('SRID=4326;POINT(77.6050 12.9720)')
+),
+(
+    'PTL-01',
+    'Patrol Car 01',
+    'VEHICLE_PATROL',
+    'ACTIVE',
+    ST_GeogFromText('SRID=4326;POINT(77.6120 12.9680)')
+),
+(
+    'TRK-01',
+    'Truck Unit 01',
+    'VEHICLE_TRUCK',
+    'ACTIVE',
+    ST_GeogFromText('SRID=4326;POINT(77.5980 12.9650)')
+),
+(
+    'MED-01',
+    'Medical Unit 01',
+    'VEHICLE_MEDICAL',
+    'ACTIVE',
+    ST_GeogFromText('SRID=4326;POINT(77.5900 12.9710)')
+),
+(
+    'CNVY-01',
+    'Convoy Lead 01',
+    'VEHICLE_CONVOY',
+    'ACTIVE',
+    ST_GeogFromText('SRID=4326;POINT(77.6200 12.9740)')
+);
 ON CONFLICT (name) DO NOTHING;
 
 -- ============================================================

@@ -1,13 +1,14 @@
-import React from "react";
+import React, { useState } from "react";
 import { useTheme } from "../../context/ThemeContext";
  
 interface Props {
-  assets: any[];
+   assets: any[];
   selectedAssetId: string | null;
   setSelectedAssetId: (id: string) => void;
- 
+
+onAssetClick?: (asset: any | null) => void;
+
   nodeHealthList: any[];
- 
   jammerLifecycleByAssetId: Record<string, string>;
   jammerTreeControlByAssetId: Record<string, any>;
   setJammerTreeControlField: any;
@@ -15,12 +16,13 @@ interface Props {
 }
  
 export default function AssetDetailsPanel({
-  assets,
-  selectedAssetId,
-  setSelectedAssetId,
-  nodeHealthList,
-}: Props)
- 
+   assets,
+    selectedAssetId,
+    setSelectedAssetId,
+    nodeHealthList,
+    onAssetClick,
+}: Props) 
+
 {
      const { theme } = useTheme();
   const selectedAsset =
@@ -59,23 +61,23 @@ return (
       height: "100%",
       display: "flex",
       flexDirection: "column",
- 
+
       background: theme.colors.surface,
- 
+
       backdropFilter: "blur(25px)",
       WebkitBackdropFilter: "blur(25px)",
- 
+
       borderLeft: `1px solid ${theme.colors.border}`,
- 
+
       fontFamily: theme.typography.fontFamily,
- 
+
       color: theme.colors.textPrimary,
- 
+
       boxShadow:
         theme.mode === "dark"
           ? "0 12px 40px rgba(0,0,0,.35)"
           : "0 10px 25px rgba(0,0,0,.08)",
- 
+
       overflow: "hidden",
  
       transition: "all .3s ease",
@@ -86,15 +88,15 @@ return (
     <div
       style={{
         padding: 18,
- 
+
         background: `linear-gradient(
           135deg,
           ${theme.colors.primary}30,
           ${theme.colors.surface}
         )`,
- 
+
         backdropFilter: "blur(20px)",
- 
+
         borderBottom: `1px solid ${theme.colors.border}`,
       }}
     >
@@ -115,7 +117,7 @@ return (
           >
             Asset Details
           </div>
- 
+
           <div
             style={{
               fontSize: 12,
@@ -126,7 +128,7 @@ return (
             Tracking {assets.length} Assets
           </div>
         </div>
- 
+
         <div
           style={{
             padding: "5px 12px",
@@ -142,9 +144,9 @@ return (
         </div>
       </div>
     </div>
- 
+
     {/* ================= ASSET LIST ================= */}
- 
+
     <div
       style={{
         padding: 16,
@@ -162,7 +164,7 @@ return (
       >
         ASSETS
       </div>
- 
+
       <div
         style={{
           display: "flex",
@@ -175,31 +177,41 @@ return (
       >
         {assets.map((asset) => {
           const active = asset.id === selectedAsset?.id;
- 
+
+       
+
           return (
             <div
               key={asset.id}
-              onClick={() => setSelectedAssetId(asset.id)}
-              style={{
+onClick={() => {
+    if (selectedAssetId === asset.id) {
+        setSelectedAssetId(null);
+        onAssetClick?.(null);
+        return;
+    }
+
+    setSelectedAssetId(asset.id);
+    onAssetClick?.(asset);
+}}         style={{
                 padding: "13px 14px",
                 borderRadius: 16,
                 cursor: "pointer",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
- 
+
                 background: active
                   ? `linear-gradient(135deg,${theme.colors.primary},${theme.colors.surface})`
                   : theme.colors.surfaceAlt,
- 
+
                 border: `1px solid ${theme.colors.border}`,
- 
+
                 backdropFilter: "blur(15px)",
- 
+
                 boxShadow: active
                   ? `0 10px 30px ${theme.colors.primary}33`
                   : "0 5px 15px rgba(0,0,0,.08)",
- 
+
                 transition: "all .25s ease",
               }}
             >
@@ -215,7 +227,7 @@ return (
                 >
                   {asset.name}
                 </div>
- 
+
                 <div
                   style={{
                     marginTop: 4,
@@ -228,24 +240,24 @@ return (
                   {asset.type}
                 </div>
               </div>
- 
+
               <div
                 style={{
                   padding: "5px 10px",
                   borderRadius: 30,
                   fontSize: 10,
                   fontWeight: 900,
- 
+
                   background:
                     asset.status === "ACTIVE"
                       ? "rgba(34,197,94,.18)"
                       : "rgba(239,68,68,.18)",
- 
+
                   border:
                     asset.status === "ACTIVE"
                       ? "1px solid rgba(34,197,94,.35)"
                       : "1px solid rgba(239,68,68,.35)",
- 
+
                   color:
                     asset.status === "ACTIVE"
                       ? theme.colors.success
@@ -259,9 +271,9 @@ return (
         })}
       </div>
     </div>
- 
+
     {/* ================= DETAILS ================= */}
- 
+
     {selectedAsset && (
       <div
         style={{
@@ -275,17 +287,17 @@ return (
           style={{
             padding: 18,
             borderRadius: 20,
- 
+
             background: `linear-gradient(
               135deg,
               ${theme.colors.surface},
               ${theme.colors.primary}
             )`,
- 
+
             border: `1px solid ${theme.colors.border}`,
- 
+
             backdropFilter: "blur(20px)",
- 
+
             boxShadow: "0 15px 35px rgba(0,0,0,.2)",
           }}
         >
@@ -298,7 +310,7 @@ return (
           >
             {selectedAsset.name}
           </div>
- 
+
           <div
             style={{
               marginTop: 8,
@@ -310,7 +322,7 @@ return (
             ID : {selectedAsset.id}
           </div>
         </div>
- 
+
         <div
           style={{
             marginTop: 20,
@@ -322,7 +334,7 @@ return (
         >
           ASSET INFORMATION
         </div>
- 
+
         <div
           style={{
             marginTop: 12,
@@ -361,15 +373,15 @@ return (
                 display: "grid",
                 gridTemplateColumns: "110px 1fr",
                 alignItems: "center",
- 
+
                 padding: "12px 14px",
- 
+
                 borderRadius: 14,
- 
+
                 background: theme.colors.surfaceAlt,
- 
+
                 border: `1px solid ${theme.colors.border}`,
- 
+
                 backdropFilter: "blur(15px)",
               }}
             >
@@ -382,7 +394,7 @@ return (
               >
                 {label}
               </div>
- 
+
               <div
                 style={{
                   textAlign: "right",
@@ -396,20 +408,20 @@ return (
             </div>
           ))}
         </div>
- 
+
         {nodeHealth && (
           <div
             style={{
               marginTop: 18,
- 
+
               padding: 16,
- 
+
               borderRadius: 18,
- 
+
               background: `${theme.colors.primary}15`,
- 
+
               border: `1px solid ${theme.colors.primary}55`,
- 
+
               backdropFilter: "blur(15px)",
             }}
           >
@@ -423,7 +435,7 @@ return (
             >
               🟢 NODE HEALTH
             </div>
- 
+
             <div
               style={{
                 color: theme.colors.textPrimary,
@@ -432,7 +444,7 @@ return (
             >
               Online : <b>{nodeHealth.online ? "YES" : "NO"}</b>
             </div>
- 
+
             <div
               style={{
                 color: theme.colors.textPrimary,
@@ -441,7 +453,7 @@ return (
             >
               CPU : <b>{nodeHealth.metrics?.cpu ?? "--"}%</b>
             </div>
- 
+
             <div
               style={{
                 color: theme.colors.textPrimary,
