@@ -34,7 +34,7 @@ import {
   Camera,
 } from 'lucide-react';
 import mpegts from 'mpegts.js';
-import type { Player as MpegtsPlayer } from 'mpegts.js';
+import  type { Player as MpegtsPlayer } from 'mpegts.js';
 import { useTheme } from '../../../context/ThemeContext';
 
 interface PlaybackPlayerProps {
