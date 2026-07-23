@@ -94,7 +94,7 @@ class Asset(Base):
     port = Column(Integer, nullable=True, index=True)
     operator_id = Column(Integer, nullable=True, index=True)
 
-    device_code = Column(String, unique=True, nullable=True, index=True)
+    device_code = Column(String, nullable=True, index=True)
 
     location = Column(Geography("POINT", srid=4326))
     height_m = Column(Float)
