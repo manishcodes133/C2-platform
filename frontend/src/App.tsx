@@ -15,6 +15,7 @@ const OperatorAlertsPage = lazy(() => import("./pages/operator/OperatorAlertsPag
 const OperatorSMSPage = lazy(() => import("./pages/operator/OperatorSMSPage"));
 const OperatorTcpClientPage = lazy(() => import("./pages/operator/OperatorTcpClientPage"));
 const OperatorSignalAnalyzerPage = lazy(() => import("./pages/operator/OperatorSignalAnalyzer"));
+const OperatorSignalView = lazy(() => import("./pages/operator/OperatorSignalView"));
 const ReportingCenterPage = lazy(() => import("./pages/ReportingCenterPage"));
 const CrfsLivePage = lazy(() => import("./pages/CrfsLivePage"));
 const JammerControlPage = lazy(() => import("./pages/JammerControlPage"));
@@ -347,6 +348,15 @@ export default function App() {
               element={
                 <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                   <OperatorSignalAnalyzerPage />
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/operator/signal-view"
+              element={
+                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                  <OperatorSignalView />
                 </ProtectedRoute>
               }
             />

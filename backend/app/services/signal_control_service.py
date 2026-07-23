@@ -1,3 +1,10 @@
+"""
+Signal Control Service
+
+Central manager for real-time signal state, receiver sessions, and FFT spectrum caching.
+Provides thread-safe in-memory storage for live Decodio FFT frames.
+"""
+
 import asyncio
 import logging
 import math
@@ -5,7 +12,7 @@ import random
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Dict, List, Optional
 
 from app.core.signal_stream_hub import signal_stream_hub
 from app.database import AsyncSessionLocal
@@ -21,7 +28,7 @@ from app.schemas import SpectrumData
 logger = logging.getLogger(__name__)
 
 
-def _signal_strength_label(power_dbm: float | None) -> str:
+def _signal_strength_label(power_dbm: Optional[float]) -> str:
     if power_dbm is None:
         return "Medium"
     if power_dbm >= -40.0:
@@ -31,34 +38,26 @@ def _signal_strength_label(power_dbm: float | None) -> str:
     return "Medium"
 
 
-def _create_stream_samples(sample_rate: float = 1024.0, chunk_size: int = 1024) -> list[float]:
-    """Generate more realistic RF signal samples with modulation characteristics."""
-    # Simulate realistic RF signal by using varied frequencies and modulation
-    # Frequencies in normalized units (relative to sample_rate)
-    carrier_freqs = [0.1, 0.15, 0.2]  # Multiple carriers for realistic spectrum
+def _create_stream_samples(sample_rate: float = 1024.0, chunk_size: int = 1024) -> List[float]:
+    """Generate realistic RF signal samples with modulation characteristics."""
+    carrier_freqs = [0.1, 0.15, 0.2]
     amplitudes = [0.8, 0.5, 0.3]
     noise_level = 0.1
     
-    samples: list[float] = []
+    samples: List[float] = []
     now = time.time()
     
     for index in range(chunk_size):
         t = now + index / sample_rate
         value = 0.0
         
-        # Add multiple frequency components for realistic spectrum
         for freq, amp in zip(carrier_freqs, amplitudes):
-            # Use more realistic phase transitions (like FSK/PSK)
             phase = 2 * math.pi * freq * t + random.uniform(-math.pi * 0.1, math.pi * 0.1)
             value += amp * math.sin(phase)
         
-        # Add amplitude modulation envelope
         envelope = 0.5 + 0.3 * math.sin(2 * math.pi * 0.05 * t)
         value *= envelope
-        
-        # Add realistic noise
         value += (random.random() - 0.5) * noise_level
-        
         samples.append(value)
     
     return samples
@@ -68,18 +67,13 @@ async def _persist_stream_record(
     source_id: str,
     spectrum: SpectrumData,
     sample_count: int,
-    samples: list[float],
+    samples: List[float],
     device_type: str = "STREAM",
 ) -> None:
     """Persist streaming signal record with real frequency and modulation detection."""
-    # Extract realistic frequency from spectrum
     frequency = _extract_peak_frequency_hz(spectrum, sample_rate=1024.0)
     power = float(max(spectrum.powers)) if spectrum.powers else 0.0
-    
-    # Detect modulation type from spectrum and samples
     modulation = _detect_modulation(spectrum, samples)
-    
-    # Use modulation as classification for stream records
     classification = modulation if modulation != "UNKNOWN" else "STREAM"
 
     async with AsyncSessionLocal() as db:
@@ -124,7 +118,6 @@ async def _persist_stream_record(
             await db.commit()
             await db.refresh(analyzer)
 
-            # Broadcast the signal record to WebSockets
             from app.schemas import SignalAnalyzerResponse
             try:
                 response_data = SignalAnalyzerResponse.model_validate(analyzer).model_dump(mode="json")
@@ -146,18 +139,49 @@ class SignalControlState:
         self.stream_running = False
         self.wav_state = "idle"
         self.live_connected = False
-        self._stream_task: asyncio.Task[Any] | None = None
-        self._wav_task: asyncio.Task[Any] | None = None
-        self._live_task: asyncio.Task[Any] | None = None
+        self._stream_task: Optional[asyncio.Task[Any]] = None
+        self._wav_task: Optional[asyncio.Task[Any]] = None
+        self._live_task: Optional[asyncio.Task[Any]] = None
+
+        # Real-time in-memory FFT frame cache
+        self._latest_fft_frame: Optional[Dict[str, Any]] = None
 
         # Receiver Session variables
-        self.session_id: str | None = None
-        self.receiver_id: uuid.UUID | None = None
-        self.connection_type: str | None = None
+        self.session_id: Optional[str] = None
+        self.receiver_id: Optional[uuid.UUID] = None
+        self.connection_type: Optional[str] = None
         self.session_status: str = "disconnected"
-        self.host: str | None = None
-        self.port: int | None = None
-        self.connected_at: datetime | None = None
+        self.host: Optional[str] = None
+        self.port: Optional[int] = None
+        self.connected_at: Optional[datetime] = None
+
+    async def ingest_real_fft(self, frame: Dict[str, Any]) -> None:
+        """
+        Thread-safe ingestion and caching of parsed real Decodio FFT frame.
+        Stores the latest frame in memory for downstream WebSocket broadcasting and REST calls.
+        """
+        async with self._lock:
+            self._latest_fft_frame = frame
+            logger.debug(
+                "Real FFT frame ingested into SignalControlState: device_id=%s, bins=%d",
+                frame.get("device_id"),
+                len(frame.get("powers", [])),
+            )
+
+    async def get_latest_fft(self) -> Optional[Dict[str, Any]]:
+        """
+        Thread-safe retrieval of the latest cached FFT frame.
+        """
+        async with self._lock:
+            return self._latest_fft_frame
+
+    async def clear_fft(self) -> None:
+        """
+        Thread-safe clearing of the cached FFT frame.
+        """
+        async with self._lock:
+            self._latest_fft_frame = None
+            logger.debug("SignalControlState FFT frame cache cleared")
 
     async def start_stream(self) -> None:
         async with self._lock:
@@ -225,11 +249,12 @@ class SignalControlState:
                 self._live_task.cancel()
                 self._live_task = None
 
-    def current_state(self) -> dict[str, Any]:
+    def current_state(self) -> Dict[str, Any]:
         return {
             "stream_running": self.stream_running,
             "wav_state": self.wav_state,
             "live_connected": self.live_connected,
+            "has_latest_fft": self._latest_fft_frame is not None,
         }
 
     async def _stream_monitor(self) -> None:
@@ -240,10 +265,8 @@ class SignalControlState:
                 append_samples(samples, 1024.0)
                 spectrum = generate_spectrum(samples, 1024.0)
                 
-                # Persist with real frequency and modulation detection
                 await _persist_stream_record("streamer", spectrum, len(samples), samples, device_type="STREAM")
                 
-                # Extract frequency and modulation for payload
                 frequency_hz = _extract_peak_frequency_hz(spectrum, sample_rate=1024.0)
                 modulation = _detect_modulation(spectrum, samples)
 
@@ -285,25 +308,19 @@ class SignalControlState:
         try:
             health_check_counter = 0
             while self.live_connected:
-                # Stream FFT/waterfall data continuously if connected
                 from app.services.receiver_adapters import receiver_session_manager
-                from app.services.signal_control_service import _create_stream_samples
                 adapter = receiver_session_manager.active_adapter
                 
                 if adapter is not None and hasattr(adapter, "client") and adapter.client.connected:
-                    # Generate spectrum/FFT data
                     samples = _create_stream_samples(sample_rate=1024.0, chunk_size=1024)
                     append_samples(samples, 1024.0)
                     spectrum = generate_spectrum(samples, 1024.0)
                     
-                    # Cache/broadcast FFT/Waterfall data
                     ts = datetime.now(timezone.utc)
                     rec_id = self.receiver_id
                     
-                    # Cache ingested FFT so GET /api/signal-analyzer/spectrum is populated
                     from app.services.signal_analyzer_service import cache_ingested_fft
                     if rec_id:
-                        # Resolve UUID
                         if isinstance(rec_id, str):
                             try:
                                 rec_uuid = uuid.UUID(rec_id)
@@ -332,7 +349,7 @@ class SignalControlState:
                 await asyncio.sleep(0.5)
 
                 health_check_counter += 1
-                if health_check_counter >= 10:  # Every 10 * 0.5s = 5s, check health
+                if health_check_counter >= 10:
                     health_check_counter = 0
                     if adapter is not None and hasattr(adapter, "client"):
                         if adapter.client.connected:
@@ -340,19 +357,16 @@ class SignalControlState:
                         else:
                             self._disconnect_checks = getattr(self, "_disconnect_checks", 0) + 1
                             logger.warning(f"Live connection check: client not connected ({self._disconnect_checks}/6)")
-                            if self._disconnect_checks >= 6:  # 6 checks * 5s = 30 seconds of persistent disconnection
+                            if self._disconnect_checks >= 6:
                                 logger.warning("Live connection heartbeat failed: client disconnected for 30s")
 
                                 rec_id = self.receiver_id
-
-                                # 1. Update database status of the receiver
                                 if rec_id:
                                     try:
                                         from sqlalchemy import select
                                         async with AsyncSessionLocal() as db:
                                             from app.models import Receiver
                                             if isinstance(rec_id, str):
-                                                import uuid
                                                 try:
                                                     rec_uuid = uuid.UUID(rec_id)
                                                 except Exception:
@@ -371,7 +385,6 @@ class SignalControlState:
                                     except Exception as db_exc:
                                         logger.exception("Failed to update receiver status to OFFLINE: %s", db_exc)
 
-                                # 2. Broadcast status update to frontend WebSocket clients
                                 if rec_id:
                                     try:
                                         status_payload = {
@@ -383,13 +396,11 @@ class SignalControlState:
                                     except Exception as ws_exc:
                                         logger.error("Failed to broadcast receiver OFFLINE status: %s", ws_exc)
 
-                                # 3. Disconnect adapter session
                                 try:
                                     await receiver_session_manager.disconnect_session()
                                 except Exception as close_exc:
                                     logger.error("Error disconnecting session: %s", close_exc)
 
-                                # 4. Update control state
                                 self.session_id = None
                                 self.receiver_id = None
                                 self.connection_type = None
@@ -403,5 +414,6 @@ class SignalControlState:
             logger.debug("Live device monitor cancelled")
         finally:
             logger.debug("Live device connection background monitor ended")
+
 
 signal_control_state = SignalControlState()

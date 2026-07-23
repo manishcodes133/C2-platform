@@ -1,4 +1,4 @@
-﻿import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
 import { branding } from "../../theme/branding";
@@ -250,6 +250,7 @@ export default function Sidebar({
             {navItem("/operator/electric-fence", "Electric Fence", Shield)}
             {navItem("/operator/signal-analyzer", "Signal Analyzer", Signal)}
             {navItem("/operator/reporting", "Reporting Dashboard", BarChart3)}
+            {navItem("/operator/signal-view", "Signal View", Signal)}
             {navItem("/vms/dashboard", "Video Management", Radio)}
           </>
         )}

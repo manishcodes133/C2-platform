@@ -1,8 +1,19 @@
+"""
+DECODIO-RED Integration Service
+
+Manages Decodio TCP connection lifecycle, JSON control message handling,
+and binary FFT packet parsing via standalone FFT parser modules.
+Orchestrates forwarding parsed FFT frames to SignalControlService for caching
+and to SignalStreamHub for real-time WebSocket broadcasting.
+"""
+
 from datetime import datetime, timezone
-from typing import Any
+import struct
+from typing import Any, Dict, List, Optional
 
 from geoalchemy2.elements import WKTElement
 
+from app.core.signal_stream_hub import signal_stream_hub
 from app.core.websocket_manager import manager
 from app.database import AsyncSessionLocal
 from app.models import Alert
@@ -10,8 +21,12 @@ from app.schemas import RFSignalCreate
 from app.integrations.decodio.models import DecodioConnectionHealth
 from app.integrations.decodio.state_cache import DecodioStateCache
 from app.integrations.decodio.transport import DecodioTransport
+from app.integrations.decodio.fft_parser import parse_header
+from app.integrations.decodio.fft_decoder import decode_payload
+from app.integrations.decodio.fft_processor import bytes_to_fft, scale_fft, build_frequency_axis
 from app.logging_config import logger
 from app.services.rf_service import ingest_signal
+from app.services.signal_control_service import signal_control_state
 
 
 class DecodioIntegrationService:
@@ -26,8 +41,8 @@ class DecodioIntegrationService:
         reconnect_max_seconds: int,
         ack_timeout_seconds: float,
         json_format: str = "auto",
-        event_aliases: dict[str, list[str]] | None = None,
-    ):
+        event_aliases: Optional[Dict[str, List[str]]] = None,
+    ) -> None:
         self.enabled = enabled
         self.host = host
         self.port = port
@@ -65,7 +80,7 @@ class DecodioIntegrationService:
         reconnect_max_seconds: int,
         ack_timeout_seconds: float,
         json_format: str,
-        event_aliases: dict[str, list[str]] | None,
+        event_aliases: Optional[Dict[str, List[str]]],
     ) -> None:
         await self.transport.stop()
 
@@ -88,6 +103,7 @@ class DecodioIntegrationService:
         if not self.enabled:
             logger.info("Decodio integration disabled by configuration")
             return
+        logger.info("Decodio integration enabled. Starting transport for %s:%d", self.host, self.port)
         await self.transport.start()
 
     async def stop(self) -> None:
@@ -101,7 +117,12 @@ class DecodioIntegrationService:
         except Exception as exc:
             logger.warning(f"Decodio bootstrap sync failed: {exc}")
 
-    async def _handle_message(self, message: dict[str, Any]) -> None:
+    async def _handle_message(self, message: Dict[str, Any]) -> None:
+        # Check if message is a binary envelope from codec.py
+        if isinstance(message, Dict) and ("raw_bytes" in message or message.get("packet_format") == "binary"):
+            await self.handle_binary_envelope(message)
+            return
+
         name = self._extract_message_name(message)
         payload = self._extract_payload(message)
 
@@ -121,14 +142,114 @@ class DecodioIntegrationService:
         elif self._is_event(name, "LiveChanged"):
             await self.handle_live_changed(payload)
 
-    def _extract_message_name(self, message: dict[str, Any]) -> str | None:
+    async def handle_binary_envelope(self, message: Dict[str, Any]) -> None:
+        """
+        Process binary envelope message containing raw Decodio FFT stream bytes.
+        Parses raw bytes into structured FFT frame, ingests into SignalControlService,
+        and broadcasts to SignalStreamHub.
+        """
+        raw_bytes = message.get("raw_bytes")
+        if not isinstance(raw_bytes, (bytes, bytearray)):
+            logger.debug("Decodio binary envelope missing valid raw_bytes")
+            return
+
+        total_bytes = len(raw_bytes)
+        logger.info(f"--- [FFT INGEST START] Received binary envelope ({total_bytes} bytes) ---")
+
+        if total_bytes < 56:
+            logger.warning(f"Decodio binary packet skipped: total length ({total_bytes} bytes) smaller than minimum 56-byte header")
+            return
+
+        try:
+            # Stage 1: Header Parsing
+            header = parse_header(raw_bytes)
+            logger.info(f"[STAGE 1: HEADER PARSED] fields: packet_length={header['packet_length']}, header_length={header['header_length']}, header_id={header['header_id']}, packet_version={header['packet_version']}, device_id={header['device_id']}, series_id={header['series_id']}, mean={header['mean']}, range={header['range']}, timestamp={header['timestamp']}, sample_rate={header['sample_rate']}, center_frequency={header['center_frequency']} Hz, visible_bandwidth={header['visible_bandwidth']} Hz")
+
+            header_len = max(header["header_length"], 56)
+            payload_bytes = raw_bytes[header_len:]
+            payload_len = len(payload_bytes)
+            logger.info(f"[STAGE 2: PAYLOAD EXTRACTED] header_len={header_len}, payload_len={payload_len} bytes")
+
+            # Stage 2: Compression & Decompression
+            if payload_len >= 4:
+                prefix_expected_size = struct.unpack_from("<I", payload_bytes, 0)[0]
+                logger.info(f"[STAGE 3: COMPRESSION CHECK] 4-byte prefix expected_size={prefix_expected_size} (0x{prefix_expected_size:08X})")
+            else:
+                prefix_expected_size = 0
+                logger.warning(f"[STAGE 3: COMPRESSION CHECK] payload_len ({payload_len}) < 4 bytes threshold")
+
+            logger.info(f"[STAGE 4: DECOMPRESSION START] Attempting payload decoding on {payload_len} bytes...")
+            decoded_bytes = decode_payload(payload_bytes)
+            decoded_len = len(decoded_bytes)
+            logger.info(f"[STAGE 4: DECOMPRESSION SUCCESS] Decoded payload into {decoded_len} bytes")
+
+            # Stage 3: FFT Bin Conversion & OEM Scaling
+            logger.info(f"[STAGE 5: FFT CONVERSION & SCALING START] Converting {decoded_len} int8 bytes to float32 NumPy array...")
+            raw_fft = bytes_to_fft(decoded_bytes)
+            bin_count = len(raw_fft)
+            logger.info(f"[STAGE 5: FFT BINS UNPACKED] Unpacked {bin_count} int8 FFT bins")
+
+            logger.info(f"[STAGE 6: OEM SCALING START] Scaling {bin_count} bins with mean={header['mean']} dBm, range={header['range']} dB...")
+            powers_array = scale_fft(raw_fft, header["mean"], header["range"])
+            
+            logger.info(f"[STAGE 7: FREQUENCY AXIS START] Building axis centered at {header['center_frequency']} Hz across BW {header['visible_bandwidth']} Hz for {bin_count} bins...")
+            freq_array = build_frequency_axis(
+                center_hz=float(header["center_frequency"]),
+                bandwidth_hz=float(header["visible_bandwidth"]),
+                fft_size=len(powers_array),
+            )
+
+            powers = powers_array.tolist() if hasattr(powers_array, "tolist") else list(powers_array)
+            frequencies = freq_array.tolist() if hasattr(freq_array, "tolist") else list(freq_array)
+            logger.info(f"[STAGE 7: FREQUENCY AXIS BUILT] Axis generated with {len(frequencies)} points (start={frequencies[0] if frequencies else 0} Hz, end={frequencies[-1] if frequencies else 0} Hz)")
+
+            # Stage 4: Timestamp Formatting
+            ts_raw = header["timestamp"]
+            if ts_raw > 1e12:
+                ts_sec = ts_raw / 1000.0 if ts_raw < 1e15 else ts_raw / 1000000.0
+            else:
+                ts_sec = float(ts_raw)
+
+            try:
+                formatted_ts = datetime.fromtimestamp(ts_sec, timezone.utc).isoformat()
+            except (OverflowError, OSError, ValueError):
+                formatted_ts = datetime.now(timezone.utc).isoformat()
+
+            fft_frame = {
+                "device_id": header["device_id"],
+                "series_id": header["series_id"],
+                "timestamp": formatted_ts,
+                "center_frequency": header["center_frequency"],
+                "visible_bandwidth": header["visible_bandwidth"],
+                "sample_rate": header["sample_rate"],
+                "mean": header["mean"],
+                "range": header["range"],
+                "frequencies": frequencies,
+                "powers": powers,
+            }
+
+            # Stage 5: Caching & Broadcasting
+            await signal_control_state.ingest_real_fft(fft_frame)
+            logger.info(f"[STAGE 8: CACHE SUCCESS] FFT frame ingested into SignalControlService (device_id={header['device_id']}, bins={len(powers)})")
+
+            try:
+                await signal_stream_hub.broadcast_fft(fft_frame)
+                logger.info(f"[STAGE 9: BROADCAST SUCCESS] FFT frame broadcast to WebSocket clients via SignalStreamHub")
+            except Exception as ws_exc:
+                logger.warning(f"[STAGE 9: BROADCAST WARNING] Failed to broadcast Decodio FFT frame to SignalStreamHub: {ws_exc}")
+
+            logger.info(f"--- [FFT INGEST COMPLETE] Successfully processed Decodio FFT frame (device={header['device_id']}, bins={len(powers)}) ---")
+        except Exception as exc:
+            logger.exception(f"[FFT INGEST ERROR] Failed to parse Decodio binary FFT packet (len={len(raw_bytes)} bytes): {exc}")
+
+    def _extract_message_name(self, message: Dict[str, Any]) -> Optional[str]:
         for key in ("name", "method", "event", "type", "action"):
             value = message.get(key)
             if isinstance(value, str) and value.strip():
                 return value.strip()
         return None
 
-    def _extract_payload(self, message: dict[str, Any]) -> dict[str, Any]:
+    def _extract_payload(self, message: Dict[str, Any]) -> Dict[str, Any]:
         if self.json_format == "payload":
             payload = message.get("payload")
             return payload if isinstance(payload, dict) else {}
@@ -152,14 +273,14 @@ class DecodioIntegrationService:
         return any(alias.lower() == normalized_incoming for alias in aliases)
 
     @staticmethod
-    def _get_first(payload: dict[str, Any], keys: list[str]) -> Any:
+    def _get_first(payload: Dict[str, Any], keys: List[str]) -> Any:
         for key in keys:
             if key in payload and payload[key] is not None:
                 return payload[key]
         return None
 
     @staticmethod
-    def _as_float(value: Any) -> float | None:
+    def _as_float(value: Any) -> Optional[float]:
         if value is None:
             return None
         try:
@@ -168,13 +289,13 @@ class DecodioIntegrationService:
             return None
 
     @staticmethod
-    def _extract_entity_id(payload: dict[str, Any], keys: list[str]) -> str | None:
+    def _extract_entity_id(payload: Dict[str, Any], keys: List[str]) -> Optional[str]:
         value = DecodioIntegrationService._get_first(payload, keys)
         if value is None:
             return None
         return str(value)
 
-    async def modify_device(self, payload: dict[str, Any]) -> dict[str, Any]:
+    async def modify_device(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         response = await self.transport.send_command("modifyDevice", payload)
         if response.get("success", True):
             device_id = self._extract_entity_id(payload, ["deviceId", "id"])
@@ -182,7 +303,7 @@ class DecodioIntegrationService:
                 self.cache.upsert_device(device_id, payload)
         return response
 
-    async def start_device(self, payload: dict[str, Any]) -> dict[str, Any]:
+    async def start_device(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         response = await self.transport.send_command("startDevice", payload)
         if response.get("success", True):
             device_id = self._extract_entity_id(payload, ["deviceId", "id"])
@@ -191,7 +312,7 @@ class DecodioIntegrationService:
                 self.cache.upsert_device(device_id, {**existing, **payload, "runtimeState": "RUNNING"})
         return response
 
-    async def stop_device(self, payload: dict[str, Any]) -> dict[str, Any]:
+    async def stop_device(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         response = await self.transport.send_command("stopDevice", payload)
         if response.get("success", True):
             device_id = self._extract_entity_id(payload, ["deviceId", "id"])
@@ -200,7 +321,7 @@ class DecodioIntegrationService:
                 self.cache.upsert_device(device_id, {**existing, **payload, "runtimeState": "STOPPED"})
         return response
 
-    async def delete_device(self, payload: dict[str, Any]) -> dict[str, Any]:
+    async def delete_device(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         response = await self.transport.send_command("deleteDevice", payload)
         if response.get("success", True):
             device_id = self._extract_entity_id(payload, ["deviceId", "id"])
@@ -208,7 +329,7 @@ class DecodioIntegrationService:
                 self.cache.remove_device(device_id)
         return response
 
-    async def modify_stream(self, payload: dict[str, Any]) -> dict[str, Any]:
+    async def modify_stream(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         response = await self.transport.send_command("modifyStream", payload)
         if response.get("success", True):
             stream_id = self._extract_entity_id(payload, ["streamId", "id"])
@@ -216,7 +337,7 @@ class DecodioIntegrationService:
                 self.cache.upsert_stream(stream_id, payload)
         return response
 
-    async def delete_stream(self, payload: dict[str, Any]) -> dict[str, Any]:
+    async def delete_stream(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         response = await self.transport.send_command("deleteStream", payload)
         if response.get("success", True):
             stream_id = self._extract_entity_id(payload, ["streamId", "id"])
@@ -224,13 +345,13 @@ class DecodioIntegrationService:
                 self.cache.remove_stream(stream_id)
         return response
 
-    async def get_carrier_info(self) -> dict[str, Any]:
+    async def get_carrier_info(self) -> Dict[str, Any]:
         return await self.transport.send_command("GetCarrierInfo", {})
 
-    async def add_neighbour_streams(self, payload: dict[str, Any]) -> dict[str, Any]:
+    async def add_neighbour_streams(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         return await self.transport.send_command("AddNeighbourStreams", payload)
 
-    async def seed_test_events(self) -> dict[str, Any]:
+    async def seed_test_events(self) -> Dict[str, Any]:
         now = datetime.now(timezone.utc)
 
         await self.handle_la_info(
@@ -315,13 +436,13 @@ class DecodioIntegrationService:
             "note": "Seeded Decodio sample events for alerts, map blink, RF signals, and cache updates.",
         }
 
-    async def handle_call_info(self, payload: dict[str, Any]) -> None:
+    async def handle_call_info(self, payload: Dict[str, Any]) -> None:
         await self._try_ingest_rf_signal(payload, modulation_default="CALL")
 
-    async def handle_data_info(self, payload: dict[str, Any]) -> None:
+    async def handle_data_info(self, payload: Dict[str, Any]) -> None:
         await self._try_ingest_rf_signal(payload, modulation_default="DATA")
 
-    async def handle_trigger_update(self, payload: dict[str, Any]) -> None:
+    async def handle_trigger_update(self, payload: Dict[str, Any]) -> None:
         severity = str(self._get_first(payload, ["severity", "level", "priority"]) or "MEDIUM").upper()
         description = str(self._get_first(payload, ["description", "message", "triggerName"]) or "Decodio trigger update")
         status = "NEW"
@@ -357,22 +478,22 @@ class DecodioIntegrationService:
             }
         )
 
-    async def handle_slot_info(self, payload: dict[str, Any]) -> None:
+    async def handle_slot_info(self, payload: Dict[str, Any]) -> None:
         stream_id = self._extract_entity_id(payload, ["streamId", "id", "slotId"])
         if stream_id:
             self.cache.upsert_stream(stream_id, payload)
 
-    async def handle_la_info(self, payload: dict[str, Any]) -> None:
+    async def handle_la_info(self, payload: Dict[str, Any]) -> None:
         device_id = self._extract_entity_id(payload, ["deviceId", "id", "laId"])
         if device_id:
             self.cache.upsert_device(device_id, payload)
 
-    async def handle_live_changed(self, payload: dict[str, Any]) -> None:
+    async def handle_live_changed(self, payload: Dict[str, Any]) -> None:
         entity_id = self._extract_entity_id(payload, ["deviceId", "streamId", "id"])
         if entity_id:
             self.cache.upsert_device(entity_id, payload)
 
-    async def _try_ingest_rf_signal(self, payload: dict[str, Any], modulation_default: str) -> None:
+    async def _try_ingest_rf_signal(self, payload: Dict[str, Any], modulation_default: str) -> None:
         frequency = self._as_float(self._get_first(payload, ["frequency", "carrierFreq", "frequencyHz"]))
         power_level = self._as_float(self._get_first(payload, ["powerLevel", "power", "rssi"]))
         latitude = self._as_float(self._get_first(payload, ["latitude", "lat"]))

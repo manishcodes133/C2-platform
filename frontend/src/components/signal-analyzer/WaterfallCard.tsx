@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import Card from "../ui/Card";
 import { useTheme } from "../../context/ThemeContext";
+import { DisplayScale, AXIS_STYLE, calculatePlotDimensions } from "../../modules/signal-analyzer/constants/powerScale";
 
 // -----------------------------------------------------------------------------
 // BandwidthScale (local — same as FrequencyPowerCard)
@@ -27,35 +28,32 @@ function BandwidthScale({
     canvas.width = Math.max(1, Math.floor(width));
     canvas.height = Math.max(1, Math.floor(height));
 
-    ctx.fillStyle = "#1a1a1a";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
-    ctx.textAlign = "center";
+    const { leftMargin, plotWidth } = calculatePlotDimensions(canvas.width, canvas.height);
 
-    const gap = 10; // Gap between waterfall and color scale
-    const barWidth = 20; // Color scale bar width
-    const labelWidth = 40; // Space for power labels
-    const availableWidth = canvas.width - 40 - barWidth - gap - labelWidth; // Available width for frequency scale
+    ctx.fillStyle = AXIS_STYLE.PLOT_BACKGROUND;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = AXIS_STYLE.TEXT_COLOR;
+    ctx.font = `${AXIS_STYLE.FONT_SIZE} ${AXIS_STYLE.FONT_FAMILY}`;
+    ctx.textAlign = "center";
 
     // Dynamic frequency calculation
     const startFrequency = centerFrequency - span / 2;
     const step = span / 8;
 
     // Draw frequency labels
-    ctx.fillText(`${startFrequency.toFixed(3).replace(/\.?0+$/, "")} MHz`, 40, canvas.height - 5);
+    ctx.fillText(`${startFrequency.toFixed(3).replace(/\.?0+$/, "")} MHz`, leftMargin, canvas.height - 5);
     for (let i = 1; i <= 7; i++) {
       const freq = startFrequency + step * i;
-      const x = 40 + (availableWidth / 8) * i;
+      const x = leftMargin + (plotWidth / 8) * i;
       ctx.fillText(`${freq.toFixed(3).replace(/\.?0+$/, "")} MHz`, x, canvas.height - 5);
     }
     const endFrequency = centerFrequency + span / 2;
-    ctx.fillText(`${endFrequency.toFixed(3).replace(/\.?0+$/, "")} MHz`, 40 + availableWidth, canvas.height - 5);
+    ctx.fillText(`${endFrequency.toFixed(3).replace(/\.?0+$/, "")} MHz`, leftMargin + plotWidth, canvas.height - 5);
 
-    ctx.strokeStyle = "#ffffff";
+    ctx.strokeStyle = AXIS_STYLE.TICK_COLOR;
     ctx.lineWidth = 1;
     for (let i = 0; i <= 8; i++) {
-      const x = 40 + (availableWidth / 8) * i;
+      const x = leftMargin + (plotWidth / 8) * i;
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, 3);
@@ -67,55 +65,181 @@ function BandwidthScale({
 }
 
 // -----------------------------------------------------------------------------
-// Color mapping helper
-// -----------------------------------------------------------------------------
-const mapPowerToColor = (
-  power: number,
-  powerRange: { min: number; max: number },
-): [number, number, number] => {
-  const normalized = Math.max(0, Math.min(1, (power - powerRange.min) / (powerRange.max - powerRange.min)));
-  let r = 0, g = 0, b = 0;
-  if (normalized < 0.15) {
-    const t = normalized / 0.15;
-    b = Math.floor(10 + t * 40);
-  } else if (normalized < 0.3) {
-    const t = (normalized - 0.15) / 0.15;
-    b = Math.floor(50 + t * 100);
-  } else if (normalized < 0.5) {
-    const t = (normalized - 0.3) / 0.2;
-    g = Math.floor(t * 150);
-    b = Math.floor(150 + t * 105);
-  } else if (normalized < 0.7) {
-    const t = (normalized - 0.5) / 0.2;
-    r = Math.floor(t * 255);
-    g = Math.floor(150 + t * 105);
-    b = Math.floor(255 - t * 255);
-  } else {
-    const t = (normalized - 0.7) / 0.3;
-    r = 255;
-    g = Math.floor(255 - t * 200);
-  }
-  return [r, g, b];
-};
-
-// -----------------------------------------------------------------------------
 // WaterfallCard
 // -----------------------------------------------------------------------------
 export default function WaterfallCard({
   rows,
-  powerRange,
+  refLevel,
+  displayRange,
   centerFrequency,
   span,
+  brightnessDb = 0.0,
+  contrast = 1.0,
+  gamma = 1.3,
 }: {
   rows: number[][];
-  powerRange: { min: number; max: number };
+  refLevel: number;
+  displayRange: number;
   centerFrequency: number;
   span: number;
+  brightnessDb?: number;
+  contrast?: number;
+  gamma?: number;
 }) {
   const { theme } = useTheme();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
+
+  const padding = 15;
+  const { leftMargin, plotWidth, plotHeight, leftColorBarX, rightColorBarX, colorBarWidth } = calculatePlotDimensions(dimensions.width, dimensions.height, padding);
+
+  const displayScale = useMemo(() => {
+    return new DisplayScale(
+      refLevel,
+      displayRange,
+      centerFrequency,
+      span,
+      leftMargin,
+      plotWidth,
+      padding,
+      plotHeight
+    );
+  }, [refLevel, displayRange, centerFrequency, span, leftMargin, plotWidth, padding, plotHeight]);
+
+  // Refs to allow the high-frequency mousemove event listener to access properties without React re-renders
+  const rowsRef = useRef(rows);
+  const displayScaleRef = useRef(displayScale);
+
+  useEffect(() => {
+    rowsRef.current = rows;
+    displayScaleRef.current = displayScale;
+  }, [rows, displayScale]);
+
+  const tooltipRef = useRef<HTMLDivElement>(null);
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const overlay = overlayCanvasRef.current;
+    if (!overlay) return;
+    const ctx = overlay.getContext("2d");
+    const tooltip = tooltipRef.current;
+    if (!ctx) return;
+
+    const rect = overlay.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * overlay.width;
+    const y = ((e.clientY - rect.top) / rect.height) * overlay.height;
+
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+
+    const ds = displayScaleRef.current;
+    if (
+      x >= ds.frequencyScale.leftMargin &&
+      x <= ds.frequencyScale.leftMargin + ds.frequencyScale.plotWidth &&
+      y >= ds.powerScale.padding &&
+      y <= ds.powerScale.padding + ds.powerScale.plotHeight
+    ) {
+      const activeRows = rowsRef.current;
+
+      if (activeRows.length === 0) {
+        if (tooltip) tooltip.style.display = "none";
+        return;
+      }
+
+      // Snapping frequency from X position
+      const cursorFreq = ds.frequencyScale.xToFrequency(x);
+
+      // Map mouse Y coordinate to the corresponding historical row index (1:1 direct pixel mapping)
+      const yRelative = y - ds.powerScale.padding;
+      const rowIndex = Math.floor(yRelative);
+      const rowCount = activeRows.length;
+
+      if (rowIndex >= rowCount) {
+        if (tooltip) tooltip.style.display = "none";
+        return;
+      }
+      const row = activeRows[rowIndex] ?? [];
+
+      // Look up the exact power stored in this row's corresponding bin
+      let cursorPower = ds.powerScale.minPower;
+      if (row.length > 0) {
+        const binIdx = Math.min(row.length - 1, Math.floor(((x - ds.frequencyScale.leftMargin) / ds.frequencyScale.plotWidth) * (row.length - 1)));
+        cursorPower = row[binIdx];
+      }
+
+      // Draw vertical crosshair guide line
+      ctx.strokeStyle = "rgba(200, 200, 200, 0.4)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x, ds.powerScale.padding);
+      ctx.lineTo(x, ds.powerScale.padding + ds.powerScale.plotHeight);
+      ctx.stroke();
+
+      // Draw horizontal guide line
+      ctx.beginPath();
+      ctx.moveTo(ds.frequencyScale.leftMargin, y);
+      ctx.lineTo(ds.frequencyScale.leftMargin + ds.frequencyScale.plotWidth, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Tooltip drawing
+      if (tooltip) {
+        tooltip.innerHTML = `
+          <div style="font-weight: 500; font-size: 14px; color: #ffffff; white-space: nowrap;">${cursorFreq.toFixed(6)} MHz</div>
+          <div style="font-weight: 500; font-size: 13px; color: #a3a3a3; white-space: nowrap; margin-top: 2px;">${cursorPower.toFixed(1)} dBm</div>
+        `;
+        tooltip.style.display = "block";
+
+        const containerX = e.clientX - rect.left;
+        const containerY = e.clientY - rect.top;
+
+        // Position offset: 16px away from cursor
+        const offset = 16;
+        const boxWidth = 160;
+        const boxHeight = 48;
+
+        let boxX = containerX + offset;
+        let boxY = containerY - boxHeight - offset;
+
+        if (boxX + boxWidth > rect.width) {
+          boxX = containerX - boxWidth - offset;
+        }
+        if (boxY < 0) {
+          boxY = containerY + offset;
+        }
+        if (boxX < 0) {
+          boxX = 0;
+        }
+        if (boxY + boxHeight > rect.height) {
+          boxY = rect.height - boxHeight;
+        }
+
+        tooltip.style.transform = `translate3d(${boxX}px, ${boxY}px, 0)`;
+      }
+    } else {
+      if (tooltip) tooltip.style.display = "none";
+    }
+  };
+
+  const handleMouseEnter = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    handleMouseMove(e);
+  };
+
+  const handleMouseLeave = () => {
+    const overlay = overlayCanvasRef.current;
+    if (!overlay) return;
+    const ctx = overlay.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+
+    const tooltip = tooltipRef.current;
+    if (tooltip) {
+      tooltip.style.display = "none";
+    }
+  };
+
+
 
   useEffect(() => {
     const container = containerRef.current;
@@ -124,7 +248,7 @@ export default function WaterfallCard({
       const entry = entries[0];
       if (!entry) return;
       setDimensions({
-        width: entry.contentRect.width - 60, // Subtract space for vertical labels and power scale values
+        width: entry.contentRect.width,
         height: entry.contentRect.height - 30,
       });
     });
@@ -142,106 +266,172 @@ export default function WaterfallCard({
     canvas.width = Math.max(1, Math.floor(dimensions.width));
     canvas.height = Math.max(1, Math.floor(dimensions.height));
 
+    const overlay = overlayCanvasRef.current;
+    if (overlay) {
+      overlay.width = canvas.width;
+      overlay.height = canvas.height;
+    }
+
     ctx.fillStyle = "#000000";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Draw time axis labels (vertical - 0s to 60s from bottom to top)
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
-    const padding = 15; // Add padding for labels
-    const plotHeight = canvas.height - (padding * 2);
-    for (let i = 0; i <= 6; i++) {
-      const y = padding + (plotHeight / 6) * i;
-      const time = 60 - (i * 10); // 0s at bottom, 60s at top
-      ctx.fillText(`${time}s`, 2, y + 3);
+
+
+    if (rows.length > 0) {
+      console.log("[WaterfallDebug]", {
+        rowsLength: rows.length,
+        fftFrameLength: rows[0] ? rows[0].length : 0,
+        minPower: displayScale.powerScale.minPower,
+        maxPower: displayScale.powerScale.maxPower,
+        first10FFTValues: rows[0] ? rows[0].slice(0, 10) : []
+      });
     }
 
-    if (rows.length === 0) return;
+    if (rows.length > 0) {
+      const plotWidth = Math.floor(displayScale.frequencyScale.plotWidth);
+      const plotHeight = Math.floor(displayScale.powerScale.plotHeight);
+      const leftMargin = Math.floor(displayScale.frequencyScale.leftMargin);
+      const paddingVal = Math.floor(displayScale.powerScale.padding);
 
-    const image = ctx.createImageData(canvas.width, canvas.height);
-    const rowCount = rows.length;
-    const barWidth = 20;
-    const gap = 10; // Gap between waterfall and color scale
-    const labelWidth = 40; // Space for power labels
-    const plotWidth = canvas.width - 40 - barWidth - gap - labelWidth; // Account for color scale bar, gap, and labels
-    for (let y = 0; y < canvas.height; y++) {
-      const rowIndex = Math.min(rowCount - 1, Math.floor((y / canvas.height) * rowCount));
-      const row = rows[rowIndex] ?? rows[rowCount - 1] ?? [];
-      for (let x = 40; x < canvas.width - barWidth - gap - labelWidth; x++) { // Stop before gap, color scale bar, and labels
-        const idx = Math.min(row.length - 1, Math.floor(((x - 40) / plotWidth) * row.length));
-        const intensity = row[idx] ?? powerRange.min;
-        const [r, g, b] = mapPowerToColor(intensity, powerRange);
-        const off = (y * canvas.width + x) * 4;
-        image.data[off] = r;
-        image.data[off + 1] = g;
-        image.data[off + 2] = b;
-        image.data[off + 3] = 255;
+      const image = ctx.createImageData(plotWidth, plotHeight);
+      const rowCount = rows.length;
+      const drawHeight = Math.min(plotHeight, rowCount);
+
+      // Loop up to drawHeight; remaining bottom area of image remains unwritten (transparent/black)
+      for (let y = 0; y < drawHeight; y++) {
+        // rows[0] is the newest frame, drawn at y = 0
+        // rows[y] is drawn at y, scrolling older rows downwards
+        const row = rows[y] ?? [];
+        for (let x = 0; x < plotWidth; x++) {
+          const idx = Math.min(row.length - 1, Math.floor((x / plotWidth) * row.length));
+          const intensity = row[idx] ?? displayScale.powerScale.minPower;
+
+          // Resolve visual color directly from DisplayScale refined waterfall mapper
+          const [r, g, b] = displayScale.powerScale.waterfallPowerToColor(
+            intensity,
+            brightnessDb,
+            contrast,
+            gamma
+          );
+
+          const off = (y * plotWidth + x) * 4;
+          image.data[off] = r;
+          image.data[off + 1] = g;
+          image.data[off + 2] = b;
+          image.data[off + 3] = 255;
+        }
       }
-    }
-    ctx.putImageData(image, 0, 0);
-
-    // Redraw time axis labels on top of waterfall data to ensure visibility
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
-    // Redraw time axis labels on left side
-    for (let i = 0; i <= 6; i++) {
-      const y = padding + (plotHeight / 6) * i;
-      const time = 60 - (i * 10); // 0s at bottom, 60s at top
-      ctx.fillText(`${time}s`, 2, y + 3);
+      ctx.putImageData(image, leftMargin, paddingVal);
     }
 
-    // Draw continuous vertical color bar on right side
-    const barHeight = canvas.height; // Full canvas height
-    const barX = canvas.width - barWidth - labelWidth; // Position to account for labels
-    const barY = 0; // Start from top
+    // Shared color scale drawing function for rendering symmetrical scales
+    const drawColorScale = (barX: number, alignLeft: boolean) => {
+      const barY = displayScale.powerScale.padding;
+      const barHeight = displayScale.powerScale.plotHeight;
 
-    // Draw continuous vertical gradient bar
-    const gradient = ctx.createLinearGradient(0, barY, 0, barY + barHeight);
+      // Draw the color bar
+      for (let yOffset = 0; yOffset < barHeight; yOffset++) {
+        const normY = yOffset / Math.max(1, barHeight - 1);
+        const dbm = displayScale.powerScale.maxPower - normY * displayScale.powerScale.displayRange;
 
-    // Add color stops for the gradient
-    gradient.addColorStop(0, `rgb(${mapPowerToColor(powerRange.max, powerRange).join(',')})`); // Top (max power)
-    gradient.addColorStop(0.15, `rgb(${mapPowerToColor(powerRange.max - (powerRange.max - powerRange.min) * 0.15, powerRange).join(',')})`);
-    gradient.addColorStop(0.3, `rgb(${mapPowerToColor(powerRange.max - (powerRange.max - powerRange.min) * 0.3, powerRange).join(',')})`);
-    gradient.addColorStop(0.5, `rgb(${mapPowerToColor(powerRange.max - (powerRange.max - powerRange.min) * 0.5, powerRange).join(',')})`);
-    gradient.addColorStop(0.7, `rgb(${mapPowerToColor(powerRange.max - (powerRange.max - powerRange.min) * 0.7, powerRange).join(',')})`);
-    gradient.addColorStop(0.85, `rgb(${mapPowerToColor(powerRange.max - (powerRange.max - powerRange.min) * 0.85, powerRange).join(',')})`);
-    gradient.addColorStop(1, `rgb(${mapPowerToColor(powerRange.min, powerRange).join(',')})`); // Bottom (min power)
+        const [r, g, b] = displayScale.powerScale.waterfallPowerToColor(
+          dbm,
+          brightnessDb,
+          contrast,
+          gamma
+        );
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        ctx.fillRect(barX, barY + yOffset, colorBarWidth, 1);
+      }
 
-    // Fill the bar with gradient
-    ctx.fillStyle = gradient;
-    ctx.fillRect(barX, barY, barWidth, barHeight);
+      // Draw color bar border
+      ctx.strokeStyle = "#444444";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(barX, barY, colorBarWidth, barHeight);
 
-    // Draw border around the bar
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(barX, barY, barWidth, barHeight);
+      // Draw dBm labels aligned with normalization
+      ctx.fillStyle = AXIS_STYLE.TEXT_COLOR;
+      ctx.font = `${AXIS_STYLE.FONT_SIZE} ${AXIS_STYLE.FONT_FAMILY}`;
 
-    // Draw power labels to the right of the bar
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
-    ctx.textAlign = "left";
+      const gridTicks = displayScale.powerScale.ticks;
 
-    for (let i = 0; i <= 6; i++) {
-      const y = padding + (plotHeight / 6) * i; // Use plotHeight for label positioning
-      const p = powerRange.min + (powerRange.max - powerRange.min) * (1 - i / 6);
-      ctx.fillText(`${p.toFixed(0)} dB`, barX + barWidth + 3, y + 3); // Add 'dB' text at the end
-    }
-  }, [dimensions, theme, rows, powerRange]);
+      if (alignLeft) {
+        // Draw to the left of the left color bar
+        ctx.textAlign = "right";
+        gridTicks.forEach((tickPower) => {
+          const y = displayScale.powerScale.powerToY(tickPower);
+          ctx.fillText(`${tickPower} dBm`, barX - 8, y + 3);
+        });
+      } else {
+        // Draw to the right of the right color bar
+        ctx.textAlign = "left";
+        gridTicks.forEach((tickPower) => {
+          const y = displayScale.powerScale.powerToY(tickPower);
+          ctx.fillText(`${tickPower} dBm`, barX + colorBarWidth + 8, y + 3);
+        });
+      }
+    };
+
+    // Draw Left Color Scale
+    drawColorScale(leftColorBarX, true);
+
+    // Draw Right Color Scale
+    drawColorScale(rightColorBarX, false);
+  }, [dimensions, theme, rows, displayScale, brightnessDb, contrast, gamma]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, height: "100%", minHeight: 0 }}>
       <div style={{ fontWeight: 800, color: theme.colors.primary, fontSize: "0.95em" }}>Waterfall</div>
       <div style={{ width: "100%", height: 340, display: "flex", flexDirection: "column", minHeight: 0 }}>
-        <div ref={containerRef} style={{ width: "100%", flex: 1, minHeight: 0 }}>
+        <div ref={containerRef} style={{ width: "100%", flex: 1, minHeight: 0, position: "relative" }}>
           <canvas
             ref={canvasRef}
             style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
               width: "100%",
               height: "100%",
               background: "#000000",
               borderRadius: theme.radius.sm,
               border: `1px solid ${theme.colors.border}`,
               display: "block",
+            }}
+          />
+          <canvas
+            ref={overlayCanvasRef}
+            onMouseEnter={handleMouseEnter}
+            onMouseMove={handleMouseMove}
+            onMouseLeave={handleMouseLeave}
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: "100%",
+              height: "100%",
+              display: "block",
+              cursor: "crosshair",
+              zIndex: 5,
+            }}
+          />
+          <div
+            ref={tooltipRef}
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              background: "rgba(20, 20, 20, 0.92)",
+              border: "1px solid rgba(255, 255, 255, 0.18)",
+              borderRadius: "6px",
+              padding: "8px 12px",
+              pointerEvents: "none",
+              display: "none",
+              zIndex: 10,
+              fontFamily: "monospace",
+              minWidth: "150px",
+              maxWidth: "220px",
+              boxShadow: "0 3px 10px rgba(0, 0, 0, 0.45)",
+              lineHeight: 1.4,
             }}
           />
         </div>

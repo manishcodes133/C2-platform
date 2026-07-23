@@ -9,3 +9,4 @@ export { default as OperatorSignalSimulationPage } from "./OperatorSignalSimulat
 export { default as OperatorSimulationTestingPage } from "./OperatorSimulationTestingPage";
 export { default as OperatorSMSPage } from "./OperatorSMSPage";
 export { default as OperatorDashboard } from "./OperatorDashboard";
+export { default as OperatorSignalView } from "./OperatorSignalView";

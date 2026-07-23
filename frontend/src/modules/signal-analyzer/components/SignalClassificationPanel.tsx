@@ -95,9 +95,9 @@ export default function SignalClassificationPanel({ data }: Props) {
             minWidth: 0,
           }}
         >
-          {data.map((item) => (
+          {data.map((item, index) => (
             <div
-              key={item.label}
+              key={`${item.label}-${index}`}
               style={{
                 display: "flex",
                 alignItems: "center",

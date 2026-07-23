@@ -1,45 +1,128 @@
-import { useMemo } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import type { SignalFilters } from "../types/signalAnalyzer.types";
 import FilterSection from "./FilterSection";
 import { BAND_OPTIONS, MODULATION_OPTIONS, QUICK_TIME_OPTIONS, SIGNAL_TYPE_OPTIONS, LOCATION_OPTIONS } from "../constants/filterOptions";
 
-function SliderInput({
-  label,
-  value,
+function DualRangeSlider({
   min,
   max,
-  step,
   onChange,
+  theme,
 }: {
-  label: string;
-  value: number;
   min: number;
   max: number;
-  step: number;
-  onChange: (value: number) => void;
+  onChange: (min: number, max: number) => void;
+  theme: any;
 }) {
-  const { theme } = useTheme();
+  const minPercent = ((min - 3) / (3000 - 3)) * 100;
+  const maxPercent = ((max - 3) / (3000 - 3)) * 100;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem", color: theme.colors.textSecondary }}>
-        <span>{label}</span>
-        <span>{value}</span>
+    <div style={{ padding: "0 8px", width: "100%", boxSizing: "border-box" }}>
+      <div style={{ position: "relative", width: "100%", height: 20, display: "flex", alignItems: "center", margin: "8px 0" }}>
+        {/* Background Track */}
+        <div style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          height: 6,
+          borderRadius: 3,
+          background: theme.colors.border,
+          zIndex: 1,
+        }} />
+        {/* Active Selected Range Track */}
+        <div style={{
+          position: "absolute",
+          left: `${minPercent}%`,
+          right: `${100 - maxPercent}%`,
+          height: 6,
+          background: theme.colors.primary,
+          zIndex: 2,
+        }} />
+        {/* Slider inputs overlay */}
+        <input
+          type="range"
+          min={3}
+          max={3000}
+          step={1}
+          value={min}
+          onChange={(e) => {
+            const val = Math.min(Number(e.target.value), max - 1);
+            onChange(val, max);
+          }}
+          style={{
+            position: "absolute",
+            width: "100%",
+            background: "none",
+            pointerEvents: "none",
+            WebkitAppearance: "none",
+            appearance: "none",
+            outline: "none",
+            height: 20,
+            margin: 0,
+            zIndex: 3,
+          }}
+          className="dual-slider-input"
+        />
+        <input
+          type="range"
+          min={3}
+          max={3000}
+          step={1}
+          value={max}
+          onChange={(e) => {
+            const val = Math.max(Number(e.target.value), min + 1);
+            onChange(min, val);
+          }}
+          style={{
+            position: "absolute",
+            width: "100%",
+            background: "none",
+            pointerEvents: "none",
+            WebkitAppearance: "none",
+            appearance: "none",
+            outline: "none",
+            height: 20,
+            margin: 0,
+            zIndex: 4,
+          }}
+          className="dual-slider-input"
+        />
+        {/* Inject stylesheet to enable pointer-events on slider thumbs only */}
+        <style>{`
+          .dual-slider-input::-webkit-slider-thumb {
+            pointer-events: auto;
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: ${theme.colors.primary};
+            cursor: pointer;
+            box-shadow: 0 0 4px rgba(0,0,0,0.5);
+            border: 2px solid #ffffff;
+            transition: transform 0.1s ease;
+          }
+          .dual-slider-input::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+          }
+          .dual-slider-input::-moz-range-thumb {
+            pointer-events: auto;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: ${theme.colors.primary};
+            cursor: pointer;
+            box-shadow: 0 0 4px rgba(0,0,0,0.5);
+            border: 2px solid #ffffff;
+            transition: transform 0.1s ease;
+          }
+          .dual-slider-input::-moz-range-thumb:hover {
+            transform: scale(1.2);
+          }
+        `}</style>
       </div>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-        style={{
-          width: "100%",
-          accentColor: theme.colors.primary,
-          cursor: "pointer",
-        }}
-      />
     </div>
   );
 }
@@ -76,6 +159,59 @@ export default function SignalFiltersPanel({
 
   const isDark = theme.mode === "dark";
 
+  const [fromValTemp, setFromValTemp] = useState(filters.minFrequencyMhz.toFixed(3));
+  const [toValTemp, setToValTemp] = useState(filters.maxFrequencyMhz.toFixed(3));
+
+  useEffect(() => {
+    setFromValTemp(filters.minFrequencyMhz.toFixed(3));
+  }, [filters.minFrequencyMhz]);
+
+  useEffect(() => {
+    setToValTemp(filters.maxFrequencyMhz.toFixed(3));
+  }, [filters.maxFrequencyMhz]);
+
+  const handleFromChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    setFromValTemp(val);
+    const parsed = parseFloat(val);
+    if (!isNaN(parsed) && parsed >= 3 && parsed < filters.maxFrequencyMhz) {
+      onRangeChange(parsed, filters.maxFrequencyMhz);
+    }
+  };
+
+  const handleFromBlur = () => {
+    let parsed = parseFloat(fromValTemp);
+    if (isNaN(parsed) || parsed < 3) {
+      parsed = 3;
+    }
+    if (parsed >= filters.maxFrequencyMhz) {
+      parsed = filters.maxFrequencyMhz - 0.001;
+    }
+    setFromValTemp(parsed.toFixed(3));
+    onRangeChange(parsed, filters.maxFrequencyMhz);
+  };
+
+  const handleToChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    setToValTemp(val);
+    const parsed = parseFloat(val);
+    if (!isNaN(parsed) && parsed <= 3000 && parsed > filters.minFrequencyMhz) {
+      onRangeChange(filters.minFrequencyMhz, parsed);
+    }
+  };
+
+  const handleToBlur = () => {
+    let parsed = parseFloat(toValTemp);
+    if (isNaN(parsed) || parsed > 3000) {
+      parsed = 3000;
+    }
+    if (parsed <= filters.minFrequencyMhz) {
+      parsed = filters.minFrequencyMhz + 0.001;
+    }
+    setToValTemp(parsed.toFixed(3));
+    onRangeChange(filters.minFrequencyMhz, parsed);
+  };
+
   return (
     <aside
       style={{
@@ -88,7 +224,7 @@ export default function SignalFiltersPanel({
         display: "flex",
         flexDirection: "column",
         gap: theme.spacing.lg,
-        padding: theme.spacing.lg,
+        padding: "16px",
         borderRadius: 10,
         background: isDark
           ? "rgba(255, 255, 255, 0.05)"
@@ -103,93 +239,93 @@ export default function SignalFiltersPanel({
       }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <div>
-          <div style={{
-            fontSize: "15px",
-            fontWeight: 600,
-            color: theme.colors.primary,
-            fontFamily: theme.typography.fontFamily,
-            letterSpacing: "0.8px",
-            textTransform: "uppercase"
-          }}>Signal Filters</div>
-        </div>
-        <button
-          type="button"
-          onClick={onReset}
-          style={{
-            border: "none",
-            background: "transparent",
-            color: theme.colors.primary,
-            fontWeight: 700,
-            cursor: "pointer",
-            padding: 0,
-            fontSize: "0.85rem",
-          }}
-        >
-          Clear All
-        </button>
+        <div style={{
+          fontSize: "15px",
+          fontWeight: 600,
+          color: theme.colors.primary,
+          fontFamily: theme.typography.fontFamily,
+          letterSpacing: "0.8px",
+          textTransform: "uppercase"
+        }}>Signal Filters</div>
       </div>
 
       <div style={{ display: "grid", gap: theme.spacing.lg }}>
         <FilterSection title="Frequency Range">
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-            {/* <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
-              <label style={{ fontSize: "0.75rem", color: theme.colors.textSecondary }}>Min</label>
-              <input
-                type="number"
-                value={filters.minFrequencyMhz}
-                min={0.1}
-                max={filters.maxFrequencyMhz}
-                step={0.1}
-                onChange={(event) => onRangeChange(Number(event.target.value), filters.maxFrequencyMhz)}
-                style={{
-                  width: "100%",
-                  padding: theme.spacing.sm,
-                  borderRadius: theme.radius.sm,
-                  border: `1px solid ${theme.colors.border}`,
-                  background: theme.colors.surface,
-                  color: theme.colors.textPrimary,
-                }}
-              />
-            </div> */}
-            {/* <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
-              <label style={{ fontSize: "0.75rem", color: theme.colors.textSecondary }}>Max</label>
-              <input
-                type="number"
-                value={filters.maxFrequencyMhz}
-                min={filters.minFrequencyMhz}
-                max={3000}
-                step={0.1}
-                onChange={(event) => onRangeChange(filters.minFrequencyMhz, Number(event.target.value))}
-                style={{
-                  width: "100%",
-                  padding: theme.spacing.sm,
-                  borderRadius: theme.radius.sm,
-                  border: `1px solid ${theme.colors.border}`,
-                  background: theme.colors.surface,
-                  color: theme.colors.textPrimary,
-                }}
-              />
-            </div> */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", alignItems: "center" }}>
+            <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
+              <span style={{ fontSize: "11px", fontWeight: 600, color: theme.colors.textSecondary, letterSpacing: "0.5px" }}>FROM</span>
+              <div style={{
+                display: "flex",
+                alignItems: "center",
+                background: theme.colors.surfaceAlt,
+                border: `1px solid ${theme.colors.border}`,
+                borderRadius: theme.radius.sm,
+                padding: "4px 8px",
+              }}>
+                <input
+                  type="text"
+                  value={fromValTemp}
+                  onChange={handleFromChange}
+                  onBlur={handleFromBlur}
+                  onKeyDown={(e) => { if (e.key === "Enter") handleFromBlur(); }}
+                  style={{
+                    width: "100%",
+                    border: "none",
+                    background: "transparent",
+                    color: theme.colors.textPrimary,
+                    fontFamily: "monospace",
+                    fontSize: "13px",
+                    outline: "none",
+                    textAlign: "right",
+                    paddingRight: 4,
+                  }}
+                />
+                <span style={{ fontSize: "11px", color: theme.colors.textSecondary, fontWeight: 500 }}>MHz</span>
+              </div>
+            </div>
+            <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
+              <span style={{ fontSize: "11px", fontWeight: 600, color: theme.colors.textSecondary, letterSpacing: "0.5px" }}>TO</span>
+              <div style={{
+                display: "flex",
+                alignItems: "center",
+                background: theme.colors.surfaceAlt,
+                border: `1px solid ${theme.colors.border}`,
+                borderRadius: theme.radius.sm,
+                padding: "4px 8px",
+              }}>
+                <input
+                  type="text"
+                  value={toValTemp}
+                  onChange={handleToChange}
+                  onBlur={handleToBlur}
+                  onKeyDown={(e) => { if (e.key === "Enter") handleToBlur(); }}
+                  style={{
+                    width: "100%",
+                    border: "none",
+                    background: "transparent",
+                    color: theme.colors.textPrimary,
+                    fontFamily: "monospace",
+                    fontSize: "13px",
+                    outline: "none",
+                    textAlign: "right",
+                    paddingRight: 4,
+                  }}
+                />
+                <span style={{ fontSize: "11px", color: theme.colors.textSecondary, fontWeight: 500 }}>MHz</span>
+              </div>
+            </div>
           </div>
-          <div style={{ display: "grid", gap: 12 }}>
-            {/* <SliderInput
-              label={`Min ${filters.minFrequencyMhz.toFixed(1)} MHz`}
-              min={0.1}
-              max={3000}
-              step={0.1}
-              value={filters.minFrequencyMhz}
-              onChange={(value) => onRangeChange(value, filters.maxFrequencyMhz)}
-            /> */}
 
-            <SliderInput
-              label={` ${filters.maxFrequencyMhz.toFixed(1)} MHz`}
-              min={0.1}
-              max={3.0}
-              step={0.1}
-              value={filters.maxFrequencyMhz}
-              onChange={(value) => onRangeChange(filters.minFrequencyMhz, value)}
-            />
+          <DualRangeSlider
+            min={filters.minFrequencyMhz}
+            max={filters.maxFrequencyMhz}
+            onChange={onRangeChange}
+            theme={theme}
+          />
+
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: theme.colors.textSecondary, fontWeight: 500, marginTop: 4 }}>
+            <span>3 MHz</span>
+            <span>3000 MHz</span>
           </div>
         </FilterSection>
 
@@ -201,16 +337,26 @@ export default function SignalFiltersPanel({
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: 10,
+                  gap: 12,
                   cursor: "pointer",
                   color: selectedBands.has(option.value) ? theme.colors.textPrimary : theme.colors.textSecondary,
+                  fontSize: "13px",
+                  fontWeight: selectedBands.has(option.value) ? 600 : 500,
+                  fontFamily: theme.typography.fontFamily,
+                  padding: "2px 0",
+                  transition: "color 0.2s",
                 }}
               >
                 <input
                   type="checkbox"
                   checked={selectedBands.has(option.value)}
                   onChange={() => onToggleBand(option.value)}
-                  style={{ accentColor: theme.colors.primary }}
+                  style={{
+                    accentColor: theme.colors.primary,
+                    width: "16px",
+                    height: "16px",
+                    cursor: "pointer",
+                  }}
                 />
                 <span>{option.label}</span>
               </label>
@@ -226,16 +372,26 @@ export default function SignalFiltersPanel({
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: 10,
+                  gap: 12,
                   cursor: "pointer",
                   color: selectedSignalTypes.has(option.value) ? theme.colors.textPrimary : theme.colors.textSecondary,
+                  fontSize: "13px",
+                  fontWeight: selectedSignalTypes.has(option.value) ? 600 : 500,
+                  fontFamily: theme.typography.fontFamily,
+                  padding: "2px 0",
+                  transition: "color 0.2s",
                 }}
               >
                 <input
                   type="checkbox"
                   checked={selectedSignalTypes.has(option.value)}
                   onChange={() => onToggleSignalType(option.value)}
-                  style={{ accentColor: theme.colors.primary }}
+                  style={{
+                    accentColor: theme.colors.primary,
+                    width: "16px",
+                    height: "16px",
+                    cursor: "pointer",
+                  }}
                 />
                 <span>{option.label}</span>
               </label>
@@ -244,44 +400,52 @@ export default function SignalFiltersPanel({
         </FilterSection>
 
         <FilterSection title="Date / Time">
-          <div style={{ display: "grid", gap: theme.spacing.sm }}>
-            <div style={{ display: "flex", gap: theme.spacing.sm, flexWrap: "wrap" }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <label style={{ display: "block", fontSize: "0.78rem", color: theme.colors.textSecondary, marginBottom: 6 }}>From</label>
+          <div style={{ display: "grid", gap: theme.spacing.md }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+              <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+                <span style={{ fontSize: "11px", fontWeight: 600, color: theme.colors.textSecondary, letterSpacing: "0.5px" }}>FROM</span>
                 <input
                   type="datetime-local"
                   value={filters.startTime}
                   onChange={(event) => onStartTimeChange(event.target.value)}
                   style={{
                     width: "100%",
-                    padding: theme.spacing.sm,
+                    minWidth: 0,
+                    padding: "4px 6px",
                     borderRadius: theme.radius.sm,
                     border: `1px solid ${theme.colors.border}`,
                     background: theme.colors.surfaceAlt,
                     color: theme.colors.textPrimary,
+                    fontSize: "11px",
+                    fontFamily: theme.typography.fontFamily,
                     outline: "none",
+                    boxSizing: "border-box",
                   }}
                 />
               </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <label style={{ display: "block", fontSize: "0.78rem", color: theme.colors.textSecondary, marginBottom: 6 }}>To</label>
+              <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+                <span style={{ fontSize: "11px", fontWeight: 600, color: theme.colors.textSecondary, letterSpacing: "0.5px" }}>TO</span>
                 <input
                   type="datetime-local"
                   value={filters.endTime}
                   onChange={(event) => onEndTimeChange(event.target.value)}
                   style={{
                     width: "100%",
-                    padding: theme.spacing.sm,
+                    minWidth: 0,
+                    padding: "4px 6px",
                     borderRadius: theme.radius.sm,
                     border: `1px solid ${theme.colors.border}`,
                     background: theme.colors.surfaceAlt,
                     color: theme.colors.textPrimary,
+                    fontSize: "11px",
+                    fontFamily: theme.typography.fontFamily,
                     outline: "none",
+                    boxSizing: "border-box",
                   }}
                 />
               </div>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "6px", width: "100%" }}>
               {QUICK_TIME_OPTIONS.map((option) => (
                 <button
                   key={option.value}
@@ -293,13 +457,26 @@ export default function SignalFiltersPanel({
                     onEndTimeChange(now.toISOString().slice(0, 16));
                   }}
                   style={{
+                    width: "100%",
                     borderRadius: theme.radius.sm,
                     border: `1px solid ${theme.colors.border}`,
                     background: theme.colors.surfaceAlt,
                     color: theme.colors.textPrimary,
-                    padding: `${theme.spacing.sm} 0`,
-                    fontSize: "0.78rem",
+                    padding: "6px 0",
+                    fontSize: "10.5px",
+                    fontWeight: 600,
                     cursor: "pointer",
+                    textAlign: "center",
+                    transition: "all 0.2s ease",
+                    boxSizing: "border-box",
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.borderColor = theme.colors.primary;
+                    e.currentTarget.style.color = theme.colors.primary;
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.borderColor = theme.colors.border;
+                    e.currentTarget.style.color = theme.colors.textPrimary;
                   }}
                 >
                   {option.label}
@@ -310,14 +487,37 @@ export default function SignalFiltersPanel({
         </FilterSection>
 
         <FilterSection title="Signal Strength">
-          <SliderInput
-            label={`${filters.signalStrength} dBm`}
-            min={-120}
-            max={0}
-            step={1}
-            value={filters.signalStrength}
-            onChange={onSignalStrengthChange}
-          />
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ fontSize: "12px", color: theme.colors.textSecondary, fontWeight: 500 }}>Gain Threshold</span>
+              <span style={{ fontSize: "13px", color: theme.colors.primary, fontWeight: 700, fontFamily: "monospace" }}>
+                {filters.signalStrength} dBm
+              </span>
+            </div>
+            <div style={{ position: "relative", width: "100%", padding: "4px 0" }}>
+              <input
+                type="range"
+                min={-120}
+                max={-20}
+                step={1}
+                value={filters.signalStrength}
+                onChange={(e) => onSignalStrengthChange(Number(e.target.value))}
+                style={{
+                  width: "100%",
+                  accentColor: theme.colors.primary,
+                  cursor: "pointer",
+                  height: 6,
+                  borderRadius: 3,
+                  background: theme.colors.border,
+                  outline: "none",
+                }}
+              />
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: theme.colors.textSecondary, fontWeight: 500 }}>
+              <span>-120 dBm</span>
+              <span>-20 dBm</span>
+            </div>
+          </div>
         </FilterSection>
 
         <FilterSection title="Modulation Type">
@@ -326,13 +526,20 @@ export default function SignalFiltersPanel({
             onChange={(event) => onModulationChange(event.target.value)}
             style={{
               width: "100%",
-              padding: theme.spacing.sm,
+              height: "36px",
+              padding: "0 10px",
               borderRadius: theme.radius.sm,
               border: `1px solid ${theme.colors.border}`,
               background: theme.colors.surfaceAlt,
               color: theme.colors.textPrimary,
+              fontSize: "13px",
+              fontFamily: theme.typography.fontFamily,
               outline: "none",
+              cursor: "pointer",
+              transition: "border-color 0.2s",
             }}
+            onFocus={(e) => e.target.style.borderColor = theme.colors.primary}
+            onBlur={(e) => e.target.style.borderColor = theme.colors.border}
           >
             {MODULATION_OPTIONS.map((modulation) => (
               <option key={modulation} value={modulation}>
@@ -348,13 +555,20 @@ export default function SignalFiltersPanel({
             onChange={(event) => onLocationChange(event.target.value)}
             style={{
               width: "100%",
-              padding: theme.spacing.sm,
+              height: "36px",
+              padding: "0 10px",
               borderRadius: theme.radius.sm,
               border: `1px solid ${theme.colors.border}`,
               background: theme.colors.surfaceAlt,
               color: theme.colors.textPrimary,
+              fontSize: "13px",
+              fontFamily: theme.typography.fontFamily,
               outline: "none",
+              cursor: "pointer",
+              transition: "border-color 0.2s",
             }}
+            onFocus={(e) => e.target.style.borderColor = theme.colors.primary}
+            onBlur={(e) => e.target.style.borderColor = theme.colors.border}
           >
             {LOCATION_OPTIONS.map((location) => (
               <option key={location} value={location}>
@@ -365,41 +579,82 @@ export default function SignalFiltersPanel({
         </FilterSection>
       </div>
 
-      <div style={{ display: "flex", gap: theme.spacing.sm, marginTop: theme.spacing.lg }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: theme.spacing.lg }}>
         <button
           type="button"
           onClick={onApply}
           style={{
-            flex: 1,
+            width: "100%",
+            height: "38px",
             borderRadius: theme.radius.md,
             border: "none",
             background: theme.colors.primary,
             color: "#ffffff",
-            padding: `${theme.spacing.sm} ${theme.spacing.md}`,
             fontWeight: 700,
             cursor: "pointer",
             transition: "all 0.2s ease",
+            fontSize: "14px",
+            letterSpacing: "0.5px",
           }}
+          onMouseEnter={(e) => e.currentTarget.style.filter = "brightness(1.15)"}
+          onMouseLeave={(e) => e.currentTarget.style.filter = "none"}
         >
           Apply Filters
         </button>
-        <button
-          type="button"
-          onClick={onReset}
-          style={{
-            flex: 1,
-            borderRadius: theme.radius.md,
-            border: `1px solid ${theme.colors.border}`,
-            background: theme.colors.surfaceAlt,
-            color: theme.colors.textPrimary,
-            padding: `${theme.spacing.sm} ${theme.spacing.md}`,
-            fontWeight: 700,
-            cursor: "pointer",
-            transition: "all 0.2s ease",
-          }}
-        >
-          Reset
-        </button>
+        <div style={{ display: "flex", gap: 10 }}>
+          <button
+            type="button"
+            onClick={onReset}
+            style={{
+              flex: 1,
+              height: "38px",
+              borderRadius: theme.radius.md,
+              border: `1px solid ${theme.colors.border}`,
+              background: theme.colors.surfaceAlt,
+              color: theme.colors.textPrimary,
+              fontWeight: 700,
+              cursor: "pointer",
+              transition: "all 0.2s ease",
+              fontSize: "13px",
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.borderColor = theme.colors.primary;
+              e.currentTarget.style.color = theme.colors.primary;
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.borderColor = theme.colors.border;
+              e.currentTarget.style.color = theme.colors.textPrimary;
+            }}
+          >
+            Reset
+          </button>
+          <button
+            type="button"
+            onClick={onReset}
+            style={{
+              flex: 1,
+              height: "38px",
+              borderRadius: theme.radius.md,
+              border: `1px solid ${theme.colors.border}`,
+              background: theme.colors.surfaceAlt,
+              color: theme.colors.textPrimary,
+              fontWeight: 700,
+              cursor: "pointer",
+              transition: "all 0.2s ease",
+              fontSize: "13px",
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.borderColor = theme.colors.primary;
+              e.currentTarget.style.color = theme.colors.primary;
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.borderColor = theme.colors.border;
+              e.currentTarget.style.color = theme.colors.textPrimary;
+            }}
+          >
+            Clear All
+          </button>
+        </div>
       </div>
     </aside>
   );

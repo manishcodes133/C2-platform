@@ -165,19 +165,19 @@ def start_vehicle_tcp_server() -> None:
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind((HOST, PORT))
     server.listen(50)
-    print(f"🚗 Vehicle TCP Server listening on {HOST}:{PORT}")
+    print(f"[Vehicle TCP] Listening on {HOST}:{PORT}")
 
     while True:
         try:
             conn, addr = server.accept()
-            print(f"✅ Vehicle connected: {addr}")
+            print(f"[Vehicle TCP] Connected: {addr}")
             threading.Thread(
                 target=_handle_client,
                 args=(conn, addr),
                 daemon=True,
             ).start()
         except Exception as exc:
-            print(f"⚠️ Vehicle TCP accept error: {exc}")
+            print(f"[Vehicle TCP] Accept error: {exc}")
 
 
 # ---------------------------------------------------------------------------

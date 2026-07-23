@@ -45,9 +45,9 @@ import type {
 
 const REFRESH_MS = 5000;
 const DEFAULT_POWER_MIN = -120;
-const DEFAULT_POWER_MAX = 60;
+const DEFAULT_POWER_MAX = -60;
 const DEFAULT_SAMPLE_RATE = 1024;
-const MAX_WATERFALL_ROWS = 64;
+const MAX_WATERFALL_ROWS = 256;
 const LOG_LIMIT = 20;
 
 const EMPTY_SPECTRUM: SignalData = {
@@ -140,6 +140,7 @@ function mapBackendSignalToFrontend(sig: any): DetectedSignal {
     gpsCoordinates,
     audioDurationMs: sig.audio_duration_ms ?? undefined,
     timestamp: sig.timestamp,
+    frequencyHz: sig.frequency_hz,
   };
 }
 
@@ -194,6 +195,8 @@ function parseLocalDatetime(str: string): Date {
 }
 
 
+const USE_LIVE_DECODIO_WS = true;
+
 export default function OperatorSignalAnalyzerPage() {
   const { theme } = useTheme();
   const fetchLocations = useReceiverLocations((s) => s.fetch);
@@ -207,6 +210,18 @@ export default function OperatorSignalAnalyzerPage() {
   const isFetchingDashboardRef = useRef(false);
   const isFetchingSpectrumRef = useRef(false);
   const isFetchingLogsRef = useRef(false);
+
+  // Live WebSocket state & batching refs for Phase 1 & 2
+  const [wsStatus, setWsStatus] = useState<"disconnected" | "connecting" | "connected">("disconnected");
+  const [liveMetadata, setLiveMetadata] = useState<LiveMetadata | null>(null);
+  const latestFFTRef = useRef<{ frequencies: number[]; powers: number[]; timestamp?: string } | null>(null);
+  const animFrameRef = useRef<number | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const waterfallRowsRef = useRef<number[][]>([]);
+  const frameCountRef = useRef<number>(0);
+  const lastFpsCalcTimeRef = useRef<number>(Date.now());
+  const framesSinceCalcRef = useRef<number>(0);
+  const currentFpsRef = useRef<number>(0);
 
   const {
     filters,
@@ -222,21 +237,40 @@ export default function OperatorSignalAnalyzerPage() {
     toggleSignalType,
   } = useSignalFilters();
 
-  // Center Frequency & Span calculated directly from filters (single source of truth)
-  const centerFrequency = (filters.minFrequencyMhz + filters.maxFrequencyMhz) / 2;
-  const span = filters.maxFrequencyMhz - filters.minFrequencyMhz;
+  // Center Frequency & Span declared independently for receiver tuning (default tuning values)
+  const [centerFrequency, setCenterFrequency] = useState<number>(17.020);
+  const [span, setSpan] = useState<number>(5.0);
 
   const handleFrequencyChange = useCallback((center: number, spanVal: number) => {
-    const minMhz = center - spanVal / 2;
-    const maxMhz = center + spanVal / 2;
-    setFrequencyRange(minMhz, maxMhz);
-  }, [setFrequencyRange]);
+    setCenterFrequency(center);
+    setSpan(spanVal);
+  }, []);
 
-  // Clear waterfall history when frequency limits change to prevent stretched images
-  useEffect(() => {
-    setWaterfallRows([]);
-    setDisplayWaterfallRows([]);
+  // Future support to tune receiver based on active filters range
+  const tuneReceiverFromFilters = useCallback(() => {
+    const center = (filters.minFrequencyMhz + filters.maxFrequencyMhz) / 2;
+    const nextSpan = filters.maxFrequencyMhz - filters.minFrequencyMhz;
+    setCenterFrequency(center);
+    setSpan(nextSpan);
   }, [filters.minFrequencyMhz, filters.maxFrequencyMhz]);
+
+  // Clear waterfall history when tuning parameters change to prevent stretched images
+  const prevCenterFrequencyRef = useRef(centerFrequency);
+  const prevSpanRef = useRef(span);
+
+  useEffect(() => {
+    const centerChanged = Math.abs(centerFrequency - prevCenterFrequencyRef.current) > 0.001;
+    const spanChanged = Math.abs(span - prevSpanRef.current) > 0.001;
+
+    if (centerChanged || spanChanged) {
+      waterfallRowsRef.current = [];
+      setWaterfallRows([]);
+      setDisplayWaterfallRows([]);
+    }
+
+    prevCenterFrequencyRef.current = centerFrequency;
+    prevSpanRef.current = span;
+  }, [centerFrequency, span]);
 
 
   // TCP Listener state
@@ -249,7 +283,7 @@ export default function OperatorSignalAnalyzerPage() {
   const [isRunning, setIsRunning] = useState(false);
   const [paused, setPaused] = useState(false);
 
-  // Chart state — updated from /signal/spectrum
+  // Chart state — updated from live WebSocket or /signal/spectrum
   const [latestSpectrum, setLatestSpectrum] = useState<SignalData>(EMPTY_SPECTRUM);
   const [waterfallRows, setWaterfallRows] = useState<number[][]>([[]]);
   const [displaySpectrum, setDisplaySpectrum] = useState<SignalData>(EMPTY_SPECTRUM);
@@ -272,6 +306,143 @@ export default function OperatorSignalAnalyzerPage() {
   useEffect(() => {
     signalsRef.current = signals;
   }, [signals]);
+
+  // Phase 1: Live Decodio WebSocket Connection Effect
+  useEffect(() => {
+    if (!USE_LIVE_DECODIO_WS) return;
+
+    let reconnectTimeoutId: number | null = null;
+
+    const connectWebSocket = () => {
+      if (!mountedRef.current) return;
+      setWsStatus("connecting");
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const host = window.location.hostname || "localhost";
+      const wsUrl = `${protocol}//${host}:8000/ws/signal-analyzer/live?bypass_auth=true`;
+
+      console.log(`[SignalAnalyzer] Connecting to live WebSocket: ${wsUrl}`);
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (!mountedRef.current) return;
+        console.log("[SignalAnalyzer] Live Decodio WebSocket connected successfully");
+        setWsStatus("connected");
+        setSpectrumLoading(false);
+        setSpectrumError(null);
+      };
+
+      ws.onmessage = (event) => {
+        if (!mountedRef.current) return;
+        try {
+          const data = JSON.parse(event.data);
+          if (data && data.type === "fft_data") {
+            const freqs = Array.isArray(data.frequencies) ? data.frequencies : [];
+            const powers = Array.isArray(data.powers) ? data.powers : [];
+
+            frameCountRef.current += 1;
+            framesSinceCalcRef.current += 1;
+
+            const now = Date.now();
+            const elapsedSec = (now - lastFpsCalcTimeRef.current) / 1000;
+            if (elapsedSec >= 1.0) {
+              currentFpsRef.current = Math.round(framesSinceCalcRef.current / elapsedSec);
+              framesSinceCalcRef.current = 0;
+              lastFpsCalcTimeRef.current = now;
+            }
+
+            latestFFTRef.current = {
+              frequencies: freqs,
+              powers: powers,
+              timestamp: data.timestamp,
+            };
+
+            // Accumulate history persistently in background ref
+            waterfallRowsRef.current = [powers, ...waterfallRowsRef.current].slice(0, MAX_WATERFALL_ROWS);
+
+            if (data.center_frequency && data.visible_bandwidth) {
+              const cfMhz = data.center_frequency / 1e6;
+              const spanMhz = data.visible_bandwidth / 1e6;
+              setCenterFrequency(cfMhz);
+              setSpan(spanMhz);
+            }
+
+            setLiveMetadata({
+              wsStatus: "connected",
+              deviceId: data.device_id ?? 1,
+              centerFrequencyHz: data.center_frequency ?? 17020000,
+              visibleBandwidthHz: data.visible_bandwidth ?? 5000000,
+              fftSize: powers.length || 5120,
+              lastTimestamp: data.timestamp || new Date().toISOString(),
+              frameCount: frameCountRef.current,
+              fps: currentFpsRef.current,
+            });
+          }
+        } catch (err) {
+          console.error("[SignalAnalyzer] Error parsing WebSocket message:", err);
+        }
+      };
+
+      ws.onerror = (err) => {
+        console.warn("[SignalAnalyzer] Live WebSocket error:", err);
+      };
+
+      ws.onclose = () => {
+        if (!mountedRef.current) return;
+        console.log("[SignalAnalyzer] Live WebSocket closed. Reconnecting in 3s...");
+        setWsStatus("disconnected");
+        setLiveMetadata((prev) => prev ? { ...prev, wsStatus: "disconnected" } : null);
+        wsRef.current = null;
+        reconnectTimeoutId = window.setTimeout(() => {
+          connectWebSocket();
+        }, 3000);
+      };
+    };
+
+    connectWebSocket();
+
+    return () => {
+      if (reconnectTimeoutId) window.clearTimeout(reconnectTimeoutId);
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, []);
+
+  // Phase 1: High-Performance Batching via requestAnimationFrame
+  useEffect(() => {
+    if (!USE_LIVE_DECODIO_WS) return;
+
+    const updateLoop = () => {
+      if (latestFFTRef.current) {
+        const frame = latestFFTRef.current;
+        latestFFTRef.current = null;
+
+        const spectrum: SignalData = {
+          frequencies: frame.frequencies,
+          power: frame.powers,
+          sampleRate: DEFAULT_SAMPLE_RATE,
+        };
+
+        setLatestSpectrum(spectrum);
+        if (!paused) {
+          setDisplaySpectrum(spectrum);
+          setWaterfallRows([...waterfallRowsRef.current]);
+          setDisplayWaterfallRows([...waterfallRowsRef.current]);
+        }
+      }
+      animFrameRef.current = requestAnimationFrame(updateLoop);
+    };
+
+    animFrameRef.current = requestAnimationFrame(updateLoop);
+
+    return () => {
+      if (animFrameRef.current) {
+        cancelAnimationFrame(animFrameRef.current);
+      }
+    };
+  }, [paused]);
   const [bandUtilization, setBandUtilization] = useState<BandUtilizationItem[]>(DEFAULT_BAND_UTILIZATION);
   const [topFrequencies, setTopFrequencies] = useState<TopFrequencyItem[]>([]);
   const [classification, setClassification] = useState<ClassificationItem[]>([]);
@@ -331,6 +502,7 @@ export default function OperatorSignalAnalyzerPage() {
 
 
   const fetchSpectrum = useCallback(async () => {
+    if (USE_LIVE_DECODIO_WS) return;
     if (isFetchingSpectrumRef.current) return;
     isFetchingSpectrumRef.current = true;
     try {
@@ -354,10 +526,11 @@ export default function OperatorSignalAnalyzerPage() {
 
       if (!mountedRef.current) return;
       setLatestSpectrum(spectrum);
-      setWaterfallRows((prev: number[][]) => [spectrum.power, ...prev].slice(0, MAX_WATERFALL_ROWS));
+      waterfallRowsRef.current = [spectrum.power, ...waterfallRowsRef.current].slice(0, MAX_WATERFALL_ROWS);
+      setWaterfallRows([...waterfallRowsRef.current]);
       if (!paused) {
         setDisplaySpectrum(spectrum);
-        setDisplayWaterfallRows((prev: number[][]) => [spectrum.power, ...prev].slice(0, MAX_WATERFALL_ROWS));
+        setDisplayWaterfallRows([...waterfallRowsRef.current]);
       }
       console.log("[SignalAnalyzer] chart update", spectrum);
     } catch (err: unknown) {
@@ -419,6 +592,18 @@ export default function OperatorSignalAnalyzerPage() {
   }, []);
 
   const fetchDashboardData = useCallback(async () => {
+    if (filters.bands.length === 0) {
+      if (mountedRef.current) {
+        setSummary(DEFAULT_SUMMARY);
+        setSignals([]);
+        setBandUtilization([]);
+        setTopFrequencies([]);
+        setClassification([]);
+        setIncidents([]);
+        setStats(DEFAULT_STATS);
+      }
+      return;
+    }
     if (isFetchingDashboardRef.current) return;
     isFetchingDashboardRef.current = true;
     try {
@@ -487,13 +672,13 @@ export default function OperatorSignalAnalyzerPage() {
         incidentRes,
         statsRes
       ] = await Promise.all([
-        api.get<SignalSummary>("/api/signal-analyzer/summary"),
+        api.get<SignalSummary>("/api/signal-analyzer/summary", { params }),
         api.get<any[]>("/api/signal-analyzer/signals", { params }),
-        api.get<BandUtilizationItem[]>("/api/signal-analyzer/band-utilization"),
-        api.get<TopFrequencyItem[]>("/api/signal-analyzer/top-frequencies"),
-        api.get<ClassificationItem[]>("/api/signal-analyzer/classification"),
-        api.get<any[]>("/api/signal-analyzer/incidents"),
-        api.get<SignalStats>("/api/signal-analyzer/statistics"),
+        api.get<BandUtilizationItem[]>("/api/signal-analyzer/band-utilization", { params }),
+        api.get<TopFrequencyItem[]>("/api/signal-analyzer/top-frequencies", { params }),
+        api.get<ClassificationItem[]>("/api/signal-analyzer/classification", { params }),
+        api.get<any[]>("/api/signal-analyzer/incidents", { params }),
+        api.get<SignalStats>("/api/signal-analyzer/statistics", { params }),
       ]);
 
       if (!mountedRef.current) return;
@@ -566,13 +751,13 @@ export default function OperatorSignalAnalyzerPage() {
     // Initial load — fetch TCP data and dashboard APIs
     fetchData();
     fetchDashboardData();
-    void fetchLocations();
+    void fetchLocations(filters.minFrequencyMhz, filters.maxFrequencyMhz);
 
     return () => {
       mountedRef.current = false;
       console.log("[SignalAnalyzer] unmount");
     };
-  }, [fetchData, fetchDashboardData, fetchLocations]);
+  }, [fetchData, fetchDashboardData, fetchLocations, filters.minFrequencyMhz, filters.maxFrequencyMhz]);
 
   // Synchronize desktop status
   useEffect(() => {
@@ -610,8 +795,13 @@ export default function OperatorSignalAnalyzerPage() {
   useEffect(() => {
     if (mountedRef.current) {
       fetchDashboardData();
+      if (filters.bands.length === 0) {
+        useReceiverLocations.setState({ locations: [], loading: false, error: null });
+      } else {
+        void fetchLocations(filters.minFrequencyMhz, filters.maxFrequencyMhz);
+      }
     }
-  }, [filters, fetchDashboardData]);
+  }, [filters, fetchDashboardData, fetchLocations]);
 
   // Controlled polling
   useEffect(() => {
@@ -622,13 +812,21 @@ export default function OperatorSignalAnalyzerPage() {
       if (mountedRef.current) {
         void fetchSpectrum();
         void fetchSignalLogs();
-        void fetchLocations();
+        if (filters.bands.length === 0) {
+          useReceiverLocations.setState({ locations: [], loading: false, error: null });
+        } else {
+          void fetchLocations(filters.minFrequencyMhz, filters.maxFrequencyMhz);
+        }
       }
       runIntervalId = window.setInterval(() => {
         if (!mountedRef.current) return;
         void fetchSpectrum();
         void fetchSignalLogs();
-        void fetchLocations();
+        if (filters.bands.length === 0) {
+          useReceiverLocations.setState({ locations: [], loading: false, error: null });
+        } else {
+          void fetchLocations(filters.minFrequencyMhz, filters.maxFrequencyMhz);
+        }
       }, REFRESH_MS);
     }
 
@@ -651,7 +849,7 @@ export default function OperatorSignalAnalyzerPage() {
       if (dbIntervalId) window.clearInterval(dbIntervalId);
       console.log("[SignalAnalyzer] Polling cleanup — intervals cleared");
     };
-  }, [isRunning, activeSource, fetchSpectrum, fetchSignalLogs, fetchDashboardData, fetchLocations]);
+  }, [isRunning, activeSource, fetchSpectrum, fetchSignalLogs, fetchDashboardData, fetchLocations, filters.minFrequencyMhz, filters.maxFrequencyMhz]);
 
 
   return (
@@ -874,6 +1072,7 @@ export default function OperatorSignalAnalyzerPage() {
                   centerFrequency={centerFrequency}
                   span={span}
                   onFrequencyChange={handleFrequencyChange}
+                  liveMetadata={liveMetadata}
                 />
                 {!spectrumLoading && spectrumError ? (
                   <div style={{ color: theme.colors.danger, fontSize: "0.95em" }}>
