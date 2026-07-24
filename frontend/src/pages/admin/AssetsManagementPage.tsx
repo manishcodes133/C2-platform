@@ -73,6 +73,8 @@ const FloatingInput = ({
           border: `1px solid ${theme.colors.border}`,
           borderRadius: theme.radius.sm,
           background: theme.colors.surface,
+          color: theme.colors.textPrimary,
+          caretColor: theme.colors.textPrimary,
           outline: "none",
         }}
       />
@@ -910,6 +912,15 @@ export default function AssetsManagementPage() {
     gap: 12,
   };
 
+  const selectStyle: React.CSSProperties = {
+    padding: "10px 12px",
+    borderRadius: theme.radius.md,
+    border: `1px solid ${theme.colors.border}`,
+    background: theme.colors.surface,
+    color: theme.colors.textPrimary,
+    width: "100%",
+  };
+
   return (
     <AppLayout>
       <PageContainer title="Asset Management">
@@ -922,10 +933,8 @@ export default function AssetsManagementPage() {
                 cancelEdit();
               }}
               style={{
-                padding: theme.spacing.sm,
-                border: `1px solid ${theme.colors.border}`,
-                borderRadius: theme.radius.md,
-                background: theme.colors.surface,
+                ...selectStyle,
+                width: "auto",
                 minWidth: 240,
               }}
             >
@@ -1025,7 +1034,7 @@ export default function AssetsManagementPage() {
                     <select
                       value={signalAnalyzerStatus}
                       onChange={(e) => setSignalAnalyzerStatus(e.target.value)}
-                      style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: "inherit" }}
+                      style={selectStyle}
                     >
                       <option value="ACTIVE">ACTIVE</option>
                       <option value="INACTIVE">INACTIVE</option>
@@ -1036,7 +1045,7 @@ export default function AssetsManagementPage() {
                     <select
                       value={operatorId}
                       onChange={(e) => setOperatorId(e.target.value)}
-                      style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: "inherit" }}
+                      style={selectStyle}
                     >
                       <option value="">Operator ID*</option>
                       <option value="1">1</option>
@@ -1078,7 +1087,7 @@ export default function AssetsManagementPage() {
                  {/* ===================== RADAR ===================== */}
               {isRadarSelected && (
                 <>
-                  <select value={c2Status} onChange={(e) => setC2Status(e.target.value)} >
+                  <select value={c2Status} onChange={(e) => setC2Status(e.target.value)} style={selectStyle}>
                     <option value="ACTIVE">ACTIVE</option>
                     <option value="INACTIVE">INACTIVE</option>
                   </select>
@@ -1088,7 +1097,7 @@ export default function AssetsManagementPage() {
               {/* C2 NODE */}
               {!isDirectionFinderSelected && !isJammerSelected && !isVehicleSelected && !isSignalAnalyzerSelected && !isPidsSelected && (
                 <>
-                  <select value={c2Status} onChange={(e) => setC2Status(e.target.value)}>
+                  <select value={c2Status} onChange={(e) => setC2Status(e.target.value)} style={selectStyle}>
                     <option value="ACTIVE">ACTIVE</option>
                     <option value="INACTIVE">INACTIVE</option>
                   </select>
@@ -1107,7 +1116,7 @@ export default function AssetsManagementPage() {
                     <select
                       value={vehicleSubType}
                       onChange={(e) => setVehicleSubType(e.target.value)}
-                      style={{ padding: "8px 12px", borderRadius: 6, border: "1px solid #ccc", background: "inherit" }}
+                      style={selectStyle}
                     >
                       <option value="VEHICLE_ARMORED">Armored</option>
                       <option value="VEHICLE_PATROL">Patrol</option>
@@ -1338,8 +1347,7 @@ export default function AssetsManagementPage() {
                   <>
                     <FloatingInput value={editingPidsIpAddress} onChange={(e: any) => setEditingPidsIpAddress(e.target.value)} label="IP Address*" />
                     <FloatingInput value={editingPidsUnitId} onChange={(e: any) => setEditingPidsUnitId(e.target.value)} label="Unit ID (1-10)*" />
-                    <select value={editingC2Status} onChange={(e) => setEditingC2Status(e.target.value)}
-                      style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface }}>
+                    <select value={editingC2Status} onChange={(e) => setEditingC2Status(e.target.value)} style={selectStyle}>
                       <option value="ACTIVE">ACTIVE</option>
                       <option value="INACTIVE">INACTIVE</option>
                     </select>
@@ -1396,8 +1404,7 @@ export default function AssetsManagementPage() {
                 {/* C2 NODE */}
                 {isC2Selected && (
                   <>
-                    <select value={editingC2Status} onChange={(e) => setEditingC2Status(e.target.value)}
-                      style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface }}>
+                    <select value={editingC2Status} onChange={(e) => setEditingC2Status(e.target.value)} style={selectStyle}>
                       <option value="ACTIVE">ACTIVE</option>
                       <option value="INACTIVE">INACTIVE</option>
                     </select>
@@ -1409,8 +1416,7 @@ export default function AssetsManagementPage() {
 
                 {/* RADAR */}
                 {isRadarSelected && (
-                  <select value={editingC2Status} onChange={(e) => setEditingC2Status(e.target.value)}
-                    style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface }}>
+                  <select value={editingC2Status} onChange={(e) => setEditingC2Status(e.target.value)} style={selectStyle}>
                     <option value="ACTIVE">ACTIVE</option>
                     <option value="INACTIVE">INACTIVE</option>
                   </select>
@@ -1423,13 +1429,11 @@ export default function AssetsManagementPage() {
                     <FloatingInput type="number" label="Frequency*" value={String(frequency)} onChange={(e: any) => setFrequency(Number(e.target.value))} />
                     <FloatingInput label="IP Address*" value={ipAddress} onChange={(e: any) => setIpAddress(e.target.value)} />
                     <FloatingInput type="number" label="Port*" value={port} onChange={(e: any) => setPort(e.target.value)} />
-                    <select value={signalAnalyzerStatus} onChange={(e) => setSignalAnalyzerStatus(e.target.value)}
-                      style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface }}>
+                    <select value={signalAnalyzerStatus} onChange={(e) => setSignalAnalyzerStatus(e.target.value)} style={selectStyle}>
                       <option value="ACTIVE">ACTIVE</option>
                       <option value="INACTIVE">INACTIVE</option>
                     </select>
-                    <select value={operatorId} onChange={(e) => setOperatorId(e.target.value)}
-                      style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface }}>
+                    <select value={operatorId} onChange={(e) => setOperatorId(e.target.value)} style={selectStyle}>
                       <option value="">Operator ID*</option>
                       <option value="1">1</option>
                       <option value="2">2</option>
