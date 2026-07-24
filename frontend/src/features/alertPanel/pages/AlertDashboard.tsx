@@ -271,7 +271,7 @@ export default function AlertDashboard() {
   const ui = getUI(isDark);
 
   const alerts = useAlertStore((s) => s.alerts) || [];
-  const [activeTab, setActiveTab] = useState< "sop" | "map">(
+  const [activeTab, setActiveTab] = useState<"sop" | "map">(
     "sop",
   );
 
@@ -574,14 +574,14 @@ export default function AlertDashboard() {
                 onSelectAlert={setSelectedAlert}
               />
 
-      <AlertDetail selectedAlert={selectedAlert} />
+              <AlertDetail selectedAlert={selectedAlert} />
 
-      <RightPanel selectedAlert={selectedAlert} />
-    </div>
-  ) : (
-    <SOCMapView alerts={alerts} />
-  )}
-</div>
+              <RightPanel selectedAlert={selectedAlert} />
+            </div>
+          ) : (
+            <SOCMapView alerts={alerts} />
+          )}
+        </div>
       </main>
     </div>
   );

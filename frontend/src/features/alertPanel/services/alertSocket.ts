@@ -5,9 +5,9 @@ const resolveAlertsWsUrl = () => {
   const token =
     typeof window !== "undefined"
       ? localStorage.getItem("token") ||
-        localStorage.getItem("access_token") ||
-        localStorage.getItem("authToken") ||
-        ""
+      localStorage.getItem("access_token") ||
+      localStorage.getItem("authToken") ||
+      ""
       : "";
   const query = token ? `?token=${encodeURIComponent(token)}` : "";
   if (typeof window === "undefined") {
@@ -58,7 +58,7 @@ export const connectAlertSocket = (onMessage: (a: Alert) => void) => {
           sourceDevice: a.asset_id || "UNKNOWN",
           sector: "A1",
           timestamp:
-            a.created_at || a.timestamp || new Date().toISOString(),
+            a.created_at || a.timestamp || useAlertStore.getState().alerts.find(al => al.id === a.id)?.timestamp || "",
           location: {
             lat: a.latitude ?? 0,
             lon: a.longitude ?? 0,

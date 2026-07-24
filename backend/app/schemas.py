@@ -111,6 +111,7 @@ class AlertRead(BaseModel):
     acknowledged_at: datetime | None = None
     latitude: float | None = None
     longitude: float | None = None
+    created_at: datetime | None = None
     updated_at: datetime | None = None
     last_seen: datetime | None = None
     confidence: float | None = None

@@ -1257,7 +1257,17 @@ export default function SOCMapView({ alerts = [] }: Props) {
 
                       <InfoRow
                         label="Created"
-                        value={alert.created_at || "--"}
+                        value={
+                          alert.timestamp
+                            ? new Date(alert.timestamp).toLocaleTimeString("en-IN", {
+                                timeZone: "Asia/Kolkata",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                                second: "2-digit",
+                                hour12: false,
+                              })
+                            : "--"
+                        }
                       />
                     </div>
 
