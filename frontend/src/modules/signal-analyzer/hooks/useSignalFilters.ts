@@ -8,14 +8,41 @@ function getDateTimeLocalString(date: Date) {
 }
 
 
+const getBandsForRange = (min: number, max: number): string[] => {
+  const bands: string[] = [];
+  if (min < 30 && max > 3) bands.push("HF");
+  if (min < 300 && max > 30) bands.push("VHF");
+  if (min < 3000 && max > 300) bands.push("UHF");
+  return bands;
+};
+
+const getRangeForBands = (bands: string[]): { min: number; max: number } => {
+  let min = Infinity;
+  let max = -Infinity;
+  if (bands.includes("HF")) {
+    min = Math.min(min, 3);
+    max = Math.max(max, 30);
+  }
+  if (bands.includes("VHF")) {
+    min = Math.min(min, 30);
+    max = Math.max(max, 300);
+  }
+  if (bands.includes("UHF")) {
+    min = Math.min(min, 300);
+    max = Math.max(max, 3000);
+  }
+  if (min === Infinity) return { min: 3, max: 3000 };
+  return { min, max };
+};
+
 const createDefaultFilters = (): SignalFilters => {
   const now = new Date();
   const oneHourAgo = new Date(now.getTime() - 1000 * 60 * 60);
 
   return {
-    minFrequencyMhz: 0.1,
+    minFrequencyMhz: 3,
     maxFrequencyMhz: 3000,
-    bands: ["VHF", "UHF", "HF"],
+    bands: ["HF", "VHF", "UHF"],
     signalTypes: [
       "Known",
       "Unknown",
@@ -51,8 +78,14 @@ export default function useSignalFilters() {
 
   const setFrequencyRange = useCallback((minFrequencyMhz: number, maxFrequencyMhz: number) => {
     setFilters((prev) => {
-      const next = { ...prev, minFrequencyMhz, maxFrequencyMhz };
-      setAppliedFilters(next);
+      const nextBands = getBandsForRange(minFrequencyMhz, maxFrequencyMhz);
+      const next = {
+        ...prev,
+        minFrequencyMhz,
+        maxFrequencyMhz,
+        bands: nextBands,
+      };
+      setTimeout(() => setAppliedFilters(next), 0);
       return next;
     });
   }, []);
@@ -79,13 +112,26 @@ export default function useSignalFilters() {
 
   const toggleBand = useCallback((band: string) => {
     setFilters((prev) => {
-      const hasBand = prev.bands.includes(band);
-      return {
+      const nextBands = prev.bands.includes(band)
+        ? prev.bands.filter((item) => item !== band)
+        : [...prev.bands, band];
+
+      let min = prev.minFrequencyMhz;
+      let max = prev.maxFrequencyMhz;
+      if (nextBands.length > 0) {
+        const newRange = getRangeForBands(nextBands);
+        min = newRange.min;
+        max = newRange.max;
+      }
+
+      const next = {
         ...prev,
-        bands: hasBand
-          ? prev.bands.filter((item) => item !== band)
-          : [...prev.bands, band],
+        bands: nextBands,
+        minFrequencyMhz: min,
+        maxFrequencyMhz: max,
       };
+      setTimeout(() => setAppliedFilters(next), 0);
+      return next;
     });
   }, []);
 

@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends
-print("✅ SOP ROUTER FILE LOADED")
+print("[OK] SOP ROUTER FILE LOADED")
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import AsyncSessionLocal

@@ -36,8 +36,20 @@ async def ensure_decodio_config(db: AsyncSession) -> DecodioApiConfig:
     result = await db.execute(select(DecodioApiConfig).limit(1))
     config = result.scalar_one_or_none()
     if config is not None:
+        changed = False
+        if not config.enabled and settings.DECODIO_ENABLED:
+            config.enabled = settings.DECODIO_ENABLED
+            changed = True
+        if config.host != settings.DECODIO_HOST:
+            config.host = settings.DECODIO_HOST
+            changed = True
+        if config.port != settings.DECODIO_PORT:
+            config.port = settings.DECODIO_PORT
+            changed = True
         if not config.event_aliases:
             config.event_aliases = DEFAULT_EVENT_ALIASES
+            changed = True
+        if changed:
             await db.commit()
             await db.refresh(config)
         return config

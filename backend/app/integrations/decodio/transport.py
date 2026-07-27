@@ -1,6 +1,13 @@
+"""
+DECODIO-RED TCP Transport Layer
+
+Manages async TCP socket connection lifecycle, supervision, heartbeats,
+and protocol-neutral message delivery to DecodioIntegrationService.
+"""
+
 import asyncio
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Dict, Optional
 from uuid import uuid4
 
 from app.integrations.decodio.codec import DecodioFramer, decode_message, encode_message
@@ -17,9 +24,9 @@ class DecodioTransport:
         heartbeat_interval: int,
         reconnect_max_seconds: int,
         ack_timeout_seconds: float,
-        on_message: Callable[[dict[str, Any]], Awaitable[None]],
-        on_connected: Callable[[], Awaitable[None]] | None = None,
-    ):
+        on_message: Callable[[Dict[str, Any]], Awaitable[None]],
+        on_connected: Optional[Callable[[], Awaitable[None]]] = None,
+    ) -> None:
         self.host = host
         self.port = port
         self.connect_timeout = connect_timeout
@@ -33,18 +40,18 @@ class DecodioTransport:
         self.state = "DISCONNECTED"
         self.connected = False
         self.reconnect_attempts = 0
-        self.last_error: str | None = None
-        self.last_message_at: datetime | None = None
+        self.last_error: Optional[str] = None
+        self.last_message_at: Optional[datetime] = None
 
         self._stop_event = asyncio.Event()
-        self._supervisor_task: asyncio.Task | None = None
-        self._reader_task: asyncio.Task | None = None
-        self._writer_task: asyncio.Task | None = None
-        self._heartbeat_task: asyncio.Task | None = None
+        self._supervisor_task: Optional[asyncio.Task] = None
+        self._reader_task: Optional[asyncio.Task] = None
+        self._writer_task: Optional[asyncio.Task] = None
+        self._heartbeat_task: Optional[asyncio.Task] = None
 
-        self._writer: asyncio.StreamWriter | None = None
-        self._outbound: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=1000)
-        self._pending: dict[str, asyncio.Future] = {}
+        self._writer: Optional[asyncio.StreamWriter] = None
+        self._outbound: asyncio.Queue[Dict[str, Any]] = asyncio.Queue(maxsize=1000)
+        self._pending: Dict[str, asyncio.Future] = {}
 
     async def start(self) -> None:
         if self._supervisor_task and not self._supervisor_task.done():
@@ -70,7 +77,7 @@ class DecodioTransport:
         self.connected = False
         self.state = "DISCONNECTED"
 
-    async def send_command(self, name: str, payload: dict[str, Any]) -> dict[str, Any]:
+    async def send_command(self, name: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         request_id = str(uuid4())
         command = {
             "messageType": "command",
@@ -94,6 +101,7 @@ class DecodioTransport:
         while not self._stop_event.is_set():
             try:
                 self.state = "CONNECTING"
+                logger.info("Connecting to %s:%d", self.host, self.port)
                 reader, writer = await asyncio.wait_for(
                     asyncio.open_connection(self.host, self.port),
                     timeout=self.connect_timeout,
@@ -101,6 +109,7 @@ class DecodioTransport:
                 self._writer = writer
                 self.connected = True
                 self.state = "CONNECTED"
+                logger.info("TCP connection established to %s:%d", self.host, self.port)
                 self.last_error = None
                 self.reconnect_attempts = 0
                 delay_seconds = 1
@@ -121,7 +130,7 @@ class DecodioTransport:
                 self.state = "DEGRADED"
                 self.reconnect_attempts += 1
                 self.last_error = str(exc)
-                logger.warning(f"Decodio transport degraded: {exc}")
+                logger.warning(f"Decodio transport degraded ({self.host}:{self.port}): {exc}")
                 await asyncio.sleep(min(delay_seconds, self.reconnect_max_seconds))
                 delay_seconds = min(delay_seconds * 2, self.reconnect_max_seconds)
             finally:
@@ -132,6 +141,7 @@ class DecodioTransport:
                     self._writer = None
 
     async def _reader_loop(self, reader: asyncio.StreamReader, framer: DecodioFramer) -> None:
+        logger.info("Reader loop started for %s:%d", self.host, self.port)
         while not self._stop_event.is_set():
             chunk = await asyncio.wait_for(reader.read(4096), timeout=self.read_timeout)
             if not chunk:
@@ -139,13 +149,16 @@ class DecodioTransport:
             self.last_message_at = datetime.now(timezone.utc)
             for frame in framer.feed(chunk):
                 message = decode_message(frame)
-                request_id = message.get("requestId")
+                request_id = message.get("requestId") if isinstance(message, dict) else None
                 if request_id and request_id in self._pending:
                     future = self._pending[request_id]
                     if not future.done():
                         future.set_result(message)
                     continue
-                await self.on_message(message)
+                try:
+                    await self.on_message(message)
+                except Exception as handler_exc:
+                    logger.exception("Error in Decodio message callback handler: %s", handler_exc)
 
     async def _writer_loop(self, writer: asyncio.StreamWriter) -> None:
         while not self._stop_event.is_set():
@@ -170,7 +183,7 @@ class DecodioTransport:
             except Exception as exc:
                 logger.warning(f"Decodio heartbeat enqueue failed: {exc}")
 
-    def health(self) -> dict[str, Any]:
+    def health(self) -> Dict[str, Any]:
         return {
             "state": self.state,
             "connected": self.connected,

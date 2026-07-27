@@ -234,7 +234,7 @@ function LiveTab({
 }) {
   const { theme } = useTheme();
   const [liveState, setLiveState] = useState<LiveState>("idle");
-  const [ip, setIp] = useState("127.0.0.1");
+  const [ip, setIp] = useState("192.168.3.204");
   const [port, setPort] = useState("12345");
   const [error, setError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);

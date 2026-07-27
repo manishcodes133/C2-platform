@@ -45,7 +45,7 @@ def save_to_db(data: dict):
         profile = get_profile(session, data["system_id"])
 
         if not profile:
-            print("❌ No matching profile for:", data["system_id"])
+            print("[DF KAFKA] No matching profile for:", data["system_id"])
             return None
         
 
@@ -80,7 +80,7 @@ def save_to_db(data: dict):
         session.add(reading)
         session.commit()
 
-        print("✅ Inserted into DB")
+        print("[DF KAFKA] Inserted into DB")
 
         return {
             "id": str(reading.external_id),
@@ -97,7 +97,7 @@ def save_to_db(data: dict):
 
     except Exception as e:
         session.rollback()
-        print("❌ DB error:", e)
+        print("[DF KAFKA] DB error:", e)
         return None
 
     finally:
@@ -123,13 +123,13 @@ async def kafka_listener():
         print(f"[KAFKA] Not available ({exc}) — skipping Kafka consumer")
         return
 
-    print("🚀 Kafka consumer started...")
+    print("[KAFKA] Consumer started...")
     loop = asyncio.get_running_loop()
 
     try:
         async for msg in consumer:
             data = msg.value
-            print("🔥 Kafka Data:", data)
+            print("[KAFKA] Data:", data)
 
             result = await loop.run_in_executor(None, save_to_db, data)
 
@@ -150,7 +150,7 @@ async def kafka_listener():
                     "type": "triangulation",
                     "data": triangulation_result
                 })
-                print("🎯 TRIANGULATION SENT:", triangulation_result)
+                print("[DF KAFKA] Triangulation sent:", triangulation_result)
                 create_triangulation_alert(triangulation_result)
 
     except Exception as e:
@@ -160,7 +160,7 @@ async def kafka_listener():
             await consumer.stop()
         except Exception:
             pass
-        print("🛑 Kafka consumer stopped")
+        print("[KAFKA] Consumer stopped")
 
 
 
@@ -255,13 +255,13 @@ async def radar_listener():
         print(f"[RADAR KAFKA] Not available ({exc}) — skipping radar Kafka consumer")
         return
 
-    print("🚀 Radar Kafka consumer started...")
+    print("[RADAR KAFKA] Consumer started...")
     loop = asyncio.get_running_loop()
 
     try:
         async for msg in consumer:
             data = msg.value
-            print("📡 Radar Kafka Data:", data)
+            print("[RADAR KAFKA] Data:", data)
 
             result = await loop.run_in_executor(
                 None,
@@ -286,4 +286,4 @@ async def radar_listener():
             await consumer.stop()
         except Exception:
             pass
-        print("🛑 Radar Kafka consumer stopped")
+        print("[RADAR KAFKA] Consumer stopped")

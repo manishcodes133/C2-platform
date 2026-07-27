@@ -687,9 +687,15 @@ async def create_incident(db: AsyncSession, data: dict) -> SignalIncident:
     return incident
 
 
-async def list_incidents(db: AsyncSession, limit: int = 100) -> list[SignalIncident]:
+async def list_incidents(db: AsyncSession, limit: int = 100, min_freq_hz: int | None = None, max_freq_hz: int | None = None) -> list[SignalIncident]:
     from app.models import SignalIncident
-    result = await db.execute(select(SignalIncident).order_by(SignalIncident.detected_at.desc()).limit(limit))
+    query = select(SignalIncident)
+    if min_freq_hz is not None:
+        query = query.filter(SignalIncident.frequency_hz >= min_freq_hz)
+    if max_freq_hz is not None:
+        query = query.filter(SignalIncident.frequency_hz <= max_freq_hz)
+    query = query.order_by(SignalIncident.detected_at.desc()).limit(limit)
+    result = await db.execute(query)
     return list(result.scalars().all())
 
 
@@ -739,14 +745,24 @@ async def list_statistics(db: AsyncSession, limit: int = 100) -> list[SignalStat
 
 # ── Dynamic Aggregations Queries (Live Feed Dashboard) ───────────────────────
 
-async def get_dynamic_band_utilization(db: AsyncSession) -> list[dict]:
+def apply_frequency_filters(query, model, min_freq_hz: int | None = None, max_freq_hz: int | None = None):
+    if min_freq_hz is not None:
+        query = query.filter(model.frequency_hz >= min_freq_hz)
+    if max_freq_hz is not None:
+        query = query.filter(model.frequency_hz <= max_freq_hz)
+    return query
+
+
+async def get_dynamic_band_utilization(db: AsyncSession, min_freq_hz: int | None = None, max_freq_hz: int | None = None) -> list[dict]:
     from sqlalchemy import select, func
     from app.models import SignalAnalyzer
 
     query = select(
         func.coalesce(SignalAnalyzer.band, "UHF").label("band_name"),
         func.count().label("cnt")
-    ).group_by(SignalAnalyzer.band)
+    )
+    query = apply_frequency_filters(query, SignalAnalyzer, min_freq_hz, max_freq_hz)
+    query = query.group_by(SignalAnalyzer.band)
 
     res = await db.execute(query)
     rows = res.all()
@@ -766,7 +782,7 @@ async def get_dynamic_band_utilization(db: AsyncSession) -> list[dict]:
     return result
 
 
-async def get_dynamic_top_frequencies(db: AsyncSession, limit: int = 5) -> list[dict]:
+async def get_dynamic_top_frequencies(db: AsyncSession, limit: int = 5, min_freq_hz: int | None = None, max_freq_hz: int | None = None) -> list[dict]:
     from sqlalchemy import select, func
     from app.models import SignalAnalyzer
 
@@ -776,7 +792,9 @@ async def get_dynamic_top_frequencies(db: AsyncSession, limit: int = 5) -> list[
         func.coalesce(SignalAnalyzer.receiver_name_snapshot, "Unknown").label("usage"),
         func.count().label("detections"),
         func.max(SignalAnalyzer.timestamp).label("lastSeen")
-    ).group_by(
+    )
+    query = apply_frequency_filters(query, SignalAnalyzer, min_freq_hz, max_freq_hz)
+    query = query.group_by(
         SignalAnalyzer.frequency_hz,
         SignalAnalyzer.band,
         SignalAnalyzer.receiver_name_snapshot
@@ -805,14 +823,16 @@ async def get_dynamic_top_frequencies(db: AsyncSession, limit: int = 5) -> list[
     return result
 
 
-async def get_dynamic_signal_classification(db: AsyncSession) -> list[dict]:
+async def get_dynamic_signal_classification(db: AsyncSession, min_freq_hz: int | None = None, max_freq_hz: int | None = None) -> list[dict]:
     from sqlalchemy import select, func
     from app.models import SignalAnalyzer
 
     query = select(
         func.coalesce(SignalAnalyzer.classification, "Others").label("label"),
         func.count().label("cnt")
-    ).group_by(SignalAnalyzer.classification)
+    )
+    query = apply_frequency_filters(query, SignalAnalyzer, min_freq_hz, max_freq_hz)
+    query = query.group_by(SignalAnalyzer.classification)
 
     res = await db.execute(query)
     rows = res.all()
@@ -840,7 +860,7 @@ async def get_dynamic_signal_classification(db: AsyncSession) -> list[dict]:
     return result
 
 
-async def get_dynamic_signal_stats(db: AsyncSession) -> dict:
+async def get_dynamic_signal_stats(db: AsyncSession, min_freq_hz: int | None = None, max_freq_hz: int | None = None) -> dict:
     from sqlalchemy import select, func
     from app.models import SignalAnalyzer
 
@@ -852,6 +872,7 @@ async def get_dynamic_signal_stats(db: AsyncSession) -> dict:
         func.max(SignalAnalyzer.power_dbm).label("max_power"),
         func.min(SignalAnalyzer.power_dbm).label("min_power")
     )
+    query = apply_frequency_filters(query, SignalAnalyzer, min_freq_hz, max_freq_hz)
 
     res = await db.execute(query)
     r = res.fetchone()
@@ -875,7 +896,7 @@ async def get_dynamic_signal_stats(db: AsyncSession) -> dict:
     }
 
 
-async def get_dynamic_summary_cards(db: AsyncSession) -> dict:
+async def get_dynamic_summary_cards(db: AsyncSession, min_freq_hz: int | None = None, max_freq_hz: int | None = None) -> dict:
     from sqlalchemy import select, func
     from app.models import SignalAnalyzer
 
@@ -889,6 +910,7 @@ async def get_dynamic_summary_cards(db: AsyncSession) -> dict:
         func.count().filter(SignalAnalyzer.signal_type == "LoRa/LoRaWAN").label("lora"),
         func.count().filter(SignalAnalyzer.band == "HF").label("hf")
     )
+    query = apply_frequency_filters(query, SignalAnalyzer, min_freq_hz, max_freq_hz)
 
     res = await db.execute(query)
     r = res.fetchone()

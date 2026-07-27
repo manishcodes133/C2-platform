@@ -867,11 +867,13 @@ async def ingest_waveform(
 
 @api_router.get("/summary")
 async def get_unified_summary(
+    min_freq_hz: int | None = Query(None),
+    max_freq_hz: int | None = Query(None),
     db: AsyncSession = Depends(get_db),
     _claims: dict = Depends(require_permission("spectrum", "read")),
 ):
     try:
-        return await get_dynamic_summary_cards(db)
+        return await get_dynamic_summary_cards(db, min_freq_hz=min_freq_hz, max_freq_hz=max_freq_hz)
     except Exception as exc:
         logger.exception("Failed to fetch dashboard summary: %s", exc)
         raise HTTPException(status_code=500, detail="Failed to fetch dashboard summary")
@@ -933,11 +935,13 @@ async def get_signal_details(
 
 @api_router.get("/band-utilization")
 async def get_unified_band_utilization(
+    min_freq_hz: int | None = Query(None),
+    max_freq_hz: int | None = Query(None),
     db: AsyncSession = Depends(get_db),
     _claims: dict = Depends(require_permission("spectrum", "read")),
 ):
     try:
-        return await get_dynamic_band_utilization(db)
+        return await get_dynamic_band_utilization(db, min_freq_hz=min_freq_hz, max_freq_hz=max_freq_hz)
     except Exception as exc:
         logger.exception("Failed to fetch band utilization: %s", exc)
         raise HTTPException(status_code=500, detail="Failed to fetch band utilization")
@@ -946,11 +950,13 @@ async def get_unified_band_utilization(
 @api_router.get("/top-frequencies")
 async def get_unified_top_frequencies(
     limit: int = Query(5, ge=1, le=20),
+    min_freq_hz: int | None = Query(None),
+    max_freq_hz: int | None = Query(None),
     db: AsyncSession = Depends(get_db),
     _claims: dict = Depends(require_permission("spectrum", "read")),
 ):
     try:
-        return await get_dynamic_top_frequencies(db, limit=limit)
+        return await get_dynamic_top_frequencies(db, limit=limit, min_freq_hz=min_freq_hz, max_freq_hz=max_freq_hz)
     except Exception as exc:
         logger.exception("Failed to fetch top active frequencies: %s", exc)
         raise HTTPException(status_code=500, detail="Failed to fetch top frequencies")
@@ -958,11 +964,13 @@ async def get_unified_top_frequencies(
 
 @api_router.get("/classification")
 async def get_unified_classification(
+    min_freq_hz: int | None = Query(None),
+    max_freq_hz: int | None = Query(None),
     db: AsyncSession = Depends(get_db),
     _claims: dict = Depends(require_permission("spectrum", "read")),
 ):
     try:
-        return await get_dynamic_signal_classification(db)
+        return await get_dynamic_signal_classification(db, min_freq_hz=min_freq_hz, max_freq_hz=max_freq_hz)
     except Exception as exc:
         logger.exception("Failed to fetch classifications: %s", exc)
         raise HTTPException(status_code=500, detail="Failed to fetch classifications")
@@ -971,11 +979,13 @@ async def get_unified_classification(
 @api_router.get("/incidents")
 async def get_unified_incidents(
     limit: int = Query(100, ge=1, le=1000),
+    min_freq_hz: int | None = Query(None),
+    max_freq_hz: int | None = Query(None),
     db: AsyncSession = Depends(get_db),
     _claims: dict = Depends(require_permission("spectrum", "read")),
 ):
     try:
-        return await list_incidents(db, limit=limit)
+        return await list_incidents(db, limit=limit, min_freq_hz=min_freq_hz, max_freq_hz=max_freq_hz)
     except Exception as exc:
         logger.exception("Failed to fetch incidents list: %s", exc)
         raise HTTPException(status_code=500, detail="Failed to fetch incidents")
@@ -983,11 +993,13 @@ async def get_unified_incidents(
 
 @api_router.get("/statistics")
 async def get_unified_stats(
+    min_freq_hz: int | None = Query(None),
+    max_freq_hz: int | None = Query(None),
     db: AsyncSession = Depends(get_db),
     _claims: dict = Depends(require_permission("spectrum", "read")),
 ):
     try:
-        return await get_dynamic_signal_stats(db)
+        return await get_dynamic_signal_stats(db, min_freq_hz=min_freq_hz, max_freq_hz=max_freq_hz)
     except Exception as exc:
         logger.exception("Failed to fetch dynamic stats: %s", exc)
         raise HTTPException(status_code=500, detail="Failed to fetch signal statistics")

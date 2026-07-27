@@ -82,7 +82,7 @@ def start_signal_analyzer_tcp_server() -> None:
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind((HOST, PORT))
     server.listen(5)
-    print(f"🚀 Signal Analyzer TCP ingest listening on {HOST}:{PORT}")
+    print(f"Signal Analyzer TCP ingest listening on {HOST}:{PORT}")
 
     while True:
         conn, addr = server.accept()

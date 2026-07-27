@@ -367,8 +367,21 @@ function DetectedSignalsTable({ onSelectSignal, selectedId, signals }: Props) {
             </tr>
           </thead>
           <tbody>
-            {signals.map((sig) => {
-              const isSelected = sig.id === selectedId;
+            {signals.length === 0 ? (
+              <tr>
+                <td colSpan={10} style={{
+                  padding: "40px 20px",
+                  textAlign: "center",
+                  color: theme.colors.textSecondary,
+                  fontFamily: theme.typography.fontFamily,
+                  fontSize: "13px",
+                }}>
+                  No matching data found
+                </td>
+              </tr>
+            ) : (
+              signals.map((sig) => {
+                const isSelected = sig.id === selectedId;
               const rowBg = isSelected
                 ? `${theme.colors.primary}22`
                 : "transparent";
@@ -537,7 +550,8 @@ function DetectedSignalsTable({ onSelectSignal, selectedId, signals }: Props) {
                   </td>
                 </tr>
               );
-            })}
+            })
+          )}
           </tbody>
         </table>
       </div>

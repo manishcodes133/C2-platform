@@ -74,8 +74,9 @@ export default function TopActiveFrequenciesPanel({ data }: Props) {
             </tr>
           </thead>
           <tbody>
+
             {data.map((row) => (
-              <tr key={row.frequency}>
+              <tr key={`${row.lastSeen}-${row.frequency}`}>
                 <td style={tdStyle}>
                   <span
                     style={{
