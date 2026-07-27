@@ -56,14 +56,7 @@ CREATE TABLE assets (
     range_m DOUBLE PRECISION,
     bearing_deg DOUBLE PRECISION,
     fov_deg DOUBLE PRECISION,
-    signal_source VARCHAR(255),
-    frequency DOUBLE PRECISION,
-    ip_address VARCHAR(64),
-    port INTEGER,
-    operator_id INTEGER,
-    device_code VARCHAR(100),
-    created_at TIMESTAMPTZ DEFAULT NOW(),
-    CONSTRAINT uq_assets_device_code UNIQUE (device_code)
+    created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 CREATE INDEX idx_assets_location ON assets USING GIST (location);
