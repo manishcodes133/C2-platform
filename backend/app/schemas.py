@@ -772,6 +772,34 @@ class ElectricFenceProfileRead(ElectricFenceProfileBase):
 
     model_config = ConfigDict(from_attributes=True)
 
+
+class ElectricFencePathPointRead(BaseModel):
+    id: str
+    lat: float
+    lon: float
+
+
+class ElectricFencePathPointCreate(BaseModel):
+    lat: float
+    lon: float
+
+
+class ElectricFenceFencePathRead(BaseModel):
+    asset_id: uuid.UUID
+    start_lat: float
+    start_lon: float
+    end_lat: float
+    end_lon: float
+    ordered_points: list[ElectricFencePathPointRead]
+    updated_at: datetime | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ElectricFenceFencePathSyncResult(BaseModel):
+    matched: list[str]
+    unmatched: list[str]
+
 class ElectricFenceStatusRead(BaseModel):
     asset_id: uuid.UUID
     vret: int | None = None

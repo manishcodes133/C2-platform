@@ -180,6 +180,17 @@ type Props = {
     severity: string;
     zone_type: string;
   }[];
+
+  /** Electric fence path lines (start->end, ordered, computed via nearest-fit) */
+  fencePaths?: {
+    assetId: string;
+    positions: [number, number][];
+    state: "armed" | "disarmed" | "alarm" | "offline";
+  }[];
+
+  /** Highlight/focus support (already used by ElectricFencePage, was missing here) */
+  selectedAssetId?: string;
+  blinkingAssetId?: string | null;
 };
 
 export type JammerControlConfig = {
@@ -1554,6 +1565,9 @@ export default function MapView({
   dfBearingLines = [],
   dfSensorMarkers = [],
   geofencePolygons = [],
+  fencePaths = [],
+  selectedAssetId,
+  blinkingAssetId = null,
   radarTracks = [],
   assetConnectionMode = "none",
   mapHeight = "500px",
@@ -1702,6 +1716,13 @@ const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
   });
   const [polygonColor, setPolygonColor] = useState("#0ea5e9");
   const [polylineColor, setPolylineColor] = useState("#16a34a");
+
+  const [fenceBlinkTick, setFenceBlinkTick] = useState(true);
+  useEffect(() => {
+    const id = setInterval(() => setFenceBlinkTick((v) => !v), 500);
+    return () => clearInterval(id);
+  }, []);
+  
   const [circleColor, setCircleColor] = useState("#f59e0b");
   const [activeDrawShape, setActiveDrawShape] = useState<DrawShapeType | null>(
     null,
@@ -5582,6 +5603,44 @@ const filteredAssets = useMemo(() => {
               </Popup>
             </Polygon>
           ))}
+
+        {/* ── ELECTRIC FENCE PATH LINES ── */}
+        {fencePaths &&
+          fencePaths.map((fp) => {
+            const isAlarm = fp.state === "alarm";
+            const isSelected = selectedAssetId === fp.assetId;
+            const isBlinking = blinkingAssetId === fp.assetId;
+            const shouldBlink = isAlarm || isBlinking;
+
+            const baseColor =
+              fp.state === "alarm" ? "#ef4444"
+                : fp.state === "armed" ? "#22c55e"
+                  : fp.state === "offline" ? "#334155"
+                    : "#64748b"; // disarmed (fence off) - dark grey
+
+            const color = shouldBlink && !fenceBlinkTick ? "#7f1d1d" : baseColor;
+            const opacity = shouldBlink && !fenceBlinkTick ? 0.35 : 1;
+
+            return (
+              <Polyline
+                key={`fence-path-${fp.assetId}`}
+                positions={fp.positions}
+                pathOptions={{
+                  color,
+                  weight: isSelected ? 5 : 3,
+                  opacity,
+                }}
+              >
+                <Popup>
+                  <div style={{ color: "#f8fafc", background: "rgba(15,23,42,0.95)", padding: 8, borderRadius: 6 }}>
+                    <strong>Fence Path</strong>
+                    <br />
+                    State: {fp.state.toUpperCase()}
+                  </div>
+                </Popup>
+              </Polyline>
+            );
+          })}
 
         {/* ── RADAR TRACKS (live drone positions from multi-radar) ── */}
         {(() => {

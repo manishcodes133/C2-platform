@@ -60,3 +60,44 @@ export const getElectricFenceStatus = (assetId: string) =>
 
 export const sendElectricFenceCommand = (assetId: string, action: "fence" | "ack" | "gd1" | "gd2") =>
   api.post(`/electric-fences/${assetId}/command/${action}`);
+
+export type ElectricFencePathPoint = {
+  id: string;
+  lat: number;
+  lon: number;
+};
+
+export type ElectricFencePathRecord = {
+  asset_id: string;
+  start_lat: number;
+  start_lon: number;
+  end_lat: number;
+  end_lon: number;
+  ordered_points: ElectricFencePathPoint[];
+  updated_at?: string | null;
+};
+
+export const uploadElectricFencePaths = (file: File) => {
+  const formData = new FormData();
+  formData.append("file", file);
+  return api.post<{ matched: string[]; unmatched: string[] }>(
+    "/electric-fences/paths/upload",
+    formData,
+    { headers: { "Content-Type": "multipart/form-data" } }
+  );
+};
+
+export const getElectricFencePaths = () =>
+  api.get<ElectricFencePathRecord[]>("/electric-fences/paths/");
+
+export const getElectricFencePath = (assetId: string) =>
+  api.get<ElectricFencePathRecord>(`/electric-fences/paths/${assetId}`);
+
+export const addElectricFencePathPoint = (assetId: string, lat: number, lon: number) =>
+  api.post<ElectricFencePathRecord>(`/electric-fences/paths/${assetId}/points`, { lat, lon });
+
+export const updateElectricFencePathPoint = (assetId: string, pointId: string, lat: number, lon: number) =>
+  api.patch<ElectricFencePathRecord>(`/electric-fences/paths/${assetId}/points/${pointId}`, { lat, lon });
+
+export const deleteElectricFencePathPoint = (assetId: string, pointId: string) =>
+  api.delete<ElectricFencePathRecord>(`/electric-fences/paths/${assetId}/points/${pointId}`);

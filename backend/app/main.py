@@ -52,6 +52,7 @@ from app.routers import (
     electric_fence_router,
     electric_fence_status_router,
     electric_fence_command_router,
+    electric_fence_path_router,
     geospatial_router,
     jammer_control_router,
     jammer_router,
@@ -164,6 +165,7 @@ app.include_router(direction_finder_router.router)
 app.include_router(electric_fence_router.router)
 app.include_router(electric_fence_status_router.router)
 app.include_router(electric_fence_command_router.router)
+app.include_router(electric_fence_path_router.router)
 app.include_router(sms_router.router)
 app.include_router(telecom_router.router)
 app.include_router(tcp_listener_router.router)

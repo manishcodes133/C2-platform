@@ -37,6 +37,7 @@ import { DFProvider } from "../../features/df-intelligence/context/DFContext";
 import { getLiveVehicles } from "../../api/vehicles";
 import { mapVehicleToAsset } from "../../features/vehicle-tracking/utils";
 import { getGeofences, type GeofenceRecord } from "../../api/geofences";
+import { getElectricFenceStatuses, getElectricFencePaths } from "../../api/electricFences";
 import { useMultiRadar } from "../../features/anti-drone/radar/useMultiRadar";
 import AssetDetailsPanel from "./AssetDetailsPanel";// (path apne project structure ke hisab se adjust karo)
 
@@ -263,6 +264,36 @@ export default function OperatorMapPage() {
   const [geofencePolygons, setGeofencePolygons] = useState<
     { id: string; name: string; positions: [number, number][]; severity: string; zone_type: string }[]
   >([]);
+  const [electricFenceStatusByAssetId, setElectricFenceStatusByAssetId] = useState<Record<string, any>>({});
+  const [electricFencePathByAssetId, setElectricFencePathByAssetId] = useState<Record<string, any>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    const pollFencePaths = async () => {
+      try {
+        const [statusRes, pathsRes] = await Promise.all([
+          getElectricFenceStatuses(),
+          getElectricFencePaths(),
+        ]);
+        if (cancelled) return;
+        setElectricFenceStatusByAssetId(
+          Object.fromEntries(statusRes.data.map((s: any) => [s.asset_id, s]))
+        );
+        setElectricFencePathByAssetId(
+          Object.fromEntries(pathsRes.data.map((p: any) => [p.asset_id, p]))
+        );
+      } catch {
+        // fence status/path fetch fail ho toh bas fence lines na dikhein, baaki map chalta rahe
+      }
+    };
+    pollFencePaths();
+    const interval = setInterval(pollFencePaths, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, []);
+
   const [jammerProfiles, setJammerProfiles] = useState<JammerProfileRecord[]>(
     [],
   );
@@ -912,6 +943,32 @@ const [focusLocation, setFocusLocation] = useState<{
     });
   }, [assets, assetTypeGroups, showAllAssets]);
 
+  const fencePaths = useMemo(() => {
+    return assets
+      .filter((a: any) => a.type === "ELECTRIC_FENCE")
+      .map((a) => {
+        const path = electricFencePathByAssetId[a.id];
+        if (!path || !path.ordered_points || path.ordered_points.length < 2) return null;
+
+        const status = electricFenceStatusByAssetId[a.id];
+        const online = !!status;
+        const state: "armed" | "disarmed" | "alarm" | "offline" = !online
+          ? "offline"
+          : status?.intr === 1
+          ? "alarm"
+          : status?.fence === 1
+          ? "armed"
+          : "disarmed";
+
+        return {
+          assetId: a.id,
+          positions: path.ordered_points.map((p: any) => [p.lat, p.lon] as [number, number]),
+          state,
+        };
+      })
+      .filter((x): x is { assetId: string; positions: [number, number][]; state: "armed" | "disarmed" | "alarm" | "offline" } => x !== null);
+  }, [assets, electricFenceStatusByAssetId, electricFencePathByAssetId]);
+
   const filteredAssets = useMemo(() => {
     if (showAllAssets) {
       return assets;
@@ -1503,6 +1560,7 @@ const [focusLocation, setFocusLocation] = useState<{
                 mapHeight={OPERATOR_MAP_PANEL_HEIGHT}
                 geofencePolygons={geofencePolygons}
                 radarTracks={radarTracks}
+                fencePaths={fencePaths}
                 focusLocation={focusLocation}
               />
             </DFProvider>

@@ -614,3 +614,73 @@ CREATE TABLE IF NOT EXISTS radar_system_metrics (
 );
 
 CREATE INDEX IF NOT EXISTS idx_rsm_recorded_at ON radar_system_metrics(recorded_at);
+
+-- -- =========================
+-- -- ELECTRIC FENCE PROFILES TABLE
+-- -- Stores device connection/config per asset
+-- -- =========================
+-- CREATE TABLE electric_fence_profiles (
+--     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+--     asset_id UUID NOT NULL UNIQUE REFERENCES assets(id) ON DELETE CASCADE,
+ 
+--     ip_address VARCHAR(64) NOT NULL,
+--     port INTEGER NOT NULL,
+ 
+--     -- old | new
+--     firmware_version VARCHAR(20) NOT NULL DEFAULT 'new',
+ 
+--     -- optional: keeps the status endpoint path used for polling
+--     status_path VARCHAR(50) NOT NULL DEFAULT 'ftstatus.xml',
+ 
+--     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+--     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+--     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ 
+--     CONSTRAINT uq_electric_fence_profiles_asset_id UNIQUE (asset_id),
+--     CONSTRAINT chk_electric_fence_profiles_port CHECK (port > 0 AND port < 65536),
+--     CONSTRAINT chk_electric_fence_profiles_firmware_version CHECK (firmware_version IN ('old', 'new'))
+-- );
+ 
+-- CREATE INDEX IF NOT EXISTS idx_electric_fence_profiles_asset_id
+--     ON electric_fence_profiles(asset_id);
+ 
+-- CREATE INDEX IF NOT EXISTS idx_electric_fence_profiles_is_active
+--     ON electric_fence_profiles(is_active);
+ 
+ 
+-- -- =========================
+-- -- ELECTRIC FENCE LIVE STATUS TABLE
+-- -- Stores latest XML response from device
+-- -- =========================
+-- CREATE TABLE electric_fence_status (
+--     asset_id UUID PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
+ 
+--     vret INTEGER,
+--     vout INTEGER,
+--     sv INTEGER,
+--     btv INTEGER,
+ 
+--     mains INTEGER,
+--     enc INTEGER,
+--     lid INTEGER,
+--     sync INTEGER,
+--     temp DOUBLE PRECISION,
+ 
+--     intr INTEGER,
+--     fence INTEGER,
+--     gd1 INTEGER,
+--     gd2 INTEGER,
+ 
+--     sen1 INTEGER,
+--     sen2 INTEGER,
+--     sen3 INTEGER,
+--     sen4 INTEGER,
+ 
+--     raw_payload JSONB DEFAULT '{}'::jsonb,
+--     status_source VARCHAR(20) NOT NULL DEFAULT 'ftstatus.xml',
+--     last_polled_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+--     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+-- );
+ 
+-- CREATE INDEX IF NOT EXISTS idx_electric_fence_status_last_polled_at
+--     ON electric_fence_status(last_polled_at);
