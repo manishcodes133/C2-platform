@@ -86,8 +86,9 @@ export interface AntiDroneState {
 
 const BASE_LAT = 12.9716;
 const BASE_LON = 77.5946;
-import { getWsUrl } from "../../utils/url";
-const WS_BASE = getWsUrl("");
+const WS_BASE = (typeof window !== "undefined" && window.location.hostname !== "localhost")
+  ? `ws://${window.location.host}`
+  : "ws://localhost:8000";
 
 const FREQ_MHZ: Record<string, number> = { "900MHz": 915, "2.4GHz": 2440, "5.8GHz": 5800 };
 const BW_MHZ: Record<string, number> = { "900MHz": 12, "2.4GHz": 22, "5.8GHz": 38 };

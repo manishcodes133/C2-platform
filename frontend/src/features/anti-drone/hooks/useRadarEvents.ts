@@ -25,8 +25,9 @@ export interface RadarEventMsg {
 
 export type WsStatus = "offline" | "connecting" | "live" | "error";
 
-import { getWsUrl } from "../../../utils/url";
-const WS_BASE = getWsUrl("");
+const WS_BASE = (typeof window !== "undefined" && window.location.hostname !== "localhost")
+  ? `ws://${window.location.host}`
+  : "ws://localhost:8000";
 
 const MAX_EVENTS = 200;
 

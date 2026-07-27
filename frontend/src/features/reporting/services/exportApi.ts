@@ -1,5 +1,4 @@
-import { getHttpUrl } from "../../../utils/url";
-const API_BASE_URL = getHttpUrl("");
+const API_BASE_URL = "http://localhost:8000";
 
 export type ExportFormat = "PDF" | "Excel" | "CSV";
 

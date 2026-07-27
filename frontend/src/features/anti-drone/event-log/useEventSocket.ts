@@ -55,8 +55,9 @@ export interface UnifiedEvent {
 
 const MAX_EVENTS = 200;
 
-import { getWsUrl } from "../../../utils/url";
-const WS_BASE = getWsUrl("");
+const WS_BASE = (typeof window !== "undefined" && window.location.hostname !== "localhost")
+  ? `ws://${window.location.host}`
+  : "ws://localhost:8000";
 
 // ── Severity mapping ──────────────────────────────────────────────────────────
 function severityFromThreat(threat?: string): Severity {
