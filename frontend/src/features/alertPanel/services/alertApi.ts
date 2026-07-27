@@ -49,7 +49,7 @@ const mapBackendAlert = (item: any): Alert => ({
 
   timestamp:
     item.created_at ||
-    new Date().toISOString(),
+    "",
 
   location: {
     lat: item.latitude || 0,

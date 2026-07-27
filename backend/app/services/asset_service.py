@@ -2,7 +2,7 @@ import uuid
 from fastapi import HTTPException, status
 from app.schemas import AssetCreate, AssetUpdate
 
-from sqlalchemy import select, func, delete
+from sqlalchemy import select, func, delete, case
 from sqlalchemy.ext.asyncio import AsyncSession
 from geoalchemy2.elements import WKTElement
 from geoalchemy2 import Geometry
@@ -45,7 +45,10 @@ def _asset_projection():
             Asset.height_m,
             Asset.range_m,
             Asset.bearing_deg,
-            Asset.fov_deg,
+            case(
+                (Asset.type == "DIRECTION_FINDER", func.coalesce(Asset.fov_deg, 360.0)),
+                else_=Asset.fov_deg
+            ).label("fov_deg"),
             DirectionFinderProfile.survey_position_accuracy_m.label("df_radius_m"),
             Asset.created_at,
         )

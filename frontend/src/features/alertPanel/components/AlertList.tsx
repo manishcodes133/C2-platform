@@ -304,12 +304,13 @@ const visibleAlerts = filteredAlerts.slice(0, visibleCount);
                   </div>
 
                   <div style={timeText(ui)}>
-                    {new Date(alert.timestamp).toLocaleTimeString("en-IN", {
+                    {alert.timestamp ? new Date(alert.timestamp).toLocaleTimeString("en-IN", {
+                      timeZone: "Asia/Kolkata",
                       hour: "2-digit",
                       minute: "2-digit",
                       second: "2-digit",
                       hour12: false,
-                    })}
+                    }) : "--:--:--"}
                   </div>
                 </div>
 

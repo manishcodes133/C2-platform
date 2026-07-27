@@ -1588,7 +1588,7 @@ const [longitude, setLongitude] = useState("");
 const [radius, setRadius] = useState("");
 
   const { latestBySystem, systemIds, selectedSystems } = useDFContext();
-const [isDark, setIsDark] = useState(false);
+  const [isDark, setIsDark] = useState(false);
   const { mode } = useTheme();
   const defaultCenter = DELHI_CENTER;
   const [blinkOn, setBlinkOn] = useState(true);
@@ -1624,24 +1624,15 @@ const [isDark, setIsDark] = useState(false);
 
   const [searchText, setSearchText] = useState("");
 
-const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
+  const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
 
-const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
+  const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
 
-const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
-
-
+  const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
 
 
-  useEffect(() => {
 
-    const interval = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
 
-    return () => clearInterval(interval);
-
-  }, []);
 
 
   const activeIds =
@@ -1729,7 +1720,7 @@ const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
   );
   const [activeTool, setActiveTool] = useState<string | null>(null);
   const [toolbarVisible, setToolbarVisible] = useState(true);
-    const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
   const [toolbarHeight, setToolbarHeight] = useState(0);
 
   useEffect(() => {
@@ -1789,7 +1780,7 @@ const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
     },
     [activeTool],
   );
-  
+
   const [baseMapId, setBaseMapId] = useState<string>("osm");
   const [showBaseMapSelector, setShowBaseMapSelector] = useState(false);
   const [baseMapTileErrors, setBaseMapTileErrors] = useState(0);
@@ -2298,51 +2289,51 @@ const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
   }, []);
 
 
-const visibleAssets = useMemo(() => {
-  return (assets ?? []).filter((asset) => {
-    const matchesDirectionFinder =
-      !showOnlyDirectionFinders ||
-      (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER";
+  const visibleAssets = useMemo(() => {
+    return (assets ?? []).filter((asset) => {
+      const matchesDirectionFinder =
+        !showOnlyDirectionFinders ||
+        (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER";
 
-    const keyword = searchText.trim().toLowerCase();
+      const keyword = searchText.trim().toLowerCase();
 
-    const matchesSearch =
-      keyword === "" ||
-      (asset.name ?? "").toLowerCase().includes(keyword) ||
-      (asset.type ?? "").toLowerCase().includes(keyword) ||
-      (asset.status ?? "").toLowerCase().includes(keyword);
+      const matchesSearch =
+        keyword === "" ||
+        (asset.name ?? "").toLowerCase().includes(keyword) ||
+        (asset.type ?? "").toLowerCase().includes(keyword) ||
+        (asset.status ?? "").toLowerCase().includes(keyword);
 
-    const matchesType =
-      selectedTypes.length === 0 ||
-      selectedTypes.includes(asset.type ?? "");
+      const matchesType =
+        selectedTypes.length === 0 ||
+        selectedTypes.includes(asset.type ?? "");
 
-    const matchesStatus =
-      selectedStatuses.length === 0 ||
-      selectedStatuses.includes(asset.status ?? "");
+      const matchesStatus =
+        selectedStatuses.length === 0 ||
+        selectedStatuses.includes(asset.status ?? "");
 
-    const hasLocation =
-      asset.latitude != null &&
-      asset.longitude != null;
+      const hasLocation =
+        asset.latitude != null &&
+        asset.longitude != null;
 
-    const matchesLocation =
-      !onlyLocatedAssets || hasLocation;
+      const matchesLocation =
+        !onlyLocatedAssets || hasLocation;
 
-    return (
-      matchesDirectionFinder &&
-      matchesSearch &&
-      matchesType &&
-      matchesStatus &&
-      matchesLocation
-    );
-  });
-}, [
-  assets,
-  showOnlyDirectionFinders,
-  searchText,
-  selectedTypes,
-  selectedStatuses,
-  onlyLocatedAssets,
-]);
+      return (
+        matchesDirectionFinder &&
+        matchesSearch &&
+        matchesType &&
+        matchesStatus &&
+        matchesLocation
+      );
+    });
+  }, [
+    assets,
+    showOnlyDirectionFinders,
+    searchText,
+    selectedTypes,
+    selectedStatuses,
+    onlyLocatedAssets,
+  ]);
 
   
 const getDistanceKm = (
@@ -2375,26 +2366,28 @@ const filteredAssets = useMemo(() => {
     .filter((asset) => {
       const keyword = searchText.trim().toLowerCase();
 
-      const matchesSearch =
-        !keyword ||
-        asset.name?.toLowerCase().includes(keyword) ||
-        asset.type?.toLowerCase().includes(keyword) ||
-        asset.status?.toLowerCase().includes(keyword);
+        const matchesSearch =
+          !keyword ||
+          asset.name?.toLowerCase().includes(keyword) ||
+          asset.type?.toLowerCase().includes(keyword) ||
+          asset.status?.toLowerCase().includes(keyword);
+
 
       const matchesType =
         selectedTypes.length === 0 ||
         selectedTypes.includes(asset.type ?? "");
 
+
       const matchesStatus =
         selectedStatuses.length === 0 ||
         selectedStatuses.includes(asset.status ?? "");
 
-      const hasLocation =
-        asset.latitude != null &&
-        asset.longitude != null;
+        const hasLocation =
+          asset.latitude != null &&
+          asset.longitude != null;
 
-      const matchesLocation =
-        !onlyLocatedAssets || hasLocation;
+        const matchesLocation =
+          !onlyLocatedAssets || hasLocation;
 
       // Location Radius Filter
       let withinRadius = true;
@@ -2415,14 +2408,14 @@ const filteredAssets = useMemo(() => {
         withinRadius = distance <= searchRadius;
       }
 
-      return (
-        matchesSearch &&
-        matchesType &&
-        matchesStatus &&
-        matchesLocation &&
+        return (
+          matchesSearch &&
+          matchesType &&
+          matchesStatus &&
+          matchesLocation &&
         withinRadius
-      );
-    })
+        );
+      })
     .map((asset) => ({
       ...asset,
       distance:
@@ -2439,16 +2432,16 @@ const filteredAssets = useMemo(() => {
           : Number.MAX_VALUE,
     }))
     .sort((a, b) => a.distance - b.distance);
-}, [
-  visibleAssets,
-  searchText,
-  selectedTypes,
-  selectedStatuses,
-  onlyLocatedAssets,
+  }, [
+    visibleAssets,
+    searchText,
+    selectedTypes,
+    selectedStatuses,
+    onlyLocatedAssets,
   latitude,
   longitude,
   radius,
-]);
+  ]);
 
   const setJammerControlField = useCallback(
     (assetId: string, field: keyof JammerPopupControlState, value: string) => {
@@ -3928,7 +3921,7 @@ const filteredAssets = useMemo(() => {
         bounceAtZoomLimits={false}
         style={{ height: "100%", width: "100%" }}
       >
-        
+
         <RFHeatmap
           points={heatPoints}
         />
@@ -5253,13 +5246,13 @@ const filteredAssets = useMemo(() => {
                   </div>
                   {pt.dfDistances && pt.dfDistances.length > 0
                     ? pt.dfDistances.map((d, dIdx) => (
-                        <div key={dIdx}>
-                          Distance from {d.name}: {d.distanceKm.toFixed(1)} km
-                        </div>
-                      ))
+                      <div key={dIdx}>
+                        Distance from {d.name}: {d.distanceKm.toFixed(1)} km
+                      </div>
+                    ))
                     : typeof pt.distanceKm === "number" && !isNaN(pt.distanceKm) && (
-                        <div>Distance from {pt.df1 || "DF"}: {pt.distanceKm.toFixed(1)} km</div>
-                      )}
+                      <div>Distance from {pt.df1 || "DF"}: {pt.distanceKm.toFixed(1)} km</div>
+                    )}
                 </div>
               </Tooltip>
             </CircleMarker>
@@ -5392,20 +5385,20 @@ const filteredAssets = useMemo(() => {
                   labelIcon:
                     doa !== null && doaLabelPos
                       ? L.divIcon({
-                          className: "",
-                          html: `<div style="color: #ef4444; font-weight: 800; font-size: 12px; background: rgba(255, 255, 255, 0.95); padding: 1px 6px; border-radius: 4px; border: 1.5px solid #f87171; box-shadow: 0 1px 3px rgba(0,0,0,0.25); white-space: nowrap; text-align: center;">${doaLabelText}</div>`,
-                          iconSize: [42, 20],
-                          iconAnchor: doaLabelAnchor,
-                        })
+                        className: "",
+                        html: `<div style="color: #ef4444; font-weight: 800; font-size: 12px; background: rgba(255, 255, 255, 0.95); padding: 1px 6px; border-radius: 4px; border: 1.5px solid #f87171; box-shadow: 0 1px 3px rgba(0,0,0,0.25); white-space: nowrap; text-align: center;">${doaLabelText}</div>`,
+                        iconSize: [42, 20],
+                        iconAnchor: doaLabelAnchor,
+                      })
                       : undefined,
                   arrowIcon:
                     doa !== null && doaArrowEnd
                       ? L.divIcon({
-                          className: "",
-                          html: `<div style="display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; transform: rotate(${doa}deg); transform-origin: center center;"><svg viewBox="0 0 22 22" width="20" height="20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M11 2L18 19L11 15L4 19L11 2Z" fill="${doaColor}" stroke="#18181b" stroke-width="1.5" stroke-linejoin="round"/></svg></div>`,
-                          iconSize: [22, 22],
-                          iconAnchor: [11, 11],
-                        })
+                        className: "",
+                        html: `<div style="display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; transform: rotate(${doa}deg); transform-origin: center center;"><svg viewBox="0 0 22 22" width="20" height="20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M11 2L18 19L11 15L4 19L11 2Z" fill="${doaColor}" stroke="#18181b" stroke-width="1.5" stroke-linejoin="round"/></svg></div>`,
+                        iconSize: [22, 22],
+                        iconAnchor: [11, 11],
+                      })
                       : undefined,
                 };
                 doaIconCacheRef.current.set(assetKey, cachedDoaIcons);
@@ -5984,228 +5977,228 @@ const filteredAssets = useMemo(() => {
         {TOGGLE_SYMBOL_STYLE === "plusminus"
           ? (toolbarVisible ? "-" : "+")
           : (toolbarVisible
-              ? (TOOLBAR_DIRECTION === "row" ? "-" : "▼")
-              : (TOOLBAR_DIRECTION === "row" ? "+" : "▲"))}
+            ? (TOOLBAR_DIRECTION === "row" ? "-" : "▼")
+            : (TOOLBAR_DIRECTION === "row" ? "+" : "▲"))}
       </button>
 
       {/* --- TACTICAL GLASS TOOLBAR --- */}
       {toolbarVisible && (
-      <div
-        ref={toolbarRef}
-        style={{
-          position: "absolute",
-          left: 16,
-          top: 16,
-          zIndex: 1000,
-          display: "flex",
-          flexDirection: TOOLBAR_DIRECTION,
-          flexWrap: TOOLBAR_DIRECTION === "row" ? "wrap" : "nowrap",
-          gap: 8,
-          padding: "8px 12px",
-          borderRadius: "16px",
-          background: "rgba(15, 23, 42, 0.7)",
-          backdropFilter: "blur(12px)",
-          border: "1px solid rgba(56, 189, 248, 0.3)",
-          boxShadow: "0 10px 25px rgba(0,0,0,0.3)",
-        }}
-      >
-        {[
-          {
-            icon: Save,
-            title: "Save View",
-            onClick: () => currentView && setSavedView(currentView),
-            active: !!savedView,
-          },
-          {
-            icon: RotateCcw,
-            title: "Reset View",
-            onClick: () => setResetCounter((c) => c + 1),
-          },
-          {
-            icon: Crosshair,
-            title: "Assets",
-            onClick: () => setShowAssets(!showAssets),
-            active: showAssets,
-            color: "#38bdf8",
-          },
-          {
-            icon: Ruler,
-            title: showRangeOverlays ? "Hide Ranges" : "Show Ranges",
-            onClick: () => setShowRangeOverlays(!showRangeOverlays),
-            active: showRangeOverlays,
-            color: "#38bdf8",
-          },
-          // {
-          //   icon: CircleIcon,
-          //   title: "Coverage",
-          //   onClick: () => setShowRangeOverlays(!showRangeOverlays),
-          //   active: showRangeOverlays,
-          //   color: "#38bdf8",
-          // },
-          {
-            icon: Radio,
-            title: "Signals",
-            onClick: () => setShowSignals(!showSignals),
-            active: showSignals,
-            color: "#38bdf8",
-          },
-          {
-            icon: GitBranch,
-            title: showTriangulationOverlay ? "Hide Triangulation" : "Show Triangulation",
-            onClick: () => setShowTriangulationOverlay(!showTriangulationOverlay),
-            active: showTriangulationOverlay,
-            color: "#22c55e",
-          },
-
-          {
-            icon: AlertTriangle,
-            title: "Alerts",
-            // onClick: () => setShowAlerts(!showAlerts),
-            onClick: () => {
-              setShowAlerts(!showAlerts);
-              setHighlightedAssetId(null);
+        <div
+          ref={toolbarRef}
+          style={{
+            position: "absolute",
+            left: 16,
+            top: 16,
+            zIndex: 1000,
+            display: "flex",
+            flexDirection: TOOLBAR_DIRECTION,
+            flexWrap: TOOLBAR_DIRECTION === "row" ? "wrap" : "nowrap",
+            gap: 8,
+            padding: "8px 12px",
+            borderRadius: "16px",
+            background: "rgba(15, 23, 42, 0.7)",
+            backdropFilter: "blur(12px)",
+            border: "1px solid rgba(56, 189, 248, 0.3)",
+            boxShadow: "0 10px 25px rgba(0,0,0,0.3)",
+          }}
+        >
+          {[
+            {
+              icon: Save,
+              title: "Save View",
+              onClick: () => currentView && setSavedView(currentView),
+              active: !!savedView,
+            },
+            {
+              icon: RotateCcw,
+              title: "Reset View",
+              onClick: () => setResetCounter((c) => c + 1),
+            },
+            {
+              icon: Crosshair,
+              title: "Assets",
+              onClick: () => setShowAssets(!showAssets),
+              active: showAssets,
+              color: "#38bdf8",
+            },
+            {
+              icon: Ruler,
+              title: showRangeOverlays ? "Hide Ranges" : "Show Ranges",
+              onClick: () => setShowRangeOverlays(!showRangeOverlays),
+              active: showRangeOverlays,
+              color: "#38bdf8",
+            },
+            // {
+            //   icon: CircleIcon,
+            //   title: "Coverage",
+            //   onClick: () => setShowRangeOverlays(!showRangeOverlays),
+            //   active: showRangeOverlays,
+            //   color: "#38bdf8",
+            // },
+            {
+              icon: Radio,
+              title: "Signals",
+              onClick: () => setShowSignals(!showSignals),
+              active: showSignals,
+              color: "#38bdf8",
+            },
+            {
+              icon: GitBranch,
+              title: showTriangulationOverlay ? "Hide Triangulation" : "Show Triangulation",
+              onClick: () => setShowTriangulationOverlay(!showTriangulationOverlay),
+              active: showTriangulationOverlay,
+              color: "#22c55e",
             },
 
-            active: showAlerts,
-            color: "#fb7185",
-          },
-          {
-            icon: showNodeLabels ? EyeOff : Eye,
-            title: showNodeLabels ? "Hide Shape Labels" : "Show Shape Labels",
-            onClick: () => setShowNodeLabels(!showNodeLabels),
-            active: showNodeLabels,
-          },
-          {
-            icon: Palette,
-            title: "Colors",
-            onClick: () => setShowColorPanel(!showColorPanel),
-            active: showColorPanel,
-          },
-          {
-            icon: Layers,
-            title: "Map Layers",
-            onClick: () => setShowBaseMapSelector(!showBaseMapSelector),
-            active: showBaseMapSelector,
-          },
-        ].map((btn, idx) => (
-          <button
-            key={idx}
-            type="button"
-            title={btn.title}
-            onClick={btn.onClick}
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: "8px",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              background: btn.active
-                ? "rgba(56, 189, 248, 0.2)"
-                : "rgba(255,255,255,0.05)",
-              border: `1px solid ${btn.active ? "#38bdf8" : "rgba(255,255,255,0.1)"}`,
-              color: btn.color || "#f8fafc",
-              transition: "all 0.2s",
-            }}
-          >
-            <btn.icon size={16} strokeWidth={2.2} />
-          </button>
-        ))}
+            {
+              icon: AlertTriangle,
+              title: "Alerts",
+              // onClick: () => setShowAlerts(!showAlerts),
+              onClick: () => {
+                setShowAlerts(!showAlerts);
+                setHighlightedAssetId(null);
+              },
 
-        {/* Separator */}
-        <div
-          style={{
-            width: 1,
-            height: 28,
-            background: "rgba(255,255,255,0.15)",
-            margin: "0 2px",
-            alignSelf: "center",
-          }}
-        />
-
-        {/* Zoom buttons */}
-        {[
-          {
-            icon: ZoomIn,
-            title: "Zoom In",
-            onClick: () => mapRef.current?.zoomIn(),
-          },
-          {
-            icon: ZoomOut,
-            title: "Zoom Out",
-            onClick: () => mapRef.current?.zoomOut(),
-          },
-        ].map((btn, idx) => (
-          <button
-            key={`zoom-${idx}`}
-            type="button"
-            title={btn.title}
-            onClick={btn.onClick}
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: "8px",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              background: "rgba(255,255,255,0.05)",
-              border: "1px solid rgba(255,255,255,0.1)",
-              color: "#f8fafc",
-              transition: "all 0.2s",
-            }}
-          >
-            <btn.icon size={16} strokeWidth={2.2} />
-          </button>
-        ))}
-
-        {/* Separator */}
-        <div
-          style={{
-            width: 1,
-            height: 28,
-            background: "rgba(255,255,255,0.15)",
-            margin: "0 2px",
-            alignSelf: "center",
-          }}
-        />
-
-        {/* Draw tool buttons */}
-        {[
-          { icon: Spline, title: "Draw Line", tool: "polyline" },
-          { icon: Pentagon, title: "Draw Polygon", tool: "polygon" },
-          { icon: CircleIcon, title: "Draw Circle", tool: "circle" },
-          { icon: MapPin, title: "Place Marker", tool: "marker" },
-          { icon: Edit2, title: "Edit Shapes", tool: "edit" },
-          { icon: Trash2, title: "Delete Shapes", tool: "delete" },
-        ].map(({ icon: Icon, title, tool }) => (
-          <button
-            key={tool}
-            type="button"
-            title={title}
-            onClick={() => handleDrawTool(tool)}
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: "8px",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              background:
-                activeTool === tool
+              active: showAlerts,
+              color: "#fb7185",
+            },
+            {
+              icon: showNodeLabels ? EyeOff : Eye,
+              title: showNodeLabels ? "Hide Shape Labels" : "Show Shape Labels",
+              onClick: () => setShowNodeLabels(!showNodeLabels),
+              active: showNodeLabels,
+            },
+            {
+              icon: Palette,
+              title: "Colors",
+              onClick: () => setShowColorPanel(!showColorPanel),
+              active: showColorPanel,
+            },
+            {
+              icon: Layers,
+              title: "Map Layers",
+              onClick: () => setShowBaseMapSelector(!showBaseMapSelector),
+              active: showBaseMapSelector,
+            },
+          ].map((btn, idx) => (
+            <button
+              key={idx}
+              type="button"
+              title={btn.title}
+              onClick={btn.onClick}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: "8px",
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                background: btn.active
                   ? "rgba(56, 189, 248, 0.2)"
                   : "rgba(255,255,255,0.05)",
-              border: `1px solid ${activeTool === tool ? "#38bdf8" : "rgba(255,255,255,0.1)"}`,
-              color: activeTool === tool ? "#38bdf8" : "#f8fafc",
-              transition: "all 0.2s",
+                border: `1px solid ${btn.active ? "#38bdf8" : "rgba(255,255,255,0.1)"}`,
+                color: btn.color || "#f8fafc",
+                transition: "all 0.2s",
+              }}
+            >
+              <btn.icon size={16} strokeWidth={2.2} />
+            </button>
+          ))}
+
+          {/* Separator */}
+          <div
+            style={{
+              width: 1,
+              height: 28,
+              background: "rgba(255,255,255,0.15)",
+              margin: "0 2px",
+              alignSelf: "center",
             }}
-          >
-            <Icon size={16} strokeWidth={2.2} />
-          </button>
-        ))}
-      </div>
+          />
+
+          {/* Zoom buttons */}
+          {[
+            {
+              icon: ZoomIn,
+              title: "Zoom In",
+              onClick: () => mapRef.current?.zoomIn(),
+            },
+            {
+              icon: ZoomOut,
+              title: "Zoom Out",
+              onClick: () => mapRef.current?.zoomOut(),
+            },
+          ].map((btn, idx) => (
+            <button
+              key={`zoom-${idx}`}
+              type="button"
+              title={btn.title}
+              onClick={btn.onClick}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: "8px",
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                background: "rgba(255,255,255,0.05)",
+                border: "1px solid rgba(255,255,255,0.1)",
+                color: "#f8fafc",
+                transition: "all 0.2s",
+              }}
+            >
+              <btn.icon size={16} strokeWidth={2.2} />
+            </button>
+          ))}
+
+          {/* Separator */}
+          <div
+            style={{
+              width: 1,
+              height: 28,
+              background: "rgba(255,255,255,0.15)",
+              margin: "0 2px",
+              alignSelf: "center",
+            }}
+          />
+
+          {/* Draw tool buttons */}
+          {[
+            { icon: Spline, title: "Draw Line", tool: "polyline" },
+            { icon: Pentagon, title: "Draw Polygon", tool: "polygon" },
+            { icon: CircleIcon, title: "Draw Circle", tool: "circle" },
+            { icon: MapPin, title: "Place Marker", tool: "marker" },
+            { icon: Edit2, title: "Edit Shapes", tool: "edit" },
+            { icon: Trash2, title: "Delete Shapes", tool: "delete" },
+          ].map(({ icon: Icon, title, tool }) => (
+            <button
+              key={tool}
+              type="button"
+              title={title}
+              onClick={() => handleDrawTool(tool)}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: "8px",
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                background:
+                  activeTool === tool
+                    ? "rgba(56, 189, 248, 0.2)"
+                    : "rgba(255,255,255,0.05)",
+                border: `1px solid ${activeTool === tool ? "#38bdf8" : "rgba(255,255,255,0.1)"}`,
+                color: activeTool === tool ? "#38bdf8" : "#f8fafc",
+                transition: "all 0.2s",
+              }}
+            >
+              <Icon size={16} strokeWidth={2.2} />
+            </button>
+          ))}
+        </div>
       )}
 
       {/* Radar Trail Duration Control */}
@@ -6594,199 +6587,199 @@ const filteredAssets = useMemo(() => {
               </div>
             </div>
 
-          {/* Scrollable Container for both sections */}
-          <div
-            style={{
-              overflowY: "auto",
-              display: "flex",
-              flexDirection: "column",
-              gap: "12px",
-              paddingRight: "2px",
-            }}
-          >
-            {/* SECTION 1 — Active Direction Finders */}
-            <div>
-              <div
-                style={{
-                  fontSize: "10.5px",
-                  fontWeight: 700,
-                  textTransform: "uppercase",
-                  color: "#a5f3fc",
-                  marginBottom: "6px",
-                  letterSpacing: "0.5px",
-                }}
-              >
-                Active Direction Finders
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "6px",
-                }}
-              >
-                {activeDirectionFinderAssets.map((asset, idx) => {
-                  const name = asset.name || asset.id || `DF ${idx + 1}`;
-                  const lat = typeof asset.latitude === "number" ? asset.latitude.toFixed(5) : "N/A";
-                  const lon = typeof asset.longitude === "number" ? asset.longitude.toFixed(5) : "N/A";
-                  return (
-                    <div
-                      key={asset.id || `df-asset-${idx}`}
-                      style={{
-                        background: "rgba(5, 13, 22, 0.6)",
-                        border: "1px solid rgba(255, 255, 255, 0.08)",
-                        borderRadius: "6px",
-                        padding: "6px 8px",
-                      }}
-                    >
+            {/* Scrollable Container for both sections */}
+            <div
+              style={{
+                overflowY: "auto",
+                display: "flex",
+                flexDirection: "column",
+                gap: "12px",
+                paddingRight: "2px",
+              }}
+            >
+              {/* SECTION 1 — Active Direction Finders */}
+              <div>
+                <div
+                  style={{
+                    fontSize: "10.5px",
+                    fontWeight: 700,
+                    textTransform: "uppercase",
+                    color: "#a5f3fc",
+                    marginBottom: "6px",
+                    letterSpacing: "0.5px",
+                  }}
+                >
+                  Active Direction Finders
+                </div>
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "6px",
+                  }}
+                >
+                  {activeDirectionFinderAssets.map((asset, idx) => {
+                    const name = asset.name || asset.id || `DF ${idx + 1}`;
+                    const lat = typeof asset.latitude === "number" ? asset.latitude.toFixed(5) : "N/A";
+                    const lon = typeof asset.longitude === "number" ? asset.longitude.toFixed(5) : "N/A";
+                    return (
                       <div
+                        key={asset.id || `df-asset-${idx}`}
                         style={{
-                          fontWeight: 700,
-                          color: "#ffffff",
-                          fontSize: "11.5px",
-                          marginBottom: "3px",
+                          background: "rgba(5, 13, 22, 0.6)",
+                          border: "1px solid rgba(255, 255, 255, 0.08)",
+                          borderRadius: "6px",
+                          padding: "6px 8px",
                         }}
                       >
-                        {name}
+                        <div
+                          style={{
+                            fontWeight: 700,
+                            color: "#ffffff",
+                            fontSize: "11.5px",
+                            marginBottom: "3px",
+                          }}
+                        >
+                          {name}
+                        </div>
+                        <div
+                          style={{
+                            fontFamily: "monospace, sans-serif",
+                            fontSize: "11px",
+                            color: "#7fb3d5",
+                            lineHeight: "1.4",
+                            display: "grid",
+                            gridTemplateColumns: "auto 1fr",
+                            columnGap: "8px",
+                          }}
+                        >
+                          <span>Lat:</span>
+                          <span style={{ color: "#d7f3ff" }}>{lat}</span>
+                          <span>Lon:</span>
+                          <span style={{ color: "#d7f3ff" }}>{lon}</span>
+                        </div>
                       </div>
-                      <div
-                        style={{
-                          fontFamily: "monospace, sans-serif",
-                          fontSize: "11px",
-                          color: "#7fb3d5",
-                          lineHeight: "1.4",
-                          display: "grid",
-                          gridTemplateColumns: "auto 1fr",
-                          columnGap: "8px",
-                        }}
-                      >
-                        <span>Lat:</span>
-                        <span style={{ color: "#d7f3ff" }}>{lat}</span>
-                        <span>Lon:</span>
-                        <span style={{ color: "#d7f3ff" }}>{lon}</span>
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
-            </div>
 
-            {/* SECTION 2 — Intersections */}
-            <div>
-              <div
-                style={{
-                  fontSize: "10.5px",
-                  fontWeight: 700,
-                  textTransform: "uppercase",
-                  color: "#f59e0b",
-                  marginBottom: "6px",
-                  letterSpacing: "0.5px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                }}
-              >
-                <span>Intersections</span>
-                {panelIntersections && panelIntersections.length > 0 && (
-                  <span
-                    style={{
-                      fontSize: "9px",
-                      color: "#fde68a",
-                      background: "rgba(245, 158, 11, 0.2)",
-                      padding: "1px 5px",
-                      borderRadius: "8px",
-                    }}
-                  >
-                    {panelIntersections.length}
-                  </span>
-                )}
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "6px",
-                }}
-              >
-                {(!panelIntersections || panelIntersections.length === 0) ? (
-                  <div
-                    style={{
-                      background: "rgba(5, 13, 22, 0.4)",
-                      border: "1px dashed rgba(255, 255, 255, 0.1)",
-                      borderRadius: "6px",
-                      padding: "8px",
-                      textAlign: "center",
-                      color: "#7fb3d5",
-                      fontStyle: "italic",
-                      fontSize: "11px",
-                    }}
-                  >
-                    No active intersections
-                  </div>
-                ) : (
-                  panelIntersections.map((intItem, idx) => (
-                    <div
-                      key={intItem.id || `panel-int-${idx}`}
+              {/* SECTION 2 — Intersections */}
+              <div>
+                <div
+                  style={{
+                    fontSize: "10.5px",
+                    fontWeight: 700,
+                    textTransform: "uppercase",
+                    color: "#f59e0b",
+                    marginBottom: "6px",
+                    letterSpacing: "0.5px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <span>Intersections</span>
+                  {panelIntersections && panelIntersections.length > 0 && (
+                    <span
                       style={{
-                        background: "rgba(5, 13, 22, 0.6)",
-                        border: "1px solid rgba(245, 158, 11, 0.25)",
-                        borderRadius: "6px",
-                        padding: "6px 8px",
+                        fontSize: "9px",
+                        color: "#fde68a",
+                        background: "rgba(245, 158, 11, 0.2)",
+                        padding: "1px 5px",
+                        borderRadius: "8px",
                       }}
                     >
+                      {panelIntersections.length}
+                    </span>
+                  )}
+                </div>
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "6px",
+                  }}
+                >
+                  {(!panelIntersections || panelIntersections.length === 0) ? (
+                    <div
+                      style={{
+                        background: "rgba(5, 13, 22, 0.4)",
+                        border: "1px dashed rgba(255, 255, 255, 0.1)",
+                        borderRadius: "6px",
+                        padding: "8px",
+                        textAlign: "center",
+                        color: "#7fb3d5",
+                        fontStyle: "italic",
+                        fontSize: "11px",
+                      }}
+                    >
+                      No active intersections
+                    </div>
+                  ) : (
+                    panelIntersections.map((intItem, idx) => (
                       <div
+                        key={intItem.id || `panel-int-${idx}`}
                         style={{
-                          fontWeight: 700,
-                          color: "#fde68a",
-                          fontSize: "11px",
-                          marginBottom: "4px",
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "4px",
+                          background: "rgba(5, 13, 22, 0.6)",
+                          border: "1px solid rgba(245, 158, 11, 0.25)",
+                          borderRadius: "6px",
+                          padding: "6px 8px",
                         }}
                       >
-                        <span>Intersection</span>
-                        <span style={{ color: "#94a3b8" }}>•</span>
-                        <span style={{ color: "#ffffff", fontWeight: 800 }}>
-                          {intItem.df1} ↔ {intItem.df2}
-                        </span>
-                      </div>
-                      <div
-                        style={{
-                          fontFamily: "monospace, sans-serif",
-                          fontSize: "11px",
-                          color: "#7fb3d5",
-                          lineHeight: "1.4",
-                          display: "grid",
-                          gridTemplateColumns: "auto 1fr",
-                          columnGap: "8px",
-                        }}
-                      >
-                        <span>Latitude:</span>
-                        <span style={{ color: "#d7f3ff" }}>{intItem.lat.toFixed(6)}</span>
-                        <span>Longitude:</span>
-                        <span style={{ color: "#d7f3ff" }}>{intItem.lon.toFixed(6)}</span>
-                        {intItem.dfDistances && intItem.dfDistances.length > 0
-                          ? intItem.dfDistances.map((d, dIdx) => (
+                        <div
+                          style={{
+                            fontWeight: 700,
+                            color: "#fde68a",
+                            fontSize: "11px",
+                            marginBottom: "4px",
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "4px",
+                          }}
+                        >
+                          <span>Intersection</span>
+                          <span style={{ color: "#94a3b8" }}>•</span>
+                          <span style={{ color: "#ffffff", fontWeight: 800 }}>
+                            {intItem.df1} ↔ {intItem.df2}
+                          </span>
+                        </div>
+                        <div
+                          style={{
+                            fontFamily: "monospace, sans-serif",
+                            fontSize: "11px",
+                            color: "#7fb3d5",
+                            lineHeight: "1.4",
+                            display: "grid",
+                            gridTemplateColumns: "auto 1fr",
+                            columnGap: "8px",
+                          }}
+                        >
+                          <span>Latitude:</span>
+                          <span style={{ color: "#d7f3ff" }}>{intItem.lat.toFixed(6)}</span>
+                          <span>Longitude:</span>
+                          <span style={{ color: "#d7f3ff" }}>{intItem.lon.toFixed(6)}</span>
+                          {intItem.dfDistances && intItem.dfDistances.length > 0
+                            ? intItem.dfDistances.map((d, dIdx) => (
                               <Fragment key={dIdx}>
                                 <span>Distance from {d.name}:</span>
                                 <span style={{ color: "#d7f3ff" }}>{d.distanceKm.toFixed(1)} km</span>
                               </Fragment>
                             ))
-                          : typeof intItem.distanceKm === "number" && !isNaN(intItem.distanceKm) && (
+                            : typeof intItem.distanceKm === "number" && !isNaN(intItem.distanceKm) && (
                               <>
                                 <span>Distance from {intItem.df1 || "DF"}:</span>
                                 <span style={{ color: "#d7f3ff" }}>{intItem.distanceKm.toFixed(1)} km</span>
                               </>
                             )}
+                        </div>
                       </div>
-                    </div>
-                  ))
-                )}
+                    ))
+                  )}
+                </div>
               </div>
             </div>
           </div>
-        </div>
         </>
       )}
 
