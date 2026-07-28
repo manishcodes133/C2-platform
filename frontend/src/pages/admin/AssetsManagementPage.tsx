@@ -36,8 +36,7 @@ import {
   type ElectricFencePathPoint,
 } from "../../api/electricFences";
 import MapView from "../../components/MapView";
-import { Upload, Eye, Pencil, X, Plus, Trash2 } from "lucide-react";
-
+import { Upload, Eye, Pencil, X, Plus, Trash2,Loader2 } from "lucide-react";
 
 import {
   ASSET_TYPE_OPTIONS,
@@ -92,6 +91,18 @@ const FloatingInput = ({
           border: `1px solid ${theme.colors.border}`,
           borderRadius: theme.radius.sm,
           background: theme.colors.surface,
+
+          // ✅ Text color
+          color: theme.colors.textPrimary,
+
+          // ✅ Cursor color
+          caretColor: theme.colors.textPrimary,
+
+          // ✅ Chrome/Edge autofill fix
+          WebkitTextFillColor: theme.colors.textPrimary,
+
+          fontFamily: theme.typography.fontFamily,
+          fontSize: 14,
           outline: "none",
         }}
       />
@@ -1062,6 +1073,21 @@ export default function AssetsManagementPage() {
     gap: themeArg.spacing.md,
   });
 
+  const selectStyle = {
+  width: "100%",
+  padding: "12px 14px",
+  background: theme.colors.surface,
+  color: theme.colors.textPrimary,
+  border: `1px solid ${theme.colors.border}`,
+  borderRadius: theme.radius.md,
+  fontFamily: theme.typography.fontFamily,
+  // fontSize: theme.typography.fontSize.md,
+  outline: "none",
+  appearance: "none" as const,
+  WebkitAppearance: "none" as const,
+  MozAppearance: "none" as const,
+};
+
   const iconBtn = (themeArg: any, color: string): React.CSSProperties => ({
     border: "none",
     borderRadius: 6,
@@ -1107,10 +1133,12 @@ export default function AssetsManagementPage() {
               }}
               style={{
                 padding: theme.spacing.sm,
-                border: `1px solid ${theme.colors.border}`,
-                borderRadius: theme.radius.md,
-                background: theme.colors.surface,
-                minWidth: 240,
+    border: `1px solid ${theme.colors.border}`,
+    borderRadius: theme.radius.md,
+    background: theme.colors.surface,
+    color: theme.colors.textPrimary,  
+    fontFamily: theme.typography.fontFamily,
+    minWidth: 240,
               }}
             >
               {ASSET_TYPE_OPTIONS.map((typeOption) => (
@@ -1232,8 +1260,14 @@ export default function AssetsManagementPage() {
                             onChange={(e) => setSignalAnalyzerStatus(e.target.value)}
                             style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: "inherit" }}
                           >
-                            <option value="ACTIVE">ACTIVE</option>
-                            <option value="INACTIVE">INACTIVE</option>
+                            <option value="ACTIVE"  style={{
+        background: theme.colors.surface,
+        color: theme.colors.textPrimary,
+      }}>ACTIVE</option>
+                            <option value="INACTIVE"  style={{
+        background: theme.colors.surface,
+        color: theme.colors.textPrimary,
+      }}>INACTIVE</option>
                           </select>
                         </div>
 
@@ -1253,21 +1287,53 @@ export default function AssetsManagementPage() {
                     )}
 
                     {/* ===================== RADAR ===================== */}
-                    {isRadarSelected && (
-                      <>
-                        <select value={c2Status} onChange={(e) => setC2Status(e.target.value)} >
-                          <option value="ACTIVE">ACTIVE</option>
-                          <option value="INACTIVE">INACTIVE</option>
-                        </select>
-                      </>
-                    )}
+                  {isRadarSelected && (
+  <select
+    value={c2Status}
+    onChange={(e) => setC2Status(e.target.value)}
+    style={{
+      background: theme.colors.surface,
+      color: theme.colors.textPrimary,
+      border: `1px solid ${theme.colors.border}`,
+      borderRadius: theme.radius.md,
+      padding: "8px 12px",
+      fontFamily: theme.typography.fontFamily,
+      appearance: "none",
+      WebkitAppearance: "none",
+      MozAppearance: "none",
+    }}
+  >
+    <option
+      value="ACTIVE"
+      style={{
+        background: theme.colors.surface,
+        color: theme.colors.textPrimary,
+      }}
+    >
+      ACTIVE
+    </option>
 
+    <option
+      value="INACTIVE"
+      style={{
+        background: theme.colors.surface,
+        color: theme.colors.textPrimary,
+      }}
+    >
+      INACTIVE
+    </option>
+  </select>
+)}
                     {/* C2 NODE */}
                     {!isDirectionFinderSelected && !isJammerSelected && !isVehicleSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected && (
                       <>
-                        <select value={c2Status} onChange={(e) => setC2Status(e.target.value)}>
-                          <option value="ACTIVE">ACTIVE</option>
-                          <option value="INACTIVE">INACTIVE</option>
+                       <select
+  value={c2Status}
+  onChange={(e) => setC2Status(e.target.value)}
+  style={selectStyle}
+>
+                          <option value="ACTIVE" >ACTIVE</option>
+                          <option value="INACTIVE" >INACTIVE</option>
                         </select>
                         <FloatingInput type="number" label="Height*" value={heightM} onChange={(e: any) => setHeightM(e.target.value)} />
                         <FloatingInput type="number" label="Bearing*" value={bearingDeg} onChange={(e: any) => setBearingDeg(e.target.value)} />
@@ -1467,16 +1533,51 @@ export default function AssetsManagementPage() {
                               </>
                             )}
 
-                            <td style={tdStyle(theme)}>
-                              <div style={{ display: "flex", gap: 10 }}>
-                                <button onClick={() => startEdit(asset)} style={iconBtn(theme, theme.colors.primary)}>
-                                  ✏️
-                                </button>
-                                <button onClick={() => handleDeleteAsset(asset.id, asset.name)} style={iconBtn(theme, theme.colors.danger)}>
-                                  {deletingAssetId === asset.id ? "..." : "🗑️"}
-                                </button>
-                              </div>
-                            </td>
+                      <td style={tdStyle(theme)}>
+  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+    <button
+      onClick={() => startEdit(asset)}
+      title="Edit Asset"
+      style={{
+        background: "transparent",
+        border: "none",
+        padding: 0,
+        cursor: "pointer",
+      }}
+    >
+      <Pencil
+        size={18}
+        color={theme.colors.primary}
+        strokeWidth={2.2}
+      />
+    </button>
+
+    <button
+      onClick={() => handleDeleteAsset(asset.id, asset.name)}
+      title="Delete Asset"
+      style={{
+        background: "transparent",
+        border: "none",
+        padding: 0,
+        cursor: "pointer",
+      }}
+    >
+      {deletingAssetId === asset.id ? (
+        <Loader2
+          size={18}
+          color={theme.colors.primary}
+          className="animate-spin"
+        />
+      ) : (
+        <Trash2
+          size={18}
+          color={theme.colors.primary}
+          strokeWidth={2.2}
+        />
+      )}
+    </button>
+  </div>
+</td>
                           </tr>
                         ))}
 
@@ -1543,8 +1644,14 @@ export default function AssetsManagementPage() {
                         <>
                           <select value={editingC2Status} onChange={(e) => setEditingC2Status(e.target.value)}
                             style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface }}>
-                            <option value="ACTIVE">ACTIVE</option>
-                            <option value="INACTIVE">INACTIVE</option>
+                            <option value="ACTIVE"  style={{
+        background: theme.colors.surface,
+        color: theme.colors.textPrimary,
+      }}>ACTIVE</option>
+                            <option value="INACTIVE"  style={{
+        background: theme.colors.surface,
+        color: theme.colors.textPrimary,
+      }}>INACTIVE</option>
                           </select>
                           <FloatingInput type="number" label="Height*" value={editingHeightM} onChange={(e: any) => setEditingHeightM(e.target.value)} />
                           <FloatingInput type="number" label="Bearing*" value={editingBearingDeg} onChange={(e: any) => setEditingBearingDeg(e.target.value)} />
@@ -1555,8 +1662,14 @@ export default function AssetsManagementPage() {
                       {isRadarSelected && (
                         <select value={editingC2Status} onChange={(e) => setEditingC2Status(e.target.value)}
                           style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface }}>
-                          <option value="ACTIVE">ACTIVE</option>
-                          <option value="INACTIVE">INACTIVE</option>
+                          <option value="ACTIVE"  style={{
+        background: theme.colors.surface,
+        color: theme.colors.textPrimary,
+      }}>ACTIVE</option>
+                          <option value="INACTIVE"  style={{
+        background: theme.colors.surface,
+        color: theme.colors.textPrimary,
+      }}>INACTIVE</option>
                         </select>
                       )}
 
@@ -1583,8 +1696,14 @@ export default function AssetsManagementPage() {
                           <FloatingInput type="number" label="Port*" value={port} onChange={(e: any) => setPort(e.target.value)} />
                           <select value={signalAnalyzerStatus} onChange={(e) => setSignalAnalyzerStatus(e.target.value)}
                             style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface }}>
-                            <option value="ACTIVE">ACTIVE</option>
-                            <option value="INACTIVE">INACTIVE</option>
+                            <option value="ACTIVE"  style={{
+        background: theme.colors.surface,
+        color: theme.colors.textPrimary,
+      }}>ACTIVE</option>
+                            <option value="INACTIVE"  style={{
+        background: theme.colors.surface,
+        color: theme.colors.textPrimary,
+      }}>INACTIVE</option>
                           </select>
                           <select value={operatorId} onChange={(e) => setOperatorId(e.target.value)}
                             style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface }}>

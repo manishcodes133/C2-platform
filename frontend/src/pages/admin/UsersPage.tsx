@@ -104,9 +104,8 @@
 // 	);
 // }
 
-
 //BY Pallavi
-// 
+//
 import { useEffect, useState } from "react";
 import { createUser } from "../../api/users";
 import { getRoles, type Role } from "../../api/roles";
@@ -142,16 +141,20 @@ export default function UsersPage() {
   };
 
   // 🎨 Styles
-  const input: React.CSSProperties = {
-    height: 36,
-    padding: "0 10px",
-    borderRadius: 8,
-    border: `1px solid ${theme.colors.border}`,
-    background: theme.colors.surfaceAlt,
-    color: theme.colors.textPrimary,
-    fontSize: 13,
-  };
-
+ const input: React.CSSProperties = {
+  height: 36,
+  padding: "0 10px",
+  borderRadius: 8,
+  border: `1px solid ${theme.colors.border}`,
+  backgroundColor: theme.colors.surface,
+  color: theme.colors.textPrimary,
+  WebkitTextFillColor: theme.colors.textPrimary,
+  caretColor: theme.colors.textPrimary,
+  fontSize: 13,
+  fontFamily: theme.typography.fontFamily,
+  outline: "none",
+  transition: "background-color 0.2s, color 0.2s",
+};
   const iconBtn: React.CSSProperties = {
     height: 34,
     width: 34,
@@ -199,7 +202,6 @@ export default function UsersPage() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-
       {/* 🔥 CREATE USER */}
       <div
         style={{
@@ -213,6 +215,7 @@ export default function UsersPage() {
         {/* INPUTS */}
         <div style={{ display: "flex", gap: 10, flex: 1 }}>
           <input
+            type="text"
             placeholder="Username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
@@ -220,6 +223,7 @@ export default function UsersPage() {
           />
 
           <input
+            type="email"
             placeholder="Email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -237,10 +241,23 @@ export default function UsersPage() {
           <select
             value={roleId}
             onChange={(e) => setRoleId(Number(e.target.value))}
-            style={{ ...input, width: 160 }}
+            style={{
+              ...input,
+              width: 160,
+              appearance: "none",
+              WebkitAppearance: "none",
+              MozAppearance: "none",
+            }}
           >
             {roles.map((r) => (
-              <option key={r.id} value={r.id}>
+              <option
+                key={r.id}
+                value={r.id}
+                style={{
+                  background: theme.colors.surface,
+                  color: theme.colors.textPrimary,
+                }}
+              >
                 {r.name}
               </option>
             ))}
@@ -261,9 +278,7 @@ export default function UsersPage() {
       {/* 🔥 STATUS */}
       {(error || success) && (
         <div style={{ fontSize: 13 }}>
-          {error && (
-            <div style={{ color: theme.colors.danger }}>{error}</div>
-          )}
+          {error && <div style={{ color: theme.colors.danger }}>{error}</div>}
           {success && (
             <div style={{ color: theme.colors.success }}>{success}</div>
           )}
