@@ -58,6 +58,7 @@ SCHEMA_PATCH_STATEMENTS = [
     "INSERT INTO permissions (resource, action, scope) VALUES ('sms','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('sms_threat','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('sms_threat','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
+    "UPDATE pids_zone_upload_meta SET asset_id = (SELECT id FROM assets WHERE type = 'PIDS_NODE' AND name ILIKE '%fiber%' LIMIT 1) WHERE asset_id IS NULL AND EXISTS (SELECT 1 FROM assets WHERE type = 'PIDS_NODE' AND name ILIKE '%fiber%')",
     "INSERT INTO permissions (resource, action, scope) VALUES ('tcp_listener','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('tcp_listener','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('telecom','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
@@ -87,6 +88,7 @@ SCHEMA_PATCH_STATEMENTS = [
     "INSERT INTO permissions (resource, action, scope) VALUES ('electric_fence_path','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'ADMIN' AND (p.resource, p.action) IN (('electric_fence_path','read'),('electric_fence_path','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
     "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'OPERATOR' AND (p.resource, p.action) IN (('electric_fence_path','read')) ON CONFLICT (role_id, permission_id) DO NOTHING",
+    "ALTER TABLE pids_zone_upload_meta ADD COLUMN IF NOT EXISTS asset_id UUID REFERENCES assets(id) ON DELETE CASCADE",
 ]
 
 

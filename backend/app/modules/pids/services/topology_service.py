@@ -13,12 +13,11 @@ class TopologyService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
-    async def build(self, *, runtime_snapshot: dict) -> TopologyNode:
-        devices = (
-            await self.db.execute(
-                select(PIDSDevice).order_by(PIDSDevice.zone_id, PIDSDevice.address)
-            )
-        ).scalars().all()
+    async def build(self, *, runtime_snapshots: list[dict], unit_ids: list[int] | None = None) -> TopologyNode:
+        stmt = select(PIDSDevice).order_by(PIDSDevice.zone_id, PIDSDevice.address)
+        if unit_ids is not None:
+            stmt = stmt.where(PIDSDevice.network_manager_id.in_(unit_ids))
+        devices = (await self.db.execute(stmt)).scalars().all()
         zones = (
             await self.db.execute(select(PIDSZone).order_by(PIDSZone.position))
         ).scalars().all()
@@ -71,18 +70,24 @@ class TopologyService:
             node.status = next(k for k, v in ranking.items() if v == worst)
             return node.status
 
-        connection_state = runtime_snapshot.get("state", "disconnected")
+        # Overall status derived from runtimes
+        connected_count = sum(1 for rs in runtime_snapshots if rs.get("state") == "connected")
+        total_runtimes = len(runtime_snapshots) if runtime_snapshots else 1
+
+        overall_status = "healthy"
+        if total_runtimes == 0:
+            overall_status = "offline"
+        elif connected_count == 0:
+            overall_status = "warning"
+        elif connected_count < total_runtimes:
+            overall_status = "warning"
+
         root = TopologyNode(
-            id="network_manager:1",
-            kind="network_manager",
-            label=f"Network Manager (Unit {runtime_snapshot.get('unit_id', 1)})",
-            status="healthy" if connection_state == "connected" else "offline",
-            detail={
-                "host": runtime_snapshot.get("host"),
-                "port": runtime_snapshot.get("port"),
-                "state": connection_state,
-                "nm_version": runtime_snapshot.get("nm_version"),
-            },
+            id="root",
+            kind="network",
+            label="PIDS Network Manager(s)",
+            status=overall_status,
+            detail={"unit_ids": unit_ids} if unit_ids else {},
             children=list(zone_nodes.values()) + ([unassigned] if unassigned.children else []),
         )
 

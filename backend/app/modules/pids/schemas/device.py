@@ -20,6 +20,7 @@ class DeviceListItem(BaseModel):
     name: str
     address: int
     network_manager_id: int
+    asset_id: UUID | None = None
     device_type_code: int
     model: str
     family: str

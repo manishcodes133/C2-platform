@@ -41,11 +41,12 @@ const mapBackendAlert = (item: any): Alert => ({
   status: item.status?.toLowerCase() || "new",
 
   sourceDevice:
+    item.other?.source ||
     item.asset_id ||
     item.alert_type ||
     "UNKNOWN",
 
-  sector: "A1",
+  sector: item.other?.sector || "A1",
 
   timestamp:
     item.created_at ||

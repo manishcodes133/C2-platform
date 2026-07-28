@@ -11,15 +11,7 @@
  *   - the store bridge that fans WS events into the shared Zustand slice
  */
 
-import { useEffect, useMemo, useState } from "react";
-import {
-  LayoutDashboard,
-  Server,
-  ShieldAlert,
-  History as HistoryIcon,
-  Network,
-  Settings as SettingsIcon,
-} from "lucide-react";
+import { useEffect, useState } from "react";
 
 import AppLayout from "../../../components/layout/AppLayout";
 import PageContainer from "../../../components/layout/PageContainer";
@@ -30,79 +22,60 @@ import { usePIDSEventDispatcher } from "../hooks/usePIDSEventDispatcher";
 import type { PIDSAlarm } from "../api";
 import { pidsAlarms, pidsRecentAlarmHistory } from "../api";
 
-import TabBar, { TabDef } from "../components/TabBar";
 import DeviceDetailsDrawer from "../components/DeviceDetailsDrawer";
 import OverviewTab from "../tabs/OverviewTab";
-import DevicesTab from "../tabs/DevicesTab";
-import AlarmsTab from "../tabs/AlarmsTab";
-import HistoryTab from "../tabs/HistoryTab";
-import TopologyTab from "../tabs/TopologyTab";
-import SettingsTab from "../tabs/SettingsTab";
-
-type TabId =
-  | "overview"
-  | "devices"
-  | "alarms"
-  | "history"
-  | "topology"
-  | "settings";
-
-const TABS_BASE: readonly TabDef<TabId>[] = [
-  { id: "overview", label: "Overview", icon: <LayoutDashboard size={13} /> },
-  { id: "devices",  label: "Devices",  icon: <Server size={13} /> },
-  { id: "alarms",   label: "Alarms",   icon: <ShieldAlert size={13} /> },
-  { id: "history",  label: "History",  icon: <HistoryIcon size={13} /> },
-  { id: "topology", label: "Topology", icon: <Network size={13} /> },
-  { id: "settings", label: "Settings", icon: <SettingsIcon size={13} /> },
-];
-
-const TAB_STORAGE_KEY = "pids.workspace.active-tab";
 
 export default function PIDSWorkspacePage() {
   const { theme } = useTheme();
-
-  // Persist the active tab so a reload lands the operator where they were.
-  const [activeTab, setActiveTab] = useState<TabId>(() => {
-    if (typeof window === "undefined") return "overview";
-    const stored = window.localStorage.getItem(TAB_STORAGE_KEY);
-    if (
-      stored === "overview" ||
-      stored === "devices" ||
-      stored === "alarms" ||
-      stored === "history" ||
-      stored === "topology" ||
-      stored === "settings"
-    ) {
-      return stored;
-    }
-    return "overview";
-  });
-
-  useEffect(() => {
-    window.localStorage.setItem(TAB_STORAGE_KEY, activeTab);
-  }, [activeTab]);
 
   // NEW PATH: Delegate all state updates to the synchronous dispatcher
   const handleWebSocketMessage = usePIDSEventDispatcher();
 
   const [isInitialized, setIsInitialized] = useState(false);
   const setTimelineEvents = usePIDSStore((s) => s.setTimelineEvents);
-  const live = usePIDSStore((s) => s.liveAlarms);
   const setLiveAlarms = usePIDSStore((s) => s.setLiveAlarms);
   const selectedDeviceId = usePIDSStore((s) => s.selectedDeviceId);
   const setSelectedDeviceId = usePIDSStore((s) => s.setSelectedDeviceId);
   const setAlarmUI = usePIDSStore((s) => s.setAlarmUI);
   const alarmUI = usePIDSStore((s) => s.alarmUI);
+  const selectedPidsAssetIds = usePIDSStore((s) => s.selectedPidsAssetIds);
+  const setSelectedPidsAssetIds = usePIDSStore((s) => s.setSelectedPidsAssetIds);
+  const [pidsAssets, setPidsAssets] = useState<any[]>([]);
+  const [allPidsAssets, setAllPidsAssets] = useState<any[]>([]);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
 
   useEffect(() => {
     async function init() {
       try {
-        const [activeResp, historyResp] = await Promise.all([
-          pidsAlarms({ limit: 500, status: "ACTIVE" }),
-          pidsRecentAlarmHistory(100),
-        ]);
-        setLiveAlarms(activeResp.data.items);
-        setTimelineEvents(historyResp.data);
+        const { default: api } = await import("../../../api/axios");
+        const assetsResp = await api.get("/assets");
+        
+        const allNodes = assetsResp.data.filter((a: any) => a.type === "PIDS_NODE");
+        setAllPidsAssets(allNodes);  // Keep all for display
+        // Only ACTIVE assets are selectable and drive the workspace
+        const nodes = allNodes.filter((a: any) => a.status === "ACTIVE");
+        setPidsAssets(nodes);
+        
+        let currentAssetIds = selectedPidsAssetIds.filter(id => nodes.some((n: any) => n.id === id));
+        if (nodes.length > 0 && currentAssetIds.length === 0) {
+            currentAssetIds = nodes.map((n: any) => n.id);
+            setSelectedPidsAssetIds(currentAssetIds);
+        } else if (currentAssetIds.length !== selectedPidsAssetIds.length) {
+            setSelectedPidsAssetIds(currentAssetIds);
+        }
+
+        if (currentAssetIds.length > 0) {
+            const [activeResp, historyResp] = await Promise.all([
+              pidsAlarms({ limit: 500, status: "ACTIVE", asset_ids: currentAssetIds }),
+              pidsRecentAlarmHistory(100, currentAssetIds), 
+            ]);
+            setLiveAlarms(activeResp.data.items);
+            setTimelineEvents(historyResp.data);
+        } else {
+            setLiveAlarms([]);
+            setTimelineEvents([]);
+        }
+
       } catch (err) {
         console.error("Failed to initialize PIDS workspace:", err);
       } finally {
@@ -110,7 +83,7 @@ export default function PIDSWorkspacePage() {
       }
     }
     init();
-  }, [setTimelineEvents, setLiveAlarms]);
+  }, [setTimelineEvents, setLiveAlarms, selectedPidsAssetIds, setSelectedPidsAssetIds]);
 
   // Single WebSocket connection for the whole workspace.
   // Wait until initial state is fetched to avoid race conditions.
@@ -118,23 +91,6 @@ export default function PIDSWorkspacePage() {
     autoConnect: isInitialized,
     onMessage: handleWebSocketMessage, 
   });
-
-  // Alarm-count badge on the Alarms tab.
-  const activeAlarmCount = useMemo(
-    () => live.filter((a) => a.status === "ACTIVE").length,
-    [live],
-  );
-
-  const tabs = useMemo<readonly TabDef<TabId>[]>(
-    () =>
-      TABS_BASE.map((t) =>
-        t.id === "alarms"
-          ? { ...t, badge: activeAlarmCount || undefined }
-          : t,
-      ),
-    [activeAlarmCount],
-  );
-
   const openDevice = (id: string) => setSelectedDeviceId(id);
   const focusAlarm = (a: PIDSAlarm) => {
     if (alarmUI.focusedAlarmId === a.id) {
@@ -177,8 +133,87 @@ export default function PIDSWorkspacePage() {
               >
                 Perimeter Intrusion Detection
               </div>
-              <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: 0.4 }}>
+              <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: 0.4, display: "flex", alignItems: "center", gap: 12 }}>
                 PIDS Workspace
+                {pidsAssets.length > 0 && (
+                  <div style={{ position: "relative" }}>
+                    <div 
+                      onClick={() => setDropdownOpen(!dropdownOpen)}
+                      style={{
+                        fontSize: 14,
+                        fontWeight: 500,
+                        padding: "6px 12px",
+                        borderRadius: 6,
+                        background: theme.colors.surface,
+                        border: `1px solid ${theme.colors.border}`,
+                        color: theme.colors.text,
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        minWidth: 200,
+                      }}
+                    >
+                      <span>
+                        {selectedPidsAssetIds.length === 0 
+                          ? "None selected"
+                          : selectedPidsAssetIds.length === pidsAssets.length
+                            ? "All Assets Selected"
+                            : `${selectedPidsAssetIds.length} Assets Selected`}
+                      </span>
+                      <svg style={{ marginLeft: "auto" }} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                    </div>
+                    
+                    {dropdownOpen && (
+                      <div style={{
+                        position: "absolute",
+                        top: "100%",
+                        left: 0,
+                        marginTop: 4,
+                        background: theme.colors.surface,
+                        border: `1px solid ${theme.colors.border}`,
+                        borderRadius: 6,
+                        padding: 8,
+                        zIndex: 1000,
+                        width: "100%",
+                        minWidth: 250,
+                        boxShadow: "0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.1)"
+                      }}>
+                        <div 
+                          style={{ padding: "6px 8px", cursor: "pointer", display: "flex", alignItems: "center", gap: 8, fontSize: 13, borderBottom: `1px solid ${theme.colors.border}`, marginBottom: 4 }}
+                          onClick={() => {
+                            if (selectedPidsAssetIds.length === pidsAssets.length) {
+                              setSelectedPidsAssetIds([]);
+                            } else {
+                              setSelectedPidsAssetIds(pidsAssets.map(a => a.id));
+                            }
+                          }}
+                        >
+                          <input type="checkbox" checked={selectedPidsAssetIds.length === pidsAssets.length} readOnly />
+                          <span style={{ fontWeight: 600 }}>Select All</span>
+                        </div>
+                        <div style={{ maxHeight: 300, overflowY: "auto" }}>
+                          {pidsAssets.map(asset => (
+                            <div 
+                              key={asset.id} 
+                              style={{ padding: "6px 8px", cursor: "pointer", display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}
+                              onClick={() => {
+                                if (selectedPidsAssetIds.includes(asset.id)) {
+                                  setSelectedPidsAssetIds(selectedPidsAssetIds.filter(id => id !== asset.id));
+                                } else {
+                                  setSelectedPidsAssetIds([...selectedPidsAssetIds, asset.id]);
+                                }
+                              }}
+                            >
+                              <input type="checkbox" checked={selectedPidsAssetIds.includes(asset.id)} readOnly />
+                              <span>{asset.name}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
             <div
@@ -204,13 +239,6 @@ export default function PIDSWorkspacePage() {
             </div>
           </div>
 
-          <TabBar<TabId>
-            tabs={tabs}
-            activeId={activeTab}
-            onChange={setActiveTab}
-          />
-
-          {/* ── Tab body ─────────────────────────────────────────────── */}
           <div
             style={{
               flex: 1,
@@ -220,14 +248,7 @@ export default function PIDSWorkspacePage() {
               flexDirection: "column",
             }}
           >
-            {activeTab === "overview" && (
-              <OverviewTab onOpenDevice={openDevice} onFocusAlarm={focusAlarm} />
-            )}
-            {activeTab === "devices" && <DevicesTab onOpenDevice={openDevice} />}
-            {activeTab === "alarms" && <AlarmsTab onOpenDevice={openDevice} />}
-            {activeTab === "history" && <HistoryTab />}
-            {activeTab === "topology" && <TopologyTab onOpenDevice={openDevice} />}
-            {activeTab === "settings" && <SettingsTab />}
+            <OverviewTab pidsAssets={pidsAssets} allPidsAssets={allPidsAssets} onOpenDevice={openDevice} onFocusAlarm={focusAlarm} />
           </div>
         </div>
 

@@ -18,6 +18,7 @@ export default function KPICard({ stat }: { stat: PIDSKPIStat }) {
 
   return (
     <div
+      title={stat.tooltip}
       style={{
         background: theme.colors.surface,
         border: `1px solid ${theme.colors.border}`,

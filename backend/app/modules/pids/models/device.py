@@ -42,6 +42,7 @@ class PIDSDevice(Base):
 
     # Origin
     network_manager_id = Column(Integer, nullable=False, default=1)   # NM Unit ID
+    asset_id = Column(UUID(as_uuid=True), nullable=True)              # Link to physical Asset
     address = Column(Integer, nullable=False)                         # 0..127
 
     # Identity

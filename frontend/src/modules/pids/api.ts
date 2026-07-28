@@ -132,6 +132,7 @@ export interface PIDSKPIStat {
   trend: "up" | "down" | "flat" | null;
   delta: number | null;
   tone: "healthy" | "warning" | "critical" | "neutral";
+  tooltip?: string;
 }
 
 export interface PIDSDashboard {
@@ -234,7 +235,7 @@ export interface PIDSConnectionConfig {
 
 // ─── Endpoints ───────────────────────────────────────────────────────────────
 
-export const pidsDashboard = () => axios.get<PIDSDashboard>("/api/pids/dashboard");
+export const pidsDashboard = (asset_id?: string) => axios.get<PIDSDashboard>("/api/pids/dashboard", { params: { asset_id } });
 
 export const pidsDevices = (params?: {
   limit?: number;
@@ -244,7 +245,11 @@ export const pidsDevices = (params?: {
   model?: string;
   family?: string;
   zone_id?: string;
-}) => axios.get<PIDSDeviceListResponse>("/api/pids/devices", { params });
+  asset_ids?: string[];
+}) => axios.get<PIDSDeviceListResponse>("/api/pids/devices", { 
+  params, 
+  paramsSerializer: { indexes: null } 
+});
 
 export const pidsDevice = (id: string) =>
   axios.get<PIDSDeviceDetail>(`/api/pids/devices/${id}`);
@@ -269,7 +274,11 @@ export const pidsAlarms = (params?: {
   search?: string;
   since?: string;
   until?: string;
-}) => axios.get<PIDSAlarmListResponse>("/api/pids/alarms", { params });
+  asset_ids?: string[];
+}) => axios.get<PIDSAlarmListResponse>("/api/pids/alarms", { 
+  params, 
+  paramsSerializer: { indexes: null } 
+});
 
 export const pidsAlarm = (id: string) =>
   axios.get<PIDSAlarmDetail>(`/api/pids/alarms/${id}`);
@@ -277,8 +286,11 @@ export const pidsAlarm = (id: string) =>
 export const pidsAlarmHistory = (id: string) =>
   axios.get<PIDSAlarmHistoryEntry[]>(`/api/pids/alarms/${id}/history`);
 
-export const pidsRecentAlarmHistory = (limit: number = 20) =>
-  axios.get<PIDSRecentHistoryEvent[]>(`/api/pids/alarms/history/recent`, { params: { limit } });
+export const pidsRecentAlarmHistory = (limit: number = 20, asset_ids?: string[]) =>
+  axios.get<PIDSRecentHistoryEvent[]>(`/api/pids/alarms/history/recent`, { 
+    params: { limit, asset_ids },
+    paramsSerializer: { indexes: null }
+  });
 
 export const pidsAckAlarm = (id: string, comment?: string) =>
   axios.post<PIDSAlarmDetail>(`/api/pids/alarm/${id}/ack`, { comment });
@@ -290,17 +302,21 @@ export const pidsEvents = (params?: {
   device_id?: string;
   since?: string;
   until?: string;
-}) => axios.get<PIDSEventListResponse>("/api/pids/events", { params });
+  asset_ids?: string[];
+}) => axios.get<PIDSEventListResponse>("/api/pids/events", { 
+  params, 
+  paramsSerializer: { indexes: null } 
+});
 
-export const pidsHealth = () => axios.get<PIDSModuleHealth>("/api/pids/health");
-export const pidsTopology = () => axios.get<PIDSTopologyNode>("/api/pids/topology");
-export const pidsZones = () => axios.get<PIDSZone[]>("/api/pids/zones");
+export const pidsHealth = (asset_ids?: string[]) => axios.get<PIDSModuleHealth>("/api/pids/health", { params: { asset_ids }, paramsSerializer: { indexes: null } });
+export const pidsTopology = (asset_ids?: string[]) => axios.get<PIDSTopologyNode>("/api/pids/topology", { params: { asset_ids }, paramsSerializer: { indexes: null } });
+export const pidsZones = (asset_ids?: string[]) => axios.get<PIDSZone[]>("/api/pids/zones", { params: { asset_ids }, paramsSerializer: { indexes: null } });
 
-export const pidsConfiguration = () =>
-  axios.get<PIDSConnectionConfig>("/api/pids/configuration");
+export const pidsConfiguration = (asset_ids?: string[]) =>
+  axios.get<PIDSConnectionConfig>("/api/pids/configuration", { params: { asset_ids }, paramsSerializer: { indexes: null } });
 
-export const pidsUpdateConfiguration = (patch: { host?: string; unit_id?: number }) =>
-  axios.patch<PIDSConnectionConfig>("/api/pids/configuration", patch);
+export const pidsUpdateConfiguration = (patch: { host?: string; unit_id?: number }, asset_ids?: string[]) =>
+  axios.patch<PIDSConnectionConfig>("/api/pids/configuration", patch, { params: { asset_ids }, paramsSerializer: { indexes: null } });
 
 // ─── Map Configuration ──────────────────────────────────────────────────────
 
@@ -360,25 +376,23 @@ export interface MapConfigSummary {
   zones: PIDSMapZoneRead[];
 }
 
-export const pidsMapConfig = () =>
-  axios.get<MapConfigSummary>("/api/pids/map-config");
+export const pidsMapConfig = (asset_ids?: string[] | null) =>
+  axios.get<MapConfigSummary>("/api/pids/map-config", { params: { asset_ids }, paramsSerializer: { indexes: null } });
 
-export const pidsUploadMapConfig = (file: File) => {
+export const pidsUploadMapConfig = (file: File, asset_id?: string) => {
   const formData = new FormData();
   formData.append("file", file);
   return axios.post<MapConfigSummary>("/api/pids/map-config/upload", formData, {
     headers: { "Content-Type": "multipart/form-data" },
+    params: { asset_id },
   });
 };
-
-export const pidsDeleteMapConfig = () =>
-  axios.delete<void>("/api/pids/map-config");
-
-export const pidsListMapConfigs = () =>
-  axios.get<PIDSZoneUploadMetaListRead[]>("/api/pids/map-config/uploads");
 
 export const pidsActivateMapConfig = (id: string) =>
   axios.patch<void>(`/api/pids/map-config/uploads/${id}/active`);
 
 export const pidsDeleteSpecificMapConfig = (id: string) =>
   axios.delete<void>(`/api/pids/map-config/uploads/${id}`);
+
+export const pidsListMapConfigs = (asset_id?: string) =>
+  axios.get<PIDSZoneUploadMetaListRead[]>("/api/pids/map-config/uploads", { params: { asset_id } });

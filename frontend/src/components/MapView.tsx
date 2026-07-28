@@ -191,6 +191,8 @@ type Props = {
   /** Highlight/focus support (already used by ElectricFencePage, was missing here) */
   selectedAssetId?: string;
   blinkingAssetId?: string | null;
+  children?: React.ReactNode;
+  hideToolbar?: boolean;
 };
 
 export type JammerControlConfig = {
@@ -1580,6 +1582,8 @@ export default function MapView({
   focusLocation = null,
   onDfSensorClick,
   highlightedDfSensorId = null,
+  children,
+  hideToolbar = false,
 }: Props) {
 
 
@@ -3952,6 +3956,8 @@ const filteredAssets = useMemo(() => {
           onDrawControlReady={handleDrawControlReady}
         />
         <ScaleControl position="bottomleft" />
+        
+        {children}
 
         {selectedBaseMap.requiresQuadKey ? (
           <BingTileLayer
@@ -6164,45 +6170,46 @@ const filteredAssets = useMemo(() => {
             }}
           />
 
-          {/* Draw tool buttons */}
-          {[
-            { icon: Spline, title: "Draw Line", tool: "polyline" },
-            { icon: Pentagon, title: "Draw Polygon", tool: "polygon" },
-            { icon: CircleIcon, title: "Draw Circle", tool: "circle" },
-            { icon: MapPin, title: "Place Marker", tool: "marker" },
-            { icon: Edit2, title: "Edit Shapes", tool: "edit" },
-            { icon: Trash2, title: "Delete Shapes", tool: "delete" },
-          ].map(({ icon: Icon, title, tool }) => (
-            <button
-              key={tool}
-              type="button"
-              title={title}
-              onClick={() => handleDrawTool(tool)}
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: "8px",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                background:
-                  activeTool === tool
-                    ? "rgba(56, 189, 248, 0.2)"
-                    : "rgba(255,255,255,0.05)",
-                border: `1px solid ${activeTool === tool ? "#38bdf8" : "rgba(255,255,255,0.1)"}`,
-                color: activeTool === tool ? "#38bdf8" : "#f8fafc",
-                transition: "all 0.2s",
-              }}
-            >
-              <Icon size={16} strokeWidth={2.2} />
-            </button>
-          ))}
-        </div>
+        {/* Draw tool buttons */}
+        {[
+          { icon: Spline, title: "Draw Line", tool: "polyline" },
+          { icon: Pentagon, title: "Draw Polygon", tool: "polygon" },
+          { icon: CircleIcon, title: "Draw Circle", tool: "circle" },
+          { icon: MapPin, title: "Place Marker", tool: "marker" },
+          { icon: Edit2, title: "Edit Shapes", tool: "edit" },
+          { icon: Trash2, title: "Delete Shapes", tool: "delete" },
+        ].map(({ icon: Icon, title, tool }) => (
+          <button
+            key={tool}
+            type="button"
+            title={title}
+            onClick={() => handleDrawTool(tool)}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: "8px",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background:
+                activeTool === tool
+                  ? "rgba(56, 189, 248, 0.2)"
+                  : "rgba(255,255,255,0.05)",
+              border: `1px solid ${activeTool === tool ? "#38bdf8" : "rgba(255,255,255,0.1)"}`,
+              color: activeTool === tool ? "#38bdf8" : "#f8fafc",
+              transition: "all 0.2s",
+            }}
+          >
+            <Icon size={16} strokeWidth={2.2} />
+          </button>
+        ))}
+      </div>
       )}
 
       {/* Radar Trail Duration Control */}
-      <div
+      {!hideToolbar && (
+        <div
         style={{
           position: "absolute",
           left: 16,
@@ -6239,8 +6246,9 @@ const filteredAssets = useMemo(() => {
           <option value={0}>Off</option>
         </select>
       </div>
+      )}
 
-      {showColorPanel && (
+      {!hideToolbar && showColorPanel && (
         <div
           style={{
             position: "absolute",

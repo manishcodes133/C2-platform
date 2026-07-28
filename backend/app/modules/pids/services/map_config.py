@@ -10,7 +10,7 @@ from typing import Any
 
 import openpyxl
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, update, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -71,10 +71,14 @@ class MapConfigService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    async def get_summary(self) -> MapConfigSummary:
-        """Returns the currently active map configuration and metadata."""
-        meta_result = await self.db.execute(select(PIDSZoneUploadMeta).where(PIDSZoneUploadMeta.is_active == True).limit(1))
-        meta = meta_result.scalar_one_or_none()
+    async def get_summary(self, asset_id: uuid.UUID = None) -> MapConfigSummary:
+        """Returns the summary of the active configuration."""
+        query = select(PIDSZoneUploadMeta).where(PIDSZoneUploadMeta.is_active == True)
+        if asset_id:
+            query = query.where(PIDSZoneUploadMeta.asset_id == asset_id)
+            
+        result = await self.db.execute(query)
+        meta = result.scalar_one_or_none()
 
         zones = []
         if meta:
@@ -93,15 +97,66 @@ class MapConfigService:
             zones=list(zones),
         )
 
+    async def get_combined_map_config(self, asset_ids: list[uuid.UUID] | None = None) -> MapConfigSummary:
+        """Returns a combined map config containing zones from all requested active map configs."""
+        query = select(PIDSZoneUploadMeta).where(PIDSZoneUploadMeta.is_active == True)
+        if asset_ids:
+            query = query.where(PIDSZoneUploadMeta.asset_id.in_(asset_ids))
+            
+        result = await self.db.execute(query)
+        metas = result.scalars().all()
+
+        zones = []
+        if not metas:
+            return MapConfigSummary(meta=None, zones=[])
+
+        meta_ids = [m.id for m in metas]
+        zones_result = await self.db.execute(
+            select(PIDSMapZone)
+            .where(PIDSMapZone.meta_id.in_(meta_ids))
+            .options(
+                selectinload(PIDSMapZone.paths).selectinload(PIDSMapPath.start_point),
+                selectinload(PIDSMapZone.paths).selectinload(PIDSMapPath.end_point),
+            )
+        )
+        zones = zones_result.scalars().all()
+
+        meta_asset_map = {m.id: m.asset_id for m in metas}
+        for z in zones:
+            # We must explicitly set this attribute so Pydantic serialization picks it up
+            setattr(z, 'asset_id', meta_asset_map.get(z.meta_id))
+
+        # Create a dummy meta that aggregates stats
+        from datetime import datetime, timezone
+        combined_meta = PIDSZoneUploadMeta(
+            id=uuid.uuid4(),
+            uploaded_at=datetime.now(timezone.utc),
+            total_zones=len(zones),
+            total_paths=sum(len(z.paths) for z in zones),
+            total_points=sum(len(z.paths) * 2 for z in zones),
+            filename=None,
+            status="SUCCESS",
+            is_active=True,
+        )
+
+        return MapConfigSummary(
+            meta=combined_meta,
+            zones=list(zones),
+        )
+
     async def delete_config(self) -> None:
         """Clears all map configuration. DEPRECATED but kept for backwards compatibility if needed."""
         await self.db.execute(delete(PIDSZoneUploadMeta))
         await self.db.flush()
         await self.db.commit()
 
-    async def list_configs(self) -> list[PIDSZoneUploadMetaListRead]:
+    async def list_configs(self, asset_id: uuid.UUID = None) -> list[PIDSZoneUploadMetaListRead]:
         """Lists all uploaded configurations."""
-        result = await self.db.execute(select(PIDSZoneUploadMeta).order_by(PIDSZoneUploadMeta.uploaded_at.desc()))
+        query = select(PIDSZoneUploadMeta).order_by(desc(PIDSZoneUploadMeta.uploaded_at))
+        if asset_id:
+            query = query.where(PIDSZoneUploadMeta.asset_id == asset_id)
+            
+        result = await self.db.execute(query)
         return result.scalars().all()
 
     async def set_active_config(self, meta_id: uuid.UUID) -> None:
@@ -121,7 +176,7 @@ class MapConfigService:
         await self.db.flush()
         await self.db.commit()
 
-    async def upload_config(self, file: UploadFile) -> MapConfigSummary:
+    async def upload_config(self, file: UploadFile, asset_id: uuid.UUID) -> MapConfigSummary:
         """Parses an uploaded Excel file, validates topology and GIS data, and sets it as the active configuration."""
         import_logger = ImportLogger()
         if not file.filename or not (file.filename.endswith(".xlsx") or file.filename.endswith(".xls")):
@@ -160,25 +215,11 @@ class MapConfigService:
                         return canonical
             return None
 
-        import_logger.info("[ZONE IMPORT DEBUG] ==========================")
-        import_logger.info("[ZONE IMPORT DEBUG] RAW EXCEL HEADERS")
-        import_logger.info(f"[ZONE IMPORT DEBUG] {raw_headers}")
-        import_logger.info("[ZONE IMPORT DEBUG] ==========================")
-        import_logger.info("[ZONE IMPORT DEBUG] NORMALIZED HEADERS")
-        import_logger.info(f"[ZONE IMPORT DEBUG] {[normalize_string(h) for h in raw_headers]}")
-        import_logger.info("[ZONE IMPORT DEBUG] ==========================")
-        import_logger.info("[ZONE IMPORT DEBUG] CANONICAL FIELD MAPPING")
-
         for idx, raw in enumerate(raw_headers):
             canonical = resolve_canonical(raw)
             if canonical:
-                import_logger.info(f"[ZONE IMPORT DEBUG] '{raw}' -> {canonical}")
                 canonical_to_index[canonical] = idx
-            elif raw:
-                import_logger.info(f"[ZONE IMPORT DEBUG] '{raw}' -> UNKNOWN (Ignored)")
         
-        import_logger.info("[ZONE IMPORT DEBUG] ==========================")
-
         # Validation of required fields
         for req in REQUIRED_CANONICAL:
             if req not in canonical_to_index:
@@ -277,19 +318,17 @@ class MapConfigService:
             })
 
         # Deactivate previous configs
-        await self.db.execute(update(PIDSZoneUploadMeta).values(is_active=False))
+        await self.db.execute(update(PIDSZoneUploadMeta).where(PIDSZoneUploadMeta.asset_id == asset_id).values(is_active=False))
 
         # Database Insertion & Calculation
         total_paths = 0
         total_zones = len(zones_data)
         meta_id = uuid.uuid4()
         
-        print(f"[MAP IMPORT TRACE] Generated meta_id: {meta_id}")
-        print(f"[MAP IMPORT TRACE] Session identity: {id(self.db)}")
-
         # Create meta record early for relationship graphing
         meta = PIDSZoneUploadMeta(
             id=meta_id,
+            asset_id=asset_id,
             total_zones=total_zones,
             total_paths=0,  # Will update after loop
             total_points=0, # Will update after loop
@@ -299,7 +338,6 @@ class MapConfigService:
             parse_logs=import_logger.logs,
         )
         self.db.add(meta)
-        print(f"[MAP IMPORT TRACE] Added meta {meta.id} to session")
 
         # Dictionary to keep track of point DB objects to avoid recreating
         db_points: dict[tuple[int, int], PIDSMapPoint] = {}
@@ -413,4 +451,4 @@ class MapConfigService:
         
         await self.db.commit()
         print("[MAP IMPORT TRACE] Post-commit")
-        return await self.get_summary()
+        return await self.get_summary(asset_id=asset_id)

@@ -155,25 +155,33 @@ def _derive_status(
 # For SENSOR/TAMPER categories: (active, tamper, distance_m)
 # For DIAGNOSTIC:               (active,)
 # For COMMUNICATION:            (connected, side_a_fault, side_b_fault)
-_last_state: dict[tuple[int, str, int], tuple] = {}
-_locks: dict[tuple[int, str, int], asyncio.Lock] = defaultdict(asyncio.Lock)
+#
+# KEY: (nm_id, device_address, category, point) — nm_id is included so that
+# two Network Managers with overlapping device addresses do not share state.
+_last_state: dict[tuple[int, int, str, int], tuple] = {}
+_locks: dict[tuple[int, int, str, int], asyncio.Lock] = defaultdict(asyncio.Lock)
 
 
-def _lock_for(address: int, category: str, point: int) -> asyncio.Lock:
-    return _locks[(address, category, point)]
+def _lock_for(*key: tuple) -> asyncio.Lock:
+    return _locks[key]
 
 
 class EventProcessor:
     """Handles all domain events emitted by the NMI TCP client."""
 
-    def __init__(self, network_manager_id: int) -> None:
+    def __init__(self, network_manager_id: int, asset_id=None) -> None:
         self._nm_id = network_manager_id
+        self._asset_id = asset_id
+
+    def _key(self, address: int, category: str, point: int) -> tuple:
+        """Build a globally unique idempotency key namespaced by this NM's ID."""
+        return (self._nm_id, address, category, point)
 
     # ── Public entry points (one per event type) ─────────────────────────
 
 
     async def on_device_observed(self, event: DeviceObserved) -> None:
-        key = (event.address, "CONFIG", 0)
+        key = self._key(event.address, "CONFIG", 0)
         state = (
             event.device_type_code,
             event.diag_alarm_count,
@@ -225,7 +233,7 @@ class EventProcessor:
             await broadcaster.broadcast("pids.device.registered", broadcast_payload)
 
     async def on_communication_state_changed(self, event: CommunicationStateChanged) -> None:
-        key = (event.address, "COMMUNICATION", 0)
+        key = self._key(event.address, "COMMUNICATION", 0)
         state = (event.connected, event.side_a_fault, event.side_b_fault)
         async with _lock_for(*key):
             if _last_state.get(key) == state:
@@ -379,7 +387,7 @@ class EventProcessor:
             await broadcaster.broadcast("pids.device.devc_smry", broadcast_payload)
 
     async def on_sensor_trouble_detected(self, event: SensorTroubleDetected) -> None:
-        key = (event.address, "SENSOR_TRBL", 0)
+        key = self._key(event.address, "SENSOR_TRBL", 0)
         state = event.compromised_points
         async with _lock_for(*key):
             if _last_state.get(key) == state:
@@ -444,7 +452,7 @@ class EventProcessor:
                 })
 
     async def on_diag_alarm(self, event: DiagAlarmChanged) -> None:
-        key = (event.address, "DIAGNOSTIC", event.point)
+        key = self._key(event.address, "DIAGNOSTIC", event.point)
         state = (event.active,)
         async with _lock_for(*key):
             if _last_state.get(key) == state:
@@ -526,7 +534,7 @@ class EventProcessor:
     async def on_sensor_alarm_received(self, event: SensorAlarmReceived) -> None:
         import sys
         print(f"[DEBUG TRACE] 5. EventProcessor.on_sensor_alarm_received ENTRY: device={event.address}, point={event.point}", file=sys.stderr)
-        key = (event.address, "SENSOR_ALARM", event.point)
+        key = self._key(event.address, "SENSOR_ALARM", event.point)
         state = (event.is_alarm, event.is_tamper, event.locations)
         async with _lock_for(*key):
             if _last_state.get(key) == state:
@@ -752,7 +760,7 @@ class EventProcessor:
             await self._safe_commit(db, context="nm_version")
 
     async def on_device_database_version(self, event: DeviceDatabaseVersion) -> None:
-        key = (event.address, "DB_VERSION", 0)
+        key = self._key(event.address, "DB_VERSION", 0)
         state = (event.db_version,)
         
         async with _lock_for(*key):
@@ -785,7 +793,7 @@ class EventProcessor:
             )
 
     async def on_sensor_points_discovered(self, event: SensorPointsDiscovered) -> None:
-        key = (event.address, "SENSOR_INUSE", 0)
+        key = self._key(event.address, "SENSOR_INUSE", 0)
         # Hash the bitmap to detect changes quickly
         state = tuple(
             (p.point_index, p.is_in_use, p.has_alarm, p.has_tamper, p.has_pre_alarm)
@@ -853,7 +861,7 @@ class EventProcessor:
             )
 
     async def on_control_points_discovered(self, event: ControlPointsDiscovered) -> None:
-        key = (event.address, "CONTROL_INUSE", 0)
+        key = self._key(event.address, "CONTROL_INUSE", 0)
         # Hash the bitmap to detect changes quickly
         state = tuple((p.point_index, p.is_in_use) for p in event.points)
         async with _lock_for(*key):
@@ -918,7 +926,7 @@ class EventProcessor:
             )
 
     async def on_summary_points_discovered(self, event: SummaryPointsDiscovered) -> None:
-        key = (event.address, "SMRY_INUSE", 0)
+        key = self._key(event.address, "SMRY_INUSE", 0)
         # Hash the bitmap to detect changes quickly
         state = tuple((p.point_index, p.is_in_use) for p in event.points)
         async with _lock_for(*key):
@@ -983,7 +991,7 @@ class EventProcessor:
             )
 
     async def on_point_description_received(self, event: PointDescriptionReceived) -> None:
-        key = (event.address, "DESC", event.desc_type, event.point_index)
+        key = (self._nm_id, event.address, "DESC", event.desc_type, event.point_index)
         state = (event.description, event.is_user_desc)
         
         async with _lock_for(*key):
@@ -1145,7 +1153,7 @@ class EventProcessor:
 
         for point in sorted(points_to_check):
             active = point in active_points
-            key = (address, category, point)
+            key = self._key(address, category, point)
             state = (active,) if category == "DIAGNOSTIC" else (active, None)
             async with _lock_for(*key):
                 if _last_state.get(key) == state:
@@ -1317,6 +1325,7 @@ class EventProcessor:
         if existing is None:
             device = PIDSDevice(
                 network_manager_id=self._nm_id,
+                asset_id=self._asset_id,
                 address=event.address,
                 name=display_name,
                 device_type_code=event.device_type_code,
@@ -1339,6 +1348,8 @@ class EventProcessor:
         existing.device_type_code = event.device_type_code
         existing.family = family
         existing.model = model
+        if existing.asset_id is None:
+            existing.asset_id = self._asset_id
         existing.diag_alarm_count = event.diag_alarm_count
         existing.sensor_alarm_count = event.sensor_alarm_count
         existing.control_point_count = event.control_point_count
@@ -1412,6 +1423,36 @@ class EventProcessor:
                 "pids.processor.alarm.updated device=%s point=%d cat=%s severity=%s",
                 device.address, point, category, severity,
             )
+            
+            try:
+                from app.services.alert_service import update_module_alert_by_pids_id
+                global_severity = "MEDIUM"
+                if existing.severity:
+                    sev_upper = existing.severity.upper()
+                    if sev_upper == "CRITICAL":
+                        global_severity = "CRITICAL"
+                    elif sev_upper == "MAJOR":
+                        global_severity = "HIGH"
+                
+                alarm_lat = device.latitude
+                alarm_lng = device.longitude
+                if payload and "locations" in payload and payload["locations"]:
+                    first_loc = payload["locations"][0]
+                    if first_loc.get("latitude") is not None:
+                        alarm_lat = first_loc["latitude"]
+                    if first_loc.get("longitude") is not None:
+                        alarm_lng = first_loc["longitude"]
+                
+                await update_module_alert_by_pids_id(
+                    db,
+                    str(existing.id),
+                    severity=global_severity,
+                    latitude=alarm_lat,
+                    longitude=alarm_lng,
+                )
+            except Exception as e:
+                logger.error(f"Failed to update global alert for PIDS alarm: {e}")
+
             return existing, None
 
         alarm = PIDSAlarm(
@@ -1446,6 +1487,40 @@ class EventProcessor:
             "pids.processor.alarm.raised device=%s point=%d cat=%s severity=%s type=%r",
             device.address, point, category, alarm.severity, alarm_type,
         )
+        try:
+            from app.services.alert_service import create_module_alert
+            
+            global_severity = "MEDIUM"
+            if alarm.severity:
+                sev_upper = alarm.severity.upper()
+                if sev_upper == "CRITICAL":
+                    global_severity = "CRITICAL"
+                elif sev_upper == "MAJOR":
+                    global_severity = "HIGH"
+            
+            alarm_lat = device.latitude
+            alarm_lng = device.longitude
+            if payload and "locations" in payload and payload["locations"]:
+                first_loc = payload["locations"][0]
+                if first_loc.get("latitude") is not None:
+                    alarm_lat = first_loc["latitude"]
+                if first_loc.get("longitude") is not None:
+                    alarm_lng = first_loc["longitude"]
+                    
+            await create_module_alert(
+                db,
+                alert_name=alarm_type or "PIDS Alarm",
+                alert_type="PIDS",
+                severity=global_severity,
+                description=description or "",
+                latitude=alarm_lat,
+                longitude=alarm_lng,
+                asset_id=self._asset_id,
+                other={"pids_alarm_id": str(alarm.id), "source": "N/A", "sector": "N/A"},
+            )
+        except Exception as e:
+            logger.error(f"Failed to create global alert for PIDS alarm: {e}")
+
         return alarm, history
 
     async def _clear_alarms(
