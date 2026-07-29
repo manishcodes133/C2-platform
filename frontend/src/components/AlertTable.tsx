@@ -3,6 +3,7 @@ import { acknowledgeAlert, clearAlert, getAlerts, type AlertRecord } from "../ap
 import { getAssets } from "../api/assets";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import { resolveAlertRecordTitle, isTransportIdentifier } from "../utils/alertTitle";
 
 type Props = {
   showAcknowledge?: boolean;
@@ -80,10 +81,14 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
   const inferAlertType = (alert: AlertRecord) => {
     if (alert.alert_type && alert.alert_type.trim().length > 0) {
       const normalized = alert.alert_type.trim().toUpperCase();
-      if (normalized === "DF" || normalized === "DIRECTION_FINDER") {
+      // Never expose transport identifiers as the alert type
+      if (isTransportIdentifier(normalized)) {
+        // Fall through to description parsing or severity
+      } else if (normalized === "DF" || normalized === "DIRECTION_FINDER") {
         return "Direction Finder";
+      } else {
+        return alert.alert_type;
       }
-      return alert.alert_type;
     }
     const description = alert.description ?? "";
     const eventMatch = description.match(/event=([^\s]+)/i);
@@ -94,14 +99,7 @@ export default function AlertTable({ showAcknowledge = true }: Props) {
   };
 
   const inferAlertName = (alert: AlertRecord) => {
-    if (alert.alert_name && alert.alert_name.trim().length > 0) {
-      return alert.alert_name;
-    }
-    const description = (alert.description ?? "").trim();
-    if (description.length > 0) {
-      return description.length > 64 ? `${description.slice(0, 64)}...` : description;
-    }
-    return `${alert.severity} Alert`;
+    return resolveAlertRecordTitle(alert);
   };
 
   const inferAlertSource = (alert: AlertRecord) => {

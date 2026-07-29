@@ -7,6 +7,7 @@ import type { AlertRecord } from "../../api/alerts";
 import type { AssetRecord } from "../../api/assets";
 import type { HeatCell, TriangulationResult } from "../../api/rf";
 import type { SmsDetectionRecord } from "../../api/operatorDashboard";
+import { resolveAlertRecordTitle } from "../../utils/alertTitle";
 
 type RfGeolocationPanelProps = {
   detections: SmsDetectionRecord[];
@@ -340,7 +341,7 @@ export default function RfGeolocationPanel({
               >
                 <Popup>
                   <div>
-                    <div style={{ fontWeight: 600 }}>{alert.alert_name ?? "RF Alert"}</div>
+                    <div style={{ fontWeight: 600 }}>{resolveAlertRecordTitle(alert)}</div>
                     <div>Severity: {alert.severity}</div>
                     <div>Status: {alert.status}</div>
                     <div>{alert.created_at ? new Date(alert.created_at).toLocaleString() : "-"}</div>

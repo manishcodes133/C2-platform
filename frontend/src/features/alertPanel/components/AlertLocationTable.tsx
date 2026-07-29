@@ -1,6 +1,7 @@
 import { useContext, useMemo } from "react";
 import { Alert } from "../types/alert.types";
 import { ThemeContext } from "../../../context/ThemeContext";
+import { resolveCoordinates } from "../../../utils/resolveAlertCoordinates";
 
 type Props = {
   alerts: Alert[];
@@ -25,14 +26,14 @@ export default function AlertLocationTable({ alerts }: Props) {
           : "Unknown";
 
       const existing = map.get(key);
-      const lat =
-        typeof alert.location === "object" && alert.location?.lat
-          ? alert.location.lat
-          : existing?.lat;
-      const lon =
-        typeof alert.location === "object" && alert.location?.lon
-          ? alert.location.lon
-          : existing?.lon;
+      const resolved = resolveCoordinates({
+        lat: typeof alert.location === "object" ? alert.location?.lat : null,
+        lon: typeof alert.location === "object" ? alert.location?.lon : null,
+        cameraId: alert.cameraId,
+        providerCameraId: alert.providerCameraId,
+      });
+      const lat = resolved.lat ?? existing?.lat;
+      const lon = resolved.lon ?? existing?.lon;
 
       map.set(key, {
         count: (existing?.count || 0) + 1,
@@ -99,10 +100,10 @@ export default function AlertLocationTable({ alerts }: Props) {
                 <td style={tdStyle}>{item.location}</td>
                 <td style={tdStyleCount}>{item.count}</td>
                 <td style={tdStyleMuted}>
-                  {typeof item.lat === "number" ? item.lat : "-"}
+                  {typeof item.lat === "number" ? item.lat.toFixed(6) : "-"}
                 </td>
                 <td style={tdStyleMuted}>
-                  {typeof item.lon === "number" ? item.lon : "-"}
+                  {typeof item.lon === "number" ? item.lon.toFixed(6) : "-"}
                 </td>
               </tr>
             ))}

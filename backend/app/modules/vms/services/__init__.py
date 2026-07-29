@@ -9,6 +9,7 @@ from .camera_service import CameraService
 from .configuration_service import VMSConfigurationService, get_configuration_service
 from .event_service import EventService, EventBroadcaster, event_broadcaster
 from .incident_service import IncidentService
+from .recording_resolver import RecordingResolver, ResolvedRecording, RecordingChunk
 from .stream_service import StreamService, get_stream_service
 from .mediamtx_manager import MediaMTXManager, get_mediamtx_manager
 from .sync_service import SyncService
@@ -22,6 +23,9 @@ __all__ = [
     "EventBroadcaster",
     "event_broadcaster",
     "IncidentService",
+    "RecordingResolver",
+    "ResolvedRecording",
+    "RecordingChunk",
     "StreamService",
     "get_stream_service",
     "MediaMTXManager",

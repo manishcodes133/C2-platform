@@ -15,7 +15,7 @@ from app.models import VMSCamera, VMSCameraGroup
 from .event import VMSCameraEvent
 from .snapshot import VMSSnapshot
 from .export import VMSRecordingExport
-from .incident import VMSIncident, VMSIncidentNote, VMSIncidentCamera
+from .incident import VMSIncident, VMSIncidentNote, VMSIncidentCamera, VMSIncidentEvent
 from .permission import VMSUserCameraPermission
 
 __all__ = [
@@ -27,5 +27,6 @@ __all__ = [
     "VMSIncident",
     "VMSIncidentNote",
     "VMSIncidentCamera",
+    "VMSIncidentEvent",
     "VMSUserCameraPermission",
 ]

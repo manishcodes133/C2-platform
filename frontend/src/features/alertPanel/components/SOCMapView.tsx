@@ -8,21 +8,22 @@ import L from "leaflet";
 import { ZoomIn, ZoomOut } from "lucide-react";
 import { BASE_MAP_OPTIONS } from "../../../components/mapViewConfig";
 import MapFilterSidebar from "../components/MapFilterSidebar";
+import { resolveCoordinates } from "../../../utils/resolveAlertCoordinates";
 
 type AlertRecord = {
   id: string;
   type?: string;
   severity?: string;
   status?: string;
-  //   latitude?: number;
-  //   longitude?: number;
-  //   location?: string;
   location?: {
-    lat: number;
-    lon: number;
+    lat: number | null;
+    lon: number | null;
   };
   description?: string;
   created_at?: string;
+  timestamp?: string;
+  cameraId?: string;
+  providerCameraId?: string;
 };
 
 type Props = {
@@ -154,16 +155,21 @@ const [onlyLocatedAlerts, setOnlyLocatedAlerts] = useState(false);
 
   // const [filteredAlerts, setFilteredAlerts] = useState<AlertRecord[]>(alerts);
 
-  const validAlerts = filteredAlerts.filter(
-    (a) =>
-      a.location &&
-      typeof a.location.lat === "number" &&
-      typeof a.location.lon === "number",
-  );
+  const validAlerts = filteredAlerts
+    .map((a) => {
+      const resolved = resolveCoordinates({
+        lat: a.location?.lat,
+        lon: a.location?.lon,
+        cameraId: a.cameraId,
+        providerCameraId: a.providerCameraId,
+      });
+      return { ...a, resolvedLat: resolved.lat, resolvedLon: resolved.lon };
+    })
+    .filter((a) => a.resolvedLat != null && a.resolvedLon != null);
 
   const mapCenter: [number, number] =
     validAlerts.length > 0
-      ? [validAlerts[0].location!.lat, validAlerts[0].location!.lon]
+      ? [validAlerts[0].resolvedLat!, validAlerts[0].resolvedLon!]
       : [18.5204, 73.8567];
 
   const handleBaseMapSelectionChange = (id: string) => {
@@ -1113,10 +1119,10 @@ const [onlyLocatedAlerts, setOnlyLocatedAlerts] = useState(false);
 
           {/* ================= ALERT MARKERS ================= */}
 
-          {filteredAlerts.map((alert) => (
+          {validAlerts.map((alert) => (
             <CircleMarker
               key={alert.id}
-              center={[alert.location!.lat, alert.location!.lon]}
+              center={[alert.resolvedLat!, alert.resolvedLon!]}
               radius={10}
               pathOptions={{
                 color: getSeverityColor(alert.severity),
@@ -1261,12 +1267,12 @@ const [onlyLocatedAlerts, setOnlyLocatedAlerts] = useState(false);
                     >
                       <InfoRow
                         label="Latitude"
-                        value={alert.location?.lat?.toFixed(5)}
+                        value={alert.resolvedLat?.toFixed(5) ?? "Unavailable"}
                       />
 
                       <InfoRow
                         label="Longitude"
-                        value={alert.location?.lon?.toFixed(5)}
+                        value={alert.resolvedLon?.toFixed(5) ?? "Unavailable"}
                       />
 
                       <InfoRow

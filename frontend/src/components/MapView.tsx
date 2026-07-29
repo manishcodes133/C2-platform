@@ -101,6 +101,7 @@ import {
 } from "lucide-react";
 
 import "leaflet-ellipse";
+import { resolveAlertRecordTitle } from "../utils/alertTitle";
 
 // import { triangulate,
 //   getBearingLine,
@@ -4898,7 +4899,7 @@ const filteredAssets = useMemo(() => {
                   border: `1px solid ${alertSeverityColor}44`,
                 }}>
                   <div style={{ fontWeight: 700, color: alertSeverityColor, marginBottom: 8 }}>
-                    {alert.alert_name ?? "ALERT"}
+                    {resolveAlertRecordTitle(alert)}
                   </div>
                   <div style={{ fontSize: 12 }}>Severity: {alert.severity}</div>
                   <div style={{ fontSize: 12 }}>Status: {alert.status}</div>
@@ -4958,7 +4959,7 @@ const filteredAssets = useMemo(() => {
                   border: `1px solid ${alertSeverityColor}44`,
                 }}>
                   <div style={{ fontWeight: 700, color: alertSeverityColor, marginBottom: 8 }}>
-                    {alert.alert_name ?? "ALERT"}
+                    {resolveAlertRecordTitle(alert)}
                   </div>
                   <div style={{ fontSize: 12 }}>Severity: {alert.severity}</div>
                   <div style={{ fontSize: 12 }}>Status: {alert.status}</div>
@@ -5833,7 +5834,7 @@ const filteredAssets = useMemo(() => {
                     }}
                   >✕</button>
                   <div style={{ fontWeight: 700, color: c, marginBottom: 6 }}>
-                    {alert.alert_name ?? "ALERT"}
+                    {resolveAlertRecordTitle(alert)}
                   </div>
                   <div>Severity: {alert.severity}</div>
                   <div>Status: {alert.status}</div>
@@ -5908,7 +5909,7 @@ const filteredAssets = useMemo(() => {
                     }}
                   >✕</button>
                   <div style={{ fontWeight: 700, color: c, marginBottom: 6 }}>
-                    {alert.alert_name ?? "ALERT"}
+                    {resolveAlertRecordTitle(alert)}
                   </div>
                   {/* {isTop && ( */}
                   <>

@@ -8,8 +8,8 @@ export type Alert = {
   sector: string;
   timestamp: string;
   location: {
-    lat: number;
-    lon: number;
+    lat: number | null;
+    lon: number | null;
   };
   assignedTo?: string;
   description?: string;
@@ -17,4 +17,6 @@ export type Alert = {
   locationName?: string;
   source?: string;
   alertType?: string;
+  cameraId?: string;
+  providerCameraId?: string;
 };

@@ -3,6 +3,7 @@ import Card from "../ui/Card";
 import { useTheme } from "../../context/ThemeContext";
 import type { AlertRecord } from "../../api/alerts";
 import type { SmsDetectionRecord } from "../../api/operatorDashboard";
+import { resolveAlertRecordTitle } from "../../utils/alertTitle";
 
 type AlertsEventPanelProps = {
   alerts: AlertRecord[];
@@ -59,9 +60,8 @@ export default function AlertsEventPanel({ alerts, detections }: AlertsEventPane
     const alertEvents: EventFeedItem[] = alerts.map((alert) => {
       const timeMs = Date.parse(alert.created_at ?? "");
       const severity = resolveSeverity(alert.severity ?? "info");
-      const typeLabel = (alert.alert_type ?? "RF Alert").trim() || "RF Alert";
-      const title = alert.alert_name?.trim() || typeLabel;
-      const detail = alert.description?.trim() || `${typeLabel} (${alert.status})`;
+      const title = resolveAlertRecordTitle(alert);
+      const detail = alert.description?.trim() || `${title} (${alert.status})`;
 
       return {
         id: `alert-${alert.id}`,

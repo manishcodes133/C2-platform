@@ -882,6 +882,16 @@ async def startup_services() -> None:
     except Exception as exc:
         print(f"[STARTUP] PIDS runtime start failed: {exc}")
 
+    # VMS MQTT Service Startup
+    try:
+        from app.modules.vms.mqtt.service import MQTTService
+        mqtt_service = MQTTService()
+        app.state.mqtt_service = mqtt_service
+        await mqtt_service.start()
+        print("[STARTUP] VMS MQTT Service started")
+    except Exception as exc:
+        print(f"[STARTUP] VMS MQTT Service failed to start: {exc}")
+
 
 # @app.on_event("startup")
 # async def startup_services() -> None:
@@ -901,6 +911,15 @@ async def startup_services() -> None:
 
 @app.on_event("shutdown")
 async def shutdown_services() -> None:
+    # VMS MQTT Service Shutdown
+    mqtt_service = getattr(app.state, "mqtt_service", None)
+    if mqtt_service:
+        try:
+            await mqtt_service.stop()
+            print("[SHUTDOWN] VMS MQTT Service stopped")
+        except Exception as exc:
+            print(f"[SHUTDOWN] VMS MQTT Service stop failed: {exc}")
+
     await shutdown_runtime_services(app)
     await stop_radar_tcp_server()
     stop_processor()

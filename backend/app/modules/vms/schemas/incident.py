@@ -35,6 +35,8 @@ class IncidentUpdate(BaseModel):
     assigned_to: Optional[UUID] = None
     camera_ids: Optional[list[UUID]] = None
     metadata: Optional[dict[str, Any]] = None
+    acknowledged: Optional[bool] = None
+    notes: Optional[str] = None
 
 
 class IncidentResponse(BaseModel):
@@ -53,6 +55,14 @@ class IncidentResponse(BaseModel):
     created_by_name: Optional[str] = None
     camera_ids: list[UUID] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
+    
+    # Correlation engine columns
+    incident_number: Optional[str] = None
+    occurrence_count: int = 1
+    first_event_time: Optional[datetime] = None
+    latest_event_time: Optional[datetime] = None
+    last_updated: Optional[datetime] = None
+
     created_at: datetime
     updated_at: datetime
     resolved_at: Optional[datetime] = None
@@ -113,3 +123,12 @@ class IncidentLegacyResponse(BaseModel):
             assigned_to=incident.assigned_to_name,
             created_at=incident.created_at.isoformat(),
         )
+
+
+class IncidentDetailResponse(BaseModel):
+    incident: IncidentResponse
+    cameras: list[dict[str, Any]] = Field(default_factory=list)
+    events: list[dict[str, Any]] = Field(default_factory=list)
+    alerts: list[dict[str, Any]] = Field(default_factory=list)
+    timeline: list[dict[str, Any]] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)

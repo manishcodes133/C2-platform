@@ -37,9 +37,12 @@ from datetime import datetime, timezone
 from app.database import get_db
 
 from ..adapters import VMSProviderError
+from app.deps import get_current_user_claims
 from ..schemas import (
     IncidentCreate,
     IncidentUpdate,
+    IncidentResponse,
+    IncidentDetailResponse,
     PTZCommand,
 )
 from ..schemas.configuration import (
@@ -469,108 +472,150 @@ async def playback_stream_proxy(
 
 @router.post("/exports")
 async def create_export(
-    cameraId: str = Query(...),
-    startTime: int = Query(..., description="Unix timestamp"),
-    EndTime: int = Query(..., description="Unix timestamp"),
-    fileFormat: str = Query(default="mp4", pattern="^(mp4|avi|mkv)$"),
+    cameraId: str = Query(..., description="Camera UUID or provider camera ID"),
+    startTime: float = Query(..., description="Start timestamp (seconds or milliseconds since epoch)"),
+    EndTime: float = Query(..., description="End timestamp (seconds or milliseconds since epoch)"),
+    fileFormat: str = Query(default="mp4", pattern="^(mp4)$"),
     service: VMSService = Depends(get_vms_service_dep),
 ):
-    start_dt = datetime.fromtimestamp(startTime, tz=timezone.utc)
-    end_dt = datetime.fromtimestamp(EndTime, tz=timezone.utc)
- 
+    """Export a recording clip for a given camera and time range.
+
+    Reuses the same camera resolution and provider flow as the playback
+    endpoint. The provider's GetExportVideoUrl is called with Unix seconds.
+
+    Accepts timestamps in either seconds or milliseconds (auto-detected).
+    """
+    # ── Normalize timestamps (accept both seconds and milliseconds) ────────
+    def _normalize_ts(value: float) -> datetime:
+        """Convert a numeric timestamp to a timezone-aware datetime.
+
+        Heuristic: if the value is larger than 1e12 it's milliseconds.
+        """
+        if value > 1e12:
+            value = value / 1000.0
+        if value < 0 or value > 4102444800:  # year 2100 cap
+            raise ValueError(f"Timestamp out of valid range: {value}")
+        return datetime.fromtimestamp(value, tz=timezone.utc)
+
     try:
-        return await service.export_recording(
-            cameraId,
-            start_dt,
-            end_dt,
-            fileFormat,
+        start_dt = _normalize_ts(startTime)
+        end_dt = _normalize_ts(EndTime)
+    except (ValueError, OSError, OverflowError) as e:
+        raise HTTPException(status_code=400, detail=f"Invalid timestamp: {e}")
+
+    if end_dt <= start_dt:
+        raise HTTPException(
+            status_code=400,
+            detail="End time must be after start time",
         )
+
+    logger.info(
+        "[EXPORT][Router] Export requested | Camera: %s | Start: %s | End: %s | Format: %s",
+        cameraId, start_dt.isoformat(), end_dt.isoformat(), fileFormat,
+    )
+
+    try:
+        result = await service.export_recording(cameraId, start_dt, end_dt, fileFormat)
+        logger.info("[EXPORT][Router] Export completed | Result: %r", result)
+        return result
     except VMSProviderError as exc:
+        logger.error("[EXPORT][Router] Provider error: %s", exc)
         _raise_provider_unavailable(exc)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("[EXPORT][Router] Unexpected error: %s", e, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail="Export failed. Please try again or check server logs.",
+        )
 
 
 
-# @router.get("/download")
-# async def download_export(url: str):
-#     try:
-#         async with httpx.AsyncClient(timeout=300) as client:
-#             response = await client.get(url)
-
-#         if response.status_code != 200:
-#             raise HTTPException(
-#                 status_code=response.status_code,
-#                 detail="Unable to fetch exported video",
-#             )
-
-#         filename = url.split("/")[-1]
-
-#         return StreamingResponse(
-#             iter([response.content]),
-#             media_type="video/mp4",
-#             headers={
-#                 "Content-Disposition": f'attachment; filename="{filename}"'
-#             },
-#         )
-
-#     except Exception as e:
-#         raise HTTPException(status_code=500, detail=str(e))
-
-
-# @router.get("/download")
-# async def download_export(url: str):
-#     async with httpx.AsyncClient(timeout=None) as client:
-#         async with client.stream("GET", url) as response:
-
-#             if response.status_code != 200:
-#                 raise HTTPException(
-#                     status_code=response.status_code,
-#                     detail="Unable to fetch video"
-#                 )
-
-#             filename = url.split("/")[-1]
-
-#             return StreamingResponse(
-#                 response.aiter_bytes(),
-#                 media_type="video/mp4",
-#                 headers={
-#                     "Content-Disposition": f'attachment; filename="{filename}"'
-#                 },
-#             )
-
-
-import httpx
-from fastapi import HTTPException
-from fastapi.responses import Response
 
 @router.get("/download")
-async def download_export(url: str):
+async def download_export(url: str = Query(..., description="Export video URL from provider")):
+    """Download an exported video file.
+
+    Proxies the download from the provider's export URL to the browser as a
+    streaming attachment. This handles cases where the provider server is only
+    reachable from the backend network.
+
+    Does NOT forward Content-Length from upstream to avoid mismatch errors
+    when the provider uses chunked transfer encoding.
+    """
+    if not url:
+        raise HTTPException(status_code=400, detail="Missing url parameter")
+
+    logger.info("[EXPORT-DOWNLOAD] Streaming: %s", url.split("@")[-1] if "@" in url else url)
+
     try:
-        async with httpx.AsyncClient(timeout=300) as client:
-            r = await client.get(url)
+        # Use verify=False for self-signed certs common in enterprise VMS setups
+        client = httpx.AsyncClient(
+            timeout=httpx.Timeout(300.0, connect=15.0),
+            follow_redirects=True,
+            verify=False,
+        )
+        req = client.build_request("GET", url)
+        response = await client.send(req, stream=True)
 
-        print("Status:", r.status_code)
-        print("Length:", len(r.content))
-        print("Headers:", r.headers)
-
-        if r.status_code != 200:
+        if response.status_code not in (200, 206):
+            body = await response.aread()
+            await response.aclose()
+            await client.aclose()
+            logger.error(
+                "[EXPORT-DOWNLOAD] Provider returned %d: %s",
+                response.status_code, body[:500],
+            )
             raise HTTPException(
-                status_code=r.status_code,
-                detail="Unable to fetch exported video",
+                status_code=response.status_code,
+                detail=f"Export server returned {response.status_code}",
             )
 
-        filename = url.split("/")[-1]
+        # Extract filename from URL path
+        from urllib.parse import urlparse
+        path = urlparse(url).path
+        filename = path.split("/")[-1] if path else "export.mp4"
+        if not filename or "." not in filename:
+            filename = "export.mp4"
 
-        return Response(
-            content=r.content,
-            media_type="video/mp4",
-            headers={
-                "Content-Disposition": f'attachment; filename="{filename}"'
-            },
+        content_type = response.headers.get("content-type", "video/mp4")
+
+        # Intentionally omit Content-Length — the upstream may use chunked
+        # encoding or report an inaccurate length. The browser handles
+        # streaming downloads without it.
+        headers: dict[str, str] = {
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Access-Control-Allow-Origin": "*",
+            "Cache-Control": "no-cache",
+        }
+
+        async def stream_response():
+            try:
+                async for chunk in response.aiter_bytes(chunk_size=65536):
+                    yield chunk
+            finally:
+                await response.aclose()
+                await client.aclose()
+
+        return StreamingResponse(
+            stream_response(),
+            status_code=200,
+            headers=headers,
+            media_type=content_type,
         )
 
+    except httpx.ConnectError as e:
+        logger.error("[EXPORT-DOWNLOAD] Connection failed: %s", e)
+        raise HTTPException(status_code=502, detail="Cannot reach export server")
+    except httpx.TimeoutException:
+        logger.error("[EXPORT-DOWNLOAD] Timeout")
+        raise HTTPException(status_code=504, detail="Export server timeout")
+    except HTTPException:
+        raise
     except Exception as e:
-        print("Download Error:", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error("[EXPORT-DOWNLOAD] Unexpected error: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Download proxy error")
 
 @router.get("/exports/{export_id}")
 async def get_export_status(
@@ -775,46 +820,121 @@ async def generate_event(
 # ═════════════════════════════════════════════════════════════════════════════
 
 
-@router.get("/incidents")
+@router.get("/incidents", response_model=list[IncidentResponse])
 async def list_incidents(
     status: Optional[str] = Query(default=None),
     severity: Optional[str] = Query(default=None),
+    priority: Optional[str] = Query(default=None),
+    camera_id: Optional[UUID] = Query(default=None),
+    since: Optional[datetime] = Query(default=None),
+    until: Optional[datetime] = Query(default=None),
+    incident_number: Optional[str] = Query(default=None),
+    assigned_to: Optional[UUID] = Query(default=None),
+    sort_by: str = Query(default="created_at"),
+    sort_dir: str = Query(default="desc"),
     limit: int = Query(default=50, le=200),
+    offset: int = Query(default=0, ge=0),
     service: IncidentService = Depends(get_incident_service_dep),
+    claims: dict = Depends(get_current_user_claims),
 ):
-    """List incidents from the database."""
-    return await service.get_incidents(status=status, severity=severity, limit=limit)
+    """List incidents with filtering, sorting, and pagination."""
+    return await service.get_incidents(
+        status=status,
+        severity=severity,
+        priority=priority,
+        camera_id=camera_id,
+        since=since,
+        until=until,
+        incident_number=incident_number,
+        assigned_to=assigned_to,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+        limit=limit,
+        offset=offset
+    )
 
 
-@router.post("/incidents")
+@router.post("/incidents", response_model=IncidentResponse)
 async def create_incident(
     data: IncidentCreate,
     service: IncidentService = Depends(get_incident_service_dep),
+    claims: dict = Depends(get_current_user_claims),
 ):
     """Create a new incident."""
-    return await service.create_incident(data)
+    import uuid
+    user_uuid = uuid.UUID(claims["sub"]) if claims.get("sub") else None
+    return await service.create_incident(data, created_by=user_uuid)
 
 
-@router.get("/incidents/{incident_id}")
+@router.get("/incidents/{incident_id}", response_model=IncidentDetailResponse)
 async def get_incident(
     incident_id: UUID,
     service: IncidentService = Depends(get_incident_service_dep),
+    claims: dict = Depends(get_current_user_claims),
 ):
-    """Get a single incident by ID."""
-    incident = await service.get_incident(incident_id)
+    """Get complete detailed view of a single incident."""
+    incident_detail = await service.get_incident_detail(incident_id)
+    if not incident_detail:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return incident_detail
+
+
+@router.patch("/incidents/{incident_id}", response_model=IncidentResponse)
+async def update_incident(
+    incident_id: UUID,
+    data: IncidentUpdate,
+    service: IncidentService = Depends(get_incident_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """Update incident status, details, priority, assignment, or add notes."""
+    import uuid
+    user_uuid = uuid.UUID(claims["sub"]) if claims.get("sub") else None
+    incident = await service.update_incident(incident_id, data, user_id=user_uuid)
     if not incident:
         raise HTTPException(status_code=404, detail="Incident not found")
     return incident
 
 
-@router.patch("/incidents/{incident_id}")
-async def update_incident(
+@router.post("/incidents/{incident_id}/resolve", response_model=IncidentResponse)
+async def resolve_incident(
     incident_id: UUID,
-    data: IncidentUpdate,
     service: IncidentService = Depends(get_incident_service_dep),
+    claims: dict = Depends(get_current_user_claims),
 ):
-    """Update incident status, assignment, or details."""
-    incident = await service.update_incident(incident_id, data)
+    """Mark incident as resolved."""
+    import uuid
+    user_uuid = uuid.UUID(claims["sub"]) if claims.get("sub") else None
+    incident = await service.resolve_incident(incident_id, user_id=user_uuid)
+    if not incident:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return incident
+
+
+@router.post("/incidents/{incident_id}/close", response_model=IncidentResponse)
+async def close_incident(
+    incident_id: UUID,
+    service: IncidentService = Depends(get_incident_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """Mark incident as closed."""
+    import uuid
+    user_uuid = uuid.UUID(claims["sub"]) if claims.get("sub") else None
+    incident = await service.close_incident(incident_id, user_id=user_uuid)
+    if not incident:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return incident
+
+
+@router.post("/incidents/{incident_id}/reopen", response_model=IncidentResponse)
+async def reopen_incident(
+    incident_id: UUID,
+    service: IncidentService = Depends(get_incident_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """Reopen a resolved or closed incident."""
+    import uuid
+    user_uuid = uuid.UUID(claims["sub"]) if claims.get("sub") else None
+    incident = await service.reopen_incident(incident_id, user_id=user_uuid)
     if not incident:
         raise HTTPException(status_code=404, detail="Incident not found")
     return incident

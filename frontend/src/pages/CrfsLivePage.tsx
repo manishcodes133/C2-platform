@@ -237,6 +237,7 @@ import {
 } from "../api/tcpListener";
 import { useTheme } from "../context/ThemeContext";
 import { RefreshCw } from "lucide-react";
+import { resolveAlertRecordTitle } from "../utils/alertTitle";
 
 const REFRESH_MS = 5000;
 const LIVE_TCP_HOST = "10.1.0.16";
@@ -1010,7 +1011,7 @@ export default function CrfsLivePage() {
                 <SimpleTable
                   headers={["Alert", "Severity", "Status", "Created"]}
                   rows={recentAlerts.map((alert) => [
-                    alert.alert_name ?? alert.alert_type ?? "-",
+                    resolveAlertRecordTitle(alert),
                     alert.severity,
                     alert.status,
                     formatDateTime(alert.created_at),

@@ -796,16 +796,18 @@ function ExportModal({
   cameraName: string;
   theme: any;
 }) {
-  const [format, setFormat] = useState<"mp4" | "avi" | "mkv">("mp4");
+  const [format, setFormat] = useState<"mp4">("mp4");
   const [status, setStatus] = useState<ExportStatus>("idle");
   const [error, setError] = useState<string | null>(null);
   const [exportUrl, setExportUrl] = useState<string | null>(null);
+  const [downloadStarted, setDownloadStarted] = useState(false);
 
   useEffect(() => {
     if (open) {
       setStatus("idle");
       setError(null);
       setExportUrl(null);
+      setDownloadStarted(false);
     }
   }, [open]);
 
@@ -818,8 +820,32 @@ function ExportModal({
     setStatus("loading");
     setError(null);
     try {
-      const { data } = await vmsCreateExport(cameraId, startEpoch, endEpoch, format);
-      if (data?.export_url) setExportUrl(data.export_url);
+      const { data } = await vmsCreateExport(cameraId, startEpoch, endEpoch, "mp4");
+
+      if (data?.status === "failed") {
+        setError(data.error || "Export failed on provider");
+        setStatus("error");
+        return;
+      }
+
+      if (data?.status === "completed" && data?.export_url) {
+        // Export is immediately ready — trigger browser download directly.
+        // The i2V export URL is a direct HTTP link without credentials,
+        // so we download it directly (no proxy needed).
+        setExportUrl(data.export_url);
+        setDownloadStarted(true);
+        setStatus("success");
+        // Open the export URL in a new window to initiate download.
+        // The server responds with the video file (Content-Type: video/mp4)
+        // which the browser will download automatically.
+        window.open(data.export_url, "_blank");
+        return;
+      }
+
+      // Export is processing/queued — show progress UI
+      if (data?.export_url) {
+        setExportUrl(data.export_url);
+      }
       setStatus("success");
     } catch (err: any) {
       const msg =
@@ -834,8 +860,6 @@ function ExportModal({
 
   const formatMeta: Record<string, { label: string; desc: string }> = {
     mp4: { label: "MP4", desc: "H.264/AAC · Best compatibility" },
-    avi: { label: "AVI", desc: "MPEG-4 · Legacy format" },
-    mkv: { label: "MKV", desc: "Matroska · Lossless metadata" },
   };
 
   const steps = ["Configure", "Export", "Download"];
@@ -1028,7 +1052,7 @@ function ExportModal({
           <div>
             <SectionLabel>Export Format</SectionLabel>
             <div style={{ display: "flex", gap: 8 }}>
-              {(["mp4", "avi", "mkv"] as const).map((f) => {
+              {(["mp4"] as const).map((f) => {
                 const meta = formatMeta[f];
                 const isSel = format === f;
                 return (
@@ -1122,16 +1146,22 @@ function ExportModal({
                 }}
               >
                 <CheckCircle2 size={16} />
-                Export queued successfully
+                {downloadStarted ? "Download started" : "Export queued successfully"}
               </div>
               <div style={{ fontSize: 11, color: theme.colors.textMuted }}>
-                Your clip is being processed. It will appear in your exports once ready.
+                {downloadStarted
+                  ? "Your recording is being downloaded. Check your browser's download manager."
+                  : "Your clip is being processed. It will appear in your exports once ready."}
               </div>
               {exportUrl && (
                 <a
                   href={exportUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    window.open(exportUrl, "_blank");
+                  }}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
@@ -1141,10 +1171,11 @@ function ExportModal({
                     fontWeight: 600,
                     textDecoration: "none",
                     marginTop: 2,
+                    cursor: "pointer",
                   }}
                 >
                   <Download size={13} />
-                  Download now
+                  {downloadStarted ? "Download again" : "Download now"}
                 </a>
               )}
             </div>

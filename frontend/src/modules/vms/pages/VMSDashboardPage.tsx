@@ -1,14 +1,18 @@
 /**
- * VMSDashboardPage — Enterprise VMS with Live View / Playback Tabs
- * ================================================================
- * - Stat cards removed (Total Cameras, Active Alerts, Recording, Active Incidents, Provider)
- * - Two tabs: Live View | Playback
- * - Live View: camera grid with camera tree sidebar
- * - Playback: navigates to dedicated /vms/playback page
- * - Camera grid expands to full available height
+ * VMSDashboardPage — Enterprise C4ISR Command Center
+ * ===================================================
+ * Live camera grid + Operator Intelligence Panel (right sidebar)
+ * with real-time WebSocket updates, incident workflow, and
+ * investigation workspace drawer.
+ *
+ * Layout preserved:
+ *   [CameraTree 260px] | [Camera Grid flex:1] | [Sidebar 320px]
+ *
+ * Routing preserved: /vms → live, /vms/playback → playback
  */
 
 import { useEffect, useState, useMemo, useCallback } from "react";
+import { resolveAlertTitle, isTransportIdentifier } from "../../../utils/alertTitle";
 import { useNavigate } from "react-router-dom";
 import {
   Grid2x2,
@@ -19,6 +23,33 @@ import {
   RotateCw,
   AlertCircle,
   RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  Wifi,
+  WifiOff,
+  Camera,
+  Bell,
+  Clock,
+  MapPin,
+  ExternalLink,
+  Play,
+  ChevronRight,
+  X,
+  CheckCircle,
+  XCircle,
+  RotateCcw,
+  FileText,
+  Monitor,
+  Activity,
+  Image as ImageIcon,
+  MessageSquare,
+  Target,
+  User,
+  Hash,
+  Zap,
+  AlertTriangle,
+  Eye,
+  Move3d,
 } from "lucide-react";
 import AppLayout from "../../../components/layout/AppLayout";
 import PageContainer from "../../../components/layout/PageContainer";
@@ -29,9 +60,16 @@ import {
   vmsEvents,
   vmsHierarchy,
   vmsSyncCameras,
+  vmsIncidents,
+  vmsIncident,
+  vmsUpdateIncident,
+  vmsResolveIncident,
+  vmsCloseIncident,
+  vmsReopenIncident,
   type VMSCamera,
   type VMSEvent,
   type VMSHierarchy,
+  type VMSIncident,
 } from "../api";
 import { useVmsStore, GridLayout } from "../store/vmsStore";
 import CameraTile from "../components/CameraTile";
@@ -41,37 +79,56 @@ import SnapshotDialog from "../components/SnapshotDialog";
 import { useSnapshot } from "../hooks/useSnapshot";
 import { useVMSWebSocket } from "../hooks/useVMSWebSocket";
 
+// ─── Constants ────────────────────────────────────────────────────────────────
+
 const LAYOUTS: { value: GridLayout; icon: React.ReactNode; cols: number }[] = [
-  { value: "1x1", icon: <Square size={16} />, cols: 1 },
-  { value: "2x2", icon: <Grid2x2 size={16} />, cols: 2 },
-  { value: "3x3", icon: <Grid3x3 size={16} />, cols: 3 },
-  { value: "4x4", icon: <LayoutGrid size={16} />, cols: 4 },
-  { value: "5x5", icon: <LayoutGrid size={16} />, cols: 5 },
+  { value: "1x1", icon: <Square size={14} />, cols: 1 },
+  { value: "2x2", icon: <Grid2x2 size={14} />, cols: 2 },
+  { value: "3x3", icon: <Grid3x3 size={14} />, cols: 3 },
+  { value: "4x4", icon: <LayoutGrid size={14} />, cols: 4 },
+  { value: "5x5", icon: <LayoutGrid size={14} />, cols: 5 },
 ];
+
+const SEV_COLORS: Record<string, string> = {
+  critical: "#FF3B3B",
+  high: "#FF3B3B",
+  medium: "#FFB020",
+  low: "#eab308",
+  info: "#38bdf8",
+};
+
+function sevColor(s?: string) {
+  return SEV_COLORS[(s || "info").toLowerCase()] ?? "#38bdf8";
+}
+
+// ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function VMSDashboardPage() {
   const { theme } = useTheme();
   const navigate = useNavigate();
 
-  // Active tab
   const [activeTab, setActiveTab] = useState<"live" | "playback">("live");
-
   const [rightPanel, setRightPanel] = useState<"alerts" | "ptz">("alerts");
+  const [alertSubTab, setAlertSubTab] = useState<"alerts" | "incidents">("alerts");
 
   // Data
   const [cameras, setCameras] = useState<VMSCamera[]>([]);
   const [groups, setGroups] = useState<{ id: string; name: string }[]>([]);
   const [events, setEvents] = useState<VMSEvent[]>([]);
+  const [incidents, setIncidents] = useState<VMSIncident[]>([]);
   const [hierarchy, setHierarchy] = useState<VMSHierarchy>({});
+
+  // Incident drawer
+  const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<string | null>(null);
 
-  // WebSocket for real-time events
-  const { events: wsEvents, connected: wsConnected } = useVMSWebSocket({
-    autoConnect: true,
-  });
+  // WebSocket
+  const { events: wsEvents, connected: wsConnected } = useVMSWebSocket({ autoConnect: true });
 
   // Store
   const layout = useVmsStore((s) => s.layout);
@@ -91,12 +148,68 @@ export default function VMSDashboardPage() {
   const autoRotate = useVmsStore((s) => s.autoRotate);
   const setAutoRotate = useVmsStore((s) => s.setAutoRotate);
   const autoRotateInterval = useVmsStore((s) => s.autoRotateInterval);
+  const setStoreCameras = useVmsStore((s) => s.setCameras);
 
   // Snapshot
   const { capture: captureSnapshot, snapshot, reset: resetSnapshot } = useSnapshot();
-  const handleSnapshot = useCallback((cameraId: string, cameraName: string) => {
-    captureSnapshot(cameraId, cameraName);
-  }, [captureSnapshot]);
+  const handleSnapshot = useCallback(
+    (cameraId: string, cameraName: string) => {
+      captureSnapshot(cameraId, cameraName);
+    },
+    [captureSnapshot]
+  );
+
+  // ── Derived metrics ───────────────────────────────────────────────────────
+
+  const incidentCameraIds = useMemo(() => {
+    const ids = new Set<string>();
+    incidents.forEach((inc) => {
+      if (inc.status !== "resolved" && inc.status !== "closed") {
+        if (inc.camera_id) ids.add(inc.camera_id);
+        if ((inc as any).camera_ids) {
+          (inc as any).camera_ids.forEach((cid: string) => ids.add(cid));
+        }
+      }
+    });
+    return ids;
+  }, [incidents]);
+
+  const alertCountByCameraId = useMemo(() => {
+    const counts: Record<string, number> = {};
+    events.forEach((e) => {
+      if (e.camera_id && !e.acknowledged) {
+        counts[e.camera_id] = (counts[e.camera_id] ?? 0) + 1;
+      }
+    });
+    return counts;
+  }, [events]);
+
+  const incidentCountByCameraId = useMemo(() => {
+    const counts: Record<string, number> = {};
+    incidents.forEach((inc) => {
+      if (inc.status !== "resolved" && inc.status !== "closed" && inc.camera_id) {
+        counts[inc.camera_id] = (counts[inc.camera_id] ?? 0) + 1;
+      }
+    });
+    return counts;
+  }, [incidents]);
+
+  const criticalIncidents = useMemo(
+    () => incidents.filter((i) => i.severity?.toLowerCase() === "critical").length,
+    [incidents]
+  );
+
+  const onlineCameras = useMemo(
+    () => cameras.filter((c) => c.status === "online").length,
+    [cameras]
+  );
+
+  const activeAlerts = useMemo(
+    () => events.filter((e) => !e.acknowledged).length,
+    [events]
+  );
+
+  // ── Fetch ─────────────────────────────────────────────────────────────────
 
   const fetchData = useCallback(
     async (showLoading = true) => {
@@ -104,22 +217,43 @@ export default function VMSDashboardPage() {
       setError(null);
 
       try {
-        const [camerasRes, groupsRes, eventsRes, hierarchyRes] =
+        const [camerasRes, groupsRes, eventsRes, hierarchyRes, incidentsRes] =
           await Promise.all([
             vmsCameras().catch(() => ({ data: [] })),
             vmsGroups().catch(() => ({ data: [] })),
             vmsEvents({ limit: 50 }).catch(() => ({ data: [] })),
             vmsHierarchy().catch(() => ({ data: {} })),
+            vmsIncidents({ status: "open", limit: 50 }).catch(() => ({ data: [] })),
           ]);
 
         const camerasData = Array.isArray(camerasRes?.data) ? camerasRes.data : [];
         const groupsData = Array.isArray(groupsRes?.data) ? groupsRes.data : [];
         const eventsData = Array.isArray(eventsRes?.data) ? eventsRes.data : [];
         const hierarchyData = hierarchyRes?.data ?? {};
+        const incidentsData = Array.isArray(incidentsRes?.data) ? incidentsRes.data : [];
 
         setCameras(camerasData);
+        setStoreCameras(camerasData);
         setGroups(groupsData);
-        setEvents(eventsData);
+        // Sanitize event titles – never expose transport identifiers to operators
+        setEvents(
+          eventsData.map((ev: VMSEvent) => ({
+            ...ev,
+            title: resolveAlertTitle({
+              title: ev.title,
+              alertType: ev.type,
+            }),
+          }))
+        );
+        // Sanitize incident titles the same way
+        setIncidents(
+          incidentsData.map((inc: VMSIncident) => ({
+            ...inc,
+            title: resolveAlertTitle({
+              title: inc.title,
+            }),
+          }))
+        );
         setHierarchy(hierarchyData);
 
         if (cameraOrder.length === 0 && camerasData.length > 0) {
@@ -132,40 +266,75 @@ export default function VMSDashboardPage() {
         setLoading(false);
       }
     },
-    [cameraOrder.length, setCameraOrder],
+    [cameraOrder.length, setCameraOrder]
   );
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
   useEffect(() => {
     const interval = setInterval(() => fetchData(false), 10000);
     return () => clearInterval(interval);
   }, [fetchData]);
 
-  const handleSync = async () => {
-    setSyncing(true);
-    setSyncResult(null);
-    try {
-      const { data } = await vmsSyncCameras();
-      await fetchData(false);
-      const msg = `Sync complete: ${data.created || 0} created, ${data.updated || 0} updated, ${data.registered || 0} registered`;
-      setSyncResult(msg);
-      // Auto-clear notification after 5 seconds
-      setTimeout(() => setSyncResult(null), 5000);
-    } catch (err) {
-      console.error("Sync failed:", err);
-      setSyncResult("Sync failed. Check connection.");
-      setTimeout(() => setSyncResult(null), 5000);
-    } finally {
-      setSyncing(false);
-    }
-  };
+  // ── WebSocket event handling ──────────────────────────────────────────────
 
   useEffect(() => {
-    if (wsEvents.length > 0) {
-      const newEvents = wsEvents.map((e) => ({
+    if (wsEvents.length === 0) return;
+
+    wsEvents.forEach((e: any) => {
+      const eventType = e.event || e.type;
+      if (
+        eventType &&
+        (eventType.startsWith("incident_") ||
+          eventType === "incident_created" ||
+          eventType === "incident_updated")
+      ) {
+        const incident = e.incident || e.payload?.incident;
+        if (incident) {
+          // Sanitize incident title – never expose transport identifiers
+          const sanitizedIncident = {
+            ...incident,
+            title: resolveAlertTitle({ title: incident.title }),
+          };
+          setIncidents((prev) => {
+            if (
+              sanitizedIncident.status === "resolved" ||
+              sanitizedIncident.status === "closed" ||
+              eventType === "incident_resolved" ||
+              eventType === "incident_closed"
+            ) {
+              return prev.filter((i) => i.id !== sanitizedIncident.id);
+            }
+            const idx = prev.findIndex((i) => i.id === sanitizedIncident.id);
+            if (idx > -1) {
+              const copy = [...prev];
+              copy[idx] = sanitizedIncident;
+              return copy;
+            }
+            return [sanitizedIncident, ...prev];
+          });
+        }
+      }
+    });
+
+    const filteredWs = wsEvents.filter(
+      (e: any) => !(e.event || e.type || "").startsWith("incident_")
+    );
+
+    if (filteredWs.length > 0) {
+      const newEvents = filteredWs.map((e) => ({
         id: e.id,
         type: e.payload.event_type || e.type,
-        title: e.payload.title || e.type,
+        title: resolveAlertTitle({
+          // Prefer semantic payload fields; fall back through e.type only if it's
+          // not a transport identifier (e.g. MQTT_ALERT).
+          eventName: e.payload.title,
+          alertType: isTransportIdentifier(e.payload.event_type) ? null : e.payload.event_type,
+          type: isTransportIdentifier(e.type) ? null : e.type,
+          description: typeof e.payload.description === "string" ? e.payload.description : null,
+        }),
         severity: e.payload.severity || "INFO",
         camera_id: e.payload.camera_id || "",
         camera_name: e.payload.camera_name || "",
@@ -176,20 +345,24 @@ export default function VMSDashboardPage() {
       setEvents((prev) => {
         const combined = [...newEvents, ...prev];
         const seen = new Set<string>();
-        return combined.filter((e) => {
-          if (seen.has(e.id)) return false;
-          seen.add(e.id);
-          return true;
-        }).slice(0, 100);
+        return combined
+          .filter((e) => {
+            if (seen.has(e.id)) return false;
+            seen.add(e.id);
+            return true;
+          })
+          .slice(0, 100);
       });
     }
   }, [wsEvents]);
+
+  // ── Auto-rotate ───────────────────────────────────────────────────────────
 
   useEffect(() => {
     if (!autoRotate || savedLayouts.length < 2) return;
     const timer = setInterval(() => {
       const currentIdx = savedLayouts.findIndex(
-        (l) => l.id === useVmsStore.getState().activeLayoutId,
+        (l) => l.id === useVmsStore.getState().activeLayoutId
       );
       const nextIdx = (currentIdx + 1) % savedLayouts.length;
       loadLayout(savedLayouts[nextIdx].id);
@@ -197,11 +370,15 @@ export default function VMSDashboardPage() {
     return () => clearInterval(timer);
   }, [autoRotate, savedLayouts, autoRotateInterval, loadLayout]);
 
+  // ── Camera grid ───────────────────────────────────────────────────────────
+
   const sortedCameras = useMemo(() => {
     const order = cameraOrder.length ? cameraOrder : cameras.map((c) => c.id);
     const camMap = new Map(cameras.map((c) => [c.id, c]));
     const ordered = order.map((id) => camMap.get(id)).filter(Boolean) as VMSCamera[];
-    cameras.forEach((c) => { if (!order.includes(c.id)) ordered.push(c); });
+    cameras.forEach((c) => {
+      if (!order.includes(c.id)) ordered.push(c);
+    });
     return ordered.sort((a, b) => {
       const aPri = priorityIds.includes(a.id) ? 0 : 1;
       const bPri = priorityIds.includes(b.id) ? 0 : 1;
@@ -209,11 +386,14 @@ export default function VMSDashboardPage() {
       const aFav = favoriteIds.includes(a.id) ? 0 : 1;
       const bFav = favoriteIds.includes(b.id) ? 0 : 1;
       if (aFav !== bFav) return aFav - bFav;
+      const aInc = incidentCameraIds.has(a.id) ? 0 : 1;
+      const bInc = incidentCameraIds.has(b.id) ? 0 : 1;
+      if (aInc !== bInc) return aInc - bInc;
       const aOn = a.status === "online" ? 0 : 1;
       const bOn = b.status === "online" ? 0 : 1;
       return aOn - bOn;
     });
-  }, [cameras, cameraOrder, favoriteIds, priorityIds]);
+  }, [cameras, cameraOrder, favoriteIds, priorityIds, incidentCameraIds]);
 
   const layoutConfig = LAYOUTS.find((l) => l.value === layout) || LAYOUTS[3];
   const gridCols = maximizedCameraId ? 1 : layoutConfig.cols;
@@ -224,14 +404,13 @@ export default function VMSDashboardPage() {
 
   const ptzCamera = cameras.find((c) => c.id === ptzCameraId);
 
+  // ── Handlers ──────────────────────────────────────────────────────────────
+
   const handleSaveLayout = () => {
     const name = prompt("Layout name:", `View ${savedLayouts.length + 1}`);
-    if (name) {
-      saveLayout(name, layout, displayCameras.map((c) => c.id));
-    }
+    if (name) saveLayout(name, layout, displayCameras.map((c) => c.id));
   };
 
-  // Navigate to playback page when playback tab is clicked
   const handleTabChange = (tab: "live" | "playback") => {
     if (tab === "playback") {
       navigate("/vms/playback");
@@ -240,11 +419,60 @@ export default function VMSDashboardPage() {
     }
   };
 
+  const handleSync = async () => {
+    setSyncing(true);
+    setSyncResult(null);
+    try {
+      const { data } = await vmsSyncCameras();
+      await fetchData(false);
+      const msg = `Sync complete: ${data.created || 0} created, ${data.updated || 0} updated`;
+      setSyncResult(msg);
+      setTimeout(() => setSyncResult(null), 5000);
+    } catch {
+      setSyncResult("Sync failed. Check connection.");
+      setTimeout(() => setSyncResult(null), 5000);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleSelectIncident = useCallback(
+    (incident: VMSIncident) => {
+      if (incident.camera_id) {
+        const cam = cameras.find((c) => c.id === incident.camera_id);
+        if (cam) {
+          setLayout("1x1");
+          setCameraOrder([cam.id, ...cameraOrder.filter((id) => id !== cam.id)]);
+          setMaximizedCamera(cam.id);
+        }
+      } else if ((incident as any).camera_ids?.length > 0) {
+        const cam = cameras.find((c) => c.id === (incident as any).camera_ids[0]);
+        if (cam) {
+          setLayout("1x1");
+          setCameraOrder([cam.id, ...cameraOrder.filter((id) => id !== cam.id)]);
+          setMaximizedCamera(cam.id);
+        }
+      }
+      setSelectedIncidentId(incident.id);
+      setIsDrawerOpen(true);
+    },
+    [cameras, cameraOrder, setCameraOrder, setLayout, setMaximizedCamera]
+  );
+
+  // ── Loading / Error states ────────────────────────────────────────────────
+
   if (loading) {
     return (
       <AppLayout>
         <PageContainer title="VMS">
-          <LoadingSkeleton theme={theme} />
+          <div style={{ padding: 40, textAlign: "center", color: theme.colors.textMuted }}>
+            <RefreshCw
+              size={24}
+              style={{ animation: "spin 1s linear infinite", marginBottom: 12 }}
+            />
+            <div>Initializing Command Center...</div>
+            <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+          </div>
         </PageContainer>
       </AppLayout>
     );
@@ -254,21 +482,59 @@ export default function VMSDashboardPage() {
     return (
       <AppLayout>
         <PageContainer title="VMS">
-          <ErrorDisplay error={error} onRetry={() => fetchData()} theme={theme} />
+          <div style={{ padding: 40, textAlign: "center" }}>
+            <AlertCircle size={48} color="#FF3B3B" style={{ marginBottom: 16 }} />
+            <div
+              style={{
+                fontSize: 16,
+                fontWeight: 600,
+                color: theme.colors.textPrimary,
+                marginBottom: 8,
+              }}
+            >
+              Failed to load VMS data
+            </div>
+            <div style={{ fontSize: 13, color: theme.colors.textMuted, marginBottom: 20 }}>
+              {error}
+            </div>
+            <button
+              onClick={() => fetchData()}
+              style={{
+                padding: "10px 24px",
+                borderRadius: 8,
+                background: "rgba(0,229,255,0.15)",
+                border: "1px solid #00E5FF",
+                color: "#00E5FF",
+                fontSize: 13,
+                fontWeight: 600,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <RefreshCw size={14} /> Retry
+            </button>
+          </div>
         </PageContainer>
       </AppLayout>
     );
   }
 
+  // ── Render ────────────────────────────────────────────────────────────────
+
   return (
     <AppLayout>
       <PageContainer title="Video Management System">
         <div style={{ display: "flex", height: "calc(100vh - 120px)", gap: 0 }}>
-          {/* Left: Camera Tree */}
+          {/* ── Left: Camera Tree ── */}
           <CameraTree
             cameras={cameras}
             groups={groups}
             hierarchy={hierarchy}
+            incidentCameraIds={incidentCameraIds}
+            alertCountByCameraId={alertCountByCameraId}
+            incidentCountByCameraId={incidentCountByCameraId}
             onSelectCamera={(cam) => {
               setLayout("1x1");
               setCameraOrder([cam.id, ...cameraOrder.filter((id) => id !== cam.id)]);
@@ -276,65 +542,127 @@ export default function VMSDashboardPage() {
             }}
           />
 
-          {/* Main content */}
+          {/* ── Main content ── */}
           <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
-            {/* Tabs: Live View | Playback */}
+            {/* Tabs */}
             <div
               style={{
                 display: "flex",
                 alignItems: "center",
-                gap: 0,
+                justifyContent: "space-between",
                 padding: "0 16px",
                 borderBottom: `1px solid ${theme.colors.border}`,
                 background: theme.colors.surface,
               }}
             >
-              <button
-                onClick={() => handleTabChange("live")}
-                style={{
-                  padding: "12px 24px",
-                  fontSize: 13,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  background: "transparent",
-                  border: "none",
-                  borderBottom: activeTab === "live" ? "2px solid #00E5FF" : "2px solid transparent",
-                  color: activeTab === "live" ? "#00E5FF" : theme.colors.textMuted,
-                  transition: "all 0.2s",
-                }}
-              >
-                Live View
-              </button>
-              <button
-                onClick={() => handleTabChange("playback")}
-                style={{
-                  padding: "12px 24px",
-                  fontSize: 13,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  background: "transparent",
-                  border: "none",
-                  borderBottom: "2px solid transparent",
-                  color: theme.colors.textMuted,
-                  transition: "all 0.2s",
-                }}
-              >
-                Playback
-              </button>
+              <div style={{ display: "flex" }}>
+                <button
+                  onClick={() => handleTabChange("live")}
+                  style={{
+                    padding: "11px 22px",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    letterSpacing: 1,
+                    cursor: "pointer",
+                    background: "transparent",
+                    border: "none",
+                    borderBottom:
+                      activeTab === "live" ? "2px solid #00E5FF" : "2px solid transparent",
+                    color: activeTab === "live" ? "#00E5FF" : theme.colors.textMuted,
+                    transition: "all 0.2s",
+                  }}
+                >
+                  LIVE VIEW
+                </button>
+                <button
+                  onClick={() => handleTabChange("playback")}
+                  style={{
+                    padding: "11px 22px",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    letterSpacing: 1,
+                    cursor: "pointer",
+                    background: "transparent",
+                    border: "none",
+                    borderBottom: "2px solid transparent",
+                    color: theme.colors.textMuted,
+                    transition: "all 0.2s",
+                  }}
+                >
+                  PLAYBACK
+                </button>
+              </div>
+
+              {/* ── Compact Status Strip ── */}
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <StatusPill
+                  icon={<ShieldAlert size={10} />}
+                  label="INCIDENTS"
+                  value={incidents.length}
+                  color={incidents.length > 0 ? "#FF3B3B" : "#4F6B85"}
+                />
+                <StatusPill
+                  icon={<Zap size={10} />}
+                  label="CRITICAL"
+                  value={criticalIncidents}
+                  color={criticalIncidents > 0 ? "#FF3B3B" : "#4F6B85"}
+                  flash={criticalIncidents > 0}
+                />
+                <StatusPill
+                  icon={<Bell size={10} />}
+                  label="ALERTS"
+                  value={activeAlerts}
+                  color={activeAlerts > 0 ? "#FFB020" : "#4F6B85"}
+                />
+                <StatusPill
+                  icon={<Camera size={10} />}
+                  label="ONLINE"
+                  value={`${onlineCameras}/${cameras.length}`}
+                  color="#00FF9C"
+                />
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "3px 8px",
+                    borderRadius: 4,
+                    background: "rgba(0,0,0,0.15)",
+                    border: `1px solid ${theme.colors.border}`,
+                  }}
+                  title={wsConnected ? "WebSocket Connected" : "WebSocket Disconnected"}
+                >
+                  {wsConnected ? (
+                    <Wifi size={10} color="#00FF9C" />
+                  ) : (
+                    <WifiOff size={10} color="#FF3B3B" />
+                  )}
+                  <span
+                    style={{
+                      fontSize: 9,
+                      fontWeight: 700,
+                      color: wsConnected ? "#00FF9C" : "#FF3B3B",
+                      letterSpacing: 0.8,
+                    }}
+                  >
+                    {wsConnected ? "WS" : "DISC"}
+                  </span>
+                </div>
+              </div>
             </div>
 
-            {/* Live View + Right panels */}
+            {/* ── Live Grid + Right Sidebar ── */}
             <div
               style={{
                 flex: 1,
                 display: "grid",
-                gridTemplateColumns: "1fr 300px",
-                gap: 12,
-                padding: "12px 16px 16px",
+                gridTemplateColumns: "1fr 320px",
+                gap: 10,
+                padding: "10px 14px 14px",
                 minHeight: 0,
               }}
             >
-              {/* Live Grid */}
+              {/* ── Camera Grid Panel ── */}
               <div
                 style={{
                   background: theme.colors.surface,
@@ -345,32 +673,70 @@ export default function VMSDashboardPage() {
                   overflow: "hidden",
                 }}
               >
-                {/* Grid header */}
+                {/* Grid toolbar */}
                 <div
                   style={{
-                    padding: "10px 14px",
+                    padding: "8px 12px",
                     borderBottom: `1px solid ${theme.colors.border}`,
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
+                    background: "rgba(0,0,0,0.12)",
                   }}
                 >
-                  <span style={{ fontWeight: 700, fontSize: 12, color: theme.colors.textPrimary }}>
-                    LIVE VIEW
-                  </span>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        color: "#00E5FF",
+                        letterSpacing: 1.5,
+                      }}
+                    >
+                      LIVE VIEW
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 9,
+                        color: theme.colors.textMuted,
+                        background: "rgba(0,0,0,0.2)",
+                        padding: "1px 6px",
+                        borderRadius: 3,
+                      }}
+                    >
+                      {displayCameras.length} cameras
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     {LAYOUTS.map((l) => (
                       <button
                         key={l.value}
-                        onClick={() => { setLayout(l.value); setMaximizedCamera(null); }}
+                        onClick={() => {
+                          setLayout(l.value);
+                          setMaximizedCamera(null);
+                        }}
                         title={l.value}
                         style={{
-                          width: 30, height: 28, borderRadius: 6,
-                          display: "flex", alignItems: "center", justifyContent: "center",
+                          width: 28,
+                          height: 26,
+                          borderRadius: 5,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
                           cursor: "pointer",
-                          background: layout === l.value && !maximizedCameraId ? "rgba(0,229,255,0.15)" : "transparent",
-                          border: `1px solid ${layout === l.value && !maximizedCameraId ? "#00E5FF" : theme.colors.border}`,
-                          color: layout === l.value && !maximizedCameraId ? "#00E5FF" : theme.colors.textMuted,
+                          background:
+                            layout === l.value && !maximizedCameraId
+                              ? "rgba(0,229,255,0.15)"
+                              : "transparent",
+                          border: `1px solid ${
+                            layout === l.value && !maximizedCameraId
+                              ? "#00E5FF"
+                              : theme.colors.border
+                          }`,
+                          color:
+                            layout === l.value && !maximizedCameraId
+                              ? "#00E5FF"
+                              : theme.colors.textMuted,
                         }}
                       >
                         {l.icon}
@@ -380,51 +746,78 @@ export default function VMSDashboardPage() {
                       <select
                         onChange={(e) => loadLayout(e.target.value)}
                         style={{
-                          padding: "5px 8px", borderRadius: 6,
+                          padding: "4px 7px",
+                          borderRadius: 5,
                           background: theme.colors.background,
                           border: `1px solid ${theme.colors.border}`,
-                          color: theme.colors.textSecondary, fontSize: 11, cursor: "pointer",
+                          color: theme.colors.textSecondary,
+                          fontSize: 10,
+                          cursor: "pointer",
                         }}
                         defaultValue=""
                       >
-                        <option value="" disabled>Saved Views</option>
+                        <option value="" disabled>
+                          Saved Views
+                        </option>
                         {savedLayouts.map((sl) => (
-                          <option key={sl.id} value={sl.id}>{sl.name}</option>
+                          <option key={sl.id} value={sl.id}>
+                            {sl.name}
+                          </option>
                         ))}
                       </select>
                     )}
-                    <button onClick={handleSaveLayout} title="Save current layout"
-                      style={{ width: 30, height: 28, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", background: "transparent", border: `1px solid ${theme.colors.border}`, color: theme.colors.textMuted }}>
-                      <Save size={14} />
-                    </button>
-                    <button onClick={() => setAutoRotate(!autoRotate)} title={autoRotate ? "Stop auto-rotate" : "Auto-rotate layouts"}
-                      style={{ width: 30, height: 28, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", background: autoRotate ? "rgba(0,229,255,0.15)" : "transparent", border: `1px solid ${autoRotate ? "#00E5FF" : theme.colors.border}`, color: autoRotate ? "#00E5FF" : theme.colors.textMuted }}>
-                      <RotateCw size={14} />
-                    </button>
-                    <button onClick={handleSync} disabled={syncing} title="Sync cameras from provider"
-                      style={{ width: 30, height: 28, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", cursor: syncing ? "wait" : "pointer", background: "transparent", border: `1px solid ${theme.colors.border}`, color: syncing ? "#00E5FF" : theme.colors.textMuted, opacity: syncing ? 0.6 : 1 }}>
-                      <RefreshCw size={14} style={syncing ? { animation: "spin 1s linear infinite" } : {}} />
-                    </button>
-                    <div
-                      title={wsConnected ? "Real-time events connected" : "Real-time events disconnected"}
-                      style={{ width: 8, height: 8, borderRadius: "50%", background: wsConnected ? "#00FF9C" : "#FF3B3B", boxShadow: `0 0 6px ${wsConnected ? "#00FF9C" : "#FF3B3B"}`, marginLeft: 4 }}
+                    <IconBtn
+                      icon={<Save size={12} />}
+                      title="Save current layout"
+                      onClick={handleSaveLayout}
+                    />
+                    <IconBtn
+                      icon={<RotateCw size={12} style={autoRotate ? { animation: "spin 2s linear infinite" } : {}} />}
+                      title={autoRotate ? "Stop auto-rotate" : "Auto-rotate layouts"}
+                      onClick={() => setAutoRotate(!autoRotate)}
+                      active={autoRotate}
+                    />
+                    <IconBtn
+                      icon={
+                        <RefreshCw
+                          size={12}
+                          style={syncing ? { animation: "spin 1s linear infinite" } : {}}
+                        />
+                      }
+                      title="Sync cameras from provider"
+                      onClick={handleSync}
+                      disabled={syncing}
                     />
                     {maximizedCameraId && (
-                      <button onClick={() => setMaximizedCamera(null)} title="Exit fullscreen"
-                        style={{ padding: "5px 10px", borderRadius: 6, background: "rgba(255,59,59,0.15)", border: "1px solid #FF3B3B", color: "#FF6B6B", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
-                        Exit Fullscreen
+                      <button
+                        onClick={() => setMaximizedCamera(null)}
+                        style={{
+                          padding: "4px 10px",
+                          borderRadius: 5,
+                          background: "rgba(255,59,59,0.15)",
+                          border: "1px solid #FF3B3B",
+                          color: "#FF6B6B",
+                          fontSize: 10,
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 4,
+                        }}
+                      >
+                        <X size={10} /> Exit
                       </button>
                     )}
                   </div>
                 </div>
 
                 {/* Camera grid */}
-                <div style={{ flex: 1, padding: 10, overflow: "auto" }}>
+                <div className="vms-scroll" style={{ flex: 1, padding: 8, overflow: "auto" }}>
                   <div
                     style={{
                       display: "grid",
                       gridTemplateColumns: `repeat(${gridCols}, 1fr)`,
-                      gap: 8,
+                      gap: 6,
                       height: maximizedCameraId ? "100%" : undefined,
                     }}
                   >
@@ -432,8 +825,24 @@ export default function VMSDashboardPage() {
                       <CameraTile
                         key={cam.id}
                         camera={cam}
-                        onDoubleClick={() => setMaximizedCamera(maximizedCameraId === cam.id ? null : cam.id)}
-                        onOpenPtz={() => { openPtz(cam.id); setRightPanel("ptz"); }}
+                        hasActiveIncident={incidentCameraIds.has(cam.id)}
+                        alertCount={alertCountByCameraId[cam.id] ?? 0}
+                        incidentCount={incidentCountByCameraId[cam.id] ?? 0}
+                        incidentSeverity={
+                          incidents.find(
+                            (i) =>
+                              i.camera_id === cam.id &&
+                              i.status !== "resolved" &&
+                              i.status !== "closed"
+                          )?.severity
+                        }
+                        onDoubleClick={() =>
+                          setMaximizedCamera(maximizedCameraId === cam.id ? null : cam.id)
+                        }
+                        onOpenPtz={() => {
+                          openPtz(cam.id);
+                          setRightPanel("ptz");
+                        }}
                         onOpenPlayback={() => navigate(`/vms/playback?camera=${cam.id}`)}
                         onSnapshot={handleSnapshot}
                         draggable={!maximizedCameraId}
@@ -443,40 +852,228 @@ export default function VMSDashboardPage() {
                 </div>
               </div>
 
-              {/* Right Sidebar */}
-              <div style={{ display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
-                {/* PTZ */}
+              {/* ── Right Sidebar ── */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, minHeight: 0 }}>
+                {/* PTZ Panel */}
                 {rightPanel === "ptz" && ptzCamera && (
-                  <div style={{ background: theme.colors.surface, border: `1px solid ${theme.colors.border}`, borderRadius: 10, flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-                    <div style={{ padding: "10px 14px", borderBottom: `1px solid ${theme.colors.border}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <span style={{ fontWeight: 700, fontSize: 11, color: theme.colors.textMuted }}>PTZ CONTROLS</span>
-                      <button onClick={() => { closePtz(); setRightPanel("alerts"); }} style={{ background: "transparent", border: "none", color: "#fff", cursor: "pointer", fontSize: 18 }}>✕</button>
+                  <div
+                    style={{
+                      background: theme.colors.surface,
+                      border: `1px solid ${theme.colors.border}`,
+                      borderRadius: 10,
+                      flex: 1,
+                      display: "flex",
+                      flexDirection: "column",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <div
+                      style={{
+                        padding: "8px 12px",
+                        borderBottom: `1px solid ${theme.colors.border}`,
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        background: "rgba(0,0,0,0.12)",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <Move3d size={12} color="#00E5FF" />
+                        <span
+                          style={{
+                            fontSize: 10,
+                            fontWeight: 700,
+                            color: "#00E5FF",
+                            letterSpacing: 1,
+                          }}
+                        >
+                          PTZ CONTROLS
+                        </span>
+                      </div>
+                      <button
+                        onClick={() => {
+                          closePtz();
+                          setRightPanel("alerts");
+                        }}
+                        style={{
+                          background: "transparent",
+                          border: "none",
+                          color: theme.colors.textMuted,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <X size={14} />
+                      </button>
                     </div>
-                    <div style={{ flex: 1, overflowY: "auto", padding: 12 }}>
-                      <PTZPanel camera={ptzCamera} onClose={() => { closePtz(); setRightPanel("alerts"); }} />
+                    <div className="vms-scroll" style={{ flex: 1, overflowY: "auto", padding: 12 }}>
+                      <PTZPanel
+                        camera={ptzCamera}
+                        onClose={() => {
+                          closePtz();
+                          setRightPanel("alerts");
+                        }}
+                      />
                     </div>
                   </div>
                 )}
 
-                {/* Alerts (default) */}
+                {/* Operator Intelligence Panel */}
                 {rightPanel === "alerts" && (
                   <>
-                    <div style={{ background: theme.colors.surface, border: `1px solid ${theme.colors.border}`, borderRadius: 10, flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-                      <div style={{ padding: "10px 14px", borderBottom: `1px solid ${theme.colors.border}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <span style={{ fontWeight: 700, fontSize: 11, color: theme.colors.textMuted }}>ACTIVE ALERTS</span>
-                        <span style={{ color: "#00E5FF", fontSize: 11 }}>View All</span>
+                    <div
+                      style={{
+                        background: theme.colors.surface,
+                        border: `1px solid ${theme.colors.border}`,
+                        borderRadius: 10,
+                        flex: 1,
+                        display: "flex",
+                        flexDirection: "column",
+                        overflow: "hidden",
+                        minHeight: 0,
+                      }}
+                    >
+                      {/* Panel header with tabs */}
+                      <div
+                        style={{
+                          display: "flex",
+                          borderBottom: `1px solid ${theme.colors.border}`,
+                          background: "rgba(0,0,0,0.15)",
+                        }}
+                      >
+                        <SidebarTab
+                          label="Alerts"
+                          count={activeAlerts}
+                          active={alertSubTab === "alerts"}
+                          onClick={() => setAlertSubTab("alerts")}
+                          color="#FFB020"
+                          theme={theme}
+                        />
+                        <SidebarTab
+                          label="Incidents"
+                          count={incidents.length}
+                          active={alertSubTab === "incidents"}
+                          onClick={() => setAlertSubTab("incidents")}
+                          color="#FF3B3B"
+                          theme={theme}
+                        />
                       </div>
-                      <div style={{ flex: 1, overflowY: "auto", padding: "8px 12px" }}>
-                        {events.slice(0, 8).map((evt) => (
-                          <EventRow key={evt.id} event={evt} theme={theme} />
-                        ))}
+
+                      {/* Tab content */}
+                      <div className="vms-scroll" style={{ flex: 1, overflowY: "auto" }}>
+                        {alertSubTab === "alerts" ? (
+                          <div style={{ padding: "6px 0" }}>
+                            {events.length === 0 ? (
+                              <EmptyState icon={<Bell size={20} />} label="No active alerts" theme={theme} />
+                            ) : (
+                              events.slice(0, 20).map((evt) => (
+                                <AlertCard
+                                  key={evt.id}
+                                  event={evt}
+                                  camera={cameras.find((c) => c.id === evt.camera_id)}
+                                  onOpenCamera={() => {
+                                    const cam = cameras.find((c) => c.id === evt.camera_id);
+                                    if (cam) {
+                                      setLayout("1x1");
+                                      setCameraOrder([
+                                        cam.id,
+                                        ...cameraOrder.filter((id) => id !== cam.id),
+                                      ]);
+                                      setMaximizedCamera(cam.id);
+                                    }
+                                  }}
+                                  onOpenPlayback={() =>
+                                    navigate(`/vms/playback?camera=${evt.camera_id}`)
+                                  }
+                                  onCreateIncident={() => {
+                                    setAlertSubTab("incidents");
+                                  }}
+                                  theme={theme}
+                                />
+                              ))
+                            )}
+                          </div>
+                        ) : (
+                          <div style={{ padding: "6px 0" }}>
+                            {incidents.length === 0 ? (
+                              <EmptyState
+                                icon={<ShieldCheck size={20} />}
+                                label="No active incidents"
+                                theme={theme}
+                              />
+                            ) : (
+                              incidents.map((inc) => (
+                                <IncidentCard
+                                  key={inc.id}
+                                  incident={inc}
+                                  camera={cameras.find((c) => c.id === inc.camera_id)}
+                                  onClick={() => handleSelectIncident(inc)}
+                                  onOpenCamera={() => {
+                                    const cam = cameras.find((c) => c.id === inc.camera_id);
+                                    if (cam) {
+                                      setLayout("1x1");
+                                      setCameraOrder([
+                                        cam.id,
+                                        ...cameraOrder.filter((id) => id !== cam.id),
+                                      ]);
+                                      setMaximizedCamera(cam.id);
+                                    }
+                                  }}
+                                  onOpenPlayback={() =>
+                                    navigate(`/vms/playback?camera=${inc.camera_id}`)
+                                  }
+                                  theme={theme}
+                                />
+                              ))
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
 
-                    <div style={{ background: theme.colors.surface, border: `1px solid ${theme.colors.border}`, borderRadius: 10, padding: 12 }}>
-                      <div style={{ fontWeight: 700, fontSize: 11, color: theme.colors.textMuted, marginBottom: 10 }}>SYSTEM STATUS</div>
-                      <StatusRow label="WebSocket" value={wsConnected ? "Connected" : "Disconnected"} color={wsConnected ? "#22c55e" : "#ef4444"} theme={theme} />
-                      <StatusRow label="Cameras Online" value={`${cameras.filter(c => c.status === "online").length}/${cameras.length}`} color="#22c55e" theme={theme} />
+                    {/* System Status mini-panel */}
+                    <div
+                      style={{
+                        background: theme.colors.surface,
+                        border: `1px solid ${theme.colors.border}`,
+                        borderRadius: 10,
+                        padding: "10px 12px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontSize: 9,
+                          fontWeight: 700,
+                          color: theme.colors.textMuted,
+                          letterSpacing: 1.5,
+                          marginBottom: 8,
+                        }}
+                      >
+                        SYSTEM STATUS
+                      </div>
+                      <SystemStatusRow
+                        label="WebSocket"
+                        status={wsConnected ? "CONNECTED" : "DISCONNECTED"}
+                        ok={wsConnected}
+                        theme={theme}
+                      />
+                      <SystemStatusRow
+                        label="Cameras Online"
+                        status={`${onlineCameras} / ${cameras.length}`}
+                        ok={onlineCameras === cameras.length}
+                        theme={theme}
+                      />
+                      <SystemStatusRow
+                        label="Active Incidents"
+                        status={incidents.length > 0 ? String(incidents.length) : "CLEAR"}
+                        ok={incidents.length === 0}
+                        theme={theme}
+                      />
+                      <SystemStatusRow
+                        label="Active Alerts"
+                        status={activeAlerts > 0 ? String(activeAlerts) : "CLEAR"}
+                        ok={activeAlerts === 0}
+                        theme={theme}
+                      />
                     </div>
                   </>
                 )}
@@ -486,91 +1083,1981 @@ export default function VMSDashboardPage() {
         </div>
       </PageContainer>
 
-      {/* Snapshot preview dialog */}
+      {/* Snapshot dialog */}
       <SnapshotDialog snapshot={snapshot} onClose={resetSnapshot} />
 
-      {/* Sync notification toast */}
+      {/* Incident Investigation Drawer */}
+      <IncidentInvestigationDrawer
+        incidentId={selectedIncidentId}
+        isOpen={isDrawerOpen}
+        onClose={() => {
+          setIsDrawerOpen(false);
+          setSelectedIncidentId(null);
+        }}
+        onIncidentChange={() => fetchData(false)}
+        cameras={cameras}
+        events={events}
+        onOpenCamera={(camId) => {
+          const cam = cameras.find((c) => c.id === camId);
+          if (cam) {
+            setLayout("1x1");
+            setCameraOrder([cam.id, ...cameraOrder.filter((id) => id !== cam.id)]);
+            setMaximizedCamera(cam.id);
+          }
+        }}
+        onOpenPlayback={(camId) => navigate(`/vms/playback?camera=${camId}`)}
+        theme={theme}
+      />
+
+      {/* Sync toast */}
       {syncResult && (
         <div
           style={{
-            position: 'fixed',
+            position: "fixed",
             bottom: 24,
             right: 24,
-            padding: '12px 20px',
+            padding: "10px 16px",
             borderRadius: 8,
-            background: syncResult.includes('failed') ? 'rgba(255,59,59,0.9)' : 'rgba(0,229,255,0.9)',
-            color: '#fff',
-            fontSize: 12,
+            background: syncResult.includes("failed")
+              ? "rgba(255,59,59,0.92)"
+              : "rgba(0,229,255,0.92)",
+            color: "#fff",
+            fontSize: 11,
             fontWeight: 600,
             zIndex: 9999,
-            boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
-            display: 'flex',
-            alignItems: 'center',
+            boxShadow: "0 4px 16px rgba(0,0,0,0.5)",
+            display: "flex",
+            alignItems: "center",
             gap: 8,
           }}
         >
-          {syncResult.includes('failed') ? <AlertCircle size={14} /> : <RefreshCw size={14} />}
+          {syncResult.includes("failed") ? <AlertCircle size={12} /> : <CheckCircle size={12} />}
           {syncResult}
         </div>
       )}
 
-      <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+      <style>{`
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        @keyframes status-flash { 0%,100% { opacity:1 } 50% { opacity:0.3 } }
+      `}</style>
     </AppLayout>
   );
 }
 
-/* ── Sub-components ─────────────────────────────────────────────────────────── */
+// ═══════════════════════════════════════════════════════════════════════════════
+// Sub-components
+// ═══════════════════════════════════════════════════════════════════════════════
 
-function LoadingSkeleton({ theme }: { theme: any }) {
+// ── IconBtn ──────────────────────────────────────────────────────────────────
+
+function IconBtn({
+  icon,
+  title,
+  onClick,
+  active,
+  disabled,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  onClick: () => void;
+  active?: boolean;
+  disabled?: boolean;
+}) {
   return (
-    <div style={{ padding: 40, textAlign: "center", color: theme.colors.textMuted }}>
-      <RefreshCw size={24} style={{ animation: "spin 1s linear infinite", marginBottom: 12 }} />
-      <div>Loading VMS...</div>
-      <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+    <button
+      onClick={onClick}
+      title={title}
+      disabled={disabled}
+      style={{
+        width: 28,
+        height: 26,
+        borderRadius: 5,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        cursor: disabled ? "wait" : "pointer",
+        background: active ? "rgba(0,229,255,0.15)" : "transparent",
+        border: `1px solid ${active ? "#00E5FF" : "rgba(255,255,255,0.08)"}`,
+        color: active ? "#00E5FF" : "#64748b",
+        opacity: disabled ? 0.5 : 1,
+        transition: "all 0.15s",
+      }}
+    >
+      {icon}
+    </button>
+  );
+}
+
+// ── StatusPill ───────────────────────────────────────────────────────────────
+
+function StatusPill({
+  icon,
+  label,
+  value,
+  color,
+  flash,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string | number;
+  color: string;
+  flash?: boolean;
+}) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 5,
+        padding: "3px 8px",
+        borderRadius: 4,
+        background: "rgba(0,0,0,0.15)",
+        border: `1px solid ${value !== 0 && value !== "0/0" ? `${color}30` : "rgba(255,255,255,0.06)"}`,
+        animation: flash ? "status-flash 1.5s ease-in-out infinite" : undefined,
+      }}
+    >
+      <span style={{ color }}>{icon}</span>
+      <div style={{ display: "flex", flexDirection: "column", lineHeight: 1.1 }}>
+        <span style={{ fontSize: 11, fontWeight: 700, color }}>{value}</span>
+        <span style={{ fontSize: 7, color: "#4F6B85", letterSpacing: 0.8 }}>{label}</span>
+      </div>
     </div>
   );
 }
 
-function ErrorDisplay({ error, onRetry, theme }: { error: string; onRetry: () => void; theme: any }) {
+// ── SidebarTab ───────────────────────────────────────────────────────────────
+
+function SidebarTab({
+  label,
+  count,
+  active,
+  onClick,
+  color,
+  theme,
+}: {
+  label: string;
+  count: number;
+  active: boolean;
+  onClick: () => void;
+  color: string;
+  theme: any;
+}) {
   return (
-    <div style={{ padding: 40, textAlign: "center" }}>
-      <AlertCircle size={48} color="#FF3B3B" style={{ marginBottom: 16 }} />
-      <div style={{ fontSize: 16, fontWeight: 600, color: theme.colors.textPrimary, marginBottom: 8 }}>Failed to load VMS data</div>
-      <div style={{ fontSize: 13, color: theme.colors.textMuted, marginBottom: 20 }}>{error}</div>
-      <button onClick={onRetry} style={{ padding: "10px 24px", borderRadius: 8, background: "rgba(0,229,255,0.15)", border: "1px solid #00E5FF", color: "#00E5FF", fontSize: 13, fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 8 }}>
-        <RefreshCw size={14} /> Retry
-      </button>
+    <button
+      onClick={onClick}
+      style={{
+        flex: 1,
+        padding: "10px 0",
+        fontSize: 10,
+        fontWeight: 700,
+        border: "none",
+        background: "transparent",
+        borderBottom: active ? `2px solid ${color}` : "2px solid transparent",
+        color: active ? color : theme.colors.textMuted,
+        cursor: "pointer",
+        transition: "all 0.2s",
+        letterSpacing: 0.8,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 6,
+      }}
+    >
+      {label.toUpperCase()}
+      {count > 0 && (
+        <span
+          style={{
+            minWidth: 16,
+            height: 16,
+            borderRadius: 8,
+            background: active ? color : "rgba(255,255,255,0.1)",
+            color: active ? (color === "#FFB020" ? "#000" : "#fff") : theme.colors.textMuted,
+            fontSize: 8,
+            fontWeight: 800,
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "0 4px",
+          }}
+        >
+          {count > 99 ? "99+" : count}
+        </span>
+      )}
+    </button>
+  );
+}
+
+// ── EmptyState ───────────────────────────────────────────────────────────────
+
+function EmptyState({
+  icon,
+  label,
+  theme,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  theme: any;
+}) {
+  return (
+    <div
+      style={{
+        padding: 32,
+        textAlign: "center",
+        color: theme.colors.textMuted,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 10,
+      }}
+    >
+      <div style={{ opacity: 0.3 }}>{icon}</div>
+      <span style={{ fontSize: 11 }}>{label}</span>
     </div>
   );
 }
 
-function EventRow({ event, theme }: { event: VMSEvent; theme: any }) {
-  const colors: Record<string, string> = { HIGH: "#ef4444", MEDIUM: "#f97316", LOW: "#eab308", INFO: "#38bdf8", CRITICAL: "#FF3B3B" };
-  const color = colors[event.severity] ?? "#38bdf8";
-  const time = new Date(event.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+// ── AlertCard ────────────────────────────────────────────────────────────────
+
+function AlertCard({
+  event,
+  camera,
+  onOpenCamera,
+  onOpenPlayback,
+  onCreateIncident,
+  theme,
+}: {
+  event: VMSEvent;
+  camera?: VMSCamera;
+  onOpenCamera: () => void;
+  onOpenPlayback: () => void;
+  onCreateIncident: () => void;
+  theme: any;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const color = sevColor(event.severity);
+  const time = new Date(event.timestamp).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+
+  const alertTypeIcon = () => {
+    const t = (event.type || "").toLowerCase();
+    if (t.includes("intrusion") || t.includes("motion")) return <Target size={11} color={color} />;
+    if (t.includes("camera") || t.includes("offline")) return <Camera size={11} color={color} />;
+    return <Bell size={11} color={color} />;
+  };
 
   return (
-    <div style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "8px 0", borderBottom: `1px solid ${theme.colors.border}` }}>
-      <div style={{ width: 32, height: 32, borderRadius: 8, background: `${color}15`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-        <span style={{ fontSize: 14 }}>{event.type === "intrusion_detected" ? "🚨" : event.type === "camera_offline" ? "📵" : "🔔"}</span>
+    <div
+      style={{
+        margin: "0 8px 4px",
+        borderRadius: 7,
+        background: expanded ? `${color}08` : "rgba(255,255,255,0.02)",
+        border: `1px solid ${expanded ? `${color}30` : theme.colors.border}`,
+        overflow: "hidden",
+        transition: "all 0.2s",
+        cursor: "pointer",
+      }}
+      onClick={() => setExpanded((v) => !v)}
+    >
+      {/* Alert row */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          padding: "8px 10px",
+          borderLeft: `3px solid ${color}`,
+        }}
+      >
+        {/* Icon */}
+        <div
+          style={{
+            width: 28,
+            height: 28,
+            borderRadius: 6,
+            background: `${color}15`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+          }}
+        >
+          {alertTypeIcon()}
+        </div>
+
+        {/* Content */}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div
+            style={{
+              fontSize: 11,
+              fontWeight: 600,
+              color: theme.colors.textPrimary,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {event.title}
+          </div>
+          <div
+            style={{ fontSize: 9, color: theme.colors.textMuted, marginTop: 2 }}
+          >
+            {camera?.name || event.camera_name || "Unknown Camera"} · {time}
+          </div>
+        </div>
+
+        {/* Severity badge + chevron */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "flex-end",
+            gap: 3,
+            flexShrink: 0,
+          }}
+        >
+          <span
+            style={{
+              fontSize: 8,
+              padding: "1px 5px",
+              borderRadius: 3,
+              fontWeight: 800,
+              background: `${color}20`,
+              color,
+              letterSpacing: 0.8,
+            }}
+          >
+            {event.severity}
+          </span>
+          <ChevronRight
+            size={10}
+            color={theme.colors.textMuted}
+            style={{
+              transform: expanded ? "rotate(90deg)" : "rotate(0deg)",
+              transition: "transform 0.2s",
+            }}
+          />
+        </div>
       </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textPrimary }}>{event.title}</div>
-        <div style={{ fontSize: 10, color: theme.colors.textMuted }}>{event.camera_name}</div>
+
+      {/* Expanded detail */}
+      {expanded && (
+        <div
+          style={{
+            padding: "8px 10px",
+            borderTop: `1px solid ${theme.colors.border}`,
+            background: "rgba(0,0,0,0.15)",
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Meta grid */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              gap: 6,
+              marginBottom: 8,
+            }}
+          >
+            <MetaItem label="TYPE" value={isTransportIdentifier(event.type) ? "VMS Alert" : (event.type || "—")} theme={theme} />
+            <MetaItem label="STATUS" value={event.acknowledged ? "ACK" : "NEW"} theme={theme} />
+            <MetaItem label="ZONE" value={event.location || "—"} theme={theme} />
+            <MetaItem label="CAMERA" value={camera?.name || event.camera_name || "—"} theme={theme} />
+          </div>
+
+          {/* Quick actions */}
+          <div style={{ display: "flex", gap: 5 }}>
+            <QuickActionBtn
+              icon={<Eye size={10} />}
+              label="Live"
+              onClick={onOpenCamera}
+              theme={theme}
+            />
+            <QuickActionBtn
+              icon={<Play size={10} />}
+              label="Playback"
+              onClick={onOpenPlayback}
+              theme={theme}
+            />
+            <QuickActionBtn
+              icon={<ShieldAlert size={10} />}
+              label="Incident"
+              onClick={onCreateIncident}
+              accent
+              theme={theme}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── IncidentCard ─────────────────────────────────────────────────────────────
+
+function IncidentCard({
+  incident,
+  camera,
+  onClick,
+  onOpenCamera,
+  onOpenPlayback,
+  theme,
+}: {
+  incident: VMSIncident;
+  camera?: VMSCamera;
+  onClick: () => void;
+  onOpenCamera: () => void;
+  onOpenPlayback: () => void;
+  theme: any;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const color = sevColor(incident.severity);
+  const isCritical = incident.severity?.toLowerCase() === "critical";
+  const time = new Date(incident.created_at).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const date = new Date(incident.created_at).toLocaleDateString([], {
+    month: "short",
+    day: "numeric",
+  });
+
+  return (
+    <div
+      style={{
+        margin: "0 8px 4px",
+        borderRadius: 7,
+        background: expanded ? `${color}06` : "rgba(255,255,255,0.02)",
+        border: `1px solid ${expanded ? `${color}35` : theme.colors.border}`,
+        overflow: "hidden",
+        transition: "all 0.2s",
+        cursor: "pointer",
+      }}
+      onClick={() => setExpanded((v) => !v)}
+    >
+      {/* Main row */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "flex-start",
+          gap: 8,
+          padding: "8px 10px",
+          borderLeft: `3px solid ${color}`,
+        }}
+      >
+        {/* Icon */}
+        <div
+          style={{
+            width: 28,
+            height: 28,
+            borderRadius: 6,
+            background: `${color}15`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+          }}
+        >
+          <ShieldAlert size={13} color={color} />
+        </div>
+
+        {/* Content */}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div
+            style={{
+              fontSize: 11,
+              fontWeight: 700,
+              color: theme.colors.textPrimary,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {incident.title}
+          </div>
+          <div style={{ fontSize: 9, color: theme.colors.textMuted, marginTop: 2 }}>
+            {camera?.name || incident.camera_name || "Unknown"} · {date} {time}
+          </div>
+        </div>
+
+        {/* Badges */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "flex-end",
+            gap: 3,
+            flexShrink: 0,
+          }}
+        >
+          <span
+            style={{
+              fontSize: 8,
+              padding: "1px 5px",
+              borderRadius: 3,
+              fontWeight: 800,
+              background: `${color}20`,
+              color,
+              letterSpacing: 0.8,
+              animation: isCritical ? "status-flash 1.5s infinite" : undefined,
+            }}
+          >
+            {incident.severity?.toUpperCase()}
+          </span>
+          <span
+            style={{
+              fontSize: 8,
+              padding: "1px 5px",
+              borderRadius: 3,
+              background: "rgba(0,229,255,0.1)",
+              color: "#00E5FF",
+              fontWeight: 700,
+              letterSpacing: 0.8,
+            }}
+          >
+            {incident.status?.toUpperCase()}
+          </span>
+        </div>
       </div>
-      <div style={{ textAlign: "right", flexShrink: 0 }}>
-        <div style={{ fontSize: 10, color: theme.colors.textMuted }}>{time}</div>
-        <span style={{ fontSize: 9, padding: "2px 6px", borderRadius: 4, fontWeight: 700, background: `${color}20`, color }}>{event.severity}</span>
+
+      {/* Expanded detail */}
+      {expanded && (
+        <div
+          style={{
+            padding: "8px 10px",
+            borderTop: `1px solid ${theme.colors.border}`,
+            background: "rgba(0,0,0,0.15)",
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              gap: 5,
+              marginBottom: 8,
+            }}
+          >
+            <MetaItem label="PRIORITY" value={(incident as any).priority || "—"} theme={theme} />
+            <MetaItem label="OPERATOR" value={incident.assigned_to || "Unassigned"} theme={theme} />
+            <MetaItem label="OCCURRENCES" value={String((incident as any).occurrence_count || 1)} theme={theme} />
+            <MetaItem label="CAMERA" value={camera?.name || incident.camera_name || "—"} theme={theme} />
+          </div>
+          <div style={{ display: "flex", gap: 5 }}>
+            <QuickActionBtn
+              icon={<Eye size={10} />}
+              label="Live"
+              onClick={onOpenCamera}
+              theme={theme}
+            />
+            <QuickActionBtn
+              icon={<Play size={10} />}
+              label="Playback"
+              onClick={onOpenPlayback}
+              theme={theme}
+            />
+            <QuickActionBtn
+              icon={<FileText size={10} />}
+              label="Investigate"
+              onClick={onClick}
+              accent
+              theme={theme}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── MetaItem ──────────────────────────────────────────────────────────────────
+
+function MetaItem({ label, value, theme }: { label: string; value: string; theme: any }) {
+  return (
+    <div>
+      <div style={{ fontSize: 8, color: theme.colors.textMuted, letterSpacing: 0.8 }}>{label}</div>
+      <div
+        style={{
+          fontSize: 10,
+          fontWeight: 600,
+          color: theme.colors.textSecondary,
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+        }}
+      >
+        {value}
       </div>
     </div>
   );
 }
 
-function StatusRow({ label, value, color, theme }: { label: string; value: string; color: string; theme: any }) {
+// ── QuickActionBtn ────────────────────────────────────────────────────────────
+
+function QuickActionBtn({
+  icon,
+  label,
+  onClick,
+  accent,
+  theme,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  onClick: () => void;
+  accent?: boolean;
+  theme: any;
+}) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 0", borderBottom: `1px solid ${theme.colors.border}` }}>
-      <span style={{ fontSize: 11, color: theme.colors.textSecondary }}>{label}</span>
-      <span style={{ fontSize: 11, fontWeight: 600, color }}>{value} ●</span>
+    <button
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 4,
+        padding: "4px 8px",
+        borderRadius: 5,
+        background: accent ? "rgba(0,229,255,0.12)" : "rgba(255,255,255,0.04)",
+        border: `1px solid ${accent ? "#00E5FF40" : theme.colors.border}`,
+        color: accent ? "#00E5FF" : theme.colors.textSecondary,
+        fontSize: 9,
+        fontWeight: 600,
+        cursor: "pointer",
+        transition: "all 0.15s",
+        letterSpacing: 0.5,
+      }}
+      onMouseEnter={(e) => {
+        (e.currentTarget as HTMLButtonElement).style.background = accent
+          ? "rgba(0,229,255,0.2)"
+          : "rgba(255,255,255,0.08)";
+      }}
+      onMouseLeave={(e) => {
+        (e.currentTarget as HTMLButtonElement).style.background = accent
+          ? "rgba(0,229,255,0.12)"
+          : "rgba(255,255,255,0.04)";
+      }}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+}
+
+// ── SystemStatusRow ──────────────────────────────────────────────────────────
+
+function SystemStatusRow({
+  label,
+  status,
+  ok,
+  theme,
+}: {
+  label: string;
+  status: string;
+  ok: boolean;
+  theme: any;
+}) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        padding: "5px 0",
+        borderBottom: `1px solid ${theme.colors.border}`,
+      }}
+    >
+      <span style={{ fontSize: 10, color: theme.colors.textSecondary }}>{label}</span>
+      <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+        <span
+          style={{
+            width: 6,
+            height: 6,
+            borderRadius: "50%",
+            background: ok ? "#00FF9C" : "#FF3B3B",
+            display: "inline-block",
+            boxShadow: `0 0 4px ${ok ? "#00FF9C" : "#FF3B3B"}80`,
+          }}
+        />
+        <span
+          style={{
+            fontSize: 10,
+            fontWeight: 600,
+            color: ok ? "#00FF9C" : "#FF3B3B",
+          }}
+        >
+          {status}
+        </span>
+      </div>
     </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Incident Investigation Drawer
+// ═══════════════════════════════════════════════════════════════════════════════
+
+type DrawerTab = "overview" | "camera" | "timeline" | "alerts" | "evidence" | "notes" | "actions";
+
+const DRAWER_TABS: { id: DrawerTab; label: string; icon: React.ReactNode }[] = [
+  { id: "overview", label: "Overview", icon: <Activity size={12} /> },
+  { id: "camera", label: "Camera", icon: <Camera size={12} /> },
+  { id: "timeline", label: "Timeline", icon: <Clock size={12} /> },
+  { id: "alerts", label: "Alerts", icon: <Bell size={12} /> },
+  { id: "evidence", label: "Evidence", icon: <ImageIcon size={12} /> },
+  { id: "notes", label: "Notes", icon: <MessageSquare size={12} /> },
+  { id: "actions", label: "Actions", icon: <Zap size={12} /> },
+];
+
+function IncidentInvestigationDrawer({
+  incidentId,
+  isOpen,
+  onClose,
+  onIncidentChange,
+  cameras,
+  events,
+  onOpenCamera,
+  onOpenPlayback,
+  theme,
+}: {
+  incidentId: string | null;
+  isOpen: boolean;
+  onClose: () => void;
+  onIncidentChange: () => void;
+  cameras: VMSCamera[];
+  events: VMSEvent[];
+  onOpenCamera: (camId: string) => void;
+  onOpenPlayback: (camId: string) => void;
+  theme: any;
+}) {
+  const [detail, setDetail] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState<DrawerTab>("overview");
+  const [noteText, setNoteText] = useState("");
+  const [submittingNote, setSubmittingNote] = useState(false);
+
+  const fetchIncidentDetail = useCallback(async () => {
+    if (!incidentId) return;
+    setLoading(true);
+    try {
+      const { data } = await vmsIncident(incidentId);
+      // Sanitize title in the incident detail
+      if (data?.incident) {
+        data.incident.title = resolveAlertTitle({ title: data.incident.title });
+      }
+      setDetail(data);
+    } catch (err) {
+      console.error("Failed to fetch incident detail:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, [incidentId]);
+
+  useEffect(() => {
+    if (isOpen && incidentId) {
+      fetchIncidentDetail();
+      setActiveTab("overview");
+    } else {
+      setDetail(null);
+    }
+  }, [isOpen, incidentId, fetchIncidentDetail]);
+
+  const handleAddNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!noteText.trim()) return;
+    setSubmittingNote(true);
+    try {
+      await vmsUpdateIncident(incidentId!, { notes: noteText.trim() });
+      setNoteText("");
+      await fetchIncidentDetail();
+    } catch (err) {
+      console.error("Failed to add note:", err);
+    } finally {
+      setSubmittingNote(false);
+    }
+  };
+
+  const handleAction = async (action: "resolve" | "close" | "reopen" | "acknowledge") => {
+    try {
+      if (action === "resolve") await vmsResolveIncident(incidentId!);
+      else if (action === "close") await vmsCloseIncident(incidentId!);
+      else if (action === "reopen") await vmsReopenIncident(incidentId!);
+      else if (action === "acknowledge") await vmsUpdateIncident(incidentId!, { acknowledged: true });
+      await fetchIncidentDetail();
+      onIncidentChange();
+    } catch (err) {
+      console.error(`Failed to perform ${action}:`, err);
+    }
+  };
+
+  if (!isOpen) return null;
+
+  const inc = detail?.incident;
+  const linkedCameras: VMSCamera[] = detail?.cameras
+    ? detail.cameras.map((c: any) => cameras.find((cam) => cam.id === c.id) || c)
+    : inc?.camera_id
+    ? [cameras.find((c) => c.id === inc.camera_id)].filter(Boolean)
+    : [];
+  const incColor = sevColor(inc?.severity);
+  const linkedAlerts = events.filter(
+    (e) => linkedCameras.some((c: VMSCamera) => c?.id === e.camera_id)
+  );
+
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 9990,
+        display: "flex",
+        justifyContent: "flex-end",
+        background: "rgba(0,0,0,0.55)",
+        backdropFilter: "blur(4px)",
+      }}
+      onClick={onClose}
+    >
+      <div
+        className="vms-drawer"
+        style={{
+          width: 460,
+          height: "100%",
+          background: theme.colors.surface,
+          borderLeft: `1px solid ${theme.colors.border}`,
+          boxShadow: "-8px 0 40px rgba(0,0,0,0.7)",
+          display: "flex",
+          flexDirection: "column",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* ── Drawer Header ── */}
+        <div
+          style={{
+            padding: "14px 18px",
+            borderBottom: `1px solid ${theme.colors.border}`,
+            background: "rgba(0,0,0,0.2)",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+            }}
+          >
+            <div>
+              <div
+                style={{
+                  fontSize: 9,
+                  fontWeight: 700,
+                  color: "#00E5FF",
+                  letterSpacing: 2,
+                  marginBottom: 4,
+                }}
+              >
+                INCIDENT INVESTIGATION
+              </div>
+              {inc && (
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span
+                    style={{
+                      fontSize: 16,
+                      fontWeight: 700,
+                      color: theme.colors.textPrimary,
+                      letterSpacing: 0.5,
+                    }}
+                  >
+                    {inc.incident_number || `INC-${incidentId?.slice(-6)}`}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 8,
+                      padding: "2px 6px",
+                      borderRadius: 4,
+                      background: `${incColor}20`,
+                      color: incColor,
+                      fontWeight: 800,
+                      letterSpacing: 1,
+                    }}
+                  >
+                    {inc.severity?.toUpperCase()}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 8,
+                      padding: "2px 6px",
+                      borderRadius: 4,
+                      background: "rgba(0,229,255,0.1)",
+                      color: "#00E5FF",
+                      fontWeight: 700,
+                      letterSpacing: 1,
+                    }}
+                  >
+                    {inc.status?.toUpperCase()}
+                  </span>
+                </div>
+              )}
+            </div>
+            <button
+              onClick={onClose}
+              style={{
+                background: "rgba(255,255,255,0.06)",
+                border: `1px solid ${theme.colors.border}`,
+                borderRadius: 6,
+                color: theme.colors.textMuted,
+                cursor: "pointer",
+                padding: "4px 8px",
+                display: "flex",
+                alignItems: "center",
+                gap: 4,
+                fontSize: 10,
+              }}
+            >
+              <X size={12} /> Close
+            </button>
+          </div>
+        </div>
+
+        {/* ── Tab bar ── */}
+        <div
+          style={{
+            display: "flex",
+            overflowX: "auto",
+            borderBottom: `1px solid ${theme.colors.border}`,
+            background: "rgba(0,0,0,0.12)",
+          }}
+        >
+          {DRAWER_TABS.map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 5,
+                padding: "9px 12px",
+                fontSize: 9,
+                fontWeight: 700,
+                letterSpacing: 0.8,
+                border: "none",
+                background: "transparent",
+                borderBottom:
+                  activeTab === tab.id ? "2px solid #00E5FF" : "2px solid transparent",
+                color: activeTab === tab.id ? "#00E5FF" : theme.colors.textMuted,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                transition: "all 0.2s",
+              }}
+            >
+              {tab.icon}
+              {tab.label.toUpperCase()}
+            </button>
+          ))}
+        </div>
+
+        {/* ── Content ── */}
+        <div className="vms-scroll" style={{ flex: 1, overflowY: "auto" }}>
+          {loading ? (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                height: 200,
+                color: theme.colors.textMuted,
+                gap: 10,
+              }}
+            >
+              <RefreshCw size={16} style={{ animation: "spin 1s linear infinite" }} />
+              Loading investigation data...
+            </div>
+          ) : !detail ? (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                height: 200,
+                color: theme.colors.textMuted,
+              }}
+            >
+              Failed to load incident details.
+            </div>
+          ) : (
+            <div style={{ padding: 18 }}>
+              {/* ── OVERVIEW TAB ── */}
+              {activeTab === "overview" && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                  <div>
+                    <div
+                      style={{
+                        fontSize: 15,
+                        fontWeight: 700,
+                        color: theme.colors.textPrimary,
+                        marginBottom: 6,
+                      }}
+                    >
+                      {inc.title}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 12,
+                        color: theme.colors.textSecondary,
+                        lineHeight: 1.6,
+                      }}
+                    >
+                      {inc.description || "No description provided."}
+                    </div>
+                  </div>
+
+                  {/* Stats grid */}
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
+                      gap: 8,
+                    }}
+                  >
+                    {[
+                      { label: "STATUS", value: inc.status, color: "#00E5FF" },
+                      { label: "SEVERITY", value: inc.severity, color: incColor },
+                      { label: "PRIORITY", value: inc.priority || "MEDIUM", color: "#FFB020" },
+                      {
+                        label: "OCCURRENCES",
+                        value: String(inc.occurrence_count || 1),
+                        color: theme.colors.textPrimary,
+                      },
+                      {
+                        label: "OPERATOR",
+                        value: inc.assigned_to || "Unassigned",
+                        color: theme.colors.textSecondary,
+                      },
+                      {
+                        label: "STARTED",
+                        value: new Date(inc.created_at).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        }),
+                        color: theme.colors.textSecondary,
+                      },
+                    ].map(({ label, value, color }) => (
+                      <div
+                        key={label}
+                        style={{
+                          padding: "10px 12px",
+                          borderRadius: 8,
+                          background: "rgba(255,255,255,0.02)",
+                          border: `1px solid ${theme.colors.border}`,
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: 8,
+                            color: theme.colors.textMuted,
+                            letterSpacing: 1.2,
+                            marginBottom: 4,
+                          }}
+                        >
+                          {label}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 700,
+                            color,
+                            textTransform: "uppercase",
+                          }}
+                        >
+                          {value}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* ── CAMERA TAB ── */}
+              {activeTab === "camera" && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  {linkedCameras.length === 0 ? (
+                    <EmptyState icon={<Camera size={20} />} label="No cameras linked" theme={theme} />
+                  ) : (
+                    linkedCameras.map((cam: VMSCamera) => (
+                      <div
+                        key={cam?.id}
+                        style={{
+                          padding: 14,
+                          borderRadius: 10,
+                          background: "rgba(255,255,255,0.02)",
+                          border: `1px solid ${theme.colors.border}`,
+                        }}
+                      >
+                        {/* Camera header */}
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            marginBottom: 12,
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            <Camera size={14} color="#00E5FF" />
+                            <span
+                              style={{
+                                fontSize: 13,
+                                fontWeight: 700,
+                                color: theme.colors.textPrimary,
+                              }}
+                            >
+                              {cam?.name || "Unknown Camera"}
+                            </span>
+                          </div>
+                          <span
+                            style={{
+                              fontSize: 9,
+                              padding: "2px 7px",
+                              borderRadius: 4,
+                              background:
+                                cam?.status === "online"
+                                  ? "rgba(0,255,156,0.12)"
+                                  : "rgba(255,59,59,0.12)",
+                              color: cam?.status === "online" ? "#00FF9C" : "#FF3B3B",
+                              fontWeight: 700,
+                              letterSpacing: 0.8,
+                            }}
+                          >
+                            {(cam?.status || "UNKNOWN").toUpperCase()}
+                          </span>
+                        </div>
+
+                        {/* Camera details */}
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "1fr 1fr",
+                            gap: 8,
+                            marginBottom: 12,
+                          }}
+                        >
+                          <CamDetail
+                            icon={<Hash size={10} />}
+                            label="Camera ID"
+                            value={cam?.id || "—"}
+                            theme={theme}
+                          />
+                          <CamDetail
+                            icon={<Monitor size={10} />}
+                            label="IP Address"
+                            value={(cam as any)?.ip || (cam as any)?.address || "—"}
+                            theme={theme}
+                          />
+                          <CamDetail
+                            icon={<MapPin size={10} />}
+                            label="Location"
+                            value={cam?.location || "—"}
+                            theme={theme}
+                          />
+                          <CamDetail
+                            icon={<Move3d size={10} />}
+                            label="PTZ"
+                            value={cam?.is_ptz ? "Enabled" : "Disabled"}
+                            valueColor={cam?.is_ptz ? "#00E5FF" : theme.colors.textMuted}
+                            theme={theme}
+                          />
+                          {(cam?.lat && cam?.lon) && (
+                            <>
+                              <CamDetail
+                                icon={<MapPin size={10} />}
+                                label="Latitude"
+                                value={cam.lat.toFixed(6)}
+                                theme={theme}
+                              />
+                              <CamDetail
+                                icon={<MapPin size={10} />}
+                                label="Longitude"
+                                value={cam.lon.toFixed(6)}
+                                theme={theme}
+                              />
+                            </>
+                          )}
+                        </div>
+
+                        {/* Camera actions */}
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <QuickActionBtn
+                            icon={<Eye size={10} />}
+                            label="Open Live"
+                            onClick={() => onOpenCamera(cam?.id)}
+                            accent
+                            theme={theme}
+                          />
+                          <QuickActionBtn
+                            icon={<Play size={10} />}
+                            label="Playback"
+                            onClick={() => onOpenPlayback(cam?.id)}
+                            theme={theme}
+                          />
+                          {cam?.lat && cam?.lon && (
+                            <QuickActionBtn
+                              icon={<MapPin size={10} />}
+                              label="View on Map"
+                              onClick={() =>
+                                window.open(
+                                  `/operator/map?lat=${cam.lat}&lon=${cam.lon}&cam=${cam.id}`,
+                                  "_blank"
+                                )
+                              }
+                              theme={theme}
+                            />
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {/* ── TIMELINE TAB ── */}
+              {activeTab === "timeline" && (
+                <div>
+                  <div
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 700,
+                      color: theme.colors.textMuted,
+                      letterSpacing: 1.2,
+                      marginBottom: 14,
+                    }}
+                  >
+                    INVESTIGATION TIMELINE
+                  </div>
+                  {detail.timeline && detail.timeline.length > 0 ? (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 0,
+                        paddingLeft: 0,
+                      }}
+                    >
+                      {detail.timeline.map((t: any, index: number) => (
+                        <TimelineEntry key={index} entry={t} isLast={index === detail.timeline.length - 1} theme={theme} />
+                      ))}
+                    </div>
+                  ) : (
+                    <EmptyState
+                      icon={<Clock size={20} />}
+                      label="No timeline events recorded"
+                      theme={theme}
+                    />
+                  )}
+                </div>
+              )}
+
+              {/* ── ALERTS TAB ── */}
+              {activeTab === "alerts" && (
+                <div>
+                  <div
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 700,
+                      color: theme.colors.textMuted,
+                      letterSpacing: 1.2,
+                      marginBottom: 12,
+                    }}
+                  >
+                    LINKED ALERTS ({linkedAlerts.length})
+                  </div>
+                  {linkedAlerts.length === 0 ? (
+                    <EmptyState icon={<Bell size={20} />} label="No alerts linked" theme={theme} />
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {linkedAlerts.map((alert) => {
+                        const aColor = sevColor(alert.severity);
+                        const aTime = new Date(alert.timestamp).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        });
+                        return (
+                          <div
+                            key={alert.id}
+                            style={{
+                              padding: "10px 12px",
+                              borderRadius: 7,
+                              background: "rgba(255,255,255,0.02)",
+                              border: `1px solid ${theme.colors.border}`,
+                              borderLeft: `3px solid ${aColor}`,
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "flex-start",
+                              }}
+                            >
+                              <div>
+                                <div
+                                  style={{
+                                    fontSize: 11,
+                                    fontWeight: 600,
+                                    color: theme.colors.textPrimary,
+                                  }}
+                                >
+                                  {alert.title}
+                                </div>
+                                <div style={{ fontSize: 9, color: theme.colors.textMuted, marginTop: 2 }}>
+                                  {alert.camera_name} · {aTime}
+                                </div>
+                              </div>
+                              <span
+                                style={{
+                                  fontSize: 8,
+                                  padding: "1px 5px",
+                                  borderRadius: 3,
+                                  background: `${aColor}20`,
+                                  color: aColor,
+                                  fontWeight: 800,
+                                  letterSpacing: 0.8,
+                                }}
+                              >
+                                {alert.severity}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ── EVIDENCE TAB ── */}
+              {activeTab === "evidence" && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 700,
+                      color: theme.colors.textMuted,
+                      letterSpacing: 1.2,
+                      marginBottom: 4,
+                    }}
+                  >
+                    EVIDENCE
+                  </div>
+                  {linkedCameras.map((cam: VMSCamera) => (
+                    <div
+                      key={cam?.id}
+                      style={{
+                        padding: 12,
+                        borderRadius: 8,
+                        background: "rgba(255,255,255,0.02)",
+                        border: `1px solid ${theme.colors.border}`,
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: theme.colors.textSecondary,
+                          marginBottom: 8,
+                        }}
+                      >
+                        {cam?.name}
+                      </div>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        <EvidenceLink
+                          icon={<ImageIcon size={10} />}
+                          label="Latest Snapshot"
+                          href={`/api/vms/cameras/${cam?.id}/snapshot`}
+                          theme={theme}
+                        />
+                        <EvidenceLink
+                          icon={<Play size={10} />}
+                          label="Open Playback"
+                          onClick={() => onOpenPlayback(cam?.id)}
+                          theme={theme}
+                        />
+                        <EvidenceLink
+                          icon={<Eye size={10} />}
+                          label="Live Feed"
+                          onClick={() => onOpenCamera(cam?.id)}
+                          theme={theme}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                  {linkedCameras.length === 0 && (
+                    <EmptyState icon={<ImageIcon size={20} />} label="No evidence linked" theme={theme} />
+                  )}
+                </div>
+              )}
+
+              {/* ── NOTES TAB ── */}
+              {activeTab === "notes" && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  {/* Existing notes from timeline */}
+                  {detail.timeline?.filter((t: any) => t.type === "note").length > 0 ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {detail.timeline
+                        .filter((t: any) => t.type === "note")
+                        .map((t: any, i: number) => (
+                          <div
+                            key={i}
+                            style={{
+                              padding: "10px 12px",
+                              borderRadius: 7,
+                              background: "rgba(0,229,255,0.04)",
+                              border: `1px solid rgba(0,229,255,0.15)`,
+                            }}
+                          >
+                            <div
+                              style={{
+                                fontSize: 11,
+                                color: theme.colors.textSecondary,
+                                lineHeight: 1.5,
+                              }}
+                            >
+                              {t.details}
+                            </div>
+                            <div style={{ fontSize: 9, color: theme.colors.textMuted, marginTop: 6 }}>
+                              {t.actor || "Operator"} ·{" "}
+                              {new Date(t.timestamp).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        padding: 16,
+                        textAlign: "center",
+                        color: theme.colors.textMuted,
+                        fontSize: 11,
+                        background: "rgba(255,255,255,0.01)",
+                        borderRadius: 8,
+                        border: `1px dashed ${theme.colors.border}`,
+                      }}
+                    >
+                      No operator notes yet. Add the first note below.
+                    </div>
+                  )}
+
+                  {/* Add note form */}
+                  <form onSubmit={handleAddNote}>
+                    <div
+                      style={{
+                        fontSize: 9,
+                        fontWeight: 700,
+                        color: theme.colors.textMuted,
+                        letterSpacing: 1,
+                        marginBottom: 6,
+                      }}
+                    >
+                      ADD OPERATOR NOTE
+                    </div>
+                    <textarea
+                      value={noteText}
+                      onChange={(e) => setNoteText(e.target.value)}
+                      placeholder="Document findings, actions taken, or relevant observations..."
+                      rows={4}
+                      style={{
+                        width: "100%",
+                        borderRadius: 7,
+                        background: theme.colors.background,
+                        border: `1px solid ${noteText.trim() ? "#00E5FF40" : theme.colors.border}`,
+                        color: theme.colors.textPrimary,
+                        fontSize: 11,
+                        padding: 10,
+                        outline: "none",
+                        resize: "vertical",
+                        boxSizing: "border-box",
+                        lineHeight: 1.5,
+                        transition: "border-color 0.2s",
+                        fontFamily: "inherit",
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      disabled={submittingNote || !noteText.trim()}
+                      style={{
+                        marginTop: 8,
+                        width: "100%",
+                        padding: "9px 0",
+                        borderRadius: 7,
+                        background: noteText.trim()
+                          ? "rgba(0,229,255,0.15)"
+                          : "rgba(255,255,255,0.03)",
+                        border: `1px solid ${noteText.trim() ? "#00E5FF" : theme.colors.border}`,
+                        color: noteText.trim() ? "#00E5FF" : theme.colors.textMuted,
+                        fontWeight: 600,
+                        fontSize: 11,
+                        cursor: noteText.trim() ? "pointer" : "default",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 6,
+                        letterSpacing: 0.8,
+                      }}
+                    >
+                      <MessageSquare size={12} />
+                      {submittingNote ? "Submitting Note..." : "Add Note"}
+                    </button>
+                  </form>
+                </div>
+              )}
+
+              {/* ── ACTIONS TAB ── */}
+              {activeTab === "actions" && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 700,
+                      color: theme.colors.textMuted,
+                      letterSpacing: 1.2,
+                      marginBottom: 4,
+                    }}
+                  >
+                    INCIDENT WORKFLOW
+                  </div>
+
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {inc?.status === "open" && (
+                      <ActionButton
+                        icon={<Eye size={14} />}
+                        label="Acknowledge"
+                        description="Mark this incident as acknowledged by an operator"
+                        color="#00E5FF"
+                        onClick={() => handleAction("acknowledge")}
+                        theme={theme}
+                      />
+                    )}
+                    {(inc?.status === "open" || inc?.status === "investigating" || inc?.status === "acknowledged") && (
+                      <ActionButton
+                        icon={<CheckCircle size={14} />}
+                        label="Resolve Incident"
+                        description="Mark this incident as resolved — all threats mitigated"
+                        color="#00FF9C"
+                        onClick={() => handleAction("resolve")}
+                        theme={theme}
+                      />
+                    )}
+                    {inc?.status === "resolved" && (
+                      <>
+                        <ActionButton
+                          icon={<XCircle size={14} />}
+                          label="Close Incident"
+                          description="Permanently close this incident record"
+                          color="#64748b"
+                          onClick={() => handleAction("close")}
+                          theme={theme}
+                        />
+                        <ActionButton
+                          icon={<RotateCcw size={14} />}
+                          label="Reopen Incident"
+                          description="Reopen if the threat has recurred"
+                          color="#FFB020"
+                          onClick={() => handleAction("reopen")}
+                          theme={theme}
+                        />
+                      </>
+                    )}
+                    {inc?.status === "closed" && (
+                      <ActionButton
+                        icon={<RotateCcw size={14} />}
+                        label="Reopen Incident"
+                        description="Reopen this closed incident"
+                        color="#FFB020"
+                        onClick={() => handleAction("reopen")}
+                        theme={theme}
+                      />
+                    )}
+                  </div>
+
+                  {/* Incident metadata */}
+                  <div
+                    style={{
+                      marginTop: 8,
+                      padding: 12,
+                      borderRadius: 8,
+                      background: "rgba(255,255,255,0.02)",
+                      border: `1px solid ${theme.colors.border}`,
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: 9,
+                        fontWeight: 700,
+                        color: theme.colors.textMuted,
+                        letterSpacing: 1,
+                        marginBottom: 10,
+                      }}
+                    >
+                      METADATA
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {[
+                        { label: "Incident ID", value: incidentId || "—" },
+                        {
+                          label: "Created",
+                          value: inc?.created_at
+                            ? new Date(inc.created_at).toLocaleString()
+                            : "—",
+                        },
+                        {
+                          label: "Last Updated",
+                          value: inc?.updated_at
+                            ? new Date(inc.updated_at).toLocaleString()
+                            : "—",
+                        },
+                        { label: "Source", value: inc?.source || "System" },
+                      ].map(({ label, value }) => (
+                        <div
+                          key={label}
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            padding: "4px 0",
+                            borderBottom: `1px solid ${theme.colors.border}`,
+                          }}
+                        >
+                          <span style={{ fontSize: 10, color: theme.colors.textMuted }}>
+                            {label}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: 10,
+                              color: theme.colors.textSecondary,
+                              fontFamily: "monospace",
+                              maxWidth: 200,
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {value}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Timeline Entry ────────────────────────────────────────────────────────────
+
+function TimelineEntry({
+  entry,
+  isLast,
+  theme,
+}: {
+  entry: any;
+  isLast: boolean;
+  theme: any;
+}) {
+  const tColors: Record<string, string> = {
+    event: "#FF3B3B",
+    alert: "#FFB020",
+    incident: "#FF3B3B",
+    acknowledged: "#00E5FF",
+    resolved: "#00FF9C",
+    closed: "#64748b",
+    note: "#00E5FF",
+    assigned: "#a78bfa",
+    default: "#00E5FF",
+  };
+  const dotColor = tColors[entry.type] ?? tColors.default;
+  const tTime = new Date(entry.timestamp).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  const tDate = new Date(entry.timestamp).toLocaleDateString([], {
+    month: "short",
+    day: "numeric",
+  });
+
+  const typeIcon = () => {
+    switch (entry.type) {
+      case "event": return <AlertTriangle size={10} />;
+      case "alert": return <Bell size={10} />;
+      case "acknowledged": return <Eye size={10} />;
+      case "resolved": return <CheckCircle size={10} />;
+      case "closed": return <XCircle size={10} />;
+      case "note": return <MessageSquare size={10} />;
+      case "assigned": return <User size={10} />;
+      default: return <Activity size={10} />;
+    }
+  };
+
+  return (
+    <div style={{ display: "flex", gap: 12, position: "relative" }}>
+      {/* Vertical line */}
+      {!isLast && (
+        <div
+          style={{
+            position: "absolute",
+            left: 15,
+            top: 28,
+            bottom: -8,
+            width: 1,
+            background: theme.colors.border,
+          }}
+        />
+      )}
+
+      {/* Icon dot */}
+      <div
+        style={{
+          width: 30,
+          height: 30,
+          borderRadius: "50%",
+          background: `${dotColor}15`,
+          border: `2px solid ${dotColor}50`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0,
+          color: dotColor,
+          zIndex: 1,
+        }}
+      >
+        {typeIcon()}
+      </div>
+
+      {/* Content */}
+      <div style={{ flex: 1, paddingBottom: 16 }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+            gap: 8,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 11,
+              fontWeight: 600,
+              color: theme.colors.textPrimary,
+            }}
+          >
+            {entry.title}
+          </div>
+          <div
+            style={{
+              fontSize: 9,
+              color: theme.colors.textMuted,
+              whiteSpace: "nowrap",
+              flexShrink: 0,
+            }}
+          >
+            {tDate} · {tTime}
+          </div>
+        </div>
+        {entry.details && (
+          <div
+            style={{
+              fontSize: 10,
+              color: theme.colors.textSecondary,
+              marginTop: 3,
+              lineHeight: 1.5,
+            }}
+          >
+            {entry.details}
+          </div>
+        )}
+        {entry.actor && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 4,
+              marginTop: 4,
+            }}
+          >
+            <User size={9} color={theme.colors.textMuted} />
+            <span style={{ fontSize: 9, color: theme.colors.textMuted }}>{entry.actor}</span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── CamDetail ─────────────────────────────────────────────────────────────────
+
+function CamDetail({
+  icon,
+  label,
+  value,
+  valueColor,
+  theme,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  valueColor?: string;
+  theme: any;
+}) {
+  return (
+    <div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 4,
+          marginBottom: 3,
+          color: theme.colors.textMuted,
+        }}
+      >
+        {icon}
+        <span style={{ fontSize: 8, letterSpacing: 0.8 }}>{label}</span>
+      </div>
+      <div
+        style={{
+          fontSize: 10,
+          fontWeight: 600,
+          color: valueColor || theme.colors.textSecondary,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}
+
+// ── ActionButton ──────────────────────────────────────────────────────────────
+
+function ActionButton({
+  icon,
+  label,
+  description,
+  color,
+  onClick,
+  theme,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  description: string;
+  color: string;
+  onClick: () => void;
+  theme: any;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      style={{
+        width: "100%",
+        padding: "12px 14px",
+        borderRadius: 8,
+        background: `${color}0a`,
+        border: `1px solid ${color}30`,
+        cursor: "pointer",
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        textAlign: "left",
+        transition: "all 0.2s",
+      }}
+      onMouseEnter={(e) => {
+        (e.currentTarget as HTMLButtonElement).style.background = `${color}18`;
+        (e.currentTarget as HTMLButtonElement).style.borderColor = `${color}60`;
+      }}
+      onMouseLeave={(e) => {
+        (e.currentTarget as HTMLButtonElement).style.background = `${color}0a`;
+        (e.currentTarget as HTMLButtonElement).style.borderColor = `${color}30`;
+      }}
+    >
+      <div
+        style={{
+          width: 36,
+          height: 36,
+          borderRadius: 8,
+          background: `${color}20`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          color,
+          flexShrink: 0,
+        }}
+      >
+        {icon}
+      </div>
+      <div>
+        <div style={{ fontSize: 12, fontWeight: 700, color, marginBottom: 2 }}>{label}</div>
+        <div style={{ fontSize: 10, color: theme.colors.textMuted, lineHeight: 1.4 }}>
+          {description}
+        </div>
+      </div>
+      <ChevronRight size={14} color={color} style={{ marginLeft: "auto", opacity: 0.5 }} />
+    </button>
+  );
+}
+
+// ── EvidenceLink ──────────────────────────────────────────────────────────────
+
+function EvidenceLink({
+  icon,
+  label,
+  href,
+  onClick,
+  theme,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  href?: string;
+  onClick?: () => void;
+  theme: any;
+}) {
+  const style: React.CSSProperties = {
+    display: "flex",
+    alignItems: "center",
+    gap: 5,
+    padding: "5px 10px",
+    borderRadius: 5,
+    background: "rgba(255,255,255,0.04)",
+    border: `1px solid ${theme.colors.border}`,
+    color: theme.colors.textSecondary,
+    fontSize: 10,
+    fontWeight: 500,
+    cursor: "pointer",
+    textDecoration: "none",
+    transition: "all 0.15s",
+  };
+
+  if (href) {
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" style={style}>
+        {icon}
+        {label}
+        <ExternalLink size={8} />
+      </a>
+    );
+  }
+  return (
+    <button onClick={onClick} style={style}>
+      {icon}
+      {label}
+    </button>
   );
 }
