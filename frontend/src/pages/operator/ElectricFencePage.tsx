@@ -180,7 +180,7 @@ function DeviceOverviewPanel({ device }: { device: FenceDevice }) {
         <span style={{ fontSize: 11, color: theme.colors.textSecondary }}>Firmware: {device.firmware}</span>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px", overflowY: "auto", paddingRight: 4 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "8px", overflowY: "auto", paddingRight: 4 }}>
         {/* Core System States */}
         <div style={gridItemStyle}>
           <span style={labelStyle}>Mains Power</span>
@@ -335,7 +335,7 @@ export default function ElectricFencePage() {
   const { theme } = useTheme();
   const [devices, setDevices] = useState<FenceDevice[]>(INITIAL_DEVICES);
   const [selectedId, setSelectedId] = useState(INITIAL_DEVICES[0]?.id ?? "");
-  const [isMapExpanded, setIsMapExpanded] = useState(false);
+  // const [isMapExpanded, setIsMapExpanded] = useState(false);
   const [blinkingDeviceId, setBlinkingDeviceId] = useState<string | null>(null);
   const [notification, setNotification] = useState<string | null>(null);
 
@@ -519,11 +519,11 @@ export default function ElectricFencePage() {
         <div style={{ display: "grid", gap: theme.spacing.lg }}>
           <div>
             <h2 style={{ margin: 0 }}>Electric Fence</h2>
-            <div style={{ color: theme.colors.textSecondary, marginTop: 6 }}>Select a device to view its live XML status and issue controls.</div>
+            {/* <div style={{ color: theme.colors.textSecondary, marginTop: 6 }}>Select a device to view its live XML status and issue controls.</div> */}
           </div>
 
           <Card style={{ padding: 0, overflow: "hidden", position: "relative" }}>
-            <button
+            {/* <button
               type="button"
               onClick={() => setIsMapExpanded(!isMapExpanded)}
               title={isMapExpanded ? "Collapse Map" : "Expand Map"}
@@ -553,14 +553,14 @@ export default function ElectricFencePage() {
               }}
             >
               {isMapExpanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-            </button>
+            </button> */}
             <MapView
               assets={fenceAssets}
               selectedAssetId={selectedDevice?.id}
               focusLocation={focusLocation}
               blinkingAssetId={blinkingDeviceId}
               fencePaths={fenceMapPaths}
-              mapHeight={isMapExpanded ? "500px" : "240px"}
+              mapHeight="42vh"
               initialShowAlerts={false}
               initialShowSignals={false}
             />
@@ -576,13 +576,13 @@ export default function ElectricFencePage() {
             </Card>
           ) : (
             <div style={{ display: "grid", gridTemplateColumns: "220px 1fr 280px", gap: theme.spacing.lg, alignItems: "start" }}>
-              <div style={{ height: 420 }}>
+              <div style={{ height: "38vh" }}>
                 <DeviceListPanel devices={devices} selectedId={selectedDevice?.id ?? ""} onSelect={setSelectedId} />
               </div>
-              <div style={{ height: 420 }}>
+              <div style={{ height: "38vh" }}>
                 <DeviceOverviewPanel device={selectedDevice} />
               </div>
-              <div style={{ height: 420 }}>
+              <div style={{ height: "38vh" }}>
                 <DeviceActionsPanel
                   device={selectedDevice}
                   onToggleFence={handleToggleFence}

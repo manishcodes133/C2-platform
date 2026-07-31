@@ -89,6 +89,35 @@ SCHEMA_PATCH_STATEMENTS = [
     "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'ADMIN' AND (p.resource, p.action) IN (('electric_fence_path','read'),('electric_fence_path','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
     "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'OPERATOR' AND (p.resource, p.action) IN (('electric_fence_path','read')) ON CONFLICT (role_id, permission_id) DO NOTHING",
     "ALTER TABLE pids_zone_upload_meta ADD COLUMN IF NOT EXISTS asset_id UUID REFERENCES assets(id) ON DELETE CASCADE",
+    """
+    DO $$
+    DECLARE
+        rec RECORD;
+        fk_tables TEXT[] := ARRAY['electric_fence_paths', 'electric_fence_profiles', 'electric_fence_status'];
+        tbl TEXT;
+        constraint_name_var TEXT;
+    BEGIN
+        FOREACH tbl IN ARRAY fk_tables LOOP
+            SELECT tc.constraint_name INTO constraint_name_var
+            FROM information_schema.table_constraints tc
+            JOIN information_schema.key_column_usage kcu
+              ON tc.constraint_name = kcu.constraint_name
+            WHERE tc.table_name = tbl
+              AND tc.constraint_type = 'FOREIGN KEY'
+              AND kcu.column_name = 'asset_id'
+            LIMIT 1;
+
+            IF constraint_name_var IS NOT NULL THEN
+                EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', tbl, constraint_name_var);
+            END IF;
+
+            EXECUTE format(
+                'ALTER TABLE %I ADD CONSTRAINT %I FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE',
+                tbl, tbl || '_asset_id_fkey'
+            );
+        END LOOP;
+    END $$;
+    """,
 ]
 
 

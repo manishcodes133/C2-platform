@@ -7,7 +7,7 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Asset, ElectricFenceFencePath
+from app.models import Asset, ElectricFenceFencePath, ElectricFencePendingUpload
 
 
 def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -133,10 +133,6 @@ async def sync_fence_paths_from_file(file_bytes: bytes, filename: str, db: Async
             await db.execute(select(Asset).where(Asset.name == device_name))
         ).scalar_one_or_none()
 
-        if asset is None:
-            unmatched.append(device_name)
-            continue
-
         try:
             start_lat = float(row["start_lat"])
             start_lon = float(row["start_long"])
@@ -147,6 +143,26 @@ async def sync_fence_paths_from_file(file_bytes: bytes, filename: str, db: Async
             continue
 
         mid_points = _parse_mid_points(row.get("mid_points"))
+
+        if asset is None:
+            pending = (
+                await db.execute(
+                    select(ElectricFencePendingUpload).where(
+                        ElectricFencePendingUpload.device_name == device_name
+                    )
+                )
+            ).scalar_one_or_none()
+            if pending is None:
+                pending = ElectricFencePendingUpload(device_name=device_name)
+                db.add(pending)
+            pending.start_lat = start_lat
+            pending.start_lon = start_lon
+            pending.end_lat = end_lat
+            pending.end_lon = end_lon
+            pending.mid_points = [list(p) for p in mid_points]
+            unmatched.append(device_name)
+            continue
+
         ordered_points = build_path_from_scratch(start_lat, start_lon, end_lat, end_lon, mid_points)
 
         existing = (
@@ -256,3 +272,86 @@ async def get_fence_path(asset_id, db: AsyncSession):
             select(ElectricFenceFencePath).where(ElectricFenceFencePath.asset_id == asset_id)
         )
     ).scalar_one_or_none()
+
+async def try_link_pending_fence_path(asset, db: AsyncSession) -> ElectricFenceFencePath | None:
+    pending = (
+        await db.execute(
+            select(ElectricFencePendingUpload).where(
+                ElectricFencePendingUpload.device_name == asset.name
+            )
+        )
+    ).scalar_one_or_none()
+
+    if pending is None:
+        return None
+
+    mid_points = [(p[0], p[1]) for p in pending.mid_points]
+    ordered_points = build_path_from_scratch(
+        pending.start_lat, pending.start_lon, pending.end_lat, pending.end_lon, mid_points
+    )
+
+    existing = (
+        await db.execute(
+            select(ElectricFenceFencePath).where(ElectricFenceFencePath.asset_id == asset.id)
+        )
+    ).scalar_one_or_none()
+
+    if existing is None:
+        existing = ElectricFenceFencePath(asset_id=asset.id)
+        db.add(existing)
+
+    existing.start_lat = pending.start_lat
+    existing.start_lon = pending.start_lon
+    existing.end_lat = pending.end_lat
+    existing.end_lon = pending.end_lon
+    existing.ordered_points = ordered_points
+
+    await db.commit()
+    await db.refresh(existing)
+    return existing
+
+
+async def list_pending_uploads(db: AsyncSession):
+    rows = await db.execute(select(ElectricFencePendingUpload))
+    return rows.scalars().all()
+
+
+async def delete_pending_upload(pending_id, db: AsyncSession) -> bool:
+    pending = await db.get(ElectricFencePendingUpload, pending_id)
+    if pending is None:
+        return False
+    await db.delete(pending)
+    await db.commit()
+    return True
+
+
+async def create_fence_path_directly(
+    asset_id,
+    start_lat: float,
+    start_lon: float,
+    end_lat: float,
+    end_lon: float,
+    mid_points: list[tuple[float, float]],
+    db: AsyncSession,
+) -> ElectricFenceFencePath:
+    ordered_points = build_path_from_scratch(start_lat, start_lon, end_lat, end_lon, mid_points)
+
+    existing = (
+        await db.execute(
+            select(ElectricFenceFencePath).where(ElectricFenceFencePath.asset_id == asset_id)
+        )
+    ).scalar_one_or_none()
+
+    if existing is None:
+        existing = ElectricFenceFencePath(asset_id=asset_id)
+        db.add(existing)
+
+    existing.start_lat = start_lat
+    existing.start_lon = start_lon
+    existing.end_lat = end_lat
+    existing.end_lon = end_lon
+    existing.ordered_points = ordered_points
+
+    await db.commit()
+    await db.refresh(existing)
+    return existing

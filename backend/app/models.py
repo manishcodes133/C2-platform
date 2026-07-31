@@ -1,7 +1,7 @@
 import uuid
 from sqlalchemy import Column, String, Boolean, ForeignKey, Text, TIMESTAMP, Integer, BigInteger, Float, Table, UniqueConstraint, Index, DateTime
 from sqlalchemy.dialects.postgresql import UUID, JSONB
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, backref
 from geoalchemy2 import Geography
 from app.database import Base
 from sqlalchemy.sql import func
@@ -357,7 +357,7 @@ class ElectricFenceProfile(Base):
     __tablename__ = "electric_fence_profiles"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False, unique=True)
+    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id", ondelete="CASCADE"), nullable=False, unique=True)
 
     ip_address = Column(String, nullable=False)
     port = Column(Integer, nullable=False)
@@ -366,13 +366,13 @@ class ElectricFenceProfile(Base):
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
 
-    asset = relationship("Asset", backref="electric_fence_profile")
+    asset = relationship("Asset", backref=backref("electric_fence_profile", passive_deletes=True))
 
 class ElectricFenceFencePath(Base):
     __tablename__ = "electric_fence_paths"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False, unique=True)
+    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id", ondelete="CASCADE"), nullable=False, unique=True)
 
     # Fixed reference points (always known, never ambiguous)
     start_lat = Column(Float, nullable=False)
@@ -388,11 +388,23 @@ class ElectricFenceFencePath(Base):
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
 
-    asset = relationship("Asset", backref="electric_fence_path")
+    asset = relationship("Asset", backref=backref("electric_fence_path", passive_deletes=True))
+
+class ElectricFencePendingUpload(Base):
+    __tablename__ = "electric_fence_pending_uploads"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    device_name = Column(String, nullable=False, unique=True)
+    start_lat = Column(Float, nullable=False)
+    start_lon = Column(Float, nullable=False)
+    end_lat = Column(Float, nullable=False)
+    end_lon = Column(Float, nullable=False)
+    mid_points = Column(JSONB, nullable=False, default=list)  # [[lat, lon], ...]
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
 
 class ElectricFenceStatus(Base):
     __tablename__ = "electric_fence_status"
-    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id"), primary_key=True)
+    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id", ondelete="CASCADE"), primary_key=True)
     vret = Column(Integer)
     vout = Column(Integer)
     sv = Column(Integer)

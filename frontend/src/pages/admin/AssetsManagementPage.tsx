@@ -31,6 +31,7 @@ import {
   addElectricFencePathPoint,
   updateElectricFencePathPoint,
   deleteElectricFencePathPoint,
+  createElectricFencePathDirect,
   type ElectricFenceProfileRecord,
   type ElectricFencePathRecord,
   type ElectricFencePathPoint,
@@ -133,7 +134,15 @@ export default function AssetsManagementPage() {
   const [pathModalError, setPathModalError] = useState<string | null>(null);
   const [newPointLat, setNewPointLat] = useState("");
   const [newPointLon, setNewPointLon] = useState("");
-  
+
+  const [createPathModalOpen, setCreatePathModalOpen] = useState(false);
+  const [createPathSaving, setCreatePathSaving] = useState(false);
+  const [createPathError, setCreatePathError] = useState<string | null>(null);
+  const [createStartLat, setCreateStartLat] = useState("");
+  const [createStartLon, setCreateStartLon] = useState("");
+  const [createEndLat, setCreateEndLat] = useState("");
+  const [createEndLon, setCreateEndLon] = useState("");
+  const [createMidPoints, setCreateMidPoints] = useState<{ lat: string; lon: string }[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -410,6 +419,70 @@ export default function AssetsManagementPage() {
     }
   };
 
+  const openCreatePathModal = () => {
+    setCreateStartLat("");
+    setCreateStartLon("");
+    setCreateEndLat("");
+    setCreateEndLon("");
+    setCreateMidPoints([]);
+    setCreatePathError(null);
+    setCreatePathModalOpen(true);
+  };
+
+  const closeCreatePathModal = () => {
+    setCreatePathModalOpen(false);
+    setCreatePathError(null);
+  };
+
+  const handleAddMidPointRow = () => {
+    setCreateMidPoints((prev) => [...prev, { lat: "", lon: "" }]);
+  };
+
+  const handleRemoveMidPointRow = (index: number) => {
+    setCreateMidPoints((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleMidPointChange = (index: number, field: "lat" | "lon", value: string) => {
+    setCreateMidPoints((prev) => prev.map((p, i) => (i === index ? { ...p, [field]: value } : p)));
+  };
+
+  const handleCreatePath = async () => {
+    if (!selectedFenceAssetId) return;
+
+    const sLat = Number(createStartLat);
+    const sLon = Number(createStartLon);
+    const eLat = Number(createEndLat);
+    const eLon = Number(createEndLon);
+
+    if (!Number.isFinite(sLat) || !Number.isFinite(sLon) || !Number.isFinite(eLat) || !Number.isFinite(eLon)) {
+      setCreatePathError("Enter valid Start and End latitude/longitude.");
+      return;
+    }
+
+    const mids: [number, number][] = [];
+    for (const p of createMidPoints) {
+      const lat = Number(p.lat);
+      const lon = Number(p.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+        setCreatePathError("All mid-points must have valid latitude/longitude, or remove the empty row.");
+        return;
+      }
+      mids.push([lat, lon]);
+    }
+
+    try {
+      setCreatePathSaving(true);
+      setCreatePathError(null);
+      await createElectricFencePathDirect(selectedFenceAssetId, sLat, sLon, eLat, eLon, mids);
+      await loadFenceMapData();
+      setCreatePathModalOpen(false);
+    } catch (err: any) {
+      setCreatePathError(err?.response?.data?.detail || "Failed to create fence path.");
+    } finally {
+      setCreatePathSaving(false);
+    }
+  };
+
   const filteredAssets = useMemo(
     () => assets.filter((asset) => normalizeAssetType(asset.type) === assetType),
     [assets, assetType]
@@ -478,7 +551,7 @@ export default function AssetsManagementPage() {
     setElectricFenceRangeM("");
     setElectricFenceIpAddress("");
     setElectricFencePort("");
-    setElectricFenceFirmware("");
+    setElectricFenceFirmware("new");
 
     setDfManufacturer("");
     setdfNetworkNodeId("");
@@ -595,7 +668,7 @@ export default function AssetsManagementPage() {
       }
     }
 
-    if (!isVehicleSelected && !isSignalAnalyzerSelected && !isRadarSelected && !isPidsSelected && !validateRequired([rangeM])) {
+    if (!isVehicleSelected && !isSignalAnalyzerSelected && !isRadarSelected && !isElectricFenceSelected && !isPidsSelected && !validateRequired([rangeM])) {
       setError("Circle Range (km) is mandatory.");
       return;
     }
@@ -950,11 +1023,11 @@ export default function AssetsManagementPage() {
       return;
     }
 
-    if (!isVehicleSelected && !isSignalAnalyzerSelected && !isRadarSelected && !isPidsSelected && !validateRequired([editingRangeM])) {
+    if (!isVehicleSelected && !isSignalAnalyzerSelected && !isRadarSelected && !isElectricFenceSelected && !isPidsSelected && !validateRequired([editingRangeM])) {
       setError("Circle Range (km) is mandatory.");
     }
     if (
-      !isRadarSelected &&
+      !isRadarSelected && !isElectricFenceSelected &&
       !validateRequired([
         editingHeightM,
         editingBearingDeg,
@@ -1665,7 +1738,7 @@ export default function AssetsManagementPage() {
                               </>
                             )}
 
-                            {!isDirectionFinderSelected && !isJammerSelected && !isSignalAnalyzerSelected && !isPidsSelected && !isVehicleSelected && (
+                            {!isDirectionFinderSelected && !isJammerSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && (
                               <>
                                 <td style={tdStyle(theme)}>{asset.status}</td>
                                 <td style={tdStyle(theme)}>{(asset as any).height_m ?? "-"}</td>
@@ -1916,6 +1989,12 @@ export default function AssetsManagementPage() {
                         <Pencil size={14} />
                         Edit Path
                       </button>
+                      <button type="button" onClick={openCreatePathModal} disabled={!selectedFenceAssetId || !!fencePathsByAssetId[selectedFenceAssetId]}
+                        title={!selectedFenceAssetId ? "Select a fence device from the table first" : fencePathsByAssetId[selectedFenceAssetId] ? "This device already has a fence path" : "Create a new fence path for this device"}
+                        style={{ display: "flex", alignItems: "center", gap: 8, border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.md, background: theme.colors.surfaceAlt, color: theme.colors.textPrimary, padding: "8px 14px", cursor: !selectedFenceAssetId || !!fencePathsByAssetId[selectedFenceAssetId] ? "not-allowed" : "pointer", fontWeight: 600, fontSize: 13, opacity: !selectedFenceAssetId || !!fencePathsByAssetId[selectedFenceAssetId] ? 0.5 : 1 }}>
+                        <Plus size={14} />
+                        Create Path
+                      </button>
                     </div>
                     {pathUploadMessage && <div style={{ fontSize: 12, color: theme.colors.textSecondary }}>{pathUploadMessage}</div>}
 
@@ -1995,6 +2074,62 @@ export default function AssetsManagementPage() {
                         </div>
                       </div>
                     )}
+                  </div>
+                </div>
+              )}
+
+              {createPathModalOpen && selectedFenceAssetId && (
+                <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={closeCreatePathModal}>
+                  <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(560px, 92vw)", maxHeight: "80vh", display: "grid", gridTemplateRows: "auto 1fr auto", overflow: "hidden" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
+                      <div style={{ fontWeight: 700 }}>
+                        Create Fence Path — {filteredAssets.find((a) => a.id === selectedFenceAssetId)?.name}
+                      </div>
+                      <button type="button" onClick={closeCreatePathModal} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}>
+                        <X size={18} />
+                      </button>
+                    </div>
+
+                    <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 12 }}>
+                      {createPathError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{createPathError}</div>}
+
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                        <FloatingInput type="number" label="Start Latitude*" value={createStartLat} onChange={(e: any) => setCreateStartLat(e.target.value)} />
+                        <FloatingInput type="number" label="Start Longitude*" value={createStartLon} onChange={(e: any) => setCreateStartLon(e.target.value)} />
+                        <FloatingInput type="number" label="End Latitude*" value={createEndLat} onChange={(e: any) => setCreateEndLat(e.target.value)} />
+                        <FloatingInput type="number" label="End Longitude*" value={createEndLon} onChange={(e: any) => setCreateEndLon(e.target.value)} />
+                      </div>
+
+                      <div style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>
+                        Mid Points (optional, any order - nearest-fit will arrange them)
+                      </div>
+                      {createMidPoints.map((p, index) => (
+                        <div key={index} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "center" }}>
+                          <input type="number" placeholder="Latitude" value={p.lat} onChange={(e) => handleMidPointChange(index, "lat", e.target.value)}
+                            style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
+                          <input type="number" placeholder="Longitude" value={p.lon} onChange={(e) => handleMidPointChange(index, "lon", e.target.value)}
+                            style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
+                          <button type="button" onClick={() => handleRemoveMidPointRow(index)}
+                            style={{ border: "none", background: "transparent", color: theme.colors.danger, cursor: "pointer" }}>
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      ))}
+                      <button type="button" onClick={handleAddMidPointRow}
+                        style={{ display: "flex", alignItems: "center", gap: 6, border: `1px solid ${theme.colors.border}`, borderRadius: 6, background: theme.colors.surfaceAlt, color: theme.colors.textPrimary, padding: "8px 14px", cursor: "pointer", fontWeight: 600, width: "fit-content" }}>
+                        <Plus size={14} />
+                        Add Mid Point
+                      </button>
+                    </div>
+
+                    <div style={{ padding: theme.spacing.md, borderTop: `1px solid ${theme.colors.border}`, display: "flex", gap: 10 }}>
+                      <button type="button" onClick={handleCreatePath} disabled={createPathSaving} style={primaryBtn(theme)}>
+                        {createPathSaving ? "Creating..." : "Create"}
+                      </button>
+                      <button type="button" onClick={closeCreatePathModal} style={secondaryBtn(theme)}>
+                        Cancel
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
