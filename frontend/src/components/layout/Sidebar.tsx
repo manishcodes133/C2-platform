@@ -1,4 +1,4 @@
-import { Link, useLocation } from "react-router-dom";
+﻿import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
 import { useAlertStore } from "../../features/alertPanel/store/alertStore";
@@ -251,13 +251,13 @@ export default function Sidebar({
           <>
             {sectionTitle("ADMIN")}
             {navItem("/admin/command-center", "Command Center", LayoutDashboard)}
-            {navItem("/admin/alerts", "Alerts", Bell, totalAlertsCount, hasUnreadAlerts)}
+            {/* {navItem("/admin/alerts", "Alerts", Bell, totalAlertsCount, hasUnreadAlerts)} */}
             {navItem("/admin/users", "Identity & Access", Users)}
             {navItem("/admin/assets", "Assets & Systems", Database)}
-            {navItem("/admin/geospatial", "Geospatial", Map)}
+            {/* {navItem("/admin/geospatial", "Geospatial", Map)}
             {navItem("/admin/reporting", "Reporting ", BarChart3)}
             {navItem("/admin/geofences", "Geofences", Map)}
-            {navItem("/vms/dashboard", "Video Management", Radio)}
+            {navItem("/vms/dashboard", "Video Management", Radio)} */}
           </>
         )}
  
@@ -277,10 +277,17 @@ export default function Sidebar({
             {navItem("/operator/reporting", "Reporting Dashboard", BarChart3)}
             {navItem("/operator/signal-view", "Signal View", Signal)}
             {navItem("/vms/dashboard", "Video Management", Radio)}
+            {navItem("/cellular/interception", "Cellular Interception", Signal)}
+            {navItem("/operator/df-intelligence", "DF Intelligence", Antenna)}
+            {navItem("/operator/vehicle-tracking", "Vehicle Tracking", Truck)}
+            {navItem("/operator/radar", "Radar", ScanLine)}
+            {navItem("/operator/jammer", "(i) Jammer", Crosshair)}
+            
+
           </>
         )}
  
-        {hasPermission("crfs:read") &&
+        {/* {hasPermission("crfs:read") &&
           navItem("/cellular/interception", "Cellular Interception", Signal)}
  
         {hasPermission("crfs:read") &&
@@ -293,9 +300,12 @@ export default function Sidebar({
         {navItem("/operator/jammer", "(i) Jammer", Crosshair)}
  
         {hasPermission("jammer:write") &&
-          navItem("/jammer/control", "Jammer Control", Zap)}
+          navItem("/jammer/control", "Jammer Control", Zap)} */}
 
+         
           {navItem("/pids", "Perimeter Security", ShieldAlert)}
+
+         
       </div>
     </div>
   );
