@@ -20,7 +20,6 @@ import {
   AlertCircle,
   RefreshCw,
 } from "lucide-react";
-import AppLayout from "../../../components/layout/AppLayout";
 import PageContainer from "../../../components/layout/PageContainer";
 import { useTheme } from "../../../context/ThemeContext";
 import {
@@ -242,27 +241,22 @@ export default function VMSDashboardPage() {
 
   if (loading) {
     return (
-      <AppLayout>
-        <PageContainer title="VMS">
-          <LoadingSkeleton theme={theme} />
-        </PageContainer>
-      </AppLayout>
+      <PageContainer title="VMS">
+        <LoadingSkeleton theme={theme} />
+      </PageContainer>
     );
   }
 
   if (error) {
     return (
-      <AppLayout>
-        <PageContainer title="VMS">
-          <ErrorDisplay error={error} onRetry={() => fetchData()} theme={theme} />
-        </PageContainer>
-      </AppLayout>
+      <PageContainer title="VMS">
+        <ErrorDisplay error={error} onRetry={() => fetchData()} theme={theme} />
+      </PageContainer>
     );
   }
 
   return (
-    <AppLayout>
-      <PageContainer title="Video Management System">
+    <PageContainer title="Video Management System">
         <div style={{ display: "flex", height: "calc(100vh - 120px)", gap: 0 }}>
           {/* Left: Camera Tree */}
           <CameraTree
@@ -484,7 +478,6 @@ export default function VMSDashboardPage() {
             </div>
           </div>
         </div>
-      </PageContainer>
 
       {/* Snapshot preview dialog */}
       <SnapshotDialog snapshot={snapshot} onClose={resetSnapshot} />
@@ -515,7 +508,7 @@ export default function VMSDashboardPage() {
       )}
 
       <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
-    </AppLayout>
+    </PageContainer>
   );
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
@@ -6,7 +6,33 @@ import { useTheme } from "../../context/ThemeContext";
 
 const SIDEBAR_VISIBLE_KEY = "ui.sidebar.visible";
 
+/**
+ * Context to track whether we're already inside an AppLayout.
+ * Prevents double-rendering of layout when pages still import AppLayout
+ * but are rendered inside the layout route.
+ */
+const AppLayoutContext = createContext(false);
+
+export function useIsInsideAppLayout() {
+  return useContext(AppLayoutContext);
+}
+
 export default function AppLayout({ children }: { children: React.ReactNode }) {
+  const alreadyInLayout = useContext(AppLayoutContext);
+
+  // If we're already inside an AppLayout (via the layout route), just render children
+  if (alreadyInLayout) {
+    return <>{children}</>;
+  }
+
+  return (
+    <AppLayoutContext.Provider value={true}>
+      <AppLayoutInner>{children}</AppLayoutInner>
+    </AppLayoutContext.Provider>
+  );
+}
+
+function AppLayoutInner({ children }: { children: React.ReactNode }) {
   const { theme } = useTheme();
   const location = useLocation();
   const isOperatorMapRoute = location.pathname === "/operator/map";

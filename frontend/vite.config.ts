@@ -1,12 +1,20 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
+// ── Vendor chunk groups ──────────────────────────────────────────────────────
+// Keeping heavy libraries in separate chunks ensures they're only downloaded
+// when the module that uses them is first visited, and cached independently.
+
 const reactPackages = ["/react/", "/react-dom/", "/react-router-dom/", "/scheduler/"];
-const mapPackages = ["/leaflet/", "/react-leaflet/", "/leaflet-draw/"];
+const mapPackages = ["/leaflet/", "/react-leaflet/", "/leaflet-draw/", "/leaflet-ellipse/", "/leaflet.heat/"];
 const rechartsPackages = ["/recharts/"];
 const chartCorePackages = ["/victory-vendor/", "/d3-", "/internmap/"];
 const pdfPackages = ["/jspdf/", "/jspdf-autotable/"];
 const canvasExportPackages = ["/html2canvas/"];
+const echartsPackages = ["/echarts/", "/echarts-for-react/", "/zrender/"];
+const plotlyPackages = ["/plotly.js/", "/react-plotly.js/"];
+const threePackages = ["/three/"];
+const videoPackages = ["/mpegts.js/"];
 
 function matchesAnyPackage(id: string, packages: string[]) {
   return packages.some((packageName) => id.includes(packageName));
@@ -15,6 +23,8 @@ function matchesAnyPackage(id: string, packages: string[]) {
 export default defineConfig({
   plugins: [react()],
   build: {
+    // Target modern browsers for smaller output
+    target: "es2020",
     rollupOptions: {
       output: {
         manualChunks(id) {
@@ -39,7 +49,21 @@ export default defineConfig({
           if (matchesAnyPackage(id, canvasExportPackages)) {
             return "canvas-export-vendor";
           }
-          return undefined;
+          if (matchesAnyPackage(id, echartsPackages)) {
+            return "echarts-vendor";
+          }
+          if (matchesAnyPackage(id, plotlyPackages)) {
+            return "plotly-vendor";
+          }
+          if (matchesAnyPackage(id, threePackages)) {
+            return "three-vendor";
+          }
+          if (matchesAnyPackage(id, videoPackages)) {
+            return "video-vendor";
+          }
+          // Catch remaining large node_modules in a shared vendor chunk
+          // to avoid duplicating them across route chunks
+          return "vendor";
         },
       },
     },

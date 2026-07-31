@@ -13,7 +13,6 @@
 
 import { useEffect, useState } from "react";
 
-import AppLayout from "../../../components/layout/AppLayout";
 import PageContainer from "../../../components/layout/PageContainer";
 import { useTheme } from "../../../context/ThemeContext";
 import usePIDSWebSocket from "../hooks/usePIDSWebSocket";
@@ -101,8 +100,7 @@ export default function PIDSWorkspacePage() {
   };
 
   return (
-    <AppLayout>
-      <PageContainer title="Perimeter Security">
+    <PageContainer title="Perimeter Security">
         <div
           style={{
             display: "flex",
@@ -257,6 +255,5 @@ export default function PIDSWorkspacePage() {
           onClose={() => setSelectedDeviceId(null)}
         />
       </PageContainer>
-    </AppLayout>
   );
 }

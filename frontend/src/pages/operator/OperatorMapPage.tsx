@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AxiosError } from "axios";
 import { ChevronLeft } from "lucide-react";
-import AppLayout from "../../components/layout/AppLayout";
 import PageContainer from "../../components/layout/PageContainer";
 import MapView, { type JammerControlConfig } from "../../components/MapView";
 import {
@@ -1380,8 +1379,7 @@ const [focusLocation, setFocusLocation] = useState<{
   // =========================================================================
 
   return (
-    <AppLayout>
-      <PageContainer title="Operator Map">
+    <PageContainer title="Operator Map">
         {/* STATUS & ALERTS */}
         <div
           style={{
@@ -1655,6 +1653,5 @@ const [focusLocation, setFocusLocation] = useState<{
 
         </div>
       </PageContainer>
-    </AppLayout>
   );
 }
