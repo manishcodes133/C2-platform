@@ -306,16 +306,57 @@ class TcpListenerService:
             logger.info(f"TCP client disconnected: {conn_id}")
 
 
+    # async def _process_message_line(self, line: str, conn_id: str):
+    #     try:
+    #         payload = json.loads(line)
+    #         print("🔥 TCP payload:", payload)
+
+
+    #         system_id = payload.get("system_id")
+
+    #         if system_id:
+    #             await self.set_df_status(system_id, "ACTIVE")
+    #     except Exception as e:
+    #         print("❌ JSON error:", e)
+    #         return
+
+    #     kafka_message = {
+    #         "system_id": payload.get("system_id"),
+    #         "id": payload.get("id"),
+    #         "status": payload.get("status"),
+    #         "freq": payload.get("freq"),
+    #         "bw": payload.get("bw"),
+    #         "power": payload.get("power"),
+    #         "snr": payload.get("snr"),
+    #         "doa": payload.get("doa"),
+    #         "latitude": payload.get("lat"),
+    #         "longitude": payload.get("lon"),
+    #         "timestamp": payload.get("timestamp"),
+    #     }
+
+    #     print("🚀 Sending to Kafkaa:", kafka_message)
+
+    #     await asyncio.to_thread(send_to_kafka, kafka_message)
+
+
     async def _process_message_line(self, line: str, conn_id: str):
         try:
             payload = json.loads(line)
-            print("🔥 TCP payload:", payload)
+            # print("🔥 TCP payload:", payload)
 
+            # Get frequency
+            freq = payload.get("freq")
+
+            # Filter: allow only 120-140 MHz
+            # if freq is None or not (135 <= float(freq) <= 150):
+            #     print(f"⏭️ Skipping frequency: {freq} MHz")
+            #     return
 
             system_id = payload.get("system_id")
 
             if system_id:
                 await self.set_df_status(system_id, "ACTIVE")
+
         except Exception as e:
             print("❌ JSON error:", e)
             return
@@ -324,7 +365,7 @@ class TcpListenerService:
             "system_id": payload.get("system_id"),
             "id": payload.get("id"),
             "status": payload.get("status"),
-            "freq": payload.get("freq"),
+            "freq": freq,
             "bw": payload.get("bw"),
             "power": payload.get("power"),
             "snr": payload.get("snr"),
@@ -334,7 +375,7 @@ class TcpListenerService:
             "timestamp": payload.get("timestamp"),
         }
 
-        print("🚀 Sending to Kafkaa:", kafka_message)
+        print("🚀 Sending to Kafka:", kafka_message)
 
         await asyncio.to_thread(send_to_kafka, kafka_message)
 

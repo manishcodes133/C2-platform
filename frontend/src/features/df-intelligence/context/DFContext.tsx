@@ -43,6 +43,8 @@ const DFContext = createContext<DFState | null>(null);
 
 const MAX_PER_SYSTEM = 200;
 const WS_URL = "ws://localhost:8000/ws/rf";
+const RF_STALE_TIMEOUT_MS = 2000; 
+ 
 
 // ── Provider ──────────────────────────────────────────────────────────────────
 
@@ -179,6 +181,31 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
       if (flushRef.current) clearTimeout(flushRef.current);
     };
   }, [connect]);
+
+  // ── Staleness cleanup interval ──────────────────────────────────────────────
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setRfData((prev) => {
+        const now = Date.now();
+        let changed = false;
+        const next = { ...prev };
+ 
+        for (const [sid, arr] of Object.entries(next)) {
+          if (arr.length > 0) {
+            const lastTimestamp = new Date(arr[0].timestamp!).getTime();
+            if (now - lastTimestamp > RF_STALE_TIMEOUT_MS) {
+              next[sid] = [];
+              changed = true;
+            }
+          }
+        }
+ 
+        return changed ? next : prev;
+      });
+    }, 1000);
+ 
+    return () => clearInterval(interval);
+  }, []);
 
   // ── Selection actions ──────────────────────────────────────────────────────
   const toggleSystem = useCallback((id: string) => {

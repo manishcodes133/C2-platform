@@ -20,3 +20,4 @@ c2db_backup.sql
 
 backend/logs/
 backend/.env
+backend/.venv
