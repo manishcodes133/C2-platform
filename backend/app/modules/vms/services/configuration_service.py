@@ -113,6 +113,7 @@ class VMSConfigurationService:
             username=data.username,
             encrypted_password=encrypt_password(data.password) if data.password else None,
             authentication_type=data.authentication_type,
+            client_id=data.client_id,
             connection_timeout=data.connection_timeout,
             read_timeout=data.read_timeout,
             retry_count=data.retry_count,
@@ -157,7 +158,7 @@ class VMSConfigurationService:
             password = update_data.pop("password")
             if password:
                 config.encrypted_password = encrypt_password(password)
-        
+
         # Update other fields
         for key, value in update_data.items():
             if hasattr(config, key):
@@ -336,6 +337,7 @@ class VMSConfigurationService:
             username=config.username,
             has_password=bool(config.encrypted_password),
             authentication_type=config.authentication_type,
+            client_id=getattr(config, "client_id", None),
             connection_timeout=config.connection_timeout,
             read_timeout=config.read_timeout,
             retry_count=config.retry_count,

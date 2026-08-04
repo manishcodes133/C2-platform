@@ -100,24 +100,43 @@ class VMSService:
     async def get_live_stream(self, camera_id: str, **kwargs: Any) -> dict:
         """Return a live-stream descriptor for the camera.
 
-        Algorithm (provider-agnostic):
-        1. Ask the active provider for a fresh stream URL.
-        2. If the provider returns an empty/unknown URL, fall back to the
-           cached ``stream_url`` on the matching ``VMSCamera`` row.
+        Algorithm:
+        1. Resolve the C2 UUID to the provider_camera_id.
+        2. Ask the active provider for a fresh stream descriptor using that
+           provider-native identifier.
+        3. For providers that return a stream_url (i2V / RTSP), fall back to
+           the cached value on the VMSCamera row if the provider call returns
+           nothing.
+        4. For providers that use WebRTC signalling (Milestone), step 3 is
+           skipped — there is no stream_url and the fallback must not fire.
 
-        ``camera_id`` may be either the provider's native ID or the local
-        ``VMSCamera.id`` UUID. Both forms are looked up in the DB cache for the
-        fallback path.
+        ``camera_id`` is always the C2 UUID sent by the frontend.
         """
         provider = await self.get_active_provider()
+
+        # Translate the C2 UUID → provider_camera_id before calling the
+        # provider.  _resolve_provider_camera_id already handles both UUID
+        # and native-ID inputs gracefully.
+        provider_camera_id = await self._resolve_provider_camera_id(camera_id)
+
         try:
-            stream = await provider.get_live_stream(camera_id, **kwargs)
-        except Exception as exc:  # noqa: BLE001 - fall back to cache
+            stream = await provider.get_live_stream(provider_camera_id, **kwargs)
+        except Exception as exc:  # noqa: BLE001 - fall back to cache for RTSP providers
             logger.warning("Provider get_live_stream failed: %s", exc)
             stream = {"camera_id": camera_id, "stream_url": None, "error": str(exc)}
 
-        if stream.get("stream_url"):
+        # If the provider returned a usable stream descriptor (WebRTC session
+        # data, RTSP URL, HLS URL, …), return it immediately.
+        if stream.get("stream_url") or stream.get("session_id") or stream.get("offer_sdp"):
             return stream
+
+        # Fall back to the cached RTSP stream_url for providers that supply
+        # one (i2V).  Milestone never stores a stream_url, so this path is
+        # only reached if the provider call itself raised an exception above,
+        # in which case the error is already in `stream`.  Re-raise it as a
+        # VMSProviderError so the router surfaces it correctly.
+        if stream.get("error"):
+            raise VMSProviderError(stream["error"])
 
         cached = await self._cached_stream_url(camera_id)
         if cached is None:

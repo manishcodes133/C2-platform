@@ -1273,6 +1273,10 @@ class VMSConfiguration(Base):
     username = Column(String(255), nullable=True)
     encrypted_password = Column(Text, nullable=True)  # Fernet-encrypted
     authentication_type = Column(String(50), nullable=False, default="basic")  # 'basic', 'token', 'oauth', 'custom'
+    # OAuth2 / IDP client registration identifier.
+    # For Milestone XProtect the standard value is "GrantValidatorClient".
+    # Ignored by providers that do not use OAuth2.
+    client_id = Column(String(255), nullable=True)
     
     # Timeouts and retries
     connection_timeout = Column(Integer, nullable=False, default=30)  # seconds
