@@ -1101,6 +1101,46 @@ export default function VMSDashboardPage() {
 // Sub-components
 // ═══════════════════════════════════════════════════════════════════════════════
 
+function LoadingSkeleton({ theme }: { theme: any }) {
+  return (
+    <div style={{ padding: 40, textAlign: "center", color: theme.colors.textMuted }}>
+      <RefreshCw size={24} style={{ animation: "spin 1s linear infinite", marginBottom: 12 }} />
+      <div>Loading VMS...</div>
+      <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+    </div>
+  );
+}
+
+function ErrorDisplay({ error, onRetry, theme }: { error: string; onRetry: () => void; theme: any }) {
+  return (
+    <div style={{ padding: 40, textAlign: "center" }}>
+      <AlertCircle size={48} color="#FF3B3B" style={{ marginBottom: 16 }} />
+      <div style={{ fontSize: 16, fontWeight: 600, color: theme.colors.textPrimary, marginBottom: 8 }}>
+        Failed to load VMS data
+      </div>
+      <div style={{ fontSize: 13, color: theme.colors.textMuted, marginBottom: 20 }}>{error}</div>
+      <button
+        onClick={onRetry}
+        style={{
+          padding: "10px 24px",
+          borderRadius: 8,
+          background: "rgba(0,229,255,0.15)",
+          border: "1px solid #00E5FF",
+          color: "#00E5FF",
+          fontSize: 13,
+          fontWeight: 600,
+          cursor: "pointer",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 8,
+        }}
+      >
+        <RefreshCw size={14} /> Retry
+      </button>
+    </div>
+  );
+}
+
 // ── IconBtn ──────────────────────────────────────────────────────────────────
 
 function IconBtn({
