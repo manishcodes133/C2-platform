@@ -7,12 +7,17 @@ from app.schemas import (
     ElectricFenceFencePathRead,
     ElectricFenceFencePathSyncResult,
     ElectricFencePathPointCreate,
+    ElectricFencePendingUploadRead,
+    ElectricFencePathDirectCreate,
 )
 from app.services.electric_fence_path_service import (
     add_point_to_fence_path,
+    create_fence_path_directly,
     delete_fence_path_point,
+    delete_pending_upload,
     get_fence_path,
     list_fence_paths,
+    list_pending_uploads,
     sync_fence_paths_from_file,
     update_fence_path_point,
 )
@@ -89,5 +94,40 @@ async def delete_point(
 ):
     try:
         return await delete_fence_path_point(asset_id, point_id, db)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+@router.get("/pending", response_model=list[ElectricFencePendingUploadRead])
+async def list_pending(
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("electric_fence", "read")),
+):
+    return await list_pending_uploads(db)
+
+
+@router.delete("/pending/{pending_id}")
+async def delete_pending(
+    pending_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("electric_fence_path", "write")),
+):
+    ok = await delete_pending_upload(pending_id, db)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Pending upload not found")
+    return {"deleted": True}
+
+
+@router.post("/{asset_id}/create", response_model=ElectricFenceFencePathRead)
+async def create_direct(
+    asset_id: uuid.UUID,
+    payload: ElectricFencePathDirectCreate,
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("electric_fence_path", "write")),
+):
+    try:
+        mid_points = [(p[0], p[1]) for p in payload.mid_points]
+        return await create_fence_path_directly(
+            asset_id, payload.start_lat, payload.start_lon, payload.end_lat, payload.end_lon, mid_points, db
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

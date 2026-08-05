@@ -101,3 +101,36 @@ export const updateElectricFencePathPoint = (assetId: string, pointId: string, l
 
 export const deleteElectricFencePathPoint = (assetId: string, pointId: string) =>
   api.delete<ElectricFencePathRecord>(`/electric-fences/paths/${assetId}/points/${pointId}`);
+
+export type ElectricFencePendingUpload = {
+  id: string;
+  device_name: string;
+  start_lat: number;
+  start_lon: number;
+  end_lat: number;
+  end_lon: number;
+  mid_points: [number, number][];
+  created_at?: string | null;
+};
+
+export const getPendingFencePaths = () =>
+  api.get<ElectricFencePendingUpload[]>("/electric-fences/paths/pending");
+
+export const deletePendingFencePath = (pendingId: string) =>
+  api.delete(`/electric-fences/paths/pending/${pendingId}`);
+
+export const createElectricFencePathDirect = (
+  assetId: string,
+  startLat: number,
+  startLon: number,
+  endLat: number,
+  endLon: number,
+  midPoints: [number, number][]
+) =>
+  api.post<ElectricFencePathRecord>(`/electric-fences/paths/${assetId}/create`, {
+    start_lat: startLat,
+    start_lon: startLon,
+    end_lat: endLat,
+    end_lon: endLon,
+    mid_points: midPoints,
+  });

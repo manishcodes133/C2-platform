@@ -803,6 +803,27 @@ class ElectricFenceFencePathSyncResult(BaseModel):
     matched: list[str]
     unmatched: list[str]
 
+
+class ElectricFencePendingUploadRead(BaseModel):
+    id: uuid.UUID
+    device_name: str
+    start_lat: float
+    start_lon: float
+    end_lat: float
+    end_lon: float
+    mid_points: list[list[float]]
+    created_at: datetime | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ElectricFencePathDirectCreate(BaseModel):
+    start_lat: float
+    start_lon: float
+    end_lat: float
+    end_lon: float
+    mid_points: list[list[float]] = []
+
 class ElectricFenceStatusRead(BaseModel):
     asset_id: uuid.UUID
     vret: int | None = None

@@ -2,7 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Asset, ElectricFenceProfile
-
+from app.services.electric_fence_path_service import try_link_pending_fence_path
 
 def _normalize_integrity_error(error: IntegrityError) -> ValueError:
     detail = str(getattr(error, "orig", error)).lower()
@@ -30,6 +30,14 @@ async def create_electric_fence_profile(data, db: AsyncSession):
         await db.rollback()
         raise _normalize_integrity_error(exc) from exc
     await db.refresh(profile)
+
+    try:
+        await try_link_pending_fence_path(asset, db)
+    except Exception as exc:
+        import traceback
+        print(f"[electric_fence] try_link_pending_fence_path FAILED: {exc}")
+        traceback.print_exc()
+        
     return profile
 
 
