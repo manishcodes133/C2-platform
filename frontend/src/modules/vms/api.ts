@@ -213,23 +213,13 @@ export const vmsPlaybackUrl = (cameraId: string, start: string, end: string) =>
 
 // ─── Export ──────────────────────────────────────────────────────────────────
 
-// export const vmsCreateExport = (
-//   cameraId: string,
-//   start: string,
-//   end: string,
-//   format: 'mp4' | 'avi' | 'mkv' = 'mp4'
-// ) =>
-//   axios.post<VMSExport>("/api/vms/exports", null, {
-//     params: { camera_id: cameraId, start, end, format },
-//   });
-
 export const vmsCreateExport = (
   cameraId: string,
   startTime: number,
   endTime: number,
-  fileFormat: "mp4" | "avi" | "mkv" = "mp4"
+  fileFormat: "mp4" = "mp4"
 ) =>
-  axios.post("/api/vms/exports", null, {
+  axios.post<VMSExport>("/api/vms/exports", null, {
     params: {
       cameraId,
       startTime,
@@ -310,22 +300,63 @@ export const vmsGenerateEvent = (
 
 // ─── Incidents ───────────────────────────────────────────────────────────────
 
-export const vmsIncidents = (params?: { status?: string; severity?: string; limit?: number }) =>
-  axios.get<VMSIncident[]>("/api/vms/incidents", { params });
+/**
+ * List incidents from database with optional filters.
+ */
+export const vmsIncidents = (params?: {
+  status?: string;
+  severity?: string;
+  priority?: string;
+  camera_id?: string;
+  since?: string;
+  until?: string;
+  incident_number?: string;
+  assigned_to?: string;
+  sort_by?: string;
+  sort_dir?: string;
+  limit?: number;
+  offset?: number;
+}) => axios.get<VMSIncident[]>("/api/vms/incidents", { params });
 
+/**
+ * Get incident complete details.
+ */
 export const vmsIncident = (incidentId: string) =>
-  axios.get<VMSIncident>(`/api/vms/incidents/${incidentId}`);
+  axios.get<any>(`/api/vms/incidents/${incidentId}`);
 
+/**
+ * Create VMS incident.
+ */
 export const vmsCreateIncident = (data: {
   title: string;
   description?: string;
   severity: string;
   camera_ids?: string[];
-}) =>
-  axios.post("/api/vms/incidents", data);
+}) => axios.post("/api/vms/incidents", data);
 
-export const vmsUpdateIncident = (incidentId: string, data: Record<string, unknown>) =>
-  axios.patch(`/api/vms/incidents/${incidentId}`, data);
+/**
+ * Update VMS incident.
+ */
+export const vmsUpdateIncident = (incidentId: string, data: any) =>
+  axios.patch<VMSIncident>(`/api/vms/incidents/${incidentId}`, data);
+
+/**
+ * Resolve an incident.
+ */
+export const vmsResolveIncident = (incidentId: string) =>
+  axios.post<VMSIncident>(`/api/vms/incidents/${incidentId}/resolve`);
+
+/**
+ * Close an incident.
+ */
+export const vmsCloseIncident = (incidentId: string) =>
+  axios.post<VMSIncident>(`/api/vms/incidents/${incidentId}/close`);
+
+/**
+ * Reopen an incident.
+ */
+export const vmsReopenIncident = (incidentId: string) =>
+  axios.post<VMSIncident>(`/api/vms/incidents/${incidentId}/reopen`);
 
 // ─── Sync ────────────────────────────────────────────────────────────────────
 
@@ -492,3 +523,4 @@ export const vmsMediaMTXTestPath = (name: string) =>
     };
     hint: string;
   }>(`/api/vms/mediamtx/paths/${name}/test`);
+

@@ -36,6 +36,7 @@ from .incident import (
     IncidentResponse,
     IncidentNoteCreate,
     IncidentNoteResponse,
+    IncidentDetailResponse,
 )
 from .health import (
     HealthResponse,
@@ -79,6 +80,7 @@ __all__ = [
     "IncidentResponse",
     "IncidentNoteCreate",
     "IncidentNoteResponse",
+    "IncidentDetailResponse",
     # Health
     "HealthResponse",
     "DashboardResponse",

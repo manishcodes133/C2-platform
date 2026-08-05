@@ -2,6 +2,7 @@ import { useContext } from "react";
 import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import { ThemeContext } from "../../../context/ThemeContext";
+import { resolveCoordinates } from "../../../utils/resolveAlertCoordinates";
 
 type AlertRecord = {
   id: string;
@@ -9,11 +10,13 @@ type AlertRecord = {
   severity?: string;
   status?: string;
   location?: {
-    lat: number;
-    lon: number;
+    lat: number | null;
+    lon: number | null;
   };
   description?: string;
   created_at?: string;
+  cameraId?: string;
+  providerCameraId?: string;
 };
 
 type Props = {
@@ -43,16 +46,21 @@ export default function SOCMiniMapView({ alerts }: Props) {
       ? theme.mode !== "light"
       : true;
 
-  const validAlerts = alerts.filter(
-    (a) =>
-      a.location &&
-      typeof a.location.lat === "number" &&
-      typeof a.location.lon === "number"
-  );
+  const validAlerts = alerts
+    .map((a) => {
+      const resolved = resolveCoordinates({
+        lat: a.location?.lat,
+        lon: a.location?.lon,
+        cameraId: a.cameraId,
+        providerCameraId: a.providerCameraId,
+      });
+      return { ...a, resolvedLat: resolved.lat, resolvedLon: resolved.lon };
+    })
+    .filter((a) => a.resolvedLat != null && a.resolvedLon != null);
 
   const mapCenter: [number, number] =
     validAlerts.length > 0
-      ? [validAlerts[0].location!.lat, validAlerts[0].location!.lon]
+      ? [validAlerts[0].resolvedLat!, validAlerts[0].resolvedLon!]
       : [18.5204, 73.8567];
 
   return (
@@ -83,7 +91,7 @@ export default function SOCMiniMapView({ alerts }: Props) {
         {validAlerts.map((alert) => (
           <CircleMarker
             key={alert.id}
-            center={[alert.location!.lat, alert.location!.lon]}
+            center={[alert.resolvedLat!, alert.resolvedLon!]}
             radius={8}
             pathOptions={{
               color: getSeverityColor(alert.severity),

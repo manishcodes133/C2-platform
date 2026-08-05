@@ -101,6 +101,7 @@ import {
 } from "lucide-react";
 
 import "leaflet-ellipse";
+import { resolveAlertRecordTitle } from "../utils/alertTitle";
 
 // import { triangulate,
 //   getBearingLine,
@@ -1626,11 +1627,7 @@ const [radius, setRadius] = useState("");
   }>>(new Map());
 
 
-  const [searchText, setSearchText] = useState("");
-
-  const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
-
-  const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
+  // const [searchText, setSearchText] = useState("");
 
   const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
 
@@ -1726,6 +1723,10 @@ const [radius, setRadius] = useState("");
   const [toolbarVisible, setToolbarVisible] = useState(true);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const [toolbarHeight, setToolbarHeight] = useState(0);
+
+
+
+
 
   useEffect(() => {
     const el = toolbarRef.current;
@@ -2293,53 +2294,123 @@ const [radius, setRadius] = useState("");
   }, []);
 
 
-  const visibleAssets = useMemo(() => {
-    return (assets ?? []).filter((asset) => {
-      const matchesDirectionFinder =
-        !showOnlyDirectionFinders ||
-        (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER";
+  // const visibleAssets = useMemo(() => {
+  //   return (assets ?? []).filter((asset) => {
+  //     const matchesDirectionFinder =
+  //       !showOnlyDirectionFinders ||
+  //       (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER";
 
-      const keyword = searchText.trim().toLowerCase();
+  //     const keyword = searchText.trim().toLowerCase();
 
-      const matchesSearch =
-        keyword === "" ||
-        (asset.name ?? "").toLowerCase().includes(keyword) ||
-        (asset.type ?? "").toLowerCase().includes(keyword) ||
-        (asset.status ?? "").toLowerCase().includes(keyword);
+  //     const matchesSearch =
+  //       keyword === "" ||
+  //       (asset.name ?? "").toLowerCase().includes(keyword) ||
+  //       (asset.type ?? "").toLowerCase().includes(keyword) ||
+  //       (asset.status ?? "").toLowerCase().includes(keyword);
 
-      const matchesType =
-        selectedTypes.length === 0 ||
-        selectedTypes.includes(asset.type ?? "");
+  //     const matchesType =
+  //       selectedTypes.length === 0 ||
+  //       selectedTypes.includes(asset.type ?? "");
 
-      const matchesStatus =
-        selectedStatuses.length === 0 ||
-        selectedStatuses.includes(asset.status ?? "");
+  //     const matchesStatus =
+  //       selectedStatuses.length === 0 ||
+  //       selectedStatuses.includes(asset.status ?? "");
 
-      const hasLocation =
-        asset.latitude != null &&
-        asset.longitude != null;
+  //     const hasLocation =
+  //       asset.latitude != null &&
+  //       asset.longitude != null;
 
-      const matchesLocation =
-        !onlyLocatedAssets || hasLocation;
+  //     const matchesLocation =
+  //       !onlyLocatedAssets || hasLocation;
 
-      return (
-        matchesDirectionFinder &&
-        matchesSearch &&
-        matchesType &&
-        matchesStatus &&
-        matchesLocation
-      );
-    });
-  }, [
-    assets,
-    showOnlyDirectionFinders,
-    searchText,
-    selectedTypes,
-    selectedStatuses,
-    onlyLocatedAssets,
-  ]);
+  //     return (
+  //       matchesDirectionFinder &&
+  //       matchesSearch &&
+  //       matchesType &&
+  //       matchesStatus &&
+  //       matchesLocation
+  //     );
+  //   });
+  // }, [
+  //   assets,
+  //   showOnlyDirectionFinders,
+  //   searchText,
+  //   selectedTypes,
+  //   selectedStatuses,
+  //   onlyLocatedAssets,
+  // ]);
 
-  
+
+
+
+
+//Search Function
+
+
+const [searchText, setSearchText] = useState("");
+
+const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
+const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
+const [filtersInitialized, setFiltersInitialized] = useState(false);
+
+const assetTypes = useMemo(() => {
+  return [
+    ...new Set(
+      (assets ?? [])
+        .map((a) => (a.type ?? "").trim().toUpperCase())
+        .filter(Boolean)
+    ),
+  ].sort();
+}, [assets]);
+
+const assetStatuses = useMemo(() => {
+  return [
+    ...new Set(
+      (assets ?? [])
+        .map((a) => (a.status ?? "").trim().toUpperCase())
+        .filter(Boolean)
+    ),
+  ].sort();
+}, [assets]);
+
+
+useEffect(() => {
+  if (
+    !filtersInitialized &&
+    assetTypes.length > 0 &&
+    assetStatuses.length > 0
+  ) {
+    setSelectedTypes(assetTypes);
+    setSelectedStatuses(assetStatuses);
+    setFiltersInitialized(true);
+  }
+}, [
+  filtersInitialized,
+  assetTypes,
+  assetStatuses,
+]);
+
+//   const getDistanceKm = (
+//   lat1: number,
+//   lng1: number,
+//   lat2: number,
+//   lng2: number
+// ) => {
+//   const R = 6371;
+
+//   const dLat = ((lat2 - lat1) * Math.PI) / 180;
+//   const dLng = ((lng2 - lng1) * Math.PI) / 180;
+
+//   const a =
+//     Math.sin(dLat / 2) ** 2 +
+//     Math.cos((lat1 * Math.PI) / 180) *
+//       Math.cos((lat2 * Math.PI) / 180) *
+//       Math.sin(dLng / 2) ** 2;
+
+//   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+// };
+
+
 const getDistanceKm = (
   lat1: number,
   lng1: number,
@@ -2361,40 +2432,143 @@ const getDistanceKm = (
 };
 
 
+
+// const filteredAssets = useMemo(() => {
+//   const lat = Number(latitude);
+//   const lng = Number(longitude);
+//   const searchRadius = Number(radius);
+
+//   return visibleAssets
+//     .filter((asset) => {
+//       const keyword = searchText.trim().toLowerCase();
+
+//         const matchesSearch =
+//           !keyword ||
+//           asset.name?.toLowerCase().includes(keyword) ||
+//           asset.type?.toLowerCase().includes(keyword) ||
+//           asset.status?.toLowerCase().includes(keyword);
+
+
+//     const matchesType = (selectedTypes ?? [])
+//   .map((t) => t.trim().toUpperCase())
+//   .includes(assetType);
+
+// const matchesStatus = (selectedStatuses ?? [])
+//   .map((s) => s.trim().toUpperCase())
+//   .includes(assetStatus);
+//         const hasLocation =
+//           asset.latitude != null &&
+//           asset.longitude != null;
+
+//         const matchesLocation =
+//           !onlyLocatedAssets || hasLocation;
+
+//       // Location Radius Filter
+//       let withinRadius = true;
+
+//       if (
+//         latitude &&
+//         longitude &&
+//         radius &&
+//         hasLocation
+//       ) {
+//         const distance = getDistanceKm(
+//           lat,
+//           lng,
+//           Number(asset.latitude),
+//           Number(asset.longitude)
+//         );
+
+//         withinRadius = distance <= searchRadius;
+//       }
+
+//         return (
+//           matchesSearch &&
+//           matchesType &&
+//           matchesStatus &&
+//           matchesLocation &&
+//         withinRadius
+//         );
+//       })
+//     .map((asset) => ({
+//       ...asset,
+//       distance:
+//         latitude &&
+//         longitude &&
+//         asset.latitude != null &&
+//         asset.longitude != null
+//           ? getDistanceKm(
+//               lat,
+//               lng,
+//               Number(asset.latitude),
+//               Number(asset.longitude)
+//             )
+//           : Number.MAX_VALUE,
+//     }))
+//     .sort((a, b) => a.distance - b.distance);
+//   }, [
+//     visibleAssets,
+//     searchText,
+//     selectedTypes,
+//     selectedStatuses,
+//     onlyLocatedAssets,
+//   latitude,
+//   longitude,
+//   radius,
+//   ]);
+
+
 const filteredAssets = useMemo(() => {
+  const keyword = searchText.trim().toLowerCase();
+
   const lat = Number(latitude);
   const lng = Number(longitude);
   const searchRadius = Number(radius);
 
-  return visibleAssets
+  return (assets ?? [])
     .filter((asset) => {
-      const keyword = searchText.trim().toLowerCase();
+      const assetType = (asset.type ?? "").trim().toUpperCase();
+      const assetStatus = (asset.status ?? "").trim().toUpperCase();
 
-        const matchesSearch =
-          !keyword ||
-          asset.name?.toLowerCase().includes(keyword) ||
-          asset.type?.toLowerCase().includes(keyword) ||
-          asset.status?.toLowerCase().includes(keyword);
+      if (
+        showOnlyDirectionFinders &&
+        assetType !== "DIRECTION_FINDER"
+      ) {
+        return false;
+      }
 
+      if (
+        keyword &&
+        !(
+          (asset.name ?? "").toLowerCase().includes(keyword) ||
+          assetType.toLowerCase().includes(keyword) ||
+          assetStatus.toLowerCase().includes(keyword)
+        )
+      ) {
+        return false;
+      }
 
-      const matchesType =
-        selectedTypes.length === 0 ||
-        selectedTypes.includes(asset.type ?? "");
+      if (
+        selectedTypes.length > 0 &&
+        !selectedTypes.includes(assetType)
+      ) {
+        return false;
+      }
 
+      if (
+        selectedStatuses.length > 0 &&
+        !selectedStatuses.includes(assetStatus)
+      ) {
+        return false;
+      }
 
-      const matchesStatus =
-        selectedStatuses.length === 0 ||
-        selectedStatuses.includes(asset.status ?? "");
+      const hasLocation =
+        asset.latitude != null &&
+        asset.longitude != null;
 
-        const hasLocation =
-          asset.latitude != null &&
-          asset.longitude != null;
-
-        const matchesLocation =
-          !onlyLocatedAssets || hasLocation;
-
-      // Location Radius Filter
-      let withinRadius = true;
+      if (onlyLocatedAssets && !hasLocation) {
+        return false;
+      }
 
       if (
         latitude &&
@@ -2409,17 +2583,15 @@ const filteredAssets = useMemo(() => {
           Number(asset.longitude)
         );
 
-        withinRadius = distance <= searchRadius;
+        if (distance > searchRadius) {
+          return false;
+        }
+
+        return true;
       }
 
-        return (
-          matchesSearch &&
-          matchesType &&
-          matchesStatus &&
-          matchesLocation &&
-        withinRadius
-        );
-      })
+      return true;
+    })
     .map((asset) => ({
       ...asset,
       distance:
@@ -2436,18 +2608,98 @@ const filteredAssets = useMemo(() => {
           : Number.MAX_VALUE,
     }))
     .sort((a, b) => a.distance - b.distance);
-  }, [
-    visibleAssets,
-    searchText,
-    selectedTypes,
-    selectedStatuses,
-    onlyLocatedAssets,
+}, [
+  assets,
+  showOnlyDirectionFinders,
+  searchText,
+  selectedTypes,
+  selectedStatuses,
+  onlyLocatedAssets,
   latitude,
   longitude,
   radius,
-  ]);
+]); 
 
-  const setJammerControlField = useCallback(
+const visibleAssets = useMemo(() => {
+  const keyword = searchText.trim().toLowerCase();
+
+  return (assets ?? []).filter((asset) => {
+    const assetType = (asset.type ?? "").trim().toUpperCase();
+    const assetStatus = (asset.status ?? "").trim().toUpperCase();
+
+    // ==========================
+    // Direction Finder Filter
+    // ==========================
+    if (
+      showOnlyDirectionFinders &&
+      assetType !== "DIRECTION_FINDER"
+    ) {
+      return false;
+    }
+
+    // ==========================
+    // Search Filter
+    // ==========================
+    if (keyword) {
+      const matchesSearch =
+        (asset.name ?? "").toLowerCase().includes(keyword) ||
+        assetType.toLowerCase().includes(keyword) ||
+        assetStatus.toLowerCase().includes(keyword);
+
+      if (!matchesSearch) {
+        return false;
+      }
+    }
+
+    // ==========================
+    // Asset Type Filter
+    // ==========================
+    if (selectedTypes.length === 0) {
+      // None selected → show nothing
+      return false;
+    }
+
+    if (!selectedTypes.includes(assetType)) {
+      return false;
+    }
+
+    // ==========================
+    // Asset Status Filter
+    // ==========================
+    if (selectedStatuses.length === 0) {
+      // None selected → show nothing
+      return false;
+    }
+
+    if (!selectedStatuses.includes(assetStatus)) {
+      return false;
+    }
+
+    // ==========================
+    // Only Located Assets
+    // ==========================
+    const hasLocation =
+      asset.latitude != null &&
+      asset.longitude != null;
+
+    if (onlyLocatedAssets && !hasLocation) {
+      return false;
+    }
+
+    return true;
+  });
+}, [
+  assets,
+  searchText,
+  selectedTypes,
+  selectedStatuses,
+  onlyLocatedAssets,
+  showOnlyDirectionFinders,
+]);
+
+
+
+const setJammerControlField = useCallback(
     (assetId: string, field: keyof JammerPopupControlState, value: string) => {
       setJammerControlByAssetId((current) => ({
         ...current,
@@ -4904,7 +5156,7 @@ const filteredAssets = useMemo(() => {
                   border: `1px solid ${alertSeverityColor}44`,
                 }}>
                   <div style={{ fontWeight: 700, color: alertSeverityColor, marginBottom: 8 }}>
-                    {alert.alert_name ?? "ALERT"}
+                    {resolveAlertRecordTitle(alert)}
                   </div>
                   <div style={{ fontSize: 12 }}>Severity: {alert.severity}</div>
                   <div style={{ fontSize: 12 }}>Status: {alert.status}</div>
@@ -4964,7 +5216,7 @@ const filteredAssets = useMemo(() => {
                   border: `1px solid ${alertSeverityColor}44`,
                 }}>
                   <div style={{ fontWeight: 700, color: alertSeverityColor, marginBottom: 8 }}>
-                    {alert.alert_name ?? "ALERT"}
+                    {resolveAlertRecordTitle(alert)}
                   </div>
                   <div style={{ fontSize: 12 }}>Severity: {alert.severity}</div>
                   <div style={{ fontSize: 12 }}>Status: {alert.status}</div>
@@ -5839,7 +6091,7 @@ const filteredAssets = useMemo(() => {
                     }}
                   >✕</button>
                   <div style={{ fontWeight: 700, color: c, marginBottom: 6 }}>
-                    {alert.alert_name ?? "ALERT"}
+                    {resolveAlertRecordTitle(alert)}
                   </div>
                   <div>Severity: {alert.severity}</div>
                   <div>Status: {alert.status}</div>
@@ -5914,7 +6166,7 @@ const filteredAssets = useMemo(() => {
                     }}
                   >✕</button>
                   <div style={{ fontWeight: 700, color: c, marginBottom: 6 }}>
-                    {alert.alert_name ?? "ALERT"}
+                    {resolveAlertRecordTitle(alert)}
                   </div>
                   {/* {isTop && ( */}
                   <>

@@ -8,6 +8,8 @@ import {
   MapPin,
   CheckCircle2,
   RotateCcw,
+  CheckCheck,
+  X,
 } from "lucide-react";
 
 import { useTheme } from "../context/ThemeContext";
@@ -125,6 +127,14 @@ const assetStatuses = useMemo(() => {
     ),
   ].sort();
 }, [assets]);
+
+
+// const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
+
+
+
+
+
 const resetFilters = () => {
  setSearchText("");
   setSelectedTypes([]);
@@ -156,6 +166,7 @@ const getDistanceKm = (
 
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 };
+
 
 
 
@@ -433,6 +444,8 @@ boxShadow: `0 0 0 3px ${theme.colors.primary}22`,
             background: colors.border,
           }}
         />
+
+        
         {/* Asset Types */}
 
         <div
@@ -577,46 +590,81 @@ boxShadow: `0 0 0 3px ${theme.colors.primary}22`,
           </div>
 
           <div
-            style={{
-              display: "flex",
-              gap: 10,
-            }}
-          >
-            <button
-              onClick={() =>
-                setSelectedTypes(assetTypes)
-              }
-              style={{
-                flex: 1,
-                height: 38,
-                border: "none",
-                borderRadius: 10,
-                cursor: "pointer",
-                background: "#0ea5e9",
-                color: "#fff",
-                fontWeight: 600,
-              }}
-            >
-              Select All
-            </button>
+  style={{
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: 4,
+  }}
+>
+  <button
+    onClick={() => setSelectedTypes(assetTypes)}
+    disabled={selectedTypes.length === assetTypes.length}
+    style={{
+      display: "flex",
+      alignItems: "center",
+      gap: 6,
+      padding: "7px 14px",
+      borderRadius: 999,
+      border: `1px solid ${
+        selectedTypes.length === assetTypes.length
+          ? colors.border
+          : colors.primary
+      }`,
+      background:
+        selectedTypes.length === assetTypes.length
+          ? colors.card
+          : `${colors.primary}15`,
+      color:
+        selectedTypes.length === assetTypes.length
+          ? colors.subtext
+          : colors.primary,
+      fontWeight: 600,
+      cursor:
+        selectedTypes.length === assetTypes.length
+          ? "default"
+          : "pointer",
+      transition: ".25s",
+    }}
+  >
+    <CheckCheck size={16} />
+    All
+  </button>
 
-            <button
-              onClick={() =>
-                setSelectedTypes([])
-              }
-              style={{
-                flex: 1,
-                height: 38,
-                borderRadius: 10,
-                cursor: "pointer",
-                border: `1px solid ${colors.border}`,
-                background: colors.card,
-                color: colors.text,
-              }}
-            >
-              Clear
-            </button>
-          </div>
+  <button
+    onClick={() => setSelectedTypes([])}
+    disabled={selectedTypes.length === 0}
+    style={{
+      display: "flex",
+      alignItems: "center",
+      gap: 6,
+      padding: "7px 14px",
+      borderRadius: 999,
+      border: `1px solid ${
+        selectedTypes.length === 0
+          ? colors.border
+          : "#ef4444"
+      }`,
+      background:
+        selectedTypes.length === 0
+          ? colors.card
+          : "rgba(239,68,68,.12)",
+      color:
+        selectedTypes.length === 0
+          ? colors.subtext
+          : "#ef4444",
+      fontWeight: 600,
+      cursor:
+        selectedTypes.length === 0
+          ? "default"
+          : "pointer",
+      transition: ".25s",
+    }}
+  >
+    <X size={16} />
+    None
+  </button>
+</div>
         </div>
 
         <div
@@ -775,46 +823,87 @@ boxShadow: `0 0 0 3px ${theme.colors.primary}22`,
           {/* Buttons */}
 
           <div
-            style={{
-              display: "flex",
-              gap: 10,
-            }}
-          >
-            <button
-              onClick={() =>
-                setSelectedStatuses(assetStatuses)
-              }
-              style={{
-                flex: 1,
-                height: 38,
-                border: "none",
-                borderRadius: 10,
-                background: "#0ea5e9",
-                color: "#fff",
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-            >
-              Select All
-            </button>
+  style={{
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: 4,
+  }}
+>
+  <button
+    onClick={() =>
+      setSelectedStatuses(assetStatuses)
+    }
+    disabled={
+      selectedStatuses.length === assetStatuses.length
+    }
+    style={{
+      display: "flex",
+      alignItems: "center",
+      gap: 6,
+      padding: "7px 14px",
+      borderRadius: 999,
+      border: `1px solid ${
+        selectedStatuses.length === assetStatuses.length
+          ? colors.border
+          : colors.primary
+      }`,
+      background:
+        selectedStatuses.length === assetStatuses.length
+          ? colors.card
+          : `${colors.primary}15`,
+      color:
+        selectedStatuses.length === assetStatuses.length
+          ? colors.subtext
+          : colors.primary,
+      fontWeight: 600,
+      cursor:
+        selectedStatuses.length === assetStatuses.length
+          ? "default"
+          : "pointer",
+      transition: ".25s",
+    }}
+  >
+    <CheckCheck size={16} />
+    All
+  </button>
 
-            <button
-              onClick={() =>
-                setSelectedStatuses([])
-              }
-              style={{
-                flex: 1,
-                height: 38,
-                borderRadius: 10,
-                border: `1px solid ${colors.border}`,
-                background: colors.card,
-                color: colors.text,
-                cursor: "pointer",
-              }}
-            >
-              Clear
-            </button>
-          </div>
+  <button
+    onClick={() =>
+      setSelectedStatuses([])
+    }
+    disabled={selectedStatuses.length === 0}
+    style={{
+      display: "flex",
+      alignItems: "center",
+      gap: 6,
+      padding: "7px 14px",
+      borderRadius: 999,
+      border: `1px solid ${
+        selectedStatuses.length === 0
+          ? colors.border
+          : "#ef4444"
+      }`,
+      background:
+        selectedStatuses.length === 0
+          ? colors.card
+          : "rgba(239,68,68,.12)",
+      color:
+        selectedStatuses.length === 0
+          ? colors.subtext
+          : "#ef4444",
+      fontWeight: 600,
+      cursor:
+        selectedStatuses.length === 0
+          ? "default"
+          : "pointer",
+      transition: ".25s",
+    }}
+  >
+    <X size={16} />
+    None
+  </button>
+</div>
         </div>
 
         <div
@@ -822,7 +911,7 @@ boxShadow: `0 0 0 3px ${theme.colors.primary}22`,
             height: 1,
             background: colors.border,
           }}
-        />        {/* Location Filter */}
+        />     
 
       {/* Location Search */}
 

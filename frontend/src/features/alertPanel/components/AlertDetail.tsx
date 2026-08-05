@@ -1,6 +1,7 @@
 import { useContext, useMemo, useState, CSSProperties, useEffect } from "react";
 import { ThemeContext } from "../../../context/ThemeContext";
 import { Alert } from "../types/alert.types";
+import { resolveCoordinates } from "../../../utils/resolveAlertCoordinates";
 import {
   acknowledgeAlert,
     progressAlert,
@@ -462,9 +463,12 @@ const moveToNextStep = async (index: number) => {
           ui={ui}
           label="LOCATION"
           value={
-            selectedAlert.location
-              ? `Lat: ${selectedAlert.location.lat} / Lon: ${selectedAlert.location.lon}`
-              : "-"
+            resolveCoordinates({
+              lat: selectedAlert.location?.lat,
+              lon: selectedAlert.location?.lon,
+              cameraId: selectedAlert.cameraId,
+              providerCameraId: selectedAlert.providerCameraId,
+            }).display
           }
         />
         <Meta ui={ui} label="ASSIGNED TO" value={selectedAlert.assignedTo || "-"} />

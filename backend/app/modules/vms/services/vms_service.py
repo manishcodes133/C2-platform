@@ -251,14 +251,22 @@ class VMSService:
         start: datetime,
         end: datetime,
     ) -> Optional[dict]:
+        """Get playback URL using the shared RecordingResolver.
+
+        The resolver ensures the same camera resolution and chunk lookup
+        used by export.
+        """
+        from .recording_resolver import RecordingResolver
+
         logger.info("[PLAYBACK] Incoming camera UUID: %s", camera_id)
-        provider_id = await self._resolve_provider_camera_id(camera_id)
-        provider = await self.get_active_provider()
-        logger.info(
-            "[PLAYBACK] Provider=%s, provider_camera_id=%s",
-            provider.provider_name, provider_id,
-        )
-        result = await provider.get_playback_url(provider_id, start, end)
+        resolver = RecordingResolver(self.db)
+        resolved = await resolver.resolve(camera_id, start, end)
+
+        if not resolved.has_coverage:
+            logger.warning("[PLAYBACK] No recording coverage for requested range")
+            return {"playback_url": ""}
+
+        result = await resolver.get_playback_url(resolved)
         if result and isinstance(result, dict) and result.get("playback_url"):
             logger.info("[PLAYBACK] Playback URL generated successfully")
         else:
@@ -272,9 +280,33 @@ class VMSService:
         end: datetime,
         format: str,
     ) -> dict:
-        provider = await self.get_active_provider()
-        provider_id = await self._resolve_provider_camera_id(camera_id)
-        return await provider.export_recording(provider_id, start, end, format)
+        """Export a recording using the shared RecordingResolver.
+
+        Uses the exact same recording resolution pipeline as playback:
+        same camera UUID → provider ID mapping, same chunk lookup,
+        same time range. The provider handles chunk merging internally.
+        """
+        from .recording_resolver import RecordingResolver
+
+        logger.info(
+            "[EXPORT][Service] Export requested | camera_id=%s, start=%s, end=%s, format=%s",
+            camera_id, start.isoformat(), end.isoformat(), format,
+        )
+        resolver = RecordingResolver(self.db)
+        resolved = await resolver.resolve(camera_id, start, end)
+
+        if not resolved.has_coverage:
+            logger.warning("[EXPORT][Service] No recording coverage for requested range")
+            return {
+                "id": f"export_{camera_id}",
+                "camera_id": camera_id,
+                "status": "failed",
+                "error": "No recording exists for the selected time range",
+            }
+
+        result = await resolver.get_export_url(resolved, format)
+        logger.info("[EXPORT][Service] Provider response: %r", result)
+        return result
 
     async def get_export_status(self, export_id: str) -> dict:
         provider = await self.get_active_provider()

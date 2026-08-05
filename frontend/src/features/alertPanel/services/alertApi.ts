@@ -1,4 +1,5 @@
 import { Alert } from "../types/alert.types";
+import { resolveAlertTitle } from "../../../utils/alertTitle";
 
 const API_BASE_URL = "http://localhost:8000";
 //  const API_BASE_URL = "http://127.0.0.1:8000";
@@ -35,7 +36,11 @@ const USER_ID = storedUser
 
 const mapBackendAlert = (item: any): Alert => ({
   id: item.id,
-  title: item.alert_name || "Unknown Alert",
+  title: resolveAlertTitle({
+    alert_name: item.alert_name,
+    alert_type: item.alert_type,
+    description: item.description,
+  }),
   type: item.alert_type || "ALERT",
   severity: item.severity?.toLowerCase() || "low",
   status: item.status?.toLowerCase() || "new",
@@ -53,9 +58,12 @@ const mapBackendAlert = (item: any): Alert => ({
     "",
 
   location: {
-    lat: item.latitude || 0,
-    lon: item.longitude || 0,
+    lat: item.latitude || null,
+    lon: item.longitude || null,
   },
+
+  cameraId: item.camera_id || undefined,
+  providerCameraId: item.provider_camera_id || undefined,
 
   assignedTo:
     item.acknowledged_by_name ||

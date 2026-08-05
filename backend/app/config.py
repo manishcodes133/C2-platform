@@ -102,6 +102,22 @@ class Settings(BaseSettings):
     REDIS_URL: str | None = None
     CRFS_REDIS_STREAM: str = "crfs.events"
 
+    # ── MQTT ──────────────────────────────────────────────────────────────
+    MQTT_ENABLED: bool = True
+    MQTT_BROKER_HOST: str = "203.190.139.10"
+    MQTT_BROKER_PORT: int = 1883
+    MQTT_TOPIC: str = "client1/alerts"
+    MQTT_CLIENT_ID: str = "c2_vms_mqtt_client"
+    MQTT_KEEPALIVE: int = 60
+    MQTT_RECONNECT_INTERVAL: int = 5
+    MQTT_MAX_RECONNECT_INTERVAL: int = 60
+    MQTT_USERNAME: str | None = None
+    MQTT_PASSWORD: str | None = None
+    MQTT_CORRELATION_TIME_WINDOW_MINUTES: int = 15
+    MQTT_CORRELATION_SAME_CAMERA: bool = True
+    MQTT_CORRELATION_SAME_ALERT_TYPE: bool = True
+    MQTT_CORRELATION_SAME_ZONE: bool = True
+
     # ── Validators ────────────────────────────────────────────────────────
 
     @model_validator(mode="after")

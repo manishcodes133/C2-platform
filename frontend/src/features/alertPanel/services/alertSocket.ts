@@ -1,5 +1,6 @@
 import { Alert } from "../types/alert.types";
 import { useAlertStore } from "../store/alertStore";
+import { resolveAlertTitle } from "../../../utils/alertTitle";
 
 const resolveAlertsWsUrl = () => {
   const token =
@@ -51,7 +52,11 @@ export const connectAlertSocket = (onMessage: (a: Alert) => void) => {
 
         const mapped: Alert = {
           id: a.id,
-          title: a.alert_name || "DF INTERSECTION",
+          title: resolveAlertTitle({
+            alert_name: a.alert_name,
+            alert_type: a.alert_type,
+            description: a.description,
+          }),
           type: a.alert_type || "DF_INTERSECTION",
           severity: (a.severity || "critical").toLowerCase(),
           status: (a.status || "new").toLowerCase(),
@@ -60,9 +65,11 @@ export const connectAlertSocket = (onMessage: (a: Alert) => void) => {
           timestamp:
             a.created_at || a.timestamp || useAlertStore.getState().alerts.find(al => al.id === a.id)?.timestamp || "",
           location: {
-            lat: a.latitude ?? 0,
-            lon: a.longitude ?? 0,
+            lat: a.latitude ?? null,
+            lon: a.longitude ?? null,
           },
+          cameraId: a.camera_id || undefined,
+          providerCameraId: a.provider_camera_id || undefined,
         };
 
         if (data.event === "alert_updated") {

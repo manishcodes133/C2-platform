@@ -10,6 +10,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import type { VMSCamera } from "../api";
 
 export type GridLayout = "1x1" | "2x2" | "3x3" | "4x4" | "5x5";
 export type StreamQuality = "auto" | "high" | "medium" | "low";
@@ -22,6 +23,12 @@ export interface SavedLayout {
 }
 
 interface VMSState {
+  // Camera data (shared across components)
+  cameras: VMSCamera[];
+  setCameras: (cameras: VMSCamera[]) => void;
+  getCameraById: (id: string) => VMSCamera | undefined;
+  getCameraByProviderId: (providerId: string) => VMSCamera | undefined;
+
   // Grid
   layout: GridLayout;
   setLayout: (l: GridLayout) => void;
@@ -83,6 +90,12 @@ interface VMSState {
 export const useVmsStore = create<VMSState>()(
   persist(
     (set, get) => ({
+      cameras: [],
+      setCameras: (cameras) => set({ cameras }),
+      getCameraById: (id) => get().cameras.find((c) => c.id === id),
+      getCameraByProviderId: (providerId) =>
+        get().cameras.find((c) => c.provider_camera_id === providerId),
+
       layout: "4x4",
       setLayout: (l) => set({ layout: l, maximizedCameraId: null }),
       maximizedCameraId: null,

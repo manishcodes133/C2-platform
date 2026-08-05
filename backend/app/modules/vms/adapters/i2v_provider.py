@@ -152,13 +152,34 @@ class I2VProvider(VMSProvider):
         """
         # ── Primary: GetAllCameraBasicInfo ────────────────────────────────────
         try:
+            coords_map = {}
+            try:
+                cameras_list = await self.client.get(f"{self.API_BASE}/GetAllCameras")
+                if isinstance(cameras_list, list):
+                    for c in cameras_list:
+                        r_id = c.get("ResourceId") or c.get("Id")
+                        if r_id is not None:
+                            coords_map[str(r_id)] = {
+                                "latitude": c.get("latitude") if c.get("latitude") is not None else c.get("Latitude"),
+                                "longitude": c.get("longitude") if c.get("longitude") is not None else c.get("Longitude"),
+                            }
+            except Exception as e:
+                logger.warning("Failed to fetch coordinates from GetAllCameras during detailed sync: %s", e)
+
             data = await self.client.get(f"{self.API_BASE}/GetAllCameraBasicInfo")
             if isinstance(data, list) and len(data) > 0:
                 logger.info(
                     "Camera discovery via GetAllCameraBasicInfo: %d cameras",
                     len(data),
                 )
-                return [self._map_camera_detailed(item) for item in data]
+                mapped_cameras = []
+                for item in data:
+                    r_id = str(item.get("ResourceId") or item.get("Id") or "")
+                    if r_id in coords_map:
+                        item["latitude"] = coords_map[r_id]["latitude"]
+                        item["longitude"] = coords_map[r_id]["longitude"]
+                    mapped_cameras.append(self._map_camera_detailed(item))
+                return mapped_cameras
         except I2VClientError as exc:
             logger.warning("GetAllCameraBasicInfo failed, trying fallback: %s", exc)
 
@@ -541,64 +562,95 @@ class I2VProvider(VMSProvider):
     
     async def export_recording(
         self,
-        # camera_id: str,
-        # start: datetime,
-        # end: datetime,
-        # format: str = "mp4",
-        cameraId: str,
-        startTime: int,
-        EndTime: int,
-        fileFormat: str,
+        camera_id: str,
+        start: datetime,
+        end: datetime,
+        format: str = "mp4",
     ) -> dict:
         """
         Start a recording export job.
-        
+
         Calls: GET /RestService/server/GetExportVideoUrl
 
+        Reuses the same camera_id (provider ResourceId) resolved by the
+        service layer — identical to what playback uses.
+
+        i2V expects Unix timestamps in SECONDS for startTime/EndTime.
         """
+        start_epoch = int(start.timestamp())
+        end_epoch = int(end.timestamp())
 
-        str1=int(startTime.timestamp())
-        str2=int(EndTime.timestamp())
         params = {
+            "cameraId": camera_id,
+            "startTime": start_epoch,
+            "EndTime": end_epoch,
+            "fileFormat": format,
+        }
 
-                "cameraId": cameraId,
-                "startTime": str1,
-                "EndTime": str2,
-                "fileFormat": fileFormat,
-            }
-        
-        data = await self.client.get(f"{self.client.config.base_url}{self.API_BASE}/GetExportVideoUrl", params=params)
+        logger.info(
+            "[EXPORT] Outgoing request: GET %s/GetExportVideoUrl | params=%s",
+            self.API_BASE, params,
+        )
 
         try:
-            
-            
-            export_id = data.get("ExportId", data.get("JobId", f"export_{cameraId}_{startTime.timestamp()}"))
+            data = await self.client.get(
+                f"{self.API_BASE}/GetExportVideoUrl", params=params
+            )
 
-     
-            export_url = data.get("ExportedVideoUrl")
-            export_url = _fix_recording_port(export_url)
+            logger.info("[EXPORT] Provider response: %r", data)
 
-            
-            return {
+            if not isinstance(data, dict):
+                logger.error("[EXPORT] Unexpected response type: %s", type(data))
+                return {
+                    "id": f"export_{camera_id}_{start_epoch}",
+                    "camera_id": camera_id,
+                    "status": "failed",
+                    "error": "Unexpected provider response format",
+                }
+
+            export_id = data.get("ExportId", data.get("JobId", f"export_{camera_id}_{start_epoch}"))
+            export_url = data.get("ExportedVideoUrl") or data.get("Url") or ""
+            if export_url:
+                export_url = _fix_recording_port(export_url)
+
+            is_success = data.get("IsSuccess", False)
+
+            result = {
                 "id": str(export_id),
-                "camera_id": cameraId,
-                "start": int(startTime.timestamp()),
-                "end": int(EndTime.timestamp()),
-                "format": fileFormat,
-                "status": "processing",
-                "ExportedVideoUrl": export_url,
-                "IsSuccess": data.get("IsSuccess"),
+                "camera_id": camera_id,
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "format": format,
+                "status": "completed" if (is_success and export_url) else "processing",
+                "export_url": export_url or None,
+                "progress_percent": "100" if is_success else "0",
             }
-            
+
+            if is_success and export_url:
+                logger.info("[EXPORT] Export completed successfully: %s", export_url)
+            else:
+                logger.info("[EXPORT] Export queued/processing: IsSuccess=%s", is_success)
+
+            return result
+
         except I2VClientError as e:
-            logger.error(f"Failed to start export: {e}")
-            # data = await self.client.get(f"{self.API_BASE}/GetExportVideoUrl", params=params)
+            logger.error("[EXPORT] I2VClientError for camera %s: %s", camera_id, e)
             return {
-                "id": f"export_{cameraId}_{startTime.timestamp()}",
-                "camera_id": cameraId,
+                "id": f"export_{camera_id}_{start_epoch}",
+                "camera_id": camera_id,
                 "status": "failed",
-                "error": str(e),
-                # "export_url": print("@@@@@@@@@@@@",data.get("Url"))
+                "error": f"Provider export failed: {e}",
+            }
+        except Exception as e:
+            logger.error(
+                "[EXPORT] Unexpected error for camera %s: %s (%s)",
+                camera_id, e, type(e).__name__, exc_info=True,
+            )
+            return {
+                "id": f"export_{camera_id}_{start_epoch}",
+                "camera_id": camera_id,
+                "status": "failed",
+                "error": "Export failed unexpectedly",
             }
     
     async def get_export_status(self, export_id: str) -> dict:
@@ -995,8 +1047,8 @@ class I2VProvider(VMSProvider):
             "codec": data.get("Codec", "H.264"),
             "ptz_capable": data.get("IsPtz", False),
             "has_audio": data.get("HasAudio", False),
-            "lat": data.get("Latitude"),
-            "lon": data.get("Longitude"),
+            "lat": data.get("latitude") if data.get("latitude") is not None else data.get("Latitude"),
+            "lon": data.get("longitude") if data.get("longitude") is not None else data.get("Longitude"),
             "is_connected": data.get("IsConnected"),
             # Preserve original i2V data
             "i2v_data": data,

@@ -5,7 +5,7 @@ Incidents escalated from camera events for investigation and response.
 """
 
 import uuid
-from sqlalchemy import Column, String, ForeignKey, Text, TIMESTAMP
+from sqlalchemy import Column, String, ForeignKey, Text, TIMESTAMP, Integer
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -59,6 +59,13 @@ class VMSIncident(Base):
     # Additional data
     extra_data = Column(JSONB, default=dict)
     
+    # Persistent correlation columns
+    incident_number = Column(String(50), nullable=True, unique=True)
+    occurrence_count = Column(Integer, default=1)
+    first_event_time = Column(TIMESTAMP(timezone=True), nullable=True)
+    latest_event_time = Column(TIMESTAMP(timezone=True), nullable=True)
+    last_updated = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
     # Timestamps
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -72,6 +79,11 @@ class VMSIncident(Base):
     cameras = relationship(
         "VMSCamera",
         secondary="vms_incident_cameras",
+        backref="incidents"
+    )
+    events = relationship(
+        "VMSCameraEvent",
+        secondary="vms_incident_events",
         backref="incidents"
     )
     
@@ -138,3 +150,22 @@ class VMSIncidentCamera(Base):
     
     # Optional: timestamp when camera was linked
     linked_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+
+
+class VMSIncidentEvent(Base):
+    """
+    Many-to-many association between incidents and related camera events.
+    """
+    __tablename__ = "vms_incident_events"
+    
+    incident_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("vms_incidents.id", ondelete="CASCADE"),
+        primary_key=True
+    )
+    event_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("vms_camera_events.id", ondelete="CASCADE"),
+        primary_key=True
+    )
+    linked_at = Column(sa_TIMESTAMP(timezone=True) if 'sa_TIMESTAMP' in globals() else sa.TIMESTAMP(timezone=True) if 'sa' in globals() else TIMESTAMP(timezone=True), server_default=func.now())
