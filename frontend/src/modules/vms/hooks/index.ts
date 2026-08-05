@@ -7,6 +7,9 @@
 export { useWebRTC } from './useWebRTC';
 export type { WebRTCStatus } from './useWebRTC';
 
+export { useMilestoneWebRTC } from './useMilestoneWebRTC';
+export type { MilestoneWebRTCStatus } from './useMilestoneWebRTC';
+
 export { usePTZ } from './usePTZ';
 export type { PTZDirection, ZoomDirection, PTZPreset, PTZStatus } from './usePTZ';
 

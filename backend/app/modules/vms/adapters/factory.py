@@ -25,9 +25,6 @@ from app.core.encryption import decrypt_password
 from .provider import VMSProvider
 from .i2v_provider import I2VProvider
 from .milestone_provider import MilestoneProvider
-# from ..models.configuration import VMSConfiguration
-
-# from app.models import VMSConfiguration
 from ..config import I2VProviderConfig
 
 logger = logging.getLogger(__name__)
@@ -149,10 +146,20 @@ class VMSProviderFactory:
     @classmethod
     def _build_milestone(cls, config: VMSConfiguration) -> MilestoneProvider:
         """Construct a :class:`MilestoneProvider` from a configuration row."""
+        # Retrieve client_id from the config row if the column exists;
+        # fall back to the Milestone default "GrantValidatorClient".
+        client_id = getattr(config, "client_id", None) or "GrantValidatorClient"
+
         return MilestoneProvider(
             host=f"{config.protocol}://{config.host}:{config.api_port}",
             username=config.username or "",
             password=cls._decrypted_password(config),
+            api_version=config.api_version or "v1",
+            client_id=client_id,
+            verify_ssl=bool(config.ssl_verify),
+            timeout=config.connection_timeout or 30,
+            retry_count=config.retry_count or 3,
+            retry_delay=config.retry_delay or 1,
         )
 
 

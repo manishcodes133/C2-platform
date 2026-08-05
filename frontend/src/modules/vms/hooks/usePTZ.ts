@@ -21,12 +21,26 @@
 
 import { useState, useCallback, useEffect } from 'react';
 import axios from '../../../api/axios';
+import { sendMilestonePtzCommand } from './useMilestoneWebRTC';
 
 export type PTZDirection = 
   | 'up' | 'down' | 'left' | 'right'
   | 'up-left' | 'up-right' | 'down-left' | 'down-right';
 
 export type ZoomDirection = 'in' | 'out';
+
+type VMSProvider = string | undefined;
+
+const MILESTONE_DIRECTION_MAP: Record<PTZDirection, string> = {
+  up: 'up',
+  down: 'down',
+  left: 'left',
+  right: 'right',
+  'up-left': 'upLeft',
+  'up-right': 'upRight',
+  'down-left': 'downLeft',
+  'down-right': 'downRight',
+};
 
 export interface PTZPreset {
   id: string;
@@ -65,20 +79,36 @@ interface UsePTZResult {
 /**
  * PTZ control hook
  */
-export function usePTZ(cameraId: string): UsePTZResult {
+export function usePTZ(cameraId: string, provider?: VMSProvider): UsePTZResult {
   const [presets, setPresets] = useState<PTZPreset[]>([]);
   const [status, setStatus] = useState<PTZStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isMilestone = provider?.toLowerCase() === 'milestone';
+
+  const sendMilestone = useCallback(async (direction: string) => {
+    const result = sendMilestonePtzCommand(cameraId, direction);
+    if (result === 'sent') {
+      return;
+    }
+    if (result === 'queued') {
+      setError('PTZ channel is connecting; command will send automatically');
+      return;
+    }
+    throw new Error('PTZ unavailable: stream not fully connected');
+  }, [cameraId]);
   
   // Move camera in direction
   const move = useCallback(async (direction: PTZDirection) => {
-    // alert("MOVE: " + direction);
     setLoading(true);
     setError(null);
     
     try {
-      await axios.post(`/api/vms/cameras/${cameraId}/ptz/${direction}`);
+      if (isMilestone) {
+        await sendMilestone(MILESTONE_DIRECTION_MAP[direction]);
+      } else {
+        await axios.post(`/api/vms/cameras/${cameraId}/ptz/${direction}`);
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'PTZ command failed';
       setError(message);
@@ -86,7 +116,7 @@ export function usePTZ(cameraId: string): UsePTZResult {
     } finally {
       setLoading(false);
     }
-  }, [cameraId]);
+  }, [cameraId, isMilestone, sendMilestone]);
   
   // Stop camera movement
   const stop = useCallback(async () => {
@@ -94,8 +124,11 @@ export function usePTZ(cameraId: string): UsePTZResult {
     setError(null);
     
     try {
-      // alert("clicked");
-      await axios.post(`/api/vms/cameras/${cameraId}/ptz/stop`);
+      if (isMilestone) {
+        await sendMilestone('stop');
+      } else {
+        await axios.post(`/api/vms/cameras/${cameraId}/ptz/stop`);
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'PTZ stop failed';
       setError(message);
@@ -103,7 +136,7 @@ export function usePTZ(cameraId: string): UsePTZResult {
     } finally {
       setLoading(false);
     }
-  }, [cameraId]);
+  }, [cameraId, isMilestone, sendMilestone]);
   
   // Zoom camera
   const zoom = useCallback(async (direction: ZoomDirection) => {
@@ -113,7 +146,11 @@ export function usePTZ(cameraId: string): UsePTZResult {
     const endpoint = direction === 'in' ? 'zoom-in' : 'zoom-out';
     
     try {
-      await axios.post(`/api/vms/cameras/${cameraId}/ptz/${endpoint}`);
+      if (isMilestone) {
+        await sendMilestone(direction === 'in' ? 'zoomIn' : 'zoomOut');
+      } else {
+        await axios.post(`/api/vms/cameras/${cameraId}/ptz/${endpoint}`);
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Zoom command failed';
       setError(message);
@@ -121,7 +158,7 @@ export function usePTZ(cameraId: string): UsePTZResult {
     } finally {
       setLoading(false);
     }
-  }, [cameraId]);
+  }, [cameraId, isMilestone, sendMilestone]);
   
   // Stop zoom
   const zoomStop = useCallback(async () => {
@@ -129,7 +166,11 @@ export function usePTZ(cameraId: string): UsePTZResult {
     setError(null);
     
     try {
-      await axios.post(`/api/vms/cameras/${cameraId}/ptz/zoom-stop`);
+      if (isMilestone) {
+        await sendMilestone('stop');
+      } else {
+        await axios.post(`/api/vms/cameras/${cameraId}/ptz/zoom-stop`);
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Zoom stop failed';
       setError(message);
@@ -137,7 +178,7 @@ export function usePTZ(cameraId: string): UsePTZResult {
     } finally {
       setLoading(false);
     }
-  }, [cameraId]);
+  }, [cameraId, isMilestone, sendMilestone]);
   
   // Go to home position
   const home = useCallback(async () => {

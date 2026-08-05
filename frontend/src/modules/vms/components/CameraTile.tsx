@@ -130,6 +130,7 @@ export default function CameraTile({
         {isOnline ? (
           <VideoPlayer
             cameraId={camera.id}
+            provider={camera.provider}
             autoPlay={true}
             muted={isMuted}
             onStatusChange={setStreamStatus}

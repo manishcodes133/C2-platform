@@ -206,6 +206,132 @@ async def streams_health():
 
 
 # ═════════════════════════════════════════════════════════════════════════════
+# Milestone WebRTC Signalling Proxy
+# ─────────────────────────────────────────────────────────────────────────────
+# The browser NEVER receives a Milestone token.  These three endpoints are
+# thin signalling proxies; FastAPI only forwards SDP + ICE, never media.
+#
+# Browser ↓ POST  /cameras/{id}/live              → get_live_stream()
+# Browser ↓ PATCH /cameras/{id}/webrtc/answer     → patch_webrtc_answer()
+# Browser ↓ POST  /cameras/{id}/webrtc/ice        → post_ice_candidates()
+# Browser ↓ GET   /cameras/{id}/webrtc/ice        → get_ice_candidates()
+# ═════════════════════════════════════════════════════════════════════════════
+
+
+@router.patch("/cameras/{camera_id}/webrtc/answer")
+async def milestone_patch_webrtc_answer(
+    camera_id: str,
+    session_id: str = Query(..., description="WebRTC session ID from Milestone"),
+    answer_sdp: str = Query(None, description="SDP answer from browser"),
+    service: VMSService = Depends(get_vms_service_dep),
+):
+    """
+    Forward the browser's SDP answer to the Milestone API Gateway.
+
+    This endpoint is ONLY used when the active provider is Milestone.
+    It is a transparent proxy: FastAPI passes the answer SDP to
+    Milestone and returns the response — media packets never pass
+    through this server.
+    """
+    from ..adapters.milestone_provider import MilestoneProvider
+    from ..adapters.milestone_client import MilestoneClientError
+
+    try:
+        provider = await service.get_active_provider()
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
+
+    if not isinstance(provider, MilestoneProvider):
+        raise HTTPException(
+            status_code=400,
+            detail="WebRTC answer endpoint is only valid for the Milestone provider.",
+        )
+
+    try:
+        result = await provider.patch_webrtc_answer(session_id, answer_sdp or "")
+        return result
+    except MilestoneClientError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@router.post("/cameras/{camera_id}/webrtc/ice")
+async def milestone_post_ice_candidates(
+    camera_id: str,
+    body: dict,
+    service: VMSService = Depends(get_vms_service_dep),
+):
+    """
+    Forward ICE candidates from the browser to the Milestone API Gateway.
+
+    Expected body::
+
+        {
+          "sessionId":     "...",
+          "iceCandidates": [{"candidate": "...", ...}, ...]
+        }
+
+    Media packets never pass through this server.
+    """
+    from ..adapters.milestone_provider import MilestoneProvider
+    from ..adapters.milestone_client import MilestoneClientError
+
+    try:
+        provider = await service.get_active_provider()
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
+
+    if not isinstance(provider, MilestoneProvider):
+        raise HTTPException(
+            status_code=400,
+            detail="WebRTC ICE endpoint is only valid for the Milestone provider.",
+        )
+
+    session_id = body.get("sessionId", "")
+    candidates: list = body.get("iceCandidates", [])
+
+    if not session_id:
+        raise HTTPException(status_code=400, detail="sessionId is required.")
+
+    try:
+        result = await provider.post_ice_candidates(session_id, candidates)
+        return result
+    except MilestoneClientError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@router.get("/cameras/{camera_id}/webrtc/ice")
+async def milestone_get_ice_candidates(
+    camera_id: str,
+    session_id: str = Query(..., description="WebRTC session ID from Milestone"),
+    service: VMSService = Depends(get_vms_service_dep),
+):
+    """
+    Poll Milestone for ICE candidates it has gathered for the session.
+
+    Media packets never pass through this server.
+    """
+    from ..adapters.milestone_provider import MilestoneProvider
+    from ..adapters.milestone_client import MilestoneClientError
+
+    try:
+        provider = await service.get_active_provider()
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
+
+    if not isinstance(provider, MilestoneProvider):
+        raise HTTPException(
+            status_code=400,
+            detail="WebRTC ICE endpoint is only valid for the Milestone provider.",
+        )
+
+    try:
+        candidates = await provider.get_ice_candidates(session_id)
+        return {"sessionId": session_id, "iceCandidates": candidates}
+    except MilestoneClientError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+# ═════════════════════════════════════════════════════════════════════════════
 # Snapshots
 # ═════════════════════════════════════════════════════════════════════════════
 

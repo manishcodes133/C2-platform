@@ -44,6 +44,15 @@ class VMSConfigurationBase(BaseModel):
     # Authentication
     username: Optional[str] = Field(None, max_length=255, description="Username")
     authentication_type: AuthenticationType = Field(default="basic", description="Authentication method")
+    client_id: Optional[str] = Field(
+        None,
+        max_length=255,
+        description=(
+            "OAuth2 / IDP client registration identifier. "
+            "For Milestone XProtect the default is 'GrantValidatorClient'. "
+            "Leave blank for providers that do not use this field."
+        ),
+    )
     
     # Timeouts
     connection_timeout: int = Field(default=30, ge=1, le=300, description="Connection timeout in seconds")
@@ -96,6 +105,7 @@ class VMSConfigurationUpdate(BaseModel):
     username: Optional[str] = Field(None, max_length=255)
     password: Optional[str] = Field(None, min_length=1, max_length=255)
     authentication_type: Optional[AuthenticationType] = None
+    client_id: Optional[str] = Field(None, max_length=255)
     
     # Timeouts
     connection_timeout: Optional[int] = Field(None, ge=1, le=300)
@@ -141,6 +151,13 @@ class VMSConfigurationResponse(BaseModel):
     username: Optional[str] = None
     has_password: bool = Field(default=False, description="Whether password is set")
     authentication_type: str
+    client_id: Optional[str] = Field(
+        None,
+        description=(
+            "OAuth2 client registration identifier "
+            "(Milestone: 'GrantValidatorClient')."
+        ),
+    )
     
     # Timeouts
     connection_timeout: int
