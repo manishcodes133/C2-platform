@@ -2872,17 +2872,41 @@ function TimelineEntry({
           </div>
         </div>
         {entry.details && (
+  <div
+    style={{
+      fontSize: 10,
+      color: theme.colors.textSecondary,
+      marginTop: 3,
+      lineHeight: 1.5,
+    }}
+  >
+    {(() => {
+      try {
+        const data =
+          typeof entry.details === "string"
+            ? JSON.parse(entry.details)
+            : entry.details;
+
+        return (
           <div
             style={{
-              fontSize: 10,
-              color: theme.colors.textSecondary,
-              marginTop: 3,
-              lineHeight: 1.5,
+              display: "flex",
+              flexDirection: "column",
+              gap: 2,
             }}
           >
-            {entry.details}
+            <div><strong>Camera:</strong> {data.cameraName}</div>
+            <div><strong>Task:</strong> {data.taskName}</div>
+            <div><strong>Confidence:</strong> {data.properties?.confidence}</div>
+            <div><strong>Time:</strong> {data.eventValue}</div>
           </div>
-        )}
+        );
+      } catch {
+        return entry.details;
+      }
+    })()}
+  </div>
+)}
         {entry.actor && (
           <div
             style={{
