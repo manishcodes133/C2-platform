@@ -531,6 +531,45 @@ class DecodioIntegrationService:
 
         async with AsyncSessionLocal() as session:
             await ingest_signal(signal, session)
+            
+            # Always insert a new row in SignalAnalyzer for every signal event
+            from app.models import SignalAnalyzer
+            
+            record = SignalAnalyzer(
+                source_id=f"decodio_{frequency}_{int(detected_at.timestamp())}",
+                timestamp=detected_at,
+                frequency_hz=frequency,
+                center_frequency_hz=frequency,
+                bandwidth_hz=bandwidth_hz,
+                power_dbm=power_level,
+                modulation=modulation,
+                confidence=confidence if confidence is not None else 0.5,
+                latitude=latitude,
+                longitude=longitude,
+                doa_deg=doa_deg,
+                device_type="DECODIO",
+                data_source="DECODIO",
+                signal_status="ACTIVE",
+                first_seen=detected_at,
+                last_seen=detected_at
+            )
+            session.add(record)
+            await session.commit()
+            await session.refresh(record)
+            
+            # Broadcast the new signal record over WebSocket so the UI table updates instantly
+            try:
+                from app.services.signal_control_service import signal_stream_hub
+                from app.schemas import SignalAnalyzerResponse
+                response_data = SignalAnalyzerResponse.model_validate(record).model_dump(mode="json")
+                ws_payload = {
+                    "type": "signal_record",
+                    "record": response_data
+                }
+                await signal_stream_hub.broadcast(ws_payload)
+            except Exception as ws_exc:
+                logger.debug(f"Failed to broadcast decodio signal record: {ws_exc}")
+
 
     def health(self) -> DecodioConnectionHealth:
         transport_health = self.transport.health()

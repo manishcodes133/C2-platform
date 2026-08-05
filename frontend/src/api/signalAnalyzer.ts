@@ -3,6 +3,7 @@ import api from "./axios";
 export interface LiveConnectRequest {
   host?: string;
   port?: number;
+  connection_type?: string;
 }
 
 export const startSignalStream = () => api.post("/signal/stream/start");
@@ -14,8 +15,15 @@ export const liveConnect = (payload: LiveConnectRequest = {}) => api.post("/sign
 export const liveDisconnect = () => api.post("/signal/live/disconnect");
 export const authenticateOperatorForSignalAnalyzer = (payload: { operator_id: number }) =>
   api.post("/signal/analyzer/authenticate", payload);
+export const getDecodioConfig = () => api.get<{
+  enabled: boolean;
+  host: string;
+  port: number;
+}>("/decodio/config");
+
 export const uploadWavFile = (file: File) => {
   const formData = new FormData();
   formData.append("file", file);
   return api.post("/signal/upload", formData);
 };
+

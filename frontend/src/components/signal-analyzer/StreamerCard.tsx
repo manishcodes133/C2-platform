@@ -234,9 +234,19 @@ function LiveTab({
 }) {
   const { theme } = useTheme();
   const [liveState, setLiveState] = useState<LiveState>("idle");
-  const [ip, setIp] = useState("192.168.3.204");
-  const [port, setPort] = useState("12345");
+  const [ip, setIp] = useState("");
+  const [port, setPort] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    signalAnalyzerApi.getDecodioConfig()
+      .then((res) => {
+        if (res.data?.host) setIp(res.data.host);
+        if (res.data?.port) setPort(String(res.data.port));
+      })
+      .catch(() => { });
+  }, []);
+
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const isExplicitStopRef = useRef(false);
@@ -359,7 +369,7 @@ function LiveTab({
     reconnectAttemptsRef.current = 0;
 
     try {
-      await signalAnalyzerApi.liveConnect({ host: ip, port: Number(port) });
+      await signalAnalyzerApi.liveConnect({ host: ip, port: Number(port), connection_type: "decodio" });
       connectWebSocket();
     } catch (err) {
       setError("Unable to connect live device to backend.");
@@ -1268,7 +1278,7 @@ export default function StreamerCard({
   const streamTableColumns = useMemo(() => [], []);
 
   const TABS: { key: "live" | "wav" | "streamer"; label: string }[] = [
-    { key: "live", label: "Live" },
+    // { key: "live", label: "Live" },
     { key: "wav", label: "WAV File" },
     { key: "streamer", label: "Streamer" },
   ];
@@ -1359,7 +1369,7 @@ export default function StreamerCard({
 
           {/* Tab Content */}
           <div style={{ minHeight: 0 }}>
-            {activeTab === "live" && (
+            {/* {activeTab === "live" && (
               <LiveTab
                 onChunk={handleChunk}
                 onSpectrumUpdate={onSpectrumUpdate}
@@ -1368,7 +1378,7 @@ export default function StreamerCard({
                 disabled={!canOperate || (activeSource !== "idle" && activeSource !== "live")}
                 onWebSocketMessage={onWebSocketMessage}
               />
-            )}
+            )} */}
             {activeTab === "wav" && (
               <WavTab
                 onChunk={handleChunk}

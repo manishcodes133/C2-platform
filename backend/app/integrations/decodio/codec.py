@@ -40,12 +40,22 @@ class DecodioFramer:
                         frames.append(frame)
                         continue
 
-            # 2. Delimiter scanning fallback for JSON control messages (b"\xFE\xFF")
-            idx = self._buffer.find(DELIMITER)
+            # 2. Delimiter scanning fallback for JSON control messages
+            idx = self._buffer.find(b"\xFE\xFF")
+            delimiter_len = 2
+
+            if idx < 0:
+                idx = self._buffer.find(b"\xFE")
+                if idx >= 0:
+                    if idx == len(self._buffer) - 1:
+                        break  # Wait for next byte to see if it's \xFF
+                    delimiter_len = 1
+
             if idx < 0:
                 break
+
             frame = bytes(self._buffer[:idx])
-            del self._buffer[: idx + len(DELIMITER)]
+            del self._buffer[: idx + delimiter_len]
             if frame:
                 frames.append(frame)
 

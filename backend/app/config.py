@@ -70,15 +70,15 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
 
     # ── Decodio ───────────────────────────────────────────────────────────
-    DECODIO_ENABLED: bool = True
-    DECODIO_HOST: str = "192.168.1.14"
-    DECODIO_PORT: int = 12346
-    DECODIO_CONNECT_TIMEOUT_SECONDS: float = 5.0
-    DECODIO_READ_TIMEOUT_SECONDS: float = 45.0
-    DECODIO_HEARTBEAT_INTERVAL_SECONDS: int = 15
-    DECODIO_ACK_TIMEOUT_SECONDS: float = 8.0
-    DECODIO_RECONNECT_MAX_SECONDS: int = 60
-    DECODIO_EXECUTABLE_PATH: str = "C:\\Users\\Admin\\Desktop\\Decodio 1.15.0 BETA04\\Decodio.exe"
+    # DECODIO_ENABLED: bool = True
+    # DECODIO_HOST: str = "192.168.2.213"
+    # DECODIO_PORT: int = 12346
+    # DECODIO_CONNECT_TIMEOUT_SECONDS: float = 5.0
+    # DECODIO_READ_TIMEOUT_SECONDS: float = 45.0
+    # DECODIO_HEARTBEAT_INTERVAL_SECONDS: int = 15
+    # DECODIO_ACK_TIMEOUT_SECONDS: float = 8.0
+    # DECODIO_RECONNECT_MAX_SECONDS: int = 60
+    # DECODIO_EXECUTABLE_PATH: str = "C:\\Users\\Admin\\Desktop\\Decodio 1.15.0 BETA04\\Decodio.exe"
 
     # ── TCP listener ──────────────────────────────────────────────────────
     bootstrap_servers: bool = True

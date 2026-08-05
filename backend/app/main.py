@@ -27,6 +27,7 @@ from sqlalchemy import text
 import app.models
 import app.models_tracking  # register tracking tables
 import app.models_jammer  # register jammer EW tables
+import app.modules.vms.models  # register VMS models (VMSCameraEvent, etc.)
 from app.config import settings
 from app.core.app_lifecycle import (
     initialize_runtime_services,
