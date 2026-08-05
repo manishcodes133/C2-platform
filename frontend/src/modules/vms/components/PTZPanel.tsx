@@ -50,7 +50,7 @@ export default function PTZPanel({
     presets,
     loading,
     error,
-  } = usePTZ(camera.id);
+  } = usePTZ(camera.id, camera.provider);
 
   // Update selected preset when presets load
   useEffect(() => {

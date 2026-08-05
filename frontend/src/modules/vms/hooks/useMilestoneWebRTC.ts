@@ -18,6 +18,39 @@
 
 import { useState, useCallback, useRef, useEffect } from "react";
 
+const PTZ_CHANNEL_LABEL = "commands";
+const PTZ_CHANNEL_PROTOCOL = "videoos-commands";
+
+const milestonePtzChannels = new Map<string, RTCDataChannel>();
+const milestonePendingDirections = new Map<string, string>();
+
+function buildPtzCommand(direction: string): string {
+  return JSON.stringify({
+    ApiVersion: "1.0",
+    type: "request",
+    method: "ptzMove",
+    params: { direction },
+  });
+}
+
+export function sendMilestonePtzCommand(
+  cameraId: string,
+  direction: string
+): "sent" | "queued" | "unavailable" {
+  const channel = milestonePtzChannels.get(cameraId);
+  if (channel && channel.readyState === "open") {
+    channel.send(buildPtzCommand(direction));
+    return "sent";
+  }
+
+  if (channel && channel.readyState === "connecting") {
+    milestonePendingDirections.set(cameraId, direction);
+    return "queued";
+  }
+
+  return "unavailable";
+}
+
 export type MilestoneWebRTCStatus =
   | "idle"
   | "connecting"
@@ -157,11 +190,21 @@ export function useMilestoneWebRTC(
   const sessionIdRef = useRef<string>("");
   const manualDisconnect = useRef(false);
   const pendingIce = useRef<RTCIceCandidate[]>([]);
+  const commandChannelRef = useRef<RTCDataChannel | null>(null);
 
   const cleanup = useCallback(() => {
     abortRef.current?.abort();
     if (timerRef.current) clearTimeout(timerRef.current);
     if (iceTimerRef.current) clearTimeout(iceTimerRef.current);
+
+    if (commandChannelRef.current) {
+      commandChannelRef.current.close();
+      if (milestonePtzChannels.get(cameraId) === commandChannelRef.current) {
+        milestonePtzChannels.delete(cameraId);
+      }
+      commandChannelRef.current = null;
+    }
+    milestonePendingDirections.delete(cameraId);
 
     pcRef.current?.close();
     pcRef.current = null;
@@ -200,6 +243,33 @@ export function useMilestoneWebRTC(
       // ── Step 2: Set up RTCPeerConnection ─────────────────────────────────
       const pc = new RTCPeerConnection({ iceServers });
       pcRef.current = pc;
+
+      const commandChannel = pc.createDataChannel(PTZ_CHANNEL_LABEL, {
+        protocol: PTZ_CHANNEL_PROTOCOL,
+      });
+      commandChannelRef.current = commandChannel;
+      milestonePtzChannels.set(cameraId, commandChannel);
+
+      commandChannel.onopen = () => {
+        console.log("PTZ command channel open");
+        const pendingDirection = milestonePendingDirections.get(cameraId);
+        if (pendingDirection) {
+          try {
+            commandChannel.send(buildPtzCommand(pendingDirection));
+          } catch {
+            // Keep starter behavior: best-effort flush on open.
+          }
+          milestonePendingDirections.delete(cameraId);
+        }
+      };
+      commandChannel.onerror = () => {
+        console.warn("PTZ command channel error");
+      };
+      commandChannel.onclose = () => {
+        if (milestonePtzChannels.get(cameraId) === commandChannel) {
+          milestonePtzChannels.delete(cameraId);
+        }
+      };
 
       pc.addTransceiver("video", { direction: "recvonly" });
       pc.addTransceiver("audio", { direction: "recvonly" });
