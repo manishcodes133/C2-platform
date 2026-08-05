@@ -69,6 +69,7 @@ class AlarmService:
         severity: str | None = None,
         category: str | None = None,
         device_id: UUID | None = None,
+        unit_ids: list[int] | None = None,
         search: str | None = None,
         since: datetime | None = None,
         until: datetime | None = None,
@@ -95,6 +96,12 @@ class AlarmService:
                     PIDSDevice.name.ilike(f"%{search}%")
                 )
             )
+        elif unit_ids is not None:
+            stmt = stmt.join(PIDSDevice, PIDSAlarm.device_id == PIDSDevice.id)
+
+        if unit_ids is not None:
+            conditions.append(PIDSDevice.network_manager_id.in_(unit_ids))
+
         if conditions:
             stmt = stmt.where(*conditions)
 
@@ -223,14 +230,16 @@ class AlarmService:
         ).scalars().all()
         return [AlarmEventRead.model_validate(r) for r in rows]
 
-    async def recent_global_history(self, limit: int = 20) -> list[GlobalAlarmEventRead]:
+    async def recent_global_history(self, limit: int = 20, unit_ids: list[int] | None = None) -> list[GlobalAlarmEventRead]:
         stmt = (
             select(PIDSAlarmHistory, PIDSAlarm, PIDSDevice)
             .join(PIDSAlarm, PIDSAlarm.id == PIDSAlarmHistory.alarm_id)
             .join(PIDSDevice, PIDSDevice.id == PIDSAlarm.device_id)
             .order_by(PIDSAlarmHistory.at.desc())
-            .limit(limit)
         )
+        if unit_ids is not None:
+            stmt = stmt.where(PIDSDevice.network_manager_id.in_(unit_ids))
+        stmt = stmt.limit(limit)
         rows = (await self.db.execute(stmt)).all()
         return [
             GlobalAlarmEventRead(
@@ -249,12 +258,11 @@ class AlarmService:
             for history, alarm, device in rows
         ]
 
-    async def severity_breakdown(self) -> dict[str, int]:
-        rows = (
-            await self.db.execute(
-                select(PIDSAlarm.severity, func.count(PIDSAlarm.id))
-                .where(PIDSAlarm.status == "ACTIVE")
-                .group_by(PIDSAlarm.severity)
-            )
-        ).all()
+    async def severity_breakdown(self, unit_ids: list[int] | None = None) -> dict[str, int]:
+        stmt = select(PIDSAlarm.severity, func.count(PIDSAlarm.id)).where(PIDSAlarm.status == "ACTIVE")
+        if unit_ids is not None:
+            stmt = stmt.join(PIDSDevice, PIDSAlarm.device_id == PIDSDevice.id).where(PIDSDevice.network_manager_id.in_(unit_ids))
+        stmt = stmt.group_by(PIDSAlarm.severity)
+        
+        rows = (await self.db.execute(stmt)).all()
         return {sev: int(cnt) for sev, cnt in rows}

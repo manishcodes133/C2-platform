@@ -27,6 +27,7 @@ class DeviceService:
         model: str | None = None,
         family: str | None = None,
         zone_id: UUID | None = None,
+        unit_ids: list[int] | None = None,
     ) -> DeviceListResponse:
         conditions = []
         if search:
@@ -40,6 +41,8 @@ class DeviceService:
             conditions.append(PIDSDevice.family == family)
         if zone_id is not None:
             conditions.append(PIDSDevice.zone_id == zone_id)
+        if unit_ids is not None:
+            conditions.append(PIDSDevice.network_manager_id.in_(unit_ids))
 
         base = select(PIDSDevice)
         if conditions:

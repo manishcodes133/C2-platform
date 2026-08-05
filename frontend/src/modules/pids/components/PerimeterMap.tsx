@@ -8,14 +8,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import L, { LatLngExpression } from "leaflet";
 import {
-  MapContainer,
   Marker,
   Popup,
-  TileLayer,
   useMap,
-  ZoomControl,
 } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
+
+import MapView from "../../../components/MapView";
 
 import type { PIDSDevice, PIDSAlarm } from "../api";
 import { useZoneConfiguration } from "../hooks/useZoneConfiguration";
@@ -25,7 +24,8 @@ import ZoneLabelRenderer from "./layers/ZoneLabelRenderer";
 import TopologyLegend from "./layers/TopologyLegend";
 import TopologyDebugControl, { TopologyDebugOptions } from "./layers/TopologyDebugControl";
 import AlarmRenderer from "./layers/AlarmRenderer";
-import { matchAlarmToTopology } from "../utils/alarmGisMatcher";
+import { matchAlarmToTopology, enrichAlarmWithTopologyCoords } from "../utils/alarmGisMatcher";
+import type { AssetRecord } from "../../../api/assets";
 
 import { usePIDSStore } from "../store/pidsStore";
 
@@ -171,13 +171,24 @@ export default function PerimeterMap({
 }: Props) {
   const { alarmUI, setAlarmUI, mapResetTrigger } = usePIDSStore();
   
+  const selectedPidsAssetIds = usePIDSStore((s) => s.selectedPidsAssetIds);
+  const { config, isLoading: isConfigLoading } = useZoneConfiguration(selectedPidsAssetIds);
+
+  // Enrich alarms with interpolated GIS coordinates if native GPS is missing (e.g., FlexZone)
+  const enrichedAlarms = useMemo(() => {
+    return alarms.map(alarm => {
+      const device = devices.find(d => d.id === alarm.device_id);
+      return enrichAlarmWithTopologyCoords(alarm, config, device?.asset_id);
+    });
+  }, [alarms, config, devices]);
+
   // Find focused alarm strictly from active UI state
   const focusedAlarm = useMemo(() => {
     if (!alarmUI.focusedAlarmId) return null;
-    return alarms.find(a => a.id === alarmUI.focusedAlarmId) || null;
-  }, [alarms, alarmUI.focusedAlarmId]);
-  // Hook to fetch and hold the map config state
-  const { config, isLoading: isConfigLoading } = useZoneConfiguration();
+    return enrichedAlarms.find(a => a.id === alarmUI.focusedAlarmId) || null;
+  }, [enrichedAlarms, alarmUI.focusedAlarmId]);
+  
+
 
   // Topology Debug State
   const [debugOptions, setDebugOptions] = useState<TopologyDebugOptions>({
@@ -188,7 +199,8 @@ export default function PerimeterMap({
   // Compute GIS match when an alarm is selected
   const gisMatch = useMemo(() => {
     if (focusedAlarm && config?.meta?.is_active) {
-      const match = matchAlarmToTopology(focusedAlarm, config);
+      const device = devices.find(d => d.id === focusedAlarm.device_id);
+      const match = matchAlarmToTopology(focusedAlarm, config, device?.asset_id);
       console.log(`[ALARM MATCH] Alarm: ${focusedAlarm.id} | Match: ${match.status} | Reason: ${match.message || "Valid Match"}`);
       return match;
     }
@@ -197,18 +209,22 @@ export default function PerimeterMap({
 
   const highlightedPathId = gisMatch?.path?.id || null;
 
+  const mappedAssets = useMemo(() => {
+    return devices
+      .filter(d => d.latitude != null && d.longitude != null)
+      .map(d => ({
+        id: d.id,
+        name: d.name,
+        type: "PIDS_NODE",
+        status: d.status,
+        latitude: d.latitude!,
+        longitude: d.longitude!
+      })) as AssetRecord[];
+  }, [devices]);
 
   return (
     <div style={{ position: "relative", width: "100%", height: "100%" }}>
-      <MapContainer
-        center={DEFAULT_CENTER}
-        zoom={DEFAULT_ZOOM}
-        zoomControl={false}
-        style={{ height: "100%", width: "100%" }}
-      >
-        <TileLayer url={BASEMAP} />
-        <ZoomControl position="topright" />
-        
+      <MapView mapHeight="100%" assets={mappedAssets} hideToolbar={true}>
         {/* Fit prioritizing topology if available, else devices */}
         {config && config.meta && config.meta.is_active ? (
           <FitToTopology config={config} />
@@ -256,7 +272,7 @@ export default function PerimeterMap({
         )}
 
         <AlarmRenderer 
-          alarms={alarms}
+          alarms={enrichedAlarms}
           focusedAlarmId={alarmUI.focusedAlarmId}
           showAllAlarms={alarmUI.showAllAlarms}
           onAlarmSelect={(alarm) => {
@@ -270,7 +286,7 @@ export default function PerimeterMap({
         />
 
 
-      </MapContainer>
+      </MapView>
 
 
 

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useTheme } from "../../context/ThemeContext";
 import { VehicleWithTrail } from "../../hooks/useVehicleLiveData";
 import { getVehicleStatus, formatRefreshTime } from "./utils";
@@ -9,7 +10,7 @@ type Props = {
   loading: boolean;
 };
 
-export default function VehicleTrackingHeader({ vehicles, lastRefresh, loading }: Props) {
+export default memo(function VehicleTrackingHeader({ vehicles, lastRefresh, loading }: Props) {
   const { theme } = useTheme();
 
   const online = vehicles.filter((v) => v.online).length;
@@ -76,4 +77,4 @@ export default function VehicleTrackingHeader({ vehicles, lastRefresh, loading }
       <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
     </div>
   );
-}
+});

@@ -43,8 +43,7 @@ const DFContext = createContext<DFState | null>(null);
 
 const MAX_PER_SYSTEM = 200;
 const WS_URL = "ws://localhost:8000/ws/rf";
-const RF_STALE_TIMEOUT_MS = 2000; 
- 
+const RF_STALE_TIMEOUT_MS = 2000;
 
 // ── Provider ──────────────────────────────────────────────────────────────────
 
@@ -56,42 +55,73 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
 
   const wsRef      = useRef<WebSocket | null>(null);
   const retryRef   = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingRef = useRef<RFRecord[]>([]);
-  const flushRef   = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingRef = useRef<Record<string, RFRecord>>({});
+  const schedulerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // ── Debounced flush — batch state updates every 150ms ─────────────────────
+  // ── Fixed flush scheduler — publish latest packets to React state ─────────
   const flush = useCallback(() => {
-    if (!pendingRef.current.length) return;
-    const batch = pendingRef.current.splice(0);
+    const pendingKeys = Object.keys(pendingRef.current);
+    if (pendingKeys.length === 0) return;
+
+    // Extract all latest packets and clear the buffer immediately
+    const latestPackets = Object.values(pendingRef.current);
+    pendingRef.current = {};
 
     setRfData((prev) => {
+      let changed = false;
       const next = { ...prev };
       const newIds: string[] = [];
 
-      batch.forEach((rec) => {
+      latestPackets.forEach((rec) => {
         const sid = rec.system_id;
-        if (!next[sid]) { next[sid] = []; newIds.push(sid); }
-        const arr = [...next[sid]];
+        
+        if (!next[sid]) { 
+          next[sid] = []; 
+          newIds.push(sid); 
+        }
+        
+        const arr = next[sid];
 
         if (rec.status === "OBSOLETE") {
-          next[sid] = arr.filter((r) => r.id !== rec.id);
+          const filtered = arr.filter((r) => r.id !== rec.id);
+          if (filtered.length !== arr.length) {
+            next[sid] = filtered;
+            changed = true;
+          }
         } else {
-          const idx = arr.findIndex((r) => r.id === rec.id);
-          if (idx !== -1) arr[idx] = rec;
-          else arr.unshift(rec);
-          next[sid] = arr.slice(0, MAX_PER_SYSTEM);
+          const currentLatest = arr[0];
+          
+          if (
+            currentLatest &&
+            currentLatest.doa === rec.doa &&
+            currentLatest.power === rec.power &&
+            currentLatest.status === rec.status &&
+            currentLatest.lat === rec.lat &&
+            currentLatest.lon === rec.lon
+          ) {
+            // Visual state is identical. 
+            // Mutate the timestamp directly to keep the 2-second timeout alive,
+            // but skip updating React state to save huge GC/render pauses.
+            currentLatest.timestamp = rec.timestamp;
+          } else {
+            // Genuine visual change. Update state.
+            const newArr = [...arr];
+            newArr.unshift(rec);
+            next[sid] = newArr.slice(0, MAX_PER_SYSTEM);
+            changed = true;
+          }
         }
       });
 
       if (newIds.length) {
-        setSystemIds((prev) => {
-          const s = new Set(prev);
+        setSystemIds((prevIds) => {
+          const s = new Set(prevIds);
           newIds.forEach((id) => s.add(id));
           return [...s].sort();
         });
       }
 
-      return next;
+      return changed ? next : prev;
     });
   }, []);
 
@@ -158,11 +188,8 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
             // timestamp: det.timestamp ?? new Date().toISOString(),
             timestamp: new Date().toISOString(),
           };
-          pendingRef.current.push(rec);
+          pendingRef.current[rec.system_id] = rec;
         });
-
-        if (flushRef.current) clearTimeout(flushRef.current);
-        flushRef.current = setTimeout(flush, 150);
       } catch { /* ignore top-level parse errors */ }
     };
 
@@ -175,12 +202,16 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     connect();
+    
+    // Start fixed interval scheduler (e.g., 50ms for 20 FPS)
+    schedulerRef.current = setInterval(flush, 50);
+
     return () => {
       wsRef.current?.close();
       if (retryRef.current) clearTimeout(retryRef.current);
-      if (flushRef.current) clearTimeout(flushRef.current);
+      if (schedulerRef.current) clearInterval(schedulerRef.current);
     };
-  }, [connect]);
+  }, [connect, flush]);
 
   // ── Staleness cleanup interval ──────────────────────────────────────────────
   useEffect(() => {
@@ -189,7 +220,7 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
         const now = Date.now();
         let changed = false;
         const next = { ...prev };
- 
+
         for (const [sid, arr] of Object.entries(next)) {
           if (arr.length > 0) {
             const lastTimestamp = new Date(arr[0].timestamp!).getTime();
@@ -199,11 +230,11 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
             }
           }
         }
- 
+
         return changed ? next : prev;
       });
     }, 1000);
- 
+
     return () => clearInterval(interval);
   }, []);
 

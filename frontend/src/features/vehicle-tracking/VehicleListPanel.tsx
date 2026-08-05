@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, memo } from "react";
 import { VehicleWithTrail } from "../../hooks/useVehicleLiveData";
 import { useTheme } from "../../context/ThemeContext";
 import VehicleCard from "./VehicleCard";
@@ -23,7 +23,7 @@ const GROUP_ORDER = [
   "VEHICLE_CONVOY",
 ];
 
-export default function VehicleListPanel({
+export default memo(function VehicleListPanel({
   vehicles, selectedId, onSelect,
   search, onSearchChange, filter, onFilterChange,
 }: Props) {
@@ -134,4 +134,4 @@ export default function VehicleListPanel({
       </div>
     </div>
   );
-}
+});

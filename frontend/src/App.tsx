@@ -1,7 +1,10 @@
 import { Suspense, lazy } from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
 import ProtectedRoute from "./routes/ProtectedRoute";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import AppLayoutRoute from "./components/layout/AppLayoutRoute";
+
+// ─── Lazy-loaded page components ─────────────────────────────────────────────
 
 const LoginPage = lazy(() => import("./pages/LoginPage"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
@@ -45,25 +48,21 @@ const AlertDashboard = lazy(() => import("./features/alertPanel/pages/AlertDashb
 const ReportingDashboard = lazy(
   () => import("./features/reporting/pages/ReportingDashboard")
 );
-
-
 const CreateReportPage = lazy(
   () => import("./features/reporting/pages/CreateReportPage")
 );
-
 const ReportPreviewPage = lazy(
   () => import("./features/reporting/pages/ReportPreviewPage")
 );
-
 const ReportSuccessPage = lazy(
   () => import("./features/reporting/pages/ReportSuccessPage")
 );
 
+// ─── Fallbacks ───────────────────────────────────────────────────────────────
 
 function RouteFallback() {
   return <div style={{ minHeight: "100vh", background: "#071120" }} />;
 }
-
 
 function FallbackRedirect() {
   const { user } = useAuth();
@@ -90,12 +89,16 @@ function FallbackRedirect() {
   return <Navigate to="/operator/map" replace />;
 }
 
+// ─── Global listeners ────────────────────────────────────────────────────────
+
 import { useAlertSocket } from "./features/alertPanel/hooks/useAlertSocket";
 
 function GlobalAlertSocketListener() {
   useAlertSocket();
   return null;
 }
+
+// ─── App ─────────────────────────────────────────────────────────────────────
 
 export default function App() {
   return (
@@ -104,394 +107,18 @@ export default function App() {
         <GlobalAlertSocketListener />
         <Suspense fallback={<RouteFallback />}>
           <Routes>
+            {/* ── Public routes (no layout) ── */}
             <Route path="/" element={<Navigate to="/login" replace />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/forbidden" element={<ForbiddenPage />} />
 
-            <Route
-              path="/admin"
-              element={
-                <ProtectedRoute requiredRoles={["ADMIN"]}>
-                  <Navigate to="/admin/command-center" replace />
-                </ProtectedRoute>
-              }
-            />
+            {/* ── Multi-monitor dedicated screens (no layout, no auth) ── */}
+            <Route path="/screen/radar"  element={<RadarScreen />} />
+            <Route path="/screen/map"    element={<MapScreen />} />
+            <Route path="/screen/events" element={<EventsScreen />} />
+            <Route path="/screen/threat" element={<ThreatScreen />} />
 
-            <Route
-              path="/admin/command-center"
-              element={
-                <ProtectedRoute requiredRoles={["ADMIN"]}>
-                  <AdminCommandCenterPage />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/admin/overview"
-              element={
-                <ProtectedRoute requiredRoles={["ADMIN"]}>
-                  <AdminDashboard />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin/users"
-              element={
-                <ProtectedRoute requiredRoles={["ADMIN"]}>
-                  <UserManagement />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/admin/assets"
-              element={
-                <ProtectedRoute requiredRoles={["ADMIN"]}>
-                  <AssetsManagementPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin/geospatial"
-              element={
-                <ProtectedRoute requiredRoles={["ADMIN"]}>
-                  <GeospatialSourcesPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin/geofences"
-              element={
-                <ProtectedRoute requiredRoles={["ADMIN"]}>
-                  <GeofenceManagementPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/vms/dashboard"
-              element={
-                 <ProtectedRoute requiredRoles={["ADMIN", "OPERATOR"]}>
-                  <VMSDashboardPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/vms/playback"
-              element={
-                 <ProtectedRoute requiredRoles={["ADMIN", "OPERATOR"]}>
-                  <VMSPlaybackPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/vms/diagnostics"
-              element={
-                 <ProtectedRoute requiredRoles={["ADMIN"]}>
-                  <VMSDiagnosticsPage />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/pids"
-              element={
-                <ProtectedRoute requiredRoles={["ADMIN", "OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                  <PIDSWorkspacePage />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/operator"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]} >
-                  <Navigate to="/operator/map" />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/operator/command-center"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
-                  <OperatorCommandCenterPage />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-  path="/operator/dashboard"
-  element={
-    <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
-      <AlertOverviewDashboard />
-    </ProtectedRoute>
-  }
-/>
-            <Route
-              path="/operator/simulation"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
-                  <OperatorUnifiedDashboardPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/operator/sms"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
-                  <OperatorSMSPage />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/operator/interception"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
-                  <Navigate to="/operator/command-center?section=interception" replace />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/operator/map"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                  <OperatorMapPage />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/operator/electric-fence"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
-                  <ElectricFencePage />
-                </ProtectedRoute>
-              }
-            />
-
-            {/* <Route
-              path="/operator/alerts"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                  <Navigate to="/operator/command-center?section=alerts" replace />
-                </ProtectedRoute>
-              }
-            /> */}
-
-            <Route
-  path="/operator/alerts"
-  element={
-    <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-      <AlertDashboard />
-    </ProtectedRoute>
-  }
-/>
-
-<Route
-  path="/admin/alerts"
-  element={
-    <ProtectedRoute requiredRoles={["ADMIN"]}>
-      <AlertDashboard />
-    </ProtectedRoute>
-  }
-/>
-
-
-
-<Route
-  path="/operator/reporting"
-  element={
-    <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-      <ReportingDashboard />
-    </ProtectedRoute>
-  }
-/>
-
-<Route
-  path="/operator/reporting/create"
-  element={
-    <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-      <CreateReportPage />
-    </ProtectedRoute>
-  }
-/>
-
-<Route
-  path="/admin/reporting"
-  element={
-    <ProtectedRoute requiredRoles={["ADMIN"]}>
-      <ReportingDashboard />
-    </ProtectedRoute>
-  }
-/>
-
-<Route
-  path="/admin/reporting/create"
-  element={
-    <ProtectedRoute requiredRoles={["ADMIN"]}>
-      <CreateReportPage />
-    </ProtectedRoute>
-  }
-/>
-
-<Route
-  path="/operator/reporting/preview"
-  element={
-    <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-      <ReportPreviewPage />
-    </ProtectedRoute>
-  }
-/>
-
-<Route
-  path="/operator/reporting/success"
-  element={
-    <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-      <ReportSuccessPage />
-    </ProtectedRoute>
-  }
-/>
-
-
-
-            <Route
-              path="/operator/tcp-client"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                  <OperatorTcpClientPage />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/operator/signal-analyzer"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                  <OperatorSignalAnalyzerPage />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/operator/signal-view"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                  <OperatorSignalView />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/operator/simulation-testing"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                  <Navigate to="/operator/command-center?section=validation" replace />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/operator/tcpclient"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                  <Navigate to="/operator/tcp-client" replace />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/reports"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                  <ReportingCenterPage initialSection="reports" allowPlanning={false} />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/planning"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                  <ReportingCenterPage initialSection="planning" allowPlanning={true} />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/crfs/live"
-              element={
-                <ProtectedRoute requiredPermission="crfs:read">
-                  <CrfsLivePage />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/jammer/control"
-              element={
-                <ProtectedRoute requiredPermission="jammer:write">
-                  <JammerControlPage />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/cellular/interception"
-              element={
-                <ProtectedRoute requiredPermission="crfs:read">
-                  <TelecomIntelligencePage />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/telecom/intelligence"
-              element={
-                <ProtectedRoute requiredPermission="crfs:read">
-                  <TelecomIntelligencePage />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/operator/df-intelligence"
-              element={
-                <ProtectedRoute requiredPermission="crfs:read">
-                  <DFIntelligencePage />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/operator/decodio/device-selector"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                  <DeviceSelectorPage />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/operator/df-intelligence"
-              element={
-                <ProtectedRoute requiredPermission="crfs:read">
-                  <DFIntelligencePage />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/operator/vehicle-tracking"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                  <VehicleTrackingPage />
-                </ProtectedRoute>
-              }
-            />
-
-            {/* Radar System — primary route */}
+            {/* ── Full-screen modules (no AppLayout — self-contained) ── */}
             <Route
               path="/operator/radar"
               element={
@@ -500,8 +127,6 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
-
-            {/* Jammer EW Control System */}
             <Route
               path="/operator/jammer"
               element={
@@ -511,23 +136,358 @@ export default function App() {
               }
             />
 
-            {/* Legacy redirects — keep old URLs working */}
-            <Route path="/operator/anti-drone"   element={<Navigate to="/operator/radar" replace />} />
-            <Route path="/operator/tactical-radar" element={<Navigate to="/operator/radar" replace />} />
-            <Route path="/operator/tracking"     element={<Navigate to="/operator/radar" replace />} />
-            <Route path="/operator/fusion"       element={<Navigate to="/operator/radar" replace />} />
+            {/* ── Layout routes — AppLayout stays mounted, only content swaps ── */}
+            <Route element={<AppLayoutRoute />}>
+              {/* Admin routes */}
+              <Route
+                path="/admin"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <Navigate to="/admin/command-center" replace />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/command-center"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <AdminCommandCenterPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/overview"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <AdminDashboard />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/users"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <UserManagement />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/assets"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <AssetsManagementPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/geospatial"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <GeospatialSourcesPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/geofences"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <GeofenceManagementPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/alerts"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <AlertDashboard />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/reporting"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <ReportingDashboard />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/reporting/create"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <CreateReportPage />
+                  </ProtectedRoute>
+                }
+              />
 
+              {/* VMS routes */}
+              <Route
+                path="/vms/dashboard"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN", "OPERATOR"]}>
+                    <VMSDashboardPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/vms/playback"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN", "OPERATOR"]}>
+                    <VMSPlaybackPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/vms/diagnostics"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <VMSDiagnosticsPage />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* PIDS */}
+              <Route
+                path="/pids"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN", "OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <PIDSWorkspacePage />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Operator routes */}
+              <Route
+                path="/operator"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+                    <Navigate to="/operator/map" />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/command-center"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+                    <OperatorCommandCenterPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/dashboard"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+                    <AlertOverviewDashboard />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/simulation"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+                    <OperatorUnifiedDashboardPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/sms"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+                    <OperatorSMSPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/interception"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+                    <Navigate to="/operator/command-center?section=interception" replace />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/map"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <OperatorMapPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/electric-fence"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
+                    <ElectricFencePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/alerts"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <AlertDashboard />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/tcp-client"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <OperatorTcpClientPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/signal-analyzer"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <OperatorSignalAnalyzerPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/signal-view"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <OperatorSignalView />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/simulation-testing"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <Navigate to="/operator/command-center?section=validation" replace />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/tcpclient"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <Navigate to="/operator/tcp-client" replace />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/reports"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <ReportingCenterPage initialSection="reports" allowPlanning={false} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/planning"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <ReportingCenterPage initialSection="planning" allowPlanning={true} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/crfs/live"
+                element={
+                  <ProtectedRoute requiredPermission="crfs:read">
+                    <CrfsLivePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/jammer/control"
+                element={
+                  <ProtectedRoute requiredPermission="jammer:write">
+                    <JammerControlPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/cellular/interception"
+                element={
+                  <ProtectedRoute requiredPermission="crfs:read">
+                    <TelecomIntelligencePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/telecom/intelligence"
+                element={
+                  <ProtectedRoute requiredPermission="crfs:read">
+                    <TelecomIntelligencePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/df-intelligence"
+                element={
+                  <ProtectedRoute requiredPermission="crfs:read">
+                    <DFIntelligencePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/decodio/device-selector"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <DeviceSelectorPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/vehicle-tracking"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <VehicleTrackingPage />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Reporting */}
+              <Route
+                path="/operator/reporting"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <ReportingDashboard />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/reporting/create"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <CreateReportPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/reporting/preview"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <ReportPreviewPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/reporting/success"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <ReportSuccessPage />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Legacy redirects */}
+              <Route path="/operator/anti-drone"     element={<Navigate to="/operator/radar" replace />} />
+              <Route path="/operator/tactical-radar" element={<Navigate to="/operator/radar" replace />} />
+              <Route path="/operator/tracking"       element={<Navigate to="/operator/radar" replace />} />
+              <Route path="/operator/fusion"         element={<Navigate to="/operator/radar" replace />} />
+            </Route>
+
+            {/* Catch-all */}
             <Route path="*" element={<FallbackRedirect />} />
-
-            {/* ── Multi-monitor dedicated screens (no auth required — opened via window.open) ── */}
-            <Route path="/screen/radar"  element={<RadarScreen />} />
-            <Route path="/screen/map"    element={<MapScreen />} />
-            <Route path="/screen/events" element={<EventsScreen />} />
-            <Route path="/screen/threat" element={<ThreatScreen />} />
           </Routes>
         </Suspense>
       </BrowserRouter>
     </AuthProvider>
   );
 }
-

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, memo } from "react";
 import { VehicleWithTrail } from "../../hooks/useVehicleLiveData";
 import { useTheme } from "../../context/ThemeContext";
 import { getVehicleStatus, formatLastSeen } from "./utils";
@@ -10,7 +10,7 @@ type AlertEntry = { id: string; type: "warning" | "danger" | "info"; msg: string
 
 const ALERT_COLORS = { warning: "#FBBF24", danger: "#FF4D4F", info: "#38BDF8" };
 
-export default function VehicleBottomPanel({ vehicles }: Props) {
+export default memo(function VehicleBottomPanel({ vehicles }: Props) {
   const { theme } = useTheme();
 
   const moving = vehicles.filter((v) => getVehicleStatus(v) === "moving").length;
@@ -116,4 +116,4 @@ export default function VehicleBottomPanel({ vehicles }: Props) {
       )}
     </div>
   );
-}
+});

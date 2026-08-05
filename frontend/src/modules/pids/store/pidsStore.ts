@@ -37,6 +37,8 @@ export interface PIDSState {
   // Selection
   selectedDeviceId: string | null;
   setSelectedDeviceId: (id: string | null) => void;
+  selectedPidsAssetIds: string[];
+  setSelectedPidsAssetIds: (ids: string[]) => void;
 
   // Alarm UI State
   alarmUI: AlarmUIState;
@@ -51,7 +53,6 @@ export interface PIDSState {
   setLiveAlarms: (alarms: PIDSAlarm[]) => void;
   pushLiveAlarm: (alarm: PIDSAlarm) => void;
   markAlarmCleared: (alarmId: string) => void;
-  markAlarmAcknowledged: (alarmId: string) => void;
 
   // Timeline
   timelineEvents: PIDSRecentHistoryEvent[];
@@ -84,6 +85,8 @@ export const usePIDSStore = create<PIDSState>()(
     (set) => ({
       selectedDeviceId: null,
       setSelectedDeviceId: (id) => set({ selectedDeviceId: id }),
+      selectedPidsAssetIds: [],
+      setSelectedPidsAssetIds: (ids) => set({ selectedPidsAssetIds: ids }),
 
       alarmUI: {
         focusedAlarmId: null,
@@ -108,18 +111,6 @@ export const usePIDSStore = create<PIDSState>()(
           liveAlarms: s.liveAlarms.map((a) =>
             a.id === alarmId
               ? { ...a, status: "CLEARED", cleared_at: new Date().toISOString() }
-              : a,
-          ),
-        })),
-      markAlarmAcknowledged: (alarmId) =>
-        set((s) => ({
-          liveAlarms: s.liveAlarms.map((a) =>
-            a.id === alarmId
-              ? {
-                  ...a,
-                  status: "ACKNOWLEDGED",
-                  acknowledged_at: new Date().toISOString(),
-                }
               : a,
           ),
         })),

@@ -118,9 +118,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     document.body.style.background = safeTheme.colors.background;
     document.body.style.color = safeTheme.colors.textPrimary;
     document.body.style.fontFamily = safeTheme.typography.fontFamily;
+    document.documentElement.style.colorScheme = isDark ? "dark" : "light";
 
     document.body.style.transition = "all 0.25s ease";
-  }, [safeTheme]);
+  }, [safeTheme, isDark]);
 
   return (
     <ThemeContext.Provider

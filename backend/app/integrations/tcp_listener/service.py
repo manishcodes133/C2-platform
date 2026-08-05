@@ -348,9 +348,9 @@ class TcpListenerService:
             freq = payload.get("freq")
 
             # Filter: allow only 120-140 MHz
-            # if freq is None or not (135 <= float(freq) <= 150):
-            #     print(f"⏭️ Skipping frequency: {freq} MHz")
-            #     return
+            if freq is None or not (425 <= float(freq) <= 435):
+                print(f"⏭️ Skipping frequency: {freq} MHz")
+                return
 
             system_id = payload.get("system_id")
 

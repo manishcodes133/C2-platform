@@ -191,6 +191,8 @@ type Props = {
   /** Highlight/focus support (already used by ElectricFencePage, was missing here) */
   selectedAssetId?: string;
   blinkingAssetId?: string | null;
+  children?: React.ReactNode;
+  hideToolbar?: boolean;
 };
 
 export type JammerControlConfig = {
@@ -1262,242 +1264,241 @@ function DFLines({
   const map = useMap();
   const groupRef = useRef<L.LayerGroup | null>(null);
 
-  const stationsGeometryKey = useMemo(
-    () =>
-      JSON.stringify(
-        stations.map((st) => ({
-          id: st.system_id,
-          lat: st.lat,
-          lon: st.lon,
-          bearing: st.bearing,
-          power: st.power,
-        })),
-      ),
-    [stations],
-  );
+  const stationLayersRef = useRef<Record<string, {
+    solidLine: L.Polyline;
+    mainDashed: L.Polyline | null;
+    fadeSegs: L.Polyline[];
+  }>>({});
 
-  const triangulationGeometryKey = useMemo(
-    () =>
-      triangulation
-        ? JSON.stringify({
-          centroid: triangulation.centroid,
-          intersections: triangulation.intersections,
-          ellipse: triangulation.ellipse,
-        })
-        : "null",
-    [triangulation],
-  );
+  const triangulationLayersRef = useRef<{
+    markers: L.CircleMarker[];
+    ellipse: any | null;
+    polygon: L.Polygon | null;
+  }>({ markers: [], ellipse: null, polygon: null });
 
-  const systemIdsKey = useMemo(() => systemIds.join(","), [systemIds]);
-
+  // 1. Initialize layerGroup once
   useEffect(() => {
-    injectAnim();
-
-    if (groupRef.current) {
-      map.removeLayer(groupRef.current);
-    }
-
     const group = L.layerGroup().addTo(map);
     groupRef.current = group;
+    return () => {
+      map.removeLayer(group);
+      groupRef.current = null;
+    };
+  }, [map]);
 
-    // ONLY DRAW WHEN ENABLED
-    if (showOverlay) {
+  // 2. Sync Station Bearing Lines
+  useEffect(() => {
+    const group = groupRef.current;
+    if (!group) return;
 
-      // -----------------------------------
-      // Bearing Lines
-      // -----------------------------------
+    if (!showOverlay) {
+      Object.values(stationLayersRef.current).forEach(layers => {
+        group.removeLayer(layers.solidLine);
+        if (layers.mainDashed) group.removeLayer(layers.mainDashed);
+        layers.fadeSegs.forEach(seg => group.removeLayer(seg));
+      });
+      stationLayersRef.current = {};
+      return;
+    }
 
-      stations.forEach((st) => {
-        if (isNaN(st.bearing)) return;
+    const currentIds = new Set(stations.map((st) => st.system_id));
 
-        const color = systemColor(st.system_id, systemIds);
+    // Remove stale layers
+    Object.keys(stationLayersRef.current).forEach((sid) => {
+      if (!currentIds.has(sid)) {
+        const layers = stationLayersRef.current[sid];
+        group.removeLayer(layers.solidLine);
+        if (layers.mainDashed) group.removeLayer(layers.mainDashed);
+        layers.fadeSegs.forEach(seg => group.removeLayer(seg));
+        delete stationLayersRef.current[sid];
+      }
+    });
 
-        const pwr = Number.isFinite(st.power) ? Math.max(-120, Math.min(0, st.power)) : -60;
-        const pwrFraction = (pwr + 120) / 120; // 0 at -120 dBm, 1 at 0 dBm
+    // Add or update active layers
+    stations.forEach((st) => {
+      if (isNaN(st.bearing)) return;
+      const color = systemColor(st.system_id, systemIds);
 
-        const latRad = (st.lat * Math.PI) / 180;
-        const metersPerPixel =
-          (156543.033928 * Math.cos(latRad)) / Math.pow(2, map.getZoom() || 13);
-        const solidDistanceM = 180 * metersPerPixel;
+      const pwr = Number.isFinite(st.power) ? Math.max(-120, Math.min(0, st.power)) : -60;
+      const pwrFraction = (pwr + 120) / 120; // 0 at -120 dBm, 1 at 0 dBm
 
-        const minLengthKm = Math.max(30, (solidDistanceM / 1000) + 15);
-        const totalLengthKm = minLengthKm + pwrFraction * (150 - minLengthKm);
-        const totalLengthM = totalLengthKm * 1000;
+      const latRad = (st.lat * Math.PI) / 180;
+      const metersPerPixel = (156543.033928 * Math.cos(latRad)) / Math.pow(2, map.getZoom() || 13);
+      const solidDistanceM = 180 * metersPerPixel;
 
-        // Immutable baseline geometry (150 km) fixed until DOA changes
-        const baselineCoords = getBearingLine(
-          st.lat,
-          st.lon,
-          st.bearing,
-          150,
-        );
-        const style = getBearingStyleFromPower(st.power, 2.5, 0.9);
+      const minLengthKm = Math.max(30, (solidDistanceM / 1000) + 15);
+      const totalLengthKm = minLengthKm + pwrFraction * (150 - minLengthKm);
+      const totalLengthM = totalLengthKm * 1000;
 
-        if (!baselineCoords || baselineCoords.length < 2) return;
-        const startPos = baselineCoords[0];
-        const baselineEnd = baselineCoords[1];
+      const baselineCoords = getBearingLine(st.lat, st.lon, st.bearing, 150);
+      const style = getBearingStyleFromPower(st.power, 2.5, 0.9);
 
-        const splitPoint = destinationPointFromBearing(
-          startPos,
-          st.bearing,
-          solidDistanceM,
-        );
+      if (!baselineCoords || baselineCoords.length < 2) return;
+      const startPos = baselineCoords[0];
+      const baselineEnd = baselineCoords[1];
 
+      const splitPoint = destinationPointFromBearing(startPos, st.bearing, solidDistanceM);
+
+      let layers = stationLayersRef.current[st.system_id];
+
+      if (!layers) {
         const solidLine = L.polyline([startPos, splitPoint], {
-          color,
-          weight: style.weight,
-          opacity: style.opacity,
-          interactive: false,
+          color, weight: style.weight, opacity: style.opacity, interactive: false
         });
-
         solidLine.on("add", () => {
           const el = (solidLine as any)._path as SVGPathElement;
-          if (el) {
-            el.classList.add("df-line");
-          }
+          if (el) el.classList.add("df-line");
         });
         solidLine.addTo(group);
+        
+        layers = { solidLine, mainDashed: null, fadeSegs: [] };
+        stationLayersRef.current[st.system_id] = layers;
+      } else {
+        layers.solidLine.setLatLngs([startPos, splitPoint]);
+        layers.solidLine.setStyle({ color, weight: style.weight, opacity: style.opacity });
+      }
 
-        const interpolateAlongBaseline = (distanceM: number): [number, number] => {
-          if (distanceM <= solidDistanceM) return splitPoint;
-          const fraction = Math.min(
-            1,
-            Math.max(0, (distanceM - solidDistanceM) / (150000 - solidDistanceM)),
-          );
-          return [
-            splitPoint[0] + fraction * (baselineEnd[0] - splitPoint[0]),
-            splitPoint[1] + fraction * (baselineEnd[1] - splitPoint[1]),
-          ];
-        };
+      const interpolateAlongBaseline = (distanceM: number): [number, number] => {
+        if (distanceM <= solidDistanceM) return splitPoint;
+        const fraction = Math.min(1, Math.max(0, (distanceM - solidDistanceM) / (150000 - solidDistanceM)));
+        return [
+          splitPoint[0] + fraction * (baselineEnd[0] - splitPoint[0]),
+          splitPoint[1] + fraction * (baselineEnd[1] - splitPoint[1]),
+        ];
+      };
 
-        if (totalLengthM > solidDistanceM) {
-          const fadeFraction = 0.35; // Final 35% of total length smoothly fades to 0 opacity
-          const fadeStartM = Math.max(
-            solidDistanceM,
-            totalLengthM * (1 - fadeFraction),
-          );
+      if (totalLengthM > solidDistanceM) {
+        const fadeFraction = 0.35;
+        const fadeStartM = Math.max(solidDistanceM, totalLengthM * (1 - fadeFraction));
 
-          if (fadeStartM > solidDistanceM) {
-            const fadeStartPoint = interpolateAlongBaseline(fadeStartM);
-            const mainDashed = L.polyline([splitPoint, fadeStartPoint], {
-              color,
-              weight: style.weight,
-              opacity: style.opacity,
-              dashArray: "8 5",
-              interactive: false,
+        if (fadeStartM > solidDistanceM) {
+          const fadeStartPoint = interpolateAlongBaseline(fadeStartM);
+          if (!layers.mainDashed) {
+            layers.mainDashed = L.polyline([splitPoint, fadeStartPoint], {
+              color, weight: style.weight, opacity: style.opacity, dashArray: "8 5", interactive: false
             });
-            mainDashed.on("add", () => {
-              const el = (mainDashed as any)._path as SVGPathElement;
+            layers.mainDashed.on("add", () => {
+              const el = (layers.mainDashed as any)._path as SVGPathElement;
               if (el) el.classList.add("df-line");
             });
-            mainDashed.addTo(group);
+            layers.mainDashed.addTo(group);
+          } else {
+            layers.mainDashed.setLatLngs([splitPoint, fadeStartPoint]);
+            layers.mainDashed.setStyle({ color, weight: style.weight, opacity: style.opacity });
           }
-
-          const numFadeSegments = 8;
-          for (let i = 0; i < numFadeSegments; i++) {
-            const d1 =
-              fadeStartM + (totalLengthM - fadeStartM) * (i / numFadeSegments);
-            const d2 =
-              fadeStartM +
-              (totalLengthM - fadeStartM) * ((i + 1) / numFadeSegments);
-            const midFraction = (i + 0.5) / numFadeSegments;
-            const segOpacity = style.opacity * (1 - midFraction);
-
-            if (segOpacity <= 0.01) continue;
-
-            const p1 = interpolateAlongBaseline(d1);
-            const p2 = interpolateAlongBaseline(d2);
-
-            const fadeSeg = L.polyline([p1, p2], {
-              color,
-              weight: style.weight,
-              opacity: segOpacity,
-              dashArray: "8 5",
-              interactive: false,
-            });
-            fadeSeg.on("add", () => {
-              const el = (fadeSeg as any)._path as SVGPathElement;
-              if (el) el.classList.add("df-line");
-            });
-            fadeSeg.addTo(group);
-          }
+        } else if (layers.mainDashed) {
+          group.removeLayer(layers.mainDashed);
+          layers.mainDashed = null;
         }
-      });
 
-      // -----------------------------------
-      // Triangulation
-      // -----------------------------------
+        const numFadeSegments = 8;
+        while (layers.fadeSegs.length < numFadeSegments) {
+          const fadeSeg = L.polyline([], { dashArray: "8 5", interactive: false });
+          fadeSeg.on("add", () => {
+            const el = (fadeSeg as any)._path as SVGPathElement;
+            if (el) el.classList.add("df-line");
+          });
+          fadeSeg.addTo(group);
+          layers.fadeSegs.push(fadeSeg);
+        }
 
-      if (triangulation) {
+        for (let i = 0; i < numFadeSegments; i++) {
+          const d1 = fadeStartM + (totalLengthM - fadeStartM) * (i / numFadeSegments);
+          const d2 = fadeStartM + (totalLengthM - fadeStartM) * ((i + 1) / numFadeSegments);
+          const midFraction = (i + 0.5) / numFadeSegments;
+          const segOpacity = style.opacity * (1 - midFraction);
 
-        triangulation.intersections.forEach((pt) => {
+          const fadeSeg = layers.fadeSegs[i];
+          if (segOpacity <= 0.01) {
+            fadeSeg.setLatLngs([]);
+            continue;
+          }
 
-          L.circleMarker([pt.lat, pt.lon], {
-            radius: 6,
-            color: "#facc15",
-            fillColor: "#facc15",
-            fillOpacity: 0.9,
-            weight: 2,
-            interactive: false,
-          })
-            .bindTooltip("RF Intersection")
-            .addTo(group);
-        });
+          const p1 = interpolateAlongBaseline(d1);
+          const p2 = interpolateAlongBaseline(d2);
+          fadeSeg.setLatLngs([p1, p2]);
+          fadeSeg.setStyle({ color, weight: style.weight, opacity: segOpacity });
+        }
+      } else {
+        if (layers.mainDashed) {
+          group.removeLayer(layers.mainDashed);
+          layers.mainDashed = null;
+        }
+        layers.fadeSegs.forEach(seg => seg.setLatLngs([]));
+      }
+    });
+  }, [stations, systemIds, showOverlay, map]);
 
-        const ellipse = triangulation.ellipse;
+  // 3. Sync Triangulation
+  useEffect(() => {
+    const group = groupRef.current;
+    if (!group) return;
 
+    const tLayers = triangulationLayersRef.current;
+
+    if (!showOverlay || !triangulation) {
+      tLayers.markers.forEach(m => group.removeLayer(m));
+      tLayers.markers = [];
+      if (tLayers.ellipse) { group.removeLayer(tLayers.ellipse); tLayers.ellipse = null; }
+      if (tLayers.polygon) { group.removeLayer(tLayers.polygon); tLayers.polygon = null; }
+      return;
+    }
+
+    while (tLayers.markers.length < triangulation.intersections.length) {
+      const m = L.circleMarker([0, 0], {
+        radius: 6, color: "#facc15", fillColor: "#facc15", fillOpacity: 0.9, weight: 2, interactive: false
+      }).bindTooltip("RF Intersection").addTo(group);
+      tLayers.markers.push(m);
+    }
+    while (tLayers.markers.length > triangulation.intersections.length) {
+      const m = tLayers.markers.pop()!;
+      group.removeLayer(m);
+    }
+    triangulation.intersections.forEach((pt, i) => {
+      tLayers.markers[i].setLatLng([pt.lat, pt.lon]);
+    });
+
+    const ellipseParams = triangulation.ellipse;
+    if (!tLayers.ellipse) {
+      // @ts-ignore
+      tLayers.ellipse = L.ellipse(
+        [triangulation.centroid.lat, triangulation.centroid.lon],
+        [ellipseParams.major_axis_m, ellipseParams.minor_axis_m],
+        ellipseParams.angle_deg,
+        { color: "#60a5fa", weight: 1, fillColor: "#60a5fa", fillOpacity: 0.15, dashArray: "12 8", interactive: false }
+      ).addTo(group);
+    } else {
+      // Safely update or recreate the ellipse plugin layer
+      if (typeof tLayers.ellipse.setRadius === 'function') {
+        tLayers.ellipse.setLatLng([triangulation.centroid.lat, triangulation.centroid.lon]);
+        tLayers.ellipse.setRadius([ellipseParams.major_axis_m, ellipseParams.minor_axis_m]);
+        if (typeof tLayers.ellipse.setTilt === 'function') tLayers.ellipse.setTilt(ellipseParams.angle_deg);
+      } else {
+        group.removeLayer(tLayers.ellipse);
         // @ts-ignore
-        const rfEllipse = L.ellipse(
-          [
-            triangulation.centroid.lat,
-            triangulation.centroid.lon,
-          ],
-          [
-            ellipse.major_axis_m,
-            ellipse.minor_axis_m,
-          ],
-          ellipse.angle_deg,
-          {
-            color: "#60a5fa",
-            weight: 1,
-            fillColor: "#60a5fa",
-            fillOpacity: 0.15,
-            dashArray: "12 8",
-            interactive: false,
-          },
-        );
-
-        rfEllipse.addTo(group);
-
-        if (triangulation.intersections.length >= 3) {
-
-          L.polygon(
-            triangulation.intersections.map((p) => [
-              p.lat,
-              p.lon,
-            ]),
-            {
-              color: "#ef4444",
-              weight: 1.5,
-              fillColor: "#ef4444",
-              fillOpacity: 0.07,
-            },
-          ).addTo(group);
-        }
+        tLayers.ellipse = L.ellipse(
+          [triangulation.centroid.lat, triangulation.centroid.lon],
+          [ellipseParams.major_axis_m, ellipseParams.minor_axis_m],
+          ellipseParams.angle_deg,
+          { color: "#60a5fa", weight: 1, fillColor: "#60a5fa", fillOpacity: 0.15, dashArray: "12 8", interactive: false }
+        ).addTo(group);
       }
     }
 
-    return () => {
-      map.removeLayer(group);
-    };
-
-  }, [
-    stationsGeometryKey,
-    systemIdsKey,
-    triangulationGeometryKey,
-    showOverlay,
-    map,
-  ]);
+    if (triangulation.intersections.length >= 3) {
+      const latlngs = triangulation.intersections.map(p => [p.lat, p.lon] as [number, number]);
+      if (!tLayers.polygon) {
+        tLayers.polygon = L.polygon(latlngs, {
+          color: "#ef4444", weight: 1.5, fillColor: "#ef4444", fillOpacity: 0.07
+        }).addTo(group);
+      } else {
+        tLayers.polygon.setLatLngs(latlngs);
+      }
+    } else if (tLayers.polygon) {
+      group.removeLayer(tLayers.polygon);
+      tLayers.polygon = null;
+    }
+  }, [triangulation, showOverlay, map]);
 
   return null;
 }
@@ -1580,6 +1581,8 @@ export default function MapView({
   focusLocation = null,
   onDfSensorClick,
   highlightedDfSensorId = null,
+  children,
+  hideToolbar = false,
 }: Props) {
 
 
@@ -3952,6 +3955,8 @@ const filteredAssets = useMemo(() => {
           onDrawControlReady={handleDrawControlReady}
         />
         <ScaleControl position="bottomleft" />
+        
+        {children}
 
         {selectedBaseMap.requiresQuadKey ? (
           <BingTileLayer
@@ -6164,45 +6169,46 @@ const filteredAssets = useMemo(() => {
             }}
           />
 
-          {/* Draw tool buttons */}
-          {[
-            { icon: Spline, title: "Draw Line", tool: "polyline" },
-            { icon: Pentagon, title: "Draw Polygon", tool: "polygon" },
-            { icon: CircleIcon, title: "Draw Circle", tool: "circle" },
-            { icon: MapPin, title: "Place Marker", tool: "marker" },
-            { icon: Edit2, title: "Edit Shapes", tool: "edit" },
-            { icon: Trash2, title: "Delete Shapes", tool: "delete" },
-          ].map(({ icon: Icon, title, tool }) => (
-            <button
-              key={tool}
-              type="button"
-              title={title}
-              onClick={() => handleDrawTool(tool)}
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: "8px",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                background:
-                  activeTool === tool
-                    ? "rgba(56, 189, 248, 0.2)"
-                    : "rgba(255,255,255,0.05)",
-                border: `1px solid ${activeTool === tool ? "#38bdf8" : "rgba(255,255,255,0.1)"}`,
-                color: activeTool === tool ? "#38bdf8" : "#f8fafc",
-                transition: "all 0.2s",
-              }}
-            >
-              <Icon size={16} strokeWidth={2.2} />
-            </button>
-          ))}
-        </div>
+        {/* Draw tool buttons */}
+        {[
+          { icon: Spline, title: "Draw Line", tool: "polyline" },
+          { icon: Pentagon, title: "Draw Polygon", tool: "polygon" },
+          { icon: CircleIcon, title: "Draw Circle", tool: "circle" },
+          { icon: MapPin, title: "Place Marker", tool: "marker" },
+          { icon: Edit2, title: "Edit Shapes", tool: "edit" },
+          { icon: Trash2, title: "Delete Shapes", tool: "delete" },
+        ].map(({ icon: Icon, title, tool }) => (
+          <button
+            key={tool}
+            type="button"
+            title={title}
+            onClick={() => handleDrawTool(tool)}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: "8px",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background:
+                activeTool === tool
+                  ? "rgba(56, 189, 248, 0.2)"
+                  : "rgba(255,255,255,0.05)",
+              border: `1px solid ${activeTool === tool ? "#38bdf8" : "rgba(255,255,255,0.1)"}`,
+              color: activeTool === tool ? "#38bdf8" : "#f8fafc",
+              transition: "all 0.2s",
+            }}
+          >
+            <Icon size={16} strokeWidth={2.2} />
+          </button>
+        ))}
+      </div>
       )}
 
       {/* Radar Trail Duration Control */}
-      <div
+      {!hideToolbar && (
+        <div
         style={{
           position: "absolute",
           left: 16,
@@ -6239,8 +6245,9 @@ const filteredAssets = useMemo(() => {
           <option value={0}>Off</option>
         </select>
       </div>
+      )}
 
-      {showColorPanel && (
+      {!hideToolbar && showColorPanel && (
         <div
           style={{
             position: "absolute",

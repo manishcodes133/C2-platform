@@ -24,6 +24,7 @@ class PIDSZoneUploadMeta(Base):
     status = Column(String(64), nullable=False, default="SUCCESS")
     is_active = Column(Boolean, nullable=False, default=False)
     parse_logs = Column(JSONB, nullable=False, server_default='[]')
+    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id", ondelete="CASCADE"), nullable=True)
 
 
 class PIDSMapZone(Base):

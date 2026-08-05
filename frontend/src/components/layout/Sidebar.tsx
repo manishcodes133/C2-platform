@@ -3,6 +3,7 @@ import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
 import { useAlertStore } from "../../features/alertPanel/store/alertStore";
 import { branding } from "../../theme/branding";
+import { prefetchOnHover } from "../../utils/routePrefetch";
 import {
   LayoutDashboard,
   Users,
@@ -89,6 +90,8 @@ export default function Sidebar({
           whiteSpace: "nowrap",
         }}
         onMouseEnter={(e) => {
+          // Prefetch route chunk on hover for faster navigation
+          prefetchOnHover(to);
           if (!active && isExpanded) {
             e.currentTarget.style.transform = "translateX(4px)";
             e.currentTarget.style.background = "rgba(17,193,202,0.05)";

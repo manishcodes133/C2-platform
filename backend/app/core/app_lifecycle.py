@@ -15,6 +15,7 @@ from app.integrations.sms.stream_worker import SmsStreamWorkerService
 from app.integrations.tcp_listener.service import TcpListenerService
 from app.services.decodio_config_service import ensure_decodio_config
 from app.services.jammer_service import ensure_default_jammer
+from app.modules.pids.runtime import start_runtime as start_pids_runtime, stop_runtime as stop_pids_runtime
 
 logger = logging.getLogger(__name__)
 
@@ -147,12 +148,19 @@ async def initialize_runtime_services(app: FastAPI) -> None:
                 result,
             )
 
+    # Start PIDS multi-TCP runtimes
+    try:
+        await start_pids_runtime()
+    except Exception as exc:
+        logger.warning("[startup] PIDS Manager failed to start: %s", exc)
+
 
 async def shutdown_runtime_services(app: FastAPI) -> None:
     await _stop_state_service(app, "decodio_service")
     await _stop_state_service(app, "tcp_listener_service")
     await _stop_state_service(app, "crfs_ingest_service")
     await _stop_state_service(app, "sms_stream_worker_service")
+    await stop_pids_runtime()
 
 
 async def _stop_state_service(app: FastAPI, state_key: str) -> None:

@@ -161,6 +161,8 @@ function NetworkConfigPanel() {
 function ZoneConfigPanel() {
   const { theme } = useTheme();
   const [configs, setConfigs] = useState<PIDSZoneUploadMetaListRead[]>([]);
+  const [assets, setAssets] = useState<any[]>([]);
+  const [selectedAssetId, setSelectedAssetId] = useState<string>("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [logsModal, setLogsModal] = useState<{ open: boolean; logs: string[] }>({ open: false, logs: [] });
@@ -174,18 +176,35 @@ function ZoneConfigPanel() {
     }
   };
 
+  const loadAssets = async () => {
+    try {
+      const { default: api } = await import("../../../api/axios");
+      const res = await api.get("/assets");
+      const nodes = res.data.filter((a: any) => a.type === "PIDS_NODE");
+      setAssets(nodes);
+      if (nodes.length > 0) setSelectedAssetId(nodes[0].id);
+    } catch (err) {
+      console.error("Failed to load assets", err);
+    }
+  };
+
   useEffect(() => {
     loadConfigs();
+    loadAssets();
   }, []);
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!selectedAssetId) {
+      setError("Please select an asset first");
+      return;
+    }
 
     setLoading(true);
     setError(null);
     try {
-      await pidsUploadMapConfig(file);
+      await pidsUploadMapConfig(file, selectedAssetId);
       await loadConfigs();
     } catch (err: any) {
       setError(err?.response?.data?.detail ?? "Failed to upload file");
@@ -226,6 +245,25 @@ function ZoneConfigPanel() {
     <Panel title="Zone Configuration">
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <select
+            value={selectedAssetId}
+            onChange={(e) => setSelectedAssetId(e.target.value)}
+            disabled={loading || assets.length === 0}
+            style={{
+              padding: "8px 14px",
+              background: theme.colors.surface,
+              border: `1px solid ${theme.colors.border}`,
+              color: theme.colors.text,
+              borderRadius: 6,
+              fontSize: 12,
+              outline: "none",
+            }}
+          >
+            {assets.length === 0 && <option value="">Loading assets...</option>}
+            {assets.map(a => (
+              <option key={a.id} value={a.id}>{a.name}</option>
+            ))}
+          </select>
           <label
             style={{
               padding: "8px 14px",
@@ -233,10 +271,10 @@ function ZoneConfigPanel() {
               border: "1px solid rgba(17,193,202,0.4)",
               color: "#11c1ca",
               borderRadius: 6,
-              cursor: loading ? "not-allowed" : "pointer",
+              cursor: loading || !selectedAssetId ? "not-allowed" : "pointer",
               fontSize: 12,
               letterSpacing: 0.5,
-              opacity: loading ? 0.6 : 1,
+              opacity: loading || !selectedAssetId ? 0.6 : 1,
             }}
           >
             Upload Excel Config
@@ -244,7 +282,7 @@ function ZoneConfigPanel() {
               type="file"
               accept=".xlsx,.xls"
               onChange={handleUpload}
-              disabled={loading}
+              disabled={loading || !selectedAssetId}
               style={{ display: "none" }}
             />
           </label>

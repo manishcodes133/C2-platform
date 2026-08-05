@@ -127,18 +127,16 @@ export default function VehicleTrackingDashboard() {
           {/* Map container — position:absolute fill so MapView height resolves correctly */}
           <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
             <div style={{ position: "absolute", inset: 0 }}>
-              {error && vehicles.length === 0 ? (
-                <EmptyState message={error} theme={theme} isError />
-              ) : vehicles.length === 0 && !loading ? (
-                <EmptyState message="No live vehicle telemetry available" theme={theme} />
-              ) : (
-                <MapView
-                  assets={vehicleAssets}
-                  mapHeight="100%"
-                  dfBearingLines={historyBearingLines}
-                  initialShowAlerts={false}
-                  initialShowSignals={false}
-                />
+              <MapView
+                assets={vehicleAssets}
+                mapHeight="100%"
+                dfBearingLines={historyBearingLines}
+                initialShowAlerts={false}
+                initialShowSignals={false}
+              />
+              {/* Non-blocking overlay when no vehicles are available */}
+              {vehicles.length === 0 && !loading && (
+                <VehicleEmptyOverlay message={error || undefined} theme={theme} />
               )}
             </div>
           </div>
@@ -156,25 +154,35 @@ export default function VehicleTrackingDashboard() {
   );
 }
 
-function EmptyState({ message, theme, isError }: { message: string; theme: any; isError?: boolean }) {
+function VehicleEmptyOverlay({ message, theme }: { message?: string; theme: any }) {
   return (
     <div style={{
-      width: "100%", height: "100%",
-      display: "flex", flexDirection: "column",
-      alignItems: "center", justifyContent: "center",
-      background: theme.colors.background, gap: 12,
+      position: "absolute",
+      top: 16,
+      left: "50%",
+      transform: "translateX(-50%)",
+      zIndex: 1000,
+      pointerEvents: "none",
     }}>
       <div style={{
-        width: 48, height: 48, borderRadius: "50%",
-        background: theme.colors.surfaceAlt,
-        border: `1px solid ${isError ? "#FF4D4F" : theme.colors.border}`,
-        display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22,
+        background: `${theme.colors.surface}E6`,
+        border: `1px solid ${theme.colors.border}`,
+        borderRadius: theme.radius.md,
+        padding: "12px 20px",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 4,
+        backdropFilter: "blur(4px)",
+        boxShadow: "0 2px 8px rgba(0,0,0,0.3)",
       }}>
-        {isError ? "⚠️" : "🚗"}
+        <span style={{ fontSize: 13, fontWeight: 600, color: theme.colors.textPrimary }}>
+          {message || "No vehicles available"}
+        </span>
+        <span style={{ fontSize: 11, color: theme.colors.textMuted }}>
+          Vehicle locations will appear here once they become available
+        </span>
       </div>
-      <span style={{ fontSize: 13, color: isError ? "#FF4D4F" : theme.colors.textMuted }}>
-        {message}
-      </span>
     </div>
   );
 }

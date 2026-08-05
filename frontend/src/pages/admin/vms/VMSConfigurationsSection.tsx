@@ -32,6 +32,8 @@ import {
   type VMSProviderType,
 } from "../../../api/vmsConfig";
 
+import { Pencil, Trash2 } from "lucide-react";
+
 // ─── Small inline helpers (kept private to this file) ─────────────────────────
 
 type ThemeAny = ReturnType<typeof useTheme>["theme"];
@@ -43,17 +45,14 @@ const FloatingInput = ({
   value,
   onChange,
   type = "text",
-  disabled = false,
-  placeholder,
 }: {
   label: string;
-  value: string;
-  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  value: any;
+  onChange: (e: any) => void;
   type?: string;
-  disabled?: boolean;
-  placeholder?: string;
 }) => {
   const { theme } = useTheme();
+
   return (
     <div style={{ position: "relative", width: "100%" }}>
       <label
@@ -72,22 +71,30 @@ const FloatingInput = ({
       >
         {label}
       </label>
+
       <input
         type={type}
         value={value}
         onChange={onChange}
-        disabled={disabled}
-        placeholder={placeholder}
         style={{
           width: "100%",
-          height: FIELD_HEIGHT,
-          boxSizing: "border-box",
           padding: "16px 12px 6px 12px",
           border: `1px solid ${theme.colors.border}`,
           borderRadius: theme.radius.sm,
           background: theme.colors.surface,
+
+          // ✅ Text color
+          color: theme.colors.textPrimary,
+
+          // ✅ Cursor color
+          caretColor: theme.colors.textPrimary,
+
+          // ✅ Chrome/Edge autofill fix
+          WebkitTextFillColor: theme.colors.textPrimary,
+
+          fontFamily: theme.typography.fontFamily,
+          fontSize: 14,
           outline: "none",
-          opacity: disabled ? 0.6 : 1,
         }}
       />
     </div>
@@ -476,22 +483,26 @@ export default function VMSConfigurationsSection() {
 
   // ─── Shared style tokens (match AssetsManagementPage conventions) ──────────
 
-  const thStyle = (t: ThemeAny): React.CSSProperties => ({
-    padding: `${t.spacing.sm} ${t.spacing.md}`,
-    textAlign: "left",
-    fontWeight: 600,
-    fontSize: 12,
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
-    color: t.colors.textSecondary,
-    borderBottom: `1px solid ${t.colors.border}`,
-    whiteSpace: "nowrap",
-  });
-  const tdStyle = (t: ThemeAny): React.CSSProperties => ({
-    padding: `${t.spacing.sm} ${t.spacing.md}`,
-    fontSize: 13,
-    verticalAlign: "middle",
-  });
+const thStyle = (t: ThemeAny): React.CSSProperties => ({
+  padding: `${t.spacing.sm} ${t.spacing.md}`,
+  textAlign: "left",
+  fontWeight: 600,
+  fontSize: 12,
+  textTransform: "uppercase",
+  letterSpacing: 0.4,
+  color: t.colors.textSecondary,
+  background: t.colors.surface,
+  borderBottom: `1px solid ${t.colors.border}`,
+  whiteSpace: "nowrap",
+});
+
+const tdStyle = (t: ThemeAny): React.CSSProperties => ({
+  padding: `${t.spacing.sm} ${t.spacing.md}`,
+  fontSize: 13,
+  verticalAlign: "middle",
+  color: t.colors.textPrimary,
+  background: t.colors.surface,
+});
   const iconBtn = (color: string): React.CSSProperties => ({
     border: "none",
     borderRadius: 6,
@@ -521,8 +532,8 @@ export default function VMSConfigurationsSection() {
     border: `1px solid ${theme.colors.border}`,
     borderRadius: theme.radius.md,
     background: theme.colors.surface,
-    color: theme.colors.textPrimary,
-    padding: "0 18px",
+  color: theme.colors.textPrimary,
+      padding: "0 18px",
     height: 40,
     cursor: "pointer",
     fontSize: 14,
@@ -1077,22 +1088,47 @@ export default function VMSConfigurationsSection() {
                             ★
                           </button>
                         )}
-                        <button
-                          onClick={() => startEdit(config)}
-                          style={iconBtn(theme.colors.primary)}
-                          disabled={busy}
-                          title="Edit"
-                        >
-                          ✏️
-                        </button>
-                        <button
-                          onClick={() => handleDelete(config)}
-                          style={iconBtn(theme.colors.danger)}
-                          disabled={busy}
-                          title="Delete"
-                        >
-                          🗑️
-                        </button>
+                       <button
+  onClick={() => startEdit(config)}
+  disabled={busy}
+  title="Edit"
+  style={{
+    background: "transparent",
+    border: "none",
+    padding: 0,
+    cursor: busy ? "not-allowed" : "pointer",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  }}
+>
+  <Pencil
+    size={18}
+    color={theme.colors.primary}
+    strokeWidth={2.2}
+  />
+</button>
+
+<button
+  onClick={() => handleDelete(config)}
+  disabled={busy}
+  title="Delete"
+  style={{
+    background: "transparent",
+    border: "none",
+    padding: 0,
+    cursor: busy ? "not-allowed" : "pointer",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  }}
+>
+  <Trash2
+    size={18}
+    color={theme.colors.primary}
+    strokeWidth={2.2}
+  />
+</button>
                       </div>
                     </td>
                   </tr>
