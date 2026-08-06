@@ -58,7 +58,7 @@ class IncidentResponse(BaseModel):
     
     # Correlation engine columns
     incident_number: Optional[str] = None
-    occurrence_count: int = 1
+    occurrence_count: int = Field(default=1, ge=1)
     first_event_time: Optional[datetime] = None
     latest_event_time: Optional[datetime] = None
     last_updated: Optional[datetime] = None

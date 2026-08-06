@@ -5,7 +5,7 @@ Incidents escalated from camera events for investigation and response.
 """
 
 import uuid
-from sqlalchemy import Column, String, ForeignKey, Text, TIMESTAMP, Integer
+from sqlalchemy import Column, String, ForeignKey, Text, TIMESTAMP, Integer, text
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -61,7 +61,7 @@ class VMSIncident(Base):
     
     # Persistent correlation columns
     incident_number = Column(String(50), nullable=True, unique=True)
-    occurrence_count = Column(Integer, default=1)
+    occurrence_count = Column(Integer, default=1, server_default=text("1"), nullable=False)
     first_event_time = Column(TIMESTAMP(timezone=True), nullable=True)
     latest_event_time = Column(TIMESTAMP(timezone=True), nullable=True)
     last_updated = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())

@@ -359,6 +359,10 @@ class IncidentService:
             created_by_name = incident.creator.username
         
         camera_ids = [c.id for c in incident.cameras] if incident.cameras else []
+        # Legacy rows created before correlation columns were fully enforced may
+        # still carry NULL. Persisted constraints are handled via Alembic, and
+        # this guard prevents response serialization from failing on drift.
+        occurrence_count = incident.occurrence_count if incident.occurrence_count is not None else 1
         
         return IncidentResponse(
             id=incident.id,
@@ -376,7 +380,7 @@ class IncidentService:
             camera_ids=camera_ids,
             metadata=incident.extra_data or {},
             incident_number=getattr(incident, "incident_number", None),
-            occurrence_count=getattr(incident, "occurrence_count", 1),
+            occurrence_count=occurrence_count,
             first_event_time=getattr(incident, "first_event_time", None),
             latest_event_time=getattr(incident, "latest_event_time", None),
             last_updated=getattr(incident, "last_updated", None),
