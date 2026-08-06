@@ -431,10 +431,24 @@ const [focusLocation, setFocusLocation] = useState<{
             timestamp_utc: rf.timestamp ?? new Date().toISOString(),
           };
 
-          setDfDetections((prev) => ({
-            ...prev,
-            [rf.system_id]: detection,
-          }));
+          setDfDetections((prev) => {
+            const existing = prev[rf.system_id];
+            if (
+              existing &&
+              existing.doa_azimuth_deg === detection.doa_azimuth_deg &&
+              existing.power_dbm === detection.power_dbm &&
+              existing.latitude === detection.latitude &&
+              existing.longitude === detection.longitude
+            ) {
+              // Deduplicate identical packets to prevent 50Hz renders of the entire OperatorMapPage
+              existing.timestamp_utc = detection.timestamp_utc;
+              return prev;
+            }
+            return {
+              ...prev,
+              [rf.system_id]: detection,
+            };
+          });
         } catch {
           // Ignore malformed RF websocket frames.
         }
@@ -469,6 +483,32 @@ const [focusLocation, setFocusLocation] = useState<{
         rfWsRef.current = null;
       }
     };
+  }, []);
+
+  // =========================================================================
+  // DF STALENESS CLEANUP (Synchronized with DFContext 2-second timeout)
+  // =========================================================================
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setDfDetections((prev) => {
+        const now = Date.now();
+        let changed = false;
+        const next = { ...prev };
+
+        for (const [sid, detection] of Object.entries(next)) {
+          const lastTimestamp = new Date(detection.timestamp_utc).getTime();
+          // Match the 2000ms timeout from DFContext
+          if (now - lastTimestamp > 2000) {
+            delete next[sid];
+            changed = true;
+          }
+        }
+
+        return changed ? next : prev;
+      });
+    }, 1000);
+
+    return () => clearInterval(interval);
   }, []);
 
   useEffect(() => {
