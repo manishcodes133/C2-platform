@@ -297,6 +297,7 @@ class SyncService:
 
     async def sync_cameras(self) -> dict:
         """Fetch cameras from the active provider, persist, and register streams."""
+        print("===== sync_cameras() called =====")
         camera_service = CameraService(self.db)
         stream_service = get_stream_service()
 
