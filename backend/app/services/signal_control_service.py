@@ -162,11 +162,11 @@ class SignalControlState:
         """
         async with self._lock:
             self._latest_fft_frame = frame
-            logger.debug(
-                "Real FFT frame ingested into SignalControlState: device_id=%s, bins=%d",
-                frame.get("device_id"),
-                len(frame.get("powers", [])),
-            )
+            # logger.debug(
+            #     "Real FFT frame ingested into SignalControlState: device_id=%s, bins=%d",
+            #     frame.get("device_id"),
+            #     len(frame.get("powers", [])),
+            # )
 
     async def get_latest_fft(self) -> Optional[Dict[str, Any]]:
         """
@@ -260,7 +260,7 @@ class SignalControlState:
     async def _stream_monitor(self) -> None:
         try:
             while self.stream_running:
-                logger.debug("Signal stream background monitor heartbeat")
+                # logger.debug("Signal stream background monitor heartbeat")
                 samples = _create_stream_samples(sample_rate=1024.0, chunk_size=1024)
                 append_samples(samples, 1024.0)
                 spectrum = generate_spectrum(samples, 1024.0)
@@ -297,7 +297,7 @@ class SignalControlState:
     async def _wav_monitor(self) -> None:
         try:
             while self.wav_state == "playing":
-                logger.debug("WAV playback background monitor heartbeat")
+                # logger.debug("WAV playback background monitor heartbeat")
                 await asyncio.sleep(1)
         except asyncio.CancelledError:
             logger.debug("WAV playback monitor cancelled")

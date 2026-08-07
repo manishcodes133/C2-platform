@@ -9,4 +9,11 @@ export { default as OperatorSignalSimulationPage } from "./OperatorSignalSimulat
 export { default as OperatorSimulationTestingPage } from "./OperatorSimulationTestingPage";
 export { default as OperatorSMSPage } from "./OperatorSMSPage";
 export { default as OperatorDashboard } from "./OperatorDashboard";
-export { default as OperatorSignalView } from "./OperatorSignalView";
+// ======================================================
+// TEMPORARILY DISABLED - SIGNAL VIEW FEATURE
+// Reason: Signal View is being disabled for testing.
+// ======================================================
+// export { default as OperatorSignalView } from "./OperatorSignalView";
+// ======================================================
+// END TEMPORARY DISABLE
+// ======================================================

@@ -154,7 +154,7 @@ class DecodioIntegrationService:
             return
 
         total_bytes = len(raw_bytes)
-        logger.info(f"--- [FFT INGEST START] Received binary envelope ({total_bytes} bytes) ---")
+        # logger.info(f"--- [FFT INGEST START] Received binary envelope ({total_bytes} bytes) ---")
 
         if total_bytes < 56:
             logger.warning(f"Decodio binary packet skipped: total length ({total_bytes} bytes) smaller than minimum 56-byte header")
@@ -163,36 +163,36 @@ class DecodioIntegrationService:
         try:
             # Stage 1: Header Parsing
             header = parse_header(raw_bytes)
-            logger.info(f"[STAGE 1: HEADER PARSED] fields: packet_length={header['packet_length']}, header_length={header['header_length']}, header_id={header['header_id']}, packet_version={header['packet_version']}, device_id={header['device_id']}, series_id={header['series_id']}, mean={header['mean']}, range={header['range']}, timestamp={header['timestamp']}, sample_rate={header['sample_rate']}, center_frequency={header['center_frequency']} Hz, visible_bandwidth={header['visible_bandwidth']} Hz")
+            # logger.info(f"[STAGE 1: HEADER PARSED] fields: packet_length={header['packet_length']}, header_length={header['header_length']}, header_id={header['header_id']}, packet_version={header['packet_version']}, device_id={header['device_id']}, series_id={header['series_id']}, mean={header['mean']}, range={header['range']}, timestamp={header['timestamp']}, sample_rate={header['sample_rate']}, center_frequency={header['center_frequency']} Hz, visible_bandwidth={header['visible_bandwidth']} Hz")
 
             header_len = max(header["header_length"], 56)
             payload_bytes = raw_bytes[header_len:]
             payload_len = len(payload_bytes)
-            logger.info(f"[STAGE 2: PAYLOAD EXTRACTED] header_len={header_len}, payload_len={payload_len} bytes")
+            # logger.info(f"[STAGE 2: PAYLOAD EXTRACTED] header_len={header_len}, payload_len={payload_len} bytes")
 
             # Stage 2: Compression & Decompression
             if payload_len >= 4:
                 prefix_expected_size = struct.unpack_from("<I", payload_bytes, 0)[0]
-                logger.info(f"[STAGE 3: COMPRESSION CHECK] 4-byte prefix expected_size={prefix_expected_size} (0x{prefix_expected_size:08X})")
+                # logger.info(f"[STAGE 3: COMPRESSION CHECK] 4-byte prefix expected_size={prefix_expected_size} (0x{prefix_expected_size:08X})")
             else:
                 prefix_expected_size = 0
                 logger.warning(f"[STAGE 3: COMPRESSION CHECK] payload_len ({payload_len}) < 4 bytes threshold")
 
-            logger.info(f"[STAGE 4: DECOMPRESSION START] Attempting payload decoding on {payload_len} bytes...")
+            # logger.info(f"[STAGE 4: DECOMPRESSION START] Attempting payload decoding on {payload_len} bytes...")
             decoded_bytes = decode_payload(payload_bytes)
             decoded_len = len(decoded_bytes)
-            logger.info(f"[STAGE 4: DECOMPRESSION SUCCESS] Decoded payload into {decoded_len} bytes")
+            # logger.info(f"[STAGE 4: DECOMPRESSION SUCCESS] Decoded payload into {decoded_len} bytes")
 
             # Stage 3: FFT Bin Conversion & OEM Scaling
-            logger.info(f"[STAGE 5: FFT CONVERSION & SCALING START] Converting {decoded_len} int8 bytes to float32 NumPy array...")
+            # logger.info(f"[STAGE 5: FFT CONVERSION & SCALING START] Converting {decoded_len} int8 bytes to float32 NumPy array...")
             raw_fft = bytes_to_fft(decoded_bytes)
             bin_count = len(raw_fft)
-            logger.info(f"[STAGE 5: FFT BINS UNPACKED] Unpacked {bin_count} int8 FFT bins")
+            # logger.info(f"[STAGE 5: FFT BINS UNPACKED] Unpacked {bin_count} int8 FFT bins")
 
-            logger.info(f"[STAGE 6: OEM SCALING START] Scaling {bin_count} bins with mean={header['mean']} dBm, range={header['range']} dB...")
+            # logger.info(f"[STAGE 6: OEM SCALING START] Scaling {bin_count} bins with mean={header['mean']} dBm, range={header['range']} dB...")
             powers_array = scale_fft(raw_fft, header["mean"], header["range"])
             
-            logger.info(f"[STAGE 7: FREQUENCY AXIS START] Building axis centered at {header['center_frequency']} Hz across BW {header['visible_bandwidth']} Hz for {bin_count} bins...")
+            # logger.info(f"[STAGE 7: FREQUENCY AXIS START] Building axis centered at {header['center_frequency']} Hz across BW {header['visible_bandwidth']} Hz for {bin_count} bins...")
             freq_array = build_frequency_axis(
                 center_hz=float(header["center_frequency"]),
                 bandwidth_hz=float(header["visible_bandwidth"]),
@@ -201,7 +201,7 @@ class DecodioIntegrationService:
 
             powers = powers_array.tolist() if hasattr(powers_array, "tolist") else list(powers_array)
             frequencies = freq_array.tolist() if hasattr(freq_array, "tolist") else list(freq_array)
-            logger.info(f"[STAGE 7: FREQUENCY AXIS BUILT] Axis generated with {len(frequencies)} points (start={frequencies[0] if frequencies else 0} Hz, end={frequencies[-1] if frequencies else 0} Hz)")
+            # logger.info(f"[STAGE 7: FREQUENCY AXIS BUILT] Axis generated with {len(frequencies)} points (start={frequencies[0] if frequencies else 0} Hz, end={frequencies[-1] if frequencies else 0} Hz)")
 
             # Stage 4: Timestamp Formatting
             ts_raw = header["timestamp"]
@@ -230,15 +230,15 @@ class DecodioIntegrationService:
 
             # Stage 5: Caching & Broadcasting
             await signal_control_state.ingest_real_fft(fft_frame)
-            logger.info(f"[STAGE 8: CACHE SUCCESS] FFT frame ingested into SignalControlService (device_id={header['device_id']}, bins={len(powers)})")
+            # logger.info(f"[STAGE 8: CACHE SUCCESS] FFT frame ingested into SignalControlService (device_id={header['device_id']}, bins={len(powers)})")
 
             try:
                 await signal_stream_hub.broadcast_fft(fft_frame)
-                logger.info(f"[STAGE 9: BROADCAST SUCCESS] FFT frame broadcast to WebSocket clients via SignalStreamHub")
+                # logger.info(f"[STAGE 9: BROADCAST SUCCESS] FFT frame broadcast to WebSocket clients via SignalStreamHub")
             except Exception as ws_exc:
                 logger.warning(f"[STAGE 9: BROADCAST WARNING] Failed to broadcast Decodio FFT frame to SignalStreamHub: {ws_exc}")
 
-            logger.info(f"--- [FFT INGEST COMPLETE] Successfully processed Decodio FFT frame (device={header['device_id']}, bins={len(powers)}) ---")
+            # logger.info(f"--- [FFT INGEST COMPLETE] Successfully processed Decodio FFT frame (device={header['device_id']}, bins={len(powers)}) ---")
         except Exception as exc:
             logger.exception(f"[FFT INGEST ERROR] Failed to parse Decodio binary FFT packet (len={len(raw_bytes)} bytes): {exc}")
 

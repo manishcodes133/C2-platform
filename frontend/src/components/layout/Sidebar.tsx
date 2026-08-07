@@ -203,7 +203,7 @@ export default function Sidebar({
     ) : null;
 
   return (
-  <div
+    <div
       style={{
         width: isExpanded ? 260 : 68,
         height: "100%",
@@ -217,31 +217,31 @@ export default function Sidebar({
         borderRight: `1px solid ${theme.colors.border}`,
       }}
     >
-  <div
-  style={{
-    padding: isExpanded ? "20px 16px" : "12px 6px",
-    borderBottom: `1px solid ${theme.colors.border}`,
-    display: "flex",
-    justifyContent: "center",
-    alignItems: "center",
-    minHeight: isExpanded ? 110 : 80,
-    boxSizing: "border-box",
-  }}
->
-  <img
-    src="/logo(i).png"
-    alt="S3Tel Logo"
-    style={{
-      width: isExpanded ? "90%" : 52,
-      height: "auto",
-      maxWidth: "220px",
-      objectFit: "contain",
-      filter: "drop-shadow(0 0 8px rgba(17,193,202,0.6))",
-      transition: "all 0.25s ease",
-    }}
-  />
-</div>
- 
+      <div
+        style={{
+          padding: isExpanded ? "20px 16px" : "12px 6px",
+          borderBottom: `1px solid ${theme.colors.border}`,
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          minHeight: isExpanded ? 110 : 80,
+          boxSizing: "border-box",
+        }}
+      >
+        <img
+          src="/logo(i).png"
+          alt="S3Tel Logo"
+          style={{
+            width: isExpanded ? "90%" : 52,
+            height: "auto",
+            maxWidth: "220px",
+            objectFit: "contain",
+            filter: "drop-shadow(0 0 8px rgba(17,193,202,0.6))",
+            transition: "all 0.25s ease",
+          }}
+        />
+      </div>
+
       <div
         style={{
           flex: 1,
@@ -263,7 +263,7 @@ export default function Sidebar({
             {navItem("/vms/dashboard", "Video Management", Radio)}
           </>
         )}
- 
+
         {user?.role === "OPERATOR" && (
           <>
             {sectionTitle("OPERATOR")}
@@ -278,27 +278,34 @@ export default function Sidebar({
             {navItem("/operator/electric-fence", "Electric Fence", Shield)}
             {navItem("/operator/signal-analyzer", "Signal Analyzer", Signal)}
             {navItem("/operator/reporting", "Reporting Dashboard", BarChart3)}
-            {navItem("/operator/signal-view", "Signal View", Signal)}
+            {/* ======================================================
+            // TEMPORARILY DISABLED - SIGNAL VIEW FEATURE
+            // Reason: Signal View is being disabled for testing.
+            // ====================================================== */}
+            {/* {navItem("/operator/signal-view", "Signal View", Signal)} */}
+            {/* ======================================================
+            // END TEMPORARY DISABLE
+            // ====================================================== */}
             {navItem("/vms/dashboard", "Video Management", Radio)}
           </>
         )}
- 
+
         {hasPermission("crfs:read") &&
           navItem("/cellular/interception", "Cellular Interception", Signal)}
- 
+
         {hasPermission("crfs:read") &&
           navItem("/operator/df-intelligence", "DF Intelligence", Antenna)}
- 
+
         {navItem("/operator/vehicle-tracking", "Vehicle Tracking", Truck)}
- 
+
         {navItem("/operator/radar", "Radar", ScanLine)}
- 
+
         {navItem("/operator/jammer", "(i) Jammer", Crosshair)}
- 
+
         {hasPermission("jammer:write") &&
           navItem("/jammer/control", "Jammer Control", Zap)}
 
-          {navItem("/pids", "Perimeter Security", ShieldAlert)}
+        {navItem("/pids", "Perimeter Security", ShieldAlert)}
       </div>
     </div>
   );
