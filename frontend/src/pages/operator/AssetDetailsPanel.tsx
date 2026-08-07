@@ -115,7 +115,7 @@ return (
               color: theme.colors.primary,
             }}
           >
-            Asset Details
+            Asset Detail
           </div>
 
           <div

@@ -121,7 +121,7 @@ export default function ReportingDashboard() {
         overflow: "hidden",
       }}
     >
-      <aside
+      {/* <aside
         onMouseEnter={() => setSidebarExpanded(true)}
         onMouseLeave={() => setSidebarExpanded(false)}
         style={{
@@ -137,7 +137,7 @@ export default function ReportingDashboard() {
         }}
       >
         <Sidebar isExpanded={isSidebarExpanded} />
-      </aside>
+      </aside> */}
 
       <main
         style={{
@@ -149,10 +149,10 @@ export default function ReportingDashboard() {
           minWidth: 0,
         }}
       >
-        <Topbar
+        {/* <Topbar
           isSidebarVisible={isSidebarExpanded}
           onToggleSidebar={() => setSidebarExpanded((prev) => !prev)}
-        />
+        /> */}
 
         <section
           style={{

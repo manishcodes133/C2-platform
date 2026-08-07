@@ -517,17 +517,35 @@ const tdStyle = (t: ThemeAny): React.CSSProperties => ({
     alignItems: "center",
     justifyContent: "center",
   });
-  const primaryBtn: React.CSSProperties = {
-    border: "none",
-    borderRadius: theme.radius.md,
-    background: theme.colors.primary,
-    color: "#fff",
-    padding: "0 18px",
-    height: 40,
-    cursor: "pointer",
-    fontSize: 14,
-    fontWeight: 600,
-  };
+ const primaryBtn: React.CSSProperties = {
+  border: "none",
+
+  borderRadius: 14,
+
+  background:
+    theme.mode === "dark"
+      ? "linear-gradient(135deg,#00E5FF,#0077FF)"
+      : "linear-gradient(135deg,#2563EB,#3B82F6)",
+
+  color: "#ffffff",
+
+  padding: "10px 18px",
+
+  width: "fit-content",
+
+  cursor: "pointer",
+
+  fontSize: 14,
+
+  fontWeight: 700,
+
+  transition: "all .3s ease",
+
+  boxShadow:
+    theme.mode === "dark"
+      ? "0 8px 25px rgba(0,229,255,.25)"
+      : "0 8px 25px rgba(37,99,235,.20)",
+};
   const secondaryBtn: React.CSSProperties = {
     border: `1px solid ${theme.colors.border}`,
     borderRadius: theme.radius.md,

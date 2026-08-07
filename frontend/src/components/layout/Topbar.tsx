@@ -253,7 +253,7 @@ export default function Topbar({}: TopbarProps) {
       {/* ================= RIGHT ================= */}
       <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
         {/* CRFS */}
-        {user?.role === "ADMIN" && hasPermission("crfs:read") && (
+        {/* {user?.role === "ADMIN" && hasPermission("crfs:read") && (
           <button
             onClick={() => navigate("/crfs/live")}
             style={{
@@ -269,7 +269,7 @@ export default function Topbar({}: TopbarProps) {
           >
             CRFS LIVE
           </button>
-        )}
+        )} */}
 
         {/* NOTIFICATIONS */}
         <div

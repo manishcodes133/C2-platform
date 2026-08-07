@@ -474,7 +474,7 @@ export default function AlertDashboard() {
       }}
     >
       {/* SIDEBAR */}
-      <aside
+      {/* <aside
         onMouseEnter={() => setSidebarExpanded(true)}
         onMouseLeave={() => setSidebarExpanded(false)}
         style={{
@@ -486,14 +486,14 @@ export default function AlertDashboard() {
         }}
       >
         <Sidebar isExpanded={isSidebarExpanded} />
-      </aside>
+      </aside> */}
 
       {/* MAIN */}
       <main style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        <Topbar
+        {/* <Topbar
           isSidebarVisible={isSidebarExpanded}
           onToggleSidebar={() => setSidebarExpanded((p) => !p)}
-        />
+        /> */}
 
         {/* TOP BAR */}
         <div

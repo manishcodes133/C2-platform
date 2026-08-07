@@ -201,7 +201,8 @@ export default function UsersPage() {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+  // <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+  <>  
       {/* 🔥 CREATE USER */}
       <div
         style={{
@@ -295,6 +296,8 @@ export default function UsersPage() {
       >
         <UsersTable refreshToken={refreshToken} />
       </div>
-    </div>
+  {/* </div> */}
+
+  </>
   );
 }
