@@ -719,13 +719,16 @@ export default function AssetsManagementPage() {
         setError("Electric Fence fields are mandatory.");
         return;
       }
-    } else if (
-      isC2Selected &&
-      !validateRequired([heightM, bearingDeg, fovDeg])
-    ) {
-      setError("Height, Bearing, and FOV are mandatory for C2 Node.");
-      return;
-    } else if (isSignalAnalyzerSelected) {
+    } 
+    // else if (
+    //   isC2Selected &&
+    //   !validateRequired([heightM, bearingDeg, fovDeg])
+    // ) {
+    //   setError("Height, Bearing, and FOV are mandatory for C2 Node.");
+    //   return;
+    // } 
+    
+    else if (isSignalAnalyzerSelected) {
       if (
         !validateRequired([signalSource]) ||
         !Number.isFinite(frequency) ||
@@ -760,7 +763,7 @@ export default function AssetsManagementPage() {
       }
     }
 
-    if ( !isRadarSelected   && !validateRequired([rangeM])) {
+    if ( !isRadarSelected   && !isPidsSelected && !validateRequired([rangeM])) {
       setError("Circle Range (km) is mandatory.");
       return;
     }
@@ -1137,16 +1140,12 @@ export default function AssetsManagementPage() {
         setError("Electric Fence IP Address and Port are mandatory.");
         return;
       }
-    } else if (
-      !validateRequired([editingHeightM, editingBearingDeg, editingFovDeg])
-    ) {
-      setError("Height, Bearing, and FOV are mandatory for C2 Node.");
-      return;
-    } else if (
+    }  else if (
       !isRadarSelected &&
+      !isPidsSelected &&
       !validateRequired([editingHeightM, editingBearingDeg, editingFovDeg])
     ) {
-      setError("Height, Bearing, and FOV are mandatory for C2 Node.");
+      setError("Height, Bearingq, and FOV are mandatory for C2 Node.");
       return;
     }
 
@@ -1506,7 +1505,7 @@ export default function AssetsManagementPage() {
                           value={longitude}
                           onChange={(e: any) => setLongitude(e.target.value)}
                         />
-                        {!isSignalAnalyzerSelected && (
+                        {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isVehicleSelected && !isPidsSelected && (
                           <FloatingInput
                             type="number"
                             label="Circle Range (km)*"
@@ -1884,15 +1883,7 @@ export default function AssetsManagementPage() {
                               ACTIVE
                             </option>
 
-                            <option
-                              value="INACTIVE"
-                              style={{
-                                background: theme.colors.surface,
-                                color: theme.colors.textPrimary,
-                              }}
-                            >
-                              INACTIVE
-                            </option>
+                            
                           </select>
                         )}
                         {/* C2 NODE */}
@@ -2085,11 +2076,11 @@ export default function AssetsManagementPage() {
                               <th style={thStyle(theme)}>Name</th>
                               <th style={thStyle(theme)}>Lat</th>
                               <th style={thStyle(theme)}>Long</th>
-                              {!isSignalAnalyzerSelected && (
+                              {/* {!isSignalAnalyzerSelected && (
                                 <th style={thStyle(theme)}>
                                   Circle Range (km)
                                 </th>
-                              )}
+                              )} */}
 
                           {isDirectionFinderSelected ? (
                             <>
@@ -2421,7 +2412,7 @@ export default function AssetsManagementPage() {
                             label="Long*"
                             type="number"
                           />
-                          {!isSignalAnalyzerSelected && (
+                          {!isSignalAnalyzerSelected && !isVehicleSelected && !isPidsSelected && (
                             <FloatingInput
                               value={editingRangeM}
                               onChange={(e: any) =>
@@ -2691,15 +2682,7 @@ export default function AssetsManagementPage() {
                                 background: theme.colors.surface,
                               }}
                             >
-                              <option
-                                value="ACTIVE"
-                                style={{
-                                  background: theme.colors.surface,
-                                  color: theme.colors.textPrimary,
-                                }}
-                              >
-                                ACTIVE
-                              </option>
+                              
                               <option
                                 value="INACTIVE"
                                 style={{
