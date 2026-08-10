@@ -1,5 +1,5 @@
 import uuid
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.deps import require_permission
@@ -9,14 +9,9 @@ from app.services.asset_service import (
     list_assets,
     update_asset,
     delete_asset,
+    get_asset_count,
 )
-from app.services.asset_service import (
-    create_asset,
-    list_assets,
-    update_asset,
-    delete_asset,
-    get_asset_count,   # <-- add this
-)
+from app.services.decodio_config_service import sync_decodio_config_from_asset
 import app.modules.pids.runtime as pids_runtime
 
 router = APIRouter(prefix="/assets", tags=["assets"])
@@ -49,11 +44,14 @@ def _to_asset_read(row):
 @router.post("", response_model=AssetRead, include_in_schema=False)
 @router.post("/", response_model=AssetRead)
 async def create(
+    request: Request,
     data: AssetCreate,
     db: AsyncSession = Depends(get_db),
     _claims: dict = Depends(require_permission("assets", "write")),
 ):
     row = await create_asset(data, db)
+    if (row.type or "").upper().replace("-", "_") == "SIGNAL_ANALYZER":
+        await sync_decodio_config_from_asset(db, row, app=request.app)
     if row.type == "PIDS_NODE" and pids_runtime._manager:
         await pids_runtime._manager.start_runtime(row)
     return _to_asset_read(row)
@@ -61,12 +59,15 @@ async def create(
 
 @router.put("/{asset_id}", response_model=AssetRead)
 async def update(
+    request: Request,
     asset_id: uuid.UUID,
     data: AssetUpdate,
     db: AsyncSession = Depends(get_db),
     _claims: dict = Depends(require_permission("assets", "write")),
 ):
     row = await update_asset(asset_id, data, db)
+    if (row.type or "").upper().replace("-", "_") == "SIGNAL_ANALYZER":
+        await sync_decodio_config_from_asset(db, row, app=request.app)
     if row.type == "PIDS_NODE" and pids_runtime._manager:
         if getattr(row, "status", "ACTIVE") == "ACTIVE":
             # (Re)start the TCP connection for active assets

@@ -625,7 +625,7 @@ def save_signal_record_from_tcp(meta: dict[str, Any], samples: list[float]) -> N
 
             db.commit()
             db.refresh(record)
-            logger.info("Saved TCP signal analyzer record: %s", record.id)
+            # logger.info("Saved TCP signal analyzer record: %s", record.id)
     except Exception as exc:
         logger.exception("Failed to save TCP signal analyzer record: %s", exc)
 

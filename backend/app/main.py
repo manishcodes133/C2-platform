@@ -27,6 +27,7 @@ from sqlalchemy import text
 import app.models
 import app.models_tracking  # register tracking tables
 import app.models_jammer  # register jammer EW tables
+import app.modules.vms.models  # register VMS models (VMSCameraEvent, etc.)
 from app.config import settings
 from app.core.app_lifecycle import (
     initialize_runtime_services,
@@ -72,7 +73,14 @@ from app.routers.signal_stream_router import router as signal_stream_router
 from app.api.routes.signal_analyzer import router as signal_analyzer_api_router, api_router as signal_analyzer_unified_api_router, ws_live_router as signal_analyzer_ws_live_router
 from app.api.routes.signal_analyzer_auth import router as signal_analyzer_auth_router
 from app.routers import receiver_location_router
-from app.routers import signal_view_router
+# ======================================================
+# TEMPORARILY DISABLED - SIGNAL VIEW FEATURE
+# Reason: Signal View is being disabled for testing.
+# ======================================================
+# from app.routers import signal_view_router
+# ======================================================
+# END TEMPORARY DISABLE
+# ======================================================
 
 from app.routers import tracking_router
 from app.routers import radar_router
@@ -129,6 +137,24 @@ from app.routers.jammer_ew_router import (
 from app.database import AsyncSessionLocal
 from app.services.radar.radar_registry import load_radar_cache
 
+import logging
+
+class SignalAnalyzerAccessLogFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        log_msg = record.getMessage()
+        for path in (
+            "/api/signal-analyzer",
+            "/api/receiver-locations",
+            "/ws/signal-analyzer",
+            "/ws/rf",
+            "/tcp-listener",
+        ):
+            if path in log_msg:
+                return False
+        return True
+
+logging.getLogger("uvicorn.access").addFilter(SignalAnalyzerAccessLogFilter())
+
 app = FastAPI(title="C2 Platform")
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
@@ -179,7 +205,14 @@ app.include_router(signal_analyzer_unified_api_router)
 app.include_router(signal_analyzer_ws_live_router)
 app.include_router(signal_analyzer_auth_router)
 app.include_router(receiver_location_router.router)
-app.include_router(signal_view_router.router)
+# ======================================================
+# TEMPORARILY DISABLED - SIGNAL VIEW FEATURE
+# Reason: Signal View is being disabled for testing.
+# ======================================================
+# app.include_router(signal_view_router.router)
+# ======================================================
+# END TEMPORARY DISABLE
+# ======================================================
 
 
 app.include_router(cdr_router.router)

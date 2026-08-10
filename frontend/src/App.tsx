@@ -18,7 +18,14 @@ const OperatorAlertsPage = lazy(() => import("./pages/operator/OperatorAlertsPag
 const OperatorSMSPage = lazy(() => import("./pages/operator/OperatorSMSPage"));
 const OperatorTcpClientPage = lazy(() => import("./pages/operator/OperatorTcpClientPage"));
 const OperatorSignalAnalyzerPage = lazy(() => import("./pages/operator/OperatorSignalAnalyzer"));
-const OperatorSignalView = lazy(() => import("./pages/operator/OperatorSignalView"));
+// ======================================================
+// TEMPORARILY DISABLED - SIGNAL VIEW FEATURE
+// Reason: Signal View is being disabled for testing.
+// ======================================================
+// const OperatorSignalView = lazy(() => import("./pages/operator/OperatorSignalView"));
+// ======================================================
+// END TEMPORARY DISABLE
+// ======================================================
 const ReportingCenterPage = lazy(() => import("./pages/ReportingCenterPage"));
 const CrfsLivePage = lazy(() => import("./pages/CrfsLivePage"));
 const JammerControlPage = lazy(() => import("./pages/JammerControlPage"));
@@ -32,10 +39,10 @@ const VehicleTrackingPage = lazy(() => import("./pages/operator/VehicleTrackingP
 const AntiDronePage = lazy(() => import("./pages/operator/AntiDronePage"));
 const TacticalRadarPage = lazy(() => import("./pages/operator/TacticalRadarPage"));
 const JammerPage = lazy(() => import("./pages/operator/JammerPage"));
-const RadarScreen   = lazy(() => import("./pages/operator/screens/RadarScreen"));
-const MapScreen     = lazy(() => import("./pages/operator/screens/MapScreen"));
-const EventsScreen  = lazy(() => import("./pages/operator/screens/EventsScreen"));
-const ThreatScreen  = lazy(() => import("./pages/operator/screens/ThreatScreen"));
+const RadarScreen = lazy(() => import("./pages/operator/screens/RadarScreen"));
+const MapScreen = lazy(() => import("./pages/operator/screens/MapScreen"));
+const EventsScreen = lazy(() => import("./pages/operator/screens/EventsScreen"));
+const ThreatScreen = lazy(() => import("./pages/operator/screens/ThreatScreen"));
 const ForbiddenPage = lazy(() => import("./pages/ForbiddenPage"));
 const VMSDashboardPage = lazy(() => import("./modules/vms/pages/VMSDashboardPage"));
 const VMSPlaybackPage = lazy(() => import("./modules/vms/pages/PlaybackPage"));
@@ -113,8 +120,8 @@ export default function App() {
             <Route path="/forbidden" element={<ForbiddenPage />} />
 
             {/* ── Multi-monitor dedicated screens (no layout, no auth) ── */}
-            <Route path="/screen/radar"  element={<RadarScreen />} />
-            <Route path="/screen/map"    element={<MapScreen />} />
+            <Route path="/screen/radar" element={<RadarScreen />} />
+            <Route path="/screen/map" element={<MapScreen />} />
             <Route path="/screen/events" element={<EventsScreen />} />
             <Route path="/screen/threat" element={<ThreatScreen />} />
 
@@ -345,14 +352,21 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
-              <Route
+              {/* ======================================================
+              // TEMPORARILY DISABLED - SIGNAL VIEW FEATURE
+              // Reason: Signal View is being disabled for testing.
+              // ====================================================== */}
+              {/* <Route
                 path="/operator/signal-view"
                 element={
                   <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                     <OperatorSignalView />
                   </ProtectedRoute>
                 }
-              />
+              /> */}
+              {/* ======================================================
+              // END TEMPORARY DISABLE
+              // ====================================================== */}
               <Route
                 path="/operator/simulation-testing"
                 element={
@@ -477,10 +491,10 @@ export default function App() {
               />
 
               {/* Legacy redirects */}
-              <Route path="/operator/anti-drone"     element={<Navigate to="/operator/radar" replace />} />
+              <Route path="/operator/anti-drone" element={<Navigate to="/operator/radar" replace />} />
               <Route path="/operator/tactical-radar" element={<Navigate to="/operator/radar" replace />} />
-              <Route path="/operator/tracking"       element={<Navigate to="/operator/radar" replace />} />
-              <Route path="/operator/fusion"         element={<Navigate to="/operator/radar" replace />} />
+              <Route path="/operator/tracking" element={<Navigate to="/operator/radar" replace />} />
+              <Route path="/operator/fusion" element={<Navigate to="/operator/radar" replace />} />
             </Route>
 
             {/* Catch-all */}

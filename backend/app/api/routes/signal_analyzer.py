@@ -64,6 +64,7 @@ logger = logging.getLogger(__name__)
 class LiveConnectRequest(BaseModel):
     host: str | None = None
     port: int | None = None
+    connection_type: str | None = None
 
 
 def _authorize_websocket(websocket: WebSocket) -> dict[str, Any] | None:
@@ -242,16 +243,17 @@ async def connect_live(
 ):
     from app.services.receiver_adapters import receiver_session_manager
     try:
-        host = payload.host or "127.0.0.1"
-        port = payload.port or 12345
+        host = payload.host
+        port = payload.port
+        conn_type = payload.connection_type or "external_simulator"
         await receiver_session_manager.connect_session(
-            connection_type="external_simulator",
+            connection_type=conn_type,
             host=host,
             port=port
         )
-        signal_control_state.session_id = f"sess_legacy_{uuid.uuid4().hex[:12]}"
+        signal_control_state.session_id = f"sess_{conn_type}_{uuid.uuid4().hex[:12]}"
         signal_control_state.receiver_id = None
-        signal_control_state.connection_type = "external_simulator"
+        signal_control_state.connection_type = conn_type
         signal_control_state.session_status = "connected"
         signal_control_state.host = host
         signal_control_state.port = port

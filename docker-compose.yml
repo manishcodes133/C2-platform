@@ -117,11 +117,11 @@ services:
     container_name: c2_mediamtx
     restart: always
     ports:
-      - "8554:8554"      # RTSP
-      - "8889:8889"      # WebRTC HTTP/WHEP
-      - "8189:8189/udp"  # WebRTC ICE
+      - "8554:8554" # RTSP
+      - "8889:8889" # WebRTC HTTP/WHEP
+      - "8189:8189/udp" # WebRTC ICE
       - "9997:9997"
-      - "8888:8888"      # HLS
+      - "8888:8888" # HLS
     volumes:
       - ./mediamtx/mediamtx.yml:/mediamtx.yml
 
