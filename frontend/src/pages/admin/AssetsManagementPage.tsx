@@ -760,7 +760,7 @@ export default function AssetsManagementPage() {
       }
     }
 
-    if (!isRadarSelected && !validateRequired([rangeM])) {
+    if (!isRadarSelected && !isPidsSelected && !validateRequired([rangeM])) {
       setError("Circle Range (km) is mandatory.");
       return;
     }
@@ -1137,18 +1137,14 @@ export default function AssetsManagementPage() {
         setError("Electric Fence IP Address and Port are mandatory.");
         return;
       }
-    } else if (
-      !validateRequired([editingHeightM, editingBearingDeg, editingFovDeg])
-    ) {
-      setError("Height, Bearing, and FOV are mandatory for C2 Node.");
-      return;
-    } else if (
-      !isRadarSelected &&
-      !validateRequired([editingHeightM, editingBearingDeg, editingFovDeg])
-    ) {
-      setError("Height, Bearing, and FOV are mandatory for C2 Node.");
-      return;
-    }
+    } 
+    // else if (
+    //   !isRadarSelected &&
+    //   !validateRequired([editingHeightM, editingBearingDeg, editingFovDeg])
+    // ) {
+    //   setError("Height, Bearing, and FOV are mandatory for C2 Node.");
+    //   return;
+    // }
 
 
 
