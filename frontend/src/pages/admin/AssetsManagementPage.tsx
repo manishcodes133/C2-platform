@@ -464,9 +464,9 @@ export default function AssetsManagementPage() {
       const { matched, unmatched } = res.data;
       setPathUploadMessage(
         `Synced: ${matched.length} matched` +
-          (unmatched.length
-            ? `, ${unmatched.length} unmatched (${unmatched.join(", ")})`
-            : ""),
+        (unmatched.length
+          ? `, ${unmatched.length} unmatched (${unmatched.join(", ")})`
+          : ""),
       );
       await loadFenceMapData();
     } catch (err: any) {
@@ -719,16 +719,13 @@ export default function AssetsManagementPage() {
         setError("Electric Fence fields are mandatory.");
         return;
       }
-    } 
-    // else if (
-    //   isC2Selected &&
-    //   !validateRequired([heightM, bearingDeg, fovDeg])
-    // ) {
-    //   setError("Height, Bearing, and FOV are mandatory for C2 Node.");
-    //   return;
-    // } 
-    
-    else if (isSignalAnalyzerSelected) {
+    } else if (
+      isC2Selected &&
+      !validateRequired([heightM, bearingDeg, fovDeg])
+    ) {
+      setError("Height, Bearing, and FOV are mandatory for C2 Node.");
+      return;
+    } else if (isSignalAnalyzerSelected) {
       if (
         !validateRequired([signalSource]) ||
         !Number.isFinite(frequency) ||
@@ -763,7 +760,7 @@ export default function AssetsManagementPage() {
       }
     }
 
-    if ( !isRadarSelected   && !isPidsSelected && !validateRequired([rangeM])) {
+    if (!isRadarSelected && !validateRequired([rangeM])) {
       setError("Circle Range (km) is mandatory.");
       return;
     }
@@ -865,7 +862,7 @@ export default function AssetsManagementPage() {
           const { default: api } = await import("../../api/axios");
           const formData = new FormData();
           formData.append("file", pidsExcelFile);
-          
+
           await api.post(`/api/pids/map-config/upload?asset_id=${createdAsset.data.id}`, formData, {
             headers: {
               "Content-Type": "multipart/form-data",
@@ -1140,16 +1137,20 @@ export default function AssetsManagementPage() {
         setError("Electric Fence IP Address and Port are mandatory.");
         return;
       }
-    }  else if (
-      !isRadarSelected &&
-      !isPidsSelected &&
+    } else if (
       !validateRequired([editingHeightM, editingBearingDeg, editingFovDeg])
     ) {
-      setError("Height, Bearingq, and FOV are mandatory for C2 Node.");
+      setError("Height, Bearing, and FOV are mandatory for C2 Node.");
+      return;
+    } else if (
+      !isRadarSelected &&
+      !validateRequired([editingHeightM, editingBearingDeg, editingFovDeg])
+    ) {
+      setError("Height, Bearing, and FOV are mandatory for C2 Node.");
       return;
     }
 
-  
+
 
     try {
       setSavingAssetId(assetId);
@@ -1175,7 +1176,7 @@ export default function AssetsManagementPage() {
           const { default: api } = await import("../../api/axios");
           const formData = new FormData();
           formData.append("file", editingPidsExcelFile);
-          
+
           await api.post(`/api/pids/map-config/upload?asset_id=${assetId}`, formData, {
             headers: {
               "Content-Type": "multipart/form-data",
@@ -1505,7 +1506,7 @@ export default function AssetsManagementPage() {
                           value={longitude}
                           onChange={(e: any) => setLongitude(e.target.value)}
                         />
-                        {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isVehicleSelected && !isPidsSelected && (
+                        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && (
                           <FloatingInput
                             type="number"
                             label="Circle Range (km)*"
@@ -1830,31 +1831,31 @@ export default function AssetsManagementPage() {
                         )}
 
                         {isPidsSelected && (
-                <>
-                  <FloatingInput label="IP Address*" value={pidsIpAddress} onChange={(e: any) => setPidsIpAddress(e.target.value)} />
-                  <FloatingInput type="number" label="Unit ID (1-10)*" value={pidsUnitId} onChange={(e: any) => setPidsUnitId(e.target.value)} />
-                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    <label style={{ fontSize: 12, color: theme.colors.textSecondary, marginLeft: 12 }}>
-                      Map Configuration (Excel)*
-                    </label>
-                    <input
-                      type="file"
-                      accept=".xlsx,.xls"
-                      onChange={(e) => {
-                        if (e.target.files && e.target.files.length > 0) {
-                          setPidsExcelFile(e.target.files[0]);
-                        }
-                      }}
-                      style={{
-                        padding: "8px 12px",
-                        border: `1px solid ${theme.colors.border}`,
-                        borderRadius: theme.radius.sm,
-                        background: theme.colors.surface,
-                      }}
-                    />
-                  </div>
-                </>
-              )}
+                          <>
+                            <FloatingInput label="IP Address*" value={pidsIpAddress} onChange={(e: any) => setPidsIpAddress(e.target.value)} />
+                            <FloatingInput type="number" label="Unit ID (1-10)*" value={pidsUnitId} onChange={(e: any) => setPidsUnitId(e.target.value)} />
+                            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                              <label style={{ fontSize: 12, color: theme.colors.textSecondary, marginLeft: 12 }}>
+                                Map Configuration (Excel)*
+                              </label>
+                              <input
+                                type="file"
+                                accept=".xlsx,.xls"
+                                onChange={(e) => {
+                                  if (e.target.files && e.target.files.length > 0) {
+                                    setPidsExcelFile(e.target.files[0]);
+                                  }
+                                }}
+                                style={{
+                                  padding: "8px 12px",
+                                  border: `1px solid ${theme.colors.border}`,
+                                  borderRadius: theme.radius.sm,
+                                  background: theme.colors.surface,
+                                }}
+                              />
+                            </div>
+                          </>
+                        )}
 
                         {/* ===================== RADAR ===================== */}
                         {isRadarSelected && (
@@ -1883,7 +1884,15 @@ export default function AssetsManagementPage() {
                               ACTIVE
                             </option>
 
-                            
+                            <option
+                              value="INACTIVE"
+                              style={{
+                                background: theme.colors.surface,
+                                color: theme.colors.textPrimary,
+                              }}
+                            >
+                              INACTIVE
+                            </option>
                           </select>
                         )}
                         {/* C2 NODE */}
@@ -1891,7 +1900,7 @@ export default function AssetsManagementPage() {
                           !isJammerSelected &&
                           !isVehicleSelected &&
                           !isSignalAnalyzerSelected &&
-                          !isElectricFenceSelected && 
+                          !isElectricFenceSelected &&
                           !isPidsSelected && (
                             <>
                               <select
@@ -2076,60 +2085,62 @@ export default function AssetsManagementPage() {
                               <th style={thStyle(theme)}>Name</th>
                               <th style={thStyle(theme)}>Lat</th>
                               <th style={thStyle(theme)}>Long</th>
-                              {/* {!isSignalAnalyzerSelected && (
+                              {!isSignalAnalyzerSelected && !isPidsSelected && (
                                 <th style={thStyle(theme)}>
                                   Circle Range (km)
                                 </th>
-                              )} */}
+                              )}
 
-                          {isDirectionFinderSelected ? (
-                            <>
-                              <th style={thStyle(theme)}>Manufacturer</th>
-                              <th style={thStyle(theme)}>Model</th>
-                              <th style={thStyle(theme)}>Serial</th>
-                              <th style={thStyle(theme)}>Mission Domain</th>
-                              <th style={thStyle(theme)}>Network Node ID</th>
-                              <th style={thStyle(theme)}>IP Address</th>
-                              <th style={thStyle(theme)}>Port</th>
-                              <th style={thStyle(theme)}>RF Min MHz</th>
-                              <th style={thStyle(theme)}>RF Max MHz</th>
-                              <th style={thStyle(theme)}>Security</th>
-                            </>
-                          ) : isJammerSelected ? (
-                            <>
-                              <th style={thStyle(theme)}>Manufacturer</th>
-                              <th style={thStyle(theme)}>Model</th>
-                              <th style={thStyle(theme)}>Serial</th>
-                              <th style={thStyle(theme)}>Subtype</th>
-                              <th style={thStyle(theme)}>IP Address</th>
-                              <th style={thStyle(theme)}>Port</th>
-                              <th style={thStyle(theme)}>RF Min MHz</th>
-                              <th style={thStyle(theme)}>RF Max MHz</th>
-                              <th style={thStyle(theme)}>Security</th>
-                            </>
-                          ) : isElectricFenceSelected ? (
-                            <>
-                              <th style={thStyle(theme)}>IP Address</th>
-                              <th style={thStyle(theme)}>Port</th>
-                              <th style={thStyle(theme)}>Firmware</th>
-                            </>
-                          ) : isSignalAnalyzerSelected ? (
-                            <>
-                              <th style={thStyle(theme)}>Signal Source</th>
-                              <th style={thStyle(theme)}>Frequency</th>
-                              <th style={thStyle(theme)}>IP Address</th>
-                              <th style={thStyle(theme)}>Port</th>
-                              <th style={thStyle(theme)}>Status</th>
-                              <th style={thStyle(theme)}>Operator ID</th>
-                            </>
-                          ) : !isPidsSelected && !isVehicleSelected ? (
-                            <>
-                              <th style={thStyle(theme)}>Status</th>
-                              <th style={thStyle(theme)}>Height</th>
-                              <th style={thStyle(theme)}>Bearing</th>
-                              <th style={thStyle(theme)}>FOV</th>
-                            </>
-                          ) : null}
+                              {isDirectionFinderSelected ? (
+                                <>
+                                  <th style={thStyle(theme)}>Manufacturer</th>
+                                  <th style={thStyle(theme)}>Model</th>
+                                  <th style={thStyle(theme)}>Serial</th>
+                                  <th style={thStyle(theme)}>Mission Domain</th>
+                                  <th style={thStyle(theme)}>Network Node ID</th>
+                                  <th style={thStyle(theme)}>IP Address</th>
+                                  <th style={thStyle(theme)}>Port</th>
+                                  <th style={thStyle(theme)}>RF Min MHz</th>
+                                  <th style={thStyle(theme)}>RF Max MHz</th>
+                                  <th style={thStyle(theme)}>Security</th>
+                                </>
+                              ) : isJammerSelected ? (
+                                <>
+                                  <th style={thStyle(theme)}>Manufacturer</th>
+                                  <th style={thStyle(theme)}>Model</th>
+                                  <th style={thStyle(theme)}>Serial</th>
+                                  <th style={thStyle(theme)}>Subtype</th>
+                                  <th style={thStyle(theme)}>IP Address</th>
+                                  <th style={thStyle(theme)}>Port</th>
+                                  <th style={thStyle(theme)}>RF Min MHz</th>
+                                  <th style={thStyle(theme)}>RF Max MHz</th>
+                                  <th style={thStyle(theme)}>Security</th>
+                                </>
+                              ) : isElectricFenceSelected ? (
+                                <>
+                                  <th style={thStyle(theme)}>IP Address</th>
+                                  <th style={thStyle(theme)}>Port</th>
+                                  <th style={thStyle(theme)}>Firmware</th>
+                                </>
+                          
+
+                              ) : isSignalAnalyzerSelected ? (
+                                <>
+                                  <th style={thStyle(theme)}>Signal Source</th>
+                                  <th style={thStyle(theme)}>Frequency</th>
+                                  <th style={thStyle(theme)}>IP Address</th>
+                                  <th style={thStyle(theme)}>Port</th>
+                                  <th style={thStyle(theme)}>Status</th>
+                                  <th style={thStyle(theme)}>Operator ID</th>
+                                </>
+                              ) : !isPidsSelected && !isVehicleSelected ? (
+                                <>
+                                  <th style={thStyle(theme)}>Status</th>
+                                  <th style={thStyle(theme)}>Height</th>
+                                  <th style={thStyle(theme)}>Bearing</th>
+                                  <th style={thStyle(theme)}>FOV</th>
+                                </>
+                              ) : null}
 
                               <th style={thStyle(theme)}>Actions</th>
                             </tr>
@@ -2151,7 +2162,7 @@ export default function AssetsManagementPage() {
                                     : "default",
                                   background:
                                     isElectricFenceSelected &&
-                                    selectedFenceAssetId === asset.id
+                                      selectedFenceAssetId === asset.id
                                       ? "rgba(17,193,202,0.10)"
                                       : "transparent",
                                 }}
@@ -2412,7 +2423,7 @@ export default function AssetsManagementPage() {
                             label="Long*"
                             type="number"
                           />
-                          {!isSignalAnalyzerSelected && !isVehicleSelected && !isPidsSelected && (
+                          {!isSignalAnalyzerSelected && !isPidsSelected && (
                             <FloatingInput
                               value={editingRangeM}
                               onChange={(e: any) =>
@@ -2682,7 +2693,15 @@ export default function AssetsManagementPage() {
                                 background: theme.colors.surface,
                               }}
                             >
-                              
+                              <option
+                                value="ACTIVE"
+                                style={{
+                                  background: theme.colors.surface,
+                                  color: theme.colors.textPrimary,
+                                }}
+                              >
+                                ACTIVE
+                              </option>
                               <option
                                 value="INACTIVE"
                                 style={{
@@ -2942,7 +2961,7 @@ export default function AssetsManagementPage() {
                           }
                           title={
                             !selectedFenceAssetId ||
-                            !fencePathsByAssetId[selectedFenceAssetId ?? ""]
+                              !fencePathsByAssetId[selectedFenceAssetId ?? ""]
                               ? "Select a fence device from the table first"
                               : "View fence path points"
                           }
@@ -2957,14 +2976,14 @@ export default function AssetsManagementPage() {
                             padding: "8px 14px",
                             cursor:
                               !selectedFenceAssetId ||
-                              !fencePathsByAssetId[selectedFenceAssetId ?? ""]
+                                !fencePathsByAssetId[selectedFenceAssetId ?? ""]
                                 ? "not-allowed"
                                 : "pointer",
                             fontWeight: 600,
                             fontSize: 13,
                             opacity:
                               !selectedFenceAssetId ||
-                              !fencePathsByAssetId[selectedFenceAssetId ?? ""]
+                                !fencePathsByAssetId[selectedFenceAssetId ?? ""]
                                 ? 0.5
                                 : 1,
                           }}
@@ -2981,7 +3000,7 @@ export default function AssetsManagementPage() {
                           }
                           title={
                             !selectedFenceAssetId ||
-                            !fencePathsByAssetId[selectedFenceAssetId ?? ""]
+                              !fencePathsByAssetId[selectedFenceAssetId ?? ""]
                               ? "Select a fence device from the table first"
                               : "Edit fence path points"
                           }
@@ -2996,14 +3015,14 @@ export default function AssetsManagementPage() {
                             padding: "8px 14px",
                             cursor:
                               !selectedFenceAssetId ||
-                              !fencePathsByAssetId[selectedFenceAssetId ?? ""]
+                                !fencePathsByAssetId[selectedFenceAssetId ?? ""]
                                 ? "not-allowed"
                                 : "pointer",
                             fontWeight: 600,
                             fontSize: 13,
                             opacity:
                               !selectedFenceAssetId ||
-                              !fencePathsByAssetId[selectedFenceAssetId ?? ""]
+                                !fencePathsByAssetId[selectedFenceAssetId ?? ""]
                                 ? 0.5
                                 : 1,
                           }}
@@ -3329,61 +3348,61 @@ export default function AssetsManagementPage() {
                   </div>
                 )}
 
-              {createPathModalOpen && selectedFenceAssetId && (
-                <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={closeCreatePathModal}>
-                  <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(560px, 92vw)", maxHeight: "80vh", display: "grid", gridTemplateRows: "auto 1fr auto", overflow: "hidden" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
-                      <div style={{ fontWeight: 700 }}>
-                        Create Fence Path — {filteredAssets.find((a) => a.id === selectedFenceAssetId)?.name}
-                      </div>
-                      <button type="button" onClick={closeCreatePathModal} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}>
-                        <X size={18} />
-                      </button>
-                    </div>
-
-                    <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 12 }}>
-                      {createPathError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{createPathError}</div>}
-
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                        <FloatingInput type="number" label="Start Latitude*" value={createStartLat} onChange={(e: any) => setCreateStartLat(e.target.value)} />
-                        <FloatingInput type="number" label="Start Longitude*" value={createStartLon} onChange={(e: any) => setCreateStartLon(e.target.value)} />
-                        <FloatingInput type="number" label="End Latitude*" value={createEndLat} onChange={(e: any) => setCreateEndLat(e.target.value)} />
-                        <FloatingInput type="number" label="End Longitude*" value={createEndLon} onChange={(e: any) => setCreateEndLon(e.target.value)} />
-                      </div>
-
-                      <div style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>
-                        Mid Points (optional, any order - nearest-fit will arrange them)
-                      </div>
-                      {createMidPoints.map((p, index) => (
-                        <div key={index} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "center" }}>
-                          <input type="number" placeholder="Latitude" value={p.lat} onChange={(e) => handleMidPointChange(index, "lat", e.target.value)}
-                            style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
-                          <input type="number" placeholder="Longitude" value={p.lon} onChange={(e) => handleMidPointChange(index, "lon", e.target.value)}
-                            style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
-                          <button type="button" onClick={() => handleRemoveMidPointRow(index)}
-                            style={{ border: "none", background: "transparent", color: theme.colors.danger, cursor: "pointer" }}>
-                            <Trash2 size={16} />
-                          </button>
+                {createPathModalOpen && selectedFenceAssetId && (
+                  <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={closeCreatePathModal}>
+                    <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(560px, 92vw)", maxHeight: "80vh", display: "grid", gridTemplateRows: "auto 1fr auto", overflow: "hidden" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
+                        <div style={{ fontWeight: 700 }}>
+                          Create Fence Path — {filteredAssets.find((a) => a.id === selectedFenceAssetId)?.name}
                         </div>
-                      ))}
-                      <button type="button" onClick={handleAddMidPointRow}
-                        style={{ display: "flex", alignItems: "center", gap: 6, border: `1px solid ${theme.colors.border}`, borderRadius: 6, background: theme.colors.surfaceAlt, color: theme.colors.textPrimary, padding: "8px 14px", cursor: "pointer", fontWeight: 600, width: "fit-content" }}>
-                        <Plus size={14} />
-                        Add Mid Point
-                      </button>
-                    </div>
+                        <button type="button" onClick={closeCreatePathModal} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}>
+                          <X size={18} />
+                        </button>
+                      </div>
 
-                    <div style={{ padding: theme.spacing.md, borderTop: `1px solid ${theme.colors.border}`, display: "flex", gap: 10 }}>
-                      <button type="button" onClick={handleCreatePath} disabled={createPathSaving} style={primaryBtn(theme)}>
-                        {createPathSaving ? "Creating..." : "Create"}
-                      </button>
-                      <button type="button" onClick={closeCreatePathModal} style={secondaryBtn(theme)}>
-                        Cancel
-                      </button>
+                      <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 12 }}>
+                        {createPathError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{createPathError}</div>}
+
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                          <FloatingInput type="number" label="Start Latitude*" value={createStartLat} onChange={(e: any) => setCreateStartLat(e.target.value)} />
+                          <FloatingInput type="number" label="Start Longitude*" value={createStartLon} onChange={(e: any) => setCreateStartLon(e.target.value)} />
+                          <FloatingInput type="number" label="End Latitude*" value={createEndLat} onChange={(e: any) => setCreateEndLat(e.target.value)} />
+                          <FloatingInput type="number" label="End Longitude*" value={createEndLon} onChange={(e: any) => setCreateEndLon(e.target.value)} />
+                        </div>
+
+                        <div style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>
+                          Mid Points (optional, any order - nearest-fit will arrange them)
+                        </div>
+                        {createMidPoints.map((p, index) => (
+                          <div key={index} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "center" }}>
+                            <input type="number" placeholder="Latitude" value={p.lat} onChange={(e) => handleMidPointChange(index, "lat", e.target.value)}
+                              style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
+                            <input type="number" placeholder="Longitude" value={p.lon} onChange={(e) => handleMidPointChange(index, "lon", e.target.value)}
+                              style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
+                            <button type="button" onClick={() => handleRemoveMidPointRow(index)}
+                              style={{ border: "none", background: "transparent", color: theme.colors.danger, cursor: "pointer" }}>
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        ))}
+                        <button type="button" onClick={handleAddMidPointRow}
+                          style={{ display: "flex", alignItems: "center", gap: 6, border: `1px solid ${theme.colors.border}`, borderRadius: 6, background: theme.colors.surfaceAlt, color: theme.colors.textPrimary, padding: "8px 14px", cursor: "pointer", fontWeight: 600, width: "fit-content" }}>
+                          <Plus size={14} />
+                          Add Mid Point
+                        </button>
+                      </div>
+
+                      <div style={{ padding: theme.spacing.md, borderTop: `1px solid ${theme.colors.border}`, display: "flex", gap: 10 }}>
+                        <button type="button" onClick={handleCreatePath} disabled={createPathSaving} style={primaryBtn(theme)}>
+                          {createPathSaving ? "Creating..." : "Create"}
+                        </button>
+                        <button type="button" onClick={closeCreatePathModal} style={secondaryBtn(theme)}>
+                          Cancel
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              )}
+                )}
               </>
             )}
           </div>
