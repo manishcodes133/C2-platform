@@ -760,15 +760,11 @@ export default function AssetsManagementPage() {
       }
     }
 
-    if (!isVehicleSelected && !isSignalAnalyzerSelected && !isRadarSelected && !isElectricFenceSelected && !isPidsSelected && !validateRequired([rangeM])) {
+    if ( !isRadarSelected   && !validateRequired([rangeM])) {
       setError("Circle Range (km) is mandatory.");
       return;
     }
 
-    if (isRadarSelected && !validateRequired([rangeM])) {
-      setError("Circle Range (km) is mandatory for Radar.");
-      return;
-    }
 
     if (isVehicleSelected && !validateRequired([vehicleNumber])) {
       setError("Vehicle Number is mandatory.");
@@ -778,7 +774,7 @@ export default function AssetsManagementPage() {
     try {
       setCreating(true);
       setError(null);
-      setSuccess(null);
+      setSuccess(null)
 
       if (isVehicleSelected) {
         const { default: api } = await import("../../api/axios");
@@ -1154,10 +1150,7 @@ export default function AssetsManagementPage() {
       return;
     }
 
-    if (isRadarSelected && !validateRequired([editingRangeM])) {
-      setError("Circle Range (km) is mandatory for Radar.");
-      return;
-    }
+  
 
     try {
       setSavingAssetId(assetId);
@@ -1836,6 +1829,33 @@ export default function AssetsManagementPage() {
                             </div>
                           </>
                         )}
+
+                        {isPidsSelected && (
+                <>
+                  <FloatingInput label="IP Address*" value={pidsIpAddress} onChange={(e: any) => setPidsIpAddress(e.target.value)} />
+                  <FloatingInput type="number" label="Unit ID (1-10)*" value={pidsUnitId} onChange={(e: any) => setPidsUnitId(e.target.value)} />
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <label style={{ fontSize: 12, color: theme.colors.textSecondary, marginLeft: 12 }}>
+                      Map Configuration (Excel)*
+                    </label>
+                    <input
+                      type="file"
+                      accept=".xlsx,.xls"
+                      onChange={(e) => {
+                        if (e.target.files && e.target.files.length > 0) {
+                          setPidsExcelFile(e.target.files[0]);
+                        }
+                      }}
+                      style={{
+                        padding: "8px 12px",
+                        border: `1px solid ${theme.colors.border}`,
+                        borderRadius: theme.radius.sm,
+                        background: theme.colors.surface,
+                      }}
+                    />
+                  </div>
+                </>
+              )}
 
                         {/* ===================== RADAR ===================== */}
                         {isRadarSelected && (
