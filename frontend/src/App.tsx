@@ -3,6 +3,8 @@ import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom
 import ProtectedRoute from "./routes/ProtectedRoute";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import AppLayoutRoute from "./components/layout/AppLayoutRoute";
+import { Toaster } from "react-hot-toast";
+import { GameToast } from "./components/layout/GameToast";
 
 // ─── Lazy-loaded page components ─────────────────────────────────────────────
 
@@ -112,6 +114,18 @@ export default function App() {
     <AuthProvider>
       <BrowserRouter>
         <GlobalAlertSocketListener />
+          {/* Toast notifications — available on every route */}
+      <Toaster
+  position="top-right"
+  gutter={14}
+  containerStyle={{
+    top: 24,
+    right: 24,
+  }}
+/>
+
+        <Suspense fallback={null}></Suspense>
+
         <Suspense fallback={<RouteFallback />}>
           <Routes>
             {/* ── Public routes (no layout) ── */}

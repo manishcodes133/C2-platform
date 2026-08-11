@@ -47,14 +47,14 @@ const LightMarkerIcon = L.icon({
 // DARK THEME MARKER
 const DarkMarkerIcon = L.icon({
 
-  iconRetinaUrl:
-    "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
+ iconUrl:
+  "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
 
-  iconUrl:
-    "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
+iconRetinaUrl:
+  "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
 
-  shadowUrl:
-    "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
+shadowUrl:
+  "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
 
   iconSize: [30, 46],
 
@@ -64,7 +64,7 @@ const DarkMarkerIcon = L.icon({
 
 
 // CHANGE ICON BASED ON THEME
-export const getMapMarkerIcon = (mode) => {
+export const getMapMarkerIcon = (mode: string) => {
 
   return mode === "dark"
     ? DarkMarkerIcon
@@ -146,26 +146,58 @@ function MapUpdater({
   const map = useMap();
 
   useEffect(() => {
-    // Don't do anything if no location is selected
+    // ================================
+    // DEFAULT INDIA CENTER
+    // ================================
+    const INDIA_CENTER: [number, number] = [
+      20.5937,
+      78.9629,
+    ];
+
+    // ================================
+    // NO COORDINATES
+    // → CENTER MAP ON INDIA
+    // ================================
     if (
       latitude === null ||
-      longitude === null
+      longitude === null ||
+      latitude === "" ||
+      longitude === ""
     ) {
+      map.flyTo(INDIA_CENTER, 5, {
+        animate: true,
+        duration: 1.2,
+      });
+
       return;
     }
 
+    // ================================
+    // CONVERT COORDINATES
+    // ================================
     const lat = Number(latitude);
     const lng = Number(longitude);
 
-    // Validate coordinates
+    // ================================
+    // INVALID COORDINATES
+    // → CENTER INDIA
+    // ================================
     if (
-      isNaN(lat) ||
-      isNaN(lng)
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng)
     ) {
+      map.flyTo(INDIA_CENTER, 5, {
+        animate: true,
+        duration: 1.2,
+      });
+
       return;
     }
 
-    // Smoothly move the map
+    // ================================
+    // VALID COORDINATES
+    // → CENTER SELECTED LOCATION
+    // ================================
     map.flyTo(
       [lat, lng],
       Math.max(map.getZoom(), 15),
@@ -299,22 +331,20 @@ export default function LocationPicker({
   // DEFAULT MAP LOCATION (INDIA)
   //=====================================================
 
-  const defaultCenter: [number, number] = [
-    20.5937,
-    78.9629,
-  ];
+const defaultCenter: [number, number] = [20.5937, 78.9629];
+
+
 
   //=====================================================
   // CURRENT POSITION
   //=====================================================
-
-  const currentPosition: [number, number] =
-    latitude && longitude
-      ? [
-          Number(latitude),
-          Number(longitude),
-        ]
-      : defaultCenter;
+const currentPosition: [number, number] =
+  latitude && longitude
+    ? [
+        Number(latitude),
+        Number(longitude),
+      ]
+    : defaultCenter;
 
   //=====================================================
   // STATES
@@ -496,9 +526,7 @@ export default function LocationPicker({
         }}
       >
         <MapContainer
-          center={
-            currentPosition
-          }
+            center={defaultCenter}
           zoom={5}
           zoomControl={false}
           style={{
