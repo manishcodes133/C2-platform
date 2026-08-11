@@ -37,8 +37,41 @@ export type VehicleHistoryPoint = {
   detected_at: string;
 };
 
+export type VehicleListRecord = {
+  asset_id: string;
+  name: string;
+  type: string;
+  status: string;
+  latitude: number | null;
+  longitude: number | null;
+  speed_kmh: number | null;
+  heading_deg: number | null;
+  battery_pct: number | null;
+  ignition: boolean | null;
+  online: boolean;
+  last_seen: string | null;
+  updated_at: string | null;
+  profile_id: string | null;
+  vehicle_number: string | null;
+  vehicle_sub_type: string | null;
+  manufacturer: string | null;
+  model: string | null;
+  fuel_type: string | null;
+  crew_capacity: number | null;
+  max_speed: number | null;
+  imei_number: string | null;
+  sim_number: string | null;
+  profile_status: string | null;
+};
+
 export const getLiveVehicles = () =>
   api.get<VehicleRecord[]>("/vehicles/live");
+
+export const getVehicles = () =>
+  api.get<VehicleListRecord[]>("/vehicles");
+
+export const updateVehicle = (assetId: string, data: Record<string, unknown>) =>
+  api.put(`/vehicles/${assetId}`, data);
 
 export const getVehicle = (assetId: string) =>
   api.get<VehicleDetailRecord>(`/vehicles/${assetId}`);

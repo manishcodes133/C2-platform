@@ -21,6 +21,8 @@ import {
   type DirectionFinderProfileRecord,
 } from "../../api/directionFinders";
 
+import { getVehicles, type VehicleListRecord } from "../../api/vehicles";
+
 import {
   createElectricFenceProfile,
   getElectricFenceProfiles,
@@ -38,6 +40,7 @@ import {
 } from "../../api/electricFences";
 
 import { Upload, Eye, Pencil, X, Plus, Trash2, Loader2 } from "lucide-react";
+import { updateVehicle } from "../../api/vehicles";
 
 import {
   ASSET_TYPE_OPTIONS,
@@ -112,6 +115,10 @@ export default function AssetsManagementPage() {
     DirectionFinderProfileRecord[]
   >([]);
   const [jammerProfiles, setJammerProfiles] = useState<JammerProfileRecord[]>(
+    [],
+  );
+
+  const [vehicleProfiles, setVehicleProfiles] = useState<VehicleListRecord[]>(
     [],
   );
   const [electricFenceProfiles, setElectricFenceProfiles] = useState<
@@ -234,6 +241,16 @@ export default function AssetsManagementPage() {
   const [vehicleImei, setVehicleImei] = useState("");
   const [vehicleSim, setVehicleSim] = useState("");
 
+  const [editVehicleNumber, setEditVehicleNumber] = useState("");
+  const [editVehicleSubType, setEditVehicleSubType] = useState("VEHICLE_PATROL");
+  const [editVehicleManufacturer, setEditVehicleManufacturer] = useState("");
+  const [editVehicleModel, setEditVehicleModel] = useState("");
+  const [editVehicleFuelType, setEditVehicleFuelType] = useState("");
+  const [editVehicleCrew, setEditVehicleCrew] = useState("");
+  const [editVehicleMaxSpeed, setEditVehicleMaxSpeed] = useState("");
+  const [editVehicleImei, setEditVehicleImei] = useState("");
+  const [editVehicleSim, setEditVehicleSim] = useState("");
+
   // Edit form fields
   const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
@@ -302,6 +319,11 @@ export default function AssetsManagementPage() {
     [jammerProfiles],
   );
 
+  const vehicleProfileByAssetId = useMemo(
+    () => mapProfilesByAssetId(vehicleProfiles),
+    [vehicleProfiles],
+  );
+
   const electricFenceProfileByAssetId = useMemo(
     () => mapProfilesByAssetId(electricFenceProfiles),
     [electricFenceProfiles],
@@ -316,16 +338,19 @@ export default function AssetsManagementPage() {
         directionFinderProfilesResponse,
         jammerProfilesResponse,
         electricFenceProfilesResponse,
+        vehiclesResponse,
       ] = await Promise.all([
         getAssets(),
         getDirectionFinderProfiles(),
         getJammerProfiles(),
         getElectricFenceProfiles(),
+        getVehicles(),
       ]);
       setAssets(assetsResponse.data);
       setDirectionFinderProfiles(directionFinderProfilesResponse.data);
       setJammerProfiles(jammerProfilesResponse.data);
       setElectricFenceProfiles(electricFenceProfilesResponse.data);
+      setVehicleProfiles(vehiclesResponse.data);
     } catch {
       setError("Failed to load assets.");
     } finally {
@@ -760,7 +785,7 @@ export default function AssetsManagementPage() {
       }
     }
 
-    if (!isRadarSelected && !isPidsSelected && !validateRequired([rangeM])) {
+    if (!isRadarSelected && !isPidsSelected && !isVehicleSelected && !validateRequired([rangeM])) {
       setError("Circle Range (km) is mandatory.");
       return;
     }
@@ -785,7 +810,7 @@ export default function AssetsManagementPage() {
           longitude: longitude ? Number(longitude) : null,
           device_code: vehicleNumber.trim(),
           vehicle_number: vehicleNumber.trim(),
-          vehicle_sub_type: vehicleSubType,
+          vehicle_type: vehicleSubType,
           manufacturer: vehicleManufacturer.trim() || null,
           model: vehicleModel.trim() || null,
           fuel_type: vehicleFuelType.trim() || null,
@@ -943,6 +968,8 @@ export default function AssetsManagementPage() {
 
     const jammerProfile = jammerProfileByAssetId[asset.id];
 
+    const vehicleProfile = vehicleProfileByAssetId[asset.id];
+
     const electricFenceProfile = electricFenceProfileByAssetId[asset.id];
 
     setEditingAssetId(asset.id);
@@ -1016,6 +1043,24 @@ export default function AssetsManagementPage() {
     setEditingElectricFencePort(electricFenceProfile?.port !== undefined && electricFenceProfile?.port !== null ? String(electricFenceProfile.port) : "");
     setEditingElectricFenceFirmware(electricFenceProfile?.firmware_version ?? "new");
 
+    setEditVehicleNumber(vehicleProfile?.vehicle_number ?? "");
+    setEditVehicleSubType(vehicleProfile?.vehicle_type ?? asset.type ?? "VEHICLE_PATROL");
+    setEditVehicleManufacturer(vehicleProfile?.manufacturer ?? "");
+    setEditVehicleModel(vehicleProfile?.model ?? "");
+    setEditVehicleFuelType(vehicleProfile?.fuel_type ?? "");
+    setEditVehicleCrew(
+      vehicleProfile?.crew_capacity !== undefined && vehicleProfile?.crew_capacity !== null
+        ? String(vehicleProfile.crew_capacity)
+        : "",
+    );
+    setEditVehicleMaxSpeed(
+      vehicleProfile?.max_speed !== undefined && vehicleProfile?.max_speed !== null
+        ? String(vehicleProfile.max_speed)
+        : "",
+    );
+    setEditVehicleImei(vehicleProfile?.imei_number ?? "");
+    setEditVehicleSim(vehicleProfile?.sim_number ?? "");
+
     if (asset.type === "PIDS_NODE") {
       setEditingPidsIpAddress(asset.ip_address ?? "");
       setEditingPidsUnitId(asset.port ? String(asset.port - 849) : "");
@@ -1070,6 +1115,16 @@ export default function AssetsManagementPage() {
     setEditingPidsIpAddress("");
     setEditingPidsUnitId("");
     setEditingPidsExcelFile(null);
+
+    setEditVehicleNumber("");
+    setEditVehicleSubType("VEHICLE_PATROL");
+    setEditVehicleManufacturer("");
+    setEditVehicleModel("");
+    setEditVehicleFuelType("");
+    setEditVehicleCrew("");
+    setEditVehicleMaxSpeed("");
+    setEditVehicleImei("");
+    setEditVehicleSim("");
 
     setError(null);
   };
@@ -1137,7 +1192,14 @@ export default function AssetsManagementPage() {
         setError("Electric Fence IP Address and Port are mandatory.");
         return;
       }
-    } 
+    }
+    else if (
+      isVehicleSelected &&
+      !validateRequired([editVehicleNumber, editVehicleSubType, editVehicleManufacturer, editVehicleModel, editVehicleFuelType, editVehicleCrew, editVehicleMaxSpeed, editVehicleImei, editVehicleSim])
+    ) {
+      setError("All fields are mandatory for Vehicle Node.");
+      return;
+    }
     // else if (
     //   !isRadarSelected &&
     //   !validateRequired([editingHeightM, editingBearingDeg, editingFovDeg])
@@ -1153,19 +1215,37 @@ export default function AssetsManagementPage() {
       setError(null);
       setSuccess(null);
 
-      await updateAsset(assetId, {
-        name: editingName.trim(),
-        type: assetType,
-        status: (isC2Selected || isRadarSelected || isPidsSelected) ? editingC2Status : "ACTIVE",
-        latitude: Number(editingLatitude),
-        longitude: Number(editingLongitude),
-        height_m: isC2Selected ? Number(editingHeightM) : undefined,
-        range_m: isSignalAnalyzerSelected || isPidsSelected ? undefined : kmInputToMeters(editingRangeM),
-        bearing_deg: isC2Selected ? Number(editingBearingDeg) : undefined,
-        fov_deg: isC2Selected ? Number(editingFovDeg) : undefined,
-        ip_address: isPidsSelected ? editingPidsIpAddress : undefined,
-        port: isPidsSelected ? 849 + Number(editingPidsUnitId) : undefined,
-      });
+      if (isVehicleSelected) {
+        await updateVehicle(assetId, {
+          name: editingName.trim(),
+          type: editVehicleSubType,
+          latitude: editingLatitude ? Number(editingLatitude) : null,
+          longitude: editingLongitude ? Number(editingLongitude) : null,
+          vehicle_number: editVehicleNumber.trim() || null,
+          vehicle_type: editVehicleSubType,
+          manufacturer: editVehicleManufacturer.trim() || null,
+          model: editVehicleModel.trim() || null,
+          fuel_type: editVehicleFuelType.trim() || null,
+          crew_capacity: editVehicleCrew ? Number(editVehicleCrew) : null,
+          max_speed: editVehicleMaxSpeed ? Number(editVehicleMaxSpeed) : null,
+          imei_number: editVehicleImei.trim() || null,
+          sim_number: editVehicleSim.trim() || null,
+        });
+      } else {
+        await updateAsset(assetId, {
+          name: editingName.trim(),
+          type: assetType,
+          status: (isC2Selected || isRadarSelected || isPidsSelected) ? editingC2Status : "ACTIVE",
+          latitude: Number(editingLatitude),
+          longitude: Number(editingLongitude),
+          height_m: isC2Selected ? Number(editingHeightM) : undefined,
+          range_m: isSignalAnalyzerSelected || isPidsSelected ? undefined : kmInputToMeters(editingRangeM),
+          bearing_deg: isC2Selected ? Number(editingBearingDeg) : undefined,
+          fov_deg: isC2Selected ? Number(editingFovDeg) : undefined,
+          ip_address: isPidsSelected ? editingPidsIpAddress : undefined,
+          port: isPidsSelected ? 849 + Number(editingPidsUnitId) : undefined,
+        });
+      }
 
       if (isPidsSelected && editingPidsExcelFile) {
         try {
@@ -1502,7 +1582,7 @@ export default function AssetsManagementPage() {
                           value={longitude}
                           onChange={(e: any) => setLongitude(e.target.value)}
                         />
-                        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && (
+                        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && (
                           <FloatingInput
                             type="number"
                             label="Circle Range (km)*"
@@ -2081,7 +2161,7 @@ export default function AssetsManagementPage() {
                               <th style={thStyle(theme)}>Name</th>
                               <th style={thStyle(theme)}>Lat</th>
                               <th style={thStyle(theme)}>Long</th>
-                              {!isSignalAnalyzerSelected && !isPidsSelected && (
+                              {!isSignalAnalyzerSelected && !isPidsSelected &&  (
                                 <th style={thStyle(theme)}>
                                   Circle Range (km)
                                 </th>
@@ -2118,7 +2198,20 @@ export default function AssetsManagementPage() {
                                   <th style={thStyle(theme)}>Port</th>
                                   <th style={thStyle(theme)}>Firmware</th>
                                 </>
-                          
+
+                              ) : isVehicleSelected ? (
+                                <>
+                                  <th style={thStyle(theme)}>vehicle number</th>
+                                  <th style={thStyle(theme)}>Vehicle Subtype</th>
+                                  <th style={thStyle(theme)}>Manufacturer</th>
+                                  <th style={thStyle(theme)}>Model</th>
+                                  <th style={thStyle(theme)}>Fuel Type</th>
+                                  <th style={thStyle(theme)}>Crew Capacity</th>
+                                  <th style={thStyle(theme)}>Max Speed</th>
+                                  <th style={thStyle(theme)}>IMEI Number</th>
+                                  <th style={thStyle(theme)}>Sim Number</th>
+                                </>
+
 
                               ) : isSignalAnalyzerSelected ? (
                                 <>
@@ -2258,6 +2351,46 @@ export default function AssetsManagementPage() {
                                     <td style={tdStyle(theme)}>
                                       {jammerProfileByAssetId[asset.id]
                                         ?.security_classification ?? "-"}
+                                    </td>
+                                  </>
+                                )}
+
+                                {isVehicleSelected && (
+                                  <>
+                                    <td style={tdStyle(theme)}>
+                                      {vehicleProfileByAssetId[asset.id]?.vehicle_number ?? "-"}
+                                    </td>
+
+                                    <td style={tdStyle(theme)}>
+                                      {vehicleProfileByAssetId[asset.id]?.vehicle_type ?? "-"}
+                                    </td>
+
+                                    <td style={tdStyle(theme)}>
+                                      {vehicleProfileByAssetId[asset.id]?.manufacturer ?? "-"}
+                                    </td>
+
+                                    <td style={tdStyle(theme)}>
+                                      {vehicleProfileByAssetId[asset.id]?.model ?? "-"}
+                                    </td>
+
+                                    <td style={tdStyle(theme)}>
+                                      {vehicleProfileByAssetId[asset.id]?.fuel_type ?? "-"}
+                                    </td>
+
+                                    <td style={tdStyle(theme)}>
+                                      {vehicleProfileByAssetId[asset.id]?.crew_capacity ?? "-"}
+                                    </td>
+
+                                    <td style={tdStyle(theme)}>
+                                      {vehicleProfileByAssetId[asset.id]?.max_speed ?? "-"}
+                                    </td>
+
+                                    <td style={tdStyle(theme)}>
+                                      {vehicleProfileByAssetId[asset.id]?.imei_number ?? "-"}
+                                    </td>
+
+                                    <td style={tdStyle(theme)}>
+                                      {vehicleProfileByAssetId[asset.id]?.sim_number ?? "-"}
                                     </td>
                                   </>
                                 )}
@@ -2419,7 +2552,7 @@ export default function AssetsManagementPage() {
                             label="Long*"
                             type="number"
                           />
-                          {!isSignalAnalyzerSelected && !isPidsSelected && (
+                          {!isSignalAnalyzerSelected && !isPidsSelected && !isVehicleSelected &&(
                             <FloatingInput
                               value={editingRangeM}
                               onChange={(e: any) =>
@@ -2708,6 +2841,80 @@ export default function AssetsManagementPage() {
                                 INACTIVE
                               </option>
                             </select>
+                          )}
+
+                          {isVehicleSelected && (
+                            <>
+                              <FloatingInput
+                                label="Vehicle Number*"
+                                value={editVehicleNumber}
+                                onChange={(e: any) => setEditVehicleNumber(e.target.value)}
+                              />
+                              <div
+                                style={{
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: 4,
+                                }}
+                              >
+                                <label style={{ fontSize: 11, color: "inherit" }}>
+                                  Vehicle Sub-Type
+                                </label>
+                                <select
+                                  value={editVehicleSubType}
+                                  onChange={(e) => setEditVehicleSubType(e.target.value)}
+                                  style={{
+                                    padding: "8px 12px",
+                                    borderRadius: 6,
+                                    border: "1px solid #ccc",
+                                    background: "inherit",
+                                  }}
+                                >
+                                  <option value="VEHICLE_ARMORED">Armored</option>
+                                  <option value="VEHICLE_PATROL">Patrol</option>
+                                  <option value="VEHICLE_TRUCK">Truck</option>
+                                  <option value="VEHICLE_MEDICAL">Medical</option>
+                                  <option value="VEHICLE_CONVOY">Convoy</option>
+                                </select>
+                              </div>
+                              <FloatingInput
+                                label="Manufacturer"
+                                value={editVehicleManufacturer}
+                                onChange={(e: any) => setEditVehicleManufacturer(e.target.value)}
+                              />
+                              <FloatingInput
+                                label="Model"
+                                value={editVehicleModel}
+                                onChange={(e: any) => setEditVehicleModel(e.target.value)}
+                              />
+                              <FloatingInput
+                                label="Fuel Type"
+                                value={editVehicleFuelType}
+                                onChange={(e: any) => setEditVehicleFuelType(e.target.value)}
+                              />
+                              <FloatingInput
+                                type="number"
+                                label="Crew Capacity"
+                                value={editVehicleCrew}
+                                onChange={(e: any) => setEditVehicleCrew(e.target.value)}
+                              />
+                              <FloatingInput
+                                type="number"
+                                label="Max Speed (km/h)"
+                                value={editVehicleMaxSpeed}
+                                onChange={(e: any) => setEditVehicleMaxSpeed(e.target.value)}
+                              />
+                              <FloatingInput
+                                label="IMEI Number"
+                                value={editVehicleImei}
+                                onChange={(e: any) => setEditVehicleImei(e.target.value)}
+                              />
+                              <FloatingInput
+                                label="SIM Number"
+                                value={editVehicleSim}
+                                onChange={(e: any) => setEditVehicleSim(e.target.value)}
+                              />
+                            </>
                           )}
 
                           {isElectricFenceSelected && (
