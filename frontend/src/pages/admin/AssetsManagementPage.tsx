@@ -14,6 +14,9 @@ import {
   type JammerProfileRecord,
 } from "../../api/assets";
 
+import toast from "react-hot-toast";
+import { GameToast } from "../../components/layout/GameToast";
+
 import {
   createDirectionFinderProfile,
   getDirectionFinderProfiles,
@@ -255,6 +258,8 @@ export default function AssetsManagementPage() {
 
   // Edit form fields
   const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+
   const [editingName, setEditingName] = useState("");
   const [editingLatitude, setEditingLatitude] = useState("");
   const [editingLongitude, setEditingLongitude] = useState("");
@@ -722,6 +727,21 @@ export default function AssetsManagementPage() {
     setVehicleSim("");
   };
 
+
+  const openAddModal = () => {
+  clearCreateForm();
+  setError(null);
+  setIsAddModalOpen(true);
+};
+
+const closeAddModal = () => {
+  if (creating) return;
+
+  setIsAddModalOpen(false);
+  setError(null);
+};
+
+
   const handleCreateAsset = async () => {
     if (isPidsSelected) {
       if (!validateRequired([name])) {
@@ -846,8 +866,10 @@ export default function AssetsManagementPage() {
           imei_number: vehicleImei.trim() || null,
           sim_number: vehicleSim.trim() || null,
         });
-        setSuccess("Vehicle added successfully.");
+       toast.success("Vehicle added successfully.");
         clearCreateForm();
+        setIsAddModalOpen(false);
+
         await loadAssets();
         return;
       }
@@ -868,7 +890,7 @@ export default function AssetsManagementPage() {
     : undefined,
 
 range_m:
-  isSignalAnalyzerSelected || isRadarSelected
+  isSignalAnalyzerSelected
     ? undefined
     : kmInputToMeters(rangeM),
 
@@ -985,7 +1007,19 @@ fov_deg:
         }
       }
 
-      setSuccess("Asset added successfully.");
+    toast.custom(
+  (t) => (
+    <GameToast
+      t={t}
+      type="save"
+      title="ASSET SAVED"
+      message="Asset added successfully"
+    />
+  ),
+  {
+    duration: 3500,
+  }
+);
       clearCreateForm();
       await loadAssets();
     } catch (err: any) {
@@ -1275,15 +1309,15 @@ fov_deg:
     //   return;
     // }
 
-    else if (isC2Selected || isRadarSelected) {
-  const height = Number(heightM);
-  const bearing = Number(bearingDeg);
-  const fov = Number(fovDeg);
+  else if (isC2Selected || isRadarSelected) {
+  const height = Number(editingHeightM);
+  const bearing = Number(editingBearingDeg);
+  const fov = Number(editingFovDeg);
 
   if (
-    String(heightM).trim() === "" ||
-    String(bearingDeg).trim() === "" ||
-    String(fovDeg).trim() === "" ||
+    String(editingHeightM).trim() === "" ||
+    String(editingBearingDeg).trim() === "" ||
+    String(editingFovDeg).trim() === "" ||
     !Number.isFinite(height) ||
     !Number.isFinite(bearing) ||
     !Number.isFinite(fov)
@@ -1462,7 +1496,17 @@ fov_deg:
         }
       }
 
-      setSuccess("Asset updated successfully.");
+   toast.custom(
+  (t) => (
+    <GameToast
+      t={t}
+      type="edit"
+      title="ASSET UPDATED"
+      message="Asset updated successfully"
+    />
+  ),
+  { duration: 3500 }
+);
       cancelEdit();
       await loadAssets();
     } catch (err: any) {
@@ -1483,7 +1527,17 @@ fov_deg:
       setSuccess(null);
       await deleteAsset(assetId);
       if (editingAssetId === assetId) cancelEdit();
-      setSuccess("Asset deleted successfully.");
+     toast.custom(
+  (t) => (
+    <GameToast
+      t={t}
+      type="delete"
+      title="ASSET DELETED"
+      message="Asset deleted successfully"
+    />
+  ),
+  { duration: 4000 }
+);
       await loadAssets();
     } catch (err: any) {
       const detail = err?.response?.data?.detail;
