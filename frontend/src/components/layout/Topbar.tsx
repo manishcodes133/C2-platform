@@ -12,8 +12,6 @@ import {
   Wifi,
   Clock,
   ShieldCheck,
-  ShieldAlert,
-  Camera,
 } from "lucide-react";
 
 type TopbarProps = {
@@ -76,7 +74,7 @@ export default function Topbar({}: TopbarProps) {
     return "OPERATIONS";
   })();
 
-  const isVmsRoute = location.pathname.startsWith("/vms");
+
 
   /* GLASS STYLE (REUSABLE) */
   const glassItemStyle: React.CSSProperties = {
@@ -228,13 +226,9 @@ export default function Topbar({}: TopbarProps) {
           style={{ width: 1, height: 24, background: "rgba(255,255,255,0.1)" }}
         />
 
-        {/* SYSTEM / VMS MODE */}
+        {/* SYSTEM STATUS */}
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          {isVmsRoute ? (
-            <Camera size={14} color="#11c1ca" />
-          ) : (
-            <ShieldCheck size={14} color="#11c1ca" />
-          )}
+          <ShieldCheck size={14} color="#11c1ca" />
           <div
             style={{
               display: "flex",
@@ -242,9 +236,9 @@ export default function Topbar({}: TopbarProps) {
               lineHeight: 1.1,
             }}
           >
-            <span>{isVmsRoute ? "VIDEO MGMT" : "SECURE"}</span>
+            <span>SECURE</span>
             <span style={{ fontSize: 9, opacity: 0.6 }}>
-              {isVmsRoute ? "VMS MODE" : "SYSTEM STATUS"}
+              SYSTEM STATUS
             </span>
           </div>
         </div>

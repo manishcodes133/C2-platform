@@ -1004,12 +1004,12 @@ export default function VMSDashboardPage() {
                       >
                         SYSTEM STATUS
                       </div>
-                      <SystemStatusRow
+                      {/* <SystemStatusRow
                         label="WebSocket"
                         status={wsConnected ? "CONNECTED" : "DISCONNECTED"}
                         ok={wsConnected}
                         theme={theme}
-                      />
+                      /> */}
                       <SystemStatusRow
                         label="Cameras Online"
                         status={`${onlineCameras} / ${cameras.length}`}
