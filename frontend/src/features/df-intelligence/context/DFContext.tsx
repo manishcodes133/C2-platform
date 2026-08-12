@@ -16,6 +16,12 @@ export interface RFRecord {
   lat: number;
   lon: number;
   status?: string;
+  bw?: number;
+  duration?: number;
+  doa_avg?: number;
+  doa_std?: number;
+  peak?: number;
+  isStale?: boolean;
   timestamp?: string;
 }
 
@@ -37,6 +43,14 @@ interface DFState {
   filteredRecords: RFRecord[];
   // Latest record per system (for map / bearing)
   latestBySystem: Record<string, RFRecord>;
+
+  // ── DF Intelligence Specific Frequency Filtering ──
+  frequencyFilter: [number, number];
+  setFrequencyFilter: React.Dispatch<React.SetStateAction<[number, number]>>;
+  // Frequency filtered subset of filteredRecords
+  frequencyFilteredRecords: RFRecord[];
+  // Frequency filtered subset of latestBySystem
+  filteredLatestBySystem: Record<string, RFRecord>;
 }
 
 const DFContext = createContext<DFState | null>(null);
@@ -48,15 +62,17 @@ const RF_STALE_TIMEOUT_MS = 2000;
 // ── Provider ──────────────────────────────────────────────────────────────────
 
 export function DFProvider({ children }: { children: React.ReactNode }) {
-  const [rfData, setRfData]               = useState<Record<string, RFRecord[]>>({});
-  const [systemIds, setSystemIds]         = useState<string[]>([]);
-  const [selectedSystems, setSelected]    = useState<string[]>([]);
-  const [wsStatus, setWsStatus]           = useState<WsStatus>("connecting");
+  const [rfData, setRfData] = useState<Record<string, RFRecord[]>>({});
+  const [systemIds, setSystemIds] = useState<string[]>([]);
+  const [selectedSystems, setSelectedSystems] = useState<string[]>([]);
+  const [wsStatus, setWsStatus] = useState<WsStatus>("connecting");
+  const [frequencyFilter, setFrequencyFilter] = useState<[number, number]>([10, 60000]);
 
-  const wsRef      = useRef<WebSocket | null>(null);
-  const retryRef   = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const retryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingRef = useRef<Record<string, RFRecord>>({});
   const schedulerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lastAcceptedRef = useRef<Record<string, RFRecord>>({});
 
   // ── Fixed flush scheduler — publish latest packets to React state ─────────
   const flush = useCallback(() => {
@@ -74,12 +90,12 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
 
       latestPackets.forEach((rec) => {
         const sid = rec.system_id;
-        
-        if (!next[sid]) { 
-          next[sid] = []; 
-          newIds.push(sid); 
+
+        if (!next[sid]) {
+          next[sid] = [];
+          newIds.push(sid);
         }
-        
+
         const arr = next[sid];
 
         if (rec.status === "OBSOLETE") {
@@ -90,9 +106,10 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
           }
         } else {
           const currentLatest = arr[0];
-          
+
           if (
             currentLatest &&
+            currentLatest.isStale === rec.isStale &&
             currentLatest.doa === rec.doa &&
             currentLatest.power === rec.power &&
             currentLatest.status === rec.status &&
@@ -155,37 +172,42 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
 
           // ── Safe extraction ──────────────────────────────────────────
           const sid: string = String(det.system_id ?? det.source_node ?? "UNKNOWN");
-          const freq  = Number(det.freq  ?? det.frequency_hz  ?? NaN);
-          const power = Number(det.power ?? det.power_dbm     ?? NaN);
-          const snr   = Number(det.snr   ?? 0);
-          const lat   = Number(det.lat   ?? det.latitude      ?? 0);
-          const lon   = Number(det.lon   ?? det.longitude     ?? 0);
+          const freq = Number(det.freq ?? det.frequency_hz ?? NaN);
+          const power = Number(det.power ?? det.power_dbm ?? NaN);
+          const snr = Number(det.snr ?? 0);
+          const lat = Number(det.lat ?? det.latitude ?? 0);
+          const lon = Number(det.lon ?? det.longitude ?? 0);
           // doa: backend sends "DOA" (uppercase) OR "doa" (lowercase) — check both
           const doaRaw = det.DOA ?? det.doa ?? det.doa_azimuth_deg ?? det.doa_deg;
           const doa = (doaRaw !== undefined && doaRaw !== null) ? Number(doaRaw) : NaN;
 
-          console.log("RAW RF:", det);
-          console.log("PARSED:", { sid, freq, power, snr, doa, lat, lon });
+          const bw = det.bw !== undefined ? Number(det.bw) : undefined;
+          const duration = det.duration !== undefined ? Number(det.duration) : undefined;
+          const doa_avg = det.doa_avg !== undefined ? Number(det.doa_avg) : undefined;
+          const doa_std = det.doa_std !== undefined ? Number(det.doa_std) : undefined;
+          const peak = det.peak !== undefined ? Number(det.peak) : undefined;
 
           // ── Validation — skip records missing signal data ──────────
-          // Note: lat/lon may be 0 (backend default) — treat as valid,
-          // MapView will filter stations with no real position separately
           if (isNaN(freq) || isNaN(power)) {
-            console.warn("Invalid RF data skipped (missing freq/power):", det);
             return;
           }
 
           const rec: RFRecord = {
-            id:        Number(det.id) || Date.now() + Math.random(),
+            id: Number(det.id) || Date.now() + Math.random(),
             system_id: sid,
             freq,
             power,
             snr,
-            doa,       // may be NaN — handled safely in all consumers
+            doa,
             lat,
             lon,
-            status:    det.status,
-            // timestamp: det.timestamp ?? new Date().toISOString(),
+            status: det.status,
+            bw,
+            duration,
+            doa_avg,
+            doa_std,
+            peak,
+            isStale: false,
             timestamp: new Date().toISOString(),
           };
           pendingRef.current[rec.system_id] = rec;
@@ -202,7 +224,7 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     connect();
-    
+
     // Start fixed interval scheduler (e.g., 50ms for 20 FPS)
     schedulerRef.current = setInterval(flush, 50);
 
@@ -225,8 +247,12 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
           if (arr.length > 0) {
             const lastTimestamp = new Date(arr[0].timestamp!).getTime();
             if (now - lastTimestamp > RF_STALE_TIMEOUT_MS) {
-              next[sid] = [];
-              changed = true;
+              if (!arr[0].isStale) {
+                const newArr = [...arr];
+                newArr[0] = { ...newArr[0], isStale: true };
+                next[sid] = newArr;
+                changed = true;
+              }
             }
           }
         }
@@ -245,29 +271,76 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
-  const selectAll    = useCallback(() => setSelected([]), []);
-  const clearSelection = useCallback(() => setSelected([]), []);
+  const selectAll = useCallback(() => setSelected([]), []);
+  const clearSelection = useCallback(() => setSelected(["NONE"]), []);
 
   // ── Derived data ───────────────────────────────────────────────────────────
   const filteredRecords = useMemo<RFRecord[]>(() => {
-    const active = selectedSystems.length > 0 ? selectedSystems : systemIds;
+    const active = selectedSystems.includes("NONE") ? [] : (selectedSystems.length > 0 ? selectedSystems : systemIds);
     return active.flatMap((sid) => rfData[sid] ?? []);
   }, [rfData, selectedSystems, systemIds]);
 
+  // ── Provide Context ────────────────────────────────────────────────────────
   const latestBySystem = useMemo<Record<string, RFRecord>>(() => {
     const result: Record<string, RFRecord> = {};
-    const active = selectedSystems.length > 0 ? selectedSystems : systemIds;
+    const active = selectedSystems.includes("NONE") ? [] : (selectedSystems.length > 0 ? selectedSystems : systemIds);
     active.forEach((sid) => {
       const arr = rfData[sid];
-      if (arr?.length) result[sid] = arr[0];
+      if (arr?.length && !arr[0].isStale) result[sid] = arr[0];
     });
     return result;
   }, [rfData, selectedSystems, systemIds]);
+
+  // ── DF Intelligence Specific Derived Data ───────────────────────────────────
+  const frequencyFilteredRecords = useMemo<RFRecord[]>(() => {
+    return filteredRecords.filter((rec) => rec.freq >= frequencyFilter[0] && rec.freq <= frequencyFilter[1]);
+  }, [filteredRecords, frequencyFilter]);
+
+  const filteredLatestBySystem = useMemo<Record<string, RFRecord>>(() => {
+    const currentAccepted = { ...lastAcceptedRef.current };
+    const result: Record<string, RFRecord> = {};
+
+    // 1. Cleanup genuinely stale/dead systems from the cache
+    for (const sid of Object.keys(currentAccepted)) {
+      if (!latestBySystem[sid]) {
+        delete currentAccepted[sid];
+      }
+    }
+
+    // 2. Process live systems
+    Object.entries(latestBySystem).forEach(([sid, rec]) => {
+      // Is the latest packet in range?
+      if (rec.freq >= frequencyFilter[0] && rec.freq <= frequencyFilter[1]) {
+        currentAccepted[sid] = rec;
+      } else {
+        // The latest packet is OUT of range.
+        // Check if we have a cached packet that is STILL valid under the *current* filter range.
+        if (currentAccepted[sid]) {
+          const cached = currentAccepted[sid];
+          if (cached.freq < frequencyFilter[0] || cached.freq > frequencyFilter[1]) {
+             delete currentAccepted[sid];
+          }
+        }
+      }
+      
+      // If we have an accepted packet (either just now, or cached), include it in the result.
+      if (currentAccepted[sid]) {
+        result[sid] = currentAccepted[sid];
+      }
+    });
+
+    // Commit changes back to the ref
+    lastAcceptedRef.current = currentAccepted;
+
+    return result;
+  }, [latestBySystem, frequencyFilter]);
 
   const value: DFState = {
     rfData, systemIds, selectedSystems, wsStatus,
     toggleSystem, selectAll, clearSelection,
     filteredRecords, latestBySystem,
+    frequencyFilter, setFrequencyFilter,
+    frequencyFilteredRecords, filteredLatestBySystem,
   };
 
   return <DFContext.Provider value={value}>{children}</DFContext.Provider>;
@@ -287,11 +360,15 @@ export function useDFContextSafe(): DFState {
       systemIds: [],
       selectedSystems: [],
       wsStatus: "offline",
-      toggleSystem: () => {},
-      selectAll: () => {},
-      clearSelection: () => {},
+      toggleSystem: () => { },
+      selectAll: () => { },
+      clearSelection: () => { },
       filteredRecords: [],
       latestBySystem: {},
+      frequencyFilter: [10, 60000],
+      setFrequencyFilter: () => { },
+      frequencyFilteredRecords: [],
+      filteredLatestBySystem: {},
     };
   }
   return ctx;

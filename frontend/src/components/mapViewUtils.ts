@@ -171,7 +171,7 @@ function buildVehicleIcon(
   return L.divIcon({
     html: svg,
     className: "leaflet-vehicle-icon",
-    iconSize:   [size, size],
+    iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
     popupAnchor: [0, -(size / 2)],
   });
@@ -250,7 +250,7 @@ export function destinationPointFromBearing(
 
   const lat2 = Math.asin(
     Math.sin(lat1) * Math.cos(angularDistance) +
-      Math.cos(lat1) * Math.sin(angularDistance) * Math.cos(bearingRadians),
+    Math.cos(lat1) * Math.sin(angularDistance) * Math.cos(bearingRadians),
   );
   const lon2 =
     lon1 +
@@ -320,4 +320,3 @@ export function buildPointDetails(latLngs: L.LatLng[], closedShape: boolean, inc
     })
     .join("<br/>");
 }
- 

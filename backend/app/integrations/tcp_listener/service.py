@@ -348,9 +348,9 @@ class TcpListenerService:
             freq = payload.get("freq")
 
             # Filter: allow only 120-140 MHz
-            if freq is None or not (425 <= float(freq) <= 435):
-                print(f"⏭️ Skipping frequency: {freq} MHz")
-                return
+            #if freq is None or not (425 <= float(freq) <= 435):
+             #   print(f"⏭️ Skipping frequency: {freq} MHz")
+              #  return
 
             system_id = payload.get("system_id")
 
@@ -373,6 +373,10 @@ class TcpListenerService:
             "latitude": payload.get("lat"),
             "longitude": payload.get("lon"),
             "timestamp": payload.get("timestamp"),
+            "duration": payload.get("duration"),
+            "doa_avg": payload.get("doa_avg"),
+            "doa_std": payload.get("doa_std"),
+            "peak": payload.get("peak"),
         }
 
         print("🚀 Sending to Kafka:", kafka_message)

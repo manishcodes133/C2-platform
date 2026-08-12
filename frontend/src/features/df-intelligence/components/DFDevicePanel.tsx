@@ -397,44 +397,15 @@ import { useDFContext } from "../context/DFContext";
 import { systemColor } from "../utils/triangulation";
 import { useTheme } from "../../../context/ThemeContext";
 
-export interface DFRemote {
-  id: string;
-  label: string;
-  location: string;
-  clientId: string;
-  online: boolean;
-}
 
-export const getDFRemotes = (role: string | null): DFRemote[] => [
-  {
-    id: "df1",
-    label: "DF1",
-    location: "Bangalore",
-    clientId: "MQBjAHBvc3RncmVzcWw=",
-    online: role === "SUPERVISOR" || role === "OPERATOR",
-  },
-  {
-    id: "df2",
-    label: "DF2",
-    location: "Delhi",
-    clientId: "MQBjAHBvc3RncmVzcWw=",
-    online: role === "OPERATOR2" || role === "SUPERVISOR",
-  },
-  {
-    id: "df3",
-    label: "DF3",
-    location: "Border",
-    clientId: "MQBjAHBvc3RncmVzcWw=",
-    online: role === "SUPERVISOR",
-  },
-];
+
+import { Maximize } from "lucide-react";
 
 interface Props {
-  activeDFs: string[];
-  onToggleDF: (id: string) => void;
+  onToggleFullscreen?: () => void;
 }
 
-export default function DFDevicePanel({ activeDFs, onToggleDF }: Props) {
+export default function DFDevicePanel({ onToggleFullscreen }: Props) {
   const {
     systemIds,
     selectedSystems,
@@ -470,36 +441,17 @@ export default function DFDevicePanel({ activeDFs, onToggleDF }: Props) {
     wsStatus === "live"
       ? "#4ade80"
       : wsStatus === "connecting"
-      ? "#fbbf24"
-      : "#f87171";
+        ? "#fbbf24"
+        : "#f87171";
 
   const wsLabel =
     wsStatus === "live"
       ? "LIVE"
       : wsStatus === "connecting"
-      ? "CONNECTING"
-      : "OFFLINE";
+        ? "CONNECTING"
+        : "OFFLINE";
 
-  const [role, setRole] = React.useState<string | null>(null);
 
-  React.useEffect(() => {
-    const updateRole = () => {
-      const userData = localStorage.getItem("user");
-      const parsed = userData ? JSON.parse(userData) : null;
-      setRole(parsed?.role ?? null);
-    };
-
-    updateRole();
-    window.addEventListener("focus", updateRole);
-    window.addEventListener("storage", updateRole);
-
-    return () => {
-      window.removeEventListener("focus", updateRole);
-      window.removeEventListener("storage", updateRole);
-    };
-  }, []);
-
-  const DF_REMOTES = getDFRemotes(role);
 
   return (
     <div
@@ -513,128 +465,128 @@ export default function DFDevicePanel({ activeDFs, onToggleDF }: Props) {
         overflow: "hidden",
       }}
     >
-   {/* HEADER */}
-<div
-  style={{
-    borderBottom: `1px solid ${C.border}`,
-    background: "rgba(0,229,255,0.03)",
-    padding: "8px 10px",
-  }}
->
-  {/* TOP ROW */}
-  <div
-    style={{
-      display: "flex",
-      alignItems: "center",
-      marginBottom: 6,
-    }}
-  >
-    {/* DOT */}
-    <div
-      style={{
-        width: 6,
-        height: 6,
-        borderRadius: "50%",
-        background: wsColor,
-        boxShadow: `0 0 6px ${wsColor}`,
-      }}
-    />
-
-    {/* TITLE */}
-    <span
-      style={{
-        marginLeft: 6,
-        fontSize: 11,
-        fontWeight: 600,
-        color: C.text,
-      }}
-    >
-      DF DEVICES
-    </span>
-
-    {/* WS STATUS */}
-    <div
-      style={{
-        marginLeft: "auto",
-        padding: "2px 8px",
-        borderRadius: 12,
-        background: `${wsColor}15`,
-        border: `1px solid ${wsColor}40`,
-        fontSize: 9,
-        color: wsColor,
-        fontWeight: 600,
-        whiteSpace: "nowrap",
-      }}
-    >
-      WS: {wsStatus.toUpperCase()}
-    </div>
-  </div>
-
-  {/* STATS ROW */}
-  <div
-    style={{
-      display: "flex",
-      justifyContent: "space-between",
-      gap: 6,
-    }}
-  >
-    {[
-      {
-        label: "SYSTEMS",
-        value: systemIds.length,
-        color: C.accent,
-      },
-      {
-        label: "SELECTED",
-        value:
-          selectedSystems.length === 0
-            ? systemIds.length
-            : selectedSystems.length,
-        color: "#4ade80",
-      },
-      {
-        label: "RECORDS",
-        value: Object.values(rfData).reduce(
-          (acc, arr) => acc + arr.length,
-          0
-        ),
-        color: "#fbbf24",
-      },
-    ].map((item) => (
+      {/* HEADER */}
       <div
-        key={item.label}
         style={{
-          flex: 1,
-          textAlign: "center",
-          minWidth: 0, 
+          borderBottom: `1px solid ${C.border}`,
+          background: "rgba(0,229,255,0.03)",
+          padding: "8px 10px",
         }}
       >
+        {/* TOP ROW */}
         <div
           style={{
-            fontSize: 13,
-            fontWeight: 700,
-            color: item.color,
-            lineHeight: "14px",
+            display: "flex",
+            alignItems: "center",
+            marginBottom: 6,
           }}
         >
-          {item.value}
+          {/* DOT */}
+          <div
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: "50%",
+              background: wsColor,
+              boxShadow: `0 0 6px ${wsColor}`,
+            }}
+          />
+
+          {/* TITLE */}
+          <span
+            style={{
+              marginLeft: 6,
+              fontSize: 11,
+              fontWeight: 600,
+              color: C.text,
+            }}
+          >
+            DF DEVICES
+          </span>
+
+          {/* WS STATUS */}
+          <div
+            style={{
+              marginLeft: "auto",
+              padding: "2px 8px",
+              borderRadius: 12,
+              background: `${wsColor}15`,
+              border: `1px solid ${wsColor}40`,
+              fontSize: 9,
+              color: wsColor,
+              fontWeight: 600,
+              whiteSpace: "nowrap",
+            }}
+          >
+            WS: {wsStatus.toUpperCase()}
+          </div>
         </div>
 
+        {/* STATS ROW */}
         <div
           style={{
-            fontSize: 9,
-            color: C.muted,
-            whiteSpace: "nowrap", 
-            overflow: "hidden",
-            textOverflow: "ellipsis", 
+            display: "flex",
+            justifyContent: "space-between",
+            gap: 6,
           }}
         >
-          {item.label}
+          {[
+            {
+              label: "SYSTEMS",
+              value: systemIds.length,
+              color: C.accent,
+            },
+            {
+              label: "SELECTED",
+              value:
+                selectedSystems.length === 0
+                  ? systemIds.length
+                  : selectedSystems.length,
+              color: "#4ade80",
+            },
+            {
+              label: "RECORDS",
+              value: Object.values(rfData).reduce(
+                (acc, arr) => acc + arr.length,
+                0
+              ),
+              color: "#fbbf24",
+            },
+          ].map((item) => (
+            <div
+              key={item.label}
+              style={{
+                flex: 1,
+                textAlign: "center",
+                minWidth: 0,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 13,
+                  fontWeight: 700,
+                  color: item.color,
+                  lineHeight: "14px",
+                }}
+              >
+                {item.value}
+              </div>
+
+              <div
+                style={{
+                  fontSize: 9,
+                  color: C.muted,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {item.label}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
-    ))}
-  </div>
-</div>
 
       {/* SYSTEM BUTTONS */}
       <div
@@ -762,54 +714,42 @@ export default function DFDevicePanel({ activeDFs, onToggleDF }: Props) {
         })}
       </div>
 
-      {/* DF SYSTEMS */}
-      <div style={{ borderTop: `1px solid ${C.border}`, padding: 8 }}>
-        {DF_REMOTES.map((sys) => {
-          const isActive = activeDFs.includes(sys.id);
-
-          return (
-            <button
-              key={sys.id}
-              onClick={() => {
-                console.log("CLICKED", { role, online: sys.online });
-                if (sys.online) onToggleDF(sys.id);
-              }}
-              style={{
-                width: "100%",
-                padding: "7px 10px",
-                marginBottom: 4,
-                borderRadius: 6,
-                border: `1px solid ${
-                  isActive ? C.accent + "66" : C.border
-                }`,
-                background: isActive ? C.accent + "15" : C.card,
-                color: isActive ? C.accent : C.text,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
-            >
-              <span>
-                {sys.label} {sys.location}
-              </span>
-
-              <span
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: "50%",
-                  background: sys.online ? "#22c55e" : "#ef4444",
-                  boxShadow: sys.online
-                    ? "0 0 6px #22c55e66"
-                    : "0 0 4px #ef444466",
-                  animation: "breathe 3.2s ease-in-out infinite",
-                  opacity: sys.online ? 1 : 0.5,
-                }}
-              />
-            </button>
-          );
-        })}
-      </div>
+      {onToggleFullscreen && (
+        <div style={{ padding: "10px" }}>
+          <button
+            onClick={onToggleFullscreen}
+            style={{
+              width: "100%",
+              padding: "10px",
+              borderRadius: 8,
+              border: `1px solid ${C.accent}66`,
+              background: `${C.accent}10`,
+              color: C.accent,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 8,
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: "pointer",
+              transition: "all 0.2s ease",
+            }}
+            onMouseOver={(e) => {
+              const el = e.currentTarget;
+              el.style.background = `${C.accent}20`;
+              el.style.border = `1px solid ${C.accent}`;
+            }}
+            onMouseOut={(e) => {
+              const el = e.currentTarget;
+              el.style.background = `${C.accent}10`;
+              el.style.border = `1px solid ${C.accent}66`;
+            }}
+          >
+            <Maximize size={16} />
+            VIEW IN FULL SCREEN
+          </button>
+        </div>
+      )}
     </div>
   );
 }
