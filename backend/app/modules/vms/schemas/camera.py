@@ -92,6 +92,7 @@ class CameraResponse(BaseModel):
     lon: Optional[float] = None
     extra_data: dict[str, Any] = Field(default_factory=dict)
     is_connected: Optional[bool] = None
+    is_selected: bool = False
     created_at: datetime
     updated_at: datetime
     last_seen: Optional[datetime] = None
@@ -103,6 +104,25 @@ class CameraResponse(BaseModel):
 class CameraWithGroup(CameraResponse):
     """Camera response including group details."""
     group_name: Optional[str] = None
+
+
+class CameraCatalogResponse(BaseModel):
+    """Paginated provider camera catalog from the local database."""
+    items: list[CameraWithGroup]
+    total: int
+    page: int
+    page_size: int
+
+
+class CameraSelectionBulkRequest(BaseModel):
+    """Full desired managed-camera set."""
+    camera_ids: list[UUID] = Field(default_factory=list)
+
+
+class CameraCatalogCountsResponse(BaseModel):
+    """Aggregate camera counts used by the Cameras admin page."""
+    provider_cameras: int
+    managed_cameras: int
 
 
 class CameraStatus(BaseModel):
@@ -138,6 +158,7 @@ class CameraLegacyResponse(BaseModel):
     resolution: Optional[str] = None
     codec: Optional[str] = None
     ptz_capable: bool = False
+    is_selected: bool = False
     lat: Optional[float] = None
     lon: Optional[float] = None
     
@@ -156,6 +177,7 @@ class CameraLegacyResponse(BaseModel):
             resolution=camera.resolution,
             codec=camera.codec,
             ptz_capable=camera.is_ptz,
+            is_selected=camera.is_selected,
             lat=camera.lat,
             lon=camera.lon,
         )

@@ -1152,6 +1152,7 @@ class VMSCamera(Base):
         UniqueConstraint("provider", "provider_camera_id", name="uq_vms_camera_provider_id"),
         Index("ix_vms_cameras_provider", "provider"),
         Index("ix_vms_cameras_status", "status"),
+        Index("ix_vms_cameras_is_selected", "is_selected"),
         Index("ix_vms_cameras_group_id", "group_id"),
     )
     
@@ -1177,6 +1178,7 @@ class VMSCamera(Base):
     
     # Status
     status = Column(String(20), default="unknown")  # online, offline, error, unknown
+    is_selected = Column(Boolean, nullable=False, default=False)
     
     # Stream configuration
     stream_url = Column(Text, nullable=True)  # Primary RTSP/stream URL

@@ -260,7 +260,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..adapters import VMSProviderError
 from .camera_service import CameraService
-from .stream_service import get_stream_service
 from .vms_service import VMSService
 
 logger = logging.getLogger(__name__)
@@ -296,15 +295,19 @@ class SyncService:
     # ─── Camera Sync ──────────────────────────────────────────────────────────
 
     async def sync_cameras(self) -> dict:
-        """Fetch cameras from the active provider, persist, and register streams."""
-        print("===== sync_cameras() called =====")
+        """Fetch provider catalog, persist it, then reconcile selected streams."""
         camera_service = CameraService(self.db)
-        stream_service = get_stream_service()
 
         stats: dict = {
             "synced_at": datetime.now(timezone.utc).isoformat(),
             "cameras": {"created": 0, "updated": 0, "skipped": 0},
-            "streams": {"registered": 0, "failed": 0, "skipped": 0},
+            "streams": {
+                "managed_camera_count": 0,
+                "media_mtx_paths_expected": 0,
+                "media_mtx_paths_created": 0,
+                "media_mtx_paths_removed": 0,
+                "media_mtx_registration_failures": 0,
+            },
         }
 
         try:
@@ -325,7 +328,7 @@ class SyncService:
                 provider_name=provider_name,
                 provider_cameras=cameras,
             )
-            stats["streams"] = await stream_service.mediamtx.register_cameras(cameras)
+            stats["streams"] = await camera_service.reconcile_mediamtx()
 
             await self.vms.record_successful_sync(camera_count=len(cameras))
             return stats

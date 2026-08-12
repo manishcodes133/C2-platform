@@ -11,21 +11,35 @@ import axios from "../../api/axios";
 export type VMSCamera = {
   id: string;
   name: string;
-  group_id: string;
-  group_name: string;
-  location: string;
+  group_id?: string | null;
+  group_name?: string | null;
+  location?: string | null;
   status: "online" | "offline" | "error" | "unknown";
-  recording: boolean;
-  stream_url: string;
-  resolution: string;
-  codec: string;
+  recording?: boolean;
+  is_recording?: boolean;
+  stream_url?: string | null;
+  resolution?: string | null;
+  codec?: string | null;
   ptz_capable?: boolean;
-  is_ptz: boolean;
+  is_ptz?: boolean;
   has_audio?: boolean;
   lat?: number;
   lon?: number;
   provider?: string;
   provider_camera_id?: string;
+  is_selected?: boolean;
+};
+
+export type VMSCameraCatalogResponse = {
+  items: VMSCamera[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+
+export type VMSCameraCatalogCounts = {
+  provider_cameras: number;
+  managed_cameras: number;
 };
 
 export type VMSEvent = {
@@ -139,6 +153,27 @@ export const vmsStreamsHealth = () =>
 
 export const vmsCameras = (params?: { group_id?: string; status?: string }) =>
   axios.get<VMSCamera[]>("/api/vms/cameras", { params });
+
+export const vmsCameraCatalog = (params?: {
+  page?: number;
+  page_size?: number;
+  search?: string;
+  provider?: string;
+  status?: string;
+  is_selected?: boolean;
+}) => axios.get<VMSCameraCatalogResponse>("/api/vms/cameras/catalog", { params });
+
+export const vmsCameraCatalogCounts = (params?: { provider?: string }) =>
+  axios.get<VMSCameraCatalogCounts>("/api/vms/cameras/catalog/counts", { params });
+
+export const vmsSelectCamera = (cameraId: string) =>
+  axios.post<VMSCamera>(`/api/vms/cameras/${cameraId}/select`);
+
+export const vmsDeselectCamera = (cameraId: string) =>
+  axios.delete<VMSCamera>(`/api/vms/cameras/${cameraId}/select`);
+
+export const vmsReplaceCameraSelection = (cameraIds: string[]) =>
+  axios.put("/api/vms/cameras/selection", { camera_ids: cameraIds });
 
 export const vmsCamera = (cameraId: string) =>
   axios.get<VMSCamera>(`/api/vms/cameras/${cameraId}`);

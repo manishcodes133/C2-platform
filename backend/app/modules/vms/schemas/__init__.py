@@ -12,6 +12,9 @@ from .camera import (
     CameraGroupCreate,
     CameraGroupResponse,
     CameraWithGroup,
+    CameraCatalogResponse,
+    CameraSelectionBulkRequest,
+    CameraCatalogCountsResponse,
 )
 from .event import (
     EventCreate,
@@ -60,6 +63,9 @@ __all__ = [
     "CameraGroupCreate",
     "CameraGroupResponse",
     "CameraWithGroup",
+    "CameraCatalogResponse",
+    "CameraSelectionBulkRequest",
+    "CameraCatalogCountsResponse",
     # Event
     "EventCreate",
     "EventResponse",

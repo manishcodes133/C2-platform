@@ -1,0 +1,86 @@
+services:
+
+  postgres:
+    image: postgis/postgis:15-3.4
+    container_name: c2_postgres
+    restart: always
+    env_file:
+      - ./docker/.env
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U c2user -d c2db"]
+      interval: 5s
+      timeout: 5s
+      retries: 4
+
+  redis:
+    image: redis:7-alpine
+    container_name: c2_redis
+    restart: always
+    ports:
+      - "6379:6379"
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    restart: always
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    restart: always
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+
+  mediamtx:
+    image: bluenviron/mediamtx:latest
+    container_name: c2_mediamtx
+    restart: always
+    ports:
+      - "8554:8554"
+      - "8888:8888"
+      - "8889:8889"
+      - "8189:8189/udp"
+    volumes:
+      - ./mediamtx/mediamtx.yml:/mediamtx.yml
+
+  backend:
+    image: c2-platform-backend:local
+    container_name: c2_backend
+    restart: always
+    env_file:
+      - ./docker/.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      kafka:
+        condition: service_started
+    ports:
+      - "8000:8000"
+
+  frontend:
+    image: c2-platform-frontend:local
+    container_name: c2_frontend
+    restart: always
+    ports:
+      - "3000:80"
+
+volumes:
+  postgres_data:

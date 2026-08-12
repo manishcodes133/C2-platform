@@ -53,6 +53,7 @@ import {
 } from "./assetsManagementUtils";
 
 import VMSConfigurationsSection from "./vms/VMSConfigurationsSection";
+import CamerasManagementPage from "../../modules/cameras/pages/CamerasManagementPage";
 import LocationPicker from "../../components/layout/LocationPicker";
 
 const FloatingInput = ({
@@ -1574,8 +1575,8 @@ fov_deg:
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "minmax(0, 2fr) minmax(420px, 1fr)",
-            gap: 24,
+            gridTemplateColumns: assetType === "CAMERA" ? "1fr" : "minmax(0, 2fr) minmax(420px, 1fr)",
+            gap: assetType === "CAMERA" ? 0 : 24,
             width: "100%",
             alignItems: "start",
           }}
@@ -1628,6 +1629,8 @@ fov_deg:
 
             {assetType === "VMS" ? (
               <VMSConfigurationsSection />
+            ) : assetType === "CAMERA" ? (
+              <CamerasManagementPage />
             ) : (
               <>
                 <div
@@ -4165,31 +4168,32 @@ fov_deg:
             )}
           </div>
 
-          <div
-            style={{
-              display: "flex",
-
-              flexDirection: "column",
-
-              gap: 20,
-
-              minWidth: 0,
-
-              position: "sticky",
-
-              top: 20,
-            }}
-          >
-            <LocationPicker
-              latitude={latitude}
-              longitude={longitude}
-              theme={theme}
-              onLocationChange={(lat, lng) => {
-                setLatitude(lat.toString());
-                setLongitude(lng.toString());
+          {assetType !== "CAMERA" && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 20,
+                minWidth: 0,
+                position: "sticky",
+                top: 20,
               }}
-            />
-          </div>
+            >
+              <LocationPicker
+                latitude={latitude}
+                longitude={longitude}
+                theme={theme}
+                onLocationChange={(lat, lng) => {
+                  if (lat !== null && lat !== undefined) {
+                    setLatitude(lat.toString());
+                  }
+                  if (lng !== null && lng !== undefined) {
+                    setLongitude(lng.toString());
+                  }
+                }}
+              />
+            </div>
+          )}
         </div>
       </PageContainer>
     </AppLayout>
