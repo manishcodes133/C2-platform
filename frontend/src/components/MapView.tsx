@@ -143,6 +143,7 @@ type Props = {
   triangulation?: TriangulationResult | null;
   assetConnectionMode?: "none" | "mesh";
   mapHeight?: string;
+  isDfIntelligence?: boolean;
   showOnlyDirectionFinders?: boolean;
   jammerLifecycleByAssetId?: Record<string, string>;
   jammerActionInProgressId?: string | null;
@@ -253,20 +254,20 @@ function MapCenterController({
   });
 
 
- useEffect(() => {
+  useEffect(() => {
     console.log("focusLocation =", focusLocation);
 
     if (!focusLocation) return;
 
     map.flyTo(
-        [focusLocation.lat, focusLocation.lng],
-        focusLocation.zoom ?? 18,
-        {
-            animate: true,
-            duration: 1.5,
-        }
+      [focusLocation.lat, focusLocation.lng],
+      focusLocation.zoom ?? 18,
+      {
+        animate: true,
+        duration: 1.5,
+      }
     );
-}, [focusLocation, map]);
+  }, [focusLocation, map]);
 
 
   useEffect(() => {
@@ -316,7 +317,7 @@ function MapCenterController({
     map.setView([lat, lng], map.getZoom(), { animate: false });
   }, [center, map, shouldFollowCenter]);
 
-  
+
 
   useEffect(() => {
     onZoomChange(map.getZoom());
@@ -1351,7 +1352,7 @@ function DFLines({
           if (el) el.classList.add("df-line");
         });
         solidLine.addTo(group);
-        
+
         layers = { solidLine, mainDashed: null, fadeSegs: [] };
         stationLayersRef.current[st.system_id] = layers;
       } else {
@@ -1573,6 +1574,7 @@ export default function MapView({
   radarTracks = [],
   assetConnectionMode = "none",
   mapHeight = "500px",
+  isDfIntelligence = false,
   showOnlyDirectionFinders = false,
   jammerLifecycleByAssetId = {},
   jammerActionInProgressId = null,
@@ -1587,11 +1589,12 @@ export default function MapView({
 }: Props) {
 
 
-const [latitude, setLatitude] = useState("");
-const [longitude, setLongitude] = useState("");
-const [radius, setRadius] = useState("");
+  const [latitude, setLatitude] = useState("");
+  const [longitude, setLongitude] = useState("");
+  const [radius, setRadius] = useState("");
 
-  const { latestBySystem, systemIds, selectedSystems } = useDFContext();
+  const { latestBySystem: globalLatestBySystem, filteredLatestBySystem, systemIds, selectedSystems } = useDFContext();
+  const latestBySystem = isDfIntelligence ? filteredLatestBySystem : globalLatestBySystem;
   const [isDark, setIsDark] = useState(false);
   const { mode } = useTheme();
   const defaultCenter = DELHI_CENTER;
@@ -1713,7 +1716,7 @@ const [radius, setRadius] = useState("");
     const id = setInterval(() => setFenceBlinkTick((v) => !v), 500);
     return () => clearInterval(id);
   }, []);
-  
+
   const [circleColor, setCircleColor] = useState("#f59e0b");
   const [activeDrawShape, setActiveDrawShape] = useState<DrawShapeType | null>(
     null,
@@ -2343,192 +2346,292 @@ const [radius, setRadius] = useState("");
 
 
 
-//Search Function
+  //Search Function
 
 
-const [searchText, setSearchText] = useState("");
+  const [searchText, setSearchText] = useState("");
 
-const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
-const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
-const [filtersInitialized, setFiltersInitialized] = useState(false);
+  const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
+  const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
+  const [filtersInitialized, setFiltersInitialized] = useState(false);
 
-const assetTypes = useMemo(() => {
-  return [
-    ...new Set(
-      (assets ?? [])
-        .map((a) => (a.type ?? "").trim().toUpperCase())
-        .filter(Boolean)
-    ),
-  ].sort();
-}, [assets]);
+  const assetTypes = useMemo(() => {
+    return [
+      ...new Set(
+        (assets ?? [])
+          .map((a) => (a.type ?? "").trim().toUpperCase())
+          .filter(Boolean)
+      ),
+    ].sort();
+  }, [assets]);
 
-const assetStatuses = useMemo(() => {
-  return [
-    ...new Set(
-      (assets ?? [])
-        .map((a) => (a.status ?? "").trim().toUpperCase())
-        .filter(Boolean)
-    ),
-  ].sort();
-}, [assets]);
-
-
-useEffect(() => {
-  if (
-    !filtersInitialized &&
-    assetTypes.length > 0 &&
-    assetStatuses.length > 0
-  ) {
-    setSelectedTypes(assetTypes);
-    setSelectedStatuses(assetStatuses);
-    setFiltersInitialized(true);
-  }
-}, [
-  filtersInitialized,
-  assetTypes,
-  assetStatuses,
-]);
-
-//   const getDistanceKm = (
-//   lat1: number,
-//   lng1: number,
-//   lat2: number,
-//   lng2: number
-// ) => {
-//   const R = 6371;
-
-//   const dLat = ((lat2 - lat1) * Math.PI) / 180;
-//   const dLng = ((lng2 - lng1) * Math.PI) / 180;
-
-//   const a =
-//     Math.sin(dLat / 2) ** 2 +
-//     Math.cos((lat1 * Math.PI) / 180) *
-//       Math.cos((lat2 * Math.PI) / 180) *
-//       Math.sin(dLng / 2) ** 2;
-
-//   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-// };
+  const assetStatuses = useMemo(() => {
+    return [
+      ...new Set(
+        (assets ?? [])
+          .map((a) => (a.status ?? "").trim().toUpperCase())
+          .filter(Boolean)
+      ),
+    ].sort();
+  }, [assets]);
 
 
-const getDistanceKm = (
-  lat1: number,
-  lng1: number,
-  lat2: number,
-  lng2: number
-) => {
-  const R = 6371;
+  useEffect(() => {
+    if (
+      !filtersInitialized &&
+      assetTypes.length > 0 &&
+      assetStatuses.length > 0
+    ) {
+      setSelectedTypes(assetTypes);
+      setSelectedStatuses(assetStatuses);
+      setFiltersInitialized(true);
+    }
+  }, [
+    filtersInitialized,
+    assetTypes,
+    assetStatuses,
+  ]);
 
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  //   const getDistanceKm = (
+  //   lat1: number,
+  //   lng1: number,
+  //   lat2: number,
+  //   lng2: number
+  // ) => {
+  //   const R = 6371;
 
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
+  //   const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  //   const dLng = ((lng2 - lng1) * Math.PI) / 180;
+
+  //   const a =
+  //     Math.sin(dLat / 2) ** 2 +
+  //     Math.cos((lat1 * Math.PI) / 180) *
+  //       Math.cos((lat2 * Math.PI) / 180) *
+  //       Math.sin(dLng / 2) ** 2;
+
+  //   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  // };
+
+
+  const getDistanceKm = (
+    lat1: number,
+    lng1: number,
+    lat2: number,
+    lng2: number
+  ) => {
+    const R = 6371;
+
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLng = ((lng2 - lng1) * Math.PI) / 180;
+
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos((lat1 * Math.PI) / 180) *
       Math.cos((lat2 * Math.PI) / 180) *
       Math.sin(dLng / 2) ** 2;
 
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-};
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  };
 
 
 
-// const filteredAssets = useMemo(() => {
-//   const lat = Number(latitude);
-//   const lng = Number(longitude);
-//   const searchRadius = Number(radius);
+  // const filteredAssets = useMemo(() => {
+  //   const lat = Number(latitude);
+  //   const lng = Number(longitude);
+  //   const searchRadius = Number(radius);
 
-//   return visibleAssets
-//     .filter((asset) => {
-//       const keyword = searchText.trim().toLowerCase();
+  //   return visibleAssets
+  //     .filter((asset) => {
+  //       const keyword = searchText.trim().toLowerCase();
 
-//         const matchesSearch =
-//           !keyword ||
-//           asset.name?.toLowerCase().includes(keyword) ||
-//           asset.type?.toLowerCase().includes(keyword) ||
-//           asset.status?.toLowerCase().includes(keyword);
-
-
-//     const matchesType = (selectedTypes ?? [])
-//   .map((t) => t.trim().toUpperCase())
-//   .includes(assetType);
-
-// const matchesStatus = (selectedStatuses ?? [])
-//   .map((s) => s.trim().toUpperCase())
-//   .includes(assetStatus);
-//         const hasLocation =
-//           asset.latitude != null &&
-//           asset.longitude != null;
-
-//         const matchesLocation =
-//           !onlyLocatedAssets || hasLocation;
-
-//       // Location Radius Filter
-//       let withinRadius = true;
-
-//       if (
-//         latitude &&
-//         longitude &&
-//         radius &&
-//         hasLocation
-//       ) {
-//         const distance = getDistanceKm(
-//           lat,
-//           lng,
-//           Number(asset.latitude),
-//           Number(asset.longitude)
-//         );
-
-//         withinRadius = distance <= searchRadius;
-//       }
-
-//         return (
-//           matchesSearch &&
-//           matchesType &&
-//           matchesStatus &&
-//           matchesLocation &&
-//         withinRadius
-//         );
-//       })
-//     .map((asset) => ({
-//       ...asset,
-//       distance:
-//         latitude &&
-//         longitude &&
-//         asset.latitude != null &&
-//         asset.longitude != null
-//           ? getDistanceKm(
-//               lat,
-//               lng,
-//               Number(asset.latitude),
-//               Number(asset.longitude)
-//             )
-//           : Number.MAX_VALUE,
-//     }))
-//     .sort((a, b) => a.distance - b.distance);
-//   }, [
-//     visibleAssets,
-//     searchText,
-//     selectedTypes,
-//     selectedStatuses,
-//     onlyLocatedAssets,
-//   latitude,
-//   longitude,
-//   radius,
-//   ]);
+  //         const matchesSearch =
+  //           !keyword ||
+  //           asset.name?.toLowerCase().includes(keyword) ||
+  //           asset.type?.toLowerCase().includes(keyword) ||
+  //           asset.status?.toLowerCase().includes(keyword);
 
 
-const filteredAssets = useMemo(() => {
-  const keyword = searchText.trim().toLowerCase();
+  //     const matchesType = (selectedTypes ?? [])
+  //   .map((t) => t.trim().toUpperCase())
+  //   .includes(assetType);
 
-  const lat = Number(latitude);
-  const lng = Number(longitude);
-  const searchRadius = Number(radius);
+  // const matchesStatus = (selectedStatuses ?? [])
+  //   .map((s) => s.trim().toUpperCase())
+  //   .includes(assetStatus);
+  //         const hasLocation =
+  //           asset.latitude != null &&
+  //           asset.longitude != null;
 
-  return (assets ?? [])
-    .filter((asset) => {
+  //         const matchesLocation =
+  //           !onlyLocatedAssets || hasLocation;
+
+  //       // Location Radius Filter
+  //       let withinRadius = true;
+
+  //       if (
+  //         latitude &&
+  //         longitude &&
+  //         radius &&
+  //         hasLocation
+  //       ) {
+  //         const distance = getDistanceKm(
+  //           lat,
+  //           lng,
+  //           Number(asset.latitude),
+  //           Number(asset.longitude)
+  //         );
+
+  //         withinRadius = distance <= searchRadius;
+  //       }
+
+  //         return (
+  //           matchesSearch &&
+  //           matchesType &&
+  //           matchesStatus &&
+  //           matchesLocation &&
+  //         withinRadius
+  //         );
+  //       })
+  //     .map((asset) => ({
+  //       ...asset,
+  //       distance:
+  //         latitude &&
+  //         longitude &&
+  //         asset.latitude != null &&
+  //         asset.longitude != null
+  //           ? getDistanceKm(
+  //               lat,
+  //               lng,
+  //               Number(asset.latitude),
+  //               Number(asset.longitude)
+  //             )
+  //           : Number.MAX_VALUE,
+  //     }))
+  //     .sort((a, b) => a.distance - b.distance);
+  //   }, [
+  //     visibleAssets,
+  //     searchText,
+  //     selectedTypes,
+  //     selectedStatuses,
+  //     onlyLocatedAssets,
+  //   latitude,
+  //   longitude,
+  //   radius,
+  //   ]);
+
+
+  const filteredAssets = useMemo(() => {
+    const keyword = searchText.trim().toLowerCase();
+
+    const lat = Number(latitude);
+    const lng = Number(longitude);
+    const searchRadius = Number(radius);
+
+    return (assets ?? [])
+      .filter((asset) => {
+        const assetType = (asset.type ?? "").trim().toUpperCase();
+        const assetStatus = (asset.status ?? "").trim().toUpperCase();
+
+        if (
+          showOnlyDirectionFinders &&
+          assetType !== "DIRECTION_FINDER"
+        ) {
+          return false;
+        }
+
+        if (
+          keyword &&
+          !(
+            (asset.name ?? "").toLowerCase().includes(keyword) ||
+            assetType.toLowerCase().includes(keyword) ||
+            assetStatus.toLowerCase().includes(keyword)
+          )
+        ) {
+          return false;
+        }
+
+        if (
+          selectedTypes.length > 0 &&
+          !selectedTypes.includes(assetType)
+        ) {
+          return false;
+        }
+
+        if (
+          selectedStatuses.length > 0 &&
+          !selectedStatuses.includes(assetStatus)
+        ) {
+          return false;
+        }
+
+        const hasLocation =
+          asset.latitude != null &&
+          asset.longitude != null;
+
+        if (onlyLocatedAssets && !hasLocation) {
+          return false;
+        }
+
+        if (
+          latitude &&
+          longitude &&
+          radius &&
+          hasLocation
+        ) {
+          const distance = getDistanceKm(
+            lat,
+            lng,
+            Number(asset.latitude),
+            Number(asset.longitude)
+          );
+
+          if (distance > searchRadius) {
+            return false;
+          }
+
+          return true;
+        }
+
+        return true;
+      })
+      .map((asset) => ({
+        ...asset,
+        distance:
+          latitude &&
+            longitude &&
+            asset.latitude != null &&
+            asset.longitude != null
+            ? getDistanceKm(
+              lat,
+              lng,
+              Number(asset.latitude),
+              Number(asset.longitude)
+            )
+            : Number.MAX_VALUE,
+      }))
+      .sort((a, b) => a.distance - b.distance);
+  }, [
+    assets,
+    showOnlyDirectionFinders,
+    searchText,
+    selectedTypes,
+    selectedStatuses,
+    onlyLocatedAssets,
+    latitude,
+    longitude,
+    radius,
+  ]);
+
+  const visibleAssets = useMemo(() => {
+    const keyword = searchText.trim().toLowerCase();
+
+    return (assets ?? []).filter((asset) => {
       const assetType = (asset.type ?? "").trim().toUpperCase();
       const assetStatus = (asset.status ?? "").trim().toUpperCase();
 
+      // ==========================
+      // Direction Finder Filter
+      // ==========================
       if (
         showOnlyDirectionFinders &&
         assetType !== "DIRECTION_FINDER"
@@ -2536,31 +2639,47 @@ const filteredAssets = useMemo(() => {
         return false;
       }
 
-      if (
-        keyword &&
-        !(
+      // ==========================
+      // Search Filter
+      // ==========================
+      if (keyword) {
+        const matchesSearch =
           (asset.name ?? "").toLowerCase().includes(keyword) ||
           assetType.toLowerCase().includes(keyword) ||
-          assetStatus.toLowerCase().includes(keyword)
-        )
-      ) {
+          assetStatus.toLowerCase().includes(keyword);
+
+        if (!matchesSearch) {
+          return false;
+        }
+      }
+
+      // ==========================
+      // Asset Type Filter
+      // ==========================
+      if (selectedTypes.length === 0) {
+        // None selected → show nothing
         return false;
       }
 
-      if (
-        selectedTypes.length > 0 &&
-        !selectedTypes.includes(assetType)
-      ) {
+      if (!selectedTypes.includes(assetType)) {
         return false;
       }
 
-      if (
-        selectedStatuses.length > 0 &&
-        !selectedStatuses.includes(assetStatus)
-      ) {
+      // ==========================
+      // Asset Status Filter
+      // ==========================
+      if (selectedStatuses.length === 0) {
+        // None selected → show nothing
         return false;
       }
 
+      if (!selectedStatuses.includes(assetStatus)) {
+        return false;
+      }
+
+      // ==========================
+      // Only Located Assets
+      // ==========================
       const hasLocation =
         asset.latitude != null &&
         asset.longitude != null;
@@ -2569,136 +2688,20 @@ const filteredAssets = useMemo(() => {
         return false;
       }
 
-      if (
-        latitude &&
-        longitude &&
-        radius &&
-        hasLocation
-      ) {
-        const distance = getDistanceKm(
-          lat,
-          lng,
-          Number(asset.latitude),
-          Number(asset.longitude)
-        );
-
-        if (distance > searchRadius) {
-          return false;
-        }
-
-        return true;
-      }
-
       return true;
-    })
-    .map((asset) => ({
-      ...asset,
-      distance:
-        latitude &&
-        longitude &&
-        asset.latitude != null &&
-        asset.longitude != null
-          ? getDistanceKm(
-              lat,
-              lng,
-              Number(asset.latitude),
-              Number(asset.longitude)
-            )
-          : Number.MAX_VALUE,
-    }))
-    .sort((a, b) => a.distance - b.distance);
-}, [
-  assets,
-  showOnlyDirectionFinders,
-  searchText,
-  selectedTypes,
-  selectedStatuses,
-  onlyLocatedAssets,
-  latitude,
-  longitude,
-  radius,
-]); 
-
-const visibleAssets = useMemo(() => {
-  const keyword = searchText.trim().toLowerCase();
-
-  return (assets ?? []).filter((asset) => {
-    const assetType = (asset.type ?? "").trim().toUpperCase();
-    const assetStatus = (asset.status ?? "").trim().toUpperCase();
-
-    // ==========================
-    // Direction Finder Filter
-    // ==========================
-    if (
-      showOnlyDirectionFinders &&
-      assetType !== "DIRECTION_FINDER"
-    ) {
-      return false;
-    }
-
-    // ==========================
-    // Search Filter
-    // ==========================
-    if (keyword) {
-      const matchesSearch =
-        (asset.name ?? "").toLowerCase().includes(keyword) ||
-        assetType.toLowerCase().includes(keyword) ||
-        assetStatus.toLowerCase().includes(keyword);
-
-      if (!matchesSearch) {
-        return false;
-      }
-    }
-
-    // ==========================
-    // Asset Type Filter
-    // ==========================
-    if (selectedTypes.length === 0) {
-      // None selected → show nothing
-      return false;
-    }
-
-    if (!selectedTypes.includes(assetType)) {
-      return false;
-    }
-
-    // ==========================
-    // Asset Status Filter
-    // ==========================
-    if (selectedStatuses.length === 0) {
-      // None selected → show nothing
-      return false;
-    }
-
-    if (!selectedStatuses.includes(assetStatus)) {
-      return false;
-    }
-
-    // ==========================
-    // Only Located Assets
-    // ==========================
-    const hasLocation =
-      asset.latitude != null &&
-      asset.longitude != null;
-
-    if (onlyLocatedAssets && !hasLocation) {
-      return false;
-    }
-
-    return true;
-  });
-}, [
-  assets,
-  searchText,
-  selectedTypes,
-  selectedStatuses,
-  onlyLocatedAssets,
-  showOnlyDirectionFinders,
-]);
+    });
+  }, [
+    assets,
+    searchText,
+    selectedTypes,
+    selectedStatuses,
+    onlyLocatedAssets,
+    showOnlyDirectionFinders,
+  ]);
 
 
 
-const setJammerControlField = useCallback(
+  const setJammerControlField = useCallback(
     (assetId: string, field: keyof JammerPopupControlState, value: string) => {
       setJammerControlByAssetId((current) => ({
         ...current,
@@ -4136,29 +4139,30 @@ const setJammerControlField = useCallback(
         } as React.CSSProperties
       }
     >
-<AssetMapFilterSidebar
-  assets={assets}
-  searchText={searchText}
-  setSearchText={setSearchText}
-  selectedTypes={selectedTypes}
-  setSelectedTypes={setSelectedTypes}
-  selectedStatuses={selectedStatuses}
-  setSelectedStatuses={setSelectedStatuses}
-  onlyLocatedAssets={onlyLocatedAssets}
-  setOnlyLocatedAssets={setOnlyLocatedAssets}
+      <AssetMapFilterSidebar
+        assets={assets}
+        searchText={searchText}
+        setSearchText={setSearchText}
+        selectedTypes={selectedTypes}
+        setSelectedTypes={setSelectedTypes}
+        selectedStatuses={selectedStatuses}
+        setSelectedStatuses={setSelectedStatuses}
+        onlyLocatedAssets={onlyLocatedAssets}
+        setOnlyLocatedAssets={setOnlyLocatedAssets}
+        isDfIntelligence={isDfIntelligence}
 
-  latitude={latitude}
-  setLatitude={setLatitude}
+        latitude={latitude}
+        setLatitude={setLatitude}
 
-  longitude={longitude}
-  setLongitude={setLongitude}
+        longitude={longitude}
+        setLongitude={setLongitude}
 
-  radius={radius}
-  setRadius={setRadius}
+        radius={radius}
+        setRadius={setRadius}
 
-  filteredCount={filteredAssets.length}
-  isDark={isDark}
-/>
+        filteredCount={filteredAssets.length}
+        isDark={isDark}
+      />
 
       <MapContainer
         className={mapDarkFilterClass}
@@ -4207,7 +4211,7 @@ const setJammerControlField = useCallback(
           onDrawControlReady={handleDrawControlReady}
         />
         <ScaleControl position="bottomleft" />
-        
+
         {children}
 
         {selectedBaseMap.requiresQuadKey ? (
@@ -6421,82 +6425,82 @@ const setJammerControlField = useCallback(
             }}
           />
 
-        {/* Draw tool buttons */}
-        {[
-          { icon: Spline, title: "Draw Line", tool: "polyline" },
-          { icon: Pentagon, title: "Draw Polygon", tool: "polygon" },
-          { icon: CircleIcon, title: "Draw Circle", tool: "circle" },
-          { icon: MapPin, title: "Place Marker", tool: "marker" },
-          { icon: Edit2, title: "Edit Shapes", tool: "edit" },
-          { icon: Trash2, title: "Delete Shapes", tool: "delete" },
-        ].map(({ icon: Icon, title, tool }) => (
-          <button
-            key={tool}
-            type="button"
-            title={title}
-            onClick={() => handleDrawTool(tool)}
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: "8px",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              background:
-                activeTool === tool
-                  ? "rgba(56, 189, 248, 0.2)"
-                  : "rgba(255,255,255,0.05)",
-              border: `1px solid ${activeTool === tool ? "#38bdf8" : "rgba(255,255,255,0.1)"}`,
-              color: activeTool === tool ? "#38bdf8" : "#f8fafc",
-              transition: "all 0.2s",
-            }}
-          >
-            <Icon size={16} strokeWidth={2.2} />
-          </button>
-        ))}
-      </div>
+          {/* Draw tool buttons */}
+          {[
+            { icon: Spline, title: "Draw Line", tool: "polyline" },
+            { icon: Pentagon, title: "Draw Polygon", tool: "polygon" },
+            { icon: CircleIcon, title: "Draw Circle", tool: "circle" },
+            { icon: MapPin, title: "Place Marker", tool: "marker" },
+            { icon: Edit2, title: "Edit Shapes", tool: "edit" },
+            { icon: Trash2, title: "Delete Shapes", tool: "delete" },
+          ].map(({ icon: Icon, title, tool }) => (
+            <button
+              key={tool}
+              type="button"
+              title={title}
+              onClick={() => handleDrawTool(tool)}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: "8px",
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                background:
+                  activeTool === tool
+                    ? "rgba(56, 189, 248, 0.2)"
+                    : "rgba(255,255,255,0.05)",
+                border: `1px solid ${activeTool === tool ? "#38bdf8" : "rgba(255,255,255,0.1)"}`,
+                color: activeTool === tool ? "#38bdf8" : "#f8fafc",
+                transition: "all 0.2s",
+              }}
+            >
+              <Icon size={16} strokeWidth={2.2} />
+            </button>
+          ))}
+        </div>
       )}
 
       {/* Radar Trail Duration Control */}
       {!hideToolbar && (
         <div
-        style={{
-          position: "absolute",
-          left: 16,
-          top: 64,
-          zIndex: 1000,
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          padding: "6px 10px",
-          borderRadius: "10px",
-          background: "rgba(15, 23, 42, 0.7)",
-          backdropFilter: "blur(12px)",
-          border: "1px solid rgba(56, 189, 248, 0.3)",
-          fontSize: 11,
-        }}
-      >
-        <span style={{ color: "#94a3b8", whiteSpace: "nowrap" }}>Trail:</span>
-        <select
-          value={radarTrailDurationMs}
-          onChange={(e) => setRadarTrailDurationMs(Number(e.target.value))}
           style={{
-            background: "#1e293b",
-            color: "#f8fafc",
-            border: "1px solid #334155",
-            borderRadius: 4,
-            padding: "2px 6px",
+            position: "absolute",
+            left: 16,
+            top: 64,
+            zIndex: 1000,
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "6px 10px",
+            borderRadius: "10px",
+            background: "rgba(15, 23, 42, 0.7)",
+            backdropFilter: "blur(12px)",
+            border: "1px solid rgba(56, 189, 248, 0.3)",
             fontSize: 11,
-            cursor: "pointer",
           }}
         >
-          <option value={15000}>15s</option>
-          <option value={30000}>30s</option>
-          <option value={60000}>60s</option>
-          <option value={0}>Off</option>
-        </select>
-      </div>
+          <span style={{ color: "#94a3b8", whiteSpace: "nowrap" }}>Trail:</span>
+          <select
+            value={radarTrailDurationMs}
+            onChange={(e) => setRadarTrailDurationMs(Number(e.target.value))}
+            style={{
+              background: "#1e293b",
+              color: "#f8fafc",
+              border: "1px solid #334155",
+              borderRadius: 4,
+              padding: "2px 6px",
+              fontSize: 11,
+              cursor: "pointer",
+            }}
+          >
+            <option value={15000}>15s</option>
+            <option value={30000}>30s</option>
+            <option value={60000}>60s</option>
+            <option value={0}>Off</option>
+          </select>
+        </div>
       )}
 
       {!hideToolbar && showColorPanel && (

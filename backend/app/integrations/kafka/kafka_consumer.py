@@ -91,8 +91,13 @@ def save_to_db(data: dict):
             "power": reading.power_dbm,
             "timestamp": reading.timestamp.isoformat(),
             "freq" :reading.frequency_mhz,
-            "power": reading.power_dbm,
-            "snr" : reading.snr_db
+            "snr" : reading.snr_db,
+            "status": reading.status,
+            "bw": reading.bandwidth_khz,
+            "duration": data.get("duration"),
+            "doa_avg": data.get("doa_avg"),
+            "doa_std": data.get("doa_std"),
+            "peak": data.get("peak")
         }
 
     except Exception as e:

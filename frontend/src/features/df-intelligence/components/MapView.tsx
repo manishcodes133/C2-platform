@@ -88,9 +88,13 @@ function DFLines({
  
   useEffect(() => {
     injectAnim();
-    if (groupRef.current) map.removeLayer(groupRef.current);
-    const group = L.layerGroup().addTo(map);
-    groupRef.current = group;
+    
+    if (!groupRef.current) {
+      groupRef.current = L.layerGroup().addTo(map);
+    }
+    
+    const group = groupRef.current;
+    group.clearLayers();
  
     // ── 1. Geodesic bearing lines per station ─────────────────────────────
     stations.forEach((st) => {
