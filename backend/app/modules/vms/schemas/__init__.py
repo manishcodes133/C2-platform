@@ -12,8 +12,10 @@ from .camera import (
     CameraGroupCreate,
     CameraGroupResponse,
     CameraWithGroup,
+    CatalogCameraItem,
     CameraCatalogResponse,
     CameraSelectionBulkRequest,
+    CameraSelectFromCatalogRequest,
     CameraCatalogCountsResponse,
 )
 from .event import (

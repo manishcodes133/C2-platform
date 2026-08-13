@@ -35,6 +35,7 @@ export type VMSCameraCatalogResponse = {
   total: number;
   page: number;
   page_size: number;
+  is_synchronized?: boolean;
 };
 
 export type VMSCameraCatalogCounts = {
@@ -159,15 +160,23 @@ export const vmsCameraCatalog = (params?: {
   page_size?: number;
   search?: string;
   provider?: string;
+  config_id?: string;
   status?: string;
   is_selected?: boolean;
 }) => axios.get<VMSCameraCatalogResponse>("/api/vms/cameras/catalog", { params });
 
-export const vmsCameraCatalogCounts = (params?: { provider?: string }) =>
+export const vmsCameraCatalogCounts = (params?: { provider?: string; config_id?: string }) =>
   axios.get<VMSCameraCatalogCounts>("/api/vms/cameras/catalog/counts", { params });
 
 export const vmsSelectCamera = (cameraId: string) =>
   axios.post<VMSCamera>(`/api/vms/cameras/${cameraId}/select`);
+
+export const vmsSelectCameraFromCatalog = (configId: string, providerCameraId: string, cameraData?: any) =>
+  axios.post<VMSCamera>("/api/vms/cameras/select-from-catalog", {
+    config_id: configId,
+    provider_camera_id: providerCameraId,
+    camera_data: cameraData,
+  });
 
 export const vmsDeselectCamera = (cameraId: string) =>
   axios.delete<VMSCamera>(`/api/vms/cameras/${cameraId}/select`);
@@ -393,10 +402,8 @@ export const vmsCloseIncident = (incidentId: string) =>
 export const vmsReopenIncident = (incidentId: string) =>
   axios.post<VMSIncident>(`/api/vms/incidents/${incidentId}/reopen`);
 
-// ─── Sync ────────────────────────────────────────────────────────────────────
-
-export const vmsSyncCameras = () =>
-  axios.post("/api/vms/sync");
+export const vmsSyncCameras = (configId?: string) =>
+  axios.post("/api/vms/sync", null, { params: { config_id: configId } });
 
 export const vmsTestConnection = () =>
   axios.get<{

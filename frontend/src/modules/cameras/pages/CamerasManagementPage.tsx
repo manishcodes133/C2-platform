@@ -9,7 +9,10 @@ import {
   vmsCameraCatalogCounts,
   vmsDeselectCamera,
   vmsSelectCamera,
+  vmsSelectCameraFromCatalog,
+  vmsSyncCameras,
 } from "../../vms/api";
+import { listVMSConfigurations, type VMSConfiguration } from "../../../api/vmsConfig";
 
 type ManagedFilter = "all" | "managed" | "unmanaged";
 
@@ -20,6 +23,10 @@ export default function CamerasManagementPage() {
 
   const [items, setItems] = useState<VMSCamera[]>([]);
   const [counts, setCounts] = useState<VMSCameraCatalogCounts>({ provider_cameras: 0, managed_cameras: 0 });
+
+  const [configs, setConfigs] = useState<VMSConfiguration[]>([]);
+  const [configsLoaded, setConfigsLoaded] = useState(false);
+  const [isSynchronized, setIsSynchronized] = useState(true);
 
   const [loading, setLoading] = useState(true);
   const [updatingIds, setUpdatingIds] = useState<Set<string>>(new Set());
@@ -36,45 +43,113 @@ export default function CamerasManagementPage() {
 
   const totalPages = useMemo(() => Math.max(1, Math.ceil(total / pageSize)), [total, pageSize]);
 
+  const selectedConfig = useMemo(() => {
+    if (!providerFilter) return null;
+    return configs.find((c) => c.provider === providerFilter && c.is_enabled);
+  }, [configs, providerFilter]);
+
   const fetchData = useCallback(async () => {
     setLoading(true);
     setError(null);
 
     try {
       const isSelected = managedFilter === "all" ? undefined : managedFilter === "managed";
+      const configId = selectedConfig?.id;
+      
       const [catalogRes, countsRes] = await Promise.all([
         vmsCameraCatalog({
           page,
           page_size: pageSize,
           search: search.trim() || undefined,
           provider: providerFilter || undefined,
+          config_id: configId,
           status: statusFilter || undefined,
           is_selected: isSelected,
         }),
-        vmsCameraCatalogCounts({ provider: providerFilter || undefined }),
+        vmsCameraCatalogCounts({
+          provider: providerFilter || undefined,
+          config_id: configId,
+        }),
       ]);
 
       setItems(catalogRes.data.items || []);
       setTotal(catalogRes.data.total || 0);
       setCounts(countsRes.data);
+      setIsSynchronized(catalogRes.data.is_synchronized !== false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load camera catalog");
     } finally {
       setLoading(false);
     }
-  }, [managedFilter, page, pageSize, providerFilter, search, statusFilter]);
+  }, [managedFilter, page, pageSize, providerFilter, search, statusFilter, selectedConfig]);
 
   useEffect(() => {
-    fetchData();
+    listVMSConfigurations()
+      .then((res) => {
+        const list = res.configurations || [];
+        setConfigs(list);
+        
+        const defaultCfg = list.find((c) => c.is_default && c.is_enabled);
+        if (defaultCfg) {
+          setProviderFilter(defaultCfg.provider);
+        } else if (list.length > 0) {
+          setProviderFilter(list[0].provider);
+        }
+      })
+      .catch((err) => {
+        console.error("Failed to load VMS configurations", err);
+      })
+      .finally(() => {
+        setConfigsLoaded(true);
+      });
+  }, []);
+
+  useEffect(() => {
+    if (configsLoaded) {
+      fetchData();
+    }
+  }, [fetchData, configsLoaded]);
+
+  const handleSync = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      await vmsSyncCameras(selectedConfig?.id);
+      await fetchData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to sync provider cameras");
+    } finally {
+      setLoading(false);
+    }
+  }, [fetchData, selectedConfig]);
+
+  const handleRefresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      await fetchData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to refresh camera catalog");
+    } finally {
+      setLoading(false);
+    }
   }, [fetchData]);
 
   const updateSelection = useCallback(async (cameraId: string, shouldSelect: boolean) => {
+    const camera = items.find((item) => item.id === cameraId || item.provider_camera_id === cameraId);
+    if (!camera) return;
+
     setUpdatingIds((prev) => new Set(prev).add(cameraId));
     setError(null);
 
     try {
       if (shouldSelect) {
-        await vmsSelectCamera(cameraId);
+        const camProvider = camera.provider || providerFilter;
+        const cfg = configs.find((c) => c.provider === camProvider && c.is_enabled);
+        if (!cfg) {
+          throw new Error(`No active VMS configuration found for provider ${camProvider}`);
+        }
+        await vmsSelectCameraFromCatalog(cfg.id, camera.provider_camera_id || camera.id, camera);
       } else {
         await vmsDeselectCamera(cameraId);
       }
@@ -88,32 +163,44 @@ export default function CamerasManagementPage() {
         return next;
       });
     }
-  }, [fetchData]);
+  }, [fetchData, items, configs, providerFilter]);
 
   const handleSelectAllVisible = useCallback(async () => {
-    const candidates = items.filter((cam) => !cam.is_selected).map((cam) => cam.id);
+    const candidates = items.filter((cam) => !cam.is_selected);
     if (!candidates.length) return;
 
     try {
       setError(null);
-      setUpdatingIds(new Set(candidates));
-      await Promise.all(candidates.map((id) => vmsSelectCamera(id)));
+      const ids = candidates.map((c) => c.id);
+      setUpdatingIds(new Set(ids));
+      
+      await Promise.all(
+        candidates.map(async (camera) => {
+          const camProvider = camera.provider || providerFilter;
+          const cfg = configs.find((c) => c.provider === camProvider && c.is_enabled);
+          if (!cfg) {
+            throw new Error(`No active VMS configuration found for provider ${camProvider}`);
+          }
+          await vmsSelectCameraFromCatalog(cfg.id, camera.provider_camera_id || camera.id, camera);
+        })
+      );
       await fetchData();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to select visible cameras");
     } finally {
       setUpdatingIds(new Set());
     }
-  }, [fetchData, items]);
+  }, [fetchData, items, configs, providerFilter]);
 
   const handleDeselectAllVisible = useCallback(async () => {
-    const candidates = items.filter((cam) => cam.is_selected).map((cam) => cam.id);
+    const candidates = items.filter((cam) => cam.is_selected);
     if (!candidates.length) return;
 
     try {
       setError(null);
-      setUpdatingIds(new Set(candidates));
-      await Promise.all(candidates.map((id) => vmsDeselectCamera(id)));
+      const ids = candidates.map((c) => c.id);
+      setUpdatingIds(new Set(ids));
+      await Promise.all(ids.map((id) => vmsDeselectCamera(id)));
       await fetchData();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to deselect visible cameras");
@@ -141,24 +228,47 @@ export default function CamerasManagementPage() {
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <div style={{ fontWeight: 600, color: theme.colors.textPrimary }}>Provider Cameras: {counts.provider_cameras}</div>
           <div style={{ fontWeight: 600, color: theme.colors.textPrimary }}>Managed Cameras: {counts.managed_cameras}</div>
-          <button
-            onClick={fetchData}
-            style={{
-              marginLeft: "auto",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              borderRadius: 8,
-              border: `1px solid ${theme.colors.border}`,
-              background: theme.colors.surface,
-              color: theme.colors.textPrimary,
-              padding: "8px 10px",
-              cursor: "pointer",
-            }}
-          >
-            <RefreshCw size={14} />
-            Refresh
-          </button>
+          <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
+            <button
+              onClick={handleSync}
+              disabled={loading}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                borderRadius: 8,
+                border: `1px solid ${theme.colors.border}`,
+                background: theme.colors.surface,
+                color: theme.colors.textPrimary,
+                padding: "8px 12px",
+                cursor: loading ? "not-allowed" : "pointer",
+                opacity: loading ? 0.7 : 1,
+                fontWeight: 500,
+              }}
+            >
+              <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+              Sync Cameras
+            </button>
+            <button
+              onClick={handleRefresh}
+              disabled={loading}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                borderRadius: 8,
+                border: `1px solid ${theme.colors.border}`,
+                background: theme.colors.surface,
+                color: theme.colors.textPrimary,
+                padding: "8px 12px",
+                cursor: loading ? "not-allowed" : "pointer",
+                opacity: loading ? 0.7 : 1,
+              }}
+            >
+              <RefreshCw size={14} />
+              Refresh
+            </button>
+          </div>
         </div>
 
         <div style={{ display: "grid", gap: 10, gridTemplateColumns: "1.2fr repeat(4, minmax(120px, 1fr))" }}>
@@ -196,9 +306,11 @@ export default function CamerasManagementPage() {
               style={{ border: `1px solid ${theme.colors.border}`, borderRadius: 8, padding: "8px 10px", background: theme.colors.surface, color: theme.colors.textPrimary }}
             >
               <option value="">All</option>
-              <option value="i2v">i2v</option>
-              <option value="milestone">milestone</option>
-              <option value="mock">mock</option>
+              {configs.map((cfg) => (
+                <option key={cfg.id} value={cfg.provider}>
+                  {cfg.provider}
+                </option>
+              ))}
             </select>
           </label>
 
@@ -315,6 +427,12 @@ export default function CamerasManagementPage() {
               {loading ? (
                 <tr>
                   <td colSpan={6} style={{ padding: "18px 8px", color: theme.colors.textSecondary }}>Loading cameras...</td>
+                </tr>
+              ) : !isSynchronized ? (
+                <tr>
+                  <td colSpan={6} style={{ padding: "18px 8px", color: theme.colors.textSecondary, textAlign: "center" }}>
+                    Provider catalog is unavailable. Click Sync Cameras to refresh the catalog.
+                  </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>

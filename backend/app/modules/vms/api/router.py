@@ -43,6 +43,7 @@ from ..schemas import (
     CameraCatalogCountsResponse,
     CameraCatalogResponse,
     CameraSelectionBulkRequest,
+    CameraSelectFromCatalogRequest,
     IncidentCreate,
     IncidentUpdate,
     IncidentResponse,
@@ -157,16 +158,19 @@ async def list_cameras(
 
 @router.get("/cameras/catalog", response_model=CameraCatalogResponse)
 async def list_camera_catalog(
+    config_id: Optional[UUID] = Query(default=None, description="VMS Configuration ID"),
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=50, ge=1, le=200),
+    page_size: int = Query(default=50, ge=1, le=500),
     search: Optional[str] = Query(default=None),
-    provider: Optional[str] = Query(default=None),
-    status: Optional[str] = Query(default=None),
-    is_selected: Optional[bool] = Query(default=None),
+    provider: Optional[str] = Query(default=None, description="Provider name (fallback if config_id not provided)"),
+    status: Optional[str] = Query(default=None, description="Filter by camera status"),
+    is_selected: Optional[bool] = Query(default=None, description="Filter by managed/unmanaged state"),
     cameras_service: CameraService = Depends(get_camera_service_dep),
     claims: dict = Depends(get_current_user_claims),
 ):
+    """Get provider camera catalog from Redis with pagination and search."""
     return await cameras_service.get_catalog(
+        config_id=config_id,
         page=page,
         page_size=page_size,
         search=search,
@@ -179,10 +183,11 @@ async def list_camera_catalog(
 @router.get("/cameras/catalog/counts", response_model=CameraCatalogCountsResponse)
 async def get_camera_catalog_counts(
     provider: Optional[str] = Query(default=None),
+    config_id: Optional[UUID] = Query(default=None),
     cameras_service: CameraService = Depends(get_camera_service_dep),
     claims: dict = Depends(get_current_user_claims),
 ):
-    return await cameras_service.get_catalog_counts(provider=provider)
+    return await cameras_service.get_catalog_counts(provider=provider, config_id=config_id)
 
 
 @router.post("/cameras/{camera_id}/select")
@@ -224,6 +229,30 @@ async def replace_camera_selection(
         return await cameras_service.replace_selection(payload.camera_ids)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/cameras/select-from-catalog")
+async def select_camera_from_catalog(
+    payload: CameraSelectFromCatalogRequest,
+    cameras_service: CameraService = Depends(get_camera_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """Select a camera from provider catalog and create managed camera in DB."""
+    _require_admin(claims)
+    try:
+        camera = await cameras_service.select_from_catalog(
+            config_id=payload.config_id,
+            provider_camera_id=payload.provider_camera_id,
+            camera_data=payload.camera_data,
+        )
+        if camera is None:
+            raise HTTPException(status_code=404, detail="Camera not found in catalog")
+        return camera
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger.error("Failed to select camera from catalog: %s", exc)
+        raise HTTPException(status_code=500, detail="Failed to select camera")
 
 
 @router.get("/cameras/{camera_id}")
@@ -1324,11 +1353,12 @@ async def reset_provider_cache(
 #     }
 @router.post("/sync")
 async def sync_cameras(
+    config_id: Optional[UUID] = Query(default=None, description="VMS Configuration ID to sync"),
     service: VMSService = Depends(get_vms_service_dep),
     cameras_service: CameraService = Depends(get_camera_service_dep),
     claims: dict = Depends(get_current_user_claims),
 ):
-    """Sync cameras from the active VMS provider to the local database.
+    """Sync cameras from the active (or specified) VMS provider to the local database.
 
     Flow:
         1. Fetch cameras from provider (i2V GetAllCameraBasicInfo with fallback)
@@ -1342,13 +1372,22 @@ async def sync_cameras(
     started_at = time.perf_counter()
 
     try:
-        config = await service.get_active_configuration()
-        if config is None:
-            raise HTTPException(
-                status_code=400,
-                detail="No active VMS configuration. Configure one in Admin → Assets → VMS.",
-            )
-        provider = await service.get_active_provider()
+        if config_id:
+            config = await service._load_config(config_id)
+            if config is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"VMS configuration not found: {config_id}",
+                )
+            provider = await service.get_provider_for(config_id)
+        else:
+            config = await service.get_active_configuration()
+            if config is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="No active VMS configuration. Configure one in Admin → Assets → VMS.",
+                )
+            provider = await service.get_active_provider()
     except VMSProviderError as exc:
         _raise_provider_unavailable(exc)
 
@@ -1384,13 +1423,14 @@ async def sync_cameras(
     db_stats = await cameras_service.sync_from_provider(
         provider_name=provider_name,
         provider_cameras=provider_cameras,
+        config_id=config.id,
     )
 
     # Step 3: Reconcile MediaMTX from managed-camera DB state.
     stream_stats = await cameras_service.reconcile_mediamtx()
 
     # Step 4: Record sync timestamp
-    await service.record_successful_sync(camera_count=len(provider_cameras))
+    await service.record_successful_sync(camera_count=len(provider_cameras), config_id=config.id)
 
     logger.info(
         "Sync complete: created=%d updated=%d inactive=%d failed=%d managed=%d expected_paths=%d created_paths=%d removed_paths=%d failures=%d sync_duration_ms=%d",
@@ -1734,3 +1774,5 @@ async def set_default_configuration(
 async def list_providers():
     """List every VMS provider type the backend can speak to."""
     return SUPPORTED_PROVIDERS
+
+# reload trigger

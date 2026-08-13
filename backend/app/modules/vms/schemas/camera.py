@@ -106,17 +106,45 @@ class CameraWithGroup(CameraResponse):
     group_name: Optional[str] = None
 
 
+class CatalogCameraItem(BaseModel):
+    """Provider camera from Redis catalog (no DB metadata)."""
+    id: Optional[str] = None
+    name: str
+    provider_camera_id: str
+    status: str = "unknown"
+    location: Optional[str] = None
+    is_ptz: Optional[bool] = False
+    is_recording: Optional[bool] = False
+    stream_url: Optional[str] = None
+    resolution: Optional[str] = None
+    codec: Optional[str] = None
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    is_connected: Optional[bool] = None
+    
+    class Config:
+        extra = "allow"  # Allow extra fields from provider
+
+
 class CameraCatalogResponse(BaseModel):
-    """Paginated provider camera catalog from the local database."""
-    items: list[CameraWithGroup]
+    """Paginated provider camera catalog from Redis."""
+    items: list[CatalogCameraItem]
     total: int
     page: int
     page_size: int
+    is_synchronized: bool = True
 
 
 class CameraSelectionBulkRequest(BaseModel):
     """Full desired managed-camera set."""
     camera_ids: list[UUID] = Field(default_factory=list)
+
+
+class CameraSelectFromCatalogRequest(BaseModel):
+    """Request to select and manage a camera from the provider catalog."""
+    config_id: UUID = Field(..., description="VMS Configuration ID")
+    provider_camera_id: str = Field(..., max_length=255, description="Camera ID from provider")
+    camera_data: Optional[dict[str, Any]] = Field(None, description="Optional cached camera data from catalog")
 
 
 class CameraCatalogCountsResponse(BaseModel):
