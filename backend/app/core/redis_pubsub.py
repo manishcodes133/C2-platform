@@ -39,6 +39,7 @@ REDIS_TO_WS: dict[str, str] = {
     "c2:rf:signals":    "rf",
     "c2:fusion:state":  "fusion",
     "c2:system:alerts": "system",
+    "c2:vms:catalog":   "vms_catalog",
 }
 
 _redis_client: Any = None
@@ -104,6 +105,48 @@ async def publish_system_alert(message: str, severity: str = "INFO") -> None:
         "message":  message,
         "severity": severity,
     })
+
+
+async def publish_vms_catalog(provider: str, cameras: list[dict[str, Any]]) -> bool:
+    """
+    Publish the VMS provider catalog to Redis.
+    Called after each sync to keep the catalog fresh.
+    
+    Also stores the catalog in a Redis key for direct retrieval (not just pub/sub).
+    
+    Args:
+        provider: Provider name (e.g. "i2v", "milestone")
+        cameras: List of camera dictionaries from the provider
+    
+    Returns:
+        True on success, False if Redis unavailable
+    """
+    r = await _get_redis()
+    if r is None:
+        return False
+    
+    try:
+        payload = {
+            "type":     "vms_catalog",
+            "provider": provider,
+            "count":    len(cameras),
+            "cameras":  cameras,
+            "ts":       datetime.now(timezone.utc).isoformat(),
+        }
+        
+        # Publish to channel for real-time subscribers (WebSocket)
+        await r.publish("c2:vms:catalog", json.dumps(payload))
+        
+        # Also store in a key for direct retrieval (hybrid read)
+        # Key expires in 24 hours to avoid stale data
+        catalog_key = f"c2:vms:catalog:{provider}"
+        await r.setex(catalog_key, 86400, json.dumps(payload))
+        
+        logger.debug("VMS catalog stored in Redis: provider=%s count=%d", provider, len(cameras))
+        return True
+    except Exception as exc:
+        logger.debug("Redis catalog publish/store failed: %s", exc)
+        return False
 
 
 # ── Consumer loop ─────────────────────────────────────────────────────────────

@@ -260,7 +260,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..adapters import VMSProviderError
 from .camera_service import CameraService
-from .stream_service import get_stream_service
 from .vms_service import VMSService
 
 logger = logging.getLogger(__name__)
@@ -296,15 +295,20 @@ class SyncService:
     # ─── Camera Sync ──────────────────────────────────────────────────────────
 
     async def sync_cameras(self) -> dict:
-        """Fetch cameras from the active provider, persist, and register streams."""
-        print("===== sync_cameras() called =====")
+        """Fetch provider catalog, store in Redis, update selected cameras in DB."""
         camera_service = CameraService(self.db)
-        stream_service = get_stream_service()
 
         stats: dict = {
             "synced_at": datetime.now(timezone.utc).isoformat(),
-            "cameras": {"created": 0, "updated": 0, "skipped": 0},
-            "streams": {"registered": 0, "failed": 0, "skipped": 0},
+            "catalog": {"count": 0, "redis_stored": False},
+            "managed": {"updated": 0, "inactive": 0},
+            "streams": {
+                "managed_camera_count": 0,
+                "media_mtx_paths_expected": 0,
+                "media_mtx_paths_created": 0,
+                "media_mtx_paths_removed": 0,
+                "media_mtx_registration_failures": 0,
+            },
         }
 
         try:
@@ -314,6 +318,7 @@ class SyncService:
                 return stats
             provider_name = config.provider
             stats["provider"] = provider_name
+            stats["config_id"] = str(config.id)
 
             cameras = await self.vms.list_cameras_with_details()
             if not cameras:
@@ -321,11 +326,20 @@ class SyncService:
                 return stats
 
             logger.info("Sync: %d cameras from %s", len(cameras), provider_name)
-            stats["cameras"] = await camera_service.sync_from_provider(
+            sync_stats = await camera_service.sync_from_provider(
                 provider_name=provider_name,
                 provider_cameras=cameras,
+                config_id=config.id,
             )
-            stats["streams"] = await stream_service.mediamtx.register_cameras(cameras)
+            stats["catalog"] = {
+                "count": sync_stats.get("catalog_count", 0),
+                "redis_stored": sync_stats.get("redis_stored", False),
+            }
+            stats["managed"] = {
+                "updated": sync_stats.get("updated", 0),
+                "inactive": sync_stats.get("inactive", 0),
+            }
+            stats["streams"] = await camera_service.reconcile_mediamtx()
 
             await self.vms.record_successful_sync(camera_count=len(cameras))
             return stats

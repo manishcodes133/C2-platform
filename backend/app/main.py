@@ -811,7 +811,7 @@ async def startup_services() -> None:
         async with engine.begin() as conn:
             await bootstrap_database(conn)
     except Exception as exc:
-        print(f"[STARTUP] ⚠️  Database bootstrap failed: {exc}")
+        print(f"[STARTUP] [WARNING] Database bootstrap failed: {exc}")
         print(f"[STARTUP] Application will continue without database - some features may be unavailable")
 
     # ── Step 3: seed Jammer EW defaults ──────────────────────────────────────
@@ -829,7 +829,7 @@ async def startup_services() -> None:
         async with AsyncSessionLocal() as session:
             await load_radar_cache(session)
     except Exception as exc:
-        print(f"[STARTUP] ⚠️  Failed to load radar cache: {exc}")
+        print(f"[STARTUP] [WARNING] Failed to load radar cache: {exc}")
 
     try:
         from app.modules.pids.services.map_config import MapConfigService
@@ -851,18 +851,18 @@ async def startup_services() -> None:
     try:
         await initialize_runtime_services(app)
     except Exception as exc:
-        print(f"[STARTUP] ⚠️  Runtime service initialization failed: {exc}")
+        print(f"[STARTUP] [WARNING] Runtime service initialization failed: {exc}")
     
     # 🔥 START TCP servers as daemon threads (non-blocking)
     try:
         threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
     except Exception as exc:
-        print(f"[STARTUP] ⚠️  Signal analyzer TCP server failed to start: {exc}")
+        print(f"[STARTUP] [WARNING] Signal analyzer TCP server failed to start: {exc}")
     
     try:
         threading.Thread(target=start_vehicle_tcp_server, daemon=True).start()
     except Exception as exc:
-        print(f"[STARTUP] ⚠️  Vehicle TCP server failed to start: {exc}")
+        print(f"[STARTUP] [WARNING] Vehicle TCP server failed to start: {exc}")
 
 
     # async with AsyncSessionLocal() as session:
@@ -960,7 +960,9 @@ async def shutdown_services() -> None:
     stop_writer()
     stop_simulator_client()
     try:
-        await get_pids_runtime().stop()
+        pids_rt = get_pids_runtime()
+        if pids_rt is not None:
+            await pids_rt.stop()
     except Exception as exc:                                # noqa: BLE001
         print(f"[SHUTDOWN] PIDS runtime stop failed: {exc}")
     try:

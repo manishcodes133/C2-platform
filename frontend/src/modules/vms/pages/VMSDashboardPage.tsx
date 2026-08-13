@@ -125,6 +125,7 @@ export default function VMSDashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<string | null>(null);
+  const [cameraRefreshKey, setCameraRefreshKey] = useState(0);
 
   // WebSocket
   const { events: wsEvents, connected: wsConnected } = useVMSWebSocket({ autoConnect: true });
@@ -424,6 +425,9 @@ export default function VMSDashboardPage() {
     try {
       const { data } = await vmsSyncCameras();
       await fetchData(false);
+
+      setCameraRefreshKey((prev) => prev + 1);
+
       const msg = `Sync complete: ${data.created || 0} created, ${data.updated || 0} updated`;
       setSyncResult(msg);
       setTimeout(() => setSyncResult(null), 5000);
@@ -777,7 +781,8 @@ export default function VMSDashboardPage() {
                   >
                     {displayCameras.map((cam) => (
                       <CameraTile
-                        key={cam.id}
+                        // key={cam.id}
+                        key={`${cam.id}-${cameraRefreshKey}`}
                         camera={cam}
                         hasActiveIncident={incidentCameraIds.has(cam.id)}
                         alertCount={alertCountByCameraId[cam.id] ?? 0}

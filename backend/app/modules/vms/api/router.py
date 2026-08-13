@@ -16,6 +16,7 @@ it with the factory; no router change is required.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from uuid import UUID
@@ -39,6 +40,10 @@ from app.database import get_db
 from ..adapters import VMSProviderError
 from app.deps import get_current_user_claims
 from ..schemas import (
+    CameraCatalogCountsResponse,
+    CameraCatalogResponse,
+    CameraSelectionBulkRequest,
+    CameraSelectFromCatalogRequest,
     IncidentCreate,
     IncidentUpdate,
     IncidentResponse,
@@ -111,6 +116,19 @@ def _raise_provider_unavailable(exc: VMSProviderError) -> None:
     )
 
 
+def _require_admin(claims: dict) -> None:
+    role = str(claims.get("role", "")).upper()
+    if role != "ADMIN":
+        raise HTTPException(status_code=403, detail="Forbidden: admin role required")
+
+
+def _parse_camera_uuid(camera_id: str) -> UUID:
+    try:
+        return UUID(camera_id)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="camera_id must be a valid UUID")
+
+
 # ═════════════════════════════════════════════════════════════════════════════
 # Cameras
 # ═════════════════════════════════════════════════════════════════════════════
@@ -121,6 +139,7 @@ async def list_cameras(
     status: Optional[str] = Query(default=None),
     group_id: Optional[str] = Query(default=None),
     cameras_service: CameraService = Depends(get_camera_service_dep),
+    claims: dict = Depends(get_current_user_claims),
 ):
     """List cameras from the local database.
 
@@ -131,9 +150,109 @@ async def list_cameras(
     cameras = await cameras_service.get_cameras(
         group_id=group_uuid,
         status=status,
+        is_selected=True,
     )
-    logger.info("Returned %d cameras from database", len(cameras))
+    logger.info("Returned %d managed cameras from database", len(cameras))
     return cameras
+
+
+@router.get("/cameras/catalog", response_model=CameraCatalogResponse)
+async def list_camera_catalog(
+    config_id: Optional[UUID] = Query(default=None, description="VMS Configuration ID"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=500),
+    search: Optional[str] = Query(default=None),
+    provider: Optional[str] = Query(default=None, description="Provider name (fallback if config_id not provided)"),
+    status: Optional[str] = Query(default=None, description="Filter by camera status"),
+    is_selected: Optional[bool] = Query(default=None, description="Filter by managed/unmanaged state"),
+    cameras_service: CameraService = Depends(get_camera_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """Get provider camera catalog from Redis with pagination and search."""
+    return await cameras_service.get_catalog(
+        config_id=config_id,
+        page=page,
+        page_size=page_size,
+        search=search,
+        provider=provider,
+        status=status,
+        is_selected=is_selected,
+    )
+
+
+@router.get("/cameras/catalog/counts", response_model=CameraCatalogCountsResponse)
+async def get_camera_catalog_counts(
+    provider: Optional[str] = Query(default=None),
+    config_id: Optional[UUID] = Query(default=None),
+    cameras_service: CameraService = Depends(get_camera_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    return await cameras_service.get_catalog_counts(provider=provider, config_id=config_id)
+
+
+@router.post("/cameras/{camera_id}/select")
+async def select_camera(
+    camera_id: str,
+    cameras_service: CameraService = Depends(get_camera_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    _require_admin(claims)
+    camera_uuid = _parse_camera_uuid(camera_id)
+    updated = await cameras_service.set_camera_selected(camera_uuid, True)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Camera not found")
+    return updated
+
+
+@router.delete("/cameras/{camera_id}/select")
+async def deselect_camera(
+    camera_id: str,
+    cameras_service: CameraService = Depends(get_camera_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    _require_admin(claims)
+    camera_uuid = _parse_camera_uuid(camera_id)
+    updated = await cameras_service.set_camera_selected(camera_uuid, False)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Camera not found")
+    return updated
+
+
+@router.put("/cameras/selection")
+async def replace_camera_selection(
+    payload: CameraSelectionBulkRequest,
+    cameras_service: CameraService = Depends(get_camera_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    _require_admin(claims)
+    try:
+        return await cameras_service.replace_selection(payload.camera_ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/cameras/select-from-catalog")
+async def select_camera_from_catalog(
+    payload: CameraSelectFromCatalogRequest,
+    cameras_service: CameraService = Depends(get_camera_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """Select a camera from provider catalog and create managed camera in DB."""
+    _require_admin(claims)
+    try:
+        camera = await cameras_service.select_from_catalog(
+            config_id=payload.config_id,
+            provider_camera_id=payload.provider_camera_id,
+            camera_data=payload.camera_data,
+        )
+        if camera is None:
+            raise HTTPException(status_code=404, detail="Camera not found in catalog")
+        return camera
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger.error("Failed to select camera from catalog: %s", exc)
+        raise HTTPException(status_code=500, detail="Failed to select camera")
 
 
 @router.get("/cameras/{camera_id}")
@@ -172,8 +291,13 @@ async def get_camera_status(
 async def get_live_stream(
     camera_id: str,
     service: VMSService = Depends(get_vms_service_dep),
+    cameras_service: CameraService = Depends(get_camera_service_dep),
 ):
     """Return a live stream descriptor for the camera."""
+    camera_uuid = _parse_camera_uuid(camera_id)
+    camera = await cameras_service.get_camera(camera_uuid)
+    if not camera or not camera.is_selected:
+        raise HTTPException(status_code=404, detail="Managed camera not found")
     try:
         return await service.get_live_stream(camera_id)
     except VMSProviderError as exc:
@@ -181,22 +305,49 @@ async def get_live_stream(
 
 
 @router.get("/cameras/{camera_id}/stream")
-async def get_stream_urls(camera_id: str):
+async def get_stream_urls(
+    camera_id: str,
+    cameras_service: CameraService = Depends(get_camera_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
     """All MediaMTX streaming URLs (WebRTC + HLS) for a camera."""
+    camera_uuid = _parse_camera_uuid(camera_id)
+    camera = await cameras_service.get_camera(camera_uuid)
+    if not camera or not camera.is_selected:
+        raise HTTPException(status_code=404, detail="Managed camera not found")
+
     stream_service = get_stream_service()
     return await stream_service.get_stream(camera_id)
 
 
 @router.post("/cameras/{camera_id}/stream/webrtc")
-async def create_webrtc_session(camera_id: str):
+async def create_webrtc_session(
+    camera_id: str,
+    cameras_service: CameraService = Depends(get_camera_service_dep),
+    # claims: dict = Depends(get_current_user_claims),
+):
     """Create a WebRTC streaming session."""
+    camera_uuid = _parse_camera_uuid(camera_id)
+    camera = await cameras_service.get_camera(camera_uuid)
+    if not camera or not camera.is_selected:
+        raise HTTPException(status_code=404, detail="Managed camera not found")
+
     stream_service = get_stream_service()
     return await stream_service.create_webrtc_session(camera_id)
 
 
 @router.get("/cameras/{camera_id}/stream/health")
-async def get_stream_health(camera_id: str):
+async def get_stream_health(
+    camera_id: str,
+    cameras_service: CameraService = Depends(get_camera_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
     """Per-camera MediaMTX stream health."""
+    camera_uuid = _parse_camera_uuid(camera_id)
+    camera = await cameras_service.get_camera(camera_uuid)
+    if not camera or not camera.is_selected:
+        raise HTTPException(status_code=404, detail="Managed camera not found")
+
     stream_service = get_stream_service()
     return await stream_service.get_stream_health(camera_id)
 
@@ -1202,10 +1353,12 @@ async def reset_provider_cache(
 #     }
 @router.post("/sync")
 async def sync_cameras(
+    config_id: Optional[UUID] = Query(default=None, description="VMS Configuration ID to sync"),
     service: VMSService = Depends(get_vms_service_dep),
     cameras_service: CameraService = Depends(get_camera_service_dep),
+    claims: dict = Depends(get_current_user_claims),
 ):
-    """Sync cameras from the active VMS provider to the local database.
+    """Sync cameras from the active (or specified) VMS provider to the local database.
 
     Flow:
         1. Fetch cameras from provider (i2V GetAllCameraBasicInfo with fallback)
@@ -1215,14 +1368,26 @@ async def sync_cameras(
 
     Returns sync statistics.
     """
+    # _require_admin(claims)
+    started_at = time.perf_counter()
+
     try:
-        config = await service.get_active_configuration()
-        if config is None:
-            raise HTTPException(
-                status_code=400,
-                detail="No active VMS configuration. Configure one in Admin → Assets → VMS.",
-            )
-        provider = await service.get_active_provider()
+        if config_id:
+            config = await service._load_config(config_id)
+            if config is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"VMS configuration not found: {config_id}",
+                )
+            provider = await service.get_provider_for(config_id)
+        else:
+            config = await service.get_active_configuration()
+            if config is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="No active VMS configuration. Configure one in Admin → Assets → VMS.",
+                )
+            provider = await service.get_active_provider()
     except VMSProviderError as exc:
         _raise_provider_unavailable(exc)
 
@@ -1235,7 +1400,7 @@ async def sync_cameras(
 
     # Step 1: Discover cameras from provider
     provider_cameras = await provider.get_cameras_with_details()
-    logger.info("Provider returned %d cameras", len(provider_cameras))
+    logger.info("provider_camera_count=%d", len(provider_cameras))
 
     if not provider_cameras:
         return {
@@ -1246,38 +1411,39 @@ async def sync_cameras(
             "updated": 0,
             "inactive": 0,
             "failed": 0,
-            "registered": 0,
+            "managed_camera_count": 0,
+            "media_mtx_paths_expected": 0,
+            "media_mtx_paths_created": 0,
+            "media_mtx_paths_removed": 0,
+            "media_mtx_registration_failures": 0,
+            "sync_duration_ms": int((time.perf_counter() - started_at) * 1000),
         }
 
     # Step 2: Persist to database
     db_stats = await cameras_service.sync_from_provider(
         provider_name=provider_name,
         provider_cameras=provider_cameras,
+        config_id=config.id,
     )
 
-    # Step 3: Register with MediaMTX using DATABASE records (UUID as path key)
-    # This ensures the path name matches what the frontend will request.
-    stream_service = get_stream_service()
-    db_cameras = await cameras_service.get_cameras(provider=provider_name)
-    mediamtx_cameras = []
-    for cam in db_cameras:
-        if cam.stream_url and cam.status != "inactive":
-            mediamtx_cameras.append({
-                "id": str(cam.id),  # Database UUID — matches frontend camera.id
-                "stream_url": cam.stream_url,
-            })
-    stream_stats = await stream_service.mediamtx.register_cameras(mediamtx_cameras)
+    # Step 3: Reconcile MediaMTX from managed-camera DB state.
+    stream_stats = await cameras_service.reconcile_mediamtx()
 
     # Step 4: Record sync timestamp
-    await service.record_successful_sync(camera_count=len(provider_cameras))
+    await service.record_successful_sync(camera_count=len(provider_cameras), config_id=config.id)
 
     logger.info(
-        "Sync complete: created=%d updated=%d inactive=%d failed=%d registered=%d",
+        "Sync complete: created=%d updated=%d inactive=%d failed=%d managed=%d expected_paths=%d created_paths=%d removed_paths=%d failures=%d sync_duration_ms=%d",
         db_stats.get("created", 0),
         db_stats.get("updated", 0),
         db_stats.get("inactive", 0),
         db_stats.get("failed", 0),
-        stream_stats.get("registered", 0),
+        stream_stats.get("managed_camera_count", 0),
+        stream_stats.get("media_mtx_paths_expected", 0),
+        stream_stats.get("media_mtx_paths_created", 0),
+        stream_stats.get("media_mtx_paths_removed", 0),
+        stream_stats.get("media_mtx_registration_failures", 0),
+        int((time.perf_counter() - started_at) * 1000),
     )
 
     return {
@@ -1287,7 +1453,12 @@ async def sync_cameras(
         "updated": db_stats.get("updated", 0),
         "inactive": db_stats.get("inactive", 0),
         "failed": db_stats.get("failed", 0),
-        "registered": stream_stats.get("registered", 0),
+        "managed_camera_count": stream_stats.get("managed_camera_count", 0),
+        "media_mtx_paths_expected": stream_stats.get("media_mtx_paths_expected", 0),
+        "media_mtx_paths_created": stream_stats.get("media_mtx_paths_created", 0),
+        "media_mtx_paths_removed": stream_stats.get("media_mtx_paths_removed", 0),
+        "media_mtx_registration_failures": stream_stats.get("media_mtx_registration_failures", 0),
+        "sync_duration_ms": int((time.perf_counter() - started_at) * 1000),
     }
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -1446,7 +1617,7 @@ async def vms_events_websocket(websocket: WebSocket):
 #     # Get cameras from provider
 #     # provider_cameras = await provider.get_cameras()
 
-#     provider_cameras = await provider.get_cameras_with_details2()
+#     provider_cameras = await provider.get_cameras_with_details()
 
 #     print("***********",provider_cameras[:4])
     
@@ -1603,3 +1774,5 @@ async def set_default_configuration(
 async def list_providers():
     """List every VMS provider type the backend can speak to."""
     return SUPPORTED_PROVIDERS
+
+# reload trigger

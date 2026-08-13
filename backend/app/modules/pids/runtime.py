@@ -142,8 +142,10 @@ async def start_runtime() -> None:
 async def stop_runtime() -> None:
     global _manager
     if _manager is not None:
-        await _manager.stop_all()
-        _manager = None
+        try:
+            await _manager.stop_all()
+        finally:
+            _manager = None
 
 
 def get_runtime(asset_id: uuid.UUID = None) -> Optional[PIDSRuntime]:

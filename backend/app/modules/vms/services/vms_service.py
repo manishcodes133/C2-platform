@@ -463,9 +463,12 @@ class VMSService:
 
     # ─── Sync bookkeeping ─────────────────────────────────────────────────────
 
-    async def record_successful_sync(self, camera_count: int) -> None:
-        """Persist ``last_successful_sync_at`` / ``camera_count`` on the active config."""
-        config = await self._load_default_config()
+    async def record_successful_sync(self, camera_count: int, config_id: Optional[UUID] = None) -> None:
+        """Persist ``last_successful_sync_at`` / ``camera_count`` on the config."""
+        if config_id:
+            config = await self._load_config(config_id)
+        else:
+            config = await self._load_default_config()
         if config is None:
             return
         config.last_successful_sync_at = datetime.now(timezone.utc)
