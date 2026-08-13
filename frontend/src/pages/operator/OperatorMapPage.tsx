@@ -258,7 +258,7 @@ export default function OperatorMapPage() {
   const alertsWsRef = useRef<WebSocket | null>(null);
   const alertsReconnectRef = useRef<NodeJS.Timeout | null>(null);
 
-  const [assets, setAssets] = useState<AssetRecord[]>([]);
+  const [rawAssets, setAssets] = useState<AssetRecord[]>([]);
   const [vehicleAssets, setVehicleAssets] = useState<AssetRecord[]>([]);
   const [geofencePolygons, setGeofencePolygons] = useState<
     { id: string; name: string; positions: [number, number][]; severity: string; zone_type: string }[]
@@ -342,6 +342,20 @@ export default function OperatorMapPage() {
   const [dfDetections, setDfDetections] = useState<Record<string, DFDetection>>(
     {},
   );
+
+  const assets = useMemo(() => {
+    return rawAssets.map((asset) => {
+      if ((asset.type ?? "UNKNOWN").toUpperCase() === "DIRECTION_FINDER") {
+        const canonicalKey = asset.signal_source || asset.id || asset.name;
+        const isLive = Boolean(dfDetections[canonicalKey]);
+        return {
+          ...asset,
+          status: isLive ? "ACTIVE" : "DEACTIVE",
+        };
+      }
+      return asset;
+    });
+  }, [rawAssets, dfDetections]);
   const [showDFBearings, setShowDFBearings] = useState<boolean>(() => {
     const stored = localStorage.getItem(DF_OVERLAY_VISIBLE_KEY);
     return stored === null ? true : stored === "true";
