@@ -257,9 +257,11 @@ export default function Sidebar({
             {/* {navItem("/admin/alerts", "Alerts", Bell, totalAlertsCount, hasUnreadAlerts)} */}
             {navItem("/admin/users", "Identity & Access", Users)}
             {navItem("/admin/assets", "Assets & Systems", Database)}
-            {/* {navItem("/admin/geospatial", "Geospatial", Map)}
-            {navItem("/admin/reporting", "Reporting ", BarChart3)}
             {navItem("/admin/geofences", "Geofences", Map)}
+            {/*
+              {navItem("/admin/geospatial", "Geospatial", Map)}
+            {navItem("/admin/reporting", "Reporting ", BarChart3)}
+           
             {navItem("/vms/dashboard", "Video Management", Radio)} */}
           </>
         )}
