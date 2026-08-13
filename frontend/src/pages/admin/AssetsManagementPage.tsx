@@ -837,7 +837,7 @@ const closeAddModal = () => {
       }
     }
 
-    if (!isRadarSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && !validateRequired([rangeM])) {
+    if (!isRadarSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && !isSignalAnalyzerSelected && !validateRequired([rangeM])) {
       setError("Circle Range (km) is mandatory.");
       return;
     }
@@ -3272,7 +3272,7 @@ fov_deg:
                                     ACTIVE
                                   </option>
 
-                                  <option
+                                  {/* <option
                                     value="INACTIVE"
                                     style={{
                                       background: theme.colors.surface,
@@ -3280,7 +3280,7 @@ fov_deg:
                                     }}
                                   >
                                     INACTIVE
-                                  </option>
+                                  </option> */}
                                 </select>
                               )}
 
