@@ -194,7 +194,7 @@ export default function AssetsManagementPage() {
 
   // Electric Fence fields
   const [electricFenceStatus, setElectricFenceStatus] = useState("ACTIVE");
-  const [electricFenceRangeM, setElectricFenceRangeM] = useState("");
+  // const [electricFenceRangeM, setElectricFenceRangeM] = useState("");
   const [electricFenceLatitude, setElectricFenceLatitude] = useState("");
   const [electricFenceLongitude, setElectricFenceLongitude] = useState("");
   const [electricFenceIpAddress, setElectricFenceIpAddress] = useState("");
@@ -233,6 +233,7 @@ export default function AssetsManagementPage() {
 
   // PIDS specific fields
   const [pidsIpAddress, setPidsIpAddress] = useState("");
+  const [pidsPort, setPidsPort] = useState("");
   const [pidsUnitId, setPidsUnitId] = useState("");
   const [pidsExcelFile, setPidsExcelFile] = useState<File | null>(null);
 
@@ -312,6 +313,7 @@ export default function AssetsManagementPage() {
     useState("");
 
   const [editingPidsIpAddress, setEditingPidsIpAddress] = useState("");
+  const [editingPidsPort, setEditingPidsPort] = useState("");
   const [editingPidsUnitId, setEditingPidsUnitId] = useState("");
   const [editingPidsExcelFile, setEditingPidsExcelFile] = useState<File | null>(
     null,
@@ -682,7 +684,7 @@ export default function AssetsManagementPage() {
     setOperatorId("");
 
     setElectricFenceStatus("ACTIVE");
-    setElectricFenceRangeM("");
+    // setElectricFenceRangeM("");
     setElectricFenceIpAddress("");
     setElectricFencePort("");
     setElectricFenceFirmware("new");
@@ -714,6 +716,7 @@ export default function AssetsManagementPage() {
     setJammerSecurityClassification("");
 
     setPidsIpAddress("");
+    setPidsPort("");
     setPidsUnitId("");
     setPidsExcelFile(null);
 
@@ -824,8 +827,8 @@ const closeAddModal = () => {
     }
 
     if (isPidsSelected) {
-      if (!validateRequired([pidsIpAddress, pidsUnitId])) {
-        setError("IP Address and Unit ID are mandatory for PIDS Node.");
+      if (!validateRequired([pidsIpAddress, pidsPort, pidsUnitId])) {
+        setError("IP Address, Port, and Unit ID are mandatory for PIDS Node.");
         return;
       }
       if (!pidsExcelFile) {
@@ -834,7 +837,7 @@ const closeAddModal = () => {
       }
     }
 
-    if (!isRadarSelected && !isPidsSelected && !isVehicleSelected && !validateRequired([rangeM])) {
+    if (!isRadarSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && !validateRequired([rangeM])) {
       setError("Circle Range (km) is mandatory.");
       return;
     }
@@ -1159,6 +1162,7 @@ fov_deg:
 
     if (asset.type === "PIDS_NODE") {
       setEditingPidsIpAddress(asset.ip_address ?? "");
+      setEditingPidsPort(asset.port ? String(asset.port) : "");
       setEditingPidsUnitId(asset.port ? String(asset.port - 849) : "");
       setEditingPidsExcelFile(null);
     }
@@ -1209,6 +1213,7 @@ fov_deg:
     setEditingElectricFenceFirmware("");
 
     setEditingPidsIpAddress("");
+    setEditingPidsPort("");
     setEditingPidsUnitId("");
     setEditingPidsExcelFile(null);
 
@@ -1231,10 +1236,11 @@ fov_deg:
         !validateRequired([
           editingName,
           editingPidsIpAddress,
+          editingPidsPort,
           editingPidsUnitId,
         ])
       ) {
-        setError("Name, IP Address, and Unit ID are mandatory for PIDS Node.");
+        setError("Name, IP Address, Port, and Unit ID are mandatory for PIDS Node.");
         return;
       }
     } else {
@@ -2077,6 +2083,14 @@ fov_deg:
                             />
                             <FloatingInput
                               type="number"
+                              label="Port*"
+                              value={pidsPort}
+                              onChange={(e: any) =>
+                                setPidsPort(e.target.value)
+                              }
+                            />
+                            <FloatingInput
+                              type="number"
                               label="Unit ID (1-10)*"
                               value={pidsUnitId}
                               onChange={(e: any) =>
@@ -2349,10 +2363,17 @@ fov_deg:
                               <th style={thStyle(theme)}>Name</th>
                               <th style={thStyle(theme)}>Lat</th>
                               <th style={thStyle(theme)}>Long</th>
-                              {!isSignalAnalyzerSelected && !isPidsSelected &&  (
+                              {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected &&  (
                                 <th style={thStyle(theme)}>
                                   Circle Range (km)
                                 </th>
+                              )}
+                              {isPidsSelected && (
+                                <>
+                                  <th style={thStyle(theme)}>IP Address</th>
+                                  <th style={thStyle(theme)}>Port</th>
+                                  {/* <th style={thStyle(theme)}>Unit ID</th> */}
+                                </>
                               )}
 
                               {isDirectionFinderSelected ? (
@@ -2412,7 +2433,7 @@ fov_deg:
                                   <th style={thStyle(theme)}>Status</th>
                                   <th style={thStyle(theme)}>Operator ID</th>
                                 </>
-                              ) : !isPidsSelected && !isVehicleSelected ? (
+                              ) : !isPidsSelected && !isVehicleSelected && !isElectricFenceSelected ? (
                                 <>
                                   <th style={thStyle(theme)}>Status</th>
                                   <th style={thStyle(theme)}>Height</th>
@@ -2451,12 +2472,20 @@ fov_deg:
                                 <td style={tdStyle(theme)}>
                                   {asset.longitude}
                                 </td>
-                                {!isSignalAnalyzerSelected && (
+                                {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && (
                                   <td style={tdStyle(theme)}>
                                     {asset.range_m && asset.range_m > 0
                                       ? (asset.range_m / 1000).toFixed(2)
                                       : "-"}
                                   </td>
+                                )}
+
+                                {isPidsSelected && (
+                                  <>
+                                    <td style={tdStyle(theme)}>{asset.ip_address ?? "-"}</td>
+                                    <td style={tdStyle(theme)}>{asset.port ?? "-"}</td>
+                                    {/* <td style={tdStyle(theme)}>{asset.unit_id ?? "-"}</td> */}
+                                  </>
                                 )}
 
                                 {isDirectionFinderSelected && (
@@ -2885,7 +2914,7 @@ fov_deg:
                                 type="number"
                               />
 
-                              {!isSignalAnalyzerSelected && !isPidsSelected && (
+                              {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && (
                                 <FloatingInput
                                   value={editingRangeM}
                                   onChange={(e: any) =>
@@ -2893,6 +2922,25 @@ fov_deg:
                                   }
                                   label="Circle Range (km)*"
                                 />
+                              )}
+
+                              {isPidsSelected && (
+                                <>
+                                  <FloatingInput value={editingPidsIpAddress} onChange={(e: any) => setEditingPidsIpAddress(e.target.value)} label="IP Address*" />
+                                  <FloatingInput value={editingPidsPort} onChange={(e: any) => setEditingPidsPort(e.target.value)} label="Port*" type="number" />
+                                  <FloatingInput value={editingPidsUnitId} onChange={(e: any) => setEditingPidsUnitId(e.target.value)} label="Unit ID (1-10)*" type="number" />
+                                  <div>
+                                    <label style={{ display: "block", fontSize: "0.8rem", color: theme.colors.textMuted, marginBottom: theme.spacing.xs }}>
+                                      Update Map Configuration (Excel)
+                                    </label>
+                                    <input
+                                      type="file"
+                                      accept=".xlsx, .xls"
+                                      onChange={(e) => setEditingPidsExcelFile(e.target.files ? e.target.files[0] : null)}
+                                      style={{ padding: theme.spacing.sm, border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.md, width: "100%", background: theme.colors.surface }}
+                                    />
+                                  </div>
+                                </>
                               )}
 
                               {/* =====================================================
@@ -3546,7 +3594,7 @@ fov_deg:
                     )}
                   </div>
 
-                  {isElectricFenceSelected && (
+                  {/* {isElectricFenceSelected && (
                     <div
                       style={{
                         display: "flex",
@@ -3677,7 +3725,7 @@ fov_deg:
                         >
                           {pathUploadMessage}
                         </div>
-                      )}
+                      )} */}
 
                       {/* <div style={{ border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.lg, overflow: "hidden", background: theme.colors.surfaceAlt, flex: 1, minHeight: 0 }}>
                       <MapView
@@ -3690,8 +3738,8 @@ fov_deg:
                         initialShowSignals={false}
                       />
                     </div> */}
-                    </div>
-                  )}
+                    {/* </div>
+                  )} */}
                 </div>
 
                 {pathModalOpen && selectedFenceAssetId && (
@@ -4222,7 +4270,7 @@ fov_deg:
             )}
           </div>
 
-          {assetType !== "CAMERA" && (
+          {/* {assetType !== "CAMERA" && (
             <div
               style={{
                 display: "flex",
@@ -4244,6 +4292,156 @@ fov_deg:
                   if (lng !== null && lng !== undefined) {
                     setLongitude(lng.toString());
                   }
+                }}
+              />
+            </div>
+          )} */}
+          {!isElectricFenceSelected &&  assetType !== "CAMERA" &&(
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 20,
+                minWidth: 0,
+                position: "sticky",
+                top: 20,
+              }}
+            >
+              <LocationPicker
+                latitude={latitude}
+                longitude={longitude}
+                theme={theme}
+                onLocationChange={(lat, lng) => {
+                  setLatitude(lat.toString());
+                  setLongitude(lng.toString());
+                }}
+              />
+            </div>
+          )}
+
+          {isElectricFenceSelected && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+                minWidth: 0,
+                position: "sticky",
+                top: 20,
+              }}
+            >
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <input
+                  ref={fencePathFileInputRef}
+                  type="file"
+                  accept=".csv,.xlsx,.xls"
+                  style={{ display: "none" }}
+                  onChange={handleFencePathFileSelected}
+                />
+                <button
+                  type="button"
+                  onClick={() => fencePathFileInputRef.current?.click()}
+                  disabled={uploadingPaths}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    border: `1px solid ${theme.colors.border}`,
+                    borderRadius: theme.radius.md,
+                    background: theme.colors.surfaceAlt,
+                    color: theme.colors.textPrimary,
+                    padding: "8px 14px",
+                    cursor: uploadingPaths ? "not-allowed" : "pointer",
+                    fontWeight: 600,
+                    fontSize: 13,
+                    opacity: uploadingPaths ? 0.6 : 1,
+                  }}
+                >
+                  <Upload size={14} />
+                  {uploadingPaths ? "Uploading..." : "Upload Fence Paths"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openPathModal("view")}
+                  disabled={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId]}
+                  title={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId ?? ""] ? "Select a fence device from the table first" : "View fence path points"}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    border: `1px solid ${theme.colors.border}`,
+                    borderRadius: theme.radius.md,
+                    background: theme.colors.surfaceAlt,
+                    color: theme.colors.textPrimary,
+                    padding: "8px 14px",
+                    cursor: !selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId ?? ""] ? "not-allowed" : "pointer",
+                    fontWeight: 600,
+                    fontSize: 13,
+                    opacity: !selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId ?? ""] ? 0.5 : 1,
+                  }}
+                >
+                  <Eye size={14} />
+                  View Path
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openPathModal("edit")}
+                  disabled={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId]}
+                  title={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId ?? ""] ? "Select a fence device from the table first" : "Edit fence path points"}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    border: `1px solid ${theme.colors.border}`,
+                    borderRadius: theme.radius.md,
+                    background: theme.colors.primary,
+                    color: "#fff",
+                    padding: "8px 14px",
+                    cursor: !selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId ?? ""] ? "not-allowed" : "pointer",
+                    fontWeight: 600,
+                    fontSize: 13,
+                    opacity: !selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId ?? ""] ? 0.5 : 1,
+                  }}
+                >
+                  <Pencil size={14} />
+                  Edit Path
+                </button>
+                <button
+                  type="button"
+                  onClick={openCreatePathModal}
+                  disabled={!selectedFenceAssetId || !!fencePathsByAssetId[selectedFenceAssetId]}
+                  title={!selectedFenceAssetId ? "Select a fence device from the table first" : fencePathsByAssetId[selectedFenceAssetId] ? "This device already has a fence path" : "Create a new fence path for this device"}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    border: `1px solid ${theme.colors.border}`,
+                    borderRadius: theme.radius.md,
+                    background: theme.colors.surfaceAlt,
+                    color: theme.colors.textPrimary,
+                    padding: "8px 14px",
+                    cursor: !selectedFenceAssetId || !!fencePathsByAssetId[selectedFenceAssetId] ? "not-allowed" : "pointer",
+                    fontWeight: 600,
+                    fontSize: 13,
+                    opacity: !selectedFenceAssetId || !!fencePathsByAssetId[selectedFenceAssetId] ? 0.5 : 1,
+                  }}
+                >
+                  <Plus size={14} />
+                  Create Path
+                </button>
+              </div>
+              {pathUploadMessage && (
+                <div style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+                  {pathUploadMessage}
+                </div>
+              )}
+              <LocationPicker
+                latitude={latitude}
+                longitude={longitude}
+                theme={theme}
+                onLocationChange={(lat, lng) => {
+                  setLatitude(lat.toString());
+                  setLongitude(lng.toString());
                 }}
               />
             </div>
