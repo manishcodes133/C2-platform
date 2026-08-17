@@ -802,7 +802,7 @@ export default function AssetsManagementPage() {
      *
      * This preserves your existing logic.
      */
-    if (!isRadarSelected && !isPidsSelected && !isSignalAnalyzerSelected) {
+    if (!isRadarSelected && !isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected) {
       requiredNumber("rangeM", rangeM, "Circle Range (km) is required.");
     }
 
@@ -2637,7 +2637,7 @@ const EditField = ({
                           <FieldError field="name" />
                         </div>
 
-                        {!isPidsSelected && (
+                        {isPidsSelected &&  (
                           <div
                             style={{
                               display: "flex",
@@ -2657,10 +2657,12 @@ const EditField = ({
                             />
 
                             <FieldError field="latitude" />
+
+                            
                           </div>
                         )}
 
-                        {!isPidsSelected && (
+                        {isPidsSelected && (
                           <div
                             style={{
                               display: "flex",
@@ -2684,8 +2686,9 @@ const EditField = ({
                         )}
 
                         {!isSignalAnalyzerSelected &&
-                          !isPidsSelected &&
-                          !isElectricFenceSelected && (
+                          !isPidsSelected && 
+                          !isElectricFenceSelected && 
+                          !isVehicleSelected &&(
                             <div
                               style={{
                                 display: "flex",
@@ -3655,7 +3658,7 @@ const EditField = ({
                               <th style={thStyle(theme)}>Name</th>
                               <th style={thStyle(theme)}>Lat</th>
                               <th style={thStyle(theme)}>Long</th>
-                              {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected &&  (
+                              {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && (
                                 <th style={thStyle(theme)}>
                                   Circle Range (km)
                                 </th>
@@ -3764,7 +3767,7 @@ const EditField = ({
                                 <td style={tdStyle(theme)}>
                                   {asset.longitude}
                                 </td>
-                                {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && (
+                                {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected &&  !isVehicleSelected && (
                                   <td style={tdStyle(theme)}>
                                     {asset.range_m && asset.range_m > 0
                                       ? (asset.range_m / 1000).toFixed(2)
