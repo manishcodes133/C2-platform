@@ -354,6 +354,45 @@ body,
   background: rgba(0, 229, 255, 0.4);
 }
 
+/* ── VMS CameraTile Fullscreen Styles ─────────────────────────────────────── */
+
+.vms-camera-tile-fullscreen:fullscreen {
+  position: relative !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  background: #0a1520 !important;
+  aspect-ratio: auto !important;
+  border: none !important;
+  border-radius: 0 !important;
+  margin: 0 !important;
+  box-shadow: none !important;
+}
+
+.vms-camera-tile-fullscreen:fullscreen .vms-video-container {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.vms-camera-tile-fullscreen:fullscreen .vms-video-player {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.vms-camera-tile-fullscreen:fullscreen video {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+}
+
+.vms-camera-tile-fullscreen:fullscreen .vms-fullscreen-ptz-panel {
+  position: absolute !important;
+  right: 24px !important;
+  bottom: 24px !important;
+  z-index: 100 !important;
+}
+
 @keyframes breathe {
   0% {
     opacity: 0.4;

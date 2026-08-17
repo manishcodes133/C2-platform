@@ -11,10 +11,11 @@
  * - No emoji — lucide icons only
  */
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import {
   Star,
   Maximize2,
+  Minimize2,
   Camera,
   Circle,
   Video,
@@ -29,6 +30,7 @@ import {
   Wifi,
   WifiOff,
   Clock,
+  X,
 } from "lucide-react";
 import { useTheme } from "../../../context/ThemeContext";
 import type { VMSCamera } from "../api";
@@ -36,6 +38,7 @@ import { useVmsStore, StreamQuality } from "../store/vmsStore";
 import VideoPlayer from "./VideoPlayer";
 import { vmsSnapshot } from "../api";
 import type { WebRTCStatus } from "../hooks/useWebRTC";
+import PTZPanel from "./PTZPanel";
 
 const QUALITY_OPTIONS: { value: StreamQuality; label: string }[] = [
   { value: "auto", label: "Auto" },
@@ -107,6 +110,33 @@ export default function CameraTile({
     new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
   );
 
+  const tileRef = useRef<HTMLDivElement>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      const isCurrentlyFullscreen = document.fullscreenElement === tileRef.current;
+      setIsFullscreen(isCurrentlyFullscreen);
+    };
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+    };
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    if (!tileRef.current) return;
+    if (document.fullscreenElement === tileRef.current) {
+      document.exitFullscreen().catch((err) => {
+        console.error("Error attempting to exit fullscreen:", err);
+      });
+    } else {
+      tileRef.current.requestFullscreen().catch((err) => {
+        console.error("Error attempting to enter fullscreen:", err);
+      });
+    }
+  }, []);
+
   const favoriteIds = useVmsStore((s) => s.favoriteIds);
   const toggleFavorite = useVmsStore((s) => s.toggleFavorite);
   const priorityIds = useVmsStore((s) => s.priorityIds);
@@ -116,6 +146,8 @@ export default function CameraTile({
   const toggleMute = useVmsStore((s) => s.toggleMute);
   const streamQuality = useVmsStore((s) => s.streamQuality);
   const setStreamQuality = useVmsStore((s) => s.setStreamQuality);
+  const ptzCameraId = useVmsStore((s) => s.ptzCameraId);
+  const closePtz = useVmsStore((s) => s.closePtz);
 
   const isFavorite = favoriteIds.includes(camera.id);
   const isPriority = priorityIds.includes(camera.id);
@@ -160,7 +192,8 @@ export default function CameraTile({
 
   return (
     <div
-      className={incidentBorderClass}
+      ref={tileRef}
+      className={`${incidentBorderClass} ${isFullscreen ? "vms-camera-tile-fullscreen" : ""}`.trim()}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => {
         setHover(false);
@@ -177,7 +210,7 @@ export default function CameraTile({
           ? "1px solid #FFB020"
           : `1px solid ${theme.colors.border}`,
         position: "relative",
-        aspectRatio: "16/9",
+        aspectRatio: isFullscreen ? undefined : "16/9",
         cursor: "pointer",
         boxShadow: hasActiveIncident
           ? `0 0 16px ${severityColor}40`
@@ -204,7 +237,7 @@ export default function CameraTile({
       )}
 
       {/* ── Video player ── */}
-      <div style={{ position: "absolute", inset: 0 }}>
+      <div className="vms-video-container" style={{ position: "absolute", inset: 0 }}>
         {isOnline ? (
           <VideoPlayer
             cameraId={camera.id}
@@ -212,6 +245,7 @@ export default function CameraTile({
             autoPlay={true}
             muted={isMuted}
             onStatusChange={setStreamStatus}
+            className="vms-video-player"
             style={{ width: "100%", height: "100%" }}
           />
         ) : (
@@ -566,6 +600,11 @@ export default function CameraTile({
             title="Playback"
             onClick={onOpenPlayback}
           />
+          <ToolbarBtn
+            icon={isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+            title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+            onClick={toggleFullscreen}
+          />
           <div style={{ position: "relative" }}>
             <ToolbarBtn
               icon={<Settings size={12} />}
@@ -607,6 +646,78 @@ export default function CameraTile({
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen PTZ Controls Panel overlay */}
+      {isFullscreen && ptzCameraId === camera.id && (
+        <div
+          className="vms-fullscreen-ptz-panel"
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onMouseUp={(e) => e.stopPropagation()}
+          style={{
+            position: "absolute",
+            right: 24,
+            bottom: 24,
+            width: 320,
+            height: "fit-content",
+            maxHeight: "75%",
+            background: theme.colors.surface || "#0a1520",
+            border: `1px solid ${theme.colors.border || "#16324F"}`,
+            borderRadius: 10,
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden",
+            zIndex: 100,
+            boxShadow: "0 8px 32px rgba(0, 0, 0, 0.6)",
+          }}
+        >
+          <div
+            style={{
+              padding: "8px 12px",
+              borderBottom: `1px solid ${theme.colors.border || "#16324F"}`,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              background: "rgba(0,0,0,0.12)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <Move3d size={12} color="#00E5FF" />
+              <span
+                style={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  color: "#00E5FF",
+                  letterSpacing: 1,
+                }}
+              >
+                PTZ CONTROLS
+              </span>
+            </div>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                closePtz();
+              }}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: theme.colors.textMuted || "#64748b",
+                cursor: "pointer",
+              }}
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <div className="vms-scroll" style={{ flex: 1, overflowY: "auto", padding: 12 }}>
+            <PTZPanel
+              camera={camera}
+              onClose={closePtz}
+            />
           </div>
         </div>
       )}
