@@ -2637,7 +2637,7 @@ const EditField = ({
                           <FieldError field="name" />
                         </div>
 
-                        {isPidsSelected &&  (
+                        {/* {isPidsSelected && isRadarSelected && (
                           <div
                             style={{
                               display: "flex",
@@ -2662,7 +2662,7 @@ const EditField = ({
                           </div>
                         )}
 
-                        {isPidsSelected && (
+                        {!isPidsSelected && isRadarSelected && (
                           <div
                             style={{
                               display: "flex",
@@ -2683,7 +2683,55 @@ const EditField = ({
 
                             <FieldError field="longitude" />
                           </div>
-                        )}
+                        )} */}
+
+                        {/* {isRadarSelected && ( */}
+  <>
+    {/* Latitude */}
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 4,
+      }}
+    >
+      <FloatingInput
+        type="number"
+        label="Latitude*"
+        value={latitude}
+        onChange={(e: any) => {
+          setLatitude(e.target.value);
+          clearFieldError("latitude");
+        }}
+        style={inputWithErrorStyle("latitude")}
+      />
+
+      <FieldError field="latitude" />
+    </div>
+
+    {/* Longitude */}
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 4,
+      }}
+    >
+      <FloatingInput
+        type="number"
+        label="Longitude*"
+        value={longitude}
+        onChange={(e: any) => {
+          setLongitude(e.target.value);
+          clearFieldError("longitude");
+        }}
+        style={inputWithErrorStyle("longitude")}
+      />
+
+      <FieldError field="longitude" />
+    </div>
+  </>
+
 
                         {!isSignalAnalyzerSelected &&
                           !isPidsSelected && 
