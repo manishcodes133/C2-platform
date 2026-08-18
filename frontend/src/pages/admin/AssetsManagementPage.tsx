@@ -3,33 +3,13 @@ import AppLayout from "../../components/layout/AppLayout";
 import PageContainer from "../../components/layout/PageContainer";
 import { useTheme } from "../../context/ThemeContext";
 import {
-  createAsset,
-  createJammerProfile,
-  deleteAsset,
-  getAssets,
-  getJammerProfiles,
-  updateAsset,
-  updateJammerProfile,
   type AssetRecord,
-  type JammerProfileRecord,
 } from "../../api/assets";
 
 import toast from "react-hot-toast";
 import { GameToast } from "../../components/layout/GameToast";
 
 import {
-  createDirectionFinderProfile,
-  getDirectionFinderProfiles,
-  updateDirectionFinderProfile,
-  type DirectionFinderProfileRecord,
-} from "../../api/directionFinders";
-
-import { getVehicles, type VehicleListRecord } from "../../api/vehicles";
-
-import {
-  createElectricFenceProfile,
-  getElectricFenceProfiles,
-  updateElectricFenceProfile,
   getElectricFenceStatuses,
   getElectricFencePaths,
   uploadElectricFencePaths,
@@ -37,13 +17,11 @@ import {
   updateElectricFencePathPoint,
   deleteElectricFencePathPoint,
   createElectricFencePathDirect,
-  type ElectricFenceProfileRecord,
   type ElectricFencePathRecord,
   type ElectricFencePathPoint,
 } from "../../api/electricFences";
 
 import { Upload, Eye, Pencil, X, Plus, Trash2, Loader2 } from "lucide-react";
-import { updateVehicle } from "../../api/vehicles";
 
 import {
   ASSET_TYPE_OPTIONS,
@@ -58,6 +36,10 @@ import {
 import VMSConfigurationsSection from "./vms/VMSConfigurationsSection";
 import CamerasManagementPage from "../../modules/cameras/pages/CamerasManagementPage";
 import LocationPicker from "../../components/layout/LocationPicker";
+import AssetTable from "./AssetsManagement/AssetTable";
+import AddAsset from "./AssetsManagement/AddAsset";
+import EditAsset from "./AssetsManagement/EditAsset";
+import { useAssetsData } from "./AssetsManagement/useAssetsData";
 
 const FloatingInput = ({
   label,
@@ -114,20 +96,22 @@ export default function AssetsManagementPage() {
 
   const [name, setName] = useState("");
 
-  const [assets, setAssets] = useState<AssetRecord[]>([]);
-  const [directionFinderProfiles, setDirectionFinderProfiles] = useState<
-    DirectionFinderProfileRecord[]
-  >([]);
-  const [jammerProfiles, setJammerProfiles] = useState<JammerProfileRecord[]>(
-    [],
-  );
-
-  const [vehicleProfiles, setVehicleProfiles] = useState<VehicleListRecord[]>(
-    [],
-  );
-  const [electricFenceProfiles, setElectricFenceProfiles] = useState<
-    ElectricFenceProfileRecord[]
-  >([]);
+  const {
+    assets,
+    loading,
+    error,
+    success,
+    setError,
+    setSuccess,
+    directionFinderProfileByAssetId,
+    jammerProfileByAssetId,
+    electricFenceProfileByAssetId,
+    vehicleProfileByAssetId,
+    loadAssets,
+    executeCreateAsset,
+    executeUpdateAsset,
+    executeDeleteAsset,
+  } = useAssetsData();
   const [electricFenceStatusByAssetId, setElectricFenceStatusByAssetId] =
     useState<Record<string, any>>({});
   const [fencePathsByAssetId, setFencePathsByAssetId] = useState<
@@ -162,9 +146,7 @@ export default function AssetsManagementPage() {
     { lat: string; lon: string }[]
   >([]);
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+
 
   const isDirectionFinderSelected = assetType === "DIRECTION_FINDER";
   const isJammerSelected = assetType === "JAMMER";
@@ -322,54 +304,9 @@ export default function AssetsManagementPage() {
   const [savingAssetId, setSavingAssetId] = useState<string | null>(null);
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
 
-  const directionFinderProfileByAssetId = useMemo(
-    () => mapProfilesByAssetId(directionFinderProfiles),
-    [directionFinderProfiles],
-  );
 
-  const jammerProfileByAssetId = useMemo(
-    () => mapProfilesByAssetId(jammerProfiles),
-    [jammerProfiles],
-  );
 
-  const vehicleProfileByAssetId = useMemo(
-    () => mapProfilesByAssetId(vehicleProfiles),
-    [vehicleProfiles],
-  );
 
-  const electricFenceProfileByAssetId = useMemo(
-    () => mapProfilesByAssetId(electricFenceProfiles),
-    [electricFenceProfiles],
-  );
-
-  const loadAssets = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const [
-        assetsResponse,
-        directionFinderProfilesResponse,
-        jammerProfilesResponse,
-        electricFenceProfilesResponse,
-        vehiclesResponse,
-      ] = await Promise.all([
-        getAssets(),
-        getDirectionFinderProfiles(),
-        getJammerProfiles(),
-        getElectricFenceProfiles(),
-        getVehicles(),
-      ]);
-      setAssets(assetsResponse.data);
-      setDirectionFinderProfiles(directionFinderProfilesResponse.data);
-      setJammerProfiles(jammerProfilesResponse.data);
-      setElectricFenceProfiles(electricFenceProfilesResponse.data);
-      setVehicleProfiles(vehiclesResponse.data);
-    } catch {
-      setError("Failed to load assets.");
-    } finally {
-      setLoading(false);
-    }
-  };
 
   useEffect(() => {
     loadAssets();
@@ -502,9 +439,9 @@ export default function AssetsManagementPage() {
       const { matched, unmatched } = res.data;
       setPathUploadMessage(
         `Synced: ${matched.length} matched` +
-          (unmatched.length
-            ? `, ${unmatched.length} unmatched (${unmatched.join(", ")})`
-            : ""),
+        (unmatched.length
+          ? `, ${unmatched.length} unmatched (${unmatched.join(", ")})`
+          : ""),
       );
       await loadFenceMapData();
     } catch (err: any) {
@@ -1006,42 +943,69 @@ export default function AssetsManagementPage() {
       setError(null);
       setSuccess(null);
 
-      /* ============================================================
-       VEHICLE
-       ============================================================ */
+      const commonFields = { name, latitude, longitude, rangeM };
+      const assetSpecificPayload = {
+        // Vehicle fields
+        vehicleNumber,
+        vehicleSubType,
+        vehicleManufacturer,
+        vehicleModel,
+        vehicleFuelType,
+        vehicleCrew,
+        vehicleMaxSpeed,
+        vehicleImei,
+        vehicleSim,
+        // C2/Radar fields
+        c2Status,
+        heightM,
+        bearingDeg,
+        fovDeg,
+        // Direction Finder fields
+        dfManufacturer,
+        dfNetworkNodeId,
+        dfIpv4,
+        dfPort,
+        dfModelNumber,
+        dfSerialNumber,
+        dfPlatformClass,
+        dfMobilityClass,
+        dfMissionDomain,
+        dfAntennaArrayType,
+        dfRfMinMhz,
+        dfRfMaxMhz,
+        dfSecurityClassification,
+        // Jammer fields
+        jammerManufacturer,
+        jammerModelNumber,
+        jammerSerialNumber,
+        jammerSubtype,
+        jammerMissionDomain,
+        jammerPlatformType,
+        jammerIpAddress,
+        jammerPort,
+        jammerRfMinMhz,
+        jammerRfMaxMhz,
+        jammerSecurityClassification,
+        // Electric Fence fields
+        electricFenceIpAddress,
+        electricFencePort,
+        electricFenceFirmware,
+        // Signal Analyzer fields
+        signalSource,
+        frequency,
+        ipAddress,
+        port,
+        signalAnalyzerStatus,
+        operatorId,
+        // PIDS fields
+        pidsIpAddress,
+        pidsPort,
+        pidsUnitId,
+        pidsExcelFile,
+      };
 
       if (isVehicleSelected) {
-        const { default: api } = await import("../../api/axios");
-
-        await api.post("/vehicles/", {
-          name: name.trim(),
-
-          type: vehicleSubType,
-
-          latitude: latitude ? Number(latitude) : null,
-
-          longitude: longitude ? Number(longitude) : null,
-
-          device_code: vehicleNumber.trim(),
-
-          vehicle_number: vehicleNumber.trim(),
-
-          vehicle_type: vehicleSubType,
-
-          manufacturer: vehicleManufacturer.trim() || null,
-
-          model: vehicleModel.trim() || null,
-
-          fuel_type: vehicleFuelType.trim() || null,
-
-          crew_capacity: vehicleCrew ? Number(vehicleCrew) : null,
-
-          max_speed: vehicleMaxSpeed ? Number(vehicleMaxSpeed) : null,
-
-          imei_number: vehicleImei.trim() || null,
-
-          sim_number: vehicleSim.trim() || null,
-        });
+        await executeCreateAsset(assetType, commonFields, assetSpecificPayload);
 
         toast.success("Vehicle added successfully.");
 
@@ -1056,206 +1020,7 @@ export default function AssetsManagementPage() {
         return;
       }
 
-      /* ============================================================
-       NORMAL ASSET PAYLOAD
-       ============================================================ */
-
-      const assetPayload = {
-        name: name.trim(),
-
-        type: assetType,
-
-        status: isSignalAnalyzerSelected
-          ? signalAnalyzerStatus
-          : isC2Selected || isRadarSelected
-            ? c2Status
-            : "ACTIVE",
-
-        latitude: Number(latitude),
-
-        longitude: Number(longitude),
-
-        height_m: isC2Selected || isRadarSelected ? Number(heightM) : undefined,
-
-        range_m: isSignalAnalyzerSelected ? undefined : kmInputToMeters(rangeM),
-
-        bearing_deg:
-          isC2Selected || isRadarSelected ? Number(bearingDeg) : undefined,
-
-        fov_deg: isC2Selected || isRadarSelected ? Number(fovDeg) : undefined,
-
-        signal_source: isSignalAnalyzerSelected ? signalSource : undefined,
-
-        frequency: isSignalAnalyzerSelected ? frequency : undefined,
-
-        ip_address: isSignalAnalyzerSelected
-          ? ipAddress
-          : isPidsSelected
-            ? pidsIpAddress
-            : undefined,
-
-        port: isSignalAnalyzerSelected
-          ? Number(port)
-          : isPidsSelected
-            ? 849 + Number(pidsUnitId)
-            : undefined,
-
-        operator_id: isSignalAnalyzerSelected ? Number(operatorId) : undefined,
-      };
-
-      console.log("[ASSET PAYLOAD]", assetPayload);
-
-      const createdAsset = await createAsset(assetPayload);
-
-      console.log("[ASSET CREATED]", createdAsset.data);
-
-      /* ============================================================
-       DIRECTION FINDER PROFILE
-       ============================================================ */
-
-      if (isDirectionFinderSelected) {
-        try {
-          await createDirectionFinderProfile({
-            asset_id: createdAsset.data.id,
-
-            manufacturer: dfManufacturer.trim(),
-
-            network_node_id: dfNetworkNodeId.trim(),
-
-            primary_ipv4: dfIpv4,
-
-            port: dfPort,
-
-            model_number: dfModelNumber.trim(),
-
-            serial_number: dfSerialNumber.trim(),
-
-            platform_class: dfPlatformClass.trim(),
-
-            mobility_class: dfMobilityClass.trim(),
-
-            mission_domain: dfMissionDomain.trim(),
-
-            lifecycle_state: "ACTIVE_SERVICE",
-
-            antenna_array_type: dfAntennaArrayType.trim(),
-
-            rf_min_mhz: Number(dfRfMinMhz),
-
-            rf_max_mhz: Number(dfRfMaxMhz),
-
-            security_classification: dfSecurityClassification.trim(),
-
-            antenna_polarization_support: [],
-
-            df_methods_supported: [],
-
-            lever_arm_offset_m: {},
-
-            transport_protocols: [],
-
-            message_protocols: [],
-
-            data_format_profiles: [],
-
-            geodetic_datum: "WGS84",
-
-            altitude_reference: "MSL",
-
-            secure_boot_enabled: true,
-          });
-        } catch {
-          await deleteAsset(createdAsset.data.id);
-
-          throw new Error("Failed to add direction finder configuration.");
-        }
-      } else if (isPidsSelected && pidsExcelFile) {
-
-      /* ============================================================
-       PIDS MAP CONFIGURATION
-       ============================================================ */
-        try {
-          const { default: api } = await import("../../api/axios");
-
-          const formData = new FormData();
-
-          formData.append("file", pidsExcelFile);
-
-          await api.post(
-            `/api/pids/map-config/upload?asset_id=${createdAsset.data.id}`,
-            formData,
-            {
-              headers: {
-                "Content-Type": "multipart/form-data",
-              },
-            },
-          );
-        } catch {
-          await deleteAsset(createdAsset.data.id);
-
-          throw new Error("Failed to upload PIDS excel configuration.");
-        }
-      } else if (isJammerSelected) {
-
-      /* ============================================================
-       JAMMER PROFILE
-       ============================================================ */
-        try {
-          await createJammerProfile({
-            asset_id: createdAsset.data.id,
-
-            manufacturer: jammerManufacturer.trim(),
-
-            model_number: jammerModelNumber.trim(),
-
-            serial_number: jammerSerialNumber.trim(),
-
-            jammer_subtype: jammerSubtype.trim(),
-
-            mission_domain: jammerMissionDomain.trim(),
-
-            platform_type: jammerPlatformType.trim(),
-
-            ip_address: jammerIpAddress.trim(),
-
-            port: Number(jammerPort),
-
-            rf_coverage_min_mhz: Number(jammerRfMinMhz),
-
-            rf_coverage_max_mhz: Number(jammerRfMaxMhz),
-
-            security_classification: jammerSecurityClassification.trim(),
-          });
-        } catch {
-          await deleteAsset(createdAsset.data.id);
-
-          throw new Error("Failed to add jammer configuration.");
-        }
-      } else if (isElectricFenceSelected) {
-
-      /* ============================================================
-       ELECTRIC FENCE PROFILE
-       ============================================================ */
-        try {
-          await createElectricFenceProfile({
-            asset_id: createdAsset.data.id,
-
-            ip_address: electricFenceIpAddress.trim(),
-
-            port: Number(electricFencePort),
-
-            firmware_version: electricFenceFirmware,
-          });
-        } catch {
-          await deleteAsset(createdAsset.data.id);
-
-          throw new Error("Failed to add electric fence configuration.");
-        }
-      }
-
-      /* ============================================================
-       SUCCESS TOAST
-       ============================================================ */
+      await executeCreateAsset(assetType, commonFields, assetSpecificPayload);
 
       toast.custom(
         (t) => (
@@ -1270,10 +1035,6 @@ export default function AssetsManagementPage() {
           duration: 3500,
         },
       );
-
-      /* ============================================================
-       CLEAR FORM
-       ============================================================ */
 
       clearCreateForm();
 
@@ -1310,10 +1071,10 @@ export default function AssetsManagementPage() {
 
   const setFieldValueWithErrorClear =
     <T,>(field: string, setter: React.Dispatch<React.SetStateAction<T>>) =>
-    (value: T) => {
-      setter(value);
-      clearFieldError(field);
-    };
+      (value: T) => {
+        setter(value);
+        clearFieldError(field);
+      };
 
   const startEdit = (asset: AssetRecord) => {
     const directionFinderProfile = directionFinderProfileByAssetId[asset.id];
@@ -1507,83 +1268,83 @@ export default function AssetsManagementPage() {
     setError(null);
   };
 
-/* =========================================================
-   EDIT FORM VALIDATION HELPERS
-   Keep these inside your component, before the return.
-========================================================= */
+  /* =========================================================
+     EDIT FORM VALIDATION HELPERS
+     Keep these inside your component, before the return.
+  ========================================================= */
 
 
-const clearEditFieldError = (field: string) => {
-  setEditFieldErrors((prev) => {
-    if (!prev[field]) return prev;
+  const clearEditFieldError = (field: string) => {
+    setEditFieldErrors((prev) => {
+      if (!prev[field]) return prev;
 
-    const next = { ...prev };
-    delete next[field];
-    return next;
-  });
-};
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
 
-const setEditValidationErrors = (
-  errors: Record<string, string>,
-): boolean => {
-  setEditFieldErrors(errors);
+  const setEditValidationErrors = (
+    errors: Record<string, string>,
+  ): boolean => {
+    setEditFieldErrors(errors);
 
-  const firstError = Object.values(errors)[0];
+    const firstError = Object.values(errors)[0];
 
-  if (firstError) {
-    setError(firstError);
-    return false;
-  }
+    if (firstError) {
+      setError(firstError);
+      return false;
+    }
 
-  setError(null);
-  return true;
-};
+    setError(null);
+    return true;
+  };
 
-/* =========================================================
-   EDIT FIELD WRAPPER
-   IMPORTANT:
-   Error is rendered BELOW the input, never behind it.
-========================================================= */
+  /* =========================================================
+     EDIT FIELD WRAPPER
+     IMPORTANT:
+     Error is rendered BELOW the input, never behind it.
+  ========================================================= */
 
-const EditField = ({
-  field,
-  children,
-}: {
-  field: string;
-  children: React.ReactNode;
-}) => {
-  return (
-    <div
-      style={{
-        minWidth: 0,
-        width: "100%",
-        display: "flex",
-        flexDirection: "column",
-      }}
-    >
-      {children}
+  const EditField = ({
+    field,
+    children,
+  }: {
+    field: string;
+    children: React.ReactNode;
+  }) => {
+    return (
+      <div
+        style={{
+          minWidth: 0,
+          width: "100%",
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+        {children}
 
-      {editFieldErrors[field] && (
-        <div
-          style={{
-            marginTop: 5,
-            paddingLeft: 2,
-            color: "#ff5c5c",
-            fontSize: 12,
-            lineHeight: "16px",
-            fontWeight: 500,
-            position: "relative",
-            zIndex: 20,
-            whiteSpace: "normal",
-            wordBreak: "break-word",
-          }}
-        >
-          {editFieldErrors[field]}
-        </div>
-      )}
-    </div>
-  );
-};
+        {editFieldErrors[field] && (
+          <div
+            style={{
+              marginTop: 5,
+              paddingLeft: 2,
+              color: "#ff5c5c",
+              fontSize: 12,
+              lineHeight: "16px",
+              fontWeight: 500,
+              position: "relative",
+              zIndex: 20,
+              whiteSpace: "normal",
+              wordBreak: "break-word",
+            }}
+          >
+            {editFieldErrors[field]}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const handleSaveAsset = async (assetId: string) => {
     /*
@@ -1856,246 +1617,75 @@ const EditField = ({
       setError(null);
       setSuccess(null);
 
-      if (isVehicleSelected) {
-        await updateVehicle(assetId, {
-          name: editingName.trim(),
-          type: editVehicleSubType,
-          latitude: editingLatitude ? Number(editingLatitude) : null,
-          longitude: editingLongitude ? Number(editingLongitude) : null,
-          vehicle_number: editVehicleNumber.trim() || null,
-          vehicle_type: editVehicleSubType,
-          manufacturer: editVehicleManufacturer.trim() || null,
-          model: editVehicleModel.trim() || null,
-          fuel_type: editVehicleFuelType.trim() || null,
-          crew_capacity: editVehicleCrew ? Number(editVehicleCrew) : null,
-          max_speed: editVehicleMaxSpeed ? Number(editVehicleMaxSpeed) : null,
-          imei_number: editVehicleImei.trim() || null,
-          sim_number: editVehicleSim.trim() || null,
-        });
-      } else {
-        /*
-       * ------------------------------------------------------------
-       * UPDATE MAIN ASSET
-       * ------------------------------------------------------------
-       */
-      await updateAsset(assetId, {
-          name: editingName.trim(),
-  
-        type: assetType,
-  
-        status:
-          isC2Selected || isRadarSelected || isPidsSelected
-            ? editingC2Status
-            : "ACTIVE",
+      const commonFields = {
+        editingName,
+        editingLatitude,
+        editingLongitude,
+        editingRangeM,
+      };
 
-          latitude: isPidsSelected
-          ? Number(editingLatitude) || 0
-          : Number(editingLatitude),
+      const assetSpecificPayload = {
+        // C2/Radar fields
+        editingC2Status,
+        editingHeightM,
+        editingBearingDeg,
+        editingFovDeg,
+        // Direction Finder fields
+        editingDfManufacturer,
+        editingdfNetworkNodeId,
+        editingdfIpv4,
+        editdfPort,
+        editingDfModelNumber,
+        editingDfSerialNumber,
+        editingDfPlatformClass,
+        editingDfMobilityClass,
+        editingDfMissionDomain,
+        editingDfAntennaArrayType,
+        editingDfRfMinMhz,
+        editingDfRfMaxMhz,
+        editingDfSecurityClassification,
+        // Jammer fields
+        editingJammerManufacturer,
+        editingJammerModelNumber,
+        editingJammerSerialNumber,
+        editingJammerSubtype,
+        editingJammerMissionDomain,
+        editingJammerPlatformType,
+        editingJammerIpAddress,
+        editingJammerPort,
+        editingJammerRfMinMhz,
+        editingJammerRfMaxMhz,
+        editingJammerSecurityClassification,
+        // Electric Fence fields
+        editingElectricFenceIpAddress,
+        editingElectricFencePort,
+        editingElectricFenceFirmware,
+        // Signal Analyzer fields
+        signalSource,
+        frequency,
+        ipAddress,
+        port,
+        signalAnalyzerStatus,
+        operatorId,
+        // PIDS fields
+        editingPidsIpAddress,
+        editingPidsPort,
+        editingPidsUnitId,
+        editingPidsExcelFile,
+        // Vehicle fields
+        editVehicleNumber,
+        editVehicleSubType,
+        editVehicleManufacturer,
+        editVehicleModel,
+        editVehicleFuelType,
+        editVehicleCrew,
+        editVehicleMaxSpeed,
+        editVehicleImei,
+        editVehicleSim,
+      };
 
-          longitude: isPidsSelected
-          ? Number(editingLongitude) || 0
-          : Number(editingLongitude),
+      await executeUpdateAsset(assetId, assetType, commonFields, assetSpecificPayload);
 
-          height_m:
-          isC2Selected || isRadarSelected ? Number(editingHeightM) : undefined,
-  
-        range_m:
-          isSignalAnalyzerSelected || isPidsSelected
-            ? undefined
-            : kmInputToMeters(editingRangeM),
-  
-        bearing_deg:
-          isC2Selected || isRadarSelected
-            ? Number(editingBearingDeg)
-            : undefined,
-  
-        fov_deg:
-          isC2Selected || isRadarSelected ? Number(editingFovDeg) : undefined,
-
-          ip_address: isPidsSelected ? editingPidsIpAddress : undefined,
-
-          port: isPidsSelected ? 849 + Number(editingPidsUnitId) : undefined,
-        });
-      }
-
-      /*
-       * ------------------------------------------------------------
-       * PIDS EXCEL
-       * ------------------------------------------------------------
-       */
-      if (isPidsSelected && editingPidsExcelFile) {
-        try {
-          const { default: api } = await import("../../api/axios");
-
-          const formData = new FormData();
-
-          formData.append("file", editingPidsExcelFile);
-
-          await api.post(
-            `/api/pids/map-config/upload?asset_id=${assetId}`,
-            formData,
-            {
-              headers: {
-                "Content-Type": "multipart/form-data",
-              },
-            },
-          );
-        } catch {
-          throw new Error("Failed to upload updated PIDS excel configuration.");
-        }
-      }
-
-      /*
-       * ------------------------------------------------------------
-       * DIRECTION FINDER
-       * ------------------------------------------------------------
-       */
-      if (isDirectionFinderSelected) {
-        const existingProfile = directionFinderProfileByAssetId[assetId];
-
-        if (existingProfile) {
-          await updateDirectionFinderProfile(existingProfile.id, {
-            manufacturer: editingDfManufacturer.trim(),
-            network_node_id: editingdfNetworkNodeId.trim(),
-            primary_ipv4: editingdfIpv4,
-            port: editdfPort,
-            model_number: editingDfModelNumber.trim(),
-            serial_number: editingDfSerialNumber.trim(),
-            platform_class: editingDfPlatformClass.trim(),
-            mobility_class: editingDfMobilityClass.trim(),
-            mission_domain: editingDfMissionDomain.trim(),
-            antenna_array_type: editingDfAntennaArrayType.trim(),
-            rf_min_mhz: Number(editingDfRfMinMhz),
-            rf_max_mhz: Number(editingDfRfMaxMhz),
-            security_classification: editingDfSecurityClassification.trim(),
-          });
-        } else {
-          await createDirectionFinderProfile({
-            asset_id: assetId,
-
-            manufacturer: editingDfManufacturer.trim(),
-
-            network_node_id: editingdfNetworkNodeId.trim(),
-
-            primary_ipv4: editingdfIpv4,
-
-            port: editdfPort,
-
-            model_number: editingDfModelNumber.trim(),
-
-            serial_number: editingDfSerialNumber.trim(),
-
-            platform_class: editingDfPlatformClass.trim(),
-
-            mobility_class: editingDfMobilityClass.trim(),
-
-            mission_domain: editingDfMissionDomain.trim(),
-
-            lifecycle_state: "ACTIVE_SERVICE",
-
-            antenna_array_type: editingDfAntennaArrayType.trim(),
-
-            rf_min_mhz: Number(editingDfRfMinMhz),
-
-            rf_max_mhz: Number(editingDfRfMaxMhz),
-
-            security_classification: editingDfSecurityClassification.trim(),
-
-            antenna_polarization_support: [],
-
-            df_methods_supported: [],
-
-            lever_arm_offset_m: {},
-
-            transport_protocols: [],
-
-            message_protocols: [],
-
-            data_format_profiles: [],
-
-            geodetic_datum: "WGS84",
-
-            altitude_reference: "MSL",
-
-            secure_boot_enabled: true,
-          });
-        }
-      } else if (isJammerSelected) {
-
-      /*
-       * ------------------------------------------------------------
-       * JAMMER
-       * ------------------------------------------------------------
-       */
-        const existingProfile = jammerProfileByAssetId[assetId];
-
-        const jammerPayload = {
-          manufacturer: editingJammerManufacturer.trim(),
-
-          model_number: editingJammerModelNumber.trim(),
-
-          serial_number: editingJammerSerialNumber.trim(),
-
-          jammer_subtype: editingJammerSubtype.trim(),
-
-          mission_domain: editingJammerMissionDomain.trim(),
-
-          platform_type: editingJammerPlatformType.trim(),
-
-          ip_address: editingJammerIpAddress.trim(),
-
-          port: Number(editingJammerPort),
-
-          rf_coverage_min_mhz: Number(editingJammerRfMinMhz),
-
-          rf_coverage_max_mhz: Number(editingJammerRfMaxMhz),
-
-          security_classification: editingJammerSecurityClassification.trim(),
-        };
-
-        if (existingProfile) {
-          await updateJammerProfile(existingProfile.id, jammerPayload);
-        } else {
-          await createJammerProfile({
-            asset_id: assetId,
-            ...jammerPayload,
-          });
-        }
-      } else if (isElectricFenceSelected) {
-
-      /*
-       * ------------------------------------------------------------
-       * ELECTRIC FENCE
-       * ------------------------------------------------------------
-       */
-        const existingProfile = electricFenceProfileByAssetId[assetId];
-
-        const electricFencePayload = {
-          ip_address: editingElectricFenceIpAddress.trim(),
-
-          port: Number(editingElectricFencePort),
-
-          firmware_version: editingElectricFenceFirmware,
-        };
-
-        if (existingProfile) {
-          await updateElectricFenceProfile(
-            existingProfile.id,
-            electricFencePayload,
-          );
-        } else {
-          await createElectricFenceProfile({
-            asset_id: assetId,
-            ...electricFencePayload,
-          });
-        }
-      }
-
-      /*
-       * ------------------------------------------------------------
-       * SUCCESS
-       * ------------------------------------------------------------
-       */
       toast.custom(
         (t) => (
           <GameToast
@@ -2136,7 +1726,7 @@ const EditField = ({
       setDeletingAssetId(assetId);
       setError(null);
       setSuccess(null);
-      await deleteAsset(assetId);
+      await executeDeleteAsset(assetId);
       if (editingAssetId === assetId) cancelEdit();
       toast.custom(
         (t) => (
@@ -2158,18 +1748,7 @@ const EditField = ({
     }
   };
 
-  const thStyle = (themeArg: any): React.CSSProperties => ({
-    padding: themeArg.spacing.sm,
-    textAlign: "left" as const,
-    fontWeight: 600,
-    fontSize: 13,
-    borderBottom: `1px solid ${themeArg.colors.border}`,
-  });
 
-  const tdStyle = (themeArg: any): React.CSSProperties => ({
-    padding: themeArg.spacing.sm,
-    fontSize: 13,
-  });
 
   const formGrid: React.CSSProperties = {
     display: "grid",
@@ -2267,9 +1846,9 @@ const EditField = ({
   const inputWithErrorStyle = (field: string) => {
     return fieldErrors[field]
       ? {
-          borderColor: "#ff4d6d",
-          boxShadow: "0 0 0 1px rgba(255,77,109,0.15)",
-        }
+        borderColor: "#ff4d6d",
+        boxShadow: "0 0 0 1px rgba(255,77,109,0.15)",
+      }
       : {};
   };
 
@@ -2592,2387 +2171,259 @@ const EditField = ({
                     }}
                   >
                     {/* ================= ADD FORM ================= */}
-                    <div
-                      style={{
-                        border: `1px solid ${theme.colors.border}`,
-                        borderRadius: theme.radius.md,
-                        background: theme.colors.surfaceAlt,
-                        padding: theme.spacing.lg,
-                        display: "grid",
-                        gap: theme.spacing.md,
-                      }}
-                    >
-                      <div style={{ fontSize: 18, fontWeight: 600 }}>
-                        Add New Asset
-                      </div>
-
-                      <div
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                          gap: theme.spacing.md,
-                        }}
-                      >
-                        {/* =========================================================
-    COMMON FIELDS
-    ========================================================= */}
-
-                        <div
-                          style={{
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: 4,
-                          }}
-                        >
-                          <FloatingInput
-                            label="Name*"
-                            value={name}
-                            onChange={(e: any) => {
-                              setName(e.target.value);
-                              clearFieldError("name");
-                            }}
-                            style={inputWithErrorStyle("name")}
-                          />
-
-                          <FieldError field="name" />
-                        </div>
-
-                        {!isPidsSelected && (
-                          <div
-                            style={{
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: 4,
-                            }}
-                          >
-                            <FloatingInput
-                              type="number"
-                              label="Latitude*"
-                              value={latitude}
-                              onChange={(e: any) => {
-                                setLatitude(e.target.value);
-                                clearFieldError("latitude");
-                              }}
-                              style={inputWithErrorStyle("latitude")}
-                            />
-
-                            <FieldError field="latitude" />
-                          </div>
-                        )}
-
-                        {!isPidsSelected && (
-                          <div
-                            style={{
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: 4,
-                            }}
-                          >
-                            <FloatingInput
-                              type="number"
-                              label="Longitude*"
-                              value={longitude}
-                              onChange={(e: any) => {
-                                setLongitude(e.target.value);
-                                clearFieldError("longitude");
-                              }}
-                              style={inputWithErrorStyle("longitude")}
-                            />
-
-                            <FieldError field="longitude" />
-                          </div>
-                        )}
-
-                        {!isSignalAnalyzerSelected &&
-                          !isPidsSelected &&
-                          !isElectricFenceSelected && (
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                type="number"
-                                label="Circle Range (km)*"
-                                value={rangeM}
-                                onChange={(e: any) => {
-                                  setRangeM(e.target.value);
-                                  clearFieldError("rangeM");
-                                }}
-                                style={inputWithErrorStyle("rangeM")}
-                              />
-
-                              <FieldError field="rangeM" />
-                            </div>
-                          )}
-
-                        {/* DIRECTION FINDER */}
-                        {isDirectionFinderSelected && (
-                          <>
-                            <FloatingInput
-                              label="Manufacturer"
-                              value={dfManufacturer}
-                              onChange={(e: any) =>
-                                setDfManufacturer(e.target.value)
-                              }
-                            />
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                label="Network Node Id*"
-                                value={dfNetworkNodeId}
-                                onChange={(e: any) => {
-                                  setdfNetworkNodeId(e.target.value);
-                                  clearFieldError("dfNetworkNodeId");
-                                }}
-                                style={inputWithErrorStyle("dfNetworkNodeId")}
-                              />
-
-                              <FieldError field="dfNetworkNodeId" />
-                            </div>
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                label="IP address*"
-                                value={dfIpv4}
-                                onChange={(e: any) => {
-                                  setIpv4(e.target.value);
-                                  clearFieldError("dfIpv4");
-                                }}
-                                style={inputWithErrorStyle("dfIpv4")}
-                              />
-
-                              <FieldError field="dfIpv4" />
-                            </div>
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                type="number"
-                                label="Port*"
-                                value={dfPort}
-                                onChange={(e: any) => {
-                                  setdfPort(e.target.value);
-                                  clearFieldError("dfPort");
-                                }}
-                                style={inputWithErrorStyle("dfPort")}
-                              />
-
-                              <FieldError field="dfPort" />
-                            </div>
-
-                            <FloatingInput
-                              label="Model Number"
-                              value={dfModelNumber}
-                              onChange={(e: any) =>
-                                setDfModelNumber(e.target.value)
-                              }
-                            />
-
-                            <FloatingInput
-                              label="Serial Number"
-                              value={dfSerialNumber}
-                              onChange={(e: any) =>
-                                setDfSerialNumber(e.target.value)
-                              }
-                            />
-
-                            <FloatingInput
-                              label="Platform Class"
-                              value={dfPlatformClass}
-                              onChange={(e: any) =>
-                                setDfPlatformClass(e.target.value)
-                              }
-                            />
-
-                            <FloatingInput
-                              label="Mobility Class"
-                              value={dfMobilityClass}
-                              onChange={(e: any) =>
-                                setDfMobilityClass(e.target.value)
-                              }
-                            />
-
-                            <FloatingInput
-                              label="Mission Domain"
-                              value={dfMissionDomain}
-                              onChange={(e: any) =>
-                                setDfMissionDomain(e.target.value)
-                              }
-                            />
-
-                            <FloatingInput
-                              label="Antenna Array Type"
-                              value={dfAntennaArrayType}
-                              onChange={(e: any) =>
-                                setDfAntennaArrayType(e.target.value)
-                              }
-                            />
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                type="number"
-                                label="RF Min MHz*"
-                                value={dfRfMinMhz}
-                                onChange={(e: any) => {
-                                  setDfRfMinMhz(e.target.value);
-                                  clearFieldError("dfRfMinMhz");
-                                }}
-                                style={inputWithErrorStyle("dfRfMinMhz")}
-                              />
-
-                              <FieldError field="dfRfMinMhz" />
-                            </div>
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                type="number"
-                                label="RF Max MHz*"
-                                value={dfRfMaxMhz}
-                                onChange={(e: any) => {
-                                  setDfRfMaxMhz(e.target.value);
-                                  clearFieldError("dfRfMaxMhz");
-                                }}
-                                style={inputWithErrorStyle("dfRfMaxMhz")}
-                              />
-
-                              <FieldError field="dfRfMaxMhz" />
-                            </div>
-
-                            <FloatingInput
-                              label="Security Classification"
-                              value={dfSecurityClassification}
-                              onChange={(e: any) =>
-                                setDfSecurityClassification(e.target.value)
-                              }
-                            />
-                          </>
-                        )}
-
-                        {/* JAMMER */}
-                        {isJammerSelected && (
-                          <>
-                            {[
-                              {
-                                key: "jammerManufacturer",
-                                label: "Manufacturer*",
-                                value: jammerManufacturer,
-                                setter: setJammerManufacturer,
-                              },
-                              {
-                                key: "jammerModelNumber",
-                                label: "Model Number*",
-                                value: jammerModelNumber,
-                                setter: setJammerModelNumber,
-                              },
-                              {
-                                key: "jammerSerialNumber",
-                                label: "Serial Number*",
-                                value: jammerSerialNumber,
-                                setter: setJammerSerialNumber,
-                              },
-                              {
-                                key: "jammerSubtype",
-                                label: "Jammer Subtype*",
-                                value: jammerSubtype,
-                                setter: setJammerSubtype,
-                              },
-                              {
-                                key: "jammerMissionDomain",
-                                label: "Mission Domain*",
-                                value: jammerMissionDomain,
-                                setter: setJammerMissionDomain,
-                              },
-                              {
-                                key: "jammerPlatformType",
-                                label: "Platform Type*",
-                                value: jammerPlatformType,
-                                setter: setJammerPlatformType,
-                              },
-                              {
-                                key: "jammerIpAddress",
-                                label: "IP Address*",
-                                value: jammerIpAddress,
-                                setter: setJammerIpAddress,
-                              },
-                            ].map((field) => (
-                              <div
-                                key={field.key}
-                                style={{
-                                  display: "flex",
-                                  flexDirection: "column",
-                                  gap: 4,
-                                }}
-                              >
-                                <FloatingInput
-                                  label={field.label}
-                                  value={field.value}
-                                  onChange={(e: any) => {
-                                    field.setter(e.target.value);
-                                    clearFieldError(field.key);
-                                  }}
-                                  style={inputWithErrorStyle(field.key)}
-                                />
-
-                                <FieldError field={field.key} />
-                              </div>
-                            ))}
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                type="number"
-                                label="Port*"
-                                value={jammerPort}
-                                onChange={(e: any) => {
-                                  setJammerPort(e.target.value);
-                                  clearFieldError("jammerPort");
-                                }}
-                                style={inputWithErrorStyle("jammerPort")}
-                              />
-
-                              <FieldError field="jammerPort" />
-                            </div>
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                type="number"
-                                label="RF Min MHz*"
-                                value={jammerRfMinMhz}
-                                onChange={(e: any) => {
-                                  setJammerRfMinMhz(e.target.value);
-                                  clearFieldError("jammerRfMinMhz");
-                                }}
-                                style={inputWithErrorStyle("jammerRfMinMhz")}
-                              />
-
-                              <FieldError field="jammerRfMinMhz" />
-                            </div>
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                type="number"
-                                label="RF Max MHz*"
-                                value={jammerRfMaxMhz}
-                                onChange={(e: any) => {
-                                  setJammerRfMaxMhz(e.target.value);
-                                  clearFieldError("jammerRfMaxMhz");
-                                }}
-                                style={inputWithErrorStyle("jammerRfMaxMhz")}
-                              />
-
-                              <FieldError field="jammerRfMaxMhz" />
-                            </div>
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                label="Security Classification*"
-                                value={jammerSecurityClassification}
-                                onChange={(e: any) => {
-                                  setJammerSecurityClassification(
-                                    e.target.value,
-                                  );
-                                  clearFieldError(
-                                    "jammerSecurityClassification",
-                                  );
-                                }}
-                                style={inputWithErrorStyle(
-                                  "jammerSecurityClassification",
-                                )}
-                              />
-
-                              <FieldError field="jammerSecurityClassification" />
-                            </div>
-                          </>
-                        )}
-
-                        {/* ELECTRIC FENCE */}
-                        {isElectricFenceSelected && (
-                          <>
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                label="IP Address*"
-                                value={electricFenceIpAddress}
-                                onChange={(e: any) => {
-                                  setElectricFenceIpAddress(e.target.value);
-                                  clearFieldError("electricFenceIpAddress");
-                                }}
-                                style={inputWithErrorStyle(
-                                  "electricFenceIpAddress",
-                                )}
-                              />
-
-                              <FieldError field="electricFenceIpAddress" />
-                            </div>
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                type="number"
-                                label="Port*"
-                                value={electricFencePort}
-                                onChange={(e: any) => {
-                                  setElectricFencePort(e.target.value);
-                                  clearFieldError("electricFencePort");
-                                }}
-                                style={inputWithErrorStyle("electricFencePort")}
-                              />
-
-                              <FieldError field="electricFencePort" />
-                            </div>
-
-                            <select
-                              value={electricFenceFirmware}
-                              onChange={(e) =>
-                                setElectricFenceFirmware(e.target.value)
-                              }
-                              style={{
-                                padding: "8px 12px",
-                                borderRadius: 6,
-                                border: `1px solid ${theme.colors.border}`,
-                                background: theme.colors.surface,
-                                color: theme.colors.textPrimary,
-                              }}
-                            >
-                              <option value="new">New Firmware</option>
-                              <option value="old">Old Firmware</option>
-                            </select>
-                          </>
-                        )}
-
-                        {/* SIGNAL ANALYZER */}
-                        {isSignalAnalyzerSelected && (
-                          <>
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                label="Signal Source*"
-                                value={signalSource}
-                                onChange={(e: any) => {
-                                  setSignalSource(e.target.value);
-                                  clearFieldError("signalSource");
-                                }}
-                                style={inputWithErrorStyle("signalSource")}
-                              />
-
-                              <FieldError field="signalSource" />
-                            </div>
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                type="number"
-                                label="Frequency*"
-                                value={String(frequency)}
-                                onChange={(e: any) => {
-                                  setFrequency(Number(e.target.value));
-                                  clearFieldError("frequency");
-                                }}
-                                style={inputWithErrorStyle("frequency")}
-                              />
-
-                              <FieldError field="frequency" />
-                            </div>
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                label="IP Address*"
-                                value={ipAddress}
-                                onChange={(e: any) => {
-                                  setIpAddress(e.target.value);
-                                  clearFieldError("ipAddress");
-                                }}
-                                style={inputWithErrorStyle("ipAddress")}
-                              />
-
-                              <FieldError field="ipAddress" />
-                            </div>
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                type="number"
-                                label="Port*"
-                                value={port}
-                                onChange={(e: any) => {
-                                  setPort(e.target.value);
-                                  clearFieldError("port");
-                                }}
-                                style={inputWithErrorStyle("port")}
-                              />
-
-                              <FieldError field="port" />
-                            </div>
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <select
-                                value={signalAnalyzerStatus}
-                                onChange={(e) => {
-                                  setSignalAnalyzerStatus(e.target.value);
-                                  clearFieldError("signalAnalyzerStatus");
-                                }}
-                                style={{
-                                  padding: "8px 12px",
-                                  borderRadius: 6,
-                                  border: `1px solid ${
-                                    fieldErrors.signalAnalyzerStatus
-                                      ? "#ff4d6d"
-                                      : theme.colors.border
-                                  }`,
-                                  background: theme.colors.surface,
-                                  color: theme.colors.textPrimary,
-                                }}
-                              >
-                                <option value="ACTIVE">ACTIVE</option>
-                                <option value="INACTIVE">INACTIVE</option>
-                              </select>
-
-                              <FieldError field="signalAnalyzerStatus" />
-                            </div>
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <select
-                                value={operatorId}
-                                onChange={(e) => {
-                                  setOperatorId(e.target.value);
-                                  clearFieldError("operatorId");
-                                }}
-                                style={{
-                                  padding: "8px 12px",
-                                  borderRadius: 6,
-                                  border: `1px solid ${
-                                    fieldErrors.operatorId
-                                      ? "#ff4d6d"
-                                      : theme.colors.border
-                                  }`,
-                                  background: theme.colors.surface,
-                                  color: theme.colors.textPrimary,
-                                }}
-                              >
-                                <option value="">Operator ID*</option>
-
-                                <option value="1">1</option>
-                                <option value="2">2</option>
-                                <option value="3">3</option>
-                              </select>
-
-                              <FieldError field="operatorId" />
-                            </div>
-                          </>
-                        )}
-
-                        {/* PIDs */}
-                        {isPidsSelected && (
-                          <>
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                label="IP Address*"
-                                value={pidsIpAddress}
-                                onChange={(e: any) => {
-                                  setPidsIpAddress(e.target.value);
-                                  clearFieldError("pidsIpAddress");
-                                }}
-                                style={inputWithErrorStyle("pidsIpAddress")}
-                              />
-
-                              <FieldError field="pidsIpAddress" />
-                            </div>
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                              type="number"
-                              label="Port*"
-                              value={pidsPort}
-                              onChange={(e: any) =>
-                                setPidsPort(e.target.value)
-                              }
-                            />
-                            <FloatingInput
-                                type="number"
-                                label="Unit ID (1-10)*"
-                                value={pidsUnitId}
-                                onChange={(e: any) => {
-                                  setPidsUnitId(e.target.value);
-                                  clearFieldError("pidsUnitId");
-                                }}
-                                style={inputWithErrorStyle("pidsUnitId")}
-                              />
-
-                              <FieldError field="pidsUnitId" />
-                            </div>
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <label
-                                style={{
-                                  fontSize: 12,
-                                  color: fieldErrors.pidsExcelFile
-                                    ? "#ff4d6d"
-                                    : theme.colors.textSecondary,
-                                  marginLeft: 12,
-                                }}
-                              >
-                                Map Configuration (Excel)*
-                              </label>
-
-                              <input
-                                type="file"
-                                accept=".xlsx,.xls"
-                                onChange={(e) => {
-                                  if (
-                                    e.target.files &&
-                                    e.target.files.length > 0
-                                  ) {
-                                    setPidsExcelFile(e.target.files[0]);
-                                    clearFieldError("pidsExcelFile");
-                                  }
-                                }}
-                                style={{
-                                  padding: "8px 12px",
-                                  border: `1px solid ${
-                                    fieldErrors.pidsExcelFile
-                                      ? "#ff4d6d"
-                                      : theme.colors.border
-                                  }`,
-                                  borderRadius: theme.radius.sm,
-                                  background: theme.colors.surface,
-                                  color: theme.colors.textPrimary,
-                                }}
-                              />
-
-                              <FieldError field="pidsExcelFile" />
-                            </div>
-                          </>
-                        )}
-
-                        {/* ===================== RADAR ===================== */}
-                        {/* {isRadarSelected && (
-                          <select
-                            value={c2Status}
-                            onChange={(e) => setC2Status(e.target.value)}
-                            style={{
-                              background: theme.colors.surface,
-                              color: theme.colors.textPrimary,
-                              border: `1px solid ${theme.colors.border}`,
-                              borderRadius: theme.radius.md,
-                              padding: "8px 12px",
-                              fontFamily: theme.typography.fontFamily,
-                              appearance: "none",
-                              WebkitAppearance: "none",
-                              MozAppearance: "none",
-                            }}
-                          >
-                            <option
-                              value="ACTIVE"
-                              style={{
-                                background: theme.colors.surface,
-                                color: theme.colors.textPrimary,
-                              }}
-                            >
-                              ACTIVE
-                            </option>
-
-                            <option
-                              value="INACTIVE"
-                              style={{
-                                background: theme.colors.surface,
-                                color: theme.colors.textPrimary,
-                              }}
-                            >
-                              INACTIVE
-                            </option>
-                          </select>
-                        )} */}
-                        {/* C2 NODE */}
-                        {!isDirectionFinderSelected &&
-                          !isJammerSelected &&
-                          !isVehicleSelected &&
-                          !isSignalAnalyzerSelected &&
-                          !isElectricFenceSelected &&
-                          !isPidsSelected && (
-                            <>
-                              <select
-                                value={c2Status}
-                                onChange={(e) => setC2Status(e.target.value)}
-                                style={selectStyle}
-                              >
-                                <option value="ACTIVE">ACTIVE</option>
-                                <option value="INACTIVE">INACTIVE</option>
-                              </select>
-
-                              <div
-                                style={{
-                                  display: "flex",
-                                  flexDirection: "column",
-                                  gap: 4,
-                                }}
-                              >
-                                <FloatingInput
-                                  type="number"
-                                  label="Height*"
-                                  value={heightM}
-                                  onChange={(e: any) => {
-                                    setHeightM(e.target.value);
-                                    clearFieldError("heightM");
-                                  }}
-                                  style={inputWithErrorStyle("heightM")}
-                                />
-
-                                <FieldError field="heightM" />
-                              </div>
-
-                              <div
-                                style={{
-                                  display: "flex",
-                                  flexDirection: "column",
-                                  gap: 4,
-                                }}
-                              >
-                                <FloatingInput
-                                  type="number"
-                                  label="Bearing*"
-                                  value={bearingDeg}
-                                  onChange={(e: any) => {
-                                    setBearingDeg(e.target.value);
-                                    clearFieldError("bearingDeg");
-                                  }}
-                                  style={inputWithErrorStyle("bearingDeg")}
-                                />
-
-                                <FieldError field="bearingDeg" />
-                              </div>
-
-                              <div
-                                style={{
-                                  display: "flex",
-                                  flexDirection: "column",
-                                  gap: 4,
-                                }}
-                              >
-                                <FloatingInput
-                                  type="number"
-                                  label="FOV*"
-                                  value={fovDeg}
-                                  onChange={(e: any) => {
-                                    setFovDeg(e.target.value);
-                                    clearFieldError("fovDeg");
-                                  }}
-                                  style={inputWithErrorStyle("fovDeg")}
-                                />
-
-                                <FieldError field="fovDeg" />
-                              </div>
-                            </>
-                          )}
-
-                        {/* VEHICLE */}
-                        {isVehicleSelected && (
-                          <>
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <FloatingInput
-                                label="Vehicle Number*"
-                                value={vehicleNumber}
-                                onChange={(e: any) => {
-                                  setVehicleNumber(e.target.value);
-                                  clearFieldError("vehicleNumber");
-                                }}
-                                style={inputWithErrorStyle("vehicleNumber")}
-                              />
-
-                              <FieldError field="vehicleNumber" />
-                            </div>
-
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <label
-                                style={{
-                                  fontSize: 11,
-                                  color: "inherit",
-                                }}
-                              >
-                                Vehicle Sub-Type
-                              </label>
-
-                              <select
-                                value={vehicleSubType}
-                                onChange={(e) =>
-                                  setVehicleSubType(e.target.value)
-                                }
-                                style={{
-                                  padding: "8px 12px",
-                                  borderRadius: 6,
-                                  border: "1px solid #ccc",
-                                  background: "inherit",
-                                }}
-                              >
-                                <option value="VEHICLE_ARMORED">Armored</option>
-                                <option value="VEHICLE_PATROL">Patrol</option>
-                                <option value="VEHICLE_TRUCK">Truck</option>
-                                <option value="VEHICLE_MEDICAL">Medical</option>
-                                <option value="VEHICLE_CONVOY">Convoy</option>
-                              </select>
-                            </div>
-
-                            <FloatingInput
-                              label="Manufacturer"
-                              value={vehicleManufacturer}
-                              onChange={(e: any) =>
-                                setVehicleManufacturer(e.target.value)
-                              }
-                            />
-
-                            <FloatingInput
-                              label="Model"
-                              value={vehicleModel}
-                              onChange={(e: any) =>
-                                setVehicleModel(e.target.value)
-                              }
-                            />
-
-                            <FloatingInput
-                              label="Fuel Type"
-                              value={vehicleFuelType}
-                              onChange={(e: any) =>
-                                setVehicleFuelType(e.target.value)
-                              }
-                            />
-
-                            <FloatingInput
-                              type="number"
-                              label="Crew Capacity"
-                              value={vehicleCrew}
-                              onChange={(e: any) =>
-                                setVehicleCrew(e.target.value)
-                              }
-                            />
-
-                            <FloatingInput
-                              type="number"
-                              label="Max Speed (km/h)"
-                              value={vehicleMaxSpeed}
-                              onChange={(e: any) =>
-                                setVehicleMaxSpeed(e.target.value)
-                              }
-                            />
-
-                            <FloatingInput
-                              label="IMEI Number"
-                              value={vehicleImei}
-                              onChange={(e: any) =>
-                                setVehicleImei(e.target.value)
-                              }
-                            />
-
-                            <FloatingInput
-                              label="SIM Number"
-                              value={vehicleSim}
-                              onChange={(e: any) =>
-                                setVehicleSim(e.target.value)
-                              }
-                            />
-                          </>
-                        )}
-                      </div>
-
-                      <button
-                        onClick={handleCreateAsset}
-                        disabled={creating}
-                        style={{
-                          width: "fit-content",
-
-                          cursor: creating ? "not-allowed" : "pointer",
-
-                          border: "none",
-
-                          padding: "10px 18px",
-
-                          borderRadius: 14,
-
-                          fontWeight: 700,
-
-                          color: "#ffffff",
-
-                          transition: "all .3s ease",
-
-                          opacity: creating ? 0.7 : 1,
-
-                          background:
-                            theme.mode === "dark"
-                              ? "linear-gradient(135deg,#00E5FF,#0077FF)"
-                              : "linear-gradient(135deg,#2563EB,#3B82F6)",
-
-                          boxShadow:
-                            theme.mode === "dark"
-                              ? "0 8px 25px rgba(0,229,255,.25)"
-                              : "0 8px 25px rgba(37,99,235,.20)",
-                        }}
-                      >
-                        {creating ? "Adding..." : "Add Asset"}
-                      </button>
-                    </div>
+                    <AddAsset
+                      assetType={assetType}
+                      creating={creating}
+                      fieldErrors={fieldErrors}
+                      clearFieldError={clearFieldError}
+                      name={name}
+                      setName={setName}
+                      latitude={latitude}
+                      setLatitude={setLatitude}
+                      longitude={longitude}
+                      setLongitude={setLongitude}
+                      rangeM={rangeM}
+                      setRangeM={setRangeM}
+                      dfManufacturer={dfManufacturer}
+                      setDfManufacturer={setDfManufacturer}
+                      dfNetworkNodeId={dfNetworkNodeId}
+                      setdfNetworkNodeId={setdfNetworkNodeId}
+                      dfIpv4={dfIpv4}
+                      setIpv4={setIpv4}
+                      dfPort={dfPort}
+                      setdfPort={setdfPort}
+                      dfModelNumber={dfModelNumber}
+                      setDfModelNumber={setDfModelNumber}
+                      dfSerialNumber={dfSerialNumber}
+                      setDfSerialNumber={setDfSerialNumber}
+                      dfPlatformClass={dfPlatformClass}
+                      setDfPlatformClass={setDfPlatformClass}
+                      dfMobilityClass={dfMobilityClass}
+                      setDfMobilityClass={setDfMobilityClass}
+                      dfMissionDomain={dfMissionDomain}
+                      setDfMissionDomain={setDfMissionDomain}
+                      dfAntennaArrayType={dfAntennaArrayType}
+                      setDfAntennaArrayType={setDfAntennaArrayType}
+                      dfRfMinMhz={dfRfMinMhz}
+                      setDfRfMinMhz={setDfRfMinMhz}
+                      dfRfMaxMhz={dfRfMaxMhz}
+                      setDfRfMaxMhz={setDfRfMaxMhz}
+                      dfSecurityClassification={dfSecurityClassification}
+                      setDfSecurityClassification={setDfSecurityClassification}
+                      jammerManufacturer={jammerManufacturer}
+                      setJammerManufacturer={setJammerManufacturer}
+                      jammerModelNumber={jammerModelNumber}
+                      setJammerModelNumber={setJammerModelNumber}
+                      jammerSerialNumber={jammerSerialNumber}
+                      setJammerSerialNumber={setJammerSerialNumber}
+                      jammerSubtype={jammerSubtype}
+                      setJammerSubtype={setJammerSubtype}
+                      jammerMissionDomain={jammerMissionDomain}
+                      setJammerMissionDomain={setJammerMissionDomain}
+                      jammerPlatformType={jammerPlatformType}
+                      setJammerPlatformType={setJammerPlatformType}
+                      jammerIpAddress={jammerIpAddress}
+                      setJammerIpAddress={setJammerIpAddress}
+                      jammerPort={jammerPort}
+                      setJammerPort={setJammerPort}
+                      jammerRfMinMhz={jammerRfMinMhz}
+                      setJammerRfMinMhz={setJammerRfMinMhz}
+                      jammerRfMaxMhz={jammerRfMaxMhz}
+                      setJammerRfMaxMhz={setJammerRfMaxMhz}
+                      jammerSecurityClassification={jammerSecurityClassification}
+                      setJammerSecurityClassification={setJammerSecurityClassification}
+                      electricFenceIpAddress={electricFenceIpAddress}
+                      setElectricFenceIpAddress={setElectricFenceIpAddress}
+                      electricFencePort={electricFencePort}
+                      setElectricFencePort={setElectricFencePort}
+                      electricFenceFirmware={electricFenceFirmware}
+                      setElectricFenceFirmware={setElectricFenceFirmware}
+                      signalSource={signalSource}
+                      setSignalSource={setSignalSource}
+                      frequency={frequency}
+                      setFrequency={setFrequency}
+                      ipAddress={ipAddress}
+                      setIpAddress={setIpAddress}
+                      port={port}
+                      setPort={setPort}
+                      signalAnalyzerStatus={signalAnalyzerStatus}
+                      setSignalAnalyzerStatus={setSignalAnalyzerStatus}
+                      operatorId={operatorId}
+                      setOperatorId={setOperatorId}
+                      pidsIpAddress={pidsIpAddress}
+                      setPidsIpAddress={setPidsIpAddress}
+                      pidsPort={pidsPort}
+                      setPidsPort={setPidsPort}
+                      pidsUnitId={pidsUnitId}
+                      setPidsUnitId={setPidsUnitId}
+                      pidsExcelFile={pidsExcelFile}
+                      setPidsExcelFile={setPidsExcelFile}
+                      c2Status={c2Status}
+                      setC2Status={setC2Status}
+                      heightM={heightM}
+                      setHeightM={setHeightM}
+                      bearingDeg={bearingDeg}
+                      setBearingDeg={setBearingDeg}
+                      fovDeg={fovDeg}
+                      setFovDeg={setFovDeg}
+                      vehicleNumber={vehicleNumber}
+                      setVehicleNumber={setVehicleNumber}
+                      vehicleSubType={vehicleSubType}
+                      setVehicleSubType={setVehicleSubType}
+                      vehicleManufacturer={vehicleManufacturer}
+                      setVehicleManufacturer={setVehicleManufacturer}
+                      vehicleModel={vehicleModel}
+                      setVehicleModel={setVehicleModel}
+                      vehicleFuelType={vehicleFuelType}
+                      setVehicleFuelType={setVehicleFuelType}
+                      vehicleCrew={vehicleCrew}
+                      setVehicleCrew={setVehicleCrew}
+                      vehicleMaxSpeed={vehicleMaxSpeed}
+                      setVehicleMaxSpeed={setVehicleMaxSpeed}
+                      vehicleImei={vehicleImei}
+                      setVehicleImei={setVehicleImei}
+                      vehicleSim={vehicleSim}
+                      setVehicleSim={setVehicleSim}
+                      onCreate={handleCreateAsset}
+                    />
 
                     {/* ================= TABLE ================= */}
-                    <div
-                      style={{
-                        border: `1px solid ${theme.colors.border}`,
-                        borderRadius: theme.radius.lg,
-                        overflow: "hidden",
-                        background: theme.colors.surfaceAlt,
-                      }}
-                    >
-                      <div style={{ overflowX: "auto" }}>
-                        <table
-                          style={{ width: "100%", borderCollapse: "collapse" }}
-                        >
-                          <thead style={{ background: theme.colors.surface }}>
-                            <tr>
-                              <th style={thStyle(theme)}>Name</th>
-                              <th style={thStyle(theme)}>Lat</th>
-                              <th style={thStyle(theme)}>Long</th>
-                              {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected &&  (
-                                <th style={thStyle(theme)}>
-                                  Circle Range (km)
-                                </th>
-                              )}
-                              {isPidsSelected && (
-                                <>
-                                  <th style={thStyle(theme)}>IP Address</th>
-                                  <th style={thStyle(theme)}>Port</th>
-                                  {/* <th style={thStyle(theme)}>Unit ID</th> */}
-                                </>
-                              )}
-
-                              {isDirectionFinderSelected ? (
-                                <>
-                                  <th style={thStyle(theme)}>Manufacturer</th>
-                                  <th style={thStyle(theme)}>Model</th>
-                                  <th style={thStyle(theme)}>Serial</th>
-                                  <th style={thStyle(theme)}>Mission Domain</th>
-                                  <th style={thStyle(theme)}>
-                                    Network Node ID
-                                  </th>
-                                  <th style={thStyle(theme)}>IP Address</th>
-                                  <th style={thStyle(theme)}>Port</th>
-                                  <th style={thStyle(theme)}>RF Min MHz</th>
-                                  <th style={thStyle(theme)}>RF Max MHz</th>
-                                  <th style={thStyle(theme)}>Security</th>
-                                </>
-                              ) : isJammerSelected ? (
-                                <>
-                                  <th style={thStyle(theme)}>Manufacturer</th>
-                                  <th style={thStyle(theme)}>Model</th>
-                                  <th style={thStyle(theme)}>Serial</th>
-                                  <th style={thStyle(theme)}>Subtype</th>
-                                  <th style={thStyle(theme)}>IP Address</th>
-                                  <th style={thStyle(theme)}>Port</th>
-                                  <th style={thStyle(theme)}>RF Min MHz</th>
-                                  <th style={thStyle(theme)}>RF Max MHz</th>
-                                  <th style={thStyle(theme)}>Security</th>
-                                </>
-                              ) : isElectricFenceSelected ? (
-                                <>
-                                  <th style={thStyle(theme)}>IP Address</th>
-                                  <th style={thStyle(theme)}>Port</th>
-                                  <th style={thStyle(theme)}>Firmware</th>
-                                </>
-
-                              ) : isVehicleSelected ? (
-                                <>
-                                  <th style={thStyle(theme)}>vehicle number</th>
-                                  <th style={thStyle(theme)}>Vehicle Subtype</th>
-                                  <th style={thStyle(theme)}>Manufacturer</th>
-                                  <th style={thStyle(theme)}>Model</th>
-                                  <th style={thStyle(theme)}>Fuel Type</th>
-                                  <th style={thStyle(theme)}>Crew Capacity</th>
-                                  <th style={thStyle(theme)}>Max Speed</th>
-                                  <th style={thStyle(theme)}>IMEI Number</th>
-                                  <th style={thStyle(theme)}>Sim Number</th>
-                                </>
-
-
-                              ) : isSignalAnalyzerSelected ? (
-                                <>
-                                  <th style={thStyle(theme)}>Signal Source</th>
-                                  <th style={thStyle(theme)}>Frequency</th>
-                                  <th style={thStyle(theme)}>IP Address</th>
-                                  <th style={thStyle(theme)}>Port</th>
-                                  <th style={thStyle(theme)}>Status</th>
-                                  <th style={thStyle(theme)}>Operator ID</th>
-                                </>
-                              ) : !isPidsSelected && !isVehicleSelected && !isElectricFenceSelected ? (
-                                <>
-                                  <th style={thStyle(theme)}>Status</th>
-                                  <th style={thStyle(theme)}>Height</th>
-                                  <th style={thStyle(theme)}>Bearing</th>
-                                  <th style={thStyle(theme)}>FOV</th>
-                                </>
-                              ) : null}
-
-                              <th style={thStyle(theme)}>Actions</th>
-                            </tr>
-                          </thead>
-
-                          <tbody>
-                            {filteredAssets.map((asset) => (
-                              <tr
-                                key={asset.id}
-                                onClick={
-                                  isElectricFenceSelected
-                                    ? () => setSelectedFenceAssetId(asset.id)
-                                    : undefined
-                                }
-                                style={{
-                                  borderTop: `1px solid ${theme.colors.border}`,
-                                  cursor: isElectricFenceSelected
-                                    ? "pointer"
-                                    : "default",
-                                  background:
-                                    isElectricFenceSelected &&
-                                    selectedFenceAssetId === asset.id
-                                      ? "rgba(17,193,202,0.10)"
-                                      : "transparent",
-                                }}
-                              >
-                                <td style={tdStyle(theme)}>{asset.name}</td>
-                                <td style={tdStyle(theme)}>{asset.latitude}</td>
-                                <td style={tdStyle(theme)}>
-                                  {asset.longitude}
-                                </td>
-                                {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && (
-                                  <td style={tdStyle(theme)}>
-                                    {asset.range_m && asset.range_m > 0
-                                      ? (asset.range_m / 1000).toFixed(2)
-                                      : "-"}
-                                  </td>
-                                )}
-
-                                {isPidsSelected && (
-                                  <>
-                                    <td style={tdStyle(theme)}>{asset.ip_address ?? "-"}</td>
-                                    <td style={tdStyle(theme)}>{asset.port ?? "-"}</td>
-                                    {/* <td style={tdStyle(theme)}>{asset.unit_id ?? "-"}</td> */}
-                                  </>
-                                )}
-
-                                {isDirectionFinderSelected && (
-                                  <>
-                                    <td style={tdStyle(theme)}>
-                                      {directionFinderProfileByAssetId[asset.id]
-                                        ?.manufacturer ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {directionFinderProfileByAssetId[asset.id]
-                                        ?.model_number ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {directionFinderProfileByAssetId[asset.id]
-                                        ?.serial_number ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {directionFinderProfileByAssetId[asset.id]
-                                        ?.mission_domain ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {directionFinderProfileByAssetId[asset.id]
-                                        ?.network_node_id ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {directionFinderProfileByAssetId[asset.id]
-                                        ?.primary_ipv4 ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {directionFinderProfileByAssetId[asset.id]
-                                        ?.port ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {directionFinderProfileByAssetId[asset.id]
-                                        ?.rf_min_mhz ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {directionFinderProfileByAssetId[asset.id]
-                                        ?.rf_max_mhz ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {directionFinderProfileByAssetId[asset.id]
-                                        ?.security_classification ?? "-"}
-                                    </td>
-                                  </>
-                                )}
-
-                                {isJammerSelected && (
-                                  <>
-                                    <td style={tdStyle(theme)}>
-                                      {jammerProfileByAssetId[asset.id]
-                                        ?.manufacturer ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {jammerProfileByAssetId[asset.id]
-                                        ?.model_number ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {jammerProfileByAssetId[asset.id]
-                                        ?.serial_number ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {jammerProfileByAssetId[asset.id]
-                                        ?.jammer_subtype ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {jammerProfileByAssetId[asset.id]
-                                        ?.ip_address ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {jammerProfileByAssetId[asset.id]?.port ??
-                                        "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {jammerProfileByAssetId[asset.id]
-                                        ?.rf_coverage_min_mhz ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {jammerProfileByAssetId[asset.id]
-                                        ?.rf_coverage_max_mhz ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {jammerProfileByAssetId[asset.id]
-                                        ?.security_classification ?? "-"}
-                                    </td>
-                                  </>
-                                )}
-
-                                {isVehicleSelected && (
-                                  <>
-                                    <td style={tdStyle(theme)}>
-                                      {vehicleProfileByAssetId[asset.id]?.vehicle_number ?? "-"}
-                                    </td>
-
-                                    <td style={tdStyle(theme)}>
-                                      {vehicleProfileByAssetId[asset.id]?.vehicle_type ?? "-"}
-                                    </td>
-
-                                    <td style={tdStyle(theme)}>
-                                      {vehicleProfileByAssetId[asset.id]?.manufacturer ?? "-"}
-                                    </td>
-
-                                    <td style={tdStyle(theme)}>
-                                      {vehicleProfileByAssetId[asset.id]?.model ?? "-"}
-                                    </td>
-
-                                    <td style={tdStyle(theme)}>
-                                      {vehicleProfileByAssetId[asset.id]?.fuel_type ?? "-"}
-                                    </td>
-
-                                    <td style={tdStyle(theme)}>
-                                      {vehicleProfileByAssetId[asset.id]?.crew_capacity ?? "-"}
-                                    </td>
-
-                                    <td style={tdStyle(theme)}>
-                                      {vehicleProfileByAssetId[asset.id]?.max_speed ?? "-"}
-                                    </td>
-
-                                    <td style={tdStyle(theme)}>
-                                      {vehicleProfileByAssetId[asset.id]?.imei_number ?? "-"}
-                                    </td>
-
-                                    <td style={tdStyle(theme)}>
-                                      {vehicleProfileByAssetId[asset.id]?.sim_number ?? "-"}
-                                    </td>
-                                  </>
-                                )}
-
-                                {isElectricFenceSelected && (
-                                  <>
-                                    <td style={tdStyle(theme)}>
-                                      {electricFenceProfileByAssetId[asset.id]
-                                        ?.ip_address ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {electricFenceProfileByAssetId[asset.id]
-                                        ?.port ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {electricFenceProfileByAssetId[asset.id]
-                                        ?.firmware_version ?? "-"}
-                                    </td>
-                                  </>
-                                )}
-
-                                {isSignalAnalyzerSelected && (
-                                  <>
-                                    <td style={tdStyle(theme)}>
-                                      {asset.signal_source ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {asset.frequency ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {(asset as any).ip_address ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {(asset as any).port ?? "-"}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {asset.status}
-                                    </td>
-                                    <td style={tdStyle(theme)}>
-                                      {(asset as any).operator_id ?? "-"}
-                                    </td>
-                                  </>
-                                )}
-
-                                {(isC2Selected || isRadarSelected) && (
-                                  <>
-                                    {/* STATUS */}
-                                    <td style={tdStyle(theme)}>
-                                      {asset.status ?? "-"}
-                                    </td>
-
-                                    {/* HEIGHT */}
-                                    <td style={tdStyle(theme)}>
-                                      {(asset as any).height_m ?? "-"}
-                                    </td>
-
-                                    {/* BEARING */}
-                                    <td style={tdStyle(theme)}>
-                                      {(asset as any).bearing_deg ?? "-"}
-                                    </td>
-
-                                    {/* FOV */}
-                                    <td style={tdStyle(theme)}>
-                                      {(asset as any).fov_deg ?? "-"}
-                                    </td>
-                                  </>
-                                )}
-
-                                <td style={tdStyle(theme)}>
-                                  <div
-                                    style={{
-                                      display: "flex",
-                                      alignItems: "center",
-                                      gap: 12,
-                                    }}
-                                  >
-                                    <button
-                                      onClick={() => startEdit(asset)}
-                                      title="Edit Asset"
-                                      style={{
-                                        background: "transparent",
-                                        border: "none",
-                                        padding: 0,
-                                        cursor: "pointer",
-                                      }}
-                                    >
-                                      <Pencil
-                                        size={18}
-                                        color={theme.colors.primary}
-                                        strokeWidth={2.2}
-                                      />
-                                    </button>
-
-                                    <button
-                                      onClick={() =>
-                                        handleDeleteAsset(asset.id, asset.name)
-                                      }
-                                      title="Delete Asset"
-                                      style={{
-                                        background: "transparent",
-                                        border: "none",
-                                        padding: 0,
-                                        cursor: "pointer",
-                                      }}
-                                    >
-                                      {deletingAssetId === asset.id ? (
-                                        <Loader2
-                                          size={18}
-                                          color={theme.colors.primary}
-                                          className="animate-spin"
-                                        />
-                                      ) : (
-                                        <Trash2
-                                          size={18}
-                                          color={theme.colors.primary}
-                                          strokeWidth={2.2}
-                                        />
-                                      )}
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            ))}
-
-                            {filteredAssets.length === 0 && !loading && (
-                              <tr>
-                                <td
-                                  colSpan={20}
-                                  style={{ padding: 20, textAlign: "center" }}
-                                >
-                                  No assets found
-                                </td>
-                              </tr>
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
+                    <AssetTable
+                      filteredAssets={filteredAssets}
+                      assetType={assetType}
+                      loading={loading}
+                      deletingAssetId={deletingAssetId}
+                      selectedFenceAssetId={selectedFenceAssetId}
+                      directionFinderProfileByAssetId={directionFinderProfileByAssetId}
+                      jammerProfileByAssetId={jammerProfileByAssetId}
+                      vehicleProfileByAssetId={vehicleProfileByAssetId}
+                      electricFenceProfileByAssetId={electricFenceProfileByAssetId}
+                      onStartEdit={startEdit}
+                      onDeleteAsset={handleDeleteAsset}
+                      onSelectFenceAsset={(id) => setSelectedFenceAssetId(id)}
+                    />
 
                     {/* ================= EDIT FORM ================= */}
 
-               {editingAssetId && (
-  <div
-    style={{
-      position: "fixed",
-      inset: 0,
-      zIndex: 99999,
-      background: "rgba(0, 0, 0, 0.55)",
-      backdropFilter: "blur(6px)",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      padding: 24,
-    }}
-    onMouseDown={(e) => {
-      if (e.target === e.currentTarget) {
-        cancelEdit();
-      }
-    }}
-  >
-    <div
-      style={{
-        width: "min(1050px, 95vw)",
-        maxHeight: "90vh",
-        overflowY: "auto",
-
-        background:
-          theme.mode === "dark"
-            ? "rgba(15, 23, 42, 0.98)"
-            : "rgba(255, 255, 255, 0.98)",
-
-        border: `1px solid ${theme.colors.border}`,
-        borderRadius: 18,
-
-        boxShadow:
-          theme.mode === "dark"
-            ? "0 25px 80px rgba(0, 0, 0, 0.65)"
-            : "0 25px 80px rgba(0, 0, 0, 0.25)",
-
-        position: "relative",
-      }}
-      onMouseDown={(e) => e.stopPropagation()}
-    >
-      {/* =========================================================
-          HEADER
-      ========================================================= */}
-      <div
-        style={{
-          position: "sticky",
-          top: 0,
-          zIndex: 30,
-
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-
-          padding: "18px 24px",
-
-          background:
-            theme.mode === "dark"
-              ? "rgba(15, 23, 42, 0.98)"
-              : "rgba(255, 255, 255, 0.98)",
-
-          borderBottom: `1px solid ${theme.colors.border}`,
-        }}
-      >
-        <div>
-          <h3
-            style={{
-              margin: 0,
-              color: theme.colors.textPrimary,
-              fontSize: 22,
-              fontWeight: 700,
-            }}
-          >
-            Edit Asset
-          </h3>
-
-          <div
-            style={{
-              marginTop: 4,
-              fontSize: 12,
-              color: theme.colors.textSecondary,
-            }}
-          >
-            Update asset configuration and save your changes.
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={cancelEdit}
-          aria-label="Close"
-          style={{
-            width: 38,
-            height: 38,
-            borderRadius: 10,
-            border: `1px solid ${theme.colors.border}`,
-
-            background:
-              theme.mode === "dark"
-                ? "rgba(255,255,255,.05)"
-                : "rgba(0,0,0,.03)",
-
-            color: theme.colors.textPrimary,
-            fontSize: 24,
-            lineHeight: 1,
-            cursor: "pointer",
-
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          ×
-        </button>
-      </div>
-
-      {/* =========================================================
-          FORM BODY
-      ========================================================= */}
-      <div
-        style={{
-          padding: 24,
-          overflow: "visible",
-        }}
-      >
-        <div
-          style={{
-            ...formGrid,
-            alignItems: "start",
-            overflow: "visible",
-          }}
-        >
-          {/* =====================================================
-              BASIC FIELDS
-          ===================================================== */}
-
-          <EditField field="name">
-            <FloatingInput
-              value={editingName}
-              onChange={(e: any) => {
-                setEditingName(e.target.value);
-                clearEditFieldError("name");
-              }}
-              label="Name*"
-            />
-          </EditField>
-
-          {!isPidsSelected && (
-            <>
-              <EditField field="latitude">
-                <FloatingInput
-                  value={editingLatitude}
-                  onChange={(e: any) => {
-                    setEditingLatitude(e.target.value);
-                    clearEditFieldError("latitude");
-                  }}
-                  label="Lat*"
-                  type="number"
-                />
-              </EditField>
-
-              <EditField field="longitude">
-                <FloatingInput
-                  value={editingLongitude}
-                  onChange={(e: any) => {
-                    setEditingLongitude(e.target.value);
-                    clearEditFieldError("longitude");
-                  }}
-                  label="Long*"
-                  type="number"
-                />
-              </EditField>
-            </>
-          )}
-
-          {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && (
-            <EditField field="range">
-              <FloatingInput
-                value={editingRangeM}
-                onChange={(e: any) => {
-                  setEditingRangeM(e.target.value);
-                  clearEditFieldError("range");
-                }}
-                label="Circle Range (km)*"
-              />
-            </EditField>
-          )}
-
-                              {isPidsSelected && (
-                                <>
-                                  <FloatingInput value={editingPidsIpAddress} onChange={(e: any) => setEditingPidsIpAddress(e.target.value)} label="IP Address*" />
-                                  <FloatingInput value={editingPidsPort} onChange={(e: any) => setEditingPidsPort(e.target.value)} label="Port*" type="number" />
-                                  <FloatingInput value={editingPidsUnitId} onChange={(e: any) => setEditingPidsUnitId(e.target.value)} label="Unit ID (1-10)*" type="number" />
-                                  <div>
-                                    <label style={{ display: "block", fontSize: "0.8rem", color: theme.colors.textMuted, marginBottom: theme.spacing.xs }}>
-                                      Update Map Configuration (Excel)
-                                    </label>
-                                    <input
-                                      type="file"
-                                      accept=".xlsx, .xls"
-                                      onChange={(e) => setEditingPidsExcelFile(e.target.files ? e.target.files[0] : null)}
-                                      style={{ padding: theme.spacing.sm, border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.md, width: "100%", background: theme.colors.surface }}
-                                    />
-                                  </div>
-                                </>
-                              )}
-
-          {/* =====================================================
-              DIRECTION FINDER
-          ===================================================== */}
-
-          {isDirectionFinderSelected && (
-            <>
-              <EditField field="dfManufacturer">
-                <FloatingInput
-                  label="Manufacturer"
-                  value={editingDfManufacturer}
-                  onChange={(e: any) =>
-                    setEditingDfManufacturer(e.target.value)
-                  }
-                />
-              </EditField>
-
-              <EditField field="dfNetworkNodeId">
-                <FloatingInput
-                  label="Network Node Id*"
-                  value={editingdfNetworkNodeId}
-                  onChange={(e: any) => {
-                    setEditingdfNetworkNodeId(e.target.value);
-                    clearEditFieldError("dfNetworkNodeId");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="dfIpv4">
-                <FloatingInput
-                  label="IP Address*"
-                  value={editingdfIpv4}
-                  onChange={(e: any) => {
-                    setEditingdfIpv4(e.target.value);
-                    clearEditFieldError("dfIpv4");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="dfPort">
-                <FloatingInput
-                  label="Port*"
-                  type="number"
-                  value={editdfPort}
-                  onChange={(e: any) => {
-                    setEditingdfPort(e.target.value);
-                    clearEditFieldError("dfPort");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="dfModelNumber">
-                <FloatingInput
-                  label="Model Number"
-                  value={editingDfModelNumber}
-                  onChange={(e: any) =>
-                    setEditingDfModelNumber(e.target.value)
-                  }
-                />
-              </EditField>
-
-              <EditField field="dfSerialNumber">
-                <FloatingInput
-                  label="Serial Number"
-                  value={editingDfSerialNumber}
-                  onChange={(e: any) =>
-                    setEditingDfSerialNumber(e.target.value)
-                  }
-                />
-              </EditField>
-
-              <EditField field="dfPlatformClass">
-                <FloatingInput
-                  label="Platform Class"
-                  value={editingDfPlatformClass}
-                  onChange={(e: any) =>
-                    setEditingDfPlatformClass(e.target.value)
-                  }
-                />
-              </EditField>
-
-              <EditField field="dfMobilityClass">
-                <FloatingInput
-                  label="Mobility Class"
-                  value={editingDfMobilityClass}
-                  onChange={(e: any) =>
-                    setEditingDfMobilityClass(e.target.value)
-                  }
-                />
-              </EditField>
-
-              <EditField field="dfMissionDomain">
-                <FloatingInput
-                  label="Mission Domain"
-                  value={editingDfMissionDomain}
-                  onChange={(e: any) =>
-                    setEditingDfMissionDomain(e.target.value)
-                  }
-                />
-              </EditField>
-
-              <EditField field="dfAntennaArrayType">
-                <FloatingInput
-                  label="Antenna Array Type"
-                  value={editingDfAntennaArrayType}
-                  onChange={(e: any) =>
-                    setEditingDfAntennaArrayType(e.target.value)
-                  }
-                />
-              </EditField>
-
-              <EditField field="dfRfMinMhz">
-                <FloatingInput
-                  type="number"
-                  label="RF Min MHz*"
-                  value={editingDfRfMinMhz}
-                  onChange={(e: any) => {
-                    setEditingDfRfMinMhz(e.target.value);
-                    clearEditFieldError("dfRfMinMhz");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="dfRfMaxMhz">
-                <FloatingInput
-                  type="number"
-                  label="RF Max MHz*"
-                  value={editingDfRfMaxMhz}
-                  onChange={(e: any) => {
-                    setEditingDfRfMaxMhz(e.target.value);
-                    clearEditFieldError("dfRfMaxMhz");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="dfSecurityClassification">
-                <FloatingInput
-                  label="Security Classification"
-                  value={editingDfSecurityClassification}
-                  onChange={(e: any) =>
-                    setEditingDfSecurityClassification(e.target.value)
-                  }
-                />
-              </EditField>
-            </>
-          )}
-
-          {/* =====================================================
-              JAMMER
-          ===================================================== */}
-
-          {isJammerSelected && (
-            <>
-              <EditField field="jammerManufacturer">
-                <FloatingInput
-                  label="Manufacturer*"
-                  value={editingJammerManufacturer}
-                  onChange={(e: any) => {
-                    setEditingJammerManufacturer(e.target.value);
-                    clearEditFieldError("jammerManufacturer");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="jammerModelNumber">
-                <FloatingInput
-                  label="Model Number*"
-                  value={editingJammerModelNumber}
-                  onChange={(e: any) => {
-                    setEditingJammerModelNumber(e.target.value);
-                    clearEditFieldError("jammerModelNumber");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="jammerSerialNumber">
-                <FloatingInput
-                  label="Serial Number*"
-                  value={editingJammerSerialNumber}
-                  onChange={(e: any) => {
-                    setEditingJammerSerialNumber(e.target.value);
-                    clearEditFieldError("jammerSerialNumber");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="jammerSubtype">
-                <FloatingInput
-                  label="Jammer Subtype*"
-                  value={editingJammerSubtype}
-                  onChange={(e: any) => {
-                    setEditingJammerSubtype(e.target.value);
-                    clearEditFieldError("jammerSubtype");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="jammerMissionDomain">
-                <FloatingInput
-                  label="Mission Domain*"
-                  value={editingJammerMissionDomain}
-                  onChange={(e: any) => {
-                    setEditingJammerMissionDomain(e.target.value);
-                    clearEditFieldError("jammerMissionDomain");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="jammerPlatformType">
-                <FloatingInput
-                  label="Platform Type*"
-                  value={editingJammerPlatformType}
-                  onChange={(e: any) => {
-                    setEditingJammerPlatformType(e.target.value);
-                    clearEditFieldError("jammerPlatformType");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="jammerIpAddress">
-                <FloatingInput
-                  label="IP Address*"
-                  value={editingJammerIpAddress}
-                  onChange={(e: any) => {
-                    setEditingJammerIpAddress(e.target.value);
-                    clearEditFieldError("jammerIpAddress");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="jammerPort">
-                <FloatingInput
-                  type="number"
-                  label="Port*"
-                  value={editingJammerPort}
-                  onChange={(e: any) => {
-                    setEditingJammerPort(e.target.value);
-                    clearEditFieldError("jammerPort");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="jammerRfMinMhz">
-                <FloatingInput
-                  type="number"
-                  label="RF Min MHz*"
-                  value={editingJammerRfMinMhz}
-                  onChange={(e: any) => {
-                    setEditingJammerRfMinMhz(e.target.value);
-                    clearEditFieldError("jammerRfMinMhz");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="jammerRfMaxMhz">
-                <FloatingInput
-                  type="number"
-                  label="RF Max MHz*"
-                  value={editingJammerRfMaxMhz}
-                  onChange={(e: any) => {
-                    setEditingJammerRfMaxMhz(e.target.value);
-                    clearEditFieldError("jammerRfMaxMhz");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="jammerSecurityClassification">
-                <FloatingInput
-                  label="Security Classification*"
-                  value={editingJammerSecurityClassification}
-                  onChange={(e: any) => {
-                    setEditingJammerSecurityClassification(e.target.value);
-                    clearEditFieldError("jammerSecurityClassification");
-                  }}
-                />
-              </EditField>
-            </>
-          )}
-
-          {/* =====================================================
-              C2 / RADAR
-          ===================================================== */}
-
-          {(isC2Selected || isRadarSelected) && (
-            <>
-              <div
-                style={{
-                  minWidth: 0,
-                  width: "100%",
-                  display: "flex",
-                  flexDirection: "column",
-                }}
-              >
-                <select
-                  value={editingC2Status}
-                  onChange={(e) => setEditingC2Status(e.target.value)}
-                  style={{
-                    padding: "8px 12px",
-                    borderRadius: 6,
-                    border: `1px solid ${theme.colors.border}`,
-                    background: theme.colors.surface,
-                    color: theme.colors.textPrimary,
-                    minHeight: 42,
-                    width: "100%",
-                  }}
-                >
-                  <option value="ACTIVE">ACTIVE</option>
-                  <option value="INACTIVE">INACTIVE</option>
-                </select>
-              </div>
-
-              <EditField field="height">
-                <FloatingInput
-                  type="number"
-                  label="Height*"
-                  value={editingHeightM}
-                  onChange={(e: any) => {
-                    setEditingHeightM(e.target.value);
-                    clearEditFieldError("height");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="bearing">
-                <FloatingInput
-                  type="number"
-                  label="Bearing*"
-                  value={editingBearingDeg}
-                  onChange={(e: any) => {
-                    setEditingBearingDeg(e.target.value);
-                    clearEditFieldError("bearing");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="fov">
-                <FloatingInput
-                  type="number"
-                  label="FOV*"
-                  value={editingFovDeg}
-                  onChange={(e: any) => {
-                    setEditingFovDeg(e.target.value);
-                    clearEditFieldError("fov");
-                  }}
-                />
-              </EditField>
-            </>
-          )}
-
-          {/* =====================================================
-              ELECTRIC FENCE
-          ===================================================== */}
-
-                          {isVehicleSelected && (
-                            <>
-                              <FloatingInput
-                                label="Vehicle Number*"
-                                value={editVehicleNumber}
-                                onChange={(e: any) => setEditVehicleNumber(e.target.value)}
-                              />
-                              <div
-                                style={{
-                                  display: "flex",
-                                  flexDirection: "column",
-                                  gap: 4,
-                                }}
-                              >
-                                <label style={{ fontSize: 11, color: "inherit" }}>
-                                  Vehicle Sub-Type
-                                </label>
-                                <select
-                                  value={editVehicleSubType}
-                                  onChange={(e) => setEditVehicleSubType(e.target.value)}
-                                  style={{
-                                    padding: "8px 12px",
-                                    borderRadius: 6,
-                                    border: "1px solid #ccc",
-                                    background: "inherit",
-                                  }}
-                                >
-                                  <option value="VEHICLE_ARMORED">Armored</option>
-                                  <option value="VEHICLE_PATROL">Patrol</option>
-                                  <option value="VEHICLE_TRUCK">Truck</option>
-                                  <option value="VEHICLE_MEDICAL">Medical</option>
-                                  <option value="VEHICLE_CONVOY">Convoy</option>
-                                </select>
-                              </div>
-                              <FloatingInput
-                                label="Manufacturer"
-                                value={editVehicleManufacturer}
-                                onChange={(e: any) => setEditVehicleManufacturer(e.target.value)}
-                              />
-                              <FloatingInput
-                                label="Model"
-                                value={editVehicleModel}
-                                onChange={(e: any) => setEditVehicleModel(e.target.value)}
-                              />
-                              <FloatingInput
-                                label="Fuel Type"
-                                value={editVehicleFuelType}
-                                onChange={(e: any) => setEditVehicleFuelType(e.target.value)}
-                              />
-                              <FloatingInput
-                                type="number"
-                                label="Crew Capacity"
-                                value={editVehicleCrew}
-                                onChange={(e: any) => setEditVehicleCrew(e.target.value)}
-                              />
-                              <FloatingInput
-                                type="number"
-                                label="Max Speed (km/h)"
-                                value={editVehicleMaxSpeed}
-                                onChange={(e: any) => setEditVehicleMaxSpeed(e.target.value)}
-                              />
-                              <FloatingInput
-                                label="IMEI Number"
-                                value={editVehicleImei}
-                                onChange={(e: any) => setEditVehicleImei(e.target.value)}
-                              />
-                              <FloatingInput
-                                label="SIM Number"
-                                value={editVehicleSim}
-                                onChange={(e: any) => setEditVehicleSim(e.target.value)}
-                              />
-                            </>
-                          )}
-
-          {isElectricFenceSelected && (
-            <>
-              <EditField field="electricFenceIpAddress">
-                <FloatingInput
-                  label="IP Address*"
-                  value={editingElectricFenceIpAddress}
-                  onChange={(e: any) => {
-                    setEditingElectricFenceIpAddress(e.target.value);
-                    clearEditFieldError("electricFenceIpAddress");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="electricFencePort">
-                <FloatingInput
-                  type="number"
-                  label="Port*"
-                  value={editingElectricFencePort}
-                  onChange={(e: any) => {
-                    setEditingElectricFencePort(e.target.value);
-                    clearEditFieldError("electricFencePort");
-                  }}
-                />
-              </EditField>
-
-              <div
-                style={{
-                  minWidth: 0,
-                  width: "100%",
-                }}
-              >
-                <select
-                  value={editingElectricFenceFirmware}
-                  onChange={(e) =>
-                    setEditingElectricFenceFirmware(e.target.value)
-                  }
-                  style={{
-                    padding: "8px 12px",
-                    borderRadius: 6,
-                    border: `1px solid ${theme.colors.border}`,
-                    background: theme.colors.surface,
-                    color: theme.colors.textPrimary,
-                    minHeight: 42,
-                    width: "100%",
-                  }}
-                >
-                  <option value="new">New Firmware</option>
-                  <option value="old">Old Firmware</option>
-                </select>
-              </div>
-            </>
-          )}
-
-          {/* =====================================================
-              SIGNAL ANALYZER
-          ===================================================== */}
-
-          {isSignalAnalyzerSelected && (
-            <>
-              <EditField field="signalSource">
-                <FloatingInput
-                  label="Signal Source*"
-                  value={signalSource}
-                  onChange={(e: any) => {
-                    setSignalSource(e.target.value);
-                    clearEditFieldError("signalSource");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="frequency">
-                <FloatingInput
-                  type="number"
-                  label="Frequency*"
-                  value={String(frequency)}
-                  onChange={(e: any) => {
-                    setFrequency(Number(e.target.value));
-                    clearEditFieldError("frequency");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="ipAddress">
-                <FloatingInput
-                  label="IP Address*"
-                  value={ipAddress}
-                  onChange={(e: any) => {
-                    setIpAddress(e.target.value);
-                    clearEditFieldError("ipAddress");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="port">
-                <FloatingInput
-                  type="number"
-                  label="Port*"
-                  value={port}
-                  onChange={(e: any) => {
-                    setPort(e.target.value);
-                    clearEditFieldError("port");
-                  }}
-                />
-              </EditField>
-
-              <div
-                style={{
-                  minWidth: 0,
-                  width: "100%",
-                }}
-              >
-                <select
-                  value={signalAnalyzerStatus}
-                  onChange={(e) =>
-                    setSignalAnalyzerStatus(e.target.value)
-                  }
-                  style={{
-                    padding: "8px 12px",
-                    borderRadius: 6,
-                    border: `1px solid ${theme.colors.border}`,
-                    background: theme.colors.surface,
-                    color: theme.colors.textPrimary,
-                    minHeight: 42,
-                    width: "100%",
-                  }}
-                >
-                  <option value="ACTIVE">ACTIVE</option>
-                  <option value="INACTIVE">INACTIVE</option>
-                </select>
-              </div>
-
-              <EditField field="operatorId">
-                <select
-                  value={operatorId}
-                  onChange={(e) => {
-                    setOperatorId(e.target.value);
-                    clearEditFieldError("operatorId");
-                  }}
-                  style={{
-                    padding: "8px 12px",
-                    borderRadius: 6,
-                    border: `1px solid ${theme.colors.border}`,
-                    background: theme.colors.surface,
-                    color: theme.colors.textPrimary,
-                    minHeight: 42,
-                    width: "100%",
-                  }}
-                >
-                  <option value="">Operator ID*</option>
-                  <option value="1">1</option>
-                  <option value="2">2</option>
-                  <option value="3">3</option>
-                </select>
-              </EditField>
-            </>
-          )}
-
-          {/* =====================================================
-              PIDS
-          ===================================================== */}
-
-          {isPidsSelected && (
-            <>
-              <EditField field="pidsIpAddress">
-                <FloatingInput
-                  label="IP Address*"
-                  value={editingPidsIpAddress}
-                  onChange={(e: any) => {
-                    setEditingPidsIpAddress(e.target.value);
-                    clearEditFieldError("pidsIpAddress");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="pidsUnitId">
-                <FloatingInput
-                  type="number"
-                  label="Unit ID*"
-                  value={editingPidsUnitId}
-                  onChange={(e: any) => {
-                    setEditingPidsUnitId(e.target.value);
-                    clearEditFieldError("pidsUnitId");
-                  }}
-                />
-              </EditField>
-
-              <EditField field="pidsExcelFile">
-                <div
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 6,
-                  }}
-                >
-                  <label
-                    style={{
-                      fontSize: 13,
-                      color: theme.colors.textSecondary,
-                    }}
-                  >
-                    Map Configuration (Excel)*
-                  </label>
-
-                  <input
-                    type="file"
-                    accept=".xlsx,.xls"
-                    onChange={(e) => {
-                      setEditingPidsExcelFile(
-                        e.target.files?.[0] ?? null,
-                      );
-                      clearEditFieldError("pidsExcelFile");
-                    }}
-                    style={{
-                      width: "100%",
-                      color: theme.colors.textPrimary,
-                    }}
-                  />
-                </div>
-              </EditField>
-            </>
-          )}
-        </div>
-
-        {/* =========================================================
-            FOOTER
-        ========================================================= */}
-
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "flex-end",
-            alignItems: "center",
-            gap: 12,
-
-            marginTop: 24,
-            paddingTop: 18,
-
-            borderTop: `1px solid ${theme.colors.border}`,
-          }}
-        >
-          <button
-            type="button"
-            onClick={cancelEdit}
-            style={{
-              padding: "10px 20px",
-              borderRadius: 12,
-              border: `1px solid ${theme.colors.border}`,
-
-              background:
-                theme.mode === "dark"
-                  ? "rgba(255,255,255,.06)"
-                  : "#ffffff",
-
-              color: theme.colors.textPrimary,
-              fontWeight: 700,
-              cursor: "pointer",
-            }}
-          >
-            Cancel
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSaveAsset(editingAssetId)}
-            disabled={savingAssetId === editingAssetId}
-            style={{
-              padding: "10px 22px",
-              borderRadius: 12,
-              border: "none",
-
-              background:
-                theme.mode === "dark"
-                  ? "linear-gradient(135deg,#00E5FF,#0077FF)"
-                  : "linear-gradient(135deg,#2563EB,#3B82F6)",
-
-              color: "#ffffff",
-              fontWeight: 700,
-
-              cursor:
-                savingAssetId === editingAssetId
-                  ? "not-allowed"
-                  : "pointer",
-
-              opacity:
-                savingAssetId === editingAssetId ? 0.7 : 1,
-            }}
-          >
-            {savingAssetId === editingAssetId
-              ? "Saving..."
-              : "Save"}
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-)}
+                    {editingAssetId && (
+                      <EditAsset
+                        assetType={assetType}
+                        editingAssetId={editingAssetId}
+                        savingAssetId={savingAssetId}
+                        editFieldErrors={editFieldErrors}
+                        clearEditFieldError={clearEditFieldError}
+                        editingName={editingName}
+                        setEditingName={setEditingName}
+                        editingLatitude={editingLatitude}
+                        setEditingLatitude={setEditingLatitude}
+                        editingLongitude={editingLongitude}
+                        setEditingLongitude={setEditingLongitude}
+                        editingRangeM={editingRangeM}
+                        setEditingRangeM={setEditingRangeM}
+                        editingDfManufacturer={editingDfManufacturer}
+                        setEditingDfManufacturer={setEditingDfManufacturer}
+                        editingdfNetworkNodeId={editingdfNetworkNodeId}
+                        setEditingdfNetworkNodeId={setEditingdfNetworkNodeId}
+                        editingdfIpv4={editingdfIpv4}
+                        setEditingdfIpv4={setEditingdfIpv4}
+                        editdfPort={editdfPort}
+                        setEditingdfPort={setEditingdfPort}
+                        editingDfModelNumber={editingDfModelNumber}
+                        setEditingDfModelNumber={setEditingDfModelNumber}
+                        editingDfSerialNumber={editingDfSerialNumber}
+                        setEditingDfSerialNumber={setEditingDfSerialNumber}
+                        editingDfPlatformClass={editingDfPlatformClass}
+                        setEditingDfPlatformClass={setEditingDfPlatformClass}
+                        editingDfMobilityClass={editingDfMobilityClass}
+                        setEditingDfMobilityClass={setEditingDfMobilityClass}
+                        editingDfMissionDomain={editingDfMissionDomain}
+                        setEditingDfMissionDomain={setEditingDfMissionDomain}
+                        editingDfAntennaArrayType={editingDfAntennaArrayType}
+                        setEditingDfAntennaArrayType={setEditingDfAntennaArrayType}
+                        editingDfRfMinMhz={editingDfRfMinMhz}
+                        setEditingDfRfMinMhz={setEditingDfRfMinMhz}
+                        editingDfRfMaxMhz={editingDfRfMaxMhz}
+                        setEditingDfRfMaxMhz={setEditingDfRfMaxMhz}
+                        editingDfSecurityClassification={editingDfSecurityClassification}
+                        setEditingDfSecurityClassification={setEditingDfSecurityClassification}
+                        editingJammerManufacturer={editingJammerManufacturer}
+                        setEditingJammerManufacturer={setEditingJammerManufacturer}
+                        editingJammerModelNumber={editingJammerModelNumber}
+                        setEditingJammerModelNumber={setEditingJammerModelNumber}
+                        editingJammerSerialNumber={editingJammerSerialNumber}
+                        setEditingJammerSerialNumber={setEditingJammerSerialNumber}
+                        editingJammerSubtype={editingJammerSubtype}
+                        setEditingJammerSubtype={setEditingJammerSubtype}
+                        editingJammerMissionDomain={editingJammerMissionDomain}
+                        setEditingJammerMissionDomain={setEditingJammerMissionDomain}
+                        editingJammerPlatformType={editingJammerPlatformType}
+                        setEditingJammerPlatformType={setEditingJammerPlatformType}
+                        editingJammerIpAddress={editingJammerIpAddress}
+                        setEditingJammerIpAddress={setEditingJammerIpAddress}
+                        editingJammerPort={editingJammerPort}
+                        setEditingJammerPort={setEditingJammerPort}
+                        editingJammerRfMinMhz={editingJammerRfMinMhz}
+                        setEditingJammerRfMinMhz={setEditingJammerRfMinMhz}
+                        editingJammerRfMaxMhz={editingJammerRfMaxMhz}
+                        setEditingJammerRfMaxMhz={setEditingJammerRfMaxMhz}
+                        editingJammerSecurityClassification={editingJammerSecurityClassification}
+                        setEditingJammerSecurityClassification={setEditingJammerSecurityClassification}
+                        editingElectricFenceIpAddress={editingElectricFenceIpAddress}
+                        setEditingElectricFenceIpAddress={setEditingElectricFenceIpAddress}
+                        editingElectricFencePort={editingElectricFencePort}
+                        setEditingElectricFencePort={setEditingElectricFencePort}
+                        editingElectricFenceFirmware={editingElectricFenceFirmware}
+                        setEditingElectricFenceFirmware={setEditingElectricFenceFirmware}
+                        signalSource={signalSource}
+                        setSignalSource={setSignalSource}
+                        frequency={frequency}
+                        setFrequency={setFrequency}
+                        ipAddress={ipAddress}
+                        setIpAddress={setIpAddress}
+                        port={port}
+                        setPort={setPort}
+                        signalAnalyzerStatus={signalAnalyzerStatus}
+                        setSignalAnalyzerStatus={setSignalAnalyzerStatus}
+                        operatorId={operatorId}
+                        setOperatorId={setOperatorId}
+                        editingPidsIpAddress={editingPidsIpAddress}
+                        setEditingPidsIpAddress={setEditingPidsIpAddress}
+                        editingPidsPort={editingPidsPort}
+                        setEditingPidsPort={setEditingPidsPort}
+                        editingPidsUnitId={editingPidsUnitId}
+                        setEditingPidsUnitId={setEditingPidsUnitId}
+                        editingPidsExcelFile={editingPidsExcelFile}
+                        setEditingPidsExcelFile={setEditingPidsExcelFile}
+                        editingC2Status={editingC2Status}
+                        setEditingC2Status={setEditingC2Status}
+                        editingHeightM={editingHeightM}
+                        setEditingHeightM={setEditingHeightM}
+                        editingBearingDeg={editingBearingDeg}
+                        setEditingBearingDeg={setEditingBearingDeg}
+                        editingFovDeg={editingFovDeg}
+                        setEditingFovDeg={setEditingFovDeg}
+                        editVehicleNumber={editVehicleNumber}
+                        setEditVehicleNumber={setEditVehicleNumber}
+                        editVehicleSubType={editVehicleSubType}
+                        setEditVehicleSubType={setEditVehicleSubType}
+                        editVehicleManufacturer={editVehicleManufacturer}
+                        setEditVehicleManufacturer={setEditVehicleManufacturer}
+                        editVehicleModel={editVehicleModel}
+                        setEditVehicleModel={setEditVehicleModel}
+                        editVehicleFuelType={editVehicleFuelType}
+                        setEditVehicleFuelType={setEditVehicleFuelType}
+                        editVehicleCrew={editVehicleCrew}
+                        setEditVehicleCrew={setEditVehicleCrew}
+                        editVehicleMaxSpeed={editVehicleMaxSpeed}
+                        setEditVehicleMaxSpeed={setEditVehicleMaxSpeed}
+                        editVehicleImei={editVehicleImei}
+                        setEditVehicleImei={setEditVehicleImei}
+                        editVehicleSim={editVehicleSim}
+                        setEditVehicleSim={setEditVehicleSim}
+                        onSave={handleSaveAsset}
+                        onCancel={cancelEdit}
+                      />
+                    )}
                   </div>
 
                   {/* {isElectricFenceSelected && (
@@ -5108,7 +2559,7 @@ const EditField = ({
                         </div>
                       )} */}
 
-                      {/* <div style={{ border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.lg, overflow: "hidden", background: theme.colors.surfaceAlt, flex: 1, minHeight: 0 }}>
+                  {/* <div style={{ border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.lg, overflow: "hidden", background: theme.colors.surfaceAlt, flex: 1, minHeight: 0 }}>
                       <MapView
                         assets={fenceMapAssets}
                         selectedAssetId={selectedFenceAssetId ?? undefined}
@@ -5119,7 +2570,7 @@ const EditField = ({
                         initialShowSignals={false}
                       />
                     </div> */}
-                    {/* </div>
+                  {/* </div>
                   )} */}
                 </div>
 
@@ -5677,7 +3128,7 @@ const EditField = ({
               />
             </div>
           )} */}
-          {!isElectricFenceSelected &&  assetType !== "CAMERA" &&(
+          {!isElectricFenceSelected && assetType !== "CAMERA" && (
             <div
               style={{
                 display: "flex",
