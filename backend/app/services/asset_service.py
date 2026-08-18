@@ -34,7 +34,10 @@ def _asset_projection():
             Asset.name,
             Asset.type,
             Asset.status,
-            Asset.signal_source.label("signal_source"),
+            case(
+                (Asset.type == "DIRECTION_FINDER", func.coalesce(DirectionFinderProfile.network_node_id, Asset.signal_source)),
+                else_=Asset.signal_source
+            ).label("signal_source"),
             Asset.frequency.label("frequency"),
             Asset.ip_address.label("ip_address"),
             Asset.port.label("port"),

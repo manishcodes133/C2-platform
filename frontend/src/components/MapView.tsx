@@ -98,6 +98,8 @@ import {
   MapPin,
   Edit2,
   Trash2,
+  Maximize,
+  X,
 } from "lucide-react";
 
 import "leaflet-ellipse";
@@ -1611,6 +1613,16 @@ export default function MapView({
 
   const popupRefs = useRef<Map<string, L.Popup>>(new Map());
 
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      window.dispatchEvent(new Event("resize"));
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [isFullscreen]);
+
+
   const [mapZoom, setMapZoom] = useState(13);
   const [mousePosition, setMousePosition] = useState<[number, number] | null>(
     null,
@@ -2550,17 +2562,19 @@ export default function MapView({
           return false;
         }
 
-        if (
-          selectedTypes.length > 0 &&
-          !selectedTypes.includes(assetType)
-        ) {
+        if (selectedTypes.length === 0) {
           return false;
         }
 
-        if (
-          selectedStatuses.length > 0 &&
-          !selectedStatuses.includes(assetStatus)
-        ) {
+        if (!selectedTypes.includes(assetType)) {
+          return false;
+        }
+
+        if (selectedStatuses.length === 0) {
+          return false;
+        }
+
+        if (!selectedStatuses.includes(assetStatus)) {
           return false;
         }
 
@@ -4127,20 +4141,34 @@ export default function MapView({
   return (
     <div
       style={
-        {
-          position: "relative",
-          height: mapHeight,
-          width: "100%",
-          borderRadius: "12px",
-          overflow: "hidden",
-          border: "1px solid rgba(56, 189, 248, 0.3)", // Sky blue border
-          boxShadow: "0 8px 32px rgba(0, 0, 0, 0.4)",
-          ["--jammer-popup-alpha" as string]: jammerPopupAlpha,
-        } as React.CSSProperties
+        isFullscreen
+          ? {
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            height: "100vh",
+            width: "100vw",
+            background: "#0f172a",
+            overflow: "hidden",
+          }
+          : {
+            position: "relative",
+            height: mapHeight,
+            width: "100%",
+            borderRadius: "12px",
+            overflow: "hidden",
+            border: "1px solid rgba(56, 189, 248, 0.3)",
+            boxShadow: "0 8px 32px rgba(0, 0, 0, 0.4)",
+            ["--jammer-popup-alpha" as string]: jammerPopupAlpha,
+          }
       }
     >
       <AssetMapFilterSidebar
-        assets={assets}
+        assets={
+          showOnlyDirectionFinders
+            ? (assets || []).filter((a) => (a.type || "").toUpperCase() === "DIRECTION_FINDER")
+            : (assets || [])
+        }
         searchText={searchText}
         setSearchText={setSearchText}
         selectedTypes={selectedTypes}
@@ -6616,11 +6644,12 @@ export default function MapView({
       )}
 
       {/* --- FLOATING STATUS BAR (BOTTOM LEFT) --- */}
+      {/* --- FLOATING STATUS BAR (BOTTOM LEFT) --- */}
       <div
         style={{
           position: "absolute",
-          left: 92,
-          bottom: 20,
+          left: 115,
+          bottom: 15,
           zIndex: 1000,
           display: "flex",
           gap: "10px",
@@ -6648,7 +6677,7 @@ export default function MapView({
         )}
       </div>
 
-      {/* ── DF INFORMATION FLOATING TOGGLE BUTTON & PANEL (BOTTOM-RIGHT ABOVE COMPASS) ── */}
+      {/* ── DF INFORMATION FLOATING TOGGLE BUTTON & PANEL ── */}
       {directionFinderAssets && directionFinderAssets.length > 0 && (
         <>
           {/* Floating Toggle Button */}
@@ -6659,7 +6688,9 @@ export default function MapView({
             style={{
               position: "absolute",
               right: "clamp(10px, 1.8vw, 24px)",
-              bottom: "calc(clamp(10px, 2.2vh, 24px) + clamp(48px, 5.5vw, 64px) + 14px)",
+              bottom: isFullscreen
+                ? "clamp(30px, 4vh, 40px)"
+                : "calc(clamp(30px, 4vh, 40px) + clamp(40px, 4.5vw, 56px) + 14px)",
               zIndex: 1000,
               background: showDfInfoPanel
                 ? "rgba(0, 229, 255, 0.25)"
@@ -6741,7 +6772,9 @@ export default function MapView({
             style={{
               position: "absolute",
               right: "clamp(10px, 1.8vw, 24px)",
-              bottom: "calc(clamp(10px, 2.2vh, 24px) + clamp(48px, 5.5vw, 64px) + 14px + 36px + 10px)",
+              bottom: isFullscreen
+                ? "calc(clamp(30px, 4vh, 40px) + 40px + 52px)"
+                : "calc(clamp(30px, 4vh, 40px) + clamp(40px, 4.5vw, 56px) + 54px + 52px)",
               width: "clamp(280px, 22vw, 320px)",
               maxHeight: "clamp(260px, 45vh, 420px)",
               background: "rgba(11, 26, 46, 0.88)",
@@ -7046,12 +7079,93 @@ export default function MapView({
         </>
       )}
 
-      {/* Compact Tactical Compass (BOTTOM RIGHT, RESOLUTION AWARE) */}
+      {isFullscreen && (
+        <div
+          style={{
+            position: "absolute",
+            top: 16,
+            right: 60,
+            zIndex: 1000,
+          }}
+        >
+          <button
+            onClick={() => setIsFullscreen(false)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 8,
+              padding: "6px 12px",
+              height: 32,
+              borderRadius: 8,
+              background: "rgba(220, 38, 38, 0.9)", // red-600 with opacity
+              backdropFilter: "blur(8px)",
+              border: "1px solid rgba(248, 113, 113, 0.6)", // red-400
+              color: "#fff",
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: "pointer",
+              transition: "all 0.2s ease",
+              boxShadow: "0 4px 12px rgba(220, 38, 38, 0.4)",
+            }}
+            onMouseOver={(e) => {
+              e.currentTarget.style.background = "rgba(239, 68, 68, 1)"; // red-500
+              e.currentTarget.style.border = "1px solid rgba(252, 165, 165, 1)";
+            }}
+            onMouseOut={(e) => {
+              e.currentTarget.style.background = "rgba(220, 38, 38, 0.9)";
+              e.currentTarget.style.border = "1px solid rgba(248, 113, 113, 0.6)";
+            }}
+          >
+            <X size={16} strokeWidth={2.5} />
+            EXIT
+          </button>
+        </div>
+      )}
+
+      {!isFullscreen && (
+        <div
+          style={{
+            position: "absolute",
+            right: "clamp(10px, 1.8vw, 24px)",
+            bottom: "clamp(30px, 4vh, 40px)",
+            zIndex: 1000,
+          }}
+        >
+          <button
+            onClick={() => setIsFullscreen(true)}
+            style={{
+              width: "clamp(40px, 4.5vw, 56px)",
+              height: "clamp(40px, 4.5vw, 56px)",
+              borderRadius: "50%",
+              background: "rgba(15, 23, 42, 0.8)",
+              border: "2px solid #38bdf8",
+              color: "#38bdf8",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              transition: "all 0.2s ease",
+              boxShadow: "0 0 15px rgba(56, 189, 248, 0.2)",
+            }}
+            onMouseOver={(e) => {
+              e.currentTarget.style.background = "rgba(15, 23, 42, 0.95)";
+            }}
+            onMouseOut={(e) => {
+              e.currentTarget.style.background = "rgba(15, 23, 42, 0.8)";
+            }}
+          >
+            <Maximize size={20} />
+          </button>
+        </div>
+      )}
+
+      {/* Compact Tactical Compass (BOTTOM LEFT) */}
       <div
         style={{
           position: "absolute",
-          right: "clamp(10px, 1.8vw, 24px)",
-          bottom: "clamp(10px, 2.2vh, 24px)",
+          left: "15px",
+          bottom: "65px",
           zIndex: 1000,
         }}
       >

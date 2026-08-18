@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import { Minimize, CheckSquare, Square } from "lucide-react";
+import { Minimize, CheckSquare, Square, Maximize } from "lucide-react";
 import { DFProvider, useDFContext } from "./context/DFContext";
 import DFDevicePanel from "./components/DFDevicePanel";
 import SpectrumChart from "./components/SpectrumChart";
@@ -20,7 +20,7 @@ const resolveAssetsWsUrl = () => {
 };
 
 function Dashboard() {
-  const { filteredRecords, systemIds, selectedSystems, wsStatus, selectAll, clearSelection } =
+  const { filteredRecords, systemIds, selectedSystems, wsStatus, selectAll, clearSelection, latestBySystem } =
     useDFContext();
  
   const { theme, mode } = useTheme();
@@ -37,8 +37,6 @@ function Dashboard() {
   const [vehicleAssets, setVehicleAssets] = useState<AssetRecord[]>([]);
   const assetsWsRef = useRef<WebSocket | null>(null);
   const assetsReconnectRef = useRef<NodeJS.Timeout | null>(null);
-
-  const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Helper ref to avoid stale closures in WS
   const loadRef = useRef<(() => void) | null>(null);
@@ -141,10 +139,18 @@ function Dashboard() {
 
   const mapAssets = useMemo(() => {
     const map = new Map<string, AssetRecord>();
-    assets.forEach((a) => map.set(a.id, a));
+    assets.forEach((a) => {
+      if ((a.type ?? "UNKNOWN").toUpperCase() === "DIRECTION_FINDER") {
+        const canonicalKey = a.signal_source || a.id || a.name;
+        const isLive = Boolean(latestBySystem[canonicalKey]);
+        map.set(a.id, { ...a, status: isLive ? "ACTIVE" : "DEACTIVE" });
+      } else {
+        map.set(a.id, a);
+      }
+    });
     vehicleAssets.forEach((a) => map.set(a.id, a));
     return Array.from(map.values());
-  }, [assets, vehicleAssets]);
+  }, [assets, vehicleAssets, latestBySystem]);
 
  
   useEffect(() => {
@@ -162,7 +168,7 @@ function Dashboard() {
       window.dispatchEvent(new Event("resize"));
     }, 50);
     return () => clearTimeout(timer);
-  }, [isFullscreen]);
+  }, []);
 
 
 
@@ -284,90 +290,32 @@ function Dashboard() {
           style={{
           flex: 1,
           display: "grid",
-          gridTemplateColumns: "220px minmax(0,1fr) 300px",
+          gridTemplateColumns: "220px minmax(0,1fr)",
           gap: 12,
           minHeight: 0,
           overflow: "hidden",
         }}
         >
           {/* LEFT PANEL */}
-          <DFDevicePanel onToggleFullscreen={() => setIsFullscreen(true)} />
+          <DFDevicePanel />
  
           {/* CENTER */}
           <div
-            style={
-              isFullscreen
-                ? {
-                    position: "fixed",
-                    inset: 0,
-                    zIndex: 9999,
-                    background: CARD,
-                    display: "flex",
-                  }
-                : {
-                    background: CARD,
-                    border: `1px solid ${BORDER}`,
-                    borderRadius: 10,
-                    overflow: "hidden",
-                    display: "flex",
-                    minHeight: 0,
-                  }
-            }
+            style={{
+              background: CARD,
+              border: `1px solid ${BORDER}`,
+              borderRadius: 10,
+              overflow: "hidden",
+              display: "flex",
+              minHeight: 0,
+            }}
           >
-            <MapView mapHeight="100%" isDfIntelligence={true} showOnlyDirectionFinders={true} assets={mapAssets}>
-              {isFullscreen && (
-                <div
-                  style={{
-                    position: "absolute",
-                    top: 16,
-                    right: 56, // 16px (map right padding) + 28px (Hide Toolbar button width) + 12px (gap)
-                    zIndex: 1000,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                  }}
-                >
-                  <button
-                    onClick={() => setIsFullscreen(false)}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 8,
-                      padding: "6px 12px",
-                      height: 28, // Matches Hide Toolbar button
-                      borderRadius: 8,
-                      background: "rgba(15, 23, 42, 0.85)",
-                      backdropFilter: "blur(12px)",
-                      border: `1px solid ${CYAN}66`,
-                      color: CYAN,
-                      fontSize: 12,
-                      fontWeight: 700,
-                      cursor: "pointer",
-                      transition: "all 0.2s ease",
-                      boxShadow: "0 6px 16px rgba(0,0,0,0.3)",
-                    }}
-                    onMouseOver={(e) => {
-                      e.currentTarget.style.background = "rgba(15, 23, 42, 0.95)";
-                      e.currentTarget.style.border = `1px solid ${CYAN}`;
-                    }}
-                    onMouseOut={(e) => {
-                      e.currentTarget.style.background = "rgba(15, 23, 42, 0.85)";
-                      e.currentTarget.style.border = `1px solid ${CYAN}66`;
-                    }}
-                  >
-                    <Minimize size={14} />
-                    EXIT FULL SCREEN
-                  </button>
-                </div>
-              )}
-            </MapView>
+            <MapView mapHeight="100%" isDfIntelligence={true} showOnlyDirectionFinders={true} assets={mapAssets} />
           </div>
-          
 
  
           {/* RIGHT PANEL */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ display: "none", flexDirection: "column", gap: 12 }}>
             <SpectrumChart />
             <WaterfallChart />
           </div>

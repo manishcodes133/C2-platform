@@ -714,42 +714,7 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
         })}
       </div>
 
-      {onToggleFullscreen && (
-        <div style={{ padding: "10px" }}>
-          <button
-            onClick={onToggleFullscreen}
-            style={{
-              width: "100%",
-              padding: "10px",
-              borderRadius: 8,
-              border: `1px solid ${C.accent}66`,
-              background: `${C.accent}10`,
-              color: C.accent,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 8,
-              fontSize: 12,
-              fontWeight: 700,
-              cursor: "pointer",
-              transition: "all 0.2s ease",
-            }}
-            onMouseOver={(e) => {
-              const el = e.currentTarget;
-              el.style.background = `${C.accent}20`;
-              el.style.border = `1px solid ${C.accent}`;
-            }}
-            onMouseOut={(e) => {
-              const el = e.currentTarget;
-              el.style.background = `${C.accent}10`;
-              el.style.border = `1px solid ${C.accent}66`;
-            }}
-          >
-            <Maximize size={16} />
-            VIEW IN FULL SCREEN
-          </button>
-        </div>
-      )}
+
     </div>
   );
 }
