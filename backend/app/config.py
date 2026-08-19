@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     # ── CORS ──────────────────────────────────────────────────────────────
     BACKEND_CORS_ORIGINS: List[str] = [
         "http://100.109.137.0:3000",
+        "http://100.69.43.76:3000",
+        "http://192.168.0.242:3000",
+        "http://0.0.0.0:3000",
         "http://localhost:3000",
         "http://localhost:5173",
     ]

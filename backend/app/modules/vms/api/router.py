@@ -16,10 +16,14 @@ it with the factory; no router change is required.
 from __future__ import annotations
 
 import logging
+from select import select
+from sqlite3 import IntegrityError
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from uuid import UUID
+from sqlalchemy import select as sa_select
+from sqlalchemy import func
 
 # from backend.app.integrations.sms import service
 from fastapi import (
@@ -32,7 +36,10 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from app.models import Asset, VMSCamera
 import httpx
+from app.modules.vms.schemas.camera import CameraLocationUpdate
 from sqlalchemy.ext.asyncio import AsyncSession
 from datetime import datetime, timezone
 from app.database import get_db
@@ -253,6 +260,98 @@ async def select_camera_from_catalog(
     except Exception as exc:
         logger.error("Failed to select camera from catalog: %s", exc)
         raise HTTPException(status_code=500, detail="Failed to select camera")
+
+
+# @router.post("/cameras/select-from-catalog")
+# async def select_from_catalog(
+#     self,
+#     config_id,
+#     provider_camera_id,
+#     camera_data,
+# ):
+#     try:
+#         provider_camera_id = str(provider_camera_id)
+
+#         # ---------------------------------------------------------
+#         # 1. Check whether the camera already exists
+#         # ---------------------------------------------------------
+#         result = await self.db.execute(
+#             select(VMSCamera).where(
+#                 VMSCamera.provider == "i2v",
+#                 VMSCamera.provider_camera_id == provider_camera_id,
+#             )
+#         )
+
+#         camera = result.scalar_one_or_none()
+
+#         # ---------------------------------------------------------
+#         # 2. Camera already exists
+#         # ---------------------------------------------------------
+#         if camera:
+#             camera.is_selected = True
+
+#             await self.db.commit()
+#             await self.db.refresh(camera)
+
+#             return camera
+
+#         # ---------------------------------------------------------
+#         # 3. Create Asset
+#         # ---------------------------------------------------------
+#         camera_name = (
+#             camera_data.get("name")
+#             or f"Camera {provider_camera_id}"
+#         )
+
+#         asset = Asset(
+#             name=camera_name,
+#             type="CAMERA",
+#             status="ACTIVE",
+#         )
+
+#         self.db.add(asset)
+
+#         # Flush so PostgreSQL generates asset.id
+#         await self.db.flush()
+
+#         # ---------------------------------------------------------
+#         # 4. Create VMSCamera linked to Asset
+#         # ---------------------------------------------------------
+#         camera = VMSCamera(
+#             asset_id=asset.id,
+#             provider="i2v",
+#             provider_camera_id=provider_camera_id,
+#             name=camera_name,
+#             is_selected=True,
+#             status="unknown",
+#         )
+
+#         self.db.add(camera)
+
+#         # ---------------------------------------------------------
+#         # 5. Save both Asset + VMSCamera
+#         # ---------------------------------------------------------
+#         await self.db.commit()
+
+#         # Load generated fields
+#         await self.db.refresh(camera)
+
+#         return camera
+
+#     except IntegrityError:
+#         await self.db.rollback()
+#         raise
+
+#     except Exception:
+#         await self.db.rollback()
+#         raise
+
+    # return camera
+    # except ValueError as exc:
+    #     raise HTTPException(status_code=400, detail=str(exc))
+    # except Exception as exc:
+    #     logger.error("Failed to select camera from catalog: %s", exc)
+    #     raise HTTPException(status_code=500, detail="Failed to select camera")
 
 
 @router.get("/cameras/{camera_id}")
@@ -1776,3 +1875,199 @@ async def list_providers():
     return SUPPORTED_PROVIDERS
 
 # reload trigger
+
+
+
+# class CameraLocationUpdate(BaseModel):
+#     lat: float
+#     lon: float
+
+
+# @router.patch("/cameras/{camera_id}/location")
+# async def update_camera_location(
+#     camera_id: UUID,
+#     payload: CameraLocationUpdate,
+#     db: AsyncSession = Depends(get_db),
+# ):
+#     result = await db.execute(
+#         select(VMSCamera).where(
+#             VMSCamera.id == camera_id
+#         )
+#     )
+#     print("ddb result", result)
+
+#     camera = result.scalar_one_or_none()
+
+#     if not camera:
+#         raise HTTPException(
+#             status_code=404,
+#             detail="Camera not found",
+#         )
+
+#     if not -90 <= payload.lat <= 90:
+#         raise HTTPException(
+#             status_code=400,
+#             detail="Invalid latitude",
+#         )
+
+#     if not -180 <= payload.lon <= 180:
+#         raise HTTPException(
+#             status_code=400,
+#             detail="Invalid longitude",
+#         )
+
+#     camera.lat = payload.lat
+#     camera.lon = payload.lon
+
+#     await db.commit()
+#     await db.refresh(camera)
+
+#     return camera
+
+
+# from sqlalchemy import select
+from fastapi import HTTPException
+
+# @router.patch("/cameras/{camera_id}/location")
+# async def update_camera_location(
+#     camera_id: UUID,
+#     payload: CameraLocationUpdate,
+#     db: AsyncSession = Depends(get_db),
+#     # claims: dict = Depends(get_current_user_claims),
+# ):
+#     # _require_admin(claims)
+
+#     try:
+#         result = await db.execute(
+#             sa_select(VMSCamera).where(
+#                 VMSCamera.id == camera_id
+#             )
+#         )
+#         print("ddb result", result)
+
+#         camera = result.scalar_one_or_none()
+
+#         if camera is None:
+#             raise HTTPException(
+#                 status_code=404,
+#                 detail="Camera not found",
+#             )
+
+#         camera.lat = payload.latitude
+#         camera.lon = payload.longitude
+
+#         await db.commit()
+#         await db.refresh(camera)
+
+#         return camera
+
+#     except HTTPException:
+#         raise
+
+#     except Exception as exc:
+#         await db.rollback()
+#         logger.exception(
+#             "Failed to update camera location: %s",
+#             exc,
+#         )
+#         raise HTTPException(
+#             status_code=500,
+#             detail="Failed to update camera location",
+#         )
+
+
+
+
+
+@router.patch("/cameras/{camera_id}/location")
+async def update_camera_location(
+    camera_id: UUID,
+    payload: CameraLocationUpdate,
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        # ---------------------------------------------------------
+        # 1. Get camera
+        # ---------------------------------------------------------
+        result = await db.execute(
+            sa_select(VMSCamera).where(
+                VMSCamera.id == camera_id
+            )
+        )
+
+        camera = result.scalar_one_or_none()
+
+        if camera is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Camera not found",
+            )
+
+        # ---------------------------------------------------------
+        # 2. Get the Asset linked to this camera
+        # ---------------------------------------------------------
+        asset_result = await db.execute(
+            sa_select(Asset).where(
+                Asset.id == camera.asset_id
+            )
+        )
+
+        asset = asset_result.scalar_one_or_none()
+
+        if asset is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Asset linked to camera not found",
+            )
+
+        # ---------------------------------------------------------
+        # 3. Save lat/lon in VMSCamera as well
+        # ---------------------------------------------------------
+        camera.lat = payload.latitude
+        camera.lon = payload.longitude
+
+        # ---------------------------------------------------------
+        # 4. Save location in Asset PostGIS POINT
+        #
+        # IMPORTANT:
+        # POINT(longitude latitude)
+        # ---------------------------------------------------------
+        asset.location = func.ST_SetSRID(
+            func.ST_MakePoint(
+                payload.longitude,
+                payload.latitude,
+            ),
+            4326,
+        )
+
+        # ---------------------------------------------------------
+        # 5. Commit
+        # ---------------------------------------------------------
+        await db.commit()
+
+        await db.refresh(camera)
+        await db.refresh(asset)
+
+        return {
+            "message": "Camera location updated successfully",
+            "camera_id": str(camera.id),
+            "asset_id": str(asset.id),
+            "latitude": camera.lat,
+            "longitude": camera.lon,
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as exc:
+        await db.rollback()
+
+        logger.exception(
+            "Failed to update camera location: %s",
+            exc,
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to update camera location",
+        )

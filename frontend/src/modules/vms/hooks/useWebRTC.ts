@@ -36,8 +36,9 @@ interface UseWebRTCResult {
   reconnect: () => Promise<void>;
 }
 
-const API =
-  import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+const API = (typeof window !== "undefined" && window.location.hostname !== "localhost")
+      ? ""
+      : "http://localhost:8000";
 
 async function getStreamInfo(cameraId: string): Promise<{
   whep_url: string;

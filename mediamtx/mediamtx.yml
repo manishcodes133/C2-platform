@@ -41,7 +41,10 @@ hlsAllowOrigins:
 webrtcAllowOrigins:
   - "*"
 
-webrtcAdditionalHosts: []
+webrtcAdditionalHosts:
+  - 192.168.0.242
+  -192.168.0.242
+ 
 
 # remove top-level
 record: no

@@ -1,5 +1,6 @@
 aiokafka==0.13.0
 alembic==1.18.4
+aiomqtt==2.5.1
 annotated-doc==0.0.4
 annotated-types==0.7.0
 anyio==4.13.0

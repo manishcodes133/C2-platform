@@ -209,3 +209,9 @@ class CameraLegacyResponse(BaseModel):
             lat=camera.lat,
             lon=camera.lon,
         )
+
+
+
+class CameraLocationUpdate(BaseModel):
+    latitude: float = Field(..., ge=-90, le=90)
+    longitude: float = Field(..., ge=-180, le=180)

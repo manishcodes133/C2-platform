@@ -8,6 +8,7 @@ Bridges providers with database persistence.
 import json
 import logging
 from datetime import datetime, timezone
+from sqlite3 import IntegrityError
 from typing import Optional
 from uuid import UUID
 
@@ -15,7 +16,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models import VMSCamera, VMSCameraGroup, VMSConfiguration
+from app.models import Asset, VMSCamera, VMSCameraGroup, VMSConfiguration
 from .mediamtx_manager import get_mediamtx_manager
 from ..schemas import (
     CameraCreate, CameraUpdate, CameraResponse, CameraStatus,
@@ -420,6 +421,105 @@ class CameraService:
             "managed_cameras": counts["managed_cameras"],
         }
 
+    # async def select_from_catalog(
+    #     self,
+    #     config_id: UUID,
+    #     provider_camera_id: str,
+    #     camera_data: Optional[dict] = None,
+    # ) -> Optional[CameraWithGroup]:
+    #     """
+    #     Select a camera from Redis catalog and create managed DB row.
+        
+    #     Args:
+    #         config_id: VMS Configuration ID (scopes catalog lookup)
+    #         provider_camera_id: Camera ID from provider
+    #         camera_data: Optional cached camera data from catalog
+        
+    #     Returns:
+    #         CameraWithGroup if created/already selected, None if validation fails
+        
+    #     Raises:
+    #         ValueError: If config not found or provider mismatch
+    #     """
+    #     # Validate configuration exists and get provider
+    #     config_result = await self.db.execute(
+    #         select(VMSConfiguration).where(VMSConfiguration.id == config_id)
+    #     )
+    #     config = config_result.scalar_one_or_none()
+    #     if not config:
+    #         raise ValueError(f"Configuration not found: {config_id}")
+        
+    #     provider_name = config.provider
+        
+    #     # Check if camera already in DB
+    #     existing = await self.get_camera_by_provider_id(provider_name, provider_camera_id)
+    #     if existing:
+    #         # Already exists, mark selected if not already
+    #         if not existing.is_selected:
+    #             existing.is_selected = True
+    #             existing.updated_at = datetime.now(timezone.utc)
+    #             await self.db.commit()
+    #             logger.info("Camera marked selected: %s/%s", provider_name, provider_camera_id)
+    #         # Register/reconcile MediaMTX
+    #         await self._reconcile_selected_camera(existing.id)
+    #         return await self.get_camera(existing.id)
+        
+    #     # Camera not in DB, fetch from Redis catalog (scoped by config_id)
+    #     if camera_data is None:
+    #         scope_key = str(config_id)
+    #         catalog = await self._get_catalog_from_redis(scope_key)
+    #         if not catalog:
+    #             logger.warning("Catalog not found in Redis: %s", scope_key)
+    #             return None
+            
+    #         # Find camera in catalog
+    #         camera_data = next(
+    #             (c for c in catalog if str(c.get("id") or c.get("provider_camera_id")) == provider_camera_id),
+    #             None
+    #         )
+    #         if not camera_data:
+    #             raise ValueError(f"Camera not found in catalog: {provider_camera_id}")
+        
+    #     # Create managed camera in DB
+    #     group_id = None
+    #     group_name = camera_data.get("group_name")
+    #     if group_name:
+    #         group = await self.get_or_create_group(
+    #             name=group_name,
+    #             location=camera_data.get("location"),
+    #         )
+    #         group_id = group.id
+        
+    #     new_camera = VMSCamera(
+    #         provider=provider_name,
+    #         provider_camera_id=provider_camera_id,
+    #         name=camera_data.get("name", f"Camera {provider_camera_id}"),
+    #         group_id=group_id,
+    #         location=camera_data.get("location"),
+    #         is_ptz=camera_data.get("ptz_capable", False),
+    #         is_recording=camera_data.get("recording", False),
+    #         status=camera_data.get("status", "unknown"),
+    #         stream_url=camera_data.get("stream_url"),
+    #         resolution=camera_data.get("resolution"),
+    #         codec=camera_data.get("codec"),
+    #         lat=camera_data.get("lat"),
+    #         lon=camera_data.get("lon"),
+    #         is_connected=camera_data.get("is_connected", False),
+    #         is_selected=True,
+    #         extra_data=camera_data,
+    #         last_seen=datetime.now(timezone.utc),
+    #     )
+    #     self.db.add(new_camera)
+    #     await self.db.commit()
+        
+    #     logger.info("Camera created from catalog: %s/%s (config=%s)", provider_name, provider_camera_id, config_id)
+        
+    #     # Register with MediaMTX
+    #     await self._reconcile_selected_camera(new_camera.id)
+        
+    #     return await self.get_camera(new_camera.id)
+
+
     async def select_from_catalog(
         self,
         config_id: UUID,
@@ -428,95 +528,304 @@ class CameraService:
     ) -> Optional[CameraWithGroup]:
         """
         Select a camera from Redis catalog and create managed DB row.
-        
+
         Args:
             config_id: VMS Configuration ID (scopes catalog lookup)
             provider_camera_id: Camera ID from provider
             camera_data: Optional cached camera data from catalog
-        
+
         Returns:
             CameraWithGroup if created/already selected, None if validation fails
-        
+
         Raises:
             ValueError: If config not found or provider mismatch
         """
-        # Validate configuration exists and get provider
-        config_result = await self.db.execute(
-            select(VMSConfiguration).where(VMSConfiguration.id == config_id)
-        )
-        config = config_result.scalar_one_or_none()
-        if not config:
-            raise ValueError(f"Configuration not found: {config_id}")
-        
-        provider_name = config.provider
-        
-        # Check if camera already in DB
-        existing = await self.get_camera_by_provider_id(provider_name, provider_camera_id)
-        if existing:
-            # Already exists, mark selected if not already
-            if not existing.is_selected:
-                existing.is_selected = True
+
+        try:
+            # =========================================================
+            # 1. Validate configuration exists and get provider
+            # =========================================================
+            config_result = await self.db.execute(
+                select(VMSConfiguration).where(
+                    VMSConfiguration.id == config_id
+                )
+            )
+
+            config = config_result.scalar_one_or_none()
+
+            if not config:
+                raise ValueError(
+                    f"Configuration not found: {config_id}"
+                )
+
+            provider_name = config.provider
+
+            # =========================================================
+            # 2. Check if camera already exists in DB
+            # =========================================================
+            existing = await self.get_camera_by_provider_id(
+                provider_name,
+                provider_camera_id,
+            )
+
+            if existing:
+                # -----------------------------------------------------
+                # Existing camera does not have an Asset
+                # Create one and link it
+                # -----------------------------------------------------
+                if existing.asset_id is None:
+
+                    asset = Asset(
+                        name=existing.name
+                        or f"Camera {provider_camera_id}",
+                        type="CAMERA",
+                        status="ACTIVE",
+                    )
+
+                    self.db.add(asset)
+
+                    # Generate asset.id
+                    await self.db.flush()
+
+                    existing.asset_id = asset.id
+
+                    logger.info(
+                        "Created Asset %s for existing camera %s/%s",
+                        asset.id,
+                        provider_name,
+                        provider_camera_id,
+                    )
+
+                # -----------------------------------------------------
+                # Mark camera selected
+                # -----------------------------------------------------
+                if not existing.is_selected:
+                    existing.is_selected = True
+
                 existing.updated_at = datetime.now(timezone.utc)
+
                 await self.db.commit()
-                logger.info("Camera marked selected: %s/%s", provider_name, provider_camera_id)
-            # Register/reconcile MediaMTX
-            await self._reconcile_selected_camera(existing.id)
-            return await self.get_camera(existing.id)
-        
-        # Camera not in DB, fetch from Redis catalog (scoped by config_id)
-        if camera_data is None:
-            scope_key = str(config_id)
-            catalog = await self._get_catalog_from_redis(scope_key)
-            if not catalog:
-                logger.warning("Catalog not found in Redis: %s", scope_key)
-                return None
-            
-            # Find camera in catalog
-            camera_data = next(
-                (c for c in catalog if str(c.get("id") or c.get("provider_camera_id")) == provider_camera_id),
-                None
+                await self.db.refresh(existing)
+
+                logger.info(
+                    "Camera marked selected: %s/%s",
+                    provider_name,
+                    provider_camera_id,
+                )
+
+                # -----------------------------------------------------
+                # Register/reconcile MediaMTX
+                # -----------------------------------------------------
+                await self._reconcile_selected_camera(
+                    existing.id
+                )
+
+                return await self.get_camera(existing.id)
+
+            # =========================================================
+            # 3. Camera not in DB
+            #    Fetch from Redis catalog scoped by config_id
+            # =========================================================
+            if camera_data is None:
+
+                scope_key = str(config_id)
+
+                catalog = await self._get_catalog_from_redis(
+                    scope_key
+                )
+
+                if not catalog:
+                    logger.warning(
+                        "Catalog not found in Redis: %s",
+                        scope_key,
+                    )
+                    return None
+
+                # Find camera in catalog
+                camera_data = next(
+                    (
+                        c
+                        for c in catalog
+                        if str(
+                            c.get("id")
+                            or c.get("provider_camera_id")
+                        ) == provider_camera_id
+                    ),
+                    None,
+                )
+
+                if not camera_data:
+                    raise ValueError(
+                        f"Camera not found in catalog: "
+                        f"{provider_camera_id}"
+                    )
+
+            # =========================================================
+            # 4. Create / get camera group
+            # =========================================================
+            group_id = None
+
+            group_name = camera_data.get("group_name")
+
+            if group_name:
+                group = await self.get_or_create_group(
+                    name=group_name,
+                    location=camera_data.get("location"),
+                )
+
+                group_id = group.id
+
+            # =========================================================
+            # 5. Create Asset FIRST
+            # =========================================================
+            camera_name = (
+                camera_data.get("name")
+                or f"Camera {provider_camera_id}"
             )
-            if not camera_data:
-                raise ValueError(f"Camera not found in catalog: {provider_camera_id}")
-        
-        # Create managed camera in DB
-        group_id = None
-        group_name = camera_data.get("group_name")
-        if group_name:
-            group = await self.get_or_create_group(
-                name=group_name,
+
+            asset = Asset(
+                name=camera_name,
+                type="CAMERA",
+                status="ACTIVE",
+            )
+
+            self.db.add(asset)
+
+            # IMPORTANT:
+            # This causes SQLAlchemy to INSERT the Asset and generate
+            # asset.id before we create VMSCamera.
+            await self.db.flush()
+
+            # =========================================================
+            # 6. Create VMSCamera linked to Asset
+            # =========================================================
+            new_camera = VMSCamera(
+                asset_id=asset.id,
+
+                provider=provider_name,
+                provider_camera_id=provider_camera_id,
+
+                name=camera_name,
+
+                group_id=group_id,
+
                 location=camera_data.get("location"),
+
+                is_ptz=camera_data.get(
+                    "ptz_capable",
+                    False,
+                ),
+
+                is_recording=camera_data.get(
+                    "recording",
+                    False,
+                ),
+
+                has_audio=camera_data.get(
+                    "has_audio",
+                    False,
+                ),
+
+                status=camera_data.get(
+                    "status",
+                    "unknown",
+                ),
+
+                is_selected=True,
+
+                stream_url=camera_data.get(
+                    "stream_url"
+                ),
+
+                stream_url_secondary=camera_data.get(
+                    "stream_url_secondary"
+                ),
+
+                resolution=camera_data.get(
+                    "resolution"
+                ),
+
+                codec=camera_data.get(
+                    "codec"
+                ),
+
+                fps=camera_data.get(
+                    "fps"
+                ),
+
+                lat=camera_data.get(
+                    "lat"
+                ),
+
+                lon=camera_data.get(
+                    "lon"
+                ),
+
+                is_connected=camera_data.get(
+                    "is_connected",
+                    False,
+                ),
+
+                extra_data=camera_data,
+
+                last_seen=datetime.now(
+                    timezone.utc
+                ),
             )
-            group_id = group.id
-        
-        new_camera = VMSCamera(
-            provider=provider_name,
-            provider_camera_id=provider_camera_id,
-            name=camera_data.get("name", f"Camera {provider_camera_id}"),
-            group_id=group_id,
-            location=camera_data.get("location"),
-            is_ptz=camera_data.get("ptz_capable", False),
-            is_recording=camera_data.get("recording", False),
-            status=camera_data.get("status", "unknown"),
-            stream_url=camera_data.get("stream_url"),
-            resolution=camera_data.get("resolution"),
-            codec=camera_data.get("codec"),
-            lat=camera_data.get("lat"),
-            lon=camera_data.get("lon"),
-            is_connected=camera_data.get("is_connected", False),
-            is_selected=True,
-            extra_data=camera_data,
-            last_seen=datetime.now(timezone.utc),
-        )
-        self.db.add(new_camera)
-        await self.db.commit()
-        
-        logger.info("Camera created from catalog: %s/%s (config=%s)", provider_name, provider_camera_id, config_id)
-        
-        # Register with MediaMTX
-        await self._reconcile_selected_camera(new_camera.id)
-        
-        return await self.get_camera(new_camera.id)
+
+            self.db.add(new_camera)
+
+            # =========================================================
+            # 7. Commit Asset + VMSCamera together
+            # =========================================================
+            await self.db.commit()
+
+            await self.db.refresh(new_camera)
+
+            logger.info(
+                "Camera created from catalog: "
+                "%s/%s (config=%s, asset=%s)",
+                provider_name,
+                provider_camera_id,
+                config_id,
+                asset.id,
+            )
+
+            # =========================================================
+            # 8. Register with MediaMTX
+            # =========================================================
+            await self._reconcile_selected_camera(
+                new_camera.id
+            )
+
+            # =========================================================
+            # 9. Return complete camera
+            # =========================================================
+            return await self.get_camera(
+                new_camera.id
+            )
+
+        except IntegrityError:
+            await self.db.rollback()
+
+            logger.exception(
+                "Database integrity error while selecting "
+                "camera %s/%s",
+                provider_name if "provider_name" in locals() else "unknown",
+                provider_camera_id,
+            )
+
+            raise
+
+        except Exception:
+            await self.db.rollback()
+
+            logger.exception(
+                "Failed to select camera %s",
+                provider_camera_id,
+            )
+
+            raise
 
     async def reconcile_mediamtx(self, provider: Optional[str] = None) -> dict:
         """Converge MediaMTX paths to the current DB managed-camera state."""

@@ -106,7 +106,7 @@ class Asset(Base):
     jammer_profile = relationship("JammerProfile", back_populates="asset", uselist=False)
     direction_finder_profile = relationship("DirectionFinderProfile", back_populates="asset", uselist=False)
     device_history = relationship("DeviceHistory", back_populates="asset", cascade="all, delete-orphan") # Added cascade for automatic cleanup of history when asset is deleted
-
+    vms_camera = relationship("VMSCamera", back_populates="asset", uselist=False,cascade="all, delete-orphan")
 
 
 
@@ -1157,7 +1157,14 @@ class VMSCamera(Base):
     )
     
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    
+
+    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id",ondelete="CASCADE"), nullable=False, unique=True)
+
+    asset = relationship(
+        "Asset",
+        back_populates="vms_camera"
+    )
+
     # Provider identification
     provider = Column(String(50), nullable=False)  # 'mock', 'i2v', 'milestone', 'onvif'
     provider_camera_id = Column(String(255), nullable=False)  # ID in external VMS
