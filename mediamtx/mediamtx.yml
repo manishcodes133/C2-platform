@@ -43,7 +43,7 @@ webrtcAllowOrigins:
 
 webrtcAdditionalHosts:
   - 192.168.0.242
-  -192.168.0.242
+  - 100.69.43.76
  
 
 # remove top-level
