@@ -131,12 +131,11 @@ export default function AssetTable({
                 </>
               ) : isSignalAnalyzerSelected ? (
                 <>
-                  <th style={thStyle(theme)}>Signal Source</th>
-                  <th style={thStyle(theme)}>Frequency</th>
+                  {/* ============================================================
+                  // SIGNAL ANALYZER — Table Configuration
+                  // ============================================================ */}
                   <th style={thStyle(theme)}>IP Address</th>
                   <th style={thStyle(theme)}>Port</th>
-                  <th style={thStyle(theme)}>Status</th>
-                  <th style={thStyle(theme)}>Operator ID</th>
                 </>
               ) : !isPidsSelected && !isVehicleSelected && !isElectricFenceSelected ? (
                 <>
@@ -302,16 +301,13 @@ export default function AssetTable({
 
                 {isSignalAnalyzerSelected && (
                   <>
-                    <td style={tdStyle(theme)}>{asset.signal_source ?? "-"}</td>
-                    <td style={tdStyle(theme)}>{asset.frequency ?? "-"}</td>
+                    {/* ============================================================
+                    // SIGNAL ANALYZER — Table Configuration
+                    // ============================================================ */}
                     <td style={tdStyle(theme)}>
                       {(asset as any).ip_address ?? "-"}
                     </td>
                     <td style={tdStyle(theme)}>{(asset as any).port ?? "-"}</td>
-                    <td style={tdStyle(theme)}>{asset.status}</td>
-                    <td style={tdStyle(theme)}>
-                      {(asset as any).operator_id ?? "-"}
-                    </td>
                   </>
                 )}
 

@@ -740,33 +740,6 @@ export default function AddAsset({
           <>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <FloatingInput
-                label="Signal Source*"
-                value={signalSource}
-                onChange={(e: any) => {
-                  setSignalSource(e.target.value);
-                  clearFieldError("signalSource");
-                }}
-                style={inputWithErrorStyle("signalSource")}
-              />
-              <FieldError field="signalSource" />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                type="number"
-                label="Frequency*"
-                value={String(frequency)}
-                onChange={(e: any) => {
-                  setFrequency(Number(e.target.value));
-                  clearFieldError("frequency");
-                }}
-                style={inputWithErrorStyle("frequency")}
-              />
-              <FieldError field="frequency" />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
                 label="IP Address*"
                 value={ipAddress}
                 onChange={(e: any) => {
@@ -790,50 +763,6 @@ export default function AddAsset({
                 style={inputWithErrorStyle("port")}
               />
               <FieldError field="port" />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <select
-                value={signalAnalyzerStatus}
-                onChange={(e) => {
-                  setSignalAnalyzerStatus(e.target.value);
-                  clearFieldError("signalAnalyzerStatus");
-                }}
-                style={{
-                  padding: "8px 12px",
-                  borderRadius: 6,
-                  border: `1px solid ${fieldErrors.signalAnalyzerStatus ? "#ff4d6d" : theme.colors.border}`,
-                  background: theme.colors.surface,
-                  color: theme.colors.textPrimary,
-                }}
-              >
-                <option value="ACTIVE">ACTIVE</option>
-                <option value="INACTIVE">INACTIVE</option>
-              </select>
-              <FieldError field="signalAnalyzerStatus" />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <select
-                value={operatorId}
-                onChange={(e) => {
-                  setOperatorId(e.target.value);
-                  clearFieldError("operatorId");
-                }}
-                style={{
-                  padding: "8px 12px",
-                  borderRadius: 6,
-                  border: `1px solid ${fieldErrors.operatorId ? "#ff4d6d" : theme.colors.border}`,
-                  background: theme.colors.surface,
-                  color: theme.colors.textPrimary,
-                }}
-              >
-                <option value="">Operator ID*</option>
-                <option value="1">1</option>
-                <option value="2">2</option>
-                <option value="3">3</option>
-              </select>
-              <FieldError field="operatorId" />
             </div>
           </>
         )}

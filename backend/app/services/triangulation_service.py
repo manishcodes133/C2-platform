@@ -71,8 +71,8 @@ def update_station(data: dict):
     # for sid in stale_keys:
     #     del latest_bearings[sid]
 
-    print("📡 UPDATED STATIONS:")
-    print(latest_bearings)
+    # print("📡 UPDATED STATIONS:")
+    # print(latest_bearings)
 
     return latest_bearings
 
@@ -251,7 +251,7 @@ def triangulate_least_squares(stations):
 def triangulate():
     # latest_bearings = update_station()
 
-    print("CACHE BEFORE CLEANUP:", latest_bearings)
+    # print("CACHE BEFORE CLEANUP:", latest_bearings)
 
     now = datetime.now(timezone.utc)
 
@@ -266,20 +266,21 @@ def triangulate():
 
             age = (now - ts).total_seconds()
 
-            print(f"⏱ {sid} age = {age}")
+            # print(f"⏱ {sid} age = {age}")
 
             if age > STALE_TIMEOUT_SEC:
-                print(f"🗑 Removing stale station: {sid}")
+                # print(f"🗑 Removing stale station: {sid}")
                 del latest_bearings[sid]
 
         except Exception as e:
-            print("❌ CLEANUP ERROR:", e)
+            pass
+            # print("❌ CLEANUP ERROR:", e)
 
-    print("CACHE AFTER CLEANUP:", latest_bearings)
+    # print("CACHE AFTER CLEANUP:", latest_bearings)
 
     stations = list(latest_bearings.values())
 
-    print("📡 STATIONS COUNT:", len(stations))
+    # print("📡 STATIONS COUNT:", len(stations))
 
     # ---------------------------------------------
     # Filter recent stations
@@ -300,15 +301,15 @@ def triangulate():
     for s in stations:
         latest_bearings[s["system_id"]] = s
 
-    print(
-        "📡 ACTIVE STATIONS:",
-        [s["system_id"] for s in stations]
-    )
+    # print(
+    #     "📡 ACTIVE STATIONS:",
+    #     [s["system_id"] for s in stations]
+    # )
 
-    print("📡 VALID STATIONS:", stations)
+    # print("📡 VALID STATIONS:", stations)
 
     if len(stations) < 3:
-        print("❌ NOT ENOUGH STATIONS")
+        # print("❌ NOT ENOUGH STATIONS")
         return None
 
     # intersections = []
@@ -456,8 +457,8 @@ def triangulate():
         "stations": stations,
     }
 
-    print("🎯 TRIANGULATION RESULT:")
-    print(result)
+    # print("🎯 TRIANGULATION RESULT:")
+    # print(result)
 
     return result
 

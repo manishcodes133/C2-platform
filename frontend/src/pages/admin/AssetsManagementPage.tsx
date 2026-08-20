@@ -729,6 +729,20 @@ export default function AssetsManagementPage() {
       requiredNumber("latitude", latitude, "Latitude is required.");
 
       requiredNumber("longitude", longitude, "Longitude is required.");
+
+      if (latitude !== null && latitude !== undefined && String(latitude).trim() !== "") {
+        const parsedLat = Number(latitude);
+        if (Number.isFinite(parsedLat) && (parsedLat < -90 || parsedLat > 90)) {
+          errors.latitude = "Latitude must be between -90 and 90.";
+        }
+      }
+
+      if (longitude !== null && longitude !== undefined && String(longitude).trim() !== "") {
+        const parsedLng = Number(longitude);
+        if (Number.isFinite(parsedLng) && (parsedLng < -180 || parsedLng > 180)) {
+          errors.longitude = "Longitude must be between -180 and 180.";
+        }
+      }
     }
 
     /*
@@ -739,8 +753,15 @@ export default function AssetsManagementPage() {
      *
      * This preserves your existing logic.
      */
-    if (!isRadarSelected && !isPidsSelected && !isSignalAnalyzerSelected) {
+    if (!isRadarSelected && !isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected) {
       requiredNumber("rangeM", rangeM, "Circle Range (km) is required.");
+
+      if (rangeM !== null && rangeM !== undefined && String(rangeM).trim() !== "") {
+        const parsedRange = Number(rangeM);
+        if (Number.isFinite(parsedRange) && parsedRange <= 0) {
+          errors.rangeM = "Circle Range must be greater than 0.";
+        }
+      }
     }
 
     /* ============================================================
@@ -835,6 +856,14 @@ export default function AssetsManagementPage() {
       );
 
       required("electricFencePort", electricFencePort, "Port is required.");
+
+      if (electricFencePort !== null && electricFencePort !== undefined && String(electricFencePort).trim() !== "") {
+        const parsedPort = Number(electricFencePort);
+
+        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+          errors.electricFencePort = "Port must be a valid integer between 1 and 65535.";
+        }
+      }
     }
 
     /* ============================================================
@@ -847,6 +876,27 @@ export default function AssetsManagementPage() {
       requiredNumber("bearingDeg", bearingDeg, "Bearing is required.");
 
       requiredNumber("fovDeg", fovDeg, "FOV is required.");
+
+      if (heightM !== null && heightM !== undefined && String(heightM).trim() !== "") {
+        const parsedHeight = Number(heightM);
+        if (Number.isFinite(parsedHeight) && parsedHeight < 0) {
+          errors.heightM = "Height must be greater than or equal to 0.";
+        }
+      }
+
+      if (bearingDeg !== null && bearingDeg !== undefined && String(bearingDeg).trim() !== "") {
+        const parsedBearing = Number(bearingDeg);
+        if (Number.isFinite(parsedBearing) && (parsedBearing < 0 || parsedBearing >= 360)) {
+          errors.bearingDeg = "Bearing must be between 0 and 360 (not including 360).";
+        }
+      }
+
+      if (fovDeg !== null && fovDeg !== undefined && String(fovDeg).trim() !== "") {
+        const parsedFov = Number(fovDeg);
+        if (Number.isFinite(parsedFov) && (parsedFov <= 0 || parsedFov > 360)) {
+          errors.fovDeg = "FOV must be between 0 (not including 0) and 360.";
+        }
+      }
     }
 
     /* ============================================================
@@ -854,17 +904,6 @@ export default function AssetsManagementPage() {
      ============================================================ */
 
     if (isSignalAnalyzerSelected) {
-      required("signalSource", signalSource, "Signal Source is required.");
-
-      if (
-        frequency === null ||
-        frequency === undefined ||
-        !Number.isFinite(Number(frequency)) ||
-        Number(frequency) <= 0
-      ) {
-        errors.frequency = "Frequency must be greater than 0.";
-      }
-
       required("ipAddress", ipAddress, "IP Address is required.");
 
       required("port", port, "Port is required.");
@@ -872,18 +911,10 @@ export default function AssetsManagementPage() {
       if (port !== null && port !== undefined && String(port).trim() !== "") {
         const parsedPort = Number(port);
 
-        if (!Number.isFinite(parsedPort) || parsedPort <= 0) {
-          errors.port = "Port must be a valid number.";
+        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+          errors.port = "Port must be a valid integer between 1 and 65535.";
         }
       }
-
-      required("operatorId", operatorId, "Operator ID is required.");
-
-      required(
-        "signalAnalyzerStatus",
-        signalAnalyzerStatus,
-        "Status is required.",
-      );
     }
 
     /* ============================================================
@@ -1405,6 +1436,20 @@ export default function AssetsManagementPage() {
       required("latitude", editingLatitude, "Latitude is required.");
 
       required("longitude", editingLongitude, "Longitude is required.");
+
+      if (editingLatitude !== null && editingLatitude !== undefined && String(editingLatitude).trim() !== "") {
+        const parsedLat = Number(editingLatitude);
+        if (Number.isFinite(parsedLat) && (parsedLat < -90 || parsedLat > 90)) {
+          validationErrors.latitude = "Latitude must be between -90 and 90.";
+        }
+      }
+
+      if (editingLongitude !== null && editingLongitude !== undefined && String(editingLongitude).trim() !== "") {
+        const parsedLng = Number(editingLongitude);
+        if (Number.isFinite(parsedLng) && (parsedLng < -180 || parsedLng > 180)) {
+          validationErrors.longitude = "Longitude must be between -180 and 180.";
+        }
+      }
     }
 
     /*
@@ -1417,8 +1462,15 @@ export default function AssetsManagementPage() {
      * - PIDS -> not required
      * - Everything else -> required
      */
-    if (!isRadarSelected && !isPidsSelected) {
+    if (!isRadarSelected && !isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected) {
       required("rangeM", editingRangeM, "Circle Range (km) is required.");
+
+      if (editingRangeM !== null && editingRangeM !== undefined && String(editingRangeM).trim() !== "") {
+        const parsedRange = Number(editingRangeM);
+        if (Number.isFinite(parsedRange) && parsedRange <= 0) {
+          validationErrors.rangeM = "Circle Range must be greater than 0.";
+        }
+      }
     }
 
     /*
@@ -1539,6 +1591,14 @@ export default function AssetsManagementPage() {
         editingElectricFencePort,
         "Port is required.",
       );
+
+      if (editingElectricFencePort !== null && editingElectricFencePort !== undefined && String(editingElectricFencePort).trim() !== "") {
+        const parsedPort = Number(editingElectricFencePort);
+
+        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+          validationErrors.electricFencePort = "Port must be a valid integer between 1 and 65535.";
+        }
+      }
     }
 
     /*
@@ -1555,31 +1615,46 @@ export default function AssetsManagementPage() {
       requiredNumber("bearingDeg", editingBearingDeg, "Bearing is required.");
 
       requiredNumber("fovDeg", editingFovDeg, "FOV is required.");
+
+      if (editingHeightM !== null && editingHeightM !== undefined && String(editingHeightM).trim() !== "") {
+        const parsedHeight = Number(editingHeightM);
+        if (Number.isFinite(parsedHeight) && parsedHeight < 0) {
+          validationErrors.heightM = "Height must be greater than or equal to 0.";
+        }
+      }
+
+      if (editingBearingDeg !== null && editingBearingDeg !== undefined && String(editingBearingDeg).trim() !== "") {
+        const parsedBearing = Number(editingBearingDeg);
+        if (Number.isFinite(parsedBearing) && (parsedBearing < 0 || parsedBearing >= 360)) {
+          validationErrors.bearingDeg = "Bearing must be between 0 and 360 (not including 360).";
+        }
+      }
+
+      if (editingFovDeg !== null && editingFovDeg !== undefined && String(editingFovDeg).trim() !== "") {
+        const parsedFov = Number(editingFovDeg);
+        if (Number.isFinite(parsedFov) && (parsedFov <= 0 || parsedFov > 360)) {
+          validationErrors.fovDeg = "FOV must be between 0 (not including 0) and 360.";
+        }
+      }
     }
 
     /*
      * ============================================================
-     * SIGNAL ANALYZER
+     * SIGNAL ANALYZER — Edit Asset Configuration
      * ============================================================
-     *
-     * Keeping your existing signal-analyzer fields/states.
      */
     if (isSignalAnalyzerSelected) {
-      required("signalSource", signalSource, "Signal Source is required.");
-
-      requiredNumber("frequency", frequency, "Frequency is required.");
-
       required("ipAddress", ipAddress, "IP Address is required.");
 
       required("port", port, "Port is required.");
 
-      required(
-        "signalAnalyzerStatus",
-        signalAnalyzerStatus,
-        "Status is required.",
-      );
+      if (port !== null && port !== undefined && String(port).trim() !== "") {
+        const parsedPort = Number(port);
 
-      required("operatorId", operatorId, "Operator ID is required.");
+        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+          validationErrors.port = "Port must be a valid integer between 1 and 65535.";
+        }
+      }
     }
 
     /*
@@ -1896,6 +1971,20 @@ export default function AssetsManagementPage() {
       requiredNumber("latitude", latitude, "Latitude is required.");
 
       requiredNumber("longitude", longitude, "Longitude is required.");
+
+      if (latitude !== null && latitude !== undefined && String(latitude).trim() !== "") {
+        const parsedLat = Number(latitude);
+        if (Number.isFinite(parsedLat) && (parsedLat < -90 || parsedLat > 90)) {
+          errors.latitude = "Latitude must be between -90 and 90.";
+        }
+      }
+
+      if (longitude !== null && longitude !== undefined && String(longitude).trim() !== "") {
+        const parsedLng = Number(longitude);
+        if (Number.isFinite(parsedLng) && (parsedLng < -180 || parsedLng > 180)) {
+          errors.longitude = "Longitude must be between -180 and 180.";
+        }
+      }
     }
 
     /*
@@ -1906,8 +1995,20 @@ export default function AssetsManagementPage() {
      *
      * This follows your existing handleCreateAsset logic.
      */
-    if (!isRadarSelected && !isPidsSelected && !validateRequired([rangeM])) {
-      errors.rangeM = "Circle Range is required.";
+    if (
+      !isRadarSelected &&
+      !isPidsSelected &&
+      !isSignalAnalyzerSelected &&
+      !isElectricFenceSelected
+    ) {
+      if (!validateRequired([rangeM])) {
+        errors.rangeM = "Circle Range is required.";
+      } else {
+        const parsedRange = Number(rangeM);
+        if (Number.isFinite(parsedRange) && parsedRange <= 0) {
+          errors.rangeM = "Circle Range must be greater than 0.";
+        }
+      }
     }
 
     /* =========================================================
@@ -2002,6 +2103,14 @@ export default function AssetsManagementPage() {
       );
 
       required("electricFencePort", electricFencePort, "Port is required.");
+
+      if (electricFencePort !== null && electricFencePort !== undefined && String(electricFencePort).trim() !== "") {
+        const parsedPort = Number(electricFencePort);
+
+        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+          errors.electricFencePort = "Port must be a valid integer between 1 and 65535.";
+        }
+      }
     }
 
     /* =========================================================
@@ -2014,6 +2123,27 @@ export default function AssetsManagementPage() {
       requiredNumber("bearingDeg", bearingDeg, "Bearing is required.");
 
       requiredNumber("fovDeg", fovDeg, "FOV is required.");
+
+      if (heightM !== null && heightM !== undefined && String(heightM).trim() !== "") {
+        const parsedHeight = Number(heightM);
+        if (Number.isFinite(parsedHeight) && parsedHeight < 0) {
+          errors.heightM = "Height must be greater than or equal to 0.";
+        }
+      }
+
+      if (bearingDeg !== null && bearingDeg !== undefined && String(bearingDeg).trim() !== "") {
+        const parsedBearing = Number(bearingDeg);
+        if (Number.isFinite(parsedBearing) && (parsedBearing < 0 || parsedBearing >= 360)) {
+          errors.bearingDeg = "Bearing must be between 0 and 360 (not including 360).";
+        }
+      }
+
+      if (fovDeg !== null && fovDeg !== undefined && String(fovDeg).trim() !== "") {
+        const parsedFov = Number(fovDeg);
+        if (Number.isFinite(parsedFov) && (parsedFov <= 0 || parsedFov > 360)) {
+          errors.fovDeg = "FOV must be between 0 (not including 0) and 360.";
+        }
+      }
     }
 
     /* =========================================================
@@ -2021,17 +2151,6 @@ export default function AssetsManagementPage() {
      ========================================================= */
 
     if (isSignalAnalyzerSelected) {
-      required("signalSource", signalSource, "Signal Source is required.");
-
-      if (
-        frequency === null ||
-        frequency === undefined ||
-        !Number.isFinite(Number(frequency)) ||
-        Number(frequency) <= 0
-      ) {
-        errors.frequency = "Frequency must be greater than 0.";
-      }
-
       required("ipAddress", ipAddress, "IP Address is required.");
 
       required("port", port, "Port is required.");
@@ -2039,18 +2158,10 @@ export default function AssetsManagementPage() {
       if (port !== null && port !== undefined && String(port).trim() !== "") {
         const parsedPort = Number(port);
 
-        if (!Number.isFinite(parsedPort) || parsedPort <= 0) {
-          errors.port = "Port must be a valid number.";
+        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+          errors.port = "Port must be a valid integer between 1 and 65535.";
         }
       }
-
-      required(
-        "signalAnalyzerStatus",
-        signalAnalyzerStatus,
-        "Status is required.",
-      );
-
-      required("operatorId", operatorId, "Operator ID is required.");
     }
 
     /* =========================================================

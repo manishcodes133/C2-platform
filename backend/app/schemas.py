@@ -229,13 +229,13 @@ class AssetCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_signal_analyzer_required(self):
+        # ============================================================
+        # SIGNAL ANALYZER — Asset Validation
+        # ============================================================
         if (self.type or "").upper().replace("-", "_") == "SIGNAL_ANALYZER":
             required = {
                 "ip_address": self.ip_address,
                 "port": self.port,
-                "operator_id": self.operator_id,
-                "signal_source": self.signal_source,
-                "frequency": self.frequency,
             }
             missing = [k for k, v in required.items() if v is None or (isinstance(v, str) and not v.strip())]
             if missing:
@@ -587,16 +587,16 @@ class JammerProfileRead(JammerProfileBase):
 class DirectionFinderProfileBase(BaseModel):
     asset_id: uuid.UUID
 
-    manufacturer: str
-    model_number: str
+    manufacturer: str | None = None
+    model_number: str | None = None
     variant_block: str | None = None
-    serial_number: str
-    platform_class: str
-    mobility_class: str
-    mission_domain: str
+    serial_number: str | None = None
+    platform_class: str | None = None
+    mobility_class: str | None = None
+    mission_domain: str | None = None
     lifecycle_state: str = "ACTIVE_SERVICE"
 
-    antenna_array_type: str
+    antenna_array_type: str | None = None
     antenna_element_count: int | None = None
     antenna_polarization_support: list[str] = []
     receiver_channel_count: int | None = None
@@ -636,7 +636,7 @@ class DirectionFinderProfileBase(BaseModel):
     api_version: str | None = None
     interoperability_profile: str | None = None
 
-    security_classification: str
+    security_classification: str | None = None
     releasability_marking: str | None = None
     authz_policy_id: str | None = None
     data_in_transit_encryption: str | None = None

@@ -72,7 +72,7 @@ def buffer_simulator_track(validated: dict[str, Any]) -> None:
     _history_buffer.append(enriched)
     rid = data.get("radar_id", "RADAR_1")
     log_buffer(rid, tid)
-    print(f"[BUFFER ADD] radar_id={rid} track_id={tid}")
+    # print(f"[BUFFER ADD] radar_id={rid} track_id={tid}")
     # print("!!!!!!!!!",_track_buffer[tid])
     # print("@@@@@@",data)
 
@@ -196,9 +196,9 @@ async def db_writer_loop() -> None:
         if not _track_buffer and not _history_buffer and not _event_buffer:
             continue
 
-        print(
-            f"[DB WRITER] queue={len(_track_buffer)} history={len(_history_buffer)} events={len(_event_buffer)}"
-        )
+        # print(
+        #     f"[DB WRITER] queue={len(_track_buffer)} history={len(_history_buffer)} events={len(_event_buffer)}"
+        # )
 
         e = 0
         try:
@@ -212,16 +212,16 @@ async def db_writer_loop() -> None:
                     history_rows.append(to_history_row(_history_buffer.popleft()))
             flushed_ids = [r["track_id"] for r in track_rows]
 
-            print(
-                f"[UPSERT] radar_tracks count={len(track_rows)} history_rows={len(history_rows)}"
-            )
+            # print(
+            #     f"[UPSERT] radar_tracks count={len(track_rows)} history_rows={len(history_rows)}"
+            # )
             t = await radar_repository.upsert_tracks_batch(track_rows)
             h = await radar_repository.insert_history_batch(history_rows)
 
-            print("[UPSERT SUCCESS]")
-            if t or h:
-                print(f"[DB INSERT] radar_tracks updated={t}")
-                print(f"[DB HISTORY] radar_track_history inserted={h}")
+            # print("[UPSERT SUCCESS]")
+            # if t or h:
+            #     print(f"[DB INSERT] radar_tracks updated={t}")
+            #     print(f"[DB HISTORY] radar_track_history inserted={h}")
 
             for tid in flushed_ids:
                 _track_buffer.pop(tid, None)
@@ -240,8 +240,8 @@ async def db_writer_loop() -> None:
                 purged = await radar_repository.purge_stale_tracks(
                     STALE_TRACK_PURGE_SEC
                 )
-                if purged:
-                    print(f"[DB WRITER] purged {purged} stale tracks")
+                # if purged:
+                #     print(f"[DB WRITER] purged {purged} stale tracks")
                 purge_tick = 0
 
             _stats["tracks_upserted"] += t
@@ -249,9 +249,9 @@ async def db_writer_loop() -> None:
             _stats["events_inserted"] += e
             _stats["last_flush_at"] = datetime.now(timezone.utc)
 
-            if t or h:
-                print(f"[DB INSERT] radar_tracks updated={t}")
-                print(f"[DB HISTORY] radar_track_history inserted={h}")
+            # if t or h:
+            #     print(f"[DB INSERT] radar_tracks updated={t}")
+            #     print(f"[DB HISTORY] radar_track_history inserted={h}")
 
         except Exception as exc:
             _stats["flush_errors"] += 1

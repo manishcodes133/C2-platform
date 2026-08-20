@@ -154,11 +154,14 @@ export function useAssetsData() {
       latitude: Number(commonFields.latitude),
       longitude: Number(commonFields.longitude),
       height_m: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.heightM) : undefined,
-      range_m: isSignalAnalyzerSelected ? undefined : kmInputToMeters(commonFields.rangeM),
+      range_m: isSignalAnalyzerSelected || isElectricFenceSelected ? undefined : kmInputToMeters(commonFields.rangeM),
       bearing_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.bearingDeg) : undefined,
       fov_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.fovDeg) : undefined,
-      signal_source: isSignalAnalyzerSelected ? assetSpecificPayload.signalSource : undefined,
-      frequency: isSignalAnalyzerSelected ? assetSpecificPayload.frequency : undefined,
+      // ============================================================
+      // SIGNAL ANALYZER — Asset Configuration
+      // ============================================================
+      signal_source: undefined,
+      frequency: undefined,
       ip_address: isSignalAnalyzerSelected
         ? assetSpecificPayload.ipAddress
         : isPidsSelected
@@ -169,7 +172,7 @@ export function useAssetsData() {
         : isPidsSelected
           ? 849 + Number(assetSpecificPayload.pidsUnitId)
           : undefined,
-      operator_id: isSignalAnalyzerSelected ? Number(assetSpecificPayload.operatorId) : undefined,
+      operator_id: undefined,
     };
 
     const createdAsset = await createAsset(assetPayload);
@@ -181,20 +184,20 @@ export function useAssetsData() {
       try {
         await createDirectionFinderProfile({
           asset_id: createdAsset.data.id,
-          manufacturer: assetSpecificPayload.dfManufacturer.trim(),
-          network_node_id: assetSpecificPayload.dfNetworkNodeId.trim(),
+          manufacturer: assetSpecificPayload.dfManufacturer.trim() || null,
+          network_node_id: assetSpecificPayload.dfNetworkNodeId.trim() || null,
           primary_ipv4: assetSpecificPayload.dfIpv4,
           port: assetSpecificPayload.dfPort ? Number(assetSpecificPayload.dfPort) : null,
-          model_number: assetSpecificPayload.dfModelNumber.trim(),
-          serial_number: assetSpecificPayload.dfSerialNumber.trim(),
-          platform_class: assetSpecificPayload.dfPlatformClass.trim(),
-          mobility_class: assetSpecificPayload.dfMobilityClass.trim(),
-          mission_domain: assetSpecificPayload.dfMissionDomain.trim(),
+          model_number: assetSpecificPayload.dfModelNumber.trim() || null,
+          serial_number: assetSpecificPayload.dfSerialNumber.trim() || null,
+          platform_class: assetSpecificPayload.dfPlatformClass.trim() || null,
+          mobility_class: assetSpecificPayload.dfMobilityClass.trim() || null,
+          mission_domain: assetSpecificPayload.dfMissionDomain.trim() || null,
           lifecycle_state: "ACTIVE_SERVICE",
-          antenna_array_type: assetSpecificPayload.dfAntennaArrayType.trim(),
+          antenna_array_type: assetSpecificPayload.dfAntennaArrayType.trim() || null,
           rf_min_mhz: Number(assetSpecificPayload.dfRfMinMhz),
           rf_max_mhz: Number(assetSpecificPayload.dfRfMaxMhz),
-          security_classification: assetSpecificPayload.dfSecurityClassification.trim(),
+          security_classification: assetSpecificPayload.dfSecurityClassification.trim() || null,
           antenna_polarization_support: [],
           df_methods_supported: [],
           lever_arm_offset_m: {},
@@ -339,11 +342,22 @@ export function useAssetsData() {
       latitude: isPidsSelected ? Number(commonFields.editingLatitude) || 0 : Number(commonFields.editingLatitude),
       longitude: isPidsSelected ? Number(commonFields.editingLongitude) || 0 : Number(commonFields.editingLongitude),
       height_m: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.editingHeightM) : undefined,
-      range_m: isSignalAnalyzerSelected || isPidsSelected ? undefined : kmInputToMeters(commonFields.editingRangeM),
+      range_m: isSignalAnalyzerSelected || isPidsSelected || isElectricFenceSelected ? undefined : kmInputToMeters(commonFields.editingRangeM),
       bearing_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.editingBearingDeg) : undefined,
       fov_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.editingFovDeg) : undefined,
-      ip_address: isPidsSelected ? assetSpecificPayload.editingPidsIpAddress : undefined,
-      port: isPidsSelected ? 849 + Number(assetSpecificPayload.editingPidsUnitId) : undefined,
+      // ============================================================
+      // SIGNAL ANALYZER — Update Configuration
+      // ============================================================
+      ip_address: isSignalAnalyzerSelected
+        ? assetSpecificPayload.ipAddress
+        : isPidsSelected
+          ? assetSpecificPayload.editingPidsIpAddress
+          : undefined,
+      port: isSignalAnalyzerSelected
+        ? (assetSpecificPayload.port ? Number(assetSpecificPayload.port) : undefined)
+        : isPidsSelected
+          ? 849 + Number(assetSpecificPayload.editingPidsUnitId)
+          : undefined,
     });
 
     /* ============================================================
@@ -370,19 +384,19 @@ export function useAssetsData() {
     else if (isDirectionFinderSelected) {
       const existingProfile = directionFinderProfileByAssetId[assetId];
       const dfPayload = {
-        manufacturer: assetSpecificPayload.editingDfManufacturer.trim(),
-        network_node_id: assetSpecificPayload.editingdfNetworkNodeId.trim(),
+        manufacturer: assetSpecificPayload.editingDfManufacturer.trim() || null,
+        network_node_id: assetSpecificPayload.editingdfNetworkNodeId.trim() || null,
         primary_ipv4: assetSpecificPayload.editingdfIpv4,
         port: assetSpecificPayload.editdfPort ? Number(assetSpecificPayload.editdfPort) : null,
-        model_number: assetSpecificPayload.editingDfModelNumber.trim(),
-        serial_number: assetSpecificPayload.editingDfSerialNumber.trim(),
-        platform_class: assetSpecificPayload.editingDfPlatformClass.trim(),
-        mobility_class: assetSpecificPayload.editingDfMobilityClass.trim(),
-        mission_domain: assetSpecificPayload.editingDfMissionDomain.trim(),
-        antenna_array_type: assetSpecificPayload.editingDfAntennaArrayType.trim(),
+        model_number: assetSpecificPayload.editingDfModelNumber.trim() || null,
+        serial_number: assetSpecificPayload.editingDfSerialNumber.trim() || null,
+        platform_class: assetSpecificPayload.editingDfPlatformClass.trim() || null,
+        mobility_class: assetSpecificPayload.editingDfMobilityClass.trim() || null,
+        mission_domain: assetSpecificPayload.editingDfMissionDomain.trim() || null,
+        antenna_array_type: assetSpecificPayload.editingDfAntennaArrayType.trim() || null,
         rf_min_mhz: Number(assetSpecificPayload.editingDfRfMinMhz),
         rf_max_mhz: Number(assetSpecificPayload.editingDfRfMaxMhz),
-        security_classification: assetSpecificPayload.editingDfSecurityClassification.trim(),
+        security_classification: assetSpecificPayload.editingDfSecurityClassification.trim() || null,
       };
 
       if (existingProfile) {

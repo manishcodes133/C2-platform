@@ -1035,29 +1035,6 @@ export default function EditAsset({
             // ============================================================ */}
             {isSignalAnalyzerSelected && (
               <>
-                <EditField field="signalSource">
-                  <FloatingInput
-                    label="Signal Source*"
-                    value={signalSource}
-                    onChange={(e: any) => {
-                      setSignalSource(e.target.value);
-                      clearEditFieldError("signalSource");
-                    }}
-                  />
-                </EditField>
-
-                <EditField field="frequency">
-                  <FloatingInput
-                    type="number"
-                    label="Frequency*"
-                    value={String(frequency)}
-                    onChange={(e: any) => {
-                      setFrequency(Number(e.target.value));
-                      clearEditFieldError("frequency");
-                    }}
-                  />
-                </EditField>
-
                 <EditField field="ipAddress">
                   <FloatingInput
                     label="IP Address*"
@@ -1079,49 +1056,6 @@ export default function EditAsset({
                       clearEditFieldError("port");
                     }}
                   />
-                </EditField>
-
-                <div style={{ minWidth: 0, width: "100%" }}>
-                  <select
-                    value={signalAnalyzerStatus}
-                    onChange={(e) => setSignalAnalyzerStatus(e.target.value)}
-                    style={{
-                      padding: "8px 12px",
-                      borderRadius: 6,
-                      border: `1px solid ${theme.colors.border}`,
-                      background: theme.colors.surface,
-                      color: theme.colors.textPrimary,
-                      minHeight: 42,
-                      width: "100%",
-                    }}
-                  >
-                    <option value="ACTIVE">ACTIVE</option>
-                    <option value="INACTIVE">INACTIVE</option>
-                  </select>
-                </div>
-
-                <EditField field="operatorId">
-                  <select
-                    value={operatorId}
-                    onChange={(e) => {
-                      setOperatorId(e.target.value);
-                      clearEditFieldError("operatorId");
-                    }}
-                    style={{
-                      padding: "8px 12px",
-                      borderRadius: 6,
-                      border: `1px solid ${theme.colors.border}`,
-                      background: theme.colors.surface,
-                      color: theme.colors.textPrimary,
-                      minHeight: 42,
-                      width: "100%",
-                    }}
-                  >
-                    <option value="">Operator ID*</option>
-                    <option value="1">1</option>
-                    <option value="2">2</option>
-                    <option value="3">3</option>
-                  </select>
                 </EditField>
               </>
             )}
