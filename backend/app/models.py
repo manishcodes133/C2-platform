@@ -58,11 +58,16 @@ class User(Base):
     is_active = Column(Boolean, default=True)
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
 
-    role_id = Column(Integer, ForeignKey("roles.id"), nullable=False)
+    role_id = Column(Integer, ForeignKey("roles.id"), nullable=True)
     role = relationship("Role", back_populates="users")
     password_reset_tokens = relationship("PasswordResetToken", back_populates="user")
     acknowledged_alerts = relationship("Alert", back_populates="acknowledger")
     audit_logs = relationship("AuditLog", back_populates="user")
+
+    imei_number = Column(String(30), unique=True, nullable=True)
+    ip_address = Column(String(45), nullable=True)
+    port_number = Column(Integer, nullable=True)
+    is_mobile_user = Column(Boolean, default=False)
 
 
 class PasswordResetToken(Base):

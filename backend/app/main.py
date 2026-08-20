@@ -807,12 +807,12 @@ async def startup_services() -> None:
     signal_stream_hub.loop = asyncio.get_running_loop()
 
     # 🔥 Database bootstrap with graceful error handling
-    try:
-        async with engine.begin() as conn:
-            await bootstrap_database(conn)
-    except Exception as exc:
-        print(f"[STARTUP] [WARNING] Database bootstrap failed: {exc}")
-        print(f"[STARTUP] Application will continue without database - some features may be unavailable")
+    # try:
+    #     async with engine.begin() as conn:
+    #         await bootstrap_database(conn)
+    # except Exception as exc:
+    #     print(f"[STARTUP] [WARNING] Database bootstrap failed: {exc}")
+    #     print(f"[STARTUP] Application will continue without database - some features may be unavailable")
 
     # ── Step 3: seed Jammer EW defaults ──────────────────────────────────────
     from app.database import AsyncSessionLocal

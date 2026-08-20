@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 class LoginRequest(BaseModel):
     username: str
     password: str
+    imei_number: str | None = None
 
 
 class LoginResponse(BaseModel):
@@ -16,7 +17,17 @@ class LoginResponse(BaseModel):
     role: str
     token: str | None = None
     permissions: list[str] = []
+    ip_address: str | None = None
+    port_number: int | None = None
 
+
+class RegisterRequest(BaseModel):
+    username: str
+    email: str
+    password: str
+    ip_address: str | None = None
+    port_number: int | None = None
+    imei_number: str | None = None
 
 class ChangePasswordRequest(BaseModel):
     current_password: str
@@ -54,7 +65,7 @@ class UserCreate(BaseModel):
     username: str
     email: str
     password: str
-    role_id: int
+    role_id: int | None = None
 
 
 class UserUpdate(BaseModel):

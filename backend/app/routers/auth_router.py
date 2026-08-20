@@ -32,6 +32,7 @@ from app.schemas import (
     LoginResponse,
     PasswordResetConfirmRequest,
     PasswordResetRequestStart,
+    RegisterRequest,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -65,6 +66,17 @@ async def _build_login_response(user: User, db: AsyncSession) -> LoginResponse:
     if user.role is None or user.role_id is None:
         raise HTTPException(status_code=403, detail="User role misconfigured")
 
+    if user.is_mobile_user:
+        if not user.imei_number:
+            raise HTTPException(status_code=403, detail="Mobile user missing IMEI number")
+        # if not re.match(r"^\d{15}$", user.imei_number):
+        #     raise HTTPException(status_code=403, detail="Invalid IMEI number format")
+
+        # if not re.match(r"^\d{15}$", user.imei_number):
+        #             raise HTTPException(status_code=403, detail="Invalid IMEI number format")
+
+        
+
     permission_rows = await get_effective_permissions(user.role_id, db) if user.role_id else []
     permissions = [f"{row['resource']}:{row['action']}" for row in permission_rows]
     token = create_access_token(
@@ -77,6 +89,8 @@ async def _build_login_response(user: User, db: AsyncSession) -> LoginResponse:
         role=user.role.name,
         token=token,
         permissions=permissions,
+        ip_address=user.ip_address,
+        port_number=user.port_number
     )
 
 
@@ -157,6 +171,10 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
     )
     user = result.scalar_one_or_none()
 
+    if not user.is_active:
+        _record_login_failure(data.username)
+        raise HTTPException(status_code=401, detail="User is inactive or does not exist")
+
     if not user or not verify_password(
         data.password, user.hashed_password
     ):
@@ -164,6 +182,13 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     _clear_login_failures(data.username)
+
+    
+
+    if  user.is_mobile_user:
+        if user.imei_number != data.imei_number:
+            _record_login_failure(data.username)
+            raise HTTPException(status_code=401, detail="Invalid IMEI number for mobile user")
 
     login_response = await _build_login_response(user, db)
     if login_response.token:
@@ -335,3 +360,37 @@ async def confirm_password_reset(
     await db.commit()
 
     return {"message": "Password reset successfully"}
+
+
+@router.post("/register")
+@limiter.limit(RESET_RATE_LIMIT)
+async def register_user(
+    request: Request,
+    payload: RegisterRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    _validate_strong_password(payload.password)
+
+    # Check if the username already exists
+    result = await db.execute(select(User).where(User.username == payload.username))
+    existing_user = result.scalar_one_or_none()
+    if existing_user:
+        raise HTTPException(status_code=400, detail="Username already exists")
+
+    # Create a new user
+    new_user = User(
+        username=payload.username,
+        email=payload.email,
+        hashed_password=hash_password(payload.password),
+        is_active=False,
+        created_at=datetime.now(timezone.utc),
+        ip_address=payload.ip_address,
+        port_number=payload.port_number,    
+        imei_number=payload.imei_number,
+        is_mobile_user=True if payload.imei_number else False,
+        # updated_at=datetime.now(timezone.utc),
+    )
+    db.add(new_user)
+    await db.commit()
+
+    return {"message": "User registered successfully"}

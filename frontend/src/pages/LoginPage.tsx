@@ -46,13 +46,22 @@ export default function LoginPage() {
       navigate("/login"); // fallback safety
     }
     } catch (error) {
-      if (axios.isAxiosError(error)) {
-        if (error.response?.status === 401) { setLoginError("Invalid credentials"); return; }
-        if (!error.response) { setLoginError("Server not reachable."); return; }
-      }
-      setLoginError("Login failed. Please try again.");
+  if (axios.isAxiosError(error)) {
+    if (error.response?.status === 401) {
+      setLoginError(
+        error.response.data?.detail || "Invalid credentials"
+      );
+      return;
     }
-  };
+
+    if (!error.response) {
+      setLoginError("Server not reachable.");
+      return;
+    }
+  }
+
+  setLoginError("Something went wrong. Please try again.");
+}};
 
   const handleResetPassword = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
