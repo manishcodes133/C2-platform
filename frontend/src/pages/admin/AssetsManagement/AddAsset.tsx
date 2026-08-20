@@ -345,7 +345,8 @@ export default function AddAsset({
 
   const selectStyle = {
     width: "100%",
-    padding: "12px 14px",
+    padding: "8px 12px",
+    fontSize: "13px",
     background: theme.colors.surface,
     color: theme.colors.textPrimary,
     border: `1px solid ${theme.colors.border}`,
@@ -842,14 +843,24 @@ export default function AddAsset({
         // ============================================================ */}
         {isC2Selected && (
           <>
-            <select
-              value={c2Status}
-              onChange={(e) => setC2Status(e.target.value)}
-              style={selectStyle}
+            <div
+              style={{
+                position: "relative",
+                paddingTop: "14px",
+                display: "flex",
+                flexDirection: "column",
+                width: "100%",
+              }}
             >
-              <option value="ACTIVE">ACTIVE</option>
-              <option value="INACTIVE">INACTIVE</option>
-            </select>
+              <select
+                value={c2Status}
+                onChange={(e) => setC2Status(e.target.value)}
+                style={selectStyle}
+              >
+                <option value="ACTIVE">ACTIVE</option>
+                <option value="INACTIVE">INACTIVE</option>
+              </select>
+            </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <FloatingInput
@@ -900,14 +911,24 @@ export default function AddAsset({
         // ============================================================ */}
         {isRadarSelected && (
           <>
-            <select
-              value={c2Status}
-              onChange={(e) => setC2Status(e.target.value)}
-              style={selectStyle}
+            <div
+              style={{
+                position: "relative",
+                paddingTop: "14px",
+                display: "flex",
+                flexDirection: "column",
+                width: "100%",
+              }}
             >
-              <option value="ACTIVE">ACTIVE</option>
-              <option value="INACTIVE">INACTIVE</option>
-            </select>
+              <select
+                value={c2Status}
+                onChange={(e) => setC2Status(e.target.value)}
+                style={selectStyle}
+              >
+                <option value="ACTIVE">ACTIVE</option>
+                <option value="INACTIVE">INACTIVE</option>
+              </select>
+            </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <FloatingInput
