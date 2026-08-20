@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AxiosError } from "axios";
 import { ChevronLeft } from "lucide-react";
+import AppLayout from "../../components/layout/AppLayout";
 import PageContainer from "../../components/layout/PageContainer";
 import MapView, { type JammerControlConfig } from "../../components/MapView";
 import {
@@ -36,9 +37,10 @@ import { DFProvider } from "../../features/df-intelligence/context/DFContext";
 import { getLiveVehicles } from "../../api/vehicles";
 import { mapVehicleToAsset } from "../../features/vehicle-tracking/utils";
 import { getGeofences, type GeofenceRecord } from "../../api/geofences";
-import { getElectricFenceStatuses, getElectricFencePaths } from "../../api/electricFences";
 import { useMultiRadar } from "../../features/anti-drone/radar/useMultiRadar";
-import AssetDetailsPanel from "./AssetDetailsPanel";// (path apne project structure ke hisab se adjust karo)
+import AssetMapFilterSidebar from "../../components/AssetMapFilterSidebar";
+import AssetDetailsPanel from "./AssetDetailsPanel";
+// (path apne project structure ke hisab se adjust karo)
 
 // ============================================================================
 // DF BEARING UTILITIES & TYPES
@@ -63,7 +65,7 @@ function destinationPoint(
 
   const lat2 = Math.asin(
     Math.sin(lat1) * Math.cos(distance / R) +
-    Math.cos(lat1) * Math.sin(distance / R) * Math.cos(brng),
+      Math.cos(lat1) * Math.sin(distance / R) * Math.cos(brng),
   );
 
   const lon2 =
@@ -258,41 +260,11 @@ export default function OperatorMapPage() {
   const alertsWsRef = useRef<WebSocket | null>(null);
   const alertsReconnectRef = useRef<NodeJS.Timeout | null>(null);
 
-  const [rawAssets, setAssets] = useState<AssetRecord[]>([]);
+  const [assets, setAssets] = useState<AssetRecord[]>([]);
   const [vehicleAssets, setVehicleAssets] = useState<AssetRecord[]>([]);
   const [geofencePolygons, setGeofencePolygons] = useState<
     { id: string; name: string; positions: [number, number][]; severity: string; zone_type: string }[]
   >([]);
-  const [electricFenceStatusByAssetId, setElectricFenceStatusByAssetId] = useState<Record<string, any>>({});
-  const [electricFencePathByAssetId, setElectricFencePathByAssetId] = useState<Record<string, any>>({});
-
-  useEffect(() => {
-    let cancelled = false;
-    const pollFencePaths = async () => {
-      try {
-        const [statusRes, pathsRes] = await Promise.all([
-          getElectricFenceStatuses(),
-          getElectricFencePaths(),
-        ]);
-        if (cancelled) return;
-        setElectricFenceStatusByAssetId(
-          Object.fromEntries(statusRes.data.map((s: any) => [s.asset_id, s]))
-        );
-        setElectricFencePathByAssetId(
-          Object.fromEntries(pathsRes.data.map((p: any) => [p.asset_id, p]))
-        );
-      } catch {
-        // fence status/path fetch fail ho toh bas fence lines na dikhein, baaki map chalta rahe
-      }
-    };
-    pollFencePaths();
-    const interval = setInterval(pollFencePaths, 5000);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, []);
-
   const [jammerProfiles, setJammerProfiles] = useState<JammerProfileRecord[]>(
     [],
   );
@@ -310,7 +282,16 @@ export default function OperatorMapPage() {
   const [selectedAssetTypes, setSelectedAssetTypes] = useState<string[]>([]);
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
 
-  const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
+const [selectedAssetId, setSelectedAssetId] =
+  useState<string | null>(null);
+
+const [focusLocation, setFocusLocation] =
+  useState<{
+    lat: number;
+    lng: number;
+    zoom?: number;
+  } | null>(null);
+
 
   const [nodeHealthList, setNodeHealthList] = useState<NodeHealthRecord[]>([]);
 
@@ -320,7 +301,7 @@ export default function OperatorMapPage() {
     try {
       const raw = localStorage.getItem("ui.operator.expandedTypes");
       if (raw) return JSON.parse(raw) as string[];
-    } catch { }
+    } catch {}
     return [];
   });
 
@@ -342,20 +323,6 @@ export default function OperatorMapPage() {
   const [dfDetections, setDfDetections] = useState<Record<string, DFDetection>>(
     {},
   );
-
-  const assets = useMemo(() => {
-    return rawAssets.map((asset) => {
-      if ((asset.type ?? "UNKNOWN").toUpperCase() === "DIRECTION_FINDER") {
-        const canonicalKey = asset.signal_source || asset.id || asset.name;
-        const isLive = Boolean(dfDetections[canonicalKey]);
-        return {
-          ...asset,
-          status: isLive ? "ACTIVE" : "DEACTIVE",
-        };
-      }
-      return asset;
-    });
-  }, [rawAssets, dfDetections]);
   const [showDFBearings, setShowDFBearings] = useState<boolean>(() => {
     const stored = localStorage.getItem(DF_OVERLAY_VISIBLE_KEY);
     return stored === null ? true : stored === "true";
@@ -397,13 +364,14 @@ const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
 
 const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
 
-
-
-const [focusLocation, setFocusLocation] = useState<{
+const [mapFlyTo, setMapFlyTo] = useState<{
   lat: number;
   lng: number;
   zoom?: number;
 } | null>(null);
+
+
+
 
 
   // =========================================================================
@@ -445,24 +413,10 @@ const [focusLocation, setFocusLocation] = useState<{
             timestamp_utc: rf.timestamp ?? new Date().toISOString(),
           };
 
-          setDfDetections((prev) => {
-            const existing = prev[rf.system_id];
-            if (
-              existing &&
-              existing.doa_azimuth_deg === detection.doa_azimuth_deg &&
-              existing.power_dbm === detection.power_dbm &&
-              existing.latitude === detection.latitude &&
-              existing.longitude === detection.longitude
-            ) {
-              // Deduplicate identical packets to prevent 50Hz renders of the entire OperatorMapPage
-              existing.timestamp_utc = detection.timestamp_utc;
-              return prev;
-            }
-            return {
-              ...prev,
-              [rf.system_id]: detection,
-            };
-          });
+          setDfDetections((prev) => ({
+            ...prev,
+            [rf.system_id]: detection,
+          }));
         } catch {
           // Ignore malformed RF websocket frames.
         }
@@ -497,32 +451,6 @@ const [focusLocation, setFocusLocation] = useState<{
         rfWsRef.current = null;
       }
     };
-  }, []);
-
-  // =========================================================================
-  // DF STALENESS CLEANUP (Synchronized with DFContext 2-second timeout)
-  // =========================================================================
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setDfDetections((prev) => {
-        const now = Date.now();
-        let changed = false;
-        const next = { ...prev };
-
-        for (const [sid, detection] of Object.entries(next)) {
-          const lastTimestamp = new Date(detection.timestamp_utc).getTime();
-          // Match the 2000ms timeout from DFContext
-          if (now - lastTimestamp > 2000) {
-            delete next[sid];
-            changed = true;
-          }
-        }
-
-        return changed ? next : prev;
-      });
-    }, 1000);
-
-    return () => clearInterval(interval);
   }, []);
 
   useEffect(() => {
@@ -567,7 +495,7 @@ const [focusLocation, setFocusLocation] = useState<{
         }
       };
 
-      ws.onerror = () => { };
+      ws.onerror = () => {};
 
       ws.onclose = () => {
         assetsWsRef.current = null;
@@ -616,7 +544,7 @@ const [focusLocation, setFocusLocation] = useState<{
               prev.map(a => a.id === msg.alert.id ? msg.alert : a)
             );
           }
-        } catch { }
+        } catch {}
       };
 
       ws.onclose = () => {
@@ -626,11 +554,11 @@ const [focusLocation, setFocusLocation] = useState<{
             alertsReconnectRef.current = null;
             connect();
             load();
-
+            
           }, 3000);
         }
       };
-      ws.onerror = () => { };
+      ws.onerror = () => {};
     };
 
     connect();
@@ -950,7 +878,7 @@ const [focusLocation, setFocusLocation] = useState<{
     }
     return map;
   }, [assets]);
-
+  
   const assetsByType = useMemo(() => {
     const grouped = new Map<string, AssetRecord[]>();
     for (const asset of assets) {
@@ -996,65 +924,39 @@ const [focusLocation, setFocusLocation] = useState<{
     });
   }, [assets, assetTypeGroups, showAllAssets]);
 
-  const fencePaths = useMemo(() => {
-    return assets
-      .filter((a: any) => a.type === "ELECTRIC_FENCE")
-      .map((a) => {
-        const path = electricFencePathByAssetId[a.id];
-        if (!path || !path.ordered_points || path.ordered_points.length < 2) return null;
+  // const filteredAssets = useMemo(() => {
+  //   if (showAllAssets) {
+  //     return assets;
+  //   }
 
-        const status = electricFenceStatusByAssetId[a.id];
-        const online = !!status;
-        const state: "armed" | "disarmed" | "alarm" | "offline" = !online
-          ? "offline"
-          : status?.intr === 1
-          ? "alarm"
-          : status?.fence === 1
-          ? "armed"
-          : "disarmed";
+  //   const allowedTypes = new Set(selectedAssetTypes);
+  //   const allowedIds = new Set(selectedAssetIds);
+  //   return assets.filter((asset) => {
+  //     const typeKey = (asset.type ?? "UNKNOWN").toUpperCase();
+  //     return allowedTypes.has(typeKey) && allowedIds.has(asset.id);
+  //   });
+  // }, [assets, selectedAssetIds, selectedAssetTypes, showAllAssets]);
 
-        return {
-          assetId: a.id,
-          positions: path.ordered_points.map((p: any) => [p.lat, p.lon] as [number, number]),
-          state,
-        };
-      })
-      .filter((x): x is { assetId: string; positions: [number, number][]; state: "armed" | "disarmed" | "alarm" | "offline" } => x !== null);
-  }, [assets, electricFenceStatusByAssetId, electricFencePathByAssetId]);
-
-  const filteredAssets = useMemo(() => {
-    if (showAllAssets) {
-      return assets;
-    }
-
-    const allowedTypes = new Set(selectedAssetTypes);
-    const allowedIds = new Set(selectedAssetIds);
-    return assets.filter((asset) => {
-      const typeKey = (asset.type ?? "UNKNOWN").toUpperCase();
-      return allowedTypes.has(typeKey) && allowedIds.has(asset.id);
-    });
-  }, [assets, selectedAssetIds, selectedAssetTypes, showAllAssets]);
-
-  // Merge filtered non-vehicle assets with live vehicle assets for the tactical map.
-  // Deduplicate by id — vehicle assets from /vehicles/live take precedence over
-  // any stale entry that might exist in the /assets response.
-  const mapAssets = useMemo(() => {
-    const map = new Map<string, AssetRecord>();
-    // Static assets first (lower priority)
-    filteredAssets.forEach((a) => map.set(a.id, a));
-    // Live vehicle assets override (higher priority — fresher data)
-    vehicleAssets.forEach((a) => map.set(a.id, a));
-    return Array.from(map.values());
-  }, [filteredAssets, vehicleAssets]);
-  const mapAlerts = simulationMode
-    ? (simulationSnapshot?.alerts ?? [])
-    : alerts;
-  const mapSignals = simulationMode
-    ? (simulationSnapshot?.signals ?? [])
-    : signals;
-  const mapHeatCells = simulationMode
-    ? (simulationSnapshot?.heatCells ?? [])
-    : heatCells;
+  // // Merge filtered non-vehicle assets with live vehicle assets for the tactical map.
+  // // Deduplicate by id — vehicle assets from /vehicles/live take precedence over
+  // // any stale entry that might exist in the /assets response.
+  // const mapAssets = useMemo(() => {
+  //   const map = new Map<string, AssetRecord>();
+  //   // Static assets first (lower priority)
+  //   filteredAssets.forEach((a) => map.set(a.id, a));
+  //   // Live vehicle assets override (higher priority — fresher data)
+  //   vehicleAssets.forEach((a) => map.set(a.id, a));
+  //   return Array.from(map.values());
+  // }, [filteredAssets, vehicleAssets]);
+  // const mapAlerts = simulationMode
+  //   ? (simulationSnapshot?.alerts ?? [])
+  //   : alerts;
+  // const mapSignals = simulationMode
+  //   ? (simulationSnapshot?.signals ?? [])
+  //   : signals;
+  // const mapHeatCells = simulationMode
+  //   ? (simulationSnapshot?.heatCells ?? [])
+  //   : heatCells;
   const mapTriangulation = simulationMode
     ? (simulationSnapshot?.triangulation ?? null)
     : null;
@@ -1388,52 +1290,115 @@ const [focusLocation, setFocusLocation] = useState<{
 
   // FUNCTION 
 
-// const filteredAssets = (assets ?? []).filter((asset) => {
-//   const search = searchText.trim().toLowerCase();
+const filteredAssets = (assets ?? []).filter((asset) => {
+  const search = searchText.trim().toLowerCase();
 
-//   const matchesSearch =
-//     search === "" ||
-//     asset.name.toLowerCase().includes(search) ||
-//     (asset.type ?? "").toLowerCase().includes(search) ||
-//     asset.status.toLowerCase().includes(search);
+  const matchesSearch =
+    search === "" ||
+    asset.name.toLowerCase().includes(search) ||
+    (asset.type ?? "").toLowerCase().includes(search) ||
+    asset.status.toLowerCase().includes(search);
 
-//   const matchesType =
-//     selectedTypes.length === 0 ||
-//     selectedTypes.includes(asset.type ?? "");
+  const matchesType =
+    selectedTypes.length === 0 ||
+    selectedTypes.includes(asset.type ?? "");
 
-//   const matchesStatus =
-//     selectedStatuses.length === 0 ||
-//     selectedStatuses.includes(asset.status);
+  const matchesStatus =
+    selectedStatuses.length === 0 ||
+    selectedStatuses.includes(asset.status);
 
-//   const matchesLocation =
-//     !onlyLocatedAssets ||
-//     asset.location != null ||
-//     (
-//       asset.latitude !== undefined &&
-//       asset.longitude !== undefined
-//     );
+  const matchesLocation =
+    !onlyLocatedAssets ||
+    asset.location != null ||
+    (
+      asset.latitude !== undefined &&
+      asset.longitude !== undefined
+    );
 
-//   return (
-//     matchesSearch &&
-//     matchesType &&
-//     matchesStatus &&
-//     matchesLocation
-//   );
-// });
-
-
+  return (
+    matchesSearch &&
+    matchesType &&
+    matchesStatus &&
+    matchesLocation
+  );
+});
 
 
-  function setResetCounter(arg0: (v: any) => any) {
-    throw new Error("Function not implemented.");
+const handleAssetClick = useCallback(
+  (asset: any) => {
+    if (!asset?.id) {
+      return;
+    }
+
+    // Keep selected asset synchronized
+    setSelectedAssetId(String(asset.id));
+
+    const lat = Number(asset.latitude);
+    const lng = Number(asset.longitude);
+
+    // No valid coordinates = select only, don't fly
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng)
+    ) {
+      console.warn(
+        "[OPERATOR MAP] Asset has no valid coordinates:",
+        asset,
+      );
+
+      return;
+    }
+
+    // Tell MapView to fly to this asset
+    setFocusLocation({
+      lat,
+      lng,
+      zoom: 18,
+    });
+  },
+  [],
+);
+
+
+const handleAssetFlyTo = useCallback((asset: any) => {
+  if (!asset) {
+    return;
   }
+
+  const latitude = Number(asset.latitude);
+  const longitude = Number(asset.longitude);
+
+  if (
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude)
+  ) {
+    console.warn(
+      "Cannot fly to asset: invalid coordinates",
+      asset
+    );
+    return;
+  }
+
+  // Keep the selected asset in sync
+  setSelectedAssetId(String(asset.id));
+
+  // Trigger the existing map fly-to functionality
+  setFocusLocation({
+    lat: latitude,
+    lng: longitude,
+    zoom: 14,
+  });
+}, [setSelectedAssetId, setFocusLocation]);
+
+
 
   // =========================================================================
   // RENDER
   // =========================================================================
 
   return (
-    <PageContainer title="Operator Map">
+    <AppLayout>
+      <PageContainer title="Operator Map">
         {/* STATUS & ALERTS */}
         <div
           style={{
@@ -1598,10 +1563,10 @@ const [focusLocation, setFocusLocation] = useState<{
 
             <DFProvider>
               <MapView
-                assets={mapAssets}
-                alerts={mapAlerts}
-                signals={mapSignals}
-                heatCells={mapHeatCells}
+                assets={assets}
+                alerts={alerts}
+                signals={signals}
+                heatCells={heatCells}
                 tcpRecentMessages={tcpRecentMessages}
                 triangulation={mapTriangulation}
                 jammerLifecycleByAssetId={jammerLifecycleByAssetId}
@@ -1612,8 +1577,6 @@ const [focusLocation, setFocusLocation] = useState<{
                 mapHeight={OPERATOR_MAP_PANEL_HEIGHT}
                 geofencePolygons={geofencePolygons}
                 radarTracks={radarTracks}
-                fencePaths={fencePaths}
-                focusLocation={focusLocation}
               />
             </DFProvider>
           </div>
@@ -1675,31 +1638,17 @@ const [focusLocation, setFocusLocation] = useState<{
    
 
     {/* RIGHT DETAILS PANEL */}
-<AssetDetailsPanel
-    assets={filteredAssets}
-    selectedAssetId={selectedAssetId}
-    setSelectedAssetId={setSelectedAssetId}
-    nodeHealthList={nodeHealthList}
+  <AssetDetailsPanel
+      assets={filteredAssets}
+  selectedAssetId={selectedAssetId}
+  setSelectedAssetId={setSelectedAssetId}
+  onAssetClick={handleAssetFlyTo}
+  nodeHealthList={nodeHealthList}
     jammerLifecycleByAssetId={jammerLifecycleByAssetId}
     jammerTreeControlByAssetId={jammerTreeControlByAssetId}
     setJammerTreeControlField={setJammerTreeControlField}
     handleJammerToggle={handleJammerToggle}
-  onAssetClick={(asset) => {
-    if (!asset) {
-        setFocusLocation(null);
 
-        // Resume normal auto-follow
-        setResetCounter((v) => v + 1);
-
-        return;
-    }
-
-    setFocusLocation({
-        lat: Number(asset.latitude),
-        lng: Number(asset.longitude),
-        zoom: 18,
-    });
-}}
 />
   </div>
 )}
@@ -1707,5 +1656,6 @@ const [focusLocation, setFocusLocation] = useState<{
 
         </div>
       </PageContainer>
+    </AppLayout>
   );
 }
