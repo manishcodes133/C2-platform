@@ -6,6 +6,11 @@ export const useAlertSocket = () => {
   const addAlert = useAlertStore((s) => s.addAlert);
 
   useEffect(() => {
-    connectAlertSocket(addAlert);
-  }, []);
+    const socket = connectAlertSocket(addAlert);
+    return () => {
+      if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+        socket.close();
+      }
+    };
+  }, [addAlert]);
 };

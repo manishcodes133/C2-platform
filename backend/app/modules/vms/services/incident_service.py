@@ -149,6 +149,20 @@ class IncidentService:
                 camera_id=camera_id,
             )
             self.db.add(link)
+
+        # Link events
+        for event_id in data.event_ids:
+            link = VMSIncidentEvent(
+                incident_id=incident.id,
+                event_id=event_id,
+            )
+            self.db.add(link)
+
+        # Update extra_data with event and alert IDs
+        extra = dict(data.metadata)
+        extra["event_ids"] = [str(eid) for eid in data.event_ids]
+        extra["alert_ids"] = [str(eid) for eid in data.event_ids]
+        incident.extra_data = extra
         
         await self.db.commit()
         await self.db.refresh(incident)
@@ -364,6 +378,16 @@ class IncidentService:
         # this guard prevents response serialization from failing on drift.
         occurrence_count = incident.occurrence_count if incident.occurrence_count is not None else 1
         
+        # Extract event IDs safely from extra_data to avoid greenlet lazy load issues
+        event_ids_str = incident.extra_data.get("event_ids", []) if incident.extra_data else []
+        event_ids = []
+        import uuid
+        for eid in event_ids_str:
+            try:
+                event_ids.append(uuid.UUID(eid))
+            except (ValueError, TypeError):
+                pass
+
         return IncidentResponse(
             id=incident.id,
             title=incident.title,
@@ -378,6 +402,7 @@ class IncidentService:
             created_by=incident.created_by,
             created_by_name=created_by_name,
             camera_ids=camera_ids,
+            event_ids=event_ids,
             metadata=incident.extra_data or {},
             incident_number=getattr(incident, "incident_number", None),
             occurrence_count=occurrence_count,

@@ -60,23 +60,79 @@ class MQTTMessageParser:
             logger.debug(f"Payload on '{topic}' is not valid JSON. Preserving as raw string.")
             raw_dict = {"content": raw_str}
 
+        # Helper to extract values checking multiple common keys (camelCase, snake_case, etc.)
+        def get_any_key(d: dict, keys: list) -> Any:
+            for k in keys:
+                if k in d:
+                    return d[k]
+            return None
+
         # 4. Extract common alert elements with safe fallbacks
-        event_id = str(raw_dict.get("event_id") or raw_dict.get("id") or "") or None
-        camera_id = str(raw_dict.get("camera_id") or raw_dict.get("cam_id") or "") or None
-        camera_name = str(raw_dict.get("camera_name") or raw_dict.get("cam_name") or "") or None
-        alert_type = str(raw_dict.get("alert_type") or raw_dict.get("type") or raw_dict.get("event_type") or "mqtt_alert")
-        severity = str(raw_dict.get("severity") or raw_dict.get("level") or "MEDIUM").upper()
-        title = str(raw_dict.get("title") or raw_dict.get("subject") or f"MQTT Alert on {topic}")
-        description = str(raw_dict.get("description") or raw_dict.get("message") or raw_dict.get("text") or raw_str)
-        timestamp = str(raw_dict.get("timestamp") or raw_dict.get("time") or "") or None
+        event_id = str(get_any_key(raw_dict, ["event_id", "eventId", "id"]) or "") or None
+        camera_id = str(get_any_key(raw_dict, ["camera_id", "cameraId", "cam_id", "camId", "mappingCameraIds"]) or "") or None
+        camera_name = str(get_any_key(raw_dict, ["camera_name", "cameraName", "cam_name", "camName"]) or "") or None
+        alert_type = str(get_any_key(raw_dict, ["alert_type", "alertType", "type", "event_type", "eventType"]) or "mqtt_alert")
+        severity = str(get_any_key(raw_dict, ["severity", "level"]) or "MEDIUM").upper()
+        title = str(get_any_key(raw_dict, ["title", "subject"]) or f"MQTT Alert on {topic}")
+        description = str(get_any_key(raw_dict, ["description", "message", "text"]) or raw_str)
+        timestamp = str(get_any_key(raw_dict, ["alert_time", "alertTime", "timestamp", "time"]) or "") or None
 
         # Phase 2 event fields
-        event_name = str(raw_dict.get("event_name") or raw_dict.get("event") or "") or None
-        task_name = str(raw_dict.get("task_name") or raw_dict.get("task") or "") or None
-        object_type = str(raw_dict.get("object_type") or raw_dict.get("object") or "") or None
-        zone_id = str(raw_dict.get("zone_id") or raw_dict.get("zone") or "") or None
-        snapshot_url = str(raw_dict.get("snapshot_url") or raw_dict.get("snapshot") or "") or None
-        playback_url = str(raw_dict.get("playback_url") or raw_dict.get("playback") or "") or None
+        event_name = str(get_any_key(raw_dict, ["event_name", "eventName", "event"]) or "") or None
+        task_name = str(get_any_key(raw_dict, ["task_name", "taskName", "task"]) or "") or None
+        object_type = str(get_any_key(raw_dict, ["object_type", "objectType", "object"]) or "") or None
+        zone_id = str(get_any_key(raw_dict, ["zone_id", "zoneId", "zone"]) or "") or None
+        snapshot_url = str(get_any_key(raw_dict, ["snapshot_url", "snapshotUrl", "snapshot", "snapshotApacheUrl"]) or "") or None
+        playback_url = str(get_any_key(raw_dict, ["playback_url", "playbackUrl", "playback", "apachePlayBackUrl"]) or "") or None
+        device_ip = str(get_any_key(raw_dict, ["device_ip", "deviceIp", "ip"]) or "") or None
+        event_value = str(get_any_key(raw_dict, ["event_value", "eventValue", "value"]) or "") or None
+
+        # Normalization helper for metadata values
+        def normalize_metadata_value(val: Any) -> Any:
+            if isinstance(val, str):
+                val_stripped = val.strip()
+                if val_stripped.lower() == "true":
+                    return True
+                if val_stripped.lower() == "false":
+                    return False
+            return val
+
+        ENVELOPE_KEYS = {
+            "camera_id", "cameraId", "cam_id", "camId", "mappingCameraIds",
+            "camera_name", "cameraName", "cam_name", "camName",
+            "event_name", "eventName", "event",
+            "alert_type", "alertType", "type", "event_type", "eventType",
+            "task_name", "taskName", "task",
+            "alert_time", "alertTime", "timestamp", "time",
+            "severity", "level",
+            "device_ip", "deviceIp", "ip",
+            "zone_id", "zoneId", "zone",
+            "message", "description", "text",
+            "event_value", "eventValue", "value",
+            "recNo", "rec_no",
+            "acknowledgementRequired", "acknowledgement_required",
+            "acknowledgedByUserId", "acknowledged_by_user_id",
+            "snapshot", "snapshotApacheUrl", "snapshot_url", "snapshotUrl",
+            "apachePlayBackUrl", "playback_url", "playbackUrl",
+            "VMSServerUniqueId", "vms_server_unique_id",
+            "VMSServerName", "vms_server_name",
+            "ClientIds", "client_ids",
+            "properties", "event_id", "id", "raw_payload", "raw_data", "metadata"
+        }
+
+        # Extract event-specific metadata dynamically (preserving null/empty values where appropriate)
+        metadata_dict = {}
+        for key, val in raw_dict.items():
+            if key not in ENVELOPE_KEYS:
+                metadata_dict[key] = normalize_metadata_value(val)
+
+        properties = raw_dict.get("properties")
+        if isinstance(properties, dict):
+            for key, val in properties.items():
+                if key not in ENVELOPE_KEYS:
+                    metadata_dict[key] = normalize_metadata_value(val)
+
+        raw_payload_dict = dict(raw_dict)
 
         # 5. Build model kwargs to merge raw dict with extracted fields, resolving duplicates
         model_kwargs = dict(raw_dict)
@@ -95,6 +151,10 @@ class MQTTMessageParser:
             "zone_id": zone_id,
             "snapshot_url": snapshot_url,
             "playback_url": playback_url,
+            "device_ip": device_ip,
+            "event_value": event_value,
+            "i2v_metadata": metadata_dict,
+            "raw_payload_data": raw_payload_dict,
             "raw_payload": raw_str,
             "raw_data": raw_dict,
             "metadata": metadata,

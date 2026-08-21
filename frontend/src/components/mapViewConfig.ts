@@ -64,6 +64,7 @@ export const ASSET_TYPE_SETTINGS: Record<string, AssetTypeSettings> = {
   SENSOR: { label: "Sensor", symbol: "S", shape: "circle", markerColor: "#16a34a", markerSize: 30 },
   DIRECTION_FINDER: { label: "Direction Finder", symbol: "DF", shape: "shield", markerColor: "#2563eb", markerSize: 34 },
   JAMMER: { label: "Jammer", symbol: "J", shape: "circle", markerColor: "#ca8a04", markerSize: 32 },
+  CAMERA: { label: "Camera", symbol: "CA", shape: "circle", markerColor: "#4E5D4A", markerSize: 32 },
   // Vehicle types
   VEHICLE_ARMORED: { label: "Armored", symbol: "AR", shape: "square", markerColor: "#22C55E", markerSize: 30 },
   VEHICLE_PATROL:  { label: "Patrol",  symbol: "PT", shape: "circle", markerColor: "#22C55E", markerSize: 28 },
@@ -80,6 +81,7 @@ export const ASSET_TYPE_ORDER = [
   "SENSOR",
   "DIRECTION_FINDER",
   "JAMMER",
+  "CAMERA",
   "VEHICLE_ARMORED",
   "VEHICLE_PATROL",
   "VEHICLE_TRUCK",

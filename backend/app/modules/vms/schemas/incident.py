@@ -20,6 +20,7 @@ class IncidentCreate(BaseModel):
     location: Optional[str] = None
     assigned_to: Optional[UUID] = None
     camera_ids: list[UUID] = Field(default_factory=list)
+    event_ids: list[UUID] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -54,6 +55,7 @@ class IncidentResponse(BaseModel):
     created_by: Optional[UUID] = None
     created_by_name: Optional[str] = None
     camera_ids: list[UUID] = Field(default_factory=list)
+    event_ids: list[UUID] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
     
     # Correlation engine columns

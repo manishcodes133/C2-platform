@@ -80,6 +80,61 @@ function sanitize(value: string | null | undefined): string | null {
  *
  * @returns A meaningful, operator-safe title string.
  */
+/**
+ * Formats camelCase/PascalCase/snake_case raw keys into user-friendly labels.
+ * E.g., PlateNumber -> Plate Number, wrong_direction -> Wrong Direction
+ */
+export function formatLabel(key: string): string {
+  let result = key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
+    .replace(/_/g, ' ')
+    .trim();
+
+  return result
+    .split(/\s+/)
+    .map(word => {
+      const upper = word.toUpperCase();
+      if (["ID", "VMS", "IP", "ANPR", "URL", "VM"].includes(upper)) {
+        return upper;
+      }
+      return word.charAt(0).toUpperCase() + word.slice(1);
+    })
+    .join(" ");
+}
+
+/**
+ * Automatically cleans up and normalizes raw alert types/titles.
+ * E.g., ANPR -> ANPR Detected, DANGEROUS_DRIVING -> Dangerous Driving
+ */
+export function formatAlertTitle(value: string | null | undefined): string {
+  if (!value) return "Camera Alert";
+
+  if (isTransportIdentifier(value)) {
+    return "Camera Alert";
+  }
+
+  let cleanValue = value
+    .replace(/_DETECTED$/i, '')
+    .replace(/_DETECTION$/i, '')
+    .replace(/_EVENT$/i, '')
+    .replace(/_ALERT$/i, '')
+    .replace(/\s+DETECTED$/i, '')
+    .replace(/\s+DETECTION$/i, '')
+    .replace(/\s+EVENT$/i, '')
+    .replace(/\s+ALERT$/i, '')
+    .trim();
+
+  let label = formatLabel(cleanValue);
+
+  // If single word, append "Detected"
+  if (!label.includes(" ")) {
+    return `${label} Detected`;
+  }
+
+  return label;
+}
+
 export function resolveAlertTitle(alert: {
   eventName?: string | null;
   alertType?: string | null;
@@ -92,19 +147,19 @@ export function resolveAlertTitle(alert: {
 }): string {
   // 1. eventName / alert_name
   const fromEventName = sanitize(alert.eventName) ?? sanitize(alert.alert_name);
-  if (fromEventName) return fromEventName;
+  if (fromEventName) return formatAlertTitle(fromEventName);
 
   // 2. alertType / alert_type  (skip pure transport tokens)
   const fromAlertType = sanitize(alert.alertType) ?? sanitize(alert.alert_type);
-  if (fromAlertType) return fromAlertType;
+  if (fromAlertType) return formatAlertTitle(fromAlertType);
 
   // 3. pre-composed title field (if it's not a transport token)
   const fromTitle = sanitize(alert.title);
-  if (fromTitle) return fromTitle;
+  if (fromTitle) return formatAlertTitle(fromTitle);
 
   // 4. raw type field (if it's not a transport token)
   const fromType = sanitize(alert.type);
-  if (fromType) return fromType;
+  if (fromType) return formatAlertTitle(fromType);
 
   // 5. message / description (truncated to 80 chars so it stays readable)
   const rawMessage = alert.message ?? alert.description;

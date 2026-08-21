@@ -41,8 +41,20 @@ class MQTTService:
         logger.info(f"MQTT Callback: processing event {payload.event_id or 'unknown'} on topic {payload.metadata.topic}")
 
         async with AsyncSessionLocal() as session:
+            # 0. Duplicate Prevention / Idempotency
+            if payload.event_id:
+                from app.modules.vms.models import VMSCameraEvent
+                result = await session.execute(
+                    select(VMSCameraEvent).where(VMSCameraEvent.provider_event_id == payload.event_id)
+                )
+                existing_event = result.scalar_one_or_none()
+                if existing_event:
+                    logger.warning(f"[VMS EVENT] Duplicate event skipped\nprovider=i2v\nprovider_event_id={payload.event_id}")
+                    return
+
             # 1. Resolve camera by UUID or provider identity / name
             camera_uuid = None
+            asset_id = None
             lat = None
             lon = None
             camera = None
@@ -75,10 +87,22 @@ class MQTTService:
                 )
                 camera = result.scalar_one_or_none()
 
+            camera_name = payload.camera_name or payload.camera_id or "unknown"
+            provider_camera_id = payload.camera_id or "unknown"
+
             if camera:
                 camera_uuid = camera.id
+                asset_id = camera.asset_id
+                camera_name = camera.name
                 lat = camera.lat
                 lon = camera.lon
+            else:
+                logger.warning(
+                    f"[VMS EVENT] Camera mapping failed\n"
+                    f"provider=i2v\n"
+                    f"provider_camera_id={provider_camera_id}\n"
+                    f"camera_name={camera_name}"
+                )
 
             # 2. Parse timestamp with UTC fallback
             parsed_ts = None
@@ -90,44 +114,88 @@ class MQTTService:
             if not parsed_ts:
                 parsed_ts = datetime.now(timezone.utc)
 
-            # 3. Reconstruct preservation payload dict (Phase 2 attributes)
-            event_payload_dict = {
-                "event_id": payload.event_id,
-                "camera_id": payload.camera_id,
-                "camera_name": payload.camera_name,
-                "event_name": payload.event_name,
-                "task_name": payload.task_name,
-                "alert_type": payload.alert_type,
-                "severity": payload.severity,
-                "timestamp": payload.timestamp,
-                "object_type": payload.object_type,
-                "zone_id": payload.zone_id,
-                "snapshot_url": payload.snapshot_url,
-                "playback_url": payload.playback_url,
-                "raw_payload": payload.raw_payload,
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            }
-            # Append other dynamic JSON attributes
-            event_payload_dict.update({
-                k: v for k, v in payload.raw_data.items()
-                if k not in event_payload_dict
-            })
-
             # Normalize severity for schema compatibility
             sev = (payload.severity or "medium").lower()
             if sev not in ("critical", "high", "medium", "low", "info"):
                 sev = "medium"
 
-            # 4. Save to camera events database
-            # 4. Save to camera events database
+            # 3. Normalize event type (business and event types)
+            business_alert_type = "CAMERA_ALERT"
+            
+            raw_event = payload.event_name or ""
+            if "Crowd Detected" in raw_event or raw_event.strip().upper() == "CROWD_DETECTED":
+                event_type = "CROWD_DETECTED"
+            elif "Intrusion" in raw_event or raw_event.strip().upper() == "INTRUSION_DETECTED":
+                event_type = "INTRUSION_DETECTED"
+            elif "ANPR" in raw_event or raw_event.strip().upper() == "ANPR_DETECTED":
+                event_type = "ANPR_DETECTED"
+            elif "Line Crossing" in raw_event or raw_event.strip().upper() == "LINE_CROSSING":
+                event_type = "LINE_CROSSING"
+            elif "Motion" in raw_event or raw_event.strip().upper() == "MOTION_DETECTED":
+                event_type = "MOTION_DETECTED"
+            elif raw_event:
+                event_type = raw_event.strip().upper().replace(" ", "_")
+            else:
+                event_type = "CAMERA_EVENT"
+
+            # 4. Generate Title and Message
+            if payload.event_name:
+                title = f"Camera Alert - {payload.event_name}"
+            else:
+                title = "Camera Alert"
+
+            msg_parts = [
+                f"Camera: {camera_name}",
+                f"Camera ID: {provider_camera_id}"
+            ]
+            if payload.event_name:
+                msg_parts.append(f"Event: {payload.event_name}")
+            if payload.task_name:
+                msg_parts.append(f"Task: {payload.task_name}")
+            msg_parts.append(f"Severity: {sev.upper()}")
+            message = "\n".join(msg_parts)
+
+            # 5. Reconstruct preservation payload dict as the generic normalized envelope
+            event_payload_dict = {
+                "source": "i2v",
+                "topic": payload.metadata.topic,
+                "camera_id": payload.camera_id or (str(camera_uuid) if camera_uuid else None),
+                "camera_name": camera_name,
+                "event_name": payload.event_name,
+                "alert_type": payload.alert_type,
+                "task_name": payload.task_name,
+                "alert_time": payload.timestamp or datetime.now(timezone.utc).isoformat(),
+                "severity": payload.severity,
+                "device_ip": payload.device_ip,
+                "zone_id": payload.zone_id,
+                "message": payload.description,
+                "event_value": payload.event_value,
+                "metadata": payload.i2v_metadata,
+                "raw_payload": payload.raw_payload_data,
+            }
+
+            # Log VMS Event normalization
+            logger.info(
+                f"[VMS EVENT]\n"
+                f"transport=MQTT\n"
+                f"provider=i2v\n"
+                f"provider_camera_id={provider_camera_id}\n"
+                f"camera_id={camera_uuid or 'unknown'}\n"
+                f"camera_name=\"{camera_name}\"\n"
+                f"alert_type={business_alert_type}\n"
+                f"event_type={event_type}\n"
+                f"severity={sev.upper()}"
+            )
+
+            # 6. Save to camera events database
             created_event = None
             try:
                 event_create = EventCreate(
                     camera_id=camera_uuid,
-                    event_type=payload.alert_type or "mqtt_alert",
+                    event_type=event_type,
                     severity=sev,
-                    title=payload.title or f"MQTT Alert on {payload.metadata.topic}",
-                    message=payload.description or f"MQTT Alert from camera {payload.camera_id or 'unknown'}",
+                    title=title,
+                    message=message,
                     timestamp=parsed_ts,
                     provider_event_id=payload.event_id,
                     payload=event_payload_dict,
@@ -135,45 +203,34 @@ class MQTTService:
 
                 event_service = EventService(session)
                 created_event = await event_service.create_event(event_create)
-                logger.info(f"VMS Camera Event saved for camera {payload.camera_id or 'unknown'}")
+                logger.info(f"VMS Camera Event saved for camera {provider_camera_id}")
             except Exception as exc:
                 logger.error(f"Failed to persist camera event to DB: {exc}", exc_info=True)
 
-            # 5. Call existing AlertService to trigger system alert & websockets
+            # 7. Call existing AlertService to trigger system alert & websockets
             alert_data = None
             try:
+                other_metadata = dict(event_payload_dict)
+                other_metadata.update({
+                    "source": "VMS CAMERA",
+                    "transport": "MQTT",
+                    "provider": "i2v",
+                    "provider_camera_id": provider_camera_id,
+                })
                 alert_data = await create_module_alert(
                     db=session,
-                    alert_name=payload.title or f"MQTT Alert on {payload.metadata.topic}",
-                    alert_type=(payload.alert_type or "MQTT_ALERT").upper(),
-                    severity=payload.severity or "MEDIUM",
-                    description=payload.description or f"MQTT VMS alert from camera {payload.camera_id or 'unknown'}",
+                    alert_name=title,
+                    alert_type=business_alert_type,
+                    severity=sev.upper(),
+                    description=message,
                     latitude=lat,
                     longitude=lon,
+                    asset_id=asset_id,
+                    other=other_metadata,
                 )
                 logger.info(f"System alert successfully generated via AlertService.")
             except Exception as exc:
                 logger.error(f"Failed to raise system alert via AlertService: {exc}", exc_info=True)
-
-            # 6. Correlate alert and event into an Incident
-            if created_event and alert_data:
-                try:
-                    from app.modules.vms.services.incident_service import IncidentService
-                    incident_service = IncidentService(session)
-                    await incident_service.correlate_event(
-                        event_id=created_event.id,
-                        alert_id=uuid.UUID(alert_data["id"]) if isinstance(alert_data.get("id"), str) else alert_data.get("id"),
-                        alert_type=payload.alert_type or "mqtt_alert",
-                        severity=sev.upper(),
-                        title=payload.title or f"Correlated Incident: {payload.alert_type or 'VMS Alert'}",
-                        description=payload.description or f"Auto-generated incident grouping alerts on topic '{payload.metadata.topic}'",
-                        camera_id=camera_uuid,
-                        parsed_ts=parsed_ts,
-                        topic=payload.metadata.topic,
-                        zone_id=payload.zone_id,
-                    )
-                except Exception as exc:
-                    logger.error(f"Incident correlation failed: {exc}", exc_info=True)
 
     async def start(self) -> None:
         """Start background subscriber client."""

@@ -90,6 +90,7 @@ export default function CameraTile({
   alertCount = 0,
   incidentCount = 0,
   incidentSeverity,
+  isSelected = false,
 }: {
   camera: VMSCamera;
   onDoubleClick: () => void;
@@ -101,6 +102,7 @@ export default function CameraTile({
   alertCount?: number;
   incidentCount?: number;
   incidentSeverity?: string;
+  isSelected?: boolean;
 }) {
   const { theme } = useTheme();
   const [hover, setHover] = useState(false);
@@ -123,6 +125,12 @@ export default function CameraTile({
       document.removeEventListener("fullscreenchange", handleFullscreenChange);
     };
   }, []);
+
+  useEffect(() => {
+    if (isSelected && tileRef.current) {
+      tileRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [isSelected]);
 
   const toggleFullscreen = useCallback(() => {
     if (!tileRef.current) return;
@@ -204,7 +212,9 @@ export default function CameraTile({
         background: "#0a1520",
         borderRadius: 8,
         overflow: "hidden",
-        border: hasActiveIncident
+        border: isSelected
+          ? "2px solid #00E5FF"
+          : hasActiveIncident
           ? `2px solid ${severityColor}`
           : isPriority
           ? "1px solid #FFB020"
@@ -212,12 +222,14 @@ export default function CameraTile({
         position: "relative",
         aspectRatio: isFullscreen ? undefined : "16/9",
         cursor: "pointer",
-        boxShadow: hasActiveIncident
+        boxShadow: isSelected
+          ? "0 0 16px rgba(0, 229, 255, 0.6)"
+          : hasActiveIncident
           ? `0 0 16px ${severityColor}40`
           : isPriority
           ? "0 0 12px rgba(255,176,32,0.25)"
           : undefined,
-        transition: "border-color 0.3s ease",
+        transition: "all 0.3s ease",
       }}
     >
       {/* ── Severity left-strip (active incidents only) ── */}
