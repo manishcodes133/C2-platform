@@ -35,6 +35,8 @@ import RFHeatmap from "./RFHeatmap";
 import "leaflet-ellipse";
 // import  {MapFlyTo} from "./mapFlyTo"
 
+import MapFlyTo from "./MapFlyTo";
+
 import {
   ASSET_TYPE_ORDER,
   ASSET_TYPE_SETTINGS,
@@ -129,8 +131,6 @@ import { processActiveIntersections } from "../features/df-intelligence/services
 import { RADAR_COLORS } from "../features/anti-drone/radar/useMultiRadar";
 
 import AssetMapFilterSidebar from "./AssetMapFilterSidebar";
-import MapFlyTo from "./mapFlyTo";
-import mapFlyTo from "./mapFlyTo";
 
 
 
@@ -1691,39 +1691,6 @@ const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
   const [radius, setRadius] = useState("");
- // ADD THIS
-  const [flyToAsset, setFlyToAsset] =
-    useState<any | null>(null);
-
-
-    const handleAssetFlyTo = useCallback((asset: any) => {
-  if (!asset) {
-    return;
-  }
-
-  const latitude = Number(asset.latitude);
-  const longitude = Number(asset.longitude);
-
-  if (
-    !Number.isFinite(latitude) ||
-    !Number.isFinite(longitude)
-  ) {
-    console.warn(
-      "Cannot fly to asset: invalid coordinates",
-      asset
-    );
-
-    return;
-  }
-
-  setSelectedAsset(asset);
-
-  setFlyToAsset({
-    ...asset,
-    latitude,
-    longitude,
-  });
-}, []);
 
   const { latestBySystem: globalLatestBySystem, filteredLatestBySystem, systemIds, selectedSystems } = useDFContext();
   const latestBySystem = isDfIntelligence ? filteredLatestBySystem : globalLatestBySystem;
@@ -1774,6 +1741,8 @@ const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
   // const [searchText, setSearchText] = useState("");
 
   const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
+
+
 
 
 const handleAssetClick = useCallback((asset: any) => {
@@ -2865,6 +2834,7 @@ const handleAssetClick = useCallback((asset: any) => {
   ]);
 
 
+  
 
   const setJammerControlField = useCallback(
     (assetId: string, field: keyof JammerPopupControlState, value: string) => {
@@ -4366,7 +4336,8 @@ const handleAssetClick = useCallback((asset: any) => {
     setRadius={setRadius}
   />
 
-<MapFlyToAsset asset={flyToAsset} />
+<MapFlyTo location={focusLocation} />
+
         <RFHeatmap
           points={heatPoints}
         />

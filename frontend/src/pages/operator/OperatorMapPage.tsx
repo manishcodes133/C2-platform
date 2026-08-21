@@ -1360,36 +1360,32 @@ const handleAssetClick = useCallback(
 );
 
 
-const handleAssetFlyTo = useCallback((asset: any) => {
+const handleAssetFlyTo = (asset: any) => {
   if (!asset) {
     return;
   }
 
-  const latitude = Number(asset.latitude);
-  const longitude = Number(asset.longitude);
+  const lat = Number(asset.latitude);
+  const lng = Number(asset.longitude);
 
   if (
-    !Number.isFinite(latitude) ||
-    !Number.isFinite(longitude)
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng)
   ) {
     console.warn(
-      "Cannot fly to asset: invalid coordinates",
-      asset
+      "Cannot fly to asset. Invalid coordinates:",
+      asset,
     );
+
     return;
   }
 
-  // Keep the selected asset in sync
-  setSelectedAssetId(String(asset.id));
-
-  // Trigger the existing map fly-to functionality
   setFocusLocation({
-    lat: latitude,
-    lng: longitude,
-    zoom: 14,
+    lat,
+    lng,
+    zoom: 18,
   });
-}, [setSelectedAssetId, setFocusLocation]);
-
+};
 
 
   // =========================================================================
@@ -1638,17 +1634,16 @@ const handleAssetFlyTo = useCallback((asset: any) => {
    
 
     {/* RIGHT DETAILS PANEL */}
-  <AssetDetailsPanel
-      assets={filteredAssets}
+<AssetDetailsPanel
+  assets={filteredAssets}
   selectedAssetId={selectedAssetId}
   setSelectedAssetId={setSelectedAssetId}
   onAssetClick={handleAssetFlyTo}
   nodeHealthList={nodeHealthList}
-    jammerLifecycleByAssetId={jammerLifecycleByAssetId}
-    jammerTreeControlByAssetId={jammerTreeControlByAssetId}
-    setJammerTreeControlField={setJammerTreeControlField}
-    handleJammerToggle={handleJammerToggle}
-
+  jammerLifecycleByAssetId={jammerLifecycleByAssetId}
+  jammerTreeControlByAssetId={jammerTreeControlByAssetId}
+  setJammerTreeControlField={setJammerTreeControlField}
+  handleJammerToggle={handleJammerToggle}
 />
   </div>
 )}

@@ -34,6 +34,12 @@ export default function MapFlyTo({
       return;
     }
 
+    console.log("[MapFlyTo] Flying to:", {
+      lat,
+      lng,
+      zoom,
+    });
+
     map.flyTo(
       [lat, lng],
       zoom,
