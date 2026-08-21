@@ -33,6 +33,9 @@ import type { CoveragePoint } from "../api/planning";
 import { useTheme } from "../context/ThemeContext";
 import RFHeatmap from "./RFHeatmap";
 import "leaflet-ellipse";
+// import  {MapFlyTo} from "./mapFlyTo"
+
+import MapFlyTo from "./MapFlyTo";
 
 import {
   ASSET_TYPE_ORDER,
@@ -328,6 +331,92 @@ function MapCenterController({
   return null;
 }
 
+interface MapFlyToAssetProps {
+  asset: any | null;
+}
+
+function MapFlyToAsset({ asset }: MapFlyToAssetProps) {
+  const map = useMap();
+
+  useEffect(() => {
+    if (!asset) {
+      return;
+    }
+
+    const lat = Number(asset.latitude);
+    const lng = Number(asset.longitude);
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      console.warn("FlyTo skipped: invalid coordinates", {
+        asset,
+        lat,
+        lng,
+      });
+      return;
+    }
+
+    // Make sure Leaflet has the latest container size
+    map.invalidateSize();
+
+    // Fly directly to the selected asset
+    map.flyTo(
+      [lat, lng],
+      14,
+      {
+        animate: true,
+        duration: 1.2,
+        easeLinearity: 0.25,
+      }
+    );
+  }, [
+    asset?.id,
+    asset?.latitude,
+    asset?.longitude,
+    map,
+  ]);
+
+  return null;
+}
+
+
+function MapLocationClickHandler({
+  setLatitude,
+  setLongitude,
+  setRadius,
+}: {
+  setLatitude: React.Dispatch<
+    React.SetStateAction<string>
+  >;
+
+  setLongitude: React.Dispatch<
+    React.SetStateAction<string>
+  >;
+
+  setRadius: React.Dispatch<
+    React.SetStateAction<string>
+  >;
+}) {
+  useMapEvents({
+    click(event) {
+      const lat = event.latlng.lat;
+      const lng = event.latlng.lng;
+
+      // Automatically fill coordinates
+      setLatitude(lat.toFixed(6));
+      setLongitude(lng.toFixed(6));
+
+      // Default radius = 5 KM only when empty
+      setRadius((currentRadius) =>
+        currentRadius.trim() === ""
+          ? "5"
+          : currentRadius
+      );
+    },
+  });
+
+  return null;
+}
+
 function MousePositionTracker({
   onPositionChange,
 }: {
@@ -548,6 +637,14 @@ function DrawMeasureControl({
         return;
       }
 
+
+      const [mapFlyTo, setMapFlyTo] =
+  useState<{
+    lat: number;
+    lng: number;
+    zoom?: number;
+  } | null>(null);
+  
       const drawToolbar = (drawControl as any)._toolbars?.draw;
       const polygonHandler = drawToolbar?._modes?.polygon?.handler;
       const polylineHandler = drawToolbar?._modes?.polyline?.handler;
@@ -1590,7 +1687,7 @@ export default function MapView({
   hideToolbar = false,
 }: Props) {
 
-
+const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
   const [radius, setRadius] = useState("");
@@ -1647,6 +1744,29 @@ export default function MapView({
 
 
 
+
+const handleAssetClick = useCallback((asset: any) => {
+  if (!asset) {
+    return;
+  }
+
+  const latitude = Number(asset.latitude);
+  const longitude = Number(asset.longitude);
+
+  if (
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude)
+  ) {
+    setSelectedAsset(asset);
+    return;
+  }
+
+  setSelectedAsset({
+    ...asset,
+    latitude,
+    longitude,
+  });
+}, []);
 
 
 
@@ -2714,6 +2834,7 @@ export default function MapView({
   ]);
 
 
+  
 
   const setJammerControlField = useCallback(
     (assetId: string, field: keyof JammerPopupControlState, value: string) => {
@@ -4209,6 +4330,14 @@ export default function MapView({
         style={{ height: "100%", width: "100%" }}
       >
 
+          <MapLocationClickHandler
+    setLatitude={setLatitude}
+    setLongitude={setLongitude}
+    setRadius={setRadius}
+  />
+
+<MapFlyTo location={focusLocation} />
+
         <RFHeatmap
           points={heatPoints}
         />
@@ -4264,6 +4393,10 @@ export default function MapView({
               tileload: handleBaseMapTileLoad,
             }}
           />
+
+
+          
+
 
           // <DFLines stations={stations} systemIds={systemIds} />
         )}
