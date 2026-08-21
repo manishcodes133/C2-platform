@@ -70,11 +70,11 @@ function loadLogoDataUrl(): Promise<string | null> {
 function addWatermark(doc: any, pageWidth: number, pageHeight: number) {
   // jsPDF works in mm; PDF stream operators work in pt (1mm = 72/25.4 pt)
   const mmToPt = 72 / 25.4;
-  const cxPt   = (pageWidth  / 2) * mmToPt;
-  const cyPt   = (pageHeight / 2) * mmToPt;
+  const cxPt = (pageWidth / 2) * mmToPt;
+  const cyPt = (pageHeight / 2) * mmToPt;
 
   // Rotation angle: 45° CCW
-  const rad  = 45 * (Math.PI / 180);
+  const rad = 45 * (Math.PI / 180);
   const cosA = Math.cos(rad);   //  0.7071
   const sinA = Math.sin(rad);   //  0.7071
 
@@ -183,7 +183,7 @@ export async function exportPDF(records: TelecomRecord[], filename = "telecom_in
 
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
 
-  const pageWidth  = doc.internal.pageSize.getWidth();
+  const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
 
   // Load logo once (cached after first call)
@@ -208,10 +208,10 @@ export async function exportPDF(records: TelecomRecord[], filename = "telecom_in
       r.fake ? "YES" : "No",
       r.silentCallType,
     ]),
-    styles:              { fontSize: 8, cellPadding: 2 },
-    headStyles:          { fillColor: [17, 193, 202], textColor: [255, 255, 255], fontStyle: "bold" },
-    alternateRowStyles:  { fillColor: [245, 248, 255] },
-    margin:              { top: 29 },   // keep table below header on every page
+    styles: { fontSize: 8, cellPadding: 2 },
+    headStyles: { fillColor: [17, 193, 202], textColor: [255, 255, 255], fontStyle: "bold" },
+    alternateRowStyles: { fillColor: [245, 248, 255] },
+    margin: { top: 29 },   // keep table below header on every page
 
     // ── This fires for EVERY page (including page 1) ──────────────────────
     didDrawPage: () => {
@@ -283,10 +283,10 @@ export async function exportAnalyticsPDF(
   filename = "telecom_analytics_report.pdf",
 ) {
   const { jsPDF } = await import("jspdf");
-  const autoTable  = (await import("jspdf-autotable")).default;
+  const autoTable = (await import("jspdf-autotable")).default;
 
-  const doc        = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-  const pageWidth  = doc.internal.pageSize.getWidth();
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const logoDataUrl = await loadLogoDataUrl();
 
@@ -310,9 +310,9 @@ export async function exportAnalyticsPDF(
         `Generated: ${new Date().toLocaleString("en-IN")}`,
         `Records: ${payload.recordCount}`,
       ];
-      if (payload.msisdn)  meta.push(`MSISDN: ${payload.msisdn}`);
+      if (payload.msisdn) meta.push(`MSISDN: ${payload.msisdn}`);
       if (payload.dateFrom) meta.push(`From: ${payload.dateFrom}`);
-      if (payload.dateTo)   meta.push(`To: ${payload.dateTo}`);
+      if (payload.dateTo) meta.push(`To: ${payload.dateTo}`);
       doc.text(meta.join("  |  "), tx, 19);
     }
 
@@ -377,11 +377,11 @@ export async function exportAnalyticsPDF(
   const kpiBoxW = (pageWidth - 28 - 16) / 5;
   const kpiBoxH = 18;
   const kpiItems: [string, string, [number, number, number]][] = [
-    ["TOTAL CALLS",    String(payload.totalCalls),                    [59, 130, 246]],
-    ["TOTAL SMS",      String(payload.totalSMS),                      [17, 193, 202]],
-    ["UNIQUE CONTACTS",String(payload.uniqueContacts),                [34, 197, 94]],
-    ["SUSPICIOUS",     String(payload.suspiciousCount),               [239, 68, 68]],
-    ["TOTAL DURATION", fmtSec(payload.totalDurationSec),              [245, 158, 11]],
+    ["TOTAL CALLS", String(payload.totalCalls), [59, 130, 246]],
+    ["TOTAL SMS", String(payload.totalSMS), [17, 193, 202]],
+    ["UNIQUE CONTACTS", String(payload.uniqueContacts), [34, 197, 94]],
+    ["SUSPICIOUS", String(payload.suspiciousCount), [239, 68, 68]],
+    ["TOTAL DURATION", fmtSec(payload.totalDurationSec), [245, 158, 11]],
   ];
   kpiItems.forEach(([label, value, accent], i) => {
     kpiBox(label, value, 14 + i * (kpiBoxW + 4), curY, kpiBoxW, kpiBoxH, accent);
@@ -395,12 +395,12 @@ export async function exportAnalyticsPDF(
     startY: curY,
     head: [["Metric", "Value", "Metric", "Value"]],
     body: [
-      ["Avg Duration",      fmtSec(payload.avgDurationSec),   "Peak Hour",         payload.peakHour !== null ? `${payload.peakHour}:00 (${payload.peakHourCount} calls)` : "—"],
-      ["Top Operator",      payload.mostActiveOperator,        "Top Network",       payload.mostUsedNetwork],
-      ["Suspicious %",      `${payload.suspiciousPct}%`,       "Unique Locations",  String(payload.uniqueLocations)],
-      ["Night Activity",    String(payload.nightActivityCount), "Most Contacted",    payload.mostContactedNumber !== "—" ? `${payload.mostContactedNumber} (${payload.mostContactedCount})` : "—"],
+      ["Avg Duration", fmtSec(payload.avgDurationSec), "Peak Hour", payload.peakHour !== null ? `${payload.peakHour}:00 (${payload.peakHourCount} calls)` : "—"],
+      ["Top Operator", payload.mostActiveOperator, "Top Network", payload.mostUsedNetwork],
+      ["Suspicious %", `${payload.suspiciousPct}%`, "Unique Locations", String(payload.uniqueLocations)],
+      ["Night Activity", String(payload.nightActivityCount), "Most Contacted", payload.mostContactedNumber !== "—" ? `${payload.mostContactedNumber} (${payload.mostContactedCount})` : "—"],
     ],
-    styles:     { fontSize: 8, cellPadding: 2 },
+    styles: { fontSize: 8, cellPadding: 2 },
     headStyles: { fillColor: [17, 193, 202], textColor: [255, 255, 255], fontStyle: "bold" },
     alternateRowStyles: { fillColor: [245, 248, 255] },
     margin: { left: 14, right: 14 },
@@ -417,7 +417,7 @@ export async function exportAnalyticsPDF(
       startY: curY,
       head: [["Date", "Calls", "SMS", "Total", "Duration (s)"]],
       body: payload.dailyVolume.map((d) => [d.date, d.calls, d.sms, d.total, d.duration]),
-      styles:     { fontSize: 8, cellPadding: 2 },
+      styles: { fontSize: 8, cellPadding: 2 },
       headStyles: { fillColor: [59, 130, 246], textColor: [255, 255, 255], fontStyle: "bold" },
       alternateRowStyles: { fillColor: [245, 248, 255] },
       margin: { left: 14, right: 14 },
@@ -437,7 +437,7 @@ export async function exportAnalyticsPDF(
     startY: curY,
     head: [["Call Type", "Count", "Percentage"]],
     body: payload.callTypeDist.map((d) => [d.name, d.value, `${d.pct}%`]),
-    styles:     { fontSize: 8, cellPadding: 2 },
+    styles: { fontSize: 8, cellPadding: 2 },
     headStyles: { fillColor: [17, 193, 202], textColor: [255, 255, 255], fontStyle: "bold" },
     alternateRowStyles: { fillColor: [245, 248, 255] },
     margin: { left: 14, right: 14 },
@@ -452,7 +452,7 @@ export async function exportAnalyticsPDF(
     startY: opStartY,
     head: [["Operator", "Count", "Percentage"]],
     body: payload.operatorDist.slice(0, 10).map((d) => [d.name, d.value, `${d.pct}%`]),
-    styles:     { fontSize: 8, cellPadding: 2 },
+    styles: { fontSize: 8, cellPadding: 2 },
     headStyles: { fillColor: [34, 197, 94], textColor: [255, 255, 255], fontStyle: "bold" },
     alternateRowStyles: { fillColor: [245, 248, 255] },
     margin: { left: pageWidth / 2 + 2, right: 14 },
@@ -475,7 +475,7 @@ export async function exportAnalyticsPDF(
       fmtSec(c.totalDuration),
       c.suspicious ? "HIGH RISK" : c.count >= 5 ? "FREQUENT" : "NORMAL",
     ]),
-    styles:     { fontSize: 8, cellPadding: 2 },
+    styles: { fontSize: 8, cellPadding: 2 },
     headStyles: { fillColor: [139, 92, 246], textColor: [255, 255, 255], fontStyle: "bold" },
     alternateRowStyles: { fillColor: [245, 248, 255] },
     margin: { left: 14, right: 14 },
@@ -520,7 +520,7 @@ export async function exportAnalyticsPDF(
         i.title,
         i.detail,
       ]),
-      styles:     { fontSize: 8, cellPadding: 2 },
+      styles: { fontSize: 8, cellPadding: 2 },
       headStyles: { fillColor: [239, 68, 68], textColor: [255, 255, 255], fontStyle: "bold" },
       alternateRowStyles: { fillColor: [255, 245, 245] },
       columnStyles: { 0: { cellWidth: 22 }, 1: { cellWidth: 55 } },
@@ -564,7 +564,7 @@ export async function exportAnalyticsPDF(
       startY: curY,
       head: [["Time Bucket", "Duration (min)", "Suspicious"]],
       body: trendSlice.map((d) => [d.time, d.duration, d.suspicious ? "YES" : "No"]),
-      styles:     { fontSize: 7, cellPadding: 1.5 },
+      styles: { fontSize: 7, cellPadding: 1.5 },
       headStyles: { fillColor: [245, 158, 11], textColor: [255, 255, 255], fontStyle: "bold" },
       alternateRowStyles: { fillColor: [255, 250, 235] },
       margin: { left: 14, right: 14 },

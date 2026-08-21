@@ -170,7 +170,7 @@ export function useAssetsData() {
       port: isSignalAnalyzerSelected
         ? Number(assetSpecificPayload.port)
         : isPidsSelected
-          ? 849 + Number(assetSpecificPayload.pidsUnitId)
+          ? Number(assetSpecificPayload.pidsPort)
           : undefined,
       operator_id: undefined,
     };
@@ -339,8 +339,8 @@ export function useAssetsData() {
       name: commonFields.editingName.trim(),
       type: assetType,
       status: isC2Selected || isRadarSelected || isPidsSelected ? assetSpecificPayload.editingC2Status : "ACTIVE",
-      latitude: isPidsSelected ? Number(commonFields.editingLatitude) || 0 : Number(commonFields.editingLatitude),
-      longitude: isPidsSelected ? Number(commonFields.editingLongitude) || 0 : Number(commonFields.editingLongitude),
+      latitude: Number(commonFields.editingLatitude),
+      longitude: Number(commonFields.editingLongitude),
       height_m: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.editingHeightM) : undefined,
       range_m: isSignalAnalyzerSelected || isPidsSelected || isElectricFenceSelected ? undefined : kmInputToMeters(commonFields.editingRangeM),
       bearing_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.editingBearingDeg) : undefined,
@@ -356,7 +356,7 @@ export function useAssetsData() {
       port: isSignalAnalyzerSelected
         ? (assetSpecificPayload.port ? Number(assetSpecificPayload.port) : undefined)
         : isPidsSelected
-          ? 849 + Number(assetSpecificPayload.editingPidsUnitId)
+          ? Number(assetSpecificPayload.editingPidsPort)
           : undefined,
     });
 

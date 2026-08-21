@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Anti-Drone data hook — Demo + Live mode
  * Live mode: connects to /ws/fusion, /ws/rf, /ws/cctv, /ws/radar
  * Demo mode: full simulation with classification, jammer, fusion logic

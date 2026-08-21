@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { DroneTarget } from "../useAntiDroneData";
 
 // CCTV canvas always stays dark (night-vision / real camera feed)
@@ -27,9 +27,9 @@ interface Props { targets: DroneTarget[]; lockedTarget: string | null }
 export default function CCTVPanel({ targets, lockedTarget }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [snapshot, setSnapshot] = useState<string | null>(null);
-  const bboxRef   = useRef<BBox>({ x: 0, y: 0, w: 0, h: 0 });
-  const frameRef  = useRef(0);
-  const timerRef  = useRef<ReturnType<typeof setInterval> | null>(null);
+  const bboxRef = useRef<BBox>({ x: 0, y: 0, w: 0, h: 0 });
+  const frameRef = useRef(0);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const locked = targets.find((t) => t.id === lockedTarget) ?? targets[0];
 

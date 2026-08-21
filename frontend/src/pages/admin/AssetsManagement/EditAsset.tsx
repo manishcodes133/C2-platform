@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, createContext, useContext } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import { type AssetTypeOption } from "../assetsManagementUtils";
 
@@ -66,12 +66,56 @@ const FloatingInput = ({
   );
 };
 
+const EditFieldErrorsContext = createContext<Record<string, string>>({});
+
+const EditField = ({
+  field,
+  children,
+}: {
+  field: string;
+  children: React.ReactNode;
+}) => {
+  const editFieldErrors = useContext(EditFieldErrorsContext);
+  return (
+    <div
+      style={{
+        minWidth: 0,
+        width: "100%",
+        display: "flex",
+        flexDirection: "column",
+      }}
+    >
+      {children}
+
+      {editFieldErrors[field] && (
+        <div
+          style={{
+            marginTop: 5,
+            paddingLeft: 2,
+            color: "#ff5c5c",
+            fontSize: 12,
+            lineHeight: "16px",
+            fontWeight: 500,
+            position: "relative",
+            zIndex: 20,
+            whiteSpace: "normal",
+            wordBreak: "break-word",
+          }}
+        >
+          {editFieldErrors[field]}
+        </div>
+      )}
+    </div>
+  );
+};
+
 interface EditAssetProps {
   assetType: AssetTypeOption;
   editingAssetId: string;
   savingAssetId: string | null;
   editFieldErrors: Record<string, string>;
   clearEditFieldError: (field: string) => void;
+  editError: string | null;
   // Common edit fields
   editingName: string;
   setEditingName: (v: string) => void;
@@ -199,6 +243,7 @@ export default function EditAsset({
   savingAssetId,
   editFieldErrors,
   clearEditFieldError,
+  editError,
   editingName,
   setEditingName,
   editingLatitude,
@@ -324,62 +369,40 @@ export default function EditAsset({
   const formGrid: React.CSSProperties = {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-    gap: 12,
+    rowGap: theme.spacing.formFieldGap,
+    columnGap: 12,
   };
 
-  const EditField = ({
-    field,
-    children,
-  }: {
-    field: string;
-    children: React.ReactNode;
-  }) => {
-    return (
-      <div
-        style={{
-          minWidth: 0,
-          width: "100%",
-          display: "flex",
-          flexDirection: "column",
-        }}
-      >
-        {children}
-
-        {editFieldErrors[field] && (
-          <div
-            style={{
-              marginTop: 5,
-              paddingLeft: 2,
-              color: "#ff5c5c",
-              fontSize: 12,
-              lineHeight: "16px",
-              fontWeight: 500,
-              position: "relative",
-              zIndex: 20,
-              whiteSpace: "normal",
-              wordBreak: "break-word",
-            }}
-          >
-            {editFieldErrors[field]}
-          </div>
-        )}
-      </div>
-    );
+  const selectStyle = {
+    width: "100%",
+    padding: "8px 12px",
+    fontSize: "13px",
+    background: theme.colors.surface,
+    color: theme.colors.textPrimary,
+    border: `1px solid ${theme.colors.border}`,
+    borderRadius: theme.radius.md,
+    fontFamily: theme.typography.fontFamily,
+    outline: "none",
+    height: "35px",
+    minHeight: "35px",
+    boxSizing: "border-box" as const,
+    lineHeight: "1.2",
   };
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 99999,
-        background: "rgba(0, 0, 0, 0.55)",
-        backdropFilter: "blur(6px)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 24,
-      }}
+    <EditFieldErrorsContext.Provider value={editFieldErrors}>
+      <div
+        style={{
+          position: "fixed",
+          inset: 0,
+          zIndex: 99999,
+          background: "rgba(0, 0, 0, 0.4)",
+          backdropFilter: "blur(1px)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 24,
+        }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) {
           onCancel();
@@ -472,6 +495,21 @@ export default function EditAsset({
 
         {/* FORM BODY */}
         <div style={{ padding: 24, overflow: "visible" }}>
+          {editError && (
+            <div
+              style={{
+                padding: "10px 14px",
+                marginBottom: 20,
+                borderRadius: theme.radius.md,
+                background: `${theme.colors.danger}15`,
+                border: `1px solid ${theme.colors.danger}`,
+                color: theme.colors.danger,
+                fontSize: 13,
+              }}
+            >
+              {editError}
+            </div>
+          )}
           <div
             style={{
               ...formGrid,
@@ -491,41 +529,37 @@ export default function EditAsset({
               />
             </EditField>
 
-            {!isPidsSelected && (
-              <>
-                <EditField field="latitude">
-                  <FloatingInput
-                    value={editingLatitude}
-                    onChange={(e: any) => {
-                      setEditingLatitude(e.target.value);
-                      clearEditFieldError("latitude");
-                    }}
-                    label="Lat*"
-                    type="number"
-                  />
-                </EditField>
+            <EditField field="latitude">
+              <FloatingInput
+                value={editingLatitude}
+                onChange={(e: any) => {
+                  setEditingLatitude(e.target.value);
+                  clearEditFieldError("latitude");
+                }}
+                label="Lat*"
+                type="number"
+              />
+            </EditField>
 
-                <EditField field="longitude">
-                  <FloatingInput
-                    value={editingLongitude}
-                    onChange={(e: any) => {
-                      setEditingLongitude(e.target.value);
-                      clearEditFieldError("longitude");
-                    }}
-                    label="Long*"
-                    type="number"
-                  />
-                </EditField>
-              </>
-            )}
+            <EditField field="longitude">
+              <FloatingInput
+                value={editingLongitude}
+                onChange={(e: any) => {
+                  setEditingLongitude(e.target.value);
+                  clearEditFieldError("longitude");
+                }}
+                label="Long*"
+                type="number"
+              />
+            </EditField>
 
             {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && (
-              <EditField field="range">
+              <EditField field="rangeM">
                 <FloatingInput
                   value={editingRangeM}
                   onChange={(e: any) => {
                     setEditingRangeM(e.target.value);
-                    clearEditFieldError("range");
+                    clearEditFieldError("rangeM");
                   }}
                   label="Circle Range (km)*"
                 />
@@ -537,23 +571,50 @@ export default function EditAsset({
             // ============================================================ */}
             {isPidsSelected && (
               <>
-                <FloatingInput
-                  value={editingPidsIpAddress}
-                  onChange={(e: any) => setEditingPidsIpAddress(e.target.value)}
-                  label="IP Address*"
-                />
-                <FloatingInput
-                  value={editingPidsPort}
-                  onChange={(e: any) => setEditingPidsPort(e.target.value)}
-                  label="Port*"
-                  type="number"
-                />
-                <FloatingInput
-                  value={editingPidsUnitId}
-                  onChange={(e: any) => setEditingPidsUnitId(e.target.value)}
-                  label="Unit ID (1-10)*"
-                  type="number"
-                />
+                <EditField field="pidsIpAddress">
+                  <FloatingInput
+                    value={editingPidsIpAddress}
+                    onChange={(e: any) => {
+                      setEditingPidsIpAddress(e.target.value);
+                      clearEditFieldError("pidsIpAddress");
+                    }}
+                    label="IP Address*"
+                  />
+                </EditField>
+                <EditField field="pidsPort">
+                  <FloatingInput
+                    value={editingPidsPort}
+                    onChange={(e: any) => {
+                      const val = e.target.value;
+                      setEditingPidsPort(val);
+                      clearEditFieldError("pidsPort");
+                      const num = Number(val);
+                      if (Number.isInteger(num) && num >= 850 && num <= 859) {
+                        setEditingPidsUnitId(String(num - 849));
+                        clearEditFieldError("pidsUnitId");
+                      }
+                    }}
+                    label="Port*"
+                    type="number"
+                  />
+                </EditField>
+                <EditField field="pidsUnitId">
+                  <FloatingInput
+                    value={editingPidsUnitId}
+                    onChange={(e: any) => {
+                      const val = e.target.value;
+                      setEditingPidsUnitId(val);
+                      clearEditFieldError("pidsUnitId");
+                      const num = Number(val);
+                      if (Number.isInteger(num) && num >= 1 && num <= 10) {
+                        setEditingPidsPort(String(849 + num));
+                        clearEditFieldError("pidsPort");
+                      }
+                    }}
+                    label="Unit ID (1-10)*"
+                    type="number"
+                  />
+                </EditField>
                 <div>
                   <label
                     style={{
@@ -874,38 +935,38 @@ export default function EditAsset({
                   </select>
                 </div>
 
-                <EditField field="height">
+                <EditField field="heightM">
                   <FloatingInput
                     type="number"
                     label="Height*"
                     value={editingHeightM}
                     onChange={(e: any) => {
                       setEditingHeightM(e.target.value);
-                      clearEditFieldError("height");
+                      clearEditFieldError("heightM");
                     }}
                   />
                 </EditField>
 
-                <EditField field="bearing">
+                <EditField field="bearingDeg">
                   <FloatingInput
                     type="number"
                     label="Bearing*"
                     value={editingBearingDeg}
                     onChange={(e: any) => {
                       setEditingBearingDeg(e.target.value);
-                      clearEditFieldError("bearing");
+                      clearEditFieldError("bearingDeg");
                     }}
                   />
                 </EditField>
 
-                <EditField field="fov">
+                <EditField field="fovDeg">
                   <FloatingInput
                     type="number"
                     label="FOV*"
                     value={editingFovDeg}
                     onChange={(e: any) => {
                       setEditingFovDeg(e.target.value);
-                      clearEditFieldError("fov");
+                      clearEditFieldError("fovDeg");
                     }}
                   />
                 </EditField>
@@ -943,38 +1004,38 @@ export default function EditAsset({
                   </select>
                 </div>
 
-                <EditField field="height">
+                <EditField field="heightM">
                   <FloatingInput
                     type="number"
                     label="Height*"
                     value={editingHeightM}
                     onChange={(e: any) => {
                       setEditingHeightM(e.target.value);
-                      clearEditFieldError("height");
+                      clearEditFieldError("heightM");
                     }}
                   />
                 </EditField>
 
-                <EditField field="bearing">
+                <EditField field="bearingDeg">
                   <FloatingInput
                     type="number"
                     label="Bearing*"
                     value={editingBearingDeg}
                     onChange={(e: any) => {
                       setEditingBearingDeg(e.target.value);
-                      clearEditFieldError("bearing");
+                      clearEditFieldError("bearingDeg");
                     }}
                   />
                 </EditField>
 
-                <EditField field="fov">
+                <EditField field="fovDeg">
                   <FloatingInput
                     type="number"
                     label="FOV*"
                     value={editingFovDeg}
                     onChange={(e: any) => {
                       setEditingFovDeg(e.target.value);
-                      clearEditFieldError("fov");
+                      clearEditFieldError("fovDeg");
                     }}
                   />
                 </EditField>
@@ -1009,19 +1070,19 @@ export default function EditAsset({
                   />
                 </EditField>
 
-                <div style={{ minWidth: 0, width: "100%" }}>
+                <div
+                  style={{
+                    minWidth: 0,
+                    width: "100%",
+                    paddingTop: "14px",
+                    display: "flex",
+                    flexDirection: "column",
+                  }}
+                >
                   <select
                     value={editingElectricFenceFirmware}
                     onChange={(e) => setEditingElectricFenceFirmware(e.target.value)}
-                    style={{
-                      padding: "8px 12px",
-                      borderRadius: 6,
-                      border: `1px solid ${theme.colors.border}`,
-                      background: theme.colors.surface,
-                      color: theme.colors.textPrimary,
-                      minHeight: 42,
-                      width: "100%",
-                    }}
+                    style={selectStyle}
                   >
                     <option value="new">New Firmware</option>
                     <option value="old">Old Firmware</option>
@@ -1065,11 +1126,16 @@ export default function EditAsset({
             // ============================================================ */}
             {isVehicleSelected && (
               <>
-                <FloatingInput
-                  label="Vehicle Number*"
-                  value={editVehicleNumber}
-                  onChange={(e: any) => setEditVehicleNumber(e.target.value)}
-                />
+                <EditField field="vehicleNumber">
+                  <FloatingInput
+                    label="Vehicle Number*"
+                    value={editVehicleNumber}
+                    onChange={(e: any) => {
+                      setEditVehicleNumber(e.target.value);
+                      clearEditFieldError("vehicleNumber");
+                    }}
+                  />
+                </EditField>
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   <label style={{ fontSize: 11, color: "inherit" }}>Vehicle Sub-Type</label>
                   <select
@@ -1137,8 +1203,8 @@ export default function EditAsset({
               justifyContent: "flex-end",
               alignItems: "center",
               gap: 12,
-              marginTop: 24,
-              paddingTop: 18,
+              marginTop: theme.spacing.md,
+              paddingTop: theme.spacing.formFieldGap,
               borderTop: `1px solid ${theme.colors.border}`,
             }}
           >
@@ -1182,5 +1248,6 @@ export default function EditAsset({
         </div>
       </div>
     </div>
+    </EditFieldErrorsContext.Provider>
   );
 }

@@ -35,6 +35,7 @@ export const spacing = {
   lg: "20px",
   xl: "28px",
   xxl: "40px",
+  formFieldGap: "var(--form-field-gap, 8px)",
 };
 
 /*  Sharper = more tactical */

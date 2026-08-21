@@ -353,9 +353,10 @@ export default function AddAsset({
     borderRadius: theme.radius.md,
     fontFamily: theme.typography.fontFamily,
     outline: "none",
-    appearance: "none" as const,
-    WebkitAppearance: "none" as const,
-    MozAppearance: "none" as const,
+    height: "35px",
+    minHeight: "35px",
+    boxSizing: "border-box" as const,
+    lineHeight: "1.2",
   };
 
   return (
@@ -366,7 +367,8 @@ export default function AddAsset({
         background: theme.colors.surfaceAlt,
         padding: theme.spacing.lg,
         display: "grid",
-        gap: theme.spacing.md,
+        rowGap: theme.spacing.formFieldGap,
+        columnGap: theme.spacing.md,
       }}
     >
       <div style={{ fontSize: 18, fontWeight: 600 }}>Add New Asset</div>
@@ -375,7 +377,8 @@ export default function AddAsset({
         style={{
           display: "grid",
           gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-          gap: theme.spacing.md,
+          rowGap: theme.spacing.formFieldGap,
+          columnGap: theme.spacing.md,
         }}
       >
         {/* =========================================================
@@ -394,37 +397,33 @@ export default function AddAsset({
           <FieldError field="name" />
         </div>
 
-        {!isPidsSelected && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <FloatingInput
-              type="number"
-              label="Latitude*"
-              value={latitude}
-              onChange={(e: any) => {
-                setLatitude(e.target.value);
-                clearFieldError("latitude");
-              }}
-              style={inputWithErrorStyle("latitude")}
-            />
-            <FieldError field="latitude" />
-          </div>
-        )}
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <FloatingInput
+            type="number"
+            label="Latitude*"
+            value={latitude}
+            onChange={(e: any) => {
+              setLatitude(e.target.value);
+              clearFieldError("latitude");
+            }}
+            style={inputWithErrorStyle("latitude")}
+          />
+          <FieldError field="latitude" />
+        </div>
 
-        {!isPidsSelected && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <FloatingInput
-              type="number"
-              label="Longitude*"
-              value={longitude}
-              onChange={(e: any) => {
-                setLongitude(e.target.value);
-                clearFieldError("longitude");
-              }}
-              style={inputWithErrorStyle("longitude")}
-            />
-            <FieldError field="longitude" />
-          </div>
-        )}
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <FloatingInput
+            type="number"
+            label="Longitude*"
+            value={longitude}
+            onChange={(e: any) => {
+              setLongitude(e.target.value);
+              clearFieldError("longitude");
+            }}
+            style={inputWithErrorStyle("longitude")}
+          />
+          <FieldError field="longitude" />
+        </div>
 
         {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && (
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -717,20 +716,24 @@ export default function AddAsset({
               <FieldError field="electricFencePort" />
             </div>
 
-            <select
-              value={electricFenceFirmware}
-              onChange={(e) => setElectricFenceFirmware(e.target.value)}
+            <div
               style={{
-                padding: "8px 12px",
-                borderRadius: 6,
-                border: `1px solid ${theme.colors.border}`,
-                background: theme.colors.surface,
-                color: theme.colors.textPrimary,
+                position: "relative",
+                paddingTop: "14px",
+                display: "flex",
+                flexDirection: "column",
+                width: "100%",
               }}
             >
-              <option value="new">New Firmware</option>
-              <option value="old">Old Firmware</option>
-            </select>
+              <select
+                value={electricFenceFirmware}
+                onChange={(e) => setElectricFenceFirmware(e.target.value)}
+                style={selectStyle}
+              >
+                <option value="new">New Firmware</option>
+                <option value="old">Old Firmware</option>
+              </select>
+            </div>
           </>
         )}
 
@@ -791,15 +794,35 @@ export default function AddAsset({
                 type="number"
                 label="Port*"
                 value={pidsPort}
-                onChange={(e: any) => setPidsPort(e.target.value)}
+                onChange={(e: any) => {
+                  const val = e.target.value;
+                  setPidsPort(val);
+                  clearFieldError("pidsPort");
+                  const num = Number(val);
+                  if (Number.isInteger(num) && num >= 850 && num <= 859) {
+                    setPidsUnitId(String(num - 849));
+                    clearFieldError("pidsUnitId");
+                  }
+                }}
+                style={inputWithErrorStyle("pidsPort")}
               />
+              <FieldError field="pidsPort" />
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <FloatingInput
                 type="number"
                 label="Unit ID (1-10)*"
                 value={pidsUnitId}
                 onChange={(e: any) => {
-                  setPidsUnitId(e.target.value);
+                  const val = e.target.value;
+                  setPidsUnitId(val);
                   clearFieldError("pidsUnitId");
+                  const num = Number(val);
+                  if (Number.isInteger(num) && num >= 1 && num <= 10) {
+                    setPidsPort(String(849 + num));
+                    clearFieldError("pidsPort");
+                  }
                 }}
                 style={inputWithErrorStyle("pidsUnitId")}
               />
@@ -1072,6 +1095,7 @@ export default function AddAsset({
           color: "#ffffff",
           transition: "all .3s ease",
           opacity: creating ? 0.7 : 1,
+          marginTop: theme.spacing.md,
           background:
             theme.mode === "dark"
               ? "linear-gradient(135deg,#00E5FF,#0077FF)"

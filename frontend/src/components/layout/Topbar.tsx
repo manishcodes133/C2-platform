@@ -19,7 +19,7 @@ type TopbarProps = {
   onToggleSidebar: () => void;
 };
 
-export default function Topbar({}: TopbarProps) {
+export default function Topbar({ }: TopbarProps) {
   const { theme, setting, setThemeMode } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
@@ -123,46 +123,46 @@ export default function Topbar({}: TopbarProps) {
       }}
     >
       {/* ================= LEFT ================= */}
-     <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-  
-  {/* MAIN TITLE */}
-  <div
-    style={{
-      fontSize: 16,
-      fontWeight: 700,
-      letterSpacing: "1.5px",
-      color: "#11c1ca",
+      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
 
-      /*  CYBER GLOW */
-      textShadow: "0 0 10px rgba(17,193,202,0.7), 0 0 20px rgba(17,193,202,0.4)",
-    }}
-  >
-  (I) 
-  </div>
+        {/* MAIN TITLE */}
+        <div
+          style={{
+            fontSize: 16,
+            fontWeight: 700,
+            letterSpacing: "1.5px",
+            color: "#11c1ca",
 
-  {/* SUBTITLE */}
-  <div
-    style={{
-      fontSize: 10,
-      letterSpacing: "1.8px",
-      color: "var(--text-muted)",
-      opacity: 0.8,
-    }}
-  >
-    COMMAND CENTER & CONTROL
-  </div>
+            /*  CYBER GLOW */
+            textShadow: "0 0 10px rgba(17,193,202,0.7), 0 0 20px rgba(17,193,202,0.4)",
+          }}
+        >
+          (I)
+        </div>
 
-  {/* OPTIONAL UNDERLINE (VERY IMPORTANT FOR PREMIUM LOOK) */}
-  <div
-    style={{
-      marginTop: 4,
-      width: 120,
-      height: 2,
-      background: "linear-gradient(90deg, #11c1ca, transparent)",
-      boxShadow: "0 0 8px rgba(17,193,202,0.6)",
-    }}
-  />
-</div>
+        {/* SUBTITLE */}
+        <div
+          style={{
+            fontSize: 10,
+            letterSpacing: "1.8px",
+            color: "var(--text-muted)",
+            opacity: 0.8,
+          }}
+        >
+          COMMAND CENTER & CONTROL
+        </div>
+
+        {/* OPTIONAL UNDERLINE (VERY IMPORTANT FOR PREMIUM LOOK) */}
+        <div
+          style={{
+            marginTop: 4,
+            width: 120,
+            height: 2,
+            background: "linear-gradient(90deg, #11c1ca, transparent)",
+            boxShadow: "0 0 8px rgba(17,193,202,0.6)",
+          }}
+        />
+      </div>
 
       {/* ================= CENTER ================= */}
       {/* CENTER STATUS PANEL (ONE GLASS CONTAINER) */}
@@ -355,183 +355,183 @@ export default function Topbar({}: TopbarProps) {
 
       {/* PASSWORD POPUP */}
       {showPasswordForm && (
-  <div
-    style={{
-      position: "absolute",
-      top: 78,
-      right: 20,
-      width: 320,
+        <div
+          style={{
+            position: "absolute",
+            top: 78,
+            right: 20,
+            width: 320,
 
-      /*  GLASSMORPHISM */
-      background: "rgba(10, 22, 40, 0.75)",
-      backdropFilter: "blur(14px)",
-      WebkitBackdropFilter: "blur(14px)",
+            /*  GLASSMORPHISM */
+            background: "rgba(10, 22, 40, 0.75)",
+            backdropFilter: "blur(14px)",
+            WebkitBackdropFilter: "blur(14px)",
 
-      border: "1px solid rgba(17,193,202,0.35)",
-      borderRadius: 14,
+            border: "1px solid rgba(17,193,202,0.35)",
+            borderRadius: 14,
 
-      padding: 18,
-      display: "flex",
-      flexDirection: "column",
-      gap: 14,
+            padding: 18,
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
 
-      boxShadow:
-        "0 0 25px rgba(17,193,202,0.25), inset 0 0 12px rgba(17,193,202,0.08)",
+            boxShadow:
+              "0 0 25px rgba(17,193,202,0.25), inset 0 0 12px rgba(17,193,202,0.08)",
 
-      animation: "fadeSlide 0.25s ease",
-    }}
-  >
-    {/* HEADER */}
-    <div
-      style={{
-        fontWeight: 600,
-        color: ACCENT,
-        fontSize: 14,
-        letterSpacing: "0.6px",
-        textShadow: "0 0 8px rgba(17,193,202,0.6)",
-      }}
-    >
-      CHANGE PASSWORD
-    </div>
+            animation: "fadeSlide 0.25s ease",
+          }}
+        >
+          {/* HEADER */}
+          <div
+            style={{
+              fontWeight: 600,
+              color: ACCENT,
+              fontSize: 14,
+              letterSpacing: "0.6px",
+              textShadow: "0 0 8px rgba(17,193,202,0.6)",
+            }}
+          >
+            CHANGE PASSWORD
+          </div>
 
-    {/* INPUT */}
-    <input
-      type="password"
-      value={currentPassword}
-      onChange={(e) => setCurrentPassword(e.target.value)}
-      placeholder="Current Password"
-      style={{
-        background: "rgba(255,255,255,0.05)",
-        border: "1px solid rgba(255,255,255,0.12)",
-        borderRadius: 8,
-        padding: "10px 12px",
-        color: "#fff",
-        outline: "none",
-        fontSize: 13,
-        transition: "all 0.2s ease",
-      }}
-      onFocus={(e) => {
-        e.currentTarget.style.border = "1px solid rgba(17,193,202,0.6)";
-        e.currentTarget.style.boxShadow = "0 0 8px rgba(17,193,202,0.4)";
-      }}
-      onBlur={(e) => {
-        e.currentTarget.style.border = "1px solid rgba(255,255,255,0.12)";
-        e.currentTarget.style.boxShadow = "none";
-      }}
-    />
+          {/* INPUT */}
+          <input
+            type="password"
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            placeholder="Current Password"
+            style={{
+              background: "rgba(255,255,255,0.05)",
+              border: "1px solid rgba(255,255,255,0.12)",
+              borderRadius: 8,
+              padding: "10px 12px",
+              color: "#fff",
+              outline: "none",
+              fontSize: 13,
+              transition: "all 0.2s ease",
+            }}
+            onFocus={(e) => {
+              e.currentTarget.style.border = "1px solid rgba(17,193,202,0.6)";
+              e.currentTarget.style.boxShadow = "0 0 8px rgba(17,193,202,0.4)";
+            }}
+            onBlur={(e) => {
+              e.currentTarget.style.border = "1px solid rgba(255,255,255,0.12)";
+              e.currentTarget.style.boxShadow = "none";
+            }}
+          />
 
-    {/* INPUT */}
-    <input
-      type="password"
-      value={newPassword}
-      onChange={(e) => setNewPassword(e.target.value)}
-      placeholder="New Password"
-      style={{
-        background: "rgba(255,255,255,0.05)",
-        border: "1px solid rgba(255,255,255,0.12)",
-        borderRadius: 8,
-        padding: "10px 12px",
-        color: "#fff",
-        outline: "none",
-        fontSize: 13,
-        transition: "all 0.2s ease",
-      }}
-      onFocus={(e) => {
-        e.currentTarget.style.border = "1px solid rgba(17,193,202,0.6)";
-        e.currentTarget.style.boxShadow = "0 0 8px rgba(17,193,202,0.4)";
-      }}
-      onBlur={(e) => {
-        e.currentTarget.style.border = "1px solid rgba(255,255,255,0.12)";
-        e.currentTarget.style.boxShadow = "none";
-      }}
-    />
+          {/* INPUT */}
+          <input
+            type="password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="New Password"
+            style={{
+              background: "rgba(255,255,255,0.05)",
+              border: "1px solid rgba(255,255,255,0.12)",
+              borderRadius: 8,
+              padding: "10px 12px",
+              color: "#fff",
+              outline: "none",
+              fontSize: 13,
+              transition: "all 0.2s ease",
+            }}
+            onFocus={(e) => {
+              e.currentTarget.style.border = "1px solid rgba(17,193,202,0.6)";
+              e.currentTarget.style.boxShadow = "0 0 8px rgba(17,193,202,0.4)";
+            }}
+            onBlur={(e) => {
+              e.currentTarget.style.border = "1px solid rgba(255,255,255,0.12)";
+              e.currentTarget.style.boxShadow = "none";
+            }}
+          />
 
-    {/* ACTIONS */}
-    <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
-      
-      {/* CANCEL BUTTON */}
-      <button
-        onClick={() => setShowPasswordForm(false)}
-        style={{
-          background: "rgba(255,255,255,0.06)",
-          border: "1px solid rgba(255,255,255,0.15)",
-          color: "#ccc",
-          padding: "8px 14px",
-          borderRadius: 8,
-          cursor: "pointer",
-          fontSize: 12,
-          transition: "all 0.2s ease",
-        }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.background = "rgba(255,255,255,0.1)";
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.background = "rgba(255,255,255,0.06)";
-        }}
-      >
-        Cancel
-      </button>
+          {/* ACTIONS */}
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
 
-      {/* SAVE BUTTON */}
-      <button
-        onClick={async () => {
-          if (!currentPassword || !newPassword) {
-            setPasswordStatus("Enter all fields");
-            return;
-          }
-          try {
-            setBusy(true);
-            const res = await changePassword({
-              current_password: currentPassword,
-              new_password: newPassword,
-            });
-            setPasswordStatus(res.data.message || "Updated");
-          } catch (err: any) {
-            setPasswordStatus(err?.response?.data?.detail || "Error");
-          } finally {
-            setBusy(false);
-          }
-        }}
-        style={{
-          background: "rgba(17,193,202,0.15)",
-          border: "1px solid rgba(17,193,202,0.5)",
-          color: "#11c1ca",
-          padding: "8px 16px",
-          borderRadius: 8,
-          cursor: "pointer",
-          fontWeight: 600,
-          fontSize: 12,
-          letterSpacing: "0.4px",
-          boxShadow: "0 0 12px rgba(17,193,202,0.4)",
-          transition: "all 0.2s ease",
-        }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.background = "rgba(17,193,202,0.25)";
-          e.currentTarget.style.boxShadow = "0 0 18px rgba(17,193,202,0.6)";
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.background = "rgba(17,193,202,0.15)";
-          e.currentTarget.style.boxShadow = "0 0 12px rgba(17,193,202,0.4)";
-        }}
-      >
-        {busy ? "Saving..." : "Save"}
-      </button>
-    </div>
+            {/* CANCEL BUTTON */}
+            <button
+              onClick={() => setShowPasswordForm(false)}
+              style={{
+                background: "rgba(255,255,255,0.06)",
+                border: "1px solid rgba(255,255,255,0.15)",
+                color: "#ccc",
+                padding: "8px 14px",
+                borderRadius: 8,
+                cursor: "pointer",
+                fontSize: 12,
+                transition: "all 0.2s ease",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = "rgba(255,255,255,0.1)";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = "rgba(255,255,255,0.06)";
+              }}
+            >
+              Cancel
+            </button>
 
-    {/* STATUS */}
-    {passwordStatus && (
-      <div
-        style={{
-          fontSize: 12,
-          color: "#f87171",
-          marginTop: 4,
-        }}
-      >
-        {passwordStatus}
-      </div>
-    )}
-  </div>
-)}
+            {/* SAVE BUTTON */}
+            <button
+              onClick={async () => {
+                if (!currentPassword || !newPassword) {
+                  setPasswordStatus("Enter all fields");
+                  return;
+                }
+                try {
+                  setBusy(true);
+                  const res = await changePassword({
+                    current_password: currentPassword,
+                    new_password: newPassword,
+                  });
+                  setPasswordStatus(res.data.message || "Updated");
+                } catch (err: any) {
+                  setPasswordStatus(err?.response?.data?.detail || "Error");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              style={{
+                background: "rgba(17,193,202,0.15)",
+                border: "1px solid rgba(17,193,202,0.5)",
+                color: "#11c1ca",
+                padding: "8px 16px",
+                borderRadius: 8,
+                cursor: "pointer",
+                fontWeight: 600,
+                fontSize: 12,
+                letterSpacing: "0.4px",
+                boxShadow: "0 0 12px rgba(17,193,202,0.4)",
+                transition: "all 0.2s ease",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = "rgba(17,193,202,0.25)";
+                e.currentTarget.style.boxShadow = "0 0 18px rgba(17,193,202,0.6)";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = "rgba(17,193,202,0.15)";
+                e.currentTarget.style.boxShadow = "0 0 12px rgba(17,193,202,0.4)";
+              }}
+            >
+              {busy ? "Saving..." : "Save"}
+            </button>
+          </div>
+
+          {/* STATUS */}
+          {passwordStatus && (
+            <div
+              style={{
+                fontSize: 12,
+                color: "#f87171",
+                marginTop: 4,
+              }}
+            >
+              {passwordStatus}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -334,10 +334,10 @@ export default function SpectrumViewer({ bins, loading = false, lastUpdatedAt }:
       }
     };
 
-  ws.onclose = () => console.log("❌ WS closed");
+    ws.onclose = () => console.log("❌ WS closed");
 
-  return () => ws.close();
-}, []);
+    return () => ws.close();
+  }, []);
 
   const clearTraceHolds = useCallback(() => {
     setTraces((current) => {
@@ -378,9 +378,9 @@ export default function SpectrumViewer({ bins, loading = false, lastUpdatedAt }:
   // }, [traces]);
 
   const stats = useMemo(() => {
-  if (!traces || traces.length === 0) return null;
+    if (!traces || traces.length === 0) return null;
 
-  const first = traces[0]?.trace;
+    const first = traces[0]?.trace;
     if (!first || first.frequencyHz.length === 0) return null;
 
     const startHz = first.frequencyHz[0];
@@ -507,7 +507,7 @@ export default function SpectrumViewer({ bins, loading = false, lastUpdatedAt }:
     traces.forEach((sys) => {
       const t = sys.trace;
 
-          // const t = sys.trace;
+      // const t = sys.trace;
 
       const colorMap: Record<string, string> = {
         "5507": "#ff3b3b",
@@ -536,25 +536,25 @@ export default function SpectrumViewer({ bins, loading = false, lastUpdatedAt }:
       //   }
       // }
 
-    //   if (traceVisibility.live) {
-    //     drawTrace(t.frequencyHz, t.liveDbm, color, 2.2);
-    //   }
+      //   if (traceVisibility.live) {
+      //     drawTrace(t.frequencyHz, t.liveDbm, color, 2.2);
+      //   }
 
-    //   // 👉 ONLY FIRST SYSTEM gets overlays
-    //   if (index === 0) {
-    //     if (traceVisibility.average) {
-    //       drawTrace(t.frequencyHz, t.averageDbm, "#ffffff", 1.2);
-    //     }
+      //   // 👉 ONLY FIRST SYSTEM gets overlays
+      //   if (index === 0) {
+      //     if (traceVisibility.average) {
+      //       drawTrace(t.frequencyHz, t.averageDbm, "#ffffff", 1.2);
+      //     }
 
-    //     if (traceVisibility.maxHold) {
-    //       drawTrace(t.frequencyHz, t.maxHoldDbm, "#ff00ff", 1.2);
-    //     }
+      //     if (traceVisibility.maxHold) {
+      //       drawTrace(t.frequencyHz, t.maxHoldDbm, "#ff00ff", 1.2);
+      //     }
 
-    //     if (traceVisibility.minHold) {
-    //       drawTrace(t.frequencyHz, t.minHoldDbm, "#00ff88", 1.2, true);
-    //     }
-    //   }
-    // });
+      //     if (traceVisibility.minHold) {
+      //       drawTrace(t.frequencyHz, t.minHoldDbm, "#00ff88", 1.2, true);
+      //     }
+      //   }
+      // });
       for (let i = 0; i < t.liveDbm.length; i++) {
         if (traceVisibility.live) {
           observedMax = Math.max(observedMax, t.liveDbm[i]);
@@ -610,30 +610,30 @@ export default function SpectrumViewer({ bins, loading = false, lastUpdatedAt }:
     };
 
     const drawTrace = (
-          freq: number[],
-          series: number[],
-          color: string,
-          width: number,
-          dashed = false
-        ): void => {
-          if (series.length < 2) return;
+      freq: number[],
+      series: number[],
+      color: string,
+      width: number,
+      dashed = false
+    ): void => {
+      if (series.length < 2) return;
 
-          context.beginPath();
-          context.setLineDash(dashed ? [5, 4] : []);
+      context.beginPath();
+      context.setLineDash(dashed ? [5, 4] : []);
 
-          for (let i = 0; i < series.length; i++) {
-            const x = xForFrequency(freq[i]);
-            const y = yForPower(series[i]);
+      for (let i = 0; i < series.length; i++) {
+        const x = xForFrequency(freq[i]);
+        const y = yForPower(series[i]);
 
-            if (i === 0) context.moveTo(x, y);
-            else context.lineTo(x, y);
-          }
+        if (i === 0) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      }
 
-          context.strokeStyle = color;
-          context.lineWidth = width;
-          context.stroke();
-          context.setLineDash([]);
-        };
+      context.strokeStyle = color;
+      context.lineWidth = width;
+      context.stroke();
+      context.setLineDash([]);
+    };
 
 
     context.fillStyle = "rgba(67, 157, 255, 0.17)";
@@ -647,7 +647,7 @@ export default function SpectrumViewer({ bins, loading = false, lastUpdatedAt }:
     //   context.fillRect(x, margin.top + plotHeight - barHeight, 1.2, barHeight);
     // }
 
-          
+
     traces.forEach((sys) => {
       const t = sys.trace;
 
@@ -745,7 +745,7 @@ export default function SpectrumViewer({ bins, loading = false, lastUpdatedAt }:
         "5507": "#ff3b3b", // 🔴 RED
         "5508": "#00d4ff", // 🔵 CYAN
         "5509": "#00ff88", // 🟢 GREEN
-        
+
       };
 
       const color = colorMap[sys.key] || "#ffffff";

@@ -388,7 +388,7 @@ import { useTheme } from "../../../context/ThemeContext";
 import type { DisplayMode } from "../hooks/useDisplayMode";
 import type { SignalData } from "../../../types/signalAnalyzer";
 import type { DetectedSignal } from "../types/signalAnalyzer.types";
- 
+
 const INTENSITY_STOPS = [
   { color: "#3b82f6", label: "-120 dBm" },
   { color: "#10b981", label: "-90 dBm" },
@@ -396,7 +396,7 @@ const INTENSITY_STOPS = [
   { color: "#f97316", label: "-30 dBm" },
   { color: "#ef4444", label: "0 dBm" },
 ];
- 
+
 const buttonStyle = (active: boolean, theme: any) => ({
   cursor: "pointer",
   border: active ? "none" : `1px solid ${theme.colors.border}`,
@@ -410,7 +410,7 @@ const buttonStyle = (active: boolean, theme: any) => ({
   fontFamily: theme.typography.fontFamily,
   fontSize: "12px",
 });
- 
+
 const statusButtonStyle = (paused: boolean, theme: any) => ({
   cursor: "pointer",
   border: `1px solid ${paused ? theme.colors.warning : theme.colors.border}`,
@@ -424,7 +424,7 @@ const statusButtonStyle = (paused: boolean, theme: any) => ({
   fontFamily: theme.typography.fontFamily,
   fontSize: "12px",
 });
- 
+
 function formatFrequencyText(minMhz: number, maxMhz: number) {
   const center = (minMhz + maxMhz) / 2;
   const span = maxMhz - minMhz;
@@ -433,7 +433,7 @@ function formatFrequencyText(minMhz: number, maxMhz: number) {
     spanText: `${span.toFixed(0)} MHz`,
   };
 }
- 
+
 export interface LiveMetadata {
   wsStatus: "disconnected" | "connecting" | "connected";
   deviceId: number;
@@ -444,7 +444,7 @@ export interface LiveMetadata {
   frameCount: number;
   fps: number;
 }
- 
+
 interface RealTimeSpectrumPanelProps {
   spectrum: SignalData;
   waterfallRows: number[][];
@@ -460,7 +460,7 @@ interface RealTimeSpectrumPanelProps {
   liveMetadata?: LiveMetadata | null;
   signals?: DetectedSignal[];
 }
- 
+
 function RealTimeSpectrumPanel({
   spectrum,
   waterfallRows,
@@ -477,16 +477,16 @@ function RealTimeSpectrumPanel({
   signals,
 }: RealTimeSpectrumPanelProps) {
   const { theme } = useTheme();
- 
+
   // Local editable inputs for center frequency and span
   const [centerFreq, setCenterFreq] = useState<string>(() => centerFrequency.toFixed(3));
   const [spanFreq, setSpanFreq] = useState<string>(() => span.toFixed(0));
- 
+
   // Configurable visualization parameters retained internally for future Advanced Settings exposure
   const brightness = 0.0;
   const contrast = 1.0;
   const gamma = 1.3;
- 
+
   // Configurable power display settings matching professional spectrum analyzers
   const [refLevel, setRefLevel] = useState<number>(0);
   const [displayRange, setDisplayRange] = useState<number>(100);
@@ -494,15 +494,15 @@ function RealTimeSpectrumPanel({
   const [displayRangeInput, setDisplayRangeInput] = useState<string>("100");
   const [isAutoRef, setIsAutoRef] = useState<boolean>(false);
   const [smoothedPeak, setSmoothedPeak] = useState<number | null>(null);
- 
+
   useEffect(() => {
     setRefLevelInput(refLevel.toString());
   }, [refLevel]);
- 
+
   useEffect(() => {
     setDisplayRangeInput(displayRange.toString());
   }, [displayRange]);
- 
+
   const handleRefLevelSubmit = () => {
     const val = parseFloat(refLevelInput);
     if (!isNaN(val)) {
@@ -511,7 +511,7 @@ function RealTimeSpectrumPanel({
       setRefLevelInput(refLevel.toString());
     }
   };
- 
+
   const handleDisplayRangeSubmit = () => {
     const val = parseFloat(displayRangeInput);
     if (!isNaN(val) && val > 0) {
@@ -520,9 +520,9 @@ function RealTimeSpectrumPanel({
       setDisplayRangeInput(displayRange.toString());
     }
   };
- 
- 
- 
+
+
+
   // Dynamic Peak tracking and auto-ref update logic (ready for UI engagement in future stages)
   useEffect(() => {
     if (!isAutoRef || !spectrum || !spectrum.power || spectrum.power.length === 0) return;
@@ -533,20 +533,20 @@ function RealTimeSpectrumPanel({
       return prev * alpha + framePeak * (1 - alpha);
     });
   }, [spectrum, isAutoRef]);
- 
+
   useEffect(() => {
     if (isAutoRef && smoothedPeak !== null) {
       const targetRef = Math.ceil((smoothedPeak + 10) / 10) * 10;
       setRefLevel(targetRef);
     }
   }, [smoothedPeak, isAutoRef]);
- 
+
   // Keep state synchronized when filters update
   useEffect(() => {
     setCenterFreq(centerFrequency.toFixed(3));
     setSpanFreq(span.toFixed(0));
   }, [centerFrequency, span]);
- 
+
   const handleCenterFreqSubmit = () => {
     const parsedCenter = parseFloat(centerFreq);
     const parsedSpan = parseFloat(spanFreq);
@@ -554,7 +554,7 @@ function RealTimeSpectrumPanel({
       onFrequencyChange(parsedCenter, parsedSpan);
     }
   };
- 
+
   const handleSpanFreqSubmit = () => {
     const parsedCenter = parseFloat(centerFreq);
     const parsedSpan = parseFloat(spanFreq);
@@ -562,14 +562,14 @@ function RealTimeSpectrumPanel({
       onFrequencyChange(parsedCenter, parsedSpan);
     }
   };
- 
+
   const intensityGradient = useMemo(
     () => ({
       background: `linear-gradient(90deg, ${INTENSITY_STOPS.map((stop) => stop.color).join(", ")})`,
     }),
     [],
   );
- 
+
   return (
     <div ref={cardRef} style={{ display: "flex", flexDirection: "column", minHeight: 0 }}>
       <Card style={{ display: "flex", flexDirection: "column", gap: theme.spacing.lg, minHeight: 0 }}>
@@ -608,9 +608,9 @@ function RealTimeSpectrumPanel({
                 {liveMetadata.wsStatus === "connected" ? "CONNECTED" : liveMetadata.wsStatus === "connecting" ? "CONNECTING" : "DISCONNECTED"}
               </span>
             </div>
- 
+
             <div style={{ width: "1px", height: "14px", background: theme.colors.border }} />
- 
+
             <div><span style={{ color: theme.colors.textSecondary }}>Device:</span> <strong style={{ color: theme.colors.primary }}>#{liveMetadata.deviceId}</strong></div>
             <div><span style={{ color: theme.colors.textSecondary }}>FFT Bins:</span> <strong>{liveMetadata.fftSize.toLocaleString()}</strong></div>
             <div><span style={{ color: theme.colors.textSecondary }}>FPS:</span> <strong>{liveMetadata.fps}</strong></div>
@@ -618,7 +618,7 @@ function RealTimeSpectrumPanel({
             <div><span style={{ color: theme.colors.textSecondary }}>Updated:</span> <strong>{liveMetadata.lastTimestamp ? new Date(liveMetadata.lastTimestamp).toLocaleTimeString() : "—"}</strong></div>
           </div>
         )}
- 
+
         <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: theme.spacing.lg, alignItems: "center" }}>
           <div>
             <div style={{
@@ -633,7 +633,7 @@ function RealTimeSpectrumPanel({
               REAL-TIME VIEW
             </div>
           </div>
- 
+
           {/* Compact horizontal controls: Center Freq | Span | Ref Level | Range */}
           <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.md, flexWrap: "wrap", justifyContent: "flex-end" }}>
             {/* Center Freq control */}
@@ -649,7 +649,7 @@ function RealTimeSpectrumPanel({
               />
               <span style={{ color: theme.colors.textSecondary, fontSize: "13px", fontWeight: 500, fontFamily: theme.typography.fontFamily }}>MHz</span>
             </div>
- 
+
             {/* Span control */}
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <span style={{ color: theme.colors.textPrimary, fontSize: "13px", fontWeight: 600, fontFamily: theme.typography.fontFamily }}>Span</span>
@@ -663,7 +663,7 @@ function RealTimeSpectrumPanel({
               />
               <span style={{ color: theme.colors.textSecondary, fontSize: "13px", fontWeight: 500, fontFamily: theme.typography.fontFamily }}>MHz</span>
             </div>
- 
+
             {/* Ref Level control */}
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <span style={{ color: theme.colors.textPrimary, fontSize: "13px", fontWeight: 600, fontFamily: theme.typography.fontFamily }}>Ref Level</span>
@@ -677,7 +677,7 @@ function RealTimeSpectrumPanel({
               />
               <span style={{ color: theme.colors.textSecondary, fontSize: "13px", fontWeight: 500, fontFamily: theme.typography.fontFamily }}>dBm</span>
             </div>
- 
+
             {/* Range control */}
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <span style={{ color: theme.colors.textPrimary, fontSize: "13px", fontWeight: 600, fontFamily: theme.typography.fontFamily }}>Range</span>
@@ -693,7 +693,7 @@ function RealTimeSpectrumPanel({
             </div>
           </div>
         </div>
- 
+
         <div style={{ display: "grid", gap: theme.spacing.lg, minHeight: 0 }}>
           {displayMode !== "waterfall" && (
             <div style={{ minHeight: 320, position: "relative" }}>
@@ -724,7 +724,7 @@ function RealTimeSpectrumPanel({
             </div>
           )}
         </div>
- 
+
         <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm }}>
           {/* <div style={{ fontWeight: 700, color: theme.colors.primary }}>Signal Intensity (dBm)</div>
           <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.sm }}>
@@ -735,7 +735,7 @@ function RealTimeSpectrumPanel({
               ))}
             </div>
           </div> */}
- 
+
           <div>
             {/* <div style={{ fontWeight: 700, color: theme.colors.primary, marginBottom: theme.spacing.sm }}>Display Mode</div> */}
             <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
@@ -762,6 +762,5 @@ function RealTimeSpectrumPanel({
     </div>
   );
 }
- 
+
 export default memo(RealTimeSpectrumPanel);
- 

@@ -258,16 +258,16 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { generateReport } from "../services/reportingApi";
 import type { CreateReportPayload } from "../types/reporting.types";
 import { useState } from "react";
- 
+
 export default function ReportPreviewPage() {
   const navigate = useNavigate();
   const location = useLocation();
- 
+
   const payload = location.state?.payload as CreateReportPayload | undefined;
   const previewData = location.state?.previewData;
- 
+
   const [loading, setLoading] = useState(false);
-const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<any>(null);
   if (!payload) {
     return (
       <div style={{ padding: 40, background: "#151618", minHeight: "100vh", color: "#fff" }}>
@@ -275,64 +275,63 @@ const [result, setResult] = useState<any>(null);
       </div>
     );
   }
- 
-//   const handleGenerate = async () => {
-//     try {
-//       setLoading(true);
-// const blob = await generateReport(payload);
- 
-// const url = window.URL.createObjectURL(blob);
- 
-// window.open(url, "_blank");
-//       navigate("/operator/reporting/success", {
-//         state: {
-//           payload,
-//           result,
-//         },
-//       });
-//     } catch (error) {
-//       console.error(error);
-//       alert("Failed to generate report");
-//     } finally {
-//       setLoading(false);
-//     }
-//   };
 
-const handleGenerate = async () => {
-  try {
-    setLoading(true);
- 
-    const blob = await generateReport(payload);
- 
-    const fileUrl = window.URL.createObjectURL(blob);
- 
-    const fileName = `${payload.name || "report"}.${
-      payload.format?.toLowerCase() === "excel"
-        ? "xlsx"
-        : payload.format?.toLowerCase() || "pdf"
-    }`;
- 
-    navigate("/operator/reporting/success", {
-      state: {
-        payload,
-        result: {
-          message: "Report generated successfully",
-          fileUrl,
-          fileName,
-          generatedAt: new Date().toLocaleString(),
-          format: payload.format,
-          name: payload.name,
+  //   const handleGenerate = async () => {
+  //     try {
+  //       setLoading(true);
+  // const blob = await generateReport(payload);
+
+  // const url = window.URL.createObjectURL(blob);
+
+  // window.open(url, "_blank");
+  //       navigate("/operator/reporting/success", {
+  //         state: {
+  //           payload,
+  //           result,
+  //         },
+  //       });
+  //     } catch (error) {
+  //       console.error(error);
+  //       alert("Failed to generate report");
+  //     } finally {
+  //       setLoading(false);
+  //     }
+  //   };
+
+  const handleGenerate = async () => {
+    try {
+      setLoading(true);
+
+      const blob = await generateReport(payload);
+
+      const fileUrl = window.URL.createObjectURL(blob);
+
+      const fileName = `${payload.name || "report"}.${payload.format?.toLowerCase() === "excel"
+          ? "xlsx"
+          : payload.format?.toLowerCase() || "pdf"
+        }`;
+
+      navigate("/operator/reporting/success", {
+        state: {
+          payload,
+          result: {
+            message: "Report generated successfully",
+            fileUrl,
+            fileName,
+            generatedAt: new Date().toLocaleString(),
+            format: payload.format,
+            name: payload.name,
+          },
         },
-      },
-    });
-  } catch (error) {
-    console.error(error);
-    alert("Failed to generate report");
-  } finally {
-    setLoading(false);
-  }
-};
- 
+      });
+    } catch (error) {
+      console.error(error);
+      alert("Failed to generate report");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const rowStyle: React.CSSProperties = {
     display: "grid",
     gridTemplateColumns: "120px 1fr",
@@ -341,7 +340,7 @@ const handleGenerate = async () => {
     borderBottom: "1px solid rgba(255,255,255,0.08)",
     fontSize: 13,
   };
- 
+
   return (
     <div
       style={{
@@ -356,7 +355,7 @@ const handleGenerate = async () => {
       <p style={{ color: "#8FA8B8", fontSize: 13 }}>
         Reporting &gt; Create New Report &gt; Preview
       </p>
- 
+
       <div
         style={{
           display: "grid",
@@ -374,7 +373,7 @@ const handleGenerate = async () => {
           }}
         >
           <h3 style={{ marginTop: 0 }}>Report Summary</h3>
- 
+
           {[
             ["Report Name", payload.name],
             ["Report Type", payload.type],
@@ -391,7 +390,7 @@ const handleGenerate = async () => {
             </div>
           ))}
         </aside>
- 
+
         <main
           style={{
             background: "#00122e",
@@ -406,7 +405,7 @@ const handleGenerate = async () => {
           <p style={{ textAlign: "center", color: "#6B7280", marginTop: 0 }}>
             {payload.fromDate} - {payload.toDate}
           </p>
- 
+
           <div
             style={{
               display: "grid",
@@ -435,9 +434,9 @@ const handleGenerate = async () => {
               </div>
             ))}
           </div>
- 
+
           <h3 style={{ marginTop: 34 }}>Top Alerts</h3>
- 
+
           <table
             style={{
               width: "100%",
@@ -455,26 +454,26 @@ const handleGenerate = async () => {
                 <th style={th}>Sector</th>
               </tr>
             </thead>
-        <tbody>
-  {(previewData?.previewRows ?? []).map((row: any, index: number) => (
-    <tr key={index}>
-      <td style={td}>{new Date(row.date_time).toLocaleTimeString()}</td>
-      <td style={td}>{row.alert}</td>
-      <td style={{ ...td, color: getSeverityColor(row.severity), fontWeight: 800 }}>
-        {row.severity}
-      </td>
-      <td style={{ ...td, color: getStatusColor(row.status), fontWeight: 700 }}>
-        {row.status}
-      </td>
-      <td style={td}>{row.source}</td>
-      <td style={td}>{payload.sector}</td>
-    </tr>
-  ))}
-</tbody>
+            <tbody>
+              {(previewData?.previewRows ?? []).map((row: any, index: number) => (
+                <tr key={index}>
+                  <td style={td}>{new Date(row.date_time).toLocaleTimeString()}</td>
+                  <td style={td}>{row.alert}</td>
+                  <td style={{ ...td, color: getSeverityColor(row.severity), fontWeight: 800 }}>
+                    {row.severity}
+                  </td>
+                  <td style={{ ...td, color: getStatusColor(row.status), fontWeight: 700 }}>
+                    {row.status}
+                  </td>
+                  <td style={td}>{row.source}</td>
+                  <td style={td}>{payload.sector}</td>
+                </tr>
+              ))}
+            </tbody>
           </table>
         </main>
       </div>
- 
+
       <div style={{ display: "flex", justifyContent: "space-between", marginTop: 24 }}>
         <button
           onClick={() => navigate("/operator/reporting/create", { state: { payload } })}
@@ -482,7 +481,7 @@ const handleGenerate = async () => {
         >
           ← Back
         </button>
- 
+
         <div style={{ display: "flex", gap: 12 }}>
           {/* <button style={secondaryBtn}>Download Preview</button> */}
           <button onClick={handleGenerate} disabled={loading} style={primaryBtn}>
@@ -493,13 +492,13 @@ const handleGenerate = async () => {
     </div>
   );
 }
- 
+
 const th: React.CSSProperties = {
   textAlign: "left",
   padding: 12,
   borderBottom: "1px solid #E5E7EB",
 };
- 
+
 const secondaryBtn: React.CSSProperties = {
   height: 42,
   padding: "0 20px",
@@ -510,7 +509,7 @@ const secondaryBtn: React.CSSProperties = {
   cursor: "pointer",
   fontWeight: 800,
 };
- 
+
 const primaryBtn: React.CSSProperties = {
   height: 42,
   padding: "0 22px",
@@ -527,7 +526,7 @@ const td: React.CSSProperties = {
   color: "#FFFFFF",
   fontWeight: 500,
 };
- 
+
 const getSeverityColor = (severity?: string) => {
   switch (severity?.toLowerCase()) {
     case "critical":
@@ -542,7 +541,7 @@ const getSeverityColor = (severity?: string) => {
       return "#FFFFFF";
   }
 };
- 
+
 const getStatusColor = (status?: string) => {
   return status?.toLowerCase() === "resolved" ? "#16A34A" : "#2563EB";
 };

@@ -494,7 +494,7 @@ export default function OperatorUnifiedDashboardPage() {
         );
         setRealDfAssets(dfA);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const simulationConfig = useMemo<SimulationConfig>(
@@ -668,8 +668,8 @@ export default function OperatorUnifiedDashboardPage() {
       snapshot.triangulations.length > 0
         ? snapshot.triangulations
         : snapshot.triangulation
-        ? [snapshot.triangulation]
-        : []
+          ? [snapshot.triangulation]
+          : []
     );
     setLastTelemetryUpdate(snapshot.lastUpdatedAt);
     setTelemetryError(null);
@@ -779,7 +779,7 @@ export default function OperatorUnifiedDashboardPage() {
           message: `Recovered active stream session ${first.session_id.slice(0, 8)}.`,
           updatedAt: new Date().toISOString(),
         }));
-      } catch {}
+      } catch { }
     };
     void loadExistingSession();
   }, [canReadSms, simulationMode, refreshTelemetry]);
@@ -1379,7 +1379,7 @@ export default function OperatorUnifiedDashboardPage() {
                 </div>
               </div>
 
-             
+
 
               {/* Historical Analytics */}
               <div style={css.rpSection}>

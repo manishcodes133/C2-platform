@@ -145,8 +145,8 @@ function DayCard({ group }: { group: DayGroup }) {
               ? "rgba(255,77,79,0.06)"
               : "rgba(0,229,255,0.04)"
             : hasSuspicious
-            ? "rgba(220,38,38,0.04)"
-            : "rgba(0,112,243,0.03)",
+              ? "rgba(220,38,38,0.04)"
+              : "rgba(0,112,243,0.03)",
           userSelect: "none",
           transition: "background 0.15s ease",
         }}

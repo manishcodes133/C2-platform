@@ -94,9 +94,9 @@ export default function SOCMapView({ alerts = [] }: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
 
-const [latitude, setLatitude] = useState("");
-const [longitude, setLongitude] = useState("");
-const [onlyLocatedAlerts, setOnlyLocatedAlerts] = useState(false);
+  const [latitude, setLatitude] = useState("");
+  const [longitude, setLongitude] = useState("");
+  const [onlyLocatedAlerts, setOnlyLocatedAlerts] = useState(false);
 
   // const validAlerts = alerts.filter(
   //   (a) =>
@@ -914,13 +914,13 @@ const [onlyLocatedAlerts, setOnlyLocatedAlerts] = useState(false);
   return (
     <div
       style={{
-           height: "85vh",
-    width: "100%",
-    position: "relative",
-    display: "flex",
-    padding: 16,
-    boxSizing: "border-box",
-    overflow: "hidden",
+        height: "85vh",
+        width: "100%",
+        position: "relative",
+        display: "flex",
+        padding: 16,
+        boxSizing: "border-box",
+        overflow: "hidden",
       }}
     >
       {/* ================= MAP CONTAINER ================= */}
@@ -1065,32 +1065,32 @@ const [onlyLocatedAlerts, setOnlyLocatedAlerts] = useState(false);
           ))}
         </div>
         {/* ================= FILTER SIDEBAR ================= */}
-       <MapFilterSidebar
-  alerts={alerts}
-  isDark={isDark}
-  searchText={searchText}
-  setSearchText={setSearchText}
-  selectedTypes={selectedTypes}
-  setSelectedTypes={setSelectedTypes}
-  trackOnlyActive={trackOnlyActive}
-  setTrackOnlyActive={setTrackOnlyActive}
-  trackAcknowledged={trackAcknowledged}
-  setTrackAcknowledged={setTrackAcknowledged}
-  trackResolved={trackResolved}
-  setTrackResolved={setTrackResolved}
-  radius={radius}
-  setRadius={setRadius}
-  filteredCount={filteredAlerts.length}
+        <MapFilterSidebar
+          alerts={alerts}
+          isDark={isDark}
+          searchText={searchText}
+          setSearchText={setSearchText}
+          selectedTypes={selectedTypes}
+          setSelectedTypes={setSelectedTypes}
+          trackOnlyActive={trackOnlyActive}
+          setTrackOnlyActive={setTrackOnlyActive}
+          trackAcknowledged={trackAcknowledged}
+          setTrackAcknowledged={setTrackAcknowledged}
+          trackResolved={trackResolved}
+          setTrackResolved={setTrackResolved}
+          radius={radius}
+          setRadius={setRadius}
+          filteredCount={filteredAlerts.length}
 
-  latitude={latitude}
-  setLatitude={setLatitude}
+          latitude={latitude}
+          setLatitude={setLatitude}
 
-  longitude={longitude}
-  setLongitude={setLongitude}
+          longitude={longitude}
+          setLongitude={setLongitude}
 
-  onlyLocatedAlerts={onlyLocatedAlerts}
-  setOnlyLocatedAlerts={setOnlyLocatedAlerts}
-/>{" "}
+          onlyLocatedAlerts={onlyLocatedAlerts}
+          setOnlyLocatedAlerts={setOnlyLocatedAlerts}
+        />{" "}
         {/* ================= MAP ================= */}
         <MapContainer
           center={mapCenter}
@@ -1280,12 +1280,12 @@ const [onlyLocatedAlerts, setOnlyLocatedAlerts] = useState(false);
                         value={
                           alert.timestamp
                             ? new Date(alert.timestamp).toLocaleTimeString("en-IN", {
-                                timeZone: "Asia/Kolkata",
-                                hour: "2-digit",
-                                minute: "2-digit",
-                                second: "2-digit",
-                                hour12: false,
-                              })
+                              timeZone: "Asia/Kolkata",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              second: "2-digit",
+                              hour12: false,
+                            })
                             : "--"
                         }
                       />

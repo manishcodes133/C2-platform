@@ -721,39 +721,31 @@ export default function AssetsManagementPage() {
 
     required("name", name, "Name is required.");
 
-    /*
-     * PIDS does not require latitude / longitude
-     * according to the existing functionality.
-     */
-    if (!isPidsSelected) {
-      requiredNumber("latitude", latitude, "Latitude is required.");
+    requiredNumber("latitude", latitude, "Latitude is required.");
 
-      requiredNumber("longitude", longitude, "Longitude is required.");
+    requiredNumber("longitude", longitude, "Longitude is required.");
 
-      if (latitude !== null && latitude !== undefined && String(latitude).trim() !== "") {
-        const parsedLat = Number(latitude);
-        if (Number.isFinite(parsedLat) && (parsedLat < -90 || parsedLat > 90)) {
-          errors.latitude = "Latitude must be between -90 and 90.";
-        }
+    if (latitude !== null && latitude !== undefined && String(latitude).trim() !== "") {
+      const parsedLat = Number(latitude);
+      if (Number.isFinite(parsedLat) && (parsedLat < -90 || parsedLat > 90)) {
+        errors.latitude = "Latitude must be between -90 and 90.";
       }
+    }
 
-      if (longitude !== null && longitude !== undefined && String(longitude).trim() !== "") {
-        const parsedLng = Number(longitude);
-        if (Number.isFinite(parsedLng) && (parsedLng < -180 || parsedLng > 180)) {
-          errors.longitude = "Longitude must be between -180 and 180.";
-        }
+    if (longitude !== null && longitude !== undefined && String(longitude).trim() !== "") {
+      const parsedLng = Number(longitude);
+      if (Number.isFinite(parsedLng) && (parsedLng < -180 || parsedLng > 180)) {
+        errors.longitude = "Longitude must be between -180 and 180.";
       }
     }
 
     /*
      * Circle Range is required unless:
-     * - Radar
      * - PIDS
      * - Signal Analyzer
-     *
-     * This preserves your existing logic.
+     * - Electric Fence
      */
-    if (!isRadarSelected && !isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected) {
+    if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected) {
       requiredNumber("rangeM", rangeM, "Circle Range (km) is required.");
 
       if (rangeM !== null && rangeM !== undefined && String(rangeM).trim() !== "") {
@@ -778,6 +770,13 @@ export default function AssetsManagementPage() {
       required("dfIpv4", dfIpv4, "IP Address is required.");
 
       required("dfPort", dfPort, "Port is required.");
+
+      if (dfPort !== null && dfPort !== undefined && String(dfPort).trim() !== "") {
+        const parsedPort = Number(dfPort);
+        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+          errors.dfPort = "Port must be a valid integer between 1 and 65535.";
+        }
+      }
 
       requiredNumber("dfRfMinMhz", dfRfMinMhz, "RF Min MHz is required.");
 
@@ -824,6 +823,13 @@ export default function AssetsManagementPage() {
       required("jammerIpAddress", jammerIpAddress, "IP Address is required.");
 
       required("jammerPort", jammerPort, "Port is required.");
+
+      if (jammerPort !== null && jammerPort !== undefined && String(jammerPort).trim() !== "") {
+        const parsedPort = Number(jammerPort);
+        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+          errors.jammerPort = "Port must be a valid integer between 1 and 65535.";
+        }
+      }
 
       requiredNumber(
         "jammerRfMinMhz",
@@ -923,6 +929,15 @@ export default function AssetsManagementPage() {
 
     if (isPidsSelected) {
       required("pidsIpAddress", pidsIpAddress, "IP Address is required.");
+
+      required("pidsPort", pidsPort, "Port is required.");
+
+      if (pidsPort !== null && pidsPort !== undefined && String(pidsPort).trim() !== "") {
+        const parsedPort = Number(pidsPort);
+        if (!Number.isFinite(parsedPort) || parsedPort < 850 || parsedPort > 859 || !Number.isInteger(parsedPort)) {
+          errors.pidsPort = "Port must be a valid integer between 850 and 859.";
+        }
+      }
 
       required("pidsUnitId", pidsUnitId, "Unit ID is required.");
 
@@ -1089,6 +1104,7 @@ export default function AssetsManagementPage() {
   const [editFieldErrors, setEditFieldErrors] = useState<
     Record<string, string>
   >({});
+  const [editError, setEditError] = useState<string | null>(null);
 
   const clearFieldError = (field: string) => {
     setFieldErrors((prev) => {
@@ -1238,6 +1254,8 @@ export default function AssetsManagementPage() {
 
     setError(null);
     setSuccess(null);
+    setEditError(null);
+    setEditFieldErrors({});
   };
 
   const cancelEdit = () => {
@@ -1297,6 +1315,8 @@ export default function AssetsManagementPage() {
     setEditVehicleSim("");
 
     setError(null);
+    setEditError(null);
+    setEditFieldErrors({});
   };
 
   /* =========================================================
@@ -1323,11 +1343,11 @@ export default function AssetsManagementPage() {
     const firstError = Object.values(errors)[0];
 
     if (firstError) {
-      setError(firstError);
+      setEditError(null);
       return false;
     }
 
-    setError(null);
+    setEditError(null);
     return true;
   };
 
@@ -1385,6 +1405,7 @@ export default function AssetsManagementPage() {
      */
     setEditFieldErrors({});
     setError(null);
+    setEditError(null);
 
     const validationErrors: Record<string, string> = {};
 
@@ -1431,24 +1452,33 @@ export default function AssetsManagementPage() {
         "IP Address is required.",
       );
 
-      required("pidsUnitId", editingPidsUnitId, "Unit ID is required.");
-    } else {
-      required("latitude", editingLatitude, "Latitude is required.");
+      required("pidsPort", editingPidsPort, "Port is required.");
 
-      required("longitude", editingLongitude, "Longitude is required.");
-
-      if (editingLatitude !== null && editingLatitude !== undefined && String(editingLatitude).trim() !== "") {
-        const parsedLat = Number(editingLatitude);
-        if (Number.isFinite(parsedLat) && (parsedLat < -90 || parsedLat > 90)) {
-          validationErrors.latitude = "Latitude must be between -90 and 90.";
+      if (editingPidsPort !== null && editingPidsPort !== undefined && String(editingPidsPort).trim() !== "") {
+        const parsedPort = Number(editingPidsPort);
+        if (!Number.isFinite(parsedPort) || parsedPort < 850 || parsedPort > 859 || !Number.isInteger(parsedPort)) {
+          validationErrors.pidsPort = "Port must be a valid integer between 850 and 859.";
         }
       }
 
-      if (editingLongitude !== null && editingLongitude !== undefined && String(editingLongitude).trim() !== "") {
-        const parsedLng = Number(editingLongitude);
-        if (Number.isFinite(parsedLng) && (parsedLng < -180 || parsedLng > 180)) {
-          validationErrors.longitude = "Longitude must be between -180 and 180.";
-        }
+      required("pidsUnitId", editingPidsUnitId, "Unit ID is required.");
+    }
+
+    required("latitude", editingLatitude, "Latitude is required.");
+
+    required("longitude", editingLongitude, "Longitude is required.");
+
+    if (editingLatitude !== null && editingLatitude !== undefined && String(editingLatitude).trim() !== "") {
+      const parsedLat = Number(editingLatitude);
+      if (Number.isFinite(parsedLat) && (parsedLat < -90 || parsedLat > 90)) {
+        validationErrors.latitude = "Latitude must be between -90 and 90.";
+      }
+    }
+
+    if (editingLongitude !== null && editingLongitude !== undefined && String(editingLongitude).trim() !== "") {
+      const parsedLng = Number(editingLongitude);
+      if (Number.isFinite(parsedLng) && (parsedLng < -180 || parsedLng > 180)) {
+        validationErrors.longitude = "Longitude must be between -180 and 180.";
       }
     }
 
@@ -1458,11 +1488,12 @@ export default function AssetsManagementPage() {
      * ============================================================
      *
      * Same rule as create:
-     * - Radar -> not required
      * - PIDS -> not required
+     * - Signal Analyzer -> not required
+     * - Electric Fence -> not required
      * - Everything else -> required
      */
-    if (!isRadarSelected && !isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected) {
+    if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected) {
       required("rangeM", editingRangeM, "Circle Range (km) is required.");
 
       if (editingRangeM !== null && editingRangeM !== undefined && String(editingRangeM).trim() !== "") {
@@ -1491,6 +1522,13 @@ export default function AssetsManagementPage() {
       required("dfIpv4", editingdfIpv4, "IP Address is required.");
 
       required("dfPort", editdfPort, "Port is required.");
+
+      if (editdfPort !== null && editdfPort !== undefined && String(editdfPort).trim() !== "") {
+        const parsedPort = Number(editdfPort);
+        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+          validationErrors.dfPort = "Port must be a valid integer between 1 and 65535.";
+        }
+      }
 
       requiredNumber(
         "dfRfMinMhz",
@@ -1554,6 +1592,13 @@ export default function AssetsManagementPage() {
       );
 
       required("jammerPort", editingJammerPort, "Port is required.");
+
+      if (editingJammerPort !== null && editingJammerPort !== undefined && String(editingJammerPort).trim() !== "") {
+        const parsedPort = Number(editingJammerPort);
+        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+          validationErrors.jammerPort = "Port must be a valid integer between 1 and 65535.";
+        }
+      }
 
       requiredNumber(
         "jammerRfMinMhz",
@@ -1674,11 +1719,7 @@ export default function AssetsManagementPage() {
      */
     if (Object.keys(validationErrors).length > 0) {
       setEditFieldErrors(validationErrors);
-
-      const firstError = Object.values(validationErrors)[0];
-
-      setError(firstError);
-
+      setEditError(null);
       return;
     }
 
@@ -1690,6 +1731,7 @@ export default function AssetsManagementPage() {
     try {
       setSavingAssetId(assetId);
       setError(null);
+      setEditError(null);
       setSuccess(null);
 
       const commonFields = {
@@ -1783,7 +1825,7 @@ export default function AssetsManagementPage() {
     } catch (err: any) {
       const detail = err?.response?.data?.detail;
 
-      setError(
+      setEditError(
         typeof detail === "string"
           ? detail
           : err?.message || "Failed to update asset.",
@@ -1963,40 +2005,31 @@ export default function AssetsManagementPage() {
 
     required("name", name, "Name is required.");
 
-    /*
-     * PIDS does not require latitude/longitude according to
-     * your existing handleCreateAsset logic.
-     */
-    if (!isPidsSelected) {
-      requiredNumber("latitude", latitude, "Latitude is required.");
+    requiredNumber("latitude", latitude, "Latitude is required.");
 
-      requiredNumber("longitude", longitude, "Longitude is required.");
+    requiredNumber("longitude", longitude, "Longitude is required.");
 
-      if (latitude !== null && latitude !== undefined && String(latitude).trim() !== "") {
-        const parsedLat = Number(latitude);
-        if (Number.isFinite(parsedLat) && (parsedLat < -90 || parsedLat > 90)) {
-          errors.latitude = "Latitude must be between -90 and 90.";
-        }
+    if (latitude !== null && latitude !== undefined && String(latitude).trim() !== "") {
+      const parsedLat = Number(latitude);
+      if (Number.isFinite(parsedLat) && (parsedLat < -90 || parsedLat > 90)) {
+        errors.latitude = "Latitude must be between -90 and 90.";
       }
+    }
 
-      if (longitude !== null && longitude !== undefined && String(longitude).trim() !== "") {
-        const parsedLng = Number(longitude);
-        if (Number.isFinite(parsedLng) && (parsedLng < -180 || parsedLng > 180)) {
-          errors.longitude = "Longitude must be between -180 and 180.";
-        }
+    if (longitude !== null && longitude !== undefined && String(longitude).trim() !== "") {
+      const parsedLng = Number(longitude);
+      if (Number.isFinite(parsedLng) && (parsedLng < -180 || parsedLng > 180)) {
+        errors.longitude = "Longitude must be between -180 and 180.";
       }
     }
 
     /*
      * Circle Range is NOT required for:
-     * - Radar
      * - PIDS
      * - Signal Analyzer
-     *
-     * This follows your existing handleCreateAsset logic.
+     * - Electric Fence
      */
     if (
-      !isRadarSelected &&
       !isPidsSelected &&
       !isSignalAnalyzerSelected &&
       !isElectricFenceSelected
@@ -2025,6 +2058,13 @@ export default function AssetsManagementPage() {
       required("dfIpv4", dfIpv4, "IP Address is required.");
 
       required("dfPort", dfPort, "Port is required.");
+
+      if (dfPort !== null && dfPort !== undefined && String(dfPort).trim() !== "") {
+        const parsedPort = Number(dfPort);
+        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+          errors.dfPort = "Port must be a valid integer between 1 and 65535.";
+        }
+      }
 
       requiredNumber("dfRfMinMhz", dfRfMinMhz, "RF Min MHz is required.");
 
@@ -2071,6 +2111,13 @@ export default function AssetsManagementPage() {
       required("jammerIpAddress", jammerIpAddress, "IP Address is required.");
 
       required("jammerPort", jammerPort, "Port is required.");
+
+      if (jammerPort !== null && jammerPort !== undefined && String(jammerPort).trim() !== "") {
+        const parsedPort = Number(jammerPort);
+        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+          errors.jammerPort = "Port must be a valid integer between 1 and 65535.";
+        }
+      }
 
       requiredNumber(
         "jammerRfMinMhz",
@@ -2170,6 +2217,15 @@ export default function AssetsManagementPage() {
 
     if (isPidsSelected) {
       required("pidsIpAddress", pidsIpAddress, "IP Address is required.");
+
+      required("pidsPort", pidsPort, "Port is required.");
+
+      if (pidsPort !== null && pidsPort !== undefined && String(pidsPort).trim() !== "") {
+        const parsedPort = Number(pidsPort);
+        if (!Number.isFinite(parsedPort) || parsedPort < 850 || parsedPort > 859 || !Number.isInteger(parsedPort)) {
+          errors.pidsPort = "Port must be a valid integer between 850 and 859.";
+        }
+      }
 
       required("pidsUnitId", pidsUnitId, "Unit ID is required.");
 
@@ -2423,6 +2479,7 @@ export default function AssetsManagementPage() {
                         savingAssetId={savingAssetId}
                         editFieldErrors={editFieldErrors}
                         clearEditFieldError={clearEditFieldError}
+                        editError={editError}
                         editingName={editingName}
                         setEditingName={setEditingName}
                         editingLatitude={editingLatitude}

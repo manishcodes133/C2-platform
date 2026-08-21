@@ -564,7 +564,7 @@ const tdStyle = (t: ThemeAny): React.CSSProperties => ({
     display: "grid",
     gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
     columnGap: theme.spacing.md,
-    rowGap: theme.spacing.md,
+    rowGap: theme.spacing.formFieldGap,
   });
 
   const cardStyle: React.CSSProperties = {
@@ -573,7 +573,7 @@ const tdStyle = (t: ThemeAny): React.CSSProperties => ({
     background: theme.colors.surfaceAlt,
     padding: theme.spacing.lg,
     display: "grid",
-    rowGap: theme.spacing.md,
+    rowGap: theme.spacing.formFieldGap,
   };
 
   const sectionTitleStyle: React.CSSProperties = {
@@ -847,7 +847,8 @@ const tdStyle = (t: ThemeAny): React.CSSProperties => ({
             alignItems: "center",
             justifyContent: "space-between",
             gap: theme.spacing.md,
-            paddingTop: theme.spacing.md,
+            marginTop: theme.spacing.md,
+            paddingTop: theme.spacing.formFieldGap,
             borderTop: `1px solid ${theme.colors.border}`,
             flexWrap: "wrap",
           }}

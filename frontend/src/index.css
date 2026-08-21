@@ -36,6 +36,7 @@
   --warning: #ffb020;
   --grid-line: rgba(0, 0, 0, 0.06);
   --glow: rgba(0, 229, 255, 0.18);
+  --form-field-gap: 6px;
 }
 
 :root[data-theme="light"] {

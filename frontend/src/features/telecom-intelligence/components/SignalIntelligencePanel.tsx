@@ -387,13 +387,13 @@ function TimelinePanel({ log, isDark }: { log: ReturnType<typeof useSignalIntell
 type SigTab = "devices" | "targets" | "map" | "log" | "alerts" | "timeline" | "charts";
 
 const SIG_TABS: { id: SigTab; icon: React.ReactNode; label: string }[] = [
-  { id: "devices",  icon: <Radio size={13} />,       label: "Devices" },
-  { id: "targets",  icon: <Target size={13} />,      label: "Targets" },
-  { id: "map",      icon: <MapIcon size={13} />,     label: "Map" },
-  { id: "charts",   icon: <BarChart2 size={13} />,   label: "Signal Charts" },
-  { id: "log",      icon: <List size={13} />,        label: "Log" },
-  { id: "alerts",   icon: <Bell size={13} />,        label: "Alerts" },
-  { id: "timeline", icon: <Clock size={13} />,       label: "Timeline" },
+  { id: "devices", icon: <Radio size={13} />, label: "Devices" },
+  { id: "targets", icon: <Target size={13} />, label: "Targets" },
+  { id: "map", icon: <MapIcon size={13} />, label: "Map" },
+  { id: "charts", icon: <BarChart2 size={13} />, label: "Signal Charts" },
+  { id: "log", icon: <List size={13} />, label: "Log" },
+  { id: "alerts", icon: <Bell size={13} />, label: "Alerts" },
+  { id: "timeline", icon: <Clock size={13} />, label: "Timeline" },
 ];
 
 type Props = { records: TelecomRecord[]; msisdn?: string; dateFrom?: string; dateTo?: string };
@@ -455,7 +455,7 @@ export default function SignalIntelligencePanel({ records, msisdn = "", dateFrom
           {[
             { label: "Devices", value: sig.devices.length, color: "#11C1CA" },
             { label: "Targets", value: sig.targets.length, color: "#ef4444" },
-            { label: "Alerts",  value: sig.alerts.length,  color: "#f59e0b" },
+            { label: "Alerts", value: sig.alerts.length, color: "#f59e0b" },
           ].map(({ label, value, color }) => (
             <div key={label} style={{ fontSize: 11, fontWeight: 700, padding: "3px 10px", borderRadius: 6, background: `${color}15`, border: `1px solid ${color}40`, color }}>
               {value} {label}

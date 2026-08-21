@@ -250,7 +250,7 @@ function ConnectionLines({
       const weight = 1.5 + conn.weight * 6;       // 1.5–7.5 px
       const color = conn.weight > 0.7 ? "#f59e0b"
         : conn.weight > 0.4 ? "#3b82f6"
-        : "#94a3b8";
+          : "#94a3b8";
       const dashLen = Math.max(3, Math.round(10 - conn.weight * 7));
 
       const line = L.polyline(
@@ -445,18 +445,22 @@ export default function CallerReceiverMap({
         <div style={{ position: "absolute", top: 10, left: 10, zIndex: 1000, display: "flex", flexDirection: "column", gap: 3 }}>
           {(Object.keys(layers) as (keyof Layers)[]).map((k) => (
             <button key={k} onClick={() => toggleLayer(k)}
-              style={{ padding: "3px 9px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
+              style={{
+                padding: "3px 9px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
                 background: layers[k] ? "rgba(17,193,202,0.18)" : panelBg,
                 border: `1px solid ${layers[k] ? "rgba(17,193,202,0.6)" : border}`,
-                color: layers[k] ? "#11C1CA" : textSec }}>
+                color: layers[k] ? "#11C1CA" : textSec
+              }}>
               {k.charAt(0).toUpperCase() + k.slice(1)}
             </button>
           ))}
           <button onClick={() => setAnimate((v) => !v)}
-            style={{ padding: "3px 9px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
+            style={{
+              padding: "3px 9px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
               background: animate ? "rgba(168,85,247,0.18)" : panelBg,
               border: `1px solid ${animate ? "rgba(168,85,247,0.6)" : border}`,
-              color: animate ? "#a855f7" : textSec }}>
+              color: animate ? "#a855f7" : textSec
+            }}>
             {animate ? "Anim ON" : "Anim OFF"}
           </button>
         </div>
