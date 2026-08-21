@@ -140,20 +140,20 @@ class Settings(BaseSettings):
             )
 
         # Guard: DATABASE_URL must use asyncpg driver
-        if not self.DATABASE_URL.startswith("postgresql+asyncpg://"):
-            raise ValueError(
-                f"DATABASE_URL must use postgresql+asyncpg:// driver. Got: {self.DATABASE_URL!r}\n"
-                "Fix backend/.env: DATABASE_URL=postgresql+asyncpg://c2user:postgres@localhost:5432/c2db"
-            )
+        # if not self.DATABASE_URL.startswith("postgresql+asyncpg://"):
+        #     raise ValueError(
+        #         f"DATABASE_URL must use postgresql+asyncpg:// driver. Got: {self.DATABASE_URL!r}\n"
+        #         "Fix backend/.env: DATABASE_URL=postgresql+asyncpg://c2user:postgres@localhost:5432/c2db"
+        #     )
 
-        # Guard: reject Docker-internal hostnames — backend runs on host machine
-        for bad in ("@c2_postgres:", "@postgres:", "@db:"):
-            if bad in self.DATABASE_URL:
-                raise ValueError(
-                    f"DATABASE_URL contains Docker-internal hostname {bad!r}. "
-                    "The backend runs on the host machine — use @localhost:5432 instead.\n"
-                    "Fix backend/.env: DATABASE_URL=postgresql+asyncpg://c2user:postgres@localhost:5432/c2db"
-                )
+        # # Guard: reject Docker-internal hostnames — backend runs on host machine
+        # for bad in ("@c2_postgres:", "@postgres:", "@db:"):
+        #     if bad in self.DATABASE_URL:
+        #         raise ValueError(
+        #             f"DATABASE_URL contains Docker-internal hostname {bad!r}. "
+        #             "The backend runs on the host machine — use @localhost:5432 instead.\n"
+        #             "Fix backend/.env: DATABASE_URL=postgresql+asyncpg://c2user:postgres@localhost:5432/c2db"
+        #         )
 
         return self
 

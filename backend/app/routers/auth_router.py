@@ -171,6 +171,8 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
     )
     user = result.scalar_one_or_none()
 
+    print("data!!!!!!!!!!!!!!!!!", data)
+
     if not user.is_active:
         _record_login_failure(data.username)
         raise HTTPException(status_code=401, detail="User is inactive or does not exist")
@@ -183,7 +185,10 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
 
     _clear_login_failures(data.username)
 
-    
+
+   
+
+    print(f" data imei: {data.imei_number} ,, user imei: {user.imei_number} ")
 
     if  user.is_mobile_user:
         if user.imei_number != data.imei_number:
