@@ -745,7 +745,7 @@ export default function AssetsManagementPage() {
      * - Signal Analyzer
      * - Electric Fence
      */
-    if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected) {
+    if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected && !isVehicleSelected) {
       requiredNumber("rangeM", rangeM, "Circle Range (km) is required.");
 
       if (rangeM !== null && rangeM !== undefined && String(rangeM).trim() !== "") {
@@ -1493,7 +1493,7 @@ export default function AssetsManagementPage() {
      * - Electric Fence -> not required
      * - Everything else -> required
      */
-    if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected) {
+    if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected && !isVehicleSelected) {
       required("rangeM", editingRangeM, "Circle Range (km) is required.");
 
       if (editingRangeM !== null && editingRangeM !== undefined && String(editingRangeM).trim() !== "") {
@@ -2032,7 +2032,8 @@ export default function AssetsManagementPage() {
     if (
       !isPidsSelected &&
       !isSignalAnalyzerSelected &&
-      !isElectricFenceSelected
+      !isElectricFenceSelected &&
+      !isVehicleSelected
     ) {
       if (!validateRequired([rangeM])) {
         errors.rangeM = "Circle Range is required.";

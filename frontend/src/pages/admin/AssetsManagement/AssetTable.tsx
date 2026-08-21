@@ -76,7 +76,7 @@ export default function AssetTable({
               <th style={thStyle(theme)}>Name</th>
               <th style={thStyle(theme)}>Lat</th>
               <th style={thStyle(theme)}>Long</th>
-              {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && (
+              {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && (
                 <th style={thStyle(theme)}>Circle Range (km)</th>
               )}
               {isPidsSelected && (
@@ -171,7 +171,7 @@ export default function AssetTable({
                 <td style={tdStyle(theme)}>{asset.name}</td>
                 <td style={tdStyle(theme)}>{asset.latitude}</td>
                 <td style={tdStyle(theme)}>{asset.longitude}</td>
-                {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && (
+                {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && (
                   <td style={tdStyle(theme)}>
                     {asset.range_m && asset.range_m > 0
                       ? (asset.range_m / 1000).toFixed(2)

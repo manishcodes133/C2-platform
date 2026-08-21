@@ -154,7 +154,7 @@ export function useAssetsData() {
       latitude: Number(commonFields.latitude),
       longitude: Number(commonFields.longitude),
       height_m: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.heightM) : undefined,
-      range_m: isSignalAnalyzerSelected || isElectricFenceSelected ? undefined : kmInputToMeters(commonFields.rangeM),
+      range_m: isSignalAnalyzerSelected || isElectricFenceSelected || isPidsSelected || isVehicleSelected ? undefined : kmInputToMeters(commonFields.rangeM),
       bearing_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.bearingDeg) : undefined,
       fov_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.fovDeg) : undefined,
       // ============================================================

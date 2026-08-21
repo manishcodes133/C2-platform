@@ -425,7 +425,7 @@ export default function AddAsset({
           <FieldError field="longitude" />
         </div>
 
-        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && (
+        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && (
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <FloatingInput
               type="number"
