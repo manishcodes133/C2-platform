@@ -5,9 +5,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 export type EntityCategory = "asset" | "vehicle" | "person";
 
-export type AssetStatus   = "ACTIVE" | "IDLE" | "LOST";
+export type AssetStatus = "ACTIVE" | "IDLE" | "LOST";
 export type VehicleStatus = "MOVING" | "STOPPED" | "OVERSPEED" | "OFFLINE";
-export type PersonStatus  = "SAFE" | "IN_DANGER" | "SOS" | "OFFLINE";
+export type PersonStatus = "SAFE" | "IN_DANGER" | "SOS" | "OFFLINE";
 
 export interface Asset {
   id: string;
@@ -85,36 +85,36 @@ function ts() { return new Date().toLocaleTimeString(); }
 
 function makeAssets(): Asset[] {
   return [
-    { id: "AST_001", name: "Radar Unit Alpha",   type: "equipment", status: "ACTIVE", lat: offset(BASE_LAT, 2), lon: offset(BASE_LON, 2), lastSeen: ts(), battery: 87 },
-    { id: "AST_002", name: "Supply Container 1", type: "container", status: "IDLE",   lat: offset(BASE_LAT, 3), lon: offset(BASE_LON, 3), lastSeen: ts(), battery: 100 },
-    { id: "AST_003", name: "Comms Device B7",    type: "device",    status: "ACTIVE", lat: offset(BASE_LAT, 1), lon: offset(BASE_LON, 1), lastSeen: ts(), battery: 42 },
-    { id: "AST_004", name: "Sensor Node 12",     type: "device",    status: "LOST",   lat: offset(BASE_LAT, 5), lon: offset(BASE_LON, 5), lastSeen: ts(), battery: 0  },
+    { id: "AST_001", name: "Radar Unit Alpha", type: "equipment", status: "ACTIVE", lat: offset(BASE_LAT, 2), lon: offset(BASE_LON, 2), lastSeen: ts(), battery: 87 },
+    { id: "AST_002", name: "Supply Container 1", type: "container", status: "IDLE", lat: offset(BASE_LAT, 3), lon: offset(BASE_LON, 3), lastSeen: ts(), battery: 100 },
+    { id: "AST_003", name: "Comms Device B7", type: "device", status: "ACTIVE", lat: offset(BASE_LAT, 1), lon: offset(BASE_LON, 1), lastSeen: ts(), battery: 42 },
+    { id: "AST_004", name: "Sensor Node 12", type: "device", status: "LOST", lat: offset(BASE_LAT, 5), lon: offset(BASE_LON, 5), lastSeen: ts(), battery: 0 },
   ];
 }
 
 function makeVehicles(): Vehicle[] {
   return [
-    { id: "VEH_01", name: "Patrol Jeep Alpha",  type: "jeep",          status: "MOVING",   lat: offset(BASE_LAT, 2), lon: offset(BASE_LON, 2), speed: rand(30, 60),  heading: randInt(0, 360), fuel: rand(40, 90), path: [], lastSeen: ts() },
-    { id: "VEH_02", name: "Supply Truck Bravo", type: "truck",         status: "STOPPED",  lat: offset(BASE_LAT, 4), lon: offset(BASE_LON, 4), speed: 0,             heading: randInt(0, 360), fuel: rand(20, 60), path: [], lastSeen: ts() },
-    { id: "VEH_03", name: "Drone Carrier C",    type: "drone_carrier", status: "MOVING",   lat: offset(BASE_LAT, 3), lon: offset(BASE_LON, 3), speed: rand(40, 80),  heading: randInt(0, 360), fuel: rand(50, 95), path: [], lastSeen: ts() },
-    { id: "VEH_04", name: "Medic Unit Delta",   type: "ambulance",     status: "OVERSPEED",lat: offset(BASE_LAT, 1), lon: offset(BASE_LON, 1), speed: rand(90, 120), heading: randInt(0, 360), fuel: rand(30, 70), path: [], lastSeen: ts() },
+    { id: "VEH_01", name: "Patrol Jeep Alpha", type: "jeep", status: "MOVING", lat: offset(BASE_LAT, 2), lon: offset(BASE_LON, 2), speed: rand(30, 60), heading: randInt(0, 360), fuel: rand(40, 90), path: [], lastSeen: ts() },
+    { id: "VEH_02", name: "Supply Truck Bravo", type: "truck", status: "STOPPED", lat: offset(BASE_LAT, 4), lon: offset(BASE_LON, 4), speed: 0, heading: randInt(0, 360), fuel: rand(20, 60), path: [], lastSeen: ts() },
+    { id: "VEH_03", name: "Drone Carrier C", type: "drone_carrier", status: "MOVING", lat: offset(BASE_LAT, 3), lon: offset(BASE_LON, 3), speed: rand(40, 80), heading: randInt(0, 360), fuel: rand(50, 95), path: [], lastSeen: ts() },
+    { id: "VEH_04", name: "Medic Unit Delta", type: "ambulance", status: "OVERSPEED", lat: offset(BASE_LAT, 1), lon: offset(BASE_LON, 1), speed: rand(90, 120), heading: randInt(0, 360), fuel: rand(30, 70), path: [], lastSeen: ts() },
   ];
 }
 
 function makePeople(): Person[] {
   return [
-    { id: "PRS_01", name: "Sgt. Rajan Kumar",   role: "soldier",  status: "SAFE",      lat: offset(BASE_LAT, 1), lon: offset(BASE_LON, 1), lastActivity: ts(), battery: 78, sosActive: false, path: [] },
-    { id: "PRS_02", name: "Lt. Priya Sharma",   role: "officer",  status: "SAFE",      lat: offset(BASE_LAT, 2), lon: offset(BASE_LON, 2), lastActivity: ts(), battery: 91, sosActive: false, path: [] },
-    { id: "PRS_03", name: "Cpl. Arjun Singh",   role: "medic",    status: "IN_DANGER", lat: offset(BASE_LAT, 3), lon: offset(BASE_LON, 3), lastActivity: ts(), battery: 34, sosActive: false, path: [] },
-    { id: "PRS_04", name: "Pvt. Meena Patel",   role: "engineer", status: "SAFE",      lat: offset(BASE_LAT, 2), lon: offset(BASE_LON, 2), lastActivity: ts(), battery: 55, sosActive: false, path: [] },
-    { id: "PRS_05", name: "Maj. Vikram Nair",   role: "officer",  status: "SOS",       lat: offset(BASE_LAT, 4), lon: offset(BASE_LON, 4), lastActivity: ts(), battery: 12, sosActive: true,  path: [] },
+    { id: "PRS_01", name: "Sgt. Rajan Kumar", role: "soldier", status: "SAFE", lat: offset(BASE_LAT, 1), lon: offset(BASE_LON, 1), lastActivity: ts(), battery: 78, sosActive: false, path: [] },
+    { id: "PRS_02", name: "Lt. Priya Sharma", role: "officer", status: "SAFE", lat: offset(BASE_LAT, 2), lon: offset(BASE_LON, 2), lastActivity: ts(), battery: 91, sosActive: false, path: [] },
+    { id: "PRS_03", name: "Cpl. Arjun Singh", role: "medic", status: "IN_DANGER", lat: offset(BASE_LAT, 3), lon: offset(BASE_LON, 3), lastActivity: ts(), battery: 34, sosActive: false, path: [] },
+    { id: "PRS_04", name: "Pvt. Meena Patel", role: "engineer", status: "SAFE", lat: offset(BASE_LAT, 2), lon: offset(BASE_LON, 2), lastActivity: ts(), battery: 55, sosActive: false, path: [] },
+    { id: "PRS_05", name: "Maj. Vikram Nair", role: "officer", status: "SOS", lat: offset(BASE_LAT, 4), lon: offset(BASE_LON, 4), lastActivity: ts(), battery: 12, sosActive: true, path: [] },
   ];
 }
 
 const DEFAULT_FENCES: GeoFence[] = [
-  { id: "FNC_01", name: "HQ Perimeter",    lat: BASE_LAT,           lon: BASE_LON,           radiusKm: 1.5, type: "safe"       },
-  { id: "FNC_02", name: "Restricted Zone", lat: BASE_LAT + 0.03,    lon: BASE_LON + 0.03,    radiusKm: 0.8, type: "restricted" },
-  { id: "FNC_03", name: "Alert Zone",      lat: BASE_LAT - 0.025,   lon: BASE_LON - 0.025,   radiusKm: 1.0, type: "alert"      },
+  { id: "FNC_01", name: "HQ Perimeter", lat: BASE_LAT, lon: BASE_LON, radiusKm: 1.5, type: "safe" },
+  { id: "FNC_02", name: "Restricted Zone", lat: BASE_LAT + 0.03, lon: BASE_LON + 0.03, radiusKm: 0.8, type: "restricted" },
+  { id: "FNC_03", name: "Alert Zone", lat: BASE_LAT - 0.025, lon: BASE_LON - 0.025, radiusKm: 1.0, type: "alert" },
 ];
 
 function alert(category: EntityCategory, entityId: string, type: TrackingAlert["type"], message: string, severity: TrackingAlert["severity"]): TrackingAlert {
@@ -144,7 +144,7 @@ export function useTrackingData() {
         // ── Move vehicles ─────────────────────────────────────────────
         const vehicles = prev.vehicles.map((v) => {
           if (v.status === "STOPPED" || v.status === "OFFLINE") return v;
-          const rad  = (v.heading * Math.PI) / 180;
+          const rad = (v.heading * Math.PI) / 180;
           const step = (v.speed / 3600) * 0.8 * 0.009;
           const newLat = v.lat + step * Math.cos(rad);
           const newLon = v.lon + step * Math.sin(rad);
@@ -167,9 +167,9 @@ export function useTrackingData() {
         const people = prev.people.map((p) => {
           if (p.status === "OFFLINE") return p;
           const heading = rand(0, 360);
-          const step    = 0.0002;
-          const newLat  = p.lat + step * Math.cos((heading * Math.PI) / 180);
-          const newLon  = p.lon + step * Math.sin((heading * Math.PI) / 180);
+          const step = 0.0002;
+          const newLat = p.lat + step * Math.cos((heading * Math.PI) / 180);
+          const newLon = p.lon + step * Math.sin((heading * Math.PI) / 180);
           const newPath: [number, number][] = [...p.path.slice(-30), [newLat, newLon]];
           const newBatt = Math.max(0, p.battery - 0.05);
           if (newBatt < 10 && p.battery >= 10) {
@@ -188,7 +188,7 @@ export function useTrackingData() {
         let updatedPeople = people;
         if (tick % 40 === 0) {
           const idx = randInt(0, people.length);
-          const p   = people[idx];
+          const p = people[idx];
           if (p && !p.sosActive) {
             updatedPeople = people.map((pp, i) => i === idx ? { ...pp, sosActive: true, status: "SOS" as PersonStatus } : pp);
             newAlerts.push(alert("person", p.id, "SOS", `SOS ACTIVATED by ${p.name}`, "CRITICAL"));

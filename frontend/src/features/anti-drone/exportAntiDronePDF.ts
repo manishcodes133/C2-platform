@@ -44,7 +44,7 @@ function drawBarChart(
 
   const PAD = { top: 30, right: 20, bottom: 40, left: 50 };
   const pW = W - PAD.left - PAD.right;
-  const pH = H - PAD.top  - PAD.bottom;
+  const pH = H - PAD.top - PAD.bottom;
   const maxVal = Math.max(...values, 1);
 
   // Title
@@ -62,11 +62,11 @@ function drawBarChart(
 
   // Bars
   const barW = pW / labels.length * 0.6;
-  const gap   = pW / labels.length;
+  const gap = pW / labels.length;
   labels.forEach((label, i) => {
     const barH = (values[i] / maxVal) * pH;
-    const x    = PAD.left + i * gap + gap * 0.2;
-    const y    = PAD.top + pH - barH;
+    const x = PAD.left + i * gap + gap * 0.2;
+    const y = PAD.top + pH - barH;
     const color = colors[i] ?? "#00e5ff";
     ctx.fillStyle = color + "cc";
     ctx.fillRect(x, y, barW, barH);
@@ -93,7 +93,7 @@ function drawLineChart(
 
   const PAD = { top: 28, right: 20, bottom: 36, left: 46 };
   const pW = W - PAD.left - PAD.right;
-  const pH = H - PAD.top  - PAD.bottom;
+  const pH = H - PAD.top - PAD.bottom;
 
   ctx.fillStyle = "#00e5ff"; ctx.font = "bold 12px monospace"; ctx.textAlign = "center";
   ctx.fillText(title, W / 2, 16);
@@ -109,7 +109,7 @@ function drawLineChart(
   const xSpan = Math.max(xMax - xMin, 1);
 
   const px = (x: number) => PAD.left + ((x - xMin) / xSpan) * pW;
-  const py = (y: number) => PAD.top  + (1 - y / yMax) * pH;
+  const py = (y: number) => PAD.top + (1 - y / yMax) * pH;
 
   ctx.strokeStyle = "rgba(0,229,255,0.08)"; ctx.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {
@@ -184,13 +184,13 @@ function drawPieChart(
 
 // ── Keyword tokeniser for insight lines ──────────────────────────────────────
 type RGB = [number, number, number];
-const DEFAULT_COLOR: RGB  = [200, 230, 255];
+const DEFAULT_COLOR: RGB = [200, 230, 255];
 const KEYWORD_COLORS: { pattern: RegExp; color: RGB }[] = [
   { pattern: /\b(CRITICAL|HIGH|ACTIVE|JAMMED|NEUTRALIZED|immediate|evasion)\b/gi, color: [239, 68, 68] },
-  { pattern: /\b(MEDIUM|WARNING|loss|suppressed|masking)\b/gi,                    color: [251, 191, 36] },
-  { pattern: /\b(confidence|reliable|fusion|LOW|normal)\b/gi,                     color: [74, 222, 128] },
+  { pattern: /\b(MEDIUM|WARNING|loss|suppressed|masking)\b/gi, color: [251, 191, 36] },
+  { pattern: /\b(confidence|reliable|fusion|LOW|normal)\b/gi, color: [74, 222, 128] },
   { pattern: /\b(\d+(?:\.\d+)?(?:GHz|MHz|%)|2\.4GHz|5\.8GHz|900MHz|433MHz)\b/gi, color: [251, 191, 36] },
-  { pattern: /\b(frequency|band|threat|drone|jammer)\b/gi,                        color: [0, 229, 255] },
+  { pattern: /\b(frequency|band|threat|drone|jammer)\b/gi, color: [0, 229, 255] },
 ];
 
 function tokeniseInsight(text: string): { text: string; color: RGB }[] {
@@ -262,7 +262,7 @@ export async function exportAntiDronePDF(
     const cy = 148;
     const rad = (45 * Math.PI) / 180;
     // Build a CTM that rotates around the page centre
-    const a =  Math.cos(rad), b = Math.sin(rad);
+    const a = Math.cos(rad), b = Math.sin(rad);
     const c = -Math.sin(rad), d = Math.cos(rad);
     const e = cx - cx * a - cy * c;
     const f = cy - cx * b - cy * d;
@@ -306,30 +306,30 @@ export async function exportAntiDronePDF(
   doc.setFontSize(11); doc.setTextColor(224, 247, 255);
   doc.text("EXECUTIVE SUMMARY", 14, 56);
 
-  const drones  = filteredHistory.filter((r) => r.signalType === "DRONE").length;
-  const wifi    = filteredHistory.filter((r) => r.signalType === "WIFI").length;
-  const bt      = filteredHistory.filter((r) => r.signalType === "BLUETOOTH").length;
-  const jammed  = filteredHistory.filter((r) => r.status === "JAMMED" || r.status === "NEUTRALIZED").length;
-  const lost    = filteredHistory.filter((r) => r.status === "LOST").length;
-  const locked  = filteredHistory.filter((r) => r.status === "LOCKED").length;
+  const drones = filteredHistory.filter((r) => r.signalType === "DRONE").length;
+  const wifi = filteredHistory.filter((r) => r.signalType === "WIFI").length;
+  const bt = filteredHistory.filter((r) => r.signalType === "BLUETOOTH").length;
+  const jammed = filteredHistory.filter((r) => r.status === "JAMMED" || r.status === "NEUTRALIZED").length;
+  const lost = filteredHistory.filter((r) => r.status === "LOST").length;
+  const locked = filteredHistory.filter((r) => r.status === "LOCKED").length;
   const avgConf = filteredHistory.length ? filteredHistory.reduce((s, r) => s + r.confidence, 0) / filteredHistory.length : 0;
   const freqMap: Record<string, number> = {};
   filteredHistory.forEach((r) => { freqMap[r.frequency] = (freqMap[r.frequency] ?? 0) + 1; });
   const topFreq = Object.entries(freqMap).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "—";
 
   const metrics = [
-    ["Total Signals",    String(filteredHistory.length)],
-    ["Drones Detected",  String(drones)],
-    ["WiFi Signals",     String(wifi)],
-    ["Bluetooth",        String(bt)],
+    ["Total Signals", String(filteredHistory.length)],
+    ["Drones Detected", String(drones)],
+    ["WiFi Signals", String(wifi)],
+    ["Bluetooth", String(bt)],
     ["Jammed/Neutralized", String(jammed)],
-    ["Signal Lost",      String(lost)],
-    ["Locked Targets",   String(locked)],
-    ["Avg Confidence",   `${(avgConf * 100).toFixed(0)}%`],
-    ["Top Frequency",    topFreq],
-    ["Threat Level",     state.threat.level],
-    ["Threat Score",     `${state.threat.score}/100`],
-    ["Jammer Status",    state.jammerActive ? `ACTIVE (${state.jammerFreq})` : "STANDBY"],
+    ["Signal Lost", String(lost)],
+    ["Locked Targets", String(locked)],
+    ["Avg Confidence", `${(avgConf * 100).toFixed(0)}%`],
+    ["Top Frequency", topFreq],
+    ["Threat Level", state.threat.level],
+    ["Threat Score", `${state.threat.score}/100`],
+    ["Jammer Status", state.jammerActive ? `ACTIVE (${state.jammerFreq})` : "STANDBY"],
   ];
 
   autoTable(doc, {
@@ -351,7 +351,7 @@ export async function exportAntiDronePDF(
   // ── Intelligence Insights — styled card ──────────────────────────────
   const insights = generateInsights(filteredHistory, state);
   const insightLineH = 8;
-  const insightBoxH  = 10 + insights.length * insightLineH + 4;
+  const insightBoxH = 10 + insights.length * insightLineH + 4;
 
   // Section label above the box
   doc.setFontSize(11); doc.setTextColor(224, 247, 255);
@@ -462,11 +462,11 @@ export async function exportAntiDronePDF(
     margin: { left: 100 },
     head: [["Parameter", "Value"]],
     body: [
-      ["Status",          state.jammerActive ? "ACTIVE" : "STANDBY"],
+      ["Status", state.jammerActive ? "ACTIVE" : "STANDBY"],
       ["Active Frequency", state.jammerFreq],
-      ["Signals Jammed",  String(jammed)],
+      ["Signals Jammed", String(jammed)],
       ["Suppression Rate", `${((jammed / Math.max(filteredHistory.length, 1)) * 100).toFixed(0)}%`],
-      ["Jammer Radius",   `${state.jammerRadiusKm ?? 1.5} km`],
+      ["Jammer Radius", `${state.jammerRadiusKm ?? 1.5} km`],
     ],
     styles: { fontSize: 8, cellPadding: 2, textColor: [208, 232, 248], fillColor: [6, 13, 26] },
     headStyles: { fillColor: [11, 26, 46], textColor: [251, 191, 36], fontStyle: "bold" },
@@ -519,7 +519,7 @@ export async function exportAntiDronePDF(
       didParseCell: (data) => {
         if (data.section === "body" && data.column.index === 3) {
           const v = String(data.cell.raw);
-          if (v === "DRONE")     data.cell.styles.textColor = [239, 68, 68];
+          if (v === "DRONE") data.cell.styles.textColor = [239, 68, 68];
           else if (v === "WIFI") data.cell.styles.textColor = [74, 222, 128];
           else if (v === "BLUETOOTH") data.cell.styles.textColor = [96, 165, 250];
         }

@@ -174,13 +174,13 @@ export default function TelecomTable({
                     background: isSelected
                       ? isDark ? "rgba(0,112,243,0.14)" : "rgba(0,112,243,0.08)"
                       : isSuspicious
-                      ? isDark ? "rgba(255,77,79,0.07)" : "rgba(220,38,38,0.05)"
-                      : zebraBase,
+                        ? isDark ? "rgba(255,77,79,0.07)" : "rgba(220,38,38,0.05)"
+                        : zebraBase,
                     borderLeft: isSelected
                       ? `3px solid ${theme.colors.primary}`
                       : isSuspicious
-                      ? `3px solid ${theme.colors.danger}`
-                      : "3px solid transparent",
+                        ? `3px solid ${theme.colors.danger}`
+                        : "3px solid transparent",
                   }}
                   onMouseEnter={(e: MouseEvent<HTMLTableRowElement>) => {
                     if (!isSelected) {
@@ -230,8 +230,8 @@ export default function TelecomTable({
                           r.callType === "Voice"
                             ? "rgba(59,130,246,0.15)"
                             : r.callType === "SMS"
-                            ? "rgba(17,193,202,0.15)"
-                            : "rgba(245,158,11,0.15)",
+                              ? "rgba(17,193,202,0.15)"
+                              : "rgba(245,158,11,0.15)",
                         color:
                           r.callType === "Voice" ? "#3B82F6" : r.callType === "SMS" ? "#11C1CA" : "#F59E0B",
                       }}
@@ -271,8 +271,8 @@ export default function TelecomTable({
                           r.silentCallType === "Spy"
                             ? theme.colors.warning
                             : r.silentCallType === "Ping"
-                            ? theme.colors.info
-                            : theme.colors.textMuted,
+                              ? theme.colors.info
+                              : theme.colors.textMuted,
                         display: "flex",
                         alignItems: "center",
                         gap: 3,

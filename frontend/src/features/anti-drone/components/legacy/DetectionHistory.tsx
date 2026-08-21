@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { HistoryRecord } from "../useAntiDroneData";
 
 const C = { bg: "var(--ad-panel)", border: "var(--ad-border)", muted: "var(--ad-text-muted)" };
@@ -11,7 +11,7 @@ interface Props { history: HistoryRecord[] }
 
 function TimelineChart({ data }: { data: HistoryRecord[] }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const wrapRef   = useRef<HTMLDivElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current; const wrap = wrapRef.current;
@@ -26,12 +26,12 @@ function TimelineChart({ data }: { data: HistoryRecord[] }) {
     // Theme-aware palette
     const light = canvas.closest(".ad-light") !== null;
     const P = {
-      bg:       light ? "#f5f9fc"              : "#020810",
-      grid:     light ? "rgba(0,40,80,0.12)"   : "rgba(0,229,255,0.06)",
-      axisText: light ? "#3a5a78"              : "#7a9ab8",
-      noData:   light ? "rgba(0,80,160,0.4)"   : "rgba(0,229,255,0.2)",
-      shadow:   light ? 0                      : 4,
-      gradAlpha:light ? "28"                   : "40",
+      bg: light ? "#f5f9fc" : "#020810",
+      grid: light ? "rgba(0,40,80,0.12)" : "rgba(0,229,255,0.06)",
+      axisText: light ? "#3a5a78" : "#7a9ab8",
+      noData: light ? "rgba(0,80,160,0.4)" : "rgba(0,229,255,0.2)",
+      shadow: light ? 0 : 4,
+      gradAlpha: light ? "28" : "40",
     };
 
     ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, H);
@@ -74,7 +74,7 @@ function TimelineChart({ data }: { data: HistoryRecord[] }) {
         const t = r.timestamp ? new Date(r.timestamp).getTime() : tMin;
         i === 0 ? ctx.moveTo(tx(t), cy(r.confidence)) : ctx.lineTo(tx(t), cy(r.confidence));
       });
-      const lastT = pts[pts.length-1].timestamp ? new Date(pts[pts.length-1].timestamp).getTime() : tMin;
+      const lastT = pts[pts.length - 1].timestamp ? new Date(pts[pts.length - 1].timestamp).getTime() : tMin;
       const firstT = pts[0].timestamp ? new Date(pts[0].timestamp).getTime() : tMin;
       ctx.lineTo(tx(lastT), PAD.top + pH); ctx.lineTo(tx(firstT), PAD.top + pH);
       ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
@@ -120,11 +120,11 @@ function TimelineChart({ data }: { data: HistoryRecord[] }) {
 }
 
 export default function DetectionHistory({ history }: Props) {
-  const [typeFilter,   setTypeFilter]   = useState("ALL");
+  const [typeFilter, setTypeFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
-  const [timeRange,    setTimeRange]    = useState("ALL");
-  const [search,       setSearch]       = useState("");
-  const [showGraph,    setShowGraph]    = useState(true);
+  const [timeRange, setTimeRange] = useState("ALL");
+  const [search, setSearch] = useState("");
+  const [showGraph, setShowGraph] = useState(true);
 
   const filtered = useMemo(() => {
     const ms = TIME_MS[timeRange];
@@ -133,7 +133,7 @@ export default function DetectionHistory({ history }: Props) {
       if (typeFilter !== "ALL" && r.signalType !== typeFilter) return false;
       if (statusFilter !== "ALL" && r.status !== statusFilter) return false;
       if (search && !r.id.toLowerCase().includes(search.toLowerCase())) return false;
-      if (cutoff && r.timestamp) { try { if (new Date(r.timestamp) < cutoff) return false; } catch {} }
+      if (cutoff && r.timestamp) { try { if (new Date(r.timestamp) < cutoff) return false; } catch { } }
       return true;
     });
     console.log("[DETECTION HISTORY] Filters:", { timeRange, typeFilter, statusFilter, search }, "| Matched:", result.length, "/", history.length);
@@ -143,7 +143,7 @@ export default function DetectionHistory({ history }: Props) {
   const analytics = useMemo(() => {
     const total = filtered.length;
     const drones = filtered.filter((r) => r.signalType === "DRONE").length;
-    const lost   = filtered.filter((r) => r.status === "LOST").length;
+    const lost = filtered.filter((r) => r.status === "LOST").length;
     const jammed = filtered.filter((r) => r.status === "JAMMED" || r.status === "NEUTRALIZED").length;
     const locked = filtered.filter((r) => r.status === "LOCKED").length;
     const avgConf = total ? filtered.reduce((s, r) => s + r.confidence, 0) / total : 0;
@@ -206,7 +206,7 @@ export default function DetectionHistory({ history }: Props) {
       )}
       <div style={{ overflowY: "auto", maxHeight: 220 }}>
         <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 820 }}>
-          <thead><tr>{["ID","TIME","FREQ","TYPE","CONF","DOA","LAT","LON","ALT","SPD","SRC","STATUS"].map((h) => <th key={h} style={TH}>{h}</th>)}</tr></thead>
+          <thead><tr>{["ID", "TIME", "FREQ", "TYPE", "CONF", "DOA", "LAT", "LON", "ALT", "SPD", "SRC", "STATUS"].map((h) => <th key={h} style={TH}>{h}</th>)}</tr></thead>
           <tbody>
             {filtered.length === 0 && <tr><td colSpan={12} style={{ ...TD, textAlign: "center", color: C.muted, padding: 16 }}>No records for selected filters</td></tr>}
             {filtered.map((r, i) => {

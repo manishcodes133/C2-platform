@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Spectrogram Panel — consumes shared useRFSpectrum hook.
  * Guaranteed sync with FFT: same bins, same timestamp.
  * Rolling buffer: newest row at top, old rows shift down.
@@ -10,8 +10,8 @@ import { useRFSpectrum, N_BINS, F_MIN, F_MAX } from "../useRFSpectrum";
 
 const C = { bg: "var(--ad-panel)", border: "var(--ad-border)", muted: "var(--ad-text-muted)" };
 const MAX_ROWS = 80;
-const DBM_MIN  = -115;
-const DBM_MAX  = -30;
+const DBM_MIN = -115;
+const DBM_MAX = -30;
 
 function isLightMode(el: HTMLElement): boolean {
   return el.closest(".ad-light") !== null;
@@ -22,7 +22,7 @@ function powerToRgbLight(dbm: number): [number, number, number] {
   const t = Math.min(1, Math.max(0, (dbm - DBM_MIN) / (DBM_MAX - DBM_MIN)));
   if (t < 0.15) return [235, 242, 248];
   if (t < 0.35) return [180, 210, 235];
-  if (t < 0.55) return [80,  180, 120];
+  if (t < 0.55) return [80, 180, 120];
   if (t < 0.72) return [200, 200, 0];
   if (t < 0.88) return [230, 100, 0];
   return [200, 30, 30];
@@ -30,9 +30,9 @@ function powerToRgbLight(dbm: number): [number, number, number] {
 
 function powerToRgb(dbm: number): [number, number, number] {
   const t = Math.min(1, Math.max(0, (dbm - DBM_MIN) / (DBM_MAX - DBM_MIN)));
-  if (t < 0.15) return [2,   8,  40];
-  if (t < 0.35) return [0,  Math.round(t * 220), Math.round(80 + t * 200)];
-  if (t < 0.55) return [0,  Math.round(180 + t * 60), 255];
+  if (t < 0.15) return [2, 8, 40];
+  if (t < 0.35) return [0, Math.round(t * 220), Math.round(80 + t * 200)];
+  if (t < 0.55) return [0, Math.round(180 + t * 60), 255];
   if (t < 0.72) return [Math.round((t - 0.55) * 5 * 200), 220, 0];
   if (t < 0.88) return [255, Math.round(220 * (1 - (t - 0.72) * 4)), 0];
   return [255, Math.round(40 * (1 - t)), 0];
@@ -48,8 +48,8 @@ interface Props {
 
 export default function SpectrogramPanel({ targets, active, jammerActive = false, jammerFreq = "", canvasRef: externalRef }: Props) {
   const internalRef = useRef<HTMLCanvasElement>(null);
-  const canvasRef   = externalRef ?? internalRef;
-  const wrapRef     = useRef<HTMLDivElement>(null);
+  const canvasRef = externalRef ?? internalRef;
+  const wrapRef = useRef<HTMLDivElement>(null);
 
   // Rolling history: each entry is a snapshot of the bins array
   const historyRef = useRef<Float32Array[]>([]);
@@ -76,12 +76,12 @@ export default function SpectrogramPanel({ targets, active, jammerActive = false
 
   const draw = useCallback(() => {
     if (!syncSize()) return;
-    const canvas  = canvasRef.current!;
-    const ctx     = canvas.getContext("2d")!;
+    const canvas = canvasRef.current!;
+    const ctx = canvas.getContext("2d")!;
     const W = canvas.width, H = canvas.height;
     const PAD = { top: 4, right: 8, bottom: 26, left: 46 };
     const pW = W - PAD.left - PAD.right;
-    const pH = H - PAD.top  - PAD.bottom;
+    const pH = H - PAD.top - PAD.bottom;
     if (pW < 10 || pH < 10) return;
 
     canvas.width = W; // reset pixel buffer
@@ -90,7 +90,7 @@ export default function SpectrogramPanel({ targets, active, jammerActive = false
     ctx.fillRect(0, 0, W, H);
 
     const history = historyRef.current;
-    const rows    = Math.min(history.length, MAX_ROWS);
+    const rows = Math.min(history.length, MAX_ROWS);
 
     if (!rows || !active) {
       ctx.fillStyle = light ? "rgba(0,80,160,0.35)" : "rgba(0,229,255,0.2)";
@@ -108,7 +108,7 @@ export default function SpectrogramPanel({ targets, active, jammerActive = false
           ctx.fillStyle = "rgb(" + red + "," + g + "," + b + ")";
           ctx.fillRect(
             PAD.left + Math.round(c * cellW),
-            PAD.top  + Math.round(r * cellH),
+            PAD.top + Math.round(r * cellH),
             Math.ceil(cellW) + 1,
             Math.ceil(cellH) + 1,
           );

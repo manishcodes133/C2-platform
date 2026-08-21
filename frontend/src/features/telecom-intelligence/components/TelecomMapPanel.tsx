@@ -457,11 +457,11 @@ function makeMainUserIcon() {
 function makeContactIcon(isMostFrequent: boolean, callCount: number) {
   const color = isMostFrequent ? "#f59e0b" : "#ef4444";
   const size = isMostFrequent ? 34 : 28;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${Math.round(size*1.25)}" viewBox="0 0 34 42">
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${Math.round(size * 1.25)}" viewBox="0 0 34 42">
     <path d="M17 0C7.61 0 0 7.61 0 17c0 11.9 17 25 17 25S34 28.9 34 17C34 7.61 26.39 0 17 0z" fill="${color}" stroke="white" stroke-width="2"/>
     <text x="17" y="22" text-anchor="middle" font-family="monospace" font-size="11" font-weight="700" fill="white">${callCount > 99 ? "99+" : callCount}</text>
   </svg>`;
-  return L.divIcon({ html: svg, className: "", iconSize: [size, Math.round(size*1.25)], iconAnchor: [size/2, Math.round(size*1.25)], popupAnchor: [0, -Math.round(size*1.25)] });
+  return L.divIcon({ html: svg, className: "", iconSize: [size, Math.round(size * 1.25)], iconAnchor: [size / 2, Math.round(size * 1.25)], popupAnchor: [0, -Math.round(size * 1.25)] });
 }
 
 function makeNMTowerIcon(color: string, network: string) {
@@ -935,10 +935,12 @@ export default function TelecomMapPanel({ records, selectedRecord, msisdnFilter,
           {/* Existing layers */}
           {(["towers", "coverage", "callers", "connections", "heatmap"] as (keyof LayerState)[]).map((key) => (
             <button key={key} onClick={() => toggleLayer(key)}
-              style={{ padding: "3px 9px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
+              style={{
+                padding: "3px 9px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
                 background: layers[key] ? "rgba(17,193,202,0.18)" : panelBg,
                 border: `1px solid ${layers[key] ? "rgba(17,193,202,0.6)" : borderColor}`,
-                color: layers[key] ? "#11C1CA" : textSec }}>
+                color: layers[key] ? "#11C1CA" : textSec
+              }}>
               {key.charAt(0).toUpperCase() + key.slice(1)}
             </button>
           ))}
@@ -947,16 +949,18 @@ export default function TelecomMapPanel({ records, selectedRecord, msisdnFilter,
             <>
               <div style={{ height: 4 }} />
               {([
-                ["nmContacts",    "NM: Contacts"],
+                ["nmContacts", "NM: Contacts"],
                 ["nmConnections", "NM: Lines"],
-                ["nmTowers",      "NM: Towers"],
-                ["nmCoverage",    "NM: Coverage"],
+                ["nmTowers", "NM: Towers"],
+                ["nmCoverage", "NM: Coverage"],
               ] as [keyof LayerState, string][]).map(([key, label]) => (
                 <button key={key} onClick={() => toggleLayer(key)}
-                  style={{ padding: "3px 9px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
+                  style={{
+                    padding: "3px 9px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
                     background: layers[key] ? "rgba(239,68,68,0.18)" : panelBg,
                     border: `1px solid ${layers[key] ? "rgba(239,68,68,0.6)" : borderColor}`,
-                    color: layers[key] ? "#ef4444" : textSec }}>
+                    color: layers[key] ? "#ef4444" : textSec
+                  }}>
                   {label}
                 </button>
               ))}

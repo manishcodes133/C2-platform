@@ -24,24 +24,24 @@ const API_BASE = (typeof window !== "undefined" && window.location.hostname !== 
   : "http://localhost:8000";
 
 interface SimClientStatus {
-  connected:         boolean;
-  enabled:           boolean;
-  running:           boolean;
-  host:              string;
-  port:              number;
-  packets_received:  number;
-  packets_queued:    number;
-  packets_dropped:   number;
-  parse_errors:      number;
-  reconnect_count:   number;
-  connected_at:      string | null;
-  last_packet_at:    string | null;
-  last_error:        string | null;
+  connected: boolean;
+  enabled: boolean;
+  running: boolean;
+  host: string;
+  port: number;
+  packets_received: number;
+  packets_queued: number;
+  packets_dropped: number;
+  parse_errors: number;
+  reconnect_count: number;
+  connected_at: string | null;
+  last_packet_at: string | null;
+  last_error: string | null;
 }
 
 export default function SimulatorPanel() {
-  const [status, setStatus]     = useState<SimClientStatus | null>(null);
-  const [loading, setLoading]   = useState(false);
+  const [status, setStatus] = useState<SimClientStatus | null>(null);
+  const [loading, setLoading] = useState(false);
 
   // Packets/sec rate
   const prevPacketsRef = useRef(0);
@@ -54,7 +54,7 @@ export default function SimulatorPanel() {
         const res = await fetch(`${API_BASE}/system/sim-client`);
         const data = await res.json() as SimClientStatus;
         setStatus(data);
-        
+
         // Compute pkt/s
         const delta = data.packets_received - prevPacketsRef.current;
         prevPacketsRef.current = data.packets_received;
@@ -71,11 +71,11 @@ export default function SimulatorPanel() {
 
   // ── Theme ─────────────────────────────────────────────────────────────────
   const connected = status?.connected ?? false;
-  const bg      = "var(--ad-panel)";
-  const border  = "var(--ad-border)";
-  const muted   = "var(--ad-text-muted)";
-  const text    = "var(--ad-text)";
-  const accent  = "var(--ad-accent)";
+  const bg = "var(--ad-panel)";
+  const border = "var(--ad-border)";
+  const muted = "var(--ad-text-muted)";
+  const text = "var(--ad-text)";
+  const accent = "var(--ad-accent)";
   const panelAlt = "var(--ad-panel-alt)";
 
   const statusColor = connected ? "#4ade80" : "#ef4444";
@@ -106,12 +106,12 @@ export default function SimulatorPanel() {
         {/* ── Status display ──────────────────────────────────────────── */}
         <div style={{ background: panelAlt, border: `1px solid ${border}`, borderRadius: 6, padding: "8px 10px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px 12px" }}>
           {[
-            { label: "CONNECTION",  value: connected ? "LIVE" : "OFFLINE",   color: statusColor },
-            { label: "PKT/SEC",     value: pktRate,                          color: "#4ade80" },
-            { label: "TOTAL RX",    value: status?.packets_received ?? 0,   color: accent },
-            { label: "QUEUED",      value: status?.packets_queued ?? 0,     color: "#fbbf24" },
-            { label: "DROPPED",     value: status?.packets_dropped ?? 0,    color: "#ef4444" },
-            { label: "PARSE ERR",   value: status?.parse_errors ?? 0,       color: "#f97316" },
+            { label: "CONNECTION", value: connected ? "LIVE" : "OFFLINE", color: statusColor },
+            { label: "PKT/SEC", value: pktRate, color: "#4ade80" },
+            { label: "TOTAL RX", value: status?.packets_received ?? 0, color: accent },
+            { label: "QUEUED", value: status?.packets_queued ?? 0, color: "#fbbf24" },
+            { label: "DROPPED", value: status?.packets_dropped ?? 0, color: "#ef4444" },
+            { label: "PARSE ERR", value: status?.parse_errors ?? 0, color: "#f97316" },
           ].map(({ label, value, color }) => (
             <div key={label}>
               <div style={{ fontSize: 8, color: muted, letterSpacing: "0.5px" }}>{label}</div>

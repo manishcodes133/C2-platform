@@ -32,10 +32,10 @@ function fmtDur(sec: number): string {
 function threatColor(level: ThreatLevel | undefined): string {
   switch (level) {
     case "CRITICAL": return "#dc2626";
-    case "HIGH":     return "#ef4444";
-    case "MEDIUM":   return "#f59e0b";
-    case "LOW":      return "#3b82f6";
-    default:         return "#22c55e";
+    case "HIGH": return "#ef4444";
+    case "MEDIUM": return "#f59e0b";
+    case "LOW": return "#3b82f6";
+    default: return "#22c55e";
   }
 }
 
@@ -265,8 +265,10 @@ function buildThreatEvents(records: TelecomRecord[]): ThreatEvent[] {
       const dtMs = new Date(curr.startTime || "").getTime() - new Date(prev.startTime || "").getTime();
       const dtMin = dtMs / 60000;
       if (dist > 5000 && dtMin < 30) {
-        events.push({ id: `move-${curr.id}`, ts: curr.startTime, msisdn, imsi: curr.imsi, imei: curr.imei,
-          type: "Rapid Movement", detail: `Moved ${(dist / 1000).toFixed(1)} km in ${dtMin.toFixed(0)} min`, level: "HIGH", record: curr });
+        events.push({
+          id: `move-${curr.id}`, ts: curr.startTime, msisdn, imsi: curr.imsi, imei: curr.imei,
+          type: "Rapid Movement", detail: `Moved ${(dist / 1000).toFixed(1)} km in ${dtMin.toFixed(0)} min`, level: "HIGH", record: curr
+        });
       }
     }
   });
@@ -294,8 +296,10 @@ function buildThreatEvents(records: TelecomRecord[]): ThreatEvent[] {
   imeiImsi.forEach((imsis, imei) => {
     if (imsis.size > 1) {
       const rec = records.find((r) => r.imei === imei)!;
-      events.push({ id: `simswap-${imei}`, ts: rec?.startTime || "", msisdn: rec?.msisdn || "", imsi: [...imsis].join(", "), imei,
-        type: "SIM Swap", detail: `${imsis.size} different IMSIs on same IMEI`, level: "HIGH", record: rec });
+      events.push({
+        id: `simswap-${imei}`, ts: rec?.startTime || "", msisdn: rec?.msisdn || "", imsi: [...imsis].join(", "), imei,
+        type: "SIM Swap", detail: `${imsis.size} different IMSIs on same IMEI`, level: "HIGH", record: rec
+      });
     }
   });
 
@@ -327,10 +331,12 @@ function SecurityPanel({ records }: { records: TelecomRecord[] }) {
           const c = lvl === "ALL" ? "#11C1CA" : threatColor(lvl as ThreatLevel);
           return (
             <button key={lvl} onClick={() => setFilter(lvl)}
-              style={{ padding: "3px 10px", borderRadius: 5, fontSize: 11, fontWeight: 700, cursor: "pointer",
+              style={{
+                padding: "3px 10px", borderRadius: 5, fontSize: 11, fontWeight: 700, cursor: "pointer",
                 background: filter === lvl ? `${c}22` : "transparent",
                 border: `1px solid ${filter === lvl ? c : theme.colors.border}`,
-                color: filter === lvl ? c : theme.colors.textSecondary }}>
+                color: filter === lvl ? c : theme.colors.textSecondary
+              }}>
               {lvl} ({cnt})
             </button>
           );
@@ -633,11 +639,11 @@ function ReportsPanel({ records }: { records: TelecomRecord[] }) {
       uniqueLocations: new Set(records.map((r) => `${r.latitude?.toFixed(2)},${r.longitude?.toFixed(2)}`).filter(Boolean)).size,
       dateRange: records.length
         ? (() => {
-            const sortedDates = records.map((r) => r.startTime || r.dateTime).sort();
-            const first = sortedDates[0]?.slice(0, 10);
-            const last = sortedDates[sortedDates.length - 1]?.slice(0, 10);
-            return `${first} → ${last}`;
-          })()
+          const sortedDates = records.map((r) => r.startTime || r.dateTime).sort();
+          const first = sortedDates[0]?.slice(0, 10);
+          const last = sortedDates[sortedDates.length - 1]?.slice(0, 10);
+          return `${first} → ${last}`;
+        })()
         : "—",
     };
   }, [records]);
@@ -745,8 +751,10 @@ function SimulationPanel({ records }: { records: TelecomRecord[] }) {
     <div>
       <div style={{ display: "flex", gap: 8, marginBottom: 10, alignItems: "center" }}>
         <button onClick={running ? stop : start}
-          style={{ padding: "5px 14px", borderRadius: 6, fontWeight: 700, fontSize: 12, cursor: "pointer", border: "none",
-            background: running ? "#ef444422" : "#22c55e22", color: running ? "#ef4444" : "#22c55e" }}>
+          style={{
+            padding: "5px 14px", borderRadius: 6, fontWeight: 700, fontSize: 12, cursor: "pointer", border: "none",
+            background: running ? "#ef444422" : "#22c55e22", color: running ? "#ef4444" : "#22c55e"
+          }}>
           {running ? "⏹ Stop Simulation" : "▶ Start Live Simulation"}
         </button>
         {running && <span style={{ fontSize: 11, color: "#22c55e", animation: "pulse 1s infinite" }}>● LIVE · {tick} events</span>}
@@ -774,14 +782,14 @@ function SimulationPanel({ records }: { records: TelecomRecord[] }) {
 type CCTab = "overview" | "devices" | "security" | "signal" | "sessions" | "targets" | "simulation" | "reports";
 
 const CC_TABS: { id: CCTab; icon: React.ReactNode; label: string }[] = [
-  { id: "overview",   icon: <Activity size={12} />,   label: "Overview" },
-  { id: "devices",    icon: <Cpu size={12} />,         label: "Devices" },
-  { id: "security",   icon: <Shield size={12} />,      label: "Security" },
-  { id: "signal",     icon: <Radio size={12} />,       label: "Signal/RF" },
-  { id: "sessions",   icon: <Zap size={12} />,         label: "Sessions" },
-  { id: "targets",    icon: <Eye size={12} />,         label: "Targets" },
-  { id: "simulation", icon: <RefreshCw size={12} />,   label: "Live Sim" },
-  { id: "reports",    icon: <FileText size={12} />,    label: "Reports" },
+  { id: "overview", icon: <Activity size={12} />, label: "Overview" },
+  { id: "devices", icon: <Cpu size={12} />, label: "Devices" },
+  { id: "security", icon: <Shield size={12} />, label: "Security" },
+  { id: "signal", icon: <Radio size={12} />, label: "Signal/RF" },
+  { id: "sessions", icon: <Zap size={12} />, label: "Sessions" },
+  { id: "targets", icon: <Eye size={12} />, label: "Targets" },
+  { id: "simulation", icon: <RefreshCw size={12} />, label: "Live Sim" },
+  { id: "reports", icon: <FileText size={12} />, label: "Reports" },
 ];
 
 type Props = { records: TelecomRecord[] };
@@ -842,11 +850,13 @@ export default function CommandCenterPanel({ records }: Props) {
       <div style={{ display: "flex", background: theme.colors.surfaceAlt, border: `1px solid ${border}`, borderRadius: 8, overflow: "hidden", flexWrap: "wrap" }}>
         {CC_TABS.map(({ id, icon, label }) => (
           <button key={id} onClick={() => setActiveTab(id)}
-            style={{ display: "flex", alignItems: "center", gap: 5, padding: "6px 12px", fontSize: 11, fontWeight: 600, cursor: "pointer",
+            style={{
+              display: "flex", alignItems: "center", gap: 5, padding: "6px 12px", fontSize: 11, fontWeight: 600, cursor: "pointer",
               border: "none", borderRadius: 0, flex: "1 1 auto", justifyContent: "center",
               color: activeTab === id ? theme.colors.primary : theme.colors.textSecondary,
               borderBottom: activeTab === id ? `2px solid ${theme.colors.primary}` : "2px solid transparent",
-              background: activeTab === id ? `${theme.colors.primary}10` : "transparent" }}>
+              background: activeTab === id ? `${theme.colors.primary}10` : "transparent"
+            }}>
             {icon}{label}
           </button>
         ))}
@@ -864,13 +874,13 @@ export default function CommandCenterPanel({ records }: Props) {
             </SectionCard>
           </div>
         )}
-        {activeTab === "devices"    && <DeviceIntelPanel records={records} />}
-        {activeTab === "security"   && <SecurityPanel records={records} />}
-        {activeTab === "signal"     && <SignalRFPanel records={records} />}
-        {activeTab === "sessions"   && <SessionPanel records={records} />}
-        {activeTab === "targets"    && <TargetIntelPanel records={records} />}
+        {activeTab === "devices" && <DeviceIntelPanel records={records} />}
+        {activeTab === "security" && <SecurityPanel records={records} />}
+        {activeTab === "signal" && <SignalRFPanel records={records} />}
+        {activeTab === "sessions" && <SessionPanel records={records} />}
+        {activeTab === "targets" && <TargetIntelPanel records={records} />}
         {activeTab === "simulation" && <SimulationPanel records={records} />}
-        {activeTab === "reports"    && <ReportsPanel records={records} />}
+        {activeTab === "reports" && <ReportsPanel records={records} />}
       </div>
     </div>
   );

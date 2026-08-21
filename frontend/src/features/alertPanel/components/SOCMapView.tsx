@@ -135,6 +135,9 @@ export default function SOCMapView({ alerts = [] }: Props) {
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
   const [onlyLocatedAlerts, setOnlyLocatedAlerts] = useState(false);
+  const [latitude, setLatitude] = useState("");
+  const [longitude, setLongitude] = useState("");
+  const [onlyLocatedAlerts, setOnlyLocatedAlerts] = useState(false);
 
   // const validAlerts = alerts.filter(
   //   (a) =>
@@ -1123,13 +1126,36 @@ export default function SOCMapView({ alerts = [] }: Props) {
           radius={radius}
           setRadius={setRadius}
           filteredCount={filteredAlerts.length}
+        <MapFilterSidebar
+          alerts={alerts}
+          isDark={isDark}
+          searchText={searchText}
+          setSearchText={setSearchText}
+          selectedTypes={selectedTypes}
+          setSelectedTypes={setSelectedTypes}
+          trackOnlyActive={trackOnlyActive}
+          setTrackOnlyActive={setTrackOnlyActive}
+          trackAcknowledged={trackAcknowledged}
+          setTrackAcknowledged={setTrackAcknowledged}
+          trackResolved={trackResolved}
+          setTrackResolved={setTrackResolved}
+          radius={radius}
+          setRadius={setRadius}
+          filteredCount={filteredAlerts.length}
 
+          latitude={latitude}
+          setLatitude={setLatitude}
           latitude={latitude}
           setLatitude={setLatitude}
 
           longitude={longitude}
           setLongitude={setLongitude}
+          longitude={longitude}
+          setLongitude={setLongitude}
 
+          onlyLocatedAlerts={onlyLocatedAlerts}
+          setOnlyLocatedAlerts={setOnlyLocatedAlerts}
+        />{" "}
           onlyLocatedAlerts={onlyLocatedAlerts}
           setOnlyLocatedAlerts={setOnlyLocatedAlerts}
         />{" "}
@@ -1330,6 +1356,12 @@ export default function SOCMapView({ alerts = [] }: Props) {
                         value={
                           alert.timestamp
                             ? new Date(alert.timestamp).toLocaleTimeString("en-IN", {
+                              timeZone: "Asia/Kolkata",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              second: "2-digit",
+                              hour12: false,
+                            })
                               timeZone: "Asia/Kolkata",
                               hour: "2-digit",
                               minute: "2-digit",

@@ -11,17 +11,17 @@ import { drawRadarScope, type ScopeTarget } from "../radar/RadarCanvas";
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 const T = {
-  bg:       "#061726",
-  panel:    "#0B2239",
-  border:   "#1E3A5F",
-  cyan:     "#00E5FF",
-  blue:     "#007BFF",
-  text:     "#CDEEFF",
-  muted:    "#4A7A9B",
+  bg: "#061726",
+  panel: "#0B2239",
+  border: "#1E3A5F",
+  cyan: "#00E5FF",
+  blue: "#007BFF",
+  text: "#CDEEFF",
+  muted: "#4A7A9B",
   friendly: "#00FF9C",
-  unknown:  "#FFD700",
-  hostile:  "#FF3B3B",
-  glow:     (c: string, r = 8) => `0 0 ${r}px ${c}`,
+  unknown: "#FFD700",
+  hostile: "#FF3B3B",
+  glow: (c: string, r = 8) => `0 0 ${r}px ${c}`,
 };
 
 const THREAT_COLOR: Record<string, string> = {
@@ -39,11 +39,11 @@ const SWEEP_DEG_PER_MS = 360 / 4000;
 function toScope(t: DroneTarget, maxKm: number): ScopeTarget {
   const dLat = t.lat - BASE_LAT;
   const dLon = t.lon - BASE_LON;
-  const az   = ((Math.atan2(dLon, dLat) * 180 / Math.PI) + 360) % 360;
+  const az = ((Math.atan2(dLon, dLat) * 180 / Math.PI) + 360) % 360;
   const trail: [number, number][] = t.path.slice(-12).map(([la, lo]) => {
     const dl = la - BASE_LAT; const dn = lo - BASE_LON;
     return [((Math.atan2(dn, dl) * 180 / Math.PI) + 360) % 360,
-            Math.sqrt(dl ** 2 + dn ** 2) / 0.009];
+    Math.sqrt(dl ** 2 + dn ** 2) / 0.009];
   });
   return {
     id: t.id, distKm: t.distance, azimuthDeg: az,
@@ -175,7 +175,7 @@ function CommandBar({ targets, threat, mode, onMode, onNav }: {
   onNav: (v: string) => void;
 }) {
   const now = useUtcClock();
-  const tc  = THREAT_COLOR[threat.level] ?? T.cyan;
+  const tc = THREAT_COLOR[threat.level] ?? T.cyan;
   const drones = targets.filter((t) => t.classification.signalType === "DRONE").length;
 
   return (
@@ -229,10 +229,10 @@ function CommandBar({ targets, threat, mode, onMode, onNav }: {
       {/* KPIs */}
       <div style={{ display: "flex", gap: 16 }}>
         {[
-          { l: "TRACKS",  v: targets.length,  c: T.cyan },
-          { l: "DRONES",  v: drones,           c: T.hostile },
-          { l: "THREAT",  v: threat.level,     c: tc },
-          { l: "SCORE",   v: threat.score,     c: tc },
+          { l: "TRACKS", v: targets.length, c: T.cyan },
+          { l: "DRONES", v: drones, c: T.hostile },
+          { l: "THREAT", v: threat.level, c: tc },
+          { l: "SCORE", v: threat.score, c: tc },
         ].map(({ l, v, c }) => (
           <div key={l} style={{ textAlign: "center" }}>
             <div style={{ fontSize: 15, fontWeight: 800, color: c, lineHeight: 1, fontFamily: "monospace" }}>{v}</div>
@@ -277,15 +277,15 @@ function CommandBar({ targets, threat, mode, onMode, onNav }: {
 
 // ── 2. LEFT CONTROL PANEL ─────────────────────────────────────────────────────
 function ControlPanel() {
-  const [gain,      setGain]      = useState(75);
-  const [range,     setRange]     = useState(50);
-  const [freq,      setFreq]      = useState(9);
+  const [gain, setGain] = useState(75);
+  const [range, setRange] = useState(50);
+  const [freq, setFreq] = useState(9);
   const [scanSpeed, setScanSpeed] = useState(12);
   const [beamWidth, setBeamWidth] = useState(3);
-  const [pulse,     setPulse]     = useState(5);
-  const [sigProc,   setSigProc]   = useState(true);
-  const [noiseFilter, setNoise]   = useState(true);
-  const [clutter,   setClutter]   = useState(true);
+  const [pulse, setPulse] = useState(5);
+  const [sigProc, setSigProc] = useState(true);
+  const [noiseFilter, setNoise] = useState(true);
+  const [clutter, setClutter] = useState(true);
 
   return (
     <Panel style={{ height: "100%", overflowY: "auto" }}>
@@ -295,19 +295,19 @@ function ControlPanel() {
         <div style={{ fontSize: 8, color: T.muted, letterSpacing: "1px", marginBottom: 10, borderBottom: `1px solid ${T.border}`, paddingBottom: 6 }}>
           SIGNAL PARAMETERS
         </div>
-        <NeonSlider label="GAIN"       value={gain}      min={0}   max={100} unit="%" onChange={setGain} />
-        <NeonSlider label="RANGE"      value={range}     min={1}   max={250} unit=" km" onChange={setRange} />
-        <NeonSlider label="FREQUENCY"  value={freq}      min={1}   max={18}  unit=" GHz" onChange={setFreq} />
-        <NeonSlider label="SCAN SPEED" value={scanSpeed} min={1}   max={60}  unit=" RPM" onChange={setScanSpeed} />
-        <NeonSlider label="BEAM WIDTH" value={beamWidth} min={1}   max={10}  unit="°" onChange={setBeamWidth} />
-        <NeonSlider label="PULSE LEN"  value={pulse}     min={1}   max={20}  unit=" μs" onChange={setPulse} />
+        <NeonSlider label="GAIN" value={gain} min={0} max={100} unit="%" onChange={setGain} />
+        <NeonSlider label="RANGE" value={range} min={1} max={250} unit=" km" onChange={setRange} />
+        <NeonSlider label="FREQUENCY" value={freq} min={1} max={18} unit=" GHz" onChange={setFreq} />
+        <NeonSlider label="SCAN SPEED" value={scanSpeed} min={1} max={60} unit=" RPM" onChange={setScanSpeed} />
+        <NeonSlider label="BEAM WIDTH" value={beamWidth} min={1} max={10} unit="°" onChange={setBeamWidth} />
+        <NeonSlider label="PULSE LEN" value={pulse} min={1} max={20} unit=" μs" onChange={setPulse} />
 
         <div style={{ fontSize: 8, color: T.muted, letterSpacing: "1px", margin: "14px 0 10px", borderBottom: `1px solid ${T.border}`, paddingBottom: 6 }}>
           ADVANCED PROCESSING
         </div>
-        <Toggle label="SIGNAL PROCESSING → ENHANCED" value={sigProc}   onChange={setSigProc} />
-        <Toggle label="NOISE FILTER → ADAPTIVE"       value={noiseFilter} onChange={setNoise} />
-        <Toggle label="CLUTTER SUPPRESSION"           value={clutter}   onChange={setClutter} />
+        <Toggle label="SIGNAL PROCESSING → ENHANCED" value={sigProc} onChange={setSigProc} />
+        <Toggle label="NOISE FILTER → ADAPTIVE" value={noiseFilter} onChange={setNoise} />
+        <Toggle label="CLUTTER SUPPRESSION" value={clutter} onChange={setClutter} />
 
         <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 14 }}>
           {["AUTO CALIBRATION", "MANUAL TUNE", "SYSTEM DIAGNOSTICS"].map((btn) => (
@@ -317,8 +317,8 @@ function ControlPanel() {
               border: `1px solid ${T.border}`, background: "rgba(0,229,255,0.05)",
               color: T.cyan,
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.boxShadow = T.glow(T.cyan, 6))}
-            onMouseLeave={(e) => (e.currentTarget.style.boxShadow = "none")}
+              onMouseEnter={(e) => (e.currentTarget.style.boxShadow = T.glow(T.cyan, 6))}
+              onMouseLeave={(e) => (e.currentTarget.style.boxShadow = "none")}
             >{btn}</button>
           ))}
         </div>
@@ -331,16 +331,16 @@ function ControlPanel() {
 function RadarScopePanel({ targets, lockedTarget, onLock }: {
   targets: DroneTarget[]; lockedTarget: string | null; onLock: (id: string) => void;
 }) {
-  const canvasRef  = useRef<HTMLCanvasElement>(null);
-  const wrapRef    = useRef<HTMLDivElement>(null);
-  const rafRef     = useRef<number | null>(null);
-  const sweepRef   = useRef(0);
-  const lastTsRef  = useRef<number | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const rafRef = useRef<number | null>(null);
+  const sweepRef = useRef(0);
+  const lastTsRef = useRef<number | null>(null);
   const targetsRef = useRef<ScopeTarget[]>([]);
-  const cfgRef     = useRef({ maxRangeKm: 15, rings: [5, 10, 15], sweepDeg: 0, isDark: true, lockedId: lockedTarget });
+  const cfgRef = useRef({ maxRangeKm: 15, rings: [5, 10, 15], sweepDeg: 0, isDark: true, lockedId: lockedTarget });
   const [size, setSize] = useState(400);
   const [maxRange, setMaxRange] = useState(15);
-  const [hoverId, setHoverId]   = useState<string | null>(null);
+  const [hoverId, setHoverId] = useState<string | null>(null);
 
   useEffect(() => {
     targetsRef.current = targets.map((t) => toScope(t, maxRange));
@@ -380,16 +380,16 @@ function RadarScopePanel({ targets, lockedTarget, onLock }: {
     const canvas = canvasRef.current; if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
-    const my = (e.clientY - rect.top)  * (canvas.height / rect.height);
+    const my = (e.clientY - rect.top) * (canvas.height / rect.height);
     const cx = canvas.width / 2; const cy = canvas.height / 2;
-    const R  = Math.min(cx, cy) - 18;
+    const R = Math.min(cx, cy) - 18;
     let closest: string | null = null; let minD = 18;
     targetsRef.current.forEach((t) => {
       const frac = Math.min(t.distKm / cfgRef.current.maxRangeKm, 0.97);
-      const az   = (t.azimuthDeg - 90) * (Math.PI / 180);
-      const bx   = cx + R * frac * Math.cos(az);
-      const by   = cy + R * frac * Math.sin(az);
-      const d    = Math.sqrt((mx - bx) ** 2 + (my - by) ** 2);
+      const az = (t.azimuthDeg - 90) * (Math.PI / 180);
+      const bx = cx + R * frac * Math.cos(az);
+      const by = cy + R * frac * Math.sin(az);
+      const d = Math.sqrt((mx - bx) ** 2 + (my - by) ** 2);
       if (d < minD) { minD = d; closest = t.id; }
     });
     if (closest) onLock(closest);
@@ -399,16 +399,16 @@ function RadarScopePanel({ targets, lockedTarget, onLock }: {
     const canvas = canvasRef.current; if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
-    const my = (e.clientY - rect.top)  * (canvas.height / rect.height);
+    const my = (e.clientY - rect.top) * (canvas.height / rect.height);
     const cx = canvas.width / 2; const cy = canvas.height / 2;
-    const R  = Math.min(cx, cy) - 18;
+    const R = Math.min(cx, cy) - 18;
     let closest: string | null = null; let minD = 20;
     targetsRef.current.forEach((t) => {
       const frac = Math.min(t.distKm / cfgRef.current.maxRangeKm, 0.97);
-      const az   = (t.azimuthDeg - 90) * (Math.PI / 180);
-      const bx   = cx + R * frac * Math.cos(az);
-      const by   = cy + R * frac * Math.sin(az);
-      const d    = Math.sqrt((mx - bx) ** 2 + (my - by) ** 2);
+      const az = (t.azimuthDeg - 90) * (Math.PI / 180);
+      const bx = cx + R * frac * Math.cos(az);
+      const by = cy + R * frac * Math.sin(az);
+      const d = Math.sqrt((mx - bx) ** 2 + (my - by) ** 2);
       if (d < minD) { minD = d; closest = t.id; }
     });
     setHoverId(closest);
@@ -531,17 +531,17 @@ function TargetListPanel({ targets, lockedTarget, onLock }: {
 function SystemInfoPanel() {
   const [temp] = useState(() => (28 + Math.random() * 8).toFixed(1));
   const [wind] = useState(() => (5 + Math.random() * 15).toFixed(0));
-  const [hum]  = useState(() => (40 + Math.random() * 30).toFixed(0));
+  const [hum] = useState(() => (40 + Math.random() * 30).toFixed(0));
 
   const rows = [
-    { label: "RADAR STATUS",   value: "ACTIVE",      color: T.friendly },
-    { label: "ANTENNA",        value: "ROTATING",    color: T.cyan },
-    { label: "TRANSMITTER",    value: "ONLINE",      color: T.friendly },
-    { label: "RECEIVER",       value: "ONLINE",      color: T.friendly },
-    { label: "POWER SUPPLY",   value: "NOMINAL",     color: T.friendly },
-    { label: "TEMPERATURE",    value: `${temp}°C`,   color: Number(temp) > 34 ? T.unknown : T.friendly },
-    { label: "WIND SPEED",     value: `${wind} km/h`, color: T.text },
-    { label: "HUMIDITY",       value: `${hum}%`,     color: T.text },
+    { label: "RADAR STATUS", value: "ACTIVE", color: T.friendly },
+    { label: "ANTENNA", value: "ROTATING", color: T.cyan },
+    { label: "TRANSMITTER", value: "ONLINE", color: T.friendly },
+    { label: "RECEIVER", value: "ONLINE", color: T.friendly },
+    { label: "POWER SUPPLY", value: "NOMINAL", color: T.friendly },
+    { label: "TEMPERATURE", value: `${temp}°C`, color: Number(temp) > 34 ? T.unknown : T.friendly },
+    { label: "WIND SPEED", value: `${wind} km/h`, color: T.text },
+    { label: "HUMIDITY", value: `${hum}%`, color: T.text },
   ];
 
   return (
@@ -566,20 +566,20 @@ function SystemHealthPanel() {
   useEffect(() => {
     const id = setInterval(() => {
       setMetrics((p) => ({
-        cpu:  Math.max(5,  Math.min(95, p.cpu  + (Math.random() - 0.5) * 8)),
-        mem:  Math.max(20, Math.min(90, p.mem  + (Math.random() - 0.5) * 4)),
+        cpu: Math.max(5, Math.min(95, p.cpu + (Math.random() - 0.5) * 8)),
+        mem: Math.max(20, Math.min(90, p.mem + (Math.random() - 0.5) * 4)),
         disk: Math.max(10, Math.min(80, p.disk + (Math.random() - 0.5) * 2)),
-        net:  Math.max(5,  Math.min(99, p.net  + (Math.random() - 0.5) * 12)),
+        net: Math.max(5, Math.min(99, p.net + (Math.random() - 0.5) * 12)),
       }));
     }, 2000);
     return () => clearInterval(id);
   }, []);
 
   const bars = [
-    { label: "CPU",     value: metrics.cpu,  color: metrics.cpu  > 80 ? T.hostile : T.cyan },
-    { label: "MEMORY",  value: metrics.mem,  color: metrics.mem  > 80 ? T.hostile : T.blue },
-    { label: "DISK",    value: metrics.disk, color: T.friendly },
-    { label: "NETWORK", value: metrics.net,  color: metrics.net  > 80 ? T.unknown : T.cyan },
+    { label: "CPU", value: metrics.cpu, color: metrics.cpu > 80 ? T.hostile : T.cyan },
+    { label: "MEMORY", value: metrics.mem, color: metrics.mem > 80 ? T.hostile : T.blue },
+    { label: "DISK", value: metrics.disk, color: T.friendly },
+    { label: "NETWORK", value: metrics.net, color: metrics.net > 80 ? T.unknown : T.cyan },
   ];
 
   return (
@@ -646,19 +646,19 @@ function AlertsPanel({ logs }: { logs: { id: string; time: string; type: string;
 
 // ── 9. BOTTOM CONTROL BAR ─────────────────────────────────────────────────────
 function BottomBar() {
-  const [grid,    setGrid]    = useState(true);
-  const [rings,   setRings]   = useState(true);
-  const [tracks,  setTracks]  = useState(true);
+  const [grid, setGrid] = useState(true);
+  const [rings, setRings] = useState(true);
+  const [tracks, setTracks] = useState(true);
   const [weather, setWeather] = useState(false);
-  const [mode3d,  setMode3d]  = useState(false);
+  const [mode3d, setMode3d] = useState(false);
   const [history, setHistory] = useState(true);
 
   const toggles = [
-    { label: "GRID",    value: grid,    set: setGrid },
-    { label: "RINGS",   value: rings,   set: setRings },
-    { label: "TRACKS",  value: tracks,  set: setTracks },
+    { label: "GRID", value: grid, set: setGrid },
+    { label: "RINGS", value: rings, set: setRings },
+    { label: "TRACKS", value: tracks, set: setTracks },
     { label: "WEATHER", value: weather, set: setWeather },
-    { label: "3D VIEW", value: mode3d,  set: setMode3d },
+    { label: "3D VIEW", value: mode3d, set: setMode3d },
     { label: "HISTORY", value: history, set: setHistory },
   ];
 
@@ -697,11 +697,11 @@ function BottomBar() {
 // ── 5. MINI MAP (placeholder — real map via TacticalMapView) ──────────────────
 function MiniMapPanel({ targets }: { targets: DroneTarget[] }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const wrapRef   = useRef<HTMLDivElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    const wrap   = wrapRef.current;
+    const wrap = wrapRef.current;
     if (!canvas || !wrap) return;
     const W = wrap.clientWidth; const H = wrap.clientHeight;
     canvas.width = W; canvas.height = H;

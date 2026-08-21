@@ -212,10 +212,12 @@ function EventFeed({ events, isDark }: { events: LiveCdrEvent[]; isDark: boolean
         const isThreat = ev.alerts.is_fake || ev.alerts.silent_call_type !== "None";
         return (
           <div key={ev.id} className="live-entry"
-            style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "5px 8px", borderRadius: 6,
+            style={{
+              display: "flex", gap: 8, alignItems: "flex-start", padding: "5px 8px", borderRadius: 6,
               background: isThreat ? (isDark ? "#1a0a0a" : "#fff5f5") : "transparent",
               border: `1px solid ${isThreat ? "#ef444433" : border}`,
-              opacity: i > 20 ? Math.max(0.3, 1 - (i - 20) * 0.03) : 1 }}>
+              opacity: i > 20 ? Math.max(0.3, 1 - (i - 20) * 0.03) : 1
+            }}>
             <span style={{ fontSize: 10, color: "#64748b", minWidth: 60, paddingTop: 1 }}>
               {ev.ts ? new Date(ev.ts).toLocaleTimeString() : "—"}
             </span>
@@ -296,10 +298,10 @@ function StatsPanel({ stats, isDark }: { stats: ReturnType<typeof useLiveCdrStre
 type LiveTab = "map" | "feed" | "alerts" | "stats";
 
 const LIVE_TABS: { id: LiveTab; icon: React.ReactNode; label: string }[] = [
-  { id: "map",    icon: <MapIcon size={12} />,    label: "Live Map" },
-  { id: "feed",   icon: <List size={12} />,       label: "Event Feed" },
-  { id: "alerts", icon: <Bell size={12} />,       label: "Alerts" },
-  { id: "stats",  icon: <BarChart2 size={12} />,  label: "Stats" },
+  { id: "map", icon: <MapIcon size={12} />, label: "Live Map" },
+  { id: "feed", icon: <List size={12} />, label: "Event Feed" },
+  { id: "alerts", icon: <Bell size={12} />, label: "Alerts" },
+  { id: "stats", icon: <BarChart2 size={12} />, label: "Stats" },
 ];
 
 type Props = { records: TelecomRecord[] };
@@ -343,41 +345,51 @@ export default function LiveIngestPanel({ records }: Props) {
           {/* WS connect/disconnect */}
           <button
             onClick={stream.connected ? stream.disconnect : stream.connect}
-            style={{ display: "flex", alignItems: "center", gap: 5, padding: "5px 12px", fontSize: 11, fontWeight: 700, borderRadius: 6, cursor: "pointer", border: "none",
+            style={{
+              display: "flex", alignItems: "center", gap: 5, padding: "5px 12px", fontSize: 11, fontWeight: 700, borderRadius: 6, cursor: "pointer", border: "none",
               background: stream.connected ? "#ef444422" : "#22c55e22",
-              color: stream.connected ? "#ef4444" : "#22c55e" }}>
+              color: stream.connected ? "#ef4444" : "#22c55e"
+            }}>
             {stream.connected ? <><WifiOff size={12} /> Disconnect</> : <><Wifi size={12} /> Connect WS</>}
           </button>
 
           {/* Simulation */}
           <button
             onClick={stream.simulating ? stream.stopSimulation : () => stream.startSimulation(records)}
-            style={{ display: "flex", alignItems: "center", gap: 5, padding: "5px 12px", fontSize: 11, fontWeight: 700, borderRadius: 6, cursor: "pointer", border: "none",
+            style={{
+              display: "flex", alignItems: "center", gap: 5, padding: "5px 12px", fontSize: 11, fontWeight: 700, borderRadius: 6, cursor: "pointer", border: "none",
               background: stream.simulating ? "#f59e0b22" : "rgba(17,193,202,0.15)",
-              color: stream.simulating ? "#f59e0b" : "#11C1CA" }}>
+              color: stream.simulating ? "#f59e0b" : "#11C1CA"
+            }}>
             {stream.simulating ? <><Square size={12} /> Stop Sim</> : <><Play size={12} /> Simulate Live</>}
           </button>
 
           {/* Map toggles */}
           <button onClick={() => setShowLines((v) => !v)}
-            style={{ padding: "4px 10px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
+            style={{
+              padding: "4px 10px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
               background: showLines ? "rgba(59,130,246,0.15)" : "transparent",
               border: `1px solid ${showLines ? "#3b82f655" : border}`,
-              color: showLines ? "#3b82f6" : theme.colors.textSecondary }}>
+              color: showLines ? "#3b82f6" : theme.colors.textSecondary
+            }}>
             Lines
           </button>
           <button onClick={() => setShowHeat((v) => !v)}
-            style={{ padding: "4px 10px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
+            style={{
+              padding: "4px 10px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
               background: showHeat ? "rgba(239,68,68,0.15)" : "transparent",
               border: `1px solid ${showHeat ? "#ef444455" : border}`,
-              color: showHeat ? "#ef4444" : theme.colors.textSecondary }}>
+              color: showHeat ? "#ef4444" : theme.colors.textSecondary
+            }}>
             Heatmap
           </button>
 
           {/* Clear */}
           <button onClick={stream.clearEvents}
-            style={{ display: "flex", alignItems: "center", gap: 4, padding: "4px 10px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
-              border: `1px solid ${border}`, background: "transparent", color: theme.colors.textSecondary }}>
+            style={{
+              display: "flex", alignItems: "center", gap: 4, padding: "4px 10px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
+              border: `1px solid ${border}`, background: "transparent", color: theme.colors.textSecondary
+            }}>
             <Trash2 size={11} /> Clear
           </button>
         </div>
@@ -389,11 +401,13 @@ export default function LiveIngestPanel({ records }: Props) {
           const badge = id === "alerts" && stream.alerts.length > 0 ? stream.alerts.length : null;
           return (
             <button key={id} onClick={() => setActiveTab(id)}
-              style={{ display: "flex", alignItems: "center", gap: 5, padding: "6px 14px", fontSize: 11, fontWeight: 600, cursor: "pointer",
+              style={{
+                display: "flex", alignItems: "center", gap: 5, padding: "6px 14px", fontSize: 11, fontWeight: 600, cursor: "pointer",
                 border: "none", borderRadius: 0, flex: 1, justifyContent: "center", position: "relative",
                 color: activeTab === id ? theme.colors.primary : theme.colors.textSecondary,
                 borderBottom: activeTab === id ? `2px solid ${theme.colors.primary}` : "2px solid transparent",
-                background: activeTab === id ? `${theme.colors.primary}10` : "transparent" }}>
+                background: activeTab === id ? `${theme.colors.primary}10` : "transparent"
+              }}>
               {icon}{label}
               {badge !== null && (
                 <span style={{ position: "absolute", top: 4, right: 6, fontSize: 9, fontWeight: 700, background: "#ef4444", color: "#fff", borderRadius: 8, padding: "0 4px", minWidth: 14, textAlign: "center" }}>

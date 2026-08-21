@@ -87,9 +87,8 @@ export default function AlertsEventPanel({ alerts, detections }: AlertsEventPane
           id: `rf-${detection.id}`,
           kind: "rf",
           title: `${detection.source_node} detection`,
-          detail: `${(detection.frequency_hz / 1_000_000).toFixed(3)} MHz | ${
-            typeof detection.power_dbm === "number" ? `${detection.power_dbm.toFixed(1)} dBm` : "Power n/a"
-          }`,
+          detail: `${(detection.frequency_hz / 1_000_000).toFixed(3)} MHz | ${typeof detection.power_dbm === "number" ? `${detection.power_dbm.toFixed(1)} dBm` : "Power n/a"
+            }`,
           timeMs: Number.isFinite(timeMs) ? timeMs : 0,
           severity: isCritical ? "critical" : "warning",
         };

@@ -1,6 +1,6 @@
 console.log("🔥 NEW ALERT LIST LOADED");
 
-import { useContext, useMemo, useState,useEffect } from "react";
+import { useContext, useMemo, useState, useEffect } from "react";
 import { Alert } from "../types/alert.types";
 import { ThemeContext } from "../../../context/ThemeContext";
 
@@ -74,7 +74,7 @@ export default function AlertList({
   const [activeTab, setActiveTab] = useState<TabType>("ALL");
 
   const [activeSeverityTab, setActiveSeverityTab] = useState<SeverityTabType>("ALL");
-  
+
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<SortType>("priority");
   const [visibleCount, setVisibleCount] = useState(6);
@@ -186,14 +186,14 @@ export default function AlertList({
     });
 
     return result;
-  // }, [normalizedAlerts, activeTab, search, sortBy]);
+    // }, [normalizedAlerts, activeTab, search, sortBy]);
   }, [normalizedAlerts, activeTab, activeSeverityTab, search, sortBy]);
 
-const visibleAlerts = filteredAlerts.slice(0, visibleCount);
+  const visibleAlerts = filteredAlerts.slice(0, visibleCount);
 
   useEffect(() => {
-  setVisibleCount(6);
-}, [alerts, activeTab, activeSeverityTab, search, sortBy]);
+    setVisibleCount(6);
+  }, [alerts, activeTab, activeSeverityTab, search, sortBy]);
 
   return (
     <aside style={container(ui)}>
@@ -601,8 +601,8 @@ const alertCard = (
       ? `0 0 24px ${color}16`
       : `0 10px 24px ${color}16`
     : ui.isDark
-    ? "0 0 0 rgba(0,0,0,0)"
-    : "0 4px 14px rgba(15,23,42,0.04)",
+      ? "0 0 0 rgba(0,0,0,0)"
+      : "0 4px 14px rgba(15,23,42,0.04)",
 });
 
 const severityBar = {

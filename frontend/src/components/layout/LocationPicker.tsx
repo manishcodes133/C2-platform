@@ -47,14 +47,14 @@ const LightMarkerIcon = L.icon({
 // DARK THEME MARKER
 const DarkMarkerIcon = L.icon({
 
- iconUrl:
-  "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
+  iconUrl:
+    "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
 
-iconRetinaUrl:
-  "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
+  iconRetinaUrl:
+    "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
 
-shadowUrl:
-  "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
+  shadowUrl:
+    "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
 
   iconSize: [30, 46],
 
@@ -331,20 +331,20 @@ export default function LocationPicker({
   // DEFAULT MAP LOCATION (INDIA)
   //=====================================================
 
-const defaultCenter: [number, number] = [20.5937, 78.9629];
+  const defaultCenter: [number, number] = [20.5937, 78.9629];
 
 
 
   //=====================================================
   // CURRENT POSITION
   //=====================================================
-const currentPosition: [number, number] =
-  latitude && longitude
-    ? [
+  const currentPosition: [number, number] =
+    latitude && longitude
+      ? [
         Number(latitude),
         Number(longitude),
       ]
-    : defaultCenter;
+      : defaultCenter;
 
   //=====================================================
   // STATES
@@ -495,13 +495,13 @@ const currentPosition: [number, number] =
 
             background:
               theme.mode ===
-              "dark"
+                "dark"
                 ? "linear-gradient(135deg,#00E5FF,#0077FF)"
                 : "linear-gradient(135deg,#2563EB,#3B82F6)",
 
             boxShadow:
               theme.mode ===
-              "dark"
+                "dark"
                 ? "0 8px 25px rgba(0,229,255,.25)"
                 : "0 8px 25px rgba(37,99,235,.20)",
           }}
@@ -526,7 +526,7 @@ const currentPosition: [number, number] =
         }}
       >
         <MapContainer
-            center={defaultCenter}
+          center={defaultCenter}
           zoom={5}
           zoomControl={false}
           style={{
@@ -552,9 +552,9 @@ const currentPosition: [number, number] =
           <TileLayer
             attribution="Stadia Maps"
             url={
-               theme.mode === "dark"
-    ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-    : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+              theme.mode === "dark"
+                ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+                : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
             }
           />
 
@@ -649,9 +649,9 @@ const currentPosition: [number, number] =
               </Marker>
             )}
 
-         
 
-                    {/*=================================================
+
+          {/*=================================================
                     BOTTOM INFO PANEL
           =================================================*/}
 
