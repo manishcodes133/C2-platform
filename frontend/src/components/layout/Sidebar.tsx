@@ -17,6 +17,7 @@ import {
   BarChart3,
   Shield,
   ShieldAlert,
+  Lightbulb,
 } from "lucide-react";
 
 type SidebarProps = {
@@ -295,7 +296,8 @@ export default function Sidebar({
             {navItem("/operator/radar", "Radar", ScanLine)}
             {navItem("/operator/jammer", "Jammer", Crosshair)} 
             
-         {navItem("/pids", "Perimeter Security", ShieldAlert)}
+        {navItem("/pids", "Perimeter Security", ShieldAlert)}
+        {navItem("/operator/floodlight", "Flood Light", Lightbulb)}
 
           </>
         )}
