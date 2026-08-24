@@ -11,8 +11,8 @@
  * Routing preserved: /vms → live, /vms/playback → playback
  */
 
-import { useEffect, useState, useMemo, useCallback } from "react";
-import { resolveAlertTitle, isTransportIdentifier } from "../../../utils/alertTitle";
+import React, { useEffect, useState, useMemo, useCallback, memo } from "react";
+import { resolveAlertTitle, isTransportIdentifier, formatLabel, formatAlertTitle } from "../../../utils/alertTitle";
 import { useNavigate } from "react-router-dom";
 import {
   Grid2x2,
@@ -65,11 +65,13 @@ import {
   vmsResolveIncident,
   vmsCloseIncident,
   vmsReopenIncident,
+  vmsCreateIncident,
   type VMSCamera,
   type VMSEvent,
   type VMSHierarchy,
   type VMSIncident,
 } from "../api";
+
 import { useVmsStore, GridLayout } from "../store/vmsStore";
 import CameraTile from "../components/CameraTile";
 import CameraTree from "../components/CameraTree";
@@ -126,6 +128,16 @@ export default function VMSDashboardPage() {
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<string | null>(null);
   const [cameraRefreshKey, setCameraRefreshKey] = useState(0);
+
+  // Selection / Highlight state
+  const [selectedGridCameraId, setSelectedGridCameraId] = useState<string | null>(null);
+
+  // Alert Filters
+  const [filterSeverity, setFilterSeverity] = useState<string>("ALL");
+  const [filterEventType, setFilterEventType] = useState<string>("ALL");
+
+  // Evidence Preview Zoom
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
 
   // WebSocket
   const { events: wsEvents, connected: wsConnected } = useVMSWebSocket({ autoConnect: true });
@@ -237,18 +249,24 @@ export default function VMSDashboardPage() {
         setGroups(groupsData);
         // Sanitize event titles – never expose transport identifiers to operators
         setEvents(
-          eventsData.map((ev: VMSEvent) => ({
+          eventsData.map((ev: any, idx: number) => ({
             ...ev,
-            title: resolveAlertTitle({
-              title: ev.title,
-              alertType: ev.type,
-            }),
+            id: String(
+              ev.id ||
+                ev.event_id ||
+                ev.alert_id ||
+                (ev.payload && (ev.payload.id || ev.payload.event_id)) ||
+                `evt_${ev.timestamp || Date.now()}_${idx}`
+            ),
+            title: formatAlertTitle(ev.title || ev.type || ev.event_name),
+            payload: ev.payload || {}
           }))
         );
         // Sanitize incident titles the same way
         setIncidents(
-          incidentsData.map((inc: VMSIncident) => ({
+          incidentsData.map((inc: VMSIncident, idx: number) => ({
             ...inc,
+            id: String(inc.id || `inc_${idx}`),
             title: resolveAlertTitle({
               title: inc.title,
             }),
@@ -268,6 +286,55 @@ export default function VMSDashboardPage() {
     },
     [cameraOrder.length, setCameraOrder]
   );
+
+  const handleCreateIncident = useCallback(
+    async (evt: VMSEvent) => {
+      try {
+        await vmsCreateIncident({
+          title: evt.title,
+          description: `Manual incident escalated from alert: ${evt.title} (Type: ${evt.type}) on camera: ${evt.camera_name || "Unknown"}.`,
+          severity: evt.severity || "MEDIUM",
+          camera_ids: evt.camera_id ? [evt.camera_id] : [],
+        });
+        await fetchData(false);
+      } catch (err) {
+        console.error("Failed to escalate event to incident:", err);
+        window.alert("Failed to escalate event to incident.");
+      }
+    },
+    [fetchData]
+  );
+
+  const handleOpenCameraForCam = useCallback(
+    (cameraId?: string) => {
+      if (!cameraId) return;
+      const cam = cameras.find((c) => c.id === cameraId);
+      if (cam) {
+        setLayout("1x1");
+        setCameraOrder([cam.id, ...cameraOrder.filter((id) => id !== cam.id)]);
+        setMaximizedCamera(cam.id);
+      }
+    },
+    [cameras, cameraOrder, setCameraOrder, setLayout, setMaximizedCamera]
+  );
+
+  const handleOpenPlaybackForCam = useCallback(
+    (cameraId?: string) => {
+      if (cameraId) navigate(`/vms/playback?camera=${cameraId}`);
+    },
+    [navigate]
+  );
+
+  const handleAlertClickForCam = useCallback((cameraId?: string) => {
+    if (cameraId) {
+      setSelectedGridCameraId(cameraId);
+      const el = document.getElementById(`cam-tile-${cameraId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
+  }, []);
+
 
   useEffect(() => {
     fetchData();
@@ -296,6 +363,7 @@ export default function VMSDashboardPage() {
           // Sanitize incident title – never expose transport identifiers
           const sanitizedIncident = {
             ...incident,
+            id: String(incident.id || `inc_${Date.now()}`),
             title: resolveAlertTitle({ title: incident.title }),
           };
           setIncidents((prev) => {
@@ -324,24 +392,27 @@ export default function VMSDashboardPage() {
     );
 
     if (filteredWs.length > 0) {
-      const newEvents = filteredWs.map((e) => ({
-        id: e.id,
-        type: e.payload.event_type || e.type,
-        title: resolveAlertTitle({
-          // Prefer semantic payload fields; fall back through e.type only if it's
-          // not a transport identifier (e.g. MQTT_ALERT).
-          eventName: e.payload.title,
-          alertType: isTransportIdentifier(e.payload.event_type) ? null : e.payload.event_type,
-          type: isTransportIdentifier(e.type) ? null : e.type,
-          description: typeof e.payload.description === "string" ? e.payload.description : null,
-        }),
-        severity: e.payload.severity || "INFO",
-        camera_id: e.payload.camera_id || "",
-        camera_name: e.payload.camera_name || "",
-        location: "",
-        timestamp: e.payload.timestamp || new Date().toISOString(),
-        acknowledged: false,
-      }));
+      const newEvents: VMSEvent[] = filteredWs.map((e, idx) => {
+        const payloadDict = (e.payload || {}) as any;
+        const evtId = String(
+          e.id ||
+            payloadDict.id ||
+            payloadDict.event_id ||
+            `ws_evt_${payloadDict.timestamp || Date.now()}_${idx}_${Math.random().toString(36).substring(2, 7)}`
+        );
+        return {
+          id: evtId,
+          type: payloadDict.event_type || e.type,
+          title: formatAlertTitle(payloadDict.title || payloadDict.event_name || e.type),
+          severity: payloadDict.severity || "INFO",
+          camera_id: payloadDict.camera_id || "",
+          camera_name: payloadDict.camera_name || "",
+          location: payloadDict.zone_id || "",
+          timestamp: payloadDict.timestamp || new Date().toISOString(),
+          acknowledged: false,
+          payload: payloadDict,
+        };
+      });
       setEvents((prev) => {
         const combined = [...newEvents, ...prev];
         const seen = new Set<string>();
@@ -461,6 +532,22 @@ export default function VMSDashboardPage() {
     },
     [cameras, cameraOrder, setCameraOrder, setLayout, setMaximizedCamera]
   );
+
+  const uniqueEventTypes = useMemo(() => {
+    const types = new Set<string>();
+    events.forEach((e) => {
+      if (e.type) types.add(e.type);
+    });
+    return ["ALL", ...Array.from(types)];
+  }, [events]);
+
+  const filteredEvents = useMemo(() => {
+    return events.filter((e) => {
+      const matchSev = filterSeverity === "ALL" || e.severity?.toLowerCase() === filterSeverity.toLowerCase();
+      const matchType = filterEventType === "ALL" || e.type === filterEventType;
+      return matchSev && matchType;
+    });
+  }, [events, filterSeverity, filterEventType]);
 
   // ── Loading / Error states ────────────────────────────────────────────────
 
@@ -784,6 +871,7 @@ export default function VMSDashboardPage() {
                         // key={cam.id}
                         key={`${cam.id}-${cameraRefreshKey}`}
                         camera={cam}
+                        isSelected={selectedGridCameraId === cam.id}
                         hasActiveIncident={incidentCameraIds.has(cam.id)}
                         alertCount={alertCountByCameraId[cam.id] ?? 0}
                         incidentCount={incidentCountByCameraId[cam.id] ?? 0}
@@ -921,31 +1009,79 @@ export default function VMSDashboardPage() {
                       <div className="vms-scroll" style={{ flex: 1, overflowY: "auto" }}>
                         {alertSubTab === "alerts" ? (
                           <div style={{ padding: "6px 0" }}>
-                            {events.length === 0 ? (
-                              <EmptyState icon={<Bell size={20} />} label="No active alerts" theme={theme} />
+                            {/* Alert Filters Panel */}
+                            <div
+                              style={{
+                                padding: "6px 10px 10px",
+                                display: "grid",
+                                gridTemplateColumns: "1fr 1fr",
+                                gap: 6,
+                                borderBottom: `1px solid ${theme.colors.border}`,
+                                marginBottom: 6,
+                              }}
+                            >
+                              <div>
+                                <div style={{ fontSize: 8, color: theme.colors.textMuted, marginBottom: 2, letterSpacing: 0.5 }}>SEVERITY</div>
+                                <select
+                                  value={filterSeverity}
+                                  onChange={(e) => setFilterSeverity(e.target.value)}
+                                  style={{
+                                    width: "100%",
+                                    background: theme.colors.surface,
+                                    border: `1px solid ${theme.colors.border}`,
+                                    color: theme.colors.textPrimary,
+                                    fontSize: 10,
+                                    borderRadius: 4,
+                                    padding: "3px 4px",
+                                    outline: "none",
+                                  }}
+                                >
+                                  <option value="ALL">All Severities</option>
+                                  <option value="CRITICAL">Critical</option>
+                                  <option value="HIGH">High</option>
+                                  <option value="MEDIUM">Medium</option>
+                                  <option value="LOW">Low</option>
+                                  <option value="INFO">Info</option>
+                                </select>
+                              </div>
+                              <div>
+                                <div style={{ fontSize: 8, color: theme.colors.textMuted, marginBottom: 2, letterSpacing: 0.5 }}>EVENT TYPE</div>
+                                <select
+                                  value={filterEventType}
+                                  onChange={(e) => setFilterEventType(e.target.value)}
+                                  style={{
+                                    width: "100%",
+                                    background: theme.colors.surface,
+                                    border: `1px solid ${theme.colors.border}`,
+                                    color: theme.colors.textPrimary,
+                                    fontSize: 10,
+                                    borderRadius: 4,
+                                    padding: "3px 4px",
+                                    outline: "none",
+                                  }}
+                                >
+                                  {uniqueEventTypes.map((t) => (
+                                    <option key={t} value={t}>
+                                      {t === "ALL" ? "All Types" : formatLabel(t)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+
+                            {filteredEvents.length === 0 ? (
+                              <EmptyState icon={<Bell size={20} />} label="No alerts match filters" theme={theme} />
                             ) : (
-                              events.slice(0, 20).map((evt) => (
+                              filteredEvents.map((evt) => (
                                 <AlertCard
                                   key={evt.id}
                                   event={evt}
                                   camera={cameras.find((c) => c.id === evt.camera_id)}
-                                  onOpenCamera={() => {
-                                    const cam = cameras.find((c) => c.id === evt.camera_id);
-                                    if (cam) {
-                                      setLayout("1x1");
-                                      setCameraOrder([
-                                        cam.id,
-                                        ...cameraOrder.filter((id) => id !== cam.id),
-                                      ]);
-                                      setMaximizedCamera(cam.id);
-                                    }
-                                  }}
-                                  onOpenPlayback={() =>
-                                    navigate(`/vms/playback?camera=${evt.camera_id}`)
-                                  }
-                                  onCreateIncident={() => {
-                                    setAlertSubTab("incidents");
-                                  }}
+                                  onOpenCamera={() => handleOpenCameraForCam(evt.camera_id)}
+                                  onOpenPlayback={() => handleOpenPlaybackForCam(evt.camera_id)}
+                                  onCreateIncident={() => handleCreateIncident(evt)}
+                                  onAlertClick={() => handleAlertClickForCam(evt.camera_id)}
+                                  onPreviewImage={setPreviewImage}
                                   theme={theme}
                                 />
                               ))
@@ -966,6 +1102,15 @@ export default function VMSDashboardPage() {
                                   incident={inc}
                                   camera={cameras.find((c) => c.id === inc.camera_id)}
                                   onClick={() => handleSelectIncident(inc)}
+                                  onResolveIncident={async (id) => {
+                                    try {
+                                      await vmsResolveIncident(id);
+                                      await fetchData(false);
+                                    } catch (err) {
+                                      console.error("Failed to resolve incident:", err);
+                                      window.alert("Failed to resolve incident.");
+                                    }
+                                  }}
                                   onOpenCamera={() => {
                                     const cam = cameras.find((c) => c.id === inc.camera_id);
                                     if (cam) {
@@ -1091,6 +1236,36 @@ export default function VMSDashboardPage() {
         >
           {syncResult.includes("failed") ? <AlertCircle size={12} /> : <CheckCircle size={12} />}
           {syncResult}
+        </div>
+      )}
+
+      {/* Evidence Zoom Modal Overlay */}
+      {previewImage && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 99999,
+            background: "rgba(0,0,0,0.85)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: "zoom-out",
+          }}
+          onClick={() => setPreviewImage(null)}
+        >
+          <img
+            src={previewImage}
+            alt="Evidence Zoomed"
+            style={{
+              maxHeight: "90%",
+              maxWidth: "90%",
+              objectFit: "contain",
+              borderRadius: 8,
+              boxShadow: "0 8px 32px rgba(0,0,0,0.8)",
+              border: `1px solid ${theme.colors.border}`,
+            }}
+          />
         </div>
       )}
 
@@ -1316,12 +1491,14 @@ function EmptyState({
 
 // ── AlertCard ────────────────────────────────────────────────────────────────
 
-function AlertCard({
+const AlertCard = memo(function AlertCard({
   event,
   camera,
   onOpenCamera,
   onOpenPlayback,
   onCreateIncident,
+  onAlertClick,
+  onPreviewImage,
   theme,
 }: {
   event: VMSEvent;
@@ -1329,21 +1506,201 @@ function AlertCard({
   onOpenCamera: () => void;
   onOpenPlayback: () => void;
   onCreateIncident: () => void;
+  onAlertClick?: () => void;
+  onPreviewImage?: (url: string) => void;
   theme: any;
 }) {
   const [expanded, setExpanded] = useState(false);
   const color = sevColor(event.severity);
-  const time = new Date(event.timestamp).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
+  const time = useMemo(
+    () =>
+      new Date(event.timestamp).toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }),
+    [event.timestamp]
+  );
 
   const alertTypeIcon = () => {
     const t = (event.type || "").toLowerCase();
     if (t.includes("intrusion") || t.includes("motion")) return <Target size={11} color={color} />;
     if (t.includes("camera") || t.includes("offline")) return <Camera size={11} color={color} />;
     return <Bell size={11} color={color} />;
+  };
+
+  // Deferred heavy parsing — ONLY executed when expanded
+  const details = useMemo(() => {
+    if (!expanded) {
+      return {
+        envelope: null,
+        activeConditions: [],
+        detectionAttributes: [],
+        showEventData: false,
+        isMessageValid: false,
+        rawMsg: "",
+        images: [],
+      };
+    }
+
+    const isBase64Image = (val: any): boolean => {
+      if (typeof val !== "string") return false;
+      if (val.startsWith("data:image/")) return true;
+      if (val.length > 500 && /^[A-Za-z0-9+/=]+$/.test(val.replace(/\s/g, ""))) {
+        const prefix = val.substring(0, 15);
+        if (
+          prefix.includes("/9j/") ||
+          prefix.includes("iVBORw0KGgo") ||
+          prefix.includes("R0lGODlh")
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const extractImages = (p: any, m: any): { label: string; url: string }[] => {
+      const images: { label: string; url: string }[] = [];
+      const allData = { ...p, ...m };
+      const imageKeys = [
+        "snapshot",
+        "snapshoturl",
+        "snapshotapacheurl",
+        "plateimgpath",
+        "violationimgpath",
+        "driverimgpath",
+        "plateimg",
+        "violationimg",
+        "driverimg",
+        "image",
+        "img",
+      ];
+
+      for (const [key, val] of Object.entries(allData)) {
+        if (typeof val === "string" && val.trim() !== "") {
+          const kLower = key.toLowerCase();
+          const isImgKey = imageKeys.some((ik) => kLower.includes(ik));
+          const isBase64 = isBase64Image(val);
+          const isUrl = val.startsWith("http") || val.startsWith("/");
+
+          if (isImgKey || isBase64 || isUrl) {
+            const src =
+              isBase64 && !val.startsWith("data:")
+                ? `data:image/jpeg;base64,${val.trim()}`
+                : val.trim();
+            images.push({
+              label: formatLabel(key),
+              url: src,
+            });
+          }
+        }
+      }
+      return images;
+    };
+
+    const payload = event.payload || {};
+    const envelope = {
+      eventName: payload.event_name || event.title || "—",
+      alertType: payload.alert_type || event.type || "—",
+      cameraName: payload.camera_name || event.camera_name || "—",
+      cameraId: payload.camera_id || event.camera_id || "—",
+      alertTime: payload.alert_time
+        ? new Date(payload.alert_time).toLocaleTimeString()
+        : time,
+      severity: payload.severity || event.severity || "—",
+      deviceIp: payload.device_ip || "—",
+      taskName: payload.task_name || "—",
+      zoneId: payload.zone_id || event.location || "—",
+      message: payload.message || (event as any).message || "—",
+    };
+
+    const metadata = payload.metadata || {};
+    const activeConditions: string[] = [];
+    const detectionAttributes: { label: string; value: any }[] = [];
+
+    const isRawJson = (val: any): boolean => {
+      if (typeof val !== "string") return false;
+      const trimmed = val.trim();
+      return (
+        (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+        (trimmed.startsWith("[") && trimmed.endsWith("]"))
+      );
+    };
+
+    for (const [key, val] of Object.entries(metadata)) {
+      if (isBase64Image(val)) continue;
+      if (
+        val === null ||
+        val === undefined ||
+        val === "" ||
+        val === -1 ||
+        String(val).toLowerCase() === "unknown" ||
+        String(val) === "-1" ||
+        val === false ||
+        String(val).toLowerCase() === "false" ||
+        (key.toLowerCase() === "categorydataid" && String(val) === "0")
+      ) {
+        continue;
+      }
+
+      if (val === true || String(val).toLowerCase() === "true") {
+        activeConditions.push(formatLabel(key));
+      } else {
+        let renderedVal = "";
+        if (typeof val === "object") {
+          renderedVal = JSON.stringify(val);
+        } else {
+          renderedVal = String(val);
+        }
+        detectionAttributes.push({
+          label: formatLabel(key),
+          value: renderedVal,
+        });
+      }
+    }
+
+    const images = extractImages(payload, metadata);
+
+    const rawMsg = payload.message || (event as any).message || "";
+    const isMessageValid =
+      rawMsg &&
+      !isRawJson(rawMsg) &&
+      String(rawMsg).toLowerCase() !== "unknown" &&
+      String(rawMsg) !== "-1" &&
+      String(rawMsg) !== "—";
+
+    const showEventData =
+      detectionAttributes.length > 0 ||
+      (envelope.deviceIp && envelope.deviceIp !== "—") ||
+      (envelope.taskName && envelope.taskName !== "—") ||
+      (envelope.zoneId && envelope.zoneId !== "—" && envelope.zoneId !== "VMS Alert") ||
+      isMessageValid;
+
+    return {
+      envelope,
+      activeConditions,
+      detectionAttributes,
+      showEventData,
+      isMessageValid,
+      rawMsg,
+      images,
+    };
+  }, [expanded, event, time]);
+
+  const renderEnvelopeItem = (label: string, val: any) => {
+    if (
+      val === null ||
+      val === undefined ||
+      val === "" ||
+      String(val).toLowerCase() === "unknown" ||
+      val === "-1" ||
+      val === false ||
+      String(val).toLowerCase() === "false" ||
+      val === "—"
+    ) {
+      return null;
+    }
+    return <MetaItem label={label} value={String(val)} theme={theme} />;
   };
 
   return (
@@ -1357,7 +1714,13 @@ function AlertCard({
         transition: "all 0.2s",
         cursor: "pointer",
       }}
-      onClick={() => setExpanded((v) => !v)}
+      onClick={() => {
+        const nextExpanded = !expanded;
+        setExpanded(nextExpanded);
+        if (nextExpanded && onAlertClick) {
+          onAlertClick();
+        }
+      }}
     >
       {/* Alert row */}
       <div
@@ -1441,7 +1804,7 @@ function AlertCard({
       </div>
 
       {/* Expanded detail */}
-      {expanded && (
+      {expanded && details.envelope && (
         <div
           style={{
             padding: "8px 10px",
@@ -1450,23 +1813,90 @@ function AlertCard({
           }}
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Meta grid */}
+          {/* Section 1: Alert Details */}
+          <div style={{ fontSize: 9, fontWeight: 700, color: color, marginBottom: 6, letterSpacing: 0.5 }}>ALERT DETAILS</div>
           <div
             style={{
               display: "grid",
               gridTemplateColumns: "1fr 1fr",
-              gap: 6,
-              marginBottom: 8,
+              gap: "6px 12px",
+              marginBottom: 10,
             }}
           >
-            <MetaItem label="TYPE" value={isTransportIdentifier(event.type) ? "VMS Alert" : (event.type || "—")} theme={theme} />
-            <MetaItem label="STATUS" value={event.acknowledged ? "ACK" : "NEW"} theme={theme} />
-            <MetaItem label="ZONE" value={event.location || "—"} theme={theme} />
-            <MetaItem label="CAMERA" value={camera?.name || event.camera_name || "—"} theme={theme} />
+            {renderEnvelopeItem("EVENT", details.envelope.eventName)}
+            {renderEnvelopeItem("ALERT TYPE", details.envelope.alertType)}
+            {renderEnvelopeItem("CAMERA", details.envelope.cameraName)}
+            {renderEnvelopeItem("CAMERA ID", details.envelope.cameraId)}
+            {renderEnvelopeItem("TIME", details.envelope.alertTime)}
+            {renderEnvelopeItem("SEVERITY", details.envelope.severity)}
           </div>
 
-          {/* Quick actions */}
-          <div style={{ display: "flex", gap: 5 }}>
+          {/* Section 2: Event Data */}
+          {details.showEventData && (
+            <div style={{ marginTop: 10, borderTop: `1px solid ${theme.colors.border}`, paddingTop: 8, marginBottom: 8 }}>
+              <div style={{ fontSize: 9, fontWeight: 700, color: color, marginBottom: 6, letterSpacing: 0.5 }}>EVENT DATA</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px 12px" }}>
+                {details.detectionAttributes.map((attr, idx) => (
+                  <MetaItem key={`${attr.label}-${idx}`} label={attr.label.toUpperCase()} value={attr.value} theme={theme} />
+                ))}
+                {renderEnvelopeItem("DEVICE IP", details.envelope.deviceIp)}
+                {renderEnvelopeItem("TASK", details.envelope.taskName)}
+                {renderEnvelopeItem("ZONE", details.envelope.zoneId)}
+              </div>
+              {details.isMessageValid && (
+                <div style={{ marginTop: 8 }}>
+                  <div style={{ fontSize: 8, color: theme.colors.textMuted, letterSpacing: 0.8 }}>MESSAGE</div>
+                  <div style={{ fontSize: 10, color: theme.colors.textPrimary, fontWeight: 500, marginTop: 2, lineHeight: "14px" }}>
+                    {String(details.rawMsg)}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Section 3: Active Conditions */}
+          {details.activeConditions.length > 0 && (
+            <div style={{ marginTop: 10, borderTop: `1px solid ${theme.colors.border}`, paddingTop: 8, marginBottom: 8 }}>
+              <div style={{ fontSize: 9, fontWeight: 700, color: color, marginBottom: 6, letterSpacing: 0.5 }}>ACTIVE CONDITIONS</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                {details.activeConditions.map((cond, idx) => (
+                  <div key={`${cond}-${idx}`} style={{ fontSize: 10, color: theme.colors.textPrimary, fontWeight: 600, display: "flex", alignItems: "center", gap: 6 }}>
+                    <span style={{ color: "#FF3B3B", display: "inline-flex", alignItems: "center" }}>🔴</span> {cond}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Section 4: Evidence */}
+          {details.images.length > 0 && (
+            <div style={{ marginTop: 10, borderTop: `1px solid ${theme.colors.border}`, paddingTop: 8, marginBottom: 10 }}>
+              <div style={{ fontSize: 9, fontWeight: 700, color: color, marginBottom: 6, letterSpacing: 0.5 }}>EVIDENCE</div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
+                {details.images.map((img, idx) => (
+                  <div key={`${img.label}-${idx}`} style={{ display: "flex", flexDirection: "column" }}>
+                    <div style={{ fontSize: 7, color: theme.colors.textMuted, marginBottom: 2 }}>{img.label}</div>
+                    <img
+                      src={img.url}
+                      alt={img.label}
+                      style={{
+                        width: 80,
+                        height: 50,
+                        objectFit: "cover",
+                        borderRadius: 4,
+                        border: `1px solid ${theme.colors.border}`,
+                        cursor: "pointer",
+                      }}
+                      onClick={() => onPreviewImage && onPreviewImage(img.url)}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Section 5: Actions */}
+          <div style={{ display: "flex", gap: 5, marginTop: 10, borderTop: `1px solid ${theme.colors.border}`, paddingTop: 8 }}>
             <QuickActionBtn
               icon={<Eye size={10} />}
               label="Live"
@@ -1491,7 +1921,7 @@ function AlertCard({
       )}
     </div>
   );
-}
+});
 
 // ── IncidentCard ─────────────────────────────────────────────────────────────
 
@@ -1499,6 +1929,7 @@ function IncidentCard({
   incident,
   camera,
   onClick,
+  onResolveIncident,
   onOpenCamera,
   onOpenPlayback,
   theme,
@@ -1506,6 +1937,7 @@ function IncidentCard({
   incident: VMSIncident;
   camera?: VMSCamera;
   onClick: () => void;
+  onResolveIncident?: (id: string) => Promise<void>;
   onOpenCamera: () => void;
   onOpenPlayback: () => void;
   theme: any;
@@ -1656,6 +2088,16 @@ function IncidentCard({
               onClick={onOpenPlayback}
               theme={theme}
             />
+            {incident.status === "open" && onResolveIncident && (
+              <QuickActionBtn
+                icon={<CheckCircle size={10} />}
+                label="Resolve"
+                onClick={() => {
+                  onResolveIncident(incident.id);
+                }}
+                theme={theme}
+              />
+            )}
             <QuickActionBtn
               icon={<FileText size={10} />}
               label="Investigate"

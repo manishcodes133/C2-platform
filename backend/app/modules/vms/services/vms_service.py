@@ -380,10 +380,32 @@ class VMSService:
 
     async def get_events(self, limit: int = 50) -> list[dict]:
         provider = await self.get_active_provider()
+        if provider.provider_name == "i2v":
+            from app.modules.vms.services.event_service import EventService
+            from app.modules.vms.schemas.event import EventFilter, EventLegacyResponse
+            event_service = EventService(self.db)
+            db_events = await event_service.get_events(EventFilter(limit=limit))
+            return [EventLegacyResponse.from_event_response(e).model_dump() for e in db_events]
         return await provider.get_events(limit=limit)
 
     async def acknowledge_event(self, event_id: str, user_id: str) -> dict:
         provider = await self.get_active_provider()
+        if provider.provider_name == "i2v":
+            from app.modules.vms.services.event_service import EventService
+            import uuid
+            try:
+                event_uuid = uuid.UUID(event_id)
+                event_service = EventService(self.db)
+                user_uuid = None
+                try:
+                    user_uuid = uuid.UUID(user_id)
+                except (ValueError, TypeError):
+                    pass
+                db_event = await event_service.acknowledge_event(event_uuid, user_uuid)
+                if db_event:
+                    return {"id": event_id, "acknowledged": True, "by": user_id}
+            except ValueError:
+                pass
         return await provider.acknowledge_event(event_id, user_id)
 
     async def generate_event(
@@ -419,7 +441,7 @@ class VMSService:
         """Aggregate the data needed by the VMS dashboard."""
         provider = await self.get_active_provider()
         health = await provider.health_check()
-        events = await provider.get_events(event_limit)
+        events = await self.get_events(event_limit)
         await self._record_health(health)
         return {**health, "recent_events": events}
 

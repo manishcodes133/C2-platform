@@ -486,6 +486,22 @@ body,
   pointer-events: auto;
 }
 
+.leaflet-camera-icon {
+  background: none !important;
+  border: none !important;
+  pointer-events: auto;
+}
+
+.leaflet-camera-icon svg {
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), filter 0.2s ease;
+  transform-origin: 32px 54px; /* Centered around the base plate */
+}
+
+.leaflet-camera-icon:hover svg {
+  transform: scale(1.1);
+  filter: drop-shadow(0 0 8px rgba(0, 245, 212, 0.5));
+}
+
 .map-tiles-dark-filter,
 .map-tiles-dark-filter img,
 .map-theme-dark .leaflet-tile {

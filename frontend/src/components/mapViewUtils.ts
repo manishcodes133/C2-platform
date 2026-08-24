@@ -8,6 +8,7 @@ import {
   TRIANGULATION_RAY_COLORS,
   VEHICLE_TYPE_KEYS,
 } from "./mapViewConfig";
+import { getMilitaryCameraSvg } from "./MilitaryCameraMarker";
 
 export function getHeatCellColor(density: number): string {
   if (density >= 0.8) return "#ef4444";
@@ -184,8 +185,24 @@ export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom
   const opacity = isActive ? 1 : 0.45;
   const size = Math.max(20, Math.round(settings.markerSize * getZoomScale(zoom)));
 
-  // ── Vehicle types get dedicated silhouette icons ──────────────────────────
+  // ── Camera markers get custom military CCTV/PTZ icons ─────────────────────
   const normalizedType = (assetType ?? "").trim().toUpperCase();
+  if (normalizedType === "CAMERA") {
+    const scale = 0.75 + (zoom - 10) * 0.07;
+    const zoomScale = Math.max(0.7, Math.min(1.35, scale));
+    const width = Math.round(52 * zoomScale);
+    const height = Math.round(56 * zoomScale);
+    const svg = getMilitaryCameraSvg(status, zoom);
+    return L.divIcon({
+      html: svg,
+      className: "leaflet-camera-icon",
+      iconSize: [width, height],
+      iconAnchor: [width / 2, Math.round(height * 0.844)],
+      popupAnchor: [0, -height],
+    });
+  }
+
+  // ── Vehicle types get dedicated silhouette icons ──────────────────────────
   if (VEHICLE_TYPE_KEYS.has(normalizedType) && VEHICLE_SVG_PATHS[normalizedType]) {
     return buildVehicleIcon(normalizedType, settings.markerColor, size, opacity, heading);
   }

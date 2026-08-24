@@ -53,6 +53,7 @@ export type VMSEvent = {
   location: string;
   timestamp: string;
   acknowledged: boolean;
+  payload?: any;
 };
 
 export type VMSIncident = {

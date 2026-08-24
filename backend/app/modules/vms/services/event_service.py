@@ -95,7 +95,14 @@ class EventService:
         if event.camera_id:
             await self.db.refresh(event, ["camera"])
         
-        return self._to_response(event)
+        resp = self._to_response(event)
+        # Broadcast to all VMS WebSocket connections
+        try:
+            await event_broadcaster.broadcast_event(resp)
+        except Exception as exc:
+            logger.error(f"Failed to broadcast VMS event: {exc}", exc_info=True)
+            
+        return resp
     
     async def acknowledge_event(
         self, 

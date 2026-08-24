@@ -78,6 +78,7 @@ class EventLegacyResponse(BaseModel):
     location: Optional[str] = None
     timestamp: str
     acknowledged: bool = False
+    payload: Optional[dict[str, Any]] = None
     
     @classmethod
     def from_event_response(cls, event: EventResponse) -> "EventLegacyResponse":
@@ -92,4 +93,5 @@ class EventLegacyResponse(BaseModel):
             location=event.location,
             timestamp=event.timestamp.isoformat(),
             acknowledged=event.acknowledged,
+            payload=event.payload,
         )

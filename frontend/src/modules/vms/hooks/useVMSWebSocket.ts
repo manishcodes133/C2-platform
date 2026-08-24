@@ -82,9 +82,17 @@ export function useVMSWebSocket(
       return;
     }
     
-    // Build WebSocket URL
+    // Build WebSocket URL with token if available
+    const token =
+      typeof window !== 'undefined'
+        ? localStorage.getItem('token') ||
+          localStorage.getItem('access_token') ||
+          localStorage.getItem('authToken') ||
+          ''
+        : '';
+    const query = token ? `?token=${encodeURIComponent(token)}` : '';
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/api/vms/ws/events`;
+    const wsUrl = `${protocol}//${window.location.host}/api/vms/ws/events${query}`;
     
     try {
       const ws = new WebSocket(wsUrl);
@@ -108,10 +116,15 @@ export function useVMSWebSocket(
         }
       };
       
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         setConnected(false);
-        console.log('VMS WebSocket disconnected');
+        console.log('VMS WebSocket disconnected', event.code);
         
+        if (event.code === 1008 || event.code === 4003) {
+          console.warn('VMS WebSocket closed with auth policy violation code, stopping reconnect.');
+          return;
+        }
+
         // Auto-reconnect
         if (reconnectTimeoutRef.current) {
           clearTimeout(reconnectTimeoutRef.current);

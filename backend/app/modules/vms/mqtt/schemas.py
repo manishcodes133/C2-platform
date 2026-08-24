@@ -58,6 +58,12 @@ class MQTTAlertPayload(BaseModel):
     snapshot_url: Optional[str] = None
     playback_url: Optional[str] = None
 
+    # Generic dynamic preservation fields
+    device_ip: Optional[str] = None
+    event_value: Optional[str] = None
+    i2v_metadata: Dict[str, Any] = Field(default_factory=dict)
+    raw_payload_data: Dict[str, Any] = Field(default_factory=dict)
+
     # Payload preservation
     raw_payload: str
     raw_data: Dict[str, Any] = Field(default_factory=dict)

@@ -14,6 +14,9 @@ def _extract_websocket_token(websocket: WebSocket) -> str | None:
     query_token = websocket.query_params.get("token")
     if query_token:
         return query_token
+    auth_header = websocket.headers.get("authorization")
+    if auth_header and auth_header.lower().startswith("bearer "):
+        return auth_header.split(" ", 1)[1]
     return websocket.cookies.get("access_token")
 
 
@@ -67,7 +70,7 @@ async def alerts_websocket(websocket: WebSocket):
     permissions = set(payload.get("permissions", []))
     role = str(payload.get("role", "")).upper()
     if (
-        role != "ADMIN"
+        role not in ("ADMIN", "OPERATOR")
         and
         "alerts:read" not in permissions
         and "alerts:*" not in permissions
