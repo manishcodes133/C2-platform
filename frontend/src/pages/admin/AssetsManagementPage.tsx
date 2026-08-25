@@ -39,6 +39,17 @@ import {
   type ElectricFencePathPoint,
 } from "../../api/electricFences";
 
+import {
+  uploadPidsZones,
+  getPidsZonesForAsset,
+  createPidsZoneDirect,
+  addPidsZonePoint,
+  updatePidsZonePoint,
+  deletePidsZonePoint,
+  deletePidsZone,
+  type PIDSMapZoneRecord,
+} from "../../modules/pids/api";
+
 import { Upload, Eye, Pencil, X, Plus, Trash2, Loader2 } from "lucide-react";
 import { updateVehicle } from "../../api/vehicles";
 
@@ -103,6 +114,36 @@ const FloatingInput = ({
     </div>
   );
 };
+
+function AddZonePointRow({ onAdd }: { onAdd: (lat: number, lon: number) => Promise<void> }) {
+  const [lat, setLat] = useState("");
+  const [lon, setLon] = useState("");
+  const [saving, setSaving] = useState(false);
+  return (
+    <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+      <input type="number" placeholder="Latitude" value={lat} onChange={(e) => setLat(e.target.value)} style={{ flex: 1, padding: "6px 8px", borderRadius: 4, border: "1px solid #444" }} />
+      <input type="number" placeholder="Longitude" value={lon} onChange={(e) => setLon(e.target.value)} style={{ flex: 1, padding: "6px 8px", borderRadius: 4, border: "1px solid #444" }} />
+      <button
+        type="button"
+        disabled={saving}
+        onClick={async () => {
+          const la = Number(lat), lo = Number(lon);
+          if (!Number.isFinite(la) || !Number.isFinite(lo)) return;
+          setSaving(true);
+          try {
+            await onAdd(la, lo);
+            setLat(""); setLon("");
+          } finally {
+            setSaving(false);
+          }
+        }}
+        style={{ padding: "6px 12px", borderRadius: 4, border: "none", background: "#2563EB", color: "#fff", cursor: "pointer" }}
+      >
+        Add
+      </button>
+    </div>
+  );
+}
 
 export default function AssetsManagementPage() {
   const { theme } = useTheme();
@@ -232,6 +273,35 @@ export default function AssetsManagementPage() {
   const [pidsPort, setPidsPort] = useState("");
   const [pidsUnitId, setPidsUnitId] = useState("");
   const [pidsExcelFile, setPidsExcelFile] = useState<File | null>(null);
+  const [selectedPidsAssetId, setSelectedPidsAssetId] = useState<string | null>(null);
+  // const [pidsZonesByAssetId, setPidsZonesByAssetId] = useState<Record<string, any[]>>({});
+  const [pidsZonesByAssetId, setPidsZonesByAssetId] = useState<Record<string, PIDSMapZoneRecord[]>>({});
+  const [selectedPidsZoneNumber, setSelectedPidsZoneNumber] = useState<number | null>(null);
+  const [pidsZoneModalOpen, setPidsZoneModalOpen] = useState(false);
+  const [pidsZoneModalMode, setPidsZoneModalMode] = useState<"view" | "edit">("view");
+  const [pidsZoneModalPoints, setPidsZoneModalPoints] = useState<any[]>([]);
+  const [createZoneModalOpen, setCreateZoneModalOpen] = useState(false);
+  
+  const [createZoneNumber, setCreateZoneNumber] = useState("");
+
+  const [createZoneStartLat, setCreateZoneStartLat] = useState("");
+  const [createZoneStartLon, setCreateZoneStartLon] = useState("");
+  const [createZoneEndLat, setCreateZoneEndLat] = useState("");
+  const [createZoneEndLon, setCreateZoneEndLon] = useState("");
+  const [createZoneMidPoints, setCreateZoneMidPoints] = useState<{ lat: string; lon: string }[]>([]);
+  const [createZoneSaving, setCreateZoneSaving] = useState(false);
+  const [createZoneError, setCreateZoneError] = useState<string | null>(null);
+
+  const [pidsZoneModalSaving, setPidsZoneModalSaving] = useState<string | null>(null);
+  const [pidsZoneModalError, setPidsZoneModalError] = useState<string | null>(null);
+
+  const pidsZonesFileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadingPidsZones, setUploadingPidsZones] = useState(false);
+  const [pidsZonesUploadMessage, setPidsZonesUploadMessage] = useState<string | null>(null);
+
+  const [newZonePointLat, setNewZonePointLat] = useState("");
+  const [newZonePointLon, setNewZonePointLon] = useState("");
+  const [deletingZoneNumber, setDeletingZoneNumber] = useState<number | null>(null);
 
   // Vehicle fields
   const [vehicleNumber, setVehicleNumber] = useState("");
@@ -375,6 +445,10 @@ export default function AssetsManagementPage() {
     const interval = setInterval(loadFenceMapData, 5000);
     return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    if (selectedPidsAssetId) loadPidsZonesForAsset(selectedPidsAssetId);
+  }, [selectedPidsAssetId]);
 
   const loadFenceMapData = async () => {
     try {
@@ -597,6 +671,172 @@ export default function AssetsManagementPage() {
       setCreatePathSaving(false);
     }
   };
+  
+  // const handleCreateZoneSave = () => {
+  //   if (!selectedPidsAssetId) return;
+  //   const zoneNum = Number(createZoneNumber);
+  //   if (!Number.isFinite(zoneNum) || zoneNum <= 0) {
+  //     setCreateZoneError("Enter a valid Zone Number.");
+  //     return;
+  //   }
+  //   const existingZones = pidsZonesByAssetId[selectedPidsAssetId] ?? [];
+  //   if (existingZones.some((z) => z.zone_number === zoneNum)) {
+  //     setCreateZoneError(`Zone ${zoneNum} already exists. Use a different number.`);
+  //     return;
+  //   }
+  //   // TODO: backend call yahan; abhi local state me hi add kar rahe
+  //   const points = [
+  //     { id: `start-${zoneNum}`, lat: Number(createZoneStartLat), lon: Number(createZoneStartLon) },
+  //     ...createZoneMidPoints.map((p, i) => ({ id: `mid-${zoneNum}-${i}`, lat: Number(p.lat), lon: Number(p.lon) })),
+  //     { id: `end-${zoneNum}`, lat: Number(createZoneEndLat), lon: Number(createZoneEndLon) },
+  //   ];
+  //   setPidsZonesByAssetId((prev) => ({
+  //     ...prev,
+  //     [selectedPidsAssetId]: [...existingZones, { zone_number: zoneNum, points }],
+  //   }));
+  //   setCreateZoneModalOpen(false);
+  //   setCreateZoneNumber("");
+  //   setCreateZoneStartLat(""); setCreateZoneStartLon("");
+  //   setCreateZoneEndLat(""); setCreateZoneEndLon("");
+  //   setCreateZoneMidPoints([]);
+  //   setCreateZoneError(null);
+  // };
+  const handleCreateZoneSave = async () => {
+    if (!selectedPidsAssetId) return;
+    const zoneNum = Number(createZoneNumber);
+    if (!Number.isFinite(zoneNum) || zoneNum <= 0) {
+      setCreateZoneError("Enter a valid Zone Number.");
+      return;
+    }
+    try {
+      setCreateZoneSaving(true);
+      setCreateZoneError(null);
+      const midPoints: [number, number][] = createZoneMidPoints.map((p) => [
+        Number(p.lat),
+        Number(p.lon),
+      ]);
+      await createPidsZoneDirect(
+        selectedPidsAssetId,
+        zoneNum,
+        Number(createZoneStartLat),
+        Number(createZoneStartLon),
+        Number(createZoneEndLat),
+        Number(createZoneEndLon),
+        midPoints,
+      );
+      await loadPidsZonesForAsset(selectedPidsAssetId);
+      setCreateZoneModalOpen(false);
+      setCreateZoneNumber("");
+      setCreateZoneStartLat(""); setCreateZoneStartLon("");
+      setCreateZoneEndLat(""); setCreateZoneEndLon("");
+      setCreateZoneMidPoints([]);
+    } catch (err: any) {
+      setCreateZoneError(err?.response?.data?.detail || "Failed to create zone.");
+    } finally {
+      setCreateZoneSaving(false);
+    }
+  };
+
+  const zoneToOrderedPoints = (zone: PIDSMapZoneRecord) => {
+    const sorted = [...zone.paths].sort((a, b) => a.sequence_no - b.sequence_no);
+    if (sorted.length === 0) return [];
+    const pts = [sorted[0].start_point, ...sorted.map((p) => p.end_point)];
+    return pts.map((p) => ({ id: p.id, lat: p.latitude, lon: p.longitude }));
+  };
+
+  // const openZoneModal = (mode: "view" | "edit") => {
+  //   if (!selectedPidsAssetId || selectedPidsZoneNumber === null) return;
+  //   const zone = (pidsZonesByAssetId[selectedPidsAssetId] ?? []).find(
+  //     (z) => z.zone_number === selectedPidsZoneNumber,
+  //   );
+  //   setPidsZoneModalPoints(zone?.points ?? []);
+  //   setPidsZoneModalMode(mode);
+  //   setPidsZoneModalError(null);
+  //   setNewZonePointLat("");
+  //   setNewZonePointLon("");
+  //   setPidsZoneModalOpen(true);
+  // };
+
+  const openZoneModal = (mode: "view" | "edit") => {
+    if (!selectedPidsAssetId) return;
+    setPidsZoneModalMode(mode);
+    setPidsZoneModalError(null);
+    setPidsZoneModalOpen(true);
+  };
+
+  // const handlePidsZonesFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  //   const file = e.target.files?.[0];
+  //   if (!file || !selectedPidsAssetId) return;
+  //   try {
+  //     setUploadingPidsZones(true);
+  //     setPidsZonesUploadMessage(null);
+  //     // TODO: backend call yahan aayega jab API ready ho (jaisa uploadElectricFencePaths tha)
+  //     setPidsZonesUploadMessage("Uploaded.");
+  //   } catch (err: any) {
+  //     setPidsZonesUploadMessage("Failed to upload PIDS zones.");
+  //   } finally {
+  //     setUploadingPidsZones(false);
+  //     if (pidsZonesFileInputRef.current) pidsZonesFileInputRef.current.value = "";
+  //   }
+  // };
+  const handlePidsZonesFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setUploadingPidsZones(true);
+      setPidsZonesUploadMessage(null);
+      const res = await uploadPidsZones(file);
+      const { matched, unmatched } = res.data;
+      setPidsZonesUploadMessage(
+        `Synced: ${matched.length} matched` +
+          (unmatched.length ? `, ${unmatched.length} unmatched (${unmatched.join(", ")})` : ""),
+      );
+      if (selectedPidsAssetId) await loadPidsZonesForAsset(selectedPidsAssetId);
+    } catch (err: any) {
+      setPidsZonesUploadMessage(err?.response?.data?.detail || "Failed to upload PIDS zones.");
+    } finally {
+      setUploadingPidsZones(false);
+      if (pidsZonesFileInputRef.current) pidsZonesFileInputRef.current.value = "";
+    }
+  };
+
+  const loadPidsZonesForAsset = async (assetId: string) => {
+    try {
+      const res = await getPidsZonesForAsset(assetId);
+      setPidsZonesByAssetId((prev) => ({ ...prev, [assetId]: res.data }));
+    } catch {
+      setPidsZonesByAssetId((prev) => ({ ...prev, [assetId]: [] }));
+    }
+  };
+  // const handleDeleteZone = (zoneNumber: number) => {
+  //   if (!selectedPidsAssetId) return;
+  //   const confirmed = window.confirm(`Delete Zone ${zoneNumber}?`);
+  //   if (!confirmed) return;
+  //   setDeletingZoneNumber(zoneNumber);
+  //   setPidsZonesByAssetId((prev) => ({
+  //     ...prev,
+  //     [selectedPidsAssetId]: (prev[selectedPidsAssetId] ?? []).filter(
+  //       (z) => z.zone_number !== zoneNumber,
+  //     ),
+  //   }));
+  //   if (selectedPidsZoneNumber === zoneNumber) setSelectedPidsZoneNumber(null);
+  //   setDeletingZoneNumber(null);
+  //   // TODO: backend call yahan aayega jab API ready ho
+  // };
+  const handleDeleteZone = async (zoneId: string) => {
+    if (!selectedPidsAssetId) return;
+    const confirmed = window.confirm(`Delete this zone?`);
+    if (!confirmed) return;
+    try {
+      setDeletingZoneNumber(zoneId as any);
+      await deletePidsZone(zoneId);
+      await loadPidsZonesForAsset(selectedPidsAssetId);
+    } catch {
+      // ignore, list stays as-is
+    } finally {
+      setDeletingZoneNumber(null);
+    }
+  };
 
   const filteredAssets = useMemo(
     () =>
@@ -810,10 +1050,10 @@ export default function AssetsManagementPage() {
         setError("IP Address, Port, and Unit ID are mandatory for PIDS Node.");
         return;
       }
-      if (!pidsExcelFile) {
-        setError("Map Configuration (Excel) is mandatory for PIDS Node.");
-        return;
-      }
+      // if (!pidsExcelFile) {
+      //   setError("Map Configuration (Excel) is mandatory for PIDS Node.");
+      //   return;
+      // }
     }
 
     if (!isRadarSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && !validateRequired([rangeM])) {
@@ -935,25 +1175,25 @@ fov_deg:
           await deleteAsset(createdAsset.data.id);
           throw new Error("Failed to add direction finder configuration.");
         }
-      } else if (isPidsSelected && pidsExcelFile) {
-        try {
-          const { default: api } = await import("../../api/axios");
-          const formData = new FormData();
-          formData.append("file", pidsExcelFile);
+      // } else if (isPidsSelected && pidsExcelFile) {
+      //   try {
+      //     const { default: api } = await import("../../api/axios");
+      //     const formData = new FormData();
+      //     formData.append("file", pidsExcelFile);
 
-          await api.post(
-            `/api/pids/map-config/upload?asset_id=${createdAsset.data.id}`,
-            formData,
-            {
-              headers: {
-                "Content-Type": "multipart/form-data",
-              },
-            },
-          );
-        } catch (error) {
-          await deleteAsset(createdAsset.data.id);
-          throw new Error("Failed to upload PIDS excel configuration.");
-        }
+      //     await api.post(
+      //       `/api/pids/map-config/upload?asset_id=${createdAsset.data.id}`,
+      //       formData,
+      //       {
+      //         headers: {
+      //           "Content-Type": "multipart/form-data",
+      //         },
+      //       },
+      //     );
+      //   } catch (error) {
+      //     await deleteAsset(createdAsset.data.id);
+      //     throw new Error("Failed to upload PIDS excel configuration.");
+      //   }
       } else if (isJammerSelected) {
         try {
           await createJammerProfile({
@@ -1352,25 +1592,25 @@ fov_deg:
         });
       }
 
-      if (isPidsSelected && editingPidsExcelFile) {
-        try {
-          const { default: api } = await import("../../api/axios");
-          const formData = new FormData();
-          formData.append("file", editingPidsExcelFile);
+      // if (isPidsSelected && editingPidsExcelFile) {
+      //   try {
+      //     const { default: api } = await import("../../api/axios");
+      //     const formData = new FormData();
+      //     formData.append("file", editingPidsExcelFile);
 
-          await api.post(
-            `/api/pids/map-config/upload?asset_id=${assetId}`,
-            formData,
-            {
-              headers: {
-                "Content-Type": "multipart/form-data",
-              },
-            },
-          );
-        } catch (error) {
-          throw new Error("Failed to upload updated PIDS excel configuration.");
-        }
-      }
+      //     await api.post(
+      //       `/api/pids/map-config/upload?asset_id=${assetId}`,
+      //       formData,
+      //       {
+      //         headers: {
+      //           "Content-Type": "multipart/form-data",
+      //         },
+      //       },
+      //     );
+      //   } catch (error) {
+      //     throw new Error("Failed to upload updated PIDS excel configuration.");
+      //   }
+      // }
 
       if (isDirectionFinderSelected) {
         const existingProfile = directionFinderProfileByAssetId[assetId];
@@ -2040,7 +2280,7 @@ fov_deg:
                                 setPidsUnitId(e.target.value)
                               }
                             />
-                            <div
+                            {/* <div
                               style={{
                                 display: "flex",
                                 flexDirection: "column",
@@ -2074,7 +2314,7 @@ fov_deg:
                                   background: theme.colors.surface,
                                 }}
                               />
-                            </div>
+                            </div> */}
                           </>
                         )}
 
@@ -2396,16 +2636,21 @@ fov_deg:
                                 onClick={
                                   isElectricFenceSelected
                                     ? () => setSelectedFenceAssetId(asset.id)
-                                    : undefined
+                                    : isPidsSelected
+                                      ? () => setSelectedPidsAssetId(asset.id)
+                                      : undefined
                                 }
                                 style={{
                                   borderTop: `1px solid ${theme.colors.border}`,
-                                  cursor: isElectricFenceSelected
-                                    ? "pointer"
-                                    : "default",
+                                  cursor:
+                                    isElectricFenceSelected || isPidsSelected
+                                      ? "pointer"
+                                      : "default",
                                   background:
-                                    isElectricFenceSelected &&
-                                    selectedFenceAssetId === asset.id
+                                    (isElectricFenceSelected &&
+                                      selectedFenceAssetId === asset.id) ||
+                                    (isPidsSelected &&
+                                      selectedPidsAssetId === asset.id)
                                       ? "rgba(17,193,202,0.10)"
                                       : "transparent",
                                 }}
@@ -2692,6 +2937,409 @@ fov_deg:
                       </div>
                     </div>
 
+                    {/* {isPidsSelected && (
+                      <div
+                        style={{
+                          border: `1px solid ${theme.colors.border}`,
+                          borderRadius: theme.radius.lg,
+                          background: theme.colors.surfaceAlt,
+                          padding: theme.spacing.md,
+                          display: "grid",
+                          gap: 10,
+                        }}
+                      >
+                        <div style={{ fontWeight: 700 }}>
+                          Zone Management
+                          {selectedPidsAssetId
+                            ? ` — ${filteredAssets.find((a) => a.id === selectedPidsAssetId)?.name}`
+                            : " (select a PIDS device from the table above)"}
+                        </div> */}
+
+                        {/* <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            onClick={() => setCreateZoneModalOpen(true)}
+                            disabled={!selectedPidsAssetId}
+                            style={secondaryBtn(theme)}
+                          >
+                            <Plus size={14} /> Create Zone
+                          </button>
+                        </div> */}
+
+                        {/* <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <input
+                            ref={pidsZonesFileInputRef}
+                            type="file"
+                            accept=".csv,.xlsx,.xls"
+                            style={{ display: "none" }}
+                            onChange={handlePidsZonesFileSelected}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => pidsZonesFileInputRef.current?.click()}
+                            // disabled={!selectedPidsAssetId || uploadingPidsZones}
+                            disabled={uploadingPidsZones}
+                            // title={!selectedPidsAssetId ? "Select a PIDS device from the table first" : "Upload PIDS zones file"}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 8,
+                              border: `1px solid ${theme.colors.border}`,
+                              borderRadius: theme.radius.md,
+                              background: theme.colors.surfaceAlt,
+                              color: theme.colors.textPrimary,
+                              padding: "8px 14px",
+                              // cursor: !selectedPidsAssetId || uploadingPidsZones ? "not-allowed" : "pointer",
+                              cursor: uploadingPidsZones ? "not-allowed" : "pointer",
+                              fontWeight: 600,
+                              fontSize: 13,
+                              // opacity: !selectedPidsAssetId || uploadingPidsZones ? 0.5 : 1,
+                              opacity: uploadingPidsZones ? 0.5 : 1,
+                            }}
+                          >
+                            <Upload size={14} />
+                            {uploadingPidsZones ? "Uploading..." : "Upload PIDS Zones"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openZoneModal("view")}
+                            disabled={!selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0}
+                            title={
+                              !selectedPidsAssetId
+                                ? "Select a PIDS device from the table first"
+                                : (pidsZonesByAssetId[selectedPidsAssetId] ?? []).length === 0
+                                  ? "This device has no zones yet"
+                                  : "View zone points"
+                            }
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 8,
+                              border: `1px solid ${theme.colors.border}`,
+                              borderRadius: theme.radius.md,
+                              background: theme.colors.surfaceAlt,
+                              color: theme.colors.textPrimary,
+                              padding: "8px 14px",
+                              cursor: !selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0 ? "not-allowed" : "pointer",
+                              fontWeight: 600,
+                              fontSize: 13,
+                              opacity: !selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0 ? 0.5 : 1,
+                            }}
+                          >
+                            <Eye size={14} />
+                            View Zones
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openZoneModal("edit")}
+                            disabled={!selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0}
+                            title={
+                              !selectedPidsAssetId
+                                ? "Select a PIDS device from the table first"
+                                : (pidsZonesByAssetId[selectedPidsAssetId] ?? []).length === 0
+                                  ? "This device has no zones yet"
+                                  : "Edit zone points"
+                            }
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 8,
+                              border: `1px solid ${theme.colors.border}`,
+                              borderRadius: theme.radius.md,
+                              background: theme.colors.primary,
+                              color: "#fff",
+                              padding: "8px 14px",
+                              cursor: !selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0 ? "not-allowed" : "pointer",
+                              fontWeight: 600,
+                              fontSize: 13,
+                              opacity: !selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0 ? 0.5 : 1,
+                            }}
+                          >
+                            <Pencil size={14} />
+                            Edit Zones
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCreateZoneModalOpen(true)}
+                            disabled={!selectedPidsAssetId}
+                            title={!selectedPidsAssetId ? "Select a PIDS device from the table first" : "Create a new zone for this device"}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 8,
+                              border: `1px solid ${theme.colors.border}`,
+                              borderRadius: theme.radius.md,
+                              background: theme.colors.surfaceAlt,
+                              color: theme.colors.textPrimary,
+                              padding: "8px 14px",
+                              cursor: !selectedPidsAssetId ? "not-allowed" : "pointer",
+                              fontWeight: 600,
+                              fontSize: 13,
+                              opacity: !selectedPidsAssetId ? 0.5 : 1,
+                            }}
+                          >
+                            <Plus size={14} />
+                            Create Zone
+                          </button>
+                        </div> */}
+
+                        {/* {selectedPidsAssetId && (
+                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                            {(pidsZonesByAssetId[selectedPidsAssetId] ?? []).map(
+                              (zone: any) => (
+                                <div key={zone.zone_number} style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedPidsZoneNumber(zone.zone_number)}
+                                    style={{
+                                      ...secondaryBtn(theme),
+                                      background:
+                                        selectedPidsZoneNumber === zone.zone_number
+                                          ? theme.colors.primary
+                                          : theme.colors.surface,
+                                      color:
+                                        selectedPidsZoneNumber === zone.zone_number
+                                          ? "#fff"
+                                          : theme.colors.textPrimary,
+                                    }}
+                                  >
+                                    Zone {zone.zone_number}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteZone(zone.zone_number)}
+                                    disabled={deletingZoneNumber === zone.zone_number}
+                                    title="Delete this zone"
+                                    style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.danger }}
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </div>
+                              ),
+                            )}
+                          </div>
+                        )} */}
+
+                        {/* {selectedPidsAssetId && (
+                          <div style={{ display: "flex", gap: 8 }}> */}
+                        {/* {selectedPidsZoneNumber !== null && (
+                          <div style={{ display: "flex", gap: 8 }}> */}
+                            {/* <button type="button" onClick={() => openZoneModal("view")} style={secondaryBtn(theme)}>
+                              <Eye size={14} /> View Zone
+                            </button>
+                            <button type="button" onClick={() => openZoneModal("edit")} style={primaryBtn(theme)}>
+                              <Pencil size={14} /> Edit Zone
+                            </button>
+                          </div>
+                        )} */}
+                        {/* {selectedPidsAssetId && (
+                          <div style={{ display: "flex", gap: 8 }}>
+                            <button type="button" onClick={() => openZoneModal("view")} disabled={selectedPidsZoneNumber === null} style={secondaryBtn(theme)}>
+                              <Eye size={14} /> View Zone
+                            </button>
+                            <button type="button" onClick={() => openZoneModal("edit")} disabled={selectedPidsZoneNumber === null} style={primaryBtn(theme)}>
+                              <Pencil size={14} /> Edit Zone
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => selectedPidsZoneNumber !== null && handleDeleteZone(selectedPidsZoneNumber)}
+                              disabled={selectedPidsZoneNumber === null || deletingZoneNumber === selectedPidsZoneNumber}
+                              style={{ ...secondaryBtn(theme), color: theme.colors.danger, borderColor: theme.colors.danger }}
+                            >
+                              <Trash2 size={14} /> Delete Zone
+                            </button>
+                          </div>
+                        )} */}
+                      {/* </div>
+                    )} */}
+
+                    {createZoneModalOpen && selectedPidsAssetId && (
+                      <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setCreateZoneModalOpen(false)}>
+                        <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(560px, 92vw)", maxHeight: "80vh", display: "grid", gridTemplateRows: "auto 1fr auto", overflow: "hidden" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
+                            <div style={{ fontWeight: 700 }}>Create Zone</div>
+                            <button type="button" onClick={() => setCreateZoneModalOpen(false)} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}><X size={18} /></button>
+                          </div>
+                          <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 12 }}>
+                            {createZoneError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{createZoneError}</div>}
+                            <FloatingInput label="Zone Number*" type="number" value={createZoneNumber} onChange={(e: any) => setCreateZoneNumber(e.target.value)} />
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                              <FloatingInput type="number" label="Start Latitude*" value={createZoneStartLat} onChange={(e: any) => setCreateZoneStartLat(e.target.value)} />
+                              <FloatingInput type="number" label="Start Longitude*" value={createZoneStartLon} onChange={(e: any) => setCreateZoneStartLon(e.target.value)} />
+                              <FloatingInput type="number" label="End Latitude*" value={createZoneEndLat} onChange={(e: any) => setCreateZoneEndLat(e.target.value)} />
+                              <FloatingInput type="number" label="End Longitude*" value={createZoneEndLon} onChange={(e: any) => setCreateZoneEndLon(e.target.value)} />
+                            </div>
+                            <div style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>Mid Points (optional)</div>
+                            {createZoneMidPoints.map((p, index) => (
+                              <div key={index} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "center" }}>
+                                <input type="number" placeholder="Latitude" value={p.lat} onChange={(e) => setCreateZoneMidPoints((prev) => prev.map((pt, i) => i === index ? { ...pt, lat: e.target.value } : pt))} style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
+                                <input type="number" placeholder="Longitude" value={p.lon} onChange={(e) => setCreateZoneMidPoints((prev) => prev.map((pt, i) => i === index ? { ...pt, lon: e.target.value } : pt))} style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
+                                <button type="button" onClick={() => setCreateZoneMidPoints((prev) => prev.filter((_, i) => i !== index))} style={{ border: "none", background: "transparent", color: theme.colors.danger, cursor: "pointer" }}><Trash2 size={16} /></button>
+                              </div>
+                            ))}
+                            <button type="button" onClick={() => setCreateZoneMidPoints((prev) => [...prev, { lat: "", lon: "" }])} style={{ ...secondaryBtn(theme), width: "fit-content", display: "flex", alignItems: "center", gap: 6 }}><Plus size={14} /> Add Mid Point</button>
+                          </div>
+                          <div style={{ padding: theme.spacing.md, borderTop: `1px solid ${theme.colors.border}`, display: "flex", gap: 10 }}>
+                            {/* <button type="button" disabled={createZoneSaving} style={primaryBtn(theme)}>{createZoneSaving ? "Creating..." : "Create"}</button> */}
+                            <button type="button" onClick={handleCreateZoneSave} disabled={createZoneSaving} style={primaryBtn(theme)}>{createZoneSaving ? "Creating..." : "Create"}</button>
+                            <button type="button" onClick={() => setCreateZoneModalOpen(false)} style={secondaryBtn(theme)}>Cancel</button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* {pidsZoneModalOpen && selectedPidsZoneNumber !== null && (
+                      <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setPidsZoneModalOpen(false)}>
+                        <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(560px, 92vw)", maxHeight: "80vh", display: "grid", gridTemplateRows: "auto 1fr auto", overflow: "hidden" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
+                            <div style={{ fontWeight: 700 }}>{pidsZoneModalMode === "edit" ? "Edit Zone" : "View Zone"} — Zone {selectedPidsZoneNumber}</div>
+                            <button type="button" onClick={() => setPidsZoneModalOpen(false)} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}><X size={18} /></button>
+                          </div>
+                          <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 8 }}>
+                            {pidsZoneModalError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{pidsZoneModalError}</div>}
+                            {pidsZoneModalPoints.map((point: any, index: number) => {
+                              const isEndpoint = index === 0 || index === pidsZoneModalPoints.length - 1;
+                              const label = index === 0 ? "Start" : index === pidsZoneModalPoints.length - 1 ? "End" : `Mid ${index}`;
+                              return (
+                                <div key={point.id ?? index} style={{ display: "grid", gridTemplateColumns: pidsZoneModalMode === "edit" ? "70px 1fr 1fr auto" : "70px 1fr 1fr", gap: 8, alignItems: "center", padding: "6px 8px", border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surfaceAlt }}>
+                                  <span style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>{label}</span>
+                                  {pidsZoneModalMode === "edit" ? (
+                                    <>
+                                      <input type="number" defaultValue={point.lat} style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface, width: "100%" }} />
+                                      <input type="number" defaultValue={point.lon} style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface, width: "100%" }} />
+                                      <button type="button" disabled={isEndpoint} title={isEndpoint ? "Start/End can't be removed" : "Remove point"} style={{ border: "none", background: "transparent", color: isEndpoint ? theme.colors.textSecondary : theme.colors.danger, cursor: isEndpoint ? "not-allowed" : "pointer", opacity: isEndpoint ? 0.4 : 1 }}><Trash2 size={16} /></button>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <span style={{ fontSize: 13 }}>{point.lat}</span>
+                                      <span style={{ fontSize: 13 }}>{point.lon}</span>
+                                    </>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                          {pidsZoneModalMode === "edit" && (
+                            <div style={{ padding: theme.spacing.md, borderTop: `1px solid ${theme.colors.border}`, display: "grid", gap: 8 }}>
+                              <div style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>Add new point</div>
+                              <div style={{ display: "flex", gap: 8 }}>
+                                <input type="number" placeholder="Latitude" value={newZonePointLat} onChange={(e) => setNewZonePointLat(e.target.value)} style={{ flex: 1, padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
+                                <input type="number" placeholder="Longitude" value={newZonePointLon} onChange={(e) => setNewZonePointLon(e.target.value)} style={{ flex: 1, padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
+                                <button type="button" style={{ display: "flex", alignItems: "center", gap: 6, border: "none", borderRadius: 6, background: theme.colors.primary, color: "#fff", padding: "8px 14px", cursor: "pointer", fontWeight: 600 }}><Plus size={14} /> Add</button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )} */}
+
+                    {pidsZoneModalOpen && selectedPidsAssetId && (
+                      <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setPidsZoneModalOpen(false)}>
+                        <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(640px, 92vw)", maxHeight: "85vh", display: "grid", gridTemplateRows: "auto 1fr", overflow: "hidden" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
+                            <div style={{ fontWeight: 700 }}>
+                              {pidsZoneModalMode === "edit" ? "Edit Zones" : "View Zones"} — {filteredAssets.find((a) => a.id === selectedPidsAssetId)?.name}
+                            </div>
+                            <button type="button" onClick={() => setPidsZoneModalOpen(false)} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}><X size={18} /></button>
+                          </div>
+                          <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 16 }}>
+                            {pidsZoneModalError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{pidsZoneModalError}</div>}
+                            {(pidsZonesByAssetId[selectedPidsAssetId] ?? []).length === 0 && (
+                              <div style={{ fontSize: 13, color: theme.colors.textSecondary }}>No zones yet for this device.</div>
+                            )}
+                            {(pidsZonesByAssetId[selectedPidsAssetId] ?? []).map((zone: any) => (
+                              <div key={zone.zone_number} style={{ border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.md, padding: theme.spacing.sm, display: "grid", gap: 8 }}>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                                  <div style={{ fontWeight: 600, fontSize: 14 }}>Zone {zone.zone_number}</div>
+                                  {pidsZoneModalMode === "edit" && (
+                                    // <button
+                                    //   type="button"
+                                    //   onClick={() => handleDeleteZone(zone.zone_number)}
+                                    //   disabled={deletingZoneNumber === zone.zone_number}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteZone(zone.id)}
+                                      disabled={deletingZoneNumber === (zone.id as any)}
+                                      style={{ display: "flex", alignItems: "center", gap: 4, border: `1px solid ${theme.colors.danger}`, background: "transparent", color: theme.colors.danger, borderRadius: 6, padding: "4px 8px", cursor: "pointer", fontSize: 12 }}
+                                    >
+                                      <Trash2 size={12} /> Delete Zone
+                                    </button>
+                                  )}
+                                </div>
+                                {/* {zone.points.map((point: any, index: number) => {
+                                  const isEndpoint = index === 0 || index === zone.points.length - 1;
+                                  const label = index === 0 ? "Start" : index === zone.points.length - 1 ? "End" : `Mid ${index}`; */}
+                                {zoneToOrderedPoints(zone).map((point, index, arr) => {
+                                  const isEndpoint = index === 0 || index === arr.length - 1;
+                                  const label = index === 0 ? "Start" : index === arr.length - 1 ? "End" : `Mid ${index}`;
+                                  return (
+                                    <div key={point.id ?? index} style={{ display: "grid", gridTemplateColumns: pidsZoneModalMode === "edit" ? "60px 1fr 1fr auto" : "60px 1fr 1fr", gap: 8, alignItems: "center" }}>
+                                      <span style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>{label}</span>
+                                      {pidsZoneModalMode === "edit" ? (
+                                        <>
+                                          {/* <input type="number" defaultValue={point.lat} style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }} />
+                                          <input type="number" defaultValue={point.lon} style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }} />
+                                          <button type="button" disabled={isEndpoint} title={isEndpoint ? "Start/End can't be removed" : "Remove point"} style={{ border: "none", background: "transparent", color: isEndpoint ? theme.colors.textSecondary : theme.colors.danger, cursor: isEndpoint ? "not-allowed" : "pointer", opacity: isEndpoint ? 0.4 : 1 }}><Trash2 size={14} /></button> */}
+                                          <input
+                                            type="number"
+                                            defaultValue={point.lat}
+                                            onBlur={async (e) => {
+                                              const lat = Number(e.target.value);
+                                              if (Number.isFinite(lat) && lat !== point.lat && selectedPidsAssetId) {
+                                                await updatePidsZonePoint(point.id, lat, point.lon);
+                                                await loadPidsZonesForAsset(selectedPidsAssetId);
+                                              }
+                                            }}
+                                            style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }}
+                                          />
+                                          <input
+                                            type="number"
+                                            defaultValue={point.lon}
+                                            onBlur={async (e) => {
+                                              const lon = Number(e.target.value);
+                                              if (Number.isFinite(lon) && lon !== point.lon && selectedPidsAssetId) {
+                                                await updatePidsZonePoint(point.id, point.lat, lon);
+                                                await loadPidsZonesForAsset(selectedPidsAssetId);
+                                              }
+                                            }}
+                                            style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }}
+                                          />
+                                          <button
+                                            type="button"
+                                            disabled={isEndpoint}
+                                            onClick={async () => {
+                                              if (isEndpoint || !selectedPidsAssetId) return;
+                                              await deletePidsZonePoint(point.id);
+                                              await loadPidsZonesForAsset(selectedPidsAssetId);
+                                            }}
+                                            title={isEndpoint ? "Start/End can't be removed" : "Remove point"}
+                                            style={{ border: "none", background: "transparent", color: isEndpoint ? theme.colors.textSecondary : theme.colors.danger, cursor: isEndpoint ? "not-allowed" : "pointer", opacity: isEndpoint ? 0.4 : 1 }}
+                                          ><Trash2 size={14} /></button>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <span style={{ fontSize: 13 }}>{point.lat}</span>
+                                          <span style={{ fontSize: 13 }}>{point.lon}</span>
+                                        </>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                                {pidsZoneModalMode === "edit" && (
+                                  <AddZonePointRow
+                                    onAdd={async (lat, lon) => {
+                                      await addPidsZonePoint(zone.id, lat, lon);
+                                      if (selectedPidsAssetId) await loadPidsZonesForAsset(selectedPidsAssetId);
+                                    }}
+                                  />
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
                     {/* ================= EDIT FORM ================= */}
 
                     {editingAssetId && (
@@ -2872,7 +3520,7 @@ fov_deg:
                                   <FloatingInput value={editingPidsIpAddress} onChange={(e: any) => setEditingPidsIpAddress(e.target.value)} label="IP Address*" />
                                   <FloatingInput value={editingPidsPort} onChange={(e: any) => setEditingPidsPort(e.target.value)} label="Port*" type="number" />
                                   <FloatingInput value={editingPidsUnitId} onChange={(e: any) => setEditingPidsUnitId(e.target.value)} label="Unit ID (1-10)*" type="number" />
-                                  <div>
+                                  {/* <div>
                                     <label style={{ display: "block", fontSize: "0.8rem", color: theme.colors.textMuted, marginBottom: theme.spacing.xs }}>
                                       Update Map Configuration (Excel)
                                     </label>
@@ -2882,7 +3530,7 @@ fov_deg:
                                       onChange={(e) => setEditingPidsExcelFile(e.target.files ? e.target.files[0] : null)}
                                       style={{ padding: theme.spacing.sm, border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.md, width: "100%", background: theme.colors.surface }}
                                     />
-                                  </div>
+                                  </div> */}
                                 </>
                               )}
 
@@ -4213,7 +4861,7 @@ fov_deg:
             )}
           </div>
 
-          {!isElectricFenceSelected && (
+          {!isElectricFenceSelected && !isPidsSelected && (
             <div
               style={{
                 display: "flex",
@@ -4281,7 +4929,14 @@ fov_deg:
                   type="button"
                   onClick={() => openPathModal("view")}
                   disabled={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId]}
-                  title={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId ?? ""] ? "Select a fence device from the table first" : "View fence path points"}
+                  // title={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId ?? ""] ? "Select a fence device from the table first" : "View fence path points"}
+                  title={
+                    !selectedFenceAssetId
+                      ? "Select a fence device from the table first"
+                      : !fencePathsByAssetId[selectedFenceAssetId]
+                        ? "This device has no fence path yet"
+                        : "View fence path points"
+                  }
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -4304,7 +4959,14 @@ fov_deg:
                   type="button"
                   onClick={() => openPathModal("edit")}
                   disabled={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId]}
-                  title={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId ?? ""] ? "Select a fence device from the table first" : "Edit fence path points"}
+                  // title={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId ?? ""] ? "Select a fence device from the table first" : "Edit fence path points"}
+                  title={
+                    !selectedFenceAssetId
+                      ? "Select a fence device from the table first"
+                      : !fencePathsByAssetId[selectedFenceAssetId]
+                        ? "This device has no fence path yet"
+                        : "Edit fence path points"
+                  }
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -4350,6 +5012,146 @@ fov_deg:
               {pathUploadMessage && (
                 <div style={{ fontSize: 12, color: theme.colors.textSecondary }}>
                   {pathUploadMessage}
+                </div>
+              )}
+              <LocationPicker
+                latitude={latitude}
+                longitude={longitude}
+                theme={theme}
+                onLocationChange={(lat, lng) => {
+                  setLatitude(lat.toString());
+                  setLongitude(lng.toString());
+                }}
+              />
+            </div>
+          )}
+          {isPidsSelected && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+                minWidth: 0,
+                position: "sticky",
+                top: 20,
+              }}
+            >
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <input
+                  ref={pidsZonesFileInputRef}
+                  type="file"
+                  accept=".csv,.xlsx,.xls"
+                  style={{ display: "none" }}
+                  onChange={handlePidsZonesFileSelected}
+                />
+                <button
+                  type="button"
+                  onClick={() => pidsZonesFileInputRef.current?.click()}
+                  disabled={uploadingPidsZones}
+                  title="Upload PIDS zones file"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    border: `1px solid ${theme.colors.border}`,
+                    borderRadius: theme.radius.md,
+                    background: theme.colors.surfaceAlt,
+                    color: theme.colors.textPrimary,
+                    padding: "8px 14px",
+                    cursor: uploadingPidsZones ? "not-allowed" : "pointer",
+                    fontWeight: 600,
+                    fontSize: 13,
+                    opacity: uploadingPidsZones ? 0.5 : 1,
+                  }}
+                >
+                  <Upload size={14} />
+                  {uploadingPidsZones ? "Uploading..." : "Upload PIDS Zones"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openZoneModal("view")}
+                  disabled={!selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0}
+                  title={
+                    !selectedPidsAssetId
+                      ? "Select a PIDS device from the table first"
+                      : (pidsZonesByAssetId[selectedPidsAssetId] ?? []).length === 0
+                        ? "This device has no zones yet"
+                        : "View zone points"
+                  }
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    border: `1px solid ${theme.colors.border}`,
+                    borderRadius: theme.radius.md,
+                    background: theme.colors.surfaceAlt,
+                    color: theme.colors.textPrimary,
+                    padding: "8px 14px",
+                    cursor: !selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0 ? "not-allowed" : "pointer",
+                    fontWeight: 600,
+                    fontSize: 13,
+                    opacity: !selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0 ? 0.5 : 1,
+                  }}
+                >
+                  <Eye size={14} />
+                  View Zones
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openZoneModal("edit")}
+                  disabled={!selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0}
+                  title={
+                    !selectedPidsAssetId
+                      ? "Select a PIDS device from the table first"
+                      : (pidsZonesByAssetId[selectedPidsAssetId] ?? []).length === 0
+                        ? "This device has no zones yet"
+                        : "Edit zone points"
+                  }
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    border: `1px solid ${theme.colors.border}`,
+                    borderRadius: theme.radius.md,
+                    background: theme.colors.primary,
+                    color: "#fff",
+                    padding: "8px 14px",
+                    cursor: !selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0 ? "not-allowed" : "pointer",
+                    fontWeight: 600,
+                    fontSize: 13,
+                    opacity: !selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0 ? 0.5 : 1,
+                  }}
+                >
+                  <Pencil size={14} />
+                  Edit Zones
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreateZoneModalOpen(true)}
+                  disabled={!selectedPidsAssetId}
+                  title={!selectedPidsAssetId ? "Select a PIDS device from the table first" : "Create a new zone for this device"}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    border: `1px solid ${theme.colors.border}`,
+                    borderRadius: theme.radius.md,
+                    background: theme.colors.surfaceAlt,
+                    color: theme.colors.textPrimary,
+                    padding: "8px 14px",
+                    cursor: !selectedPidsAssetId ? "not-allowed" : "pointer",
+                    fontWeight: 600,
+                    fontSize: 13,
+                    opacity: !selectedPidsAssetId ? 0.5 : 1,
+                  }}
+                >
+                  <Plus size={14} />
+                  Create Zone
+                </button>
+              </div>
+              {pidsZonesUploadMessage && (
+                <div style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+                  {pidsZonesUploadMessage}
                 </div>
               )}
               <LocationPicker

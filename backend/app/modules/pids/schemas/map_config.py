@@ -78,3 +78,37 @@ class PIDSZoneUploadMetaListRead(BaseModel):
 class MapConfigSummary(BaseModel):
     meta: PIDSZoneUploadMetaRead | None
     zones: list[PIDSMapZoneRead]
+
+
+
+class PIDSZonePointCreate(BaseModel):
+    lat: float
+    lon: float
+
+
+class PIDSZoneDirectCreate(BaseModel):
+    zone_number: int
+    start_lat: float
+    start_lon: float
+    end_lat: float
+    end_lon: float
+    mid_points: list[tuple[float, float]] = []
+
+
+class PIDSPendingZoneRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    device_name: str
+    zone_number: int
+    start_lat: float
+    start_lon: float
+    end_lat: float
+    end_lon: float
+    mid_points: list[list[float]] = []
+    created_at: datetime
+
+
+class PIDSZoneSyncResult(BaseModel):
+    matched: list[str]
+    unmatched: list[str]
