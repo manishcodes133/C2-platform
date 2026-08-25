@@ -10,6 +10,8 @@ export { default as OperatorSimulationTestingPage } from "./OperatorSimulationTe
 export { default as OperatorSMSPage } from "./OperatorSMSPage";
 export { default as OperatorDashboard } from "./OperatorDashboard";
 export { default as FloodlightPage } from "./FloodlightPage";
+export { default as AccessControlPage } from "./AccessControlPage";
+
 // ======================================================
 // TEMPORARILY DISABLED - SIGNAL VIEW FEATURE
 // Reason: Signal View is being disabled for testing.
