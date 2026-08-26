@@ -24,3 +24,5 @@ backend/.venv
 
 
 backend.tar
+
+microservices/.venv

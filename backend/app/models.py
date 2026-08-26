@@ -1240,7 +1240,7 @@ class RadarTrackHistory(Base):
 
     altitude = Column(Float)
 
-    speed_kmh = Column(Float)
+    speed_kmh = Column(Float, default=10)
 
     heading = Column(Float)
 
