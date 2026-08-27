@@ -1290,38 +1290,83 @@ const [mapFlyTo, setMapFlyTo] = useState<{
 
   // FUNCTION 
 
-const filteredAssets = (assets ?? []).filter((asset) => {
+// const filteredAssets = (assets ?? []).filter((asset) => {
+//   const search = searchText.trim().toLowerCase();
+
+//   const matchesSearch =
+//     search === "" ||
+//     asset.name.toLowerCase().includes(search) ||
+//     (asset.type ?? "").toLowerCase().includes(search) ||
+//     asset.status.toLowerCase().includes(search);
+
+//   const matchesType =
+//     selectedTypes.length === 0 ||
+//     selectedTypes.includes(asset.type ?? "");
+
+//   const matchesStatus =
+//     selectedStatuses.length === 0 ||
+//     selectedStatuses.includes(asset.status);
+
+//   const matchesLocation =
+//     !onlyLocatedAssets ||
+//     asset.location != null ||
+//     (
+//       asset.latitude !== undefined &&
+//       asset.longitude !== undefined
+//     );
+
+//   return (
+//     matchesSearch &&
+//     matchesType &&
+//     matchesStatus &&
+//     matchesLocation
+//   );
+// });
+
+
+const filteredAssets = useMemo(() => {
   const search = searchText.trim().toLowerCase();
 
-  const matchesSearch =
-    search === "" ||
-    asset.name.toLowerCase().includes(search) ||
-    (asset.type ?? "").toLowerCase().includes(search) ||
-    asset.status.toLowerCase().includes(search);
+  return (assets ?? []).filter((asset) => {
+    const assetName = (asset.name ?? "").toLowerCase();
+    const assetType = (asset.type ?? "").toUpperCase();
+    const assetStatus = (asset.status ?? "").toUpperCase();
 
-  const matchesType =
-    selectedTypes.length === 0 ||
-    selectedTypes.includes(asset.type ?? "");
+    const matchesSearch =
+      search === "" ||
+      assetName.includes(search) ||
+      assetType.toLowerCase().includes(search) ||
+      assetStatus.toLowerCase().includes(search);
 
-  const matchesStatus =
-    selectedStatuses.length === 0 ||
-    selectedStatuses.includes(asset.status);
+    const matchesType =
+      selectedTypes.length === 0 ||
+      selectedTypes.includes(assetType);
 
-  const matchesLocation =
-    !onlyLocatedAssets ||
-    asset.location != null ||
-    (
-      asset.latitude !== undefined &&
-      asset.longitude !== undefined
+    const matchesStatus =
+      selectedStatuses.length === 0 ||
+      selectedStatuses.includes(assetStatus);
+
+    const hasCoordinates =
+      Number.isFinite(Number(asset.latitude)) &&
+      Number.isFinite(Number(asset.longitude));
+
+    const matchesLocation =
+      !onlyLocatedAssets || hasCoordinates;
+
+    return (
+      matchesSearch &&
+      matchesType &&
+      matchesStatus &&
+      matchesLocation
     );
-
-  return (
-    matchesSearch &&
-    matchesType &&
-    matchesStatus &&
-    matchesLocation
-  );
-});
+  });
+}, [
+  assets,
+  searchText,
+  selectedTypes,
+  selectedStatuses,
+  onlyLocatedAssets,
+]);
 
 
 const handleAssetClick = useCallback(
@@ -1387,6 +1432,20 @@ const handleAssetFlyTo = (asset: any) => {
   });
 };
 
+
+
+console.log(
+  "[OPERATOR MAP] filteredAssets:",
+  filteredAssets.map((a) => ({
+    id: a.id,
+    name: a.name,
+    type: a.type,
+    lat: a.latitude,
+    lng: a.longitude,
+  }))
+);
+console.log("[OPERATOR MAP] total:", assets.length);
+console.log("[OPERATOR MAP] filtered:", filteredAssets.length);
 
   // =========================================================================
   // RENDER
@@ -1559,8 +1618,8 @@ const handleAssetFlyTo = (asset: any) => {
 
             <DFProvider>
               <MapView
-                assets={assets}
-                alerts={alerts}
+                 assets={filteredAssets}
+                 alerts={alerts}
                 signals={signals}
                 heatCells={heatCells}
                 tcpRecentMessages={tcpRecentMessages}
@@ -1634,6 +1693,32 @@ const handleAssetFlyTo = (asset: any) => {
    
 
     {/* RIGHT DETAILS PANEL */}
+{/* <AssetDetailsPanel
+  assets={filteredAssets}
+  selectedAssetId={selectedAssetId}
+  setSelectedAssetId={setSelectedAssetId}
+  onAssetClick={handleAssetFlyTo}
+  nodeHealthList={nodeHealthList}
+  jammerLifecycleByAssetId={jammerLifecycleByAssetId}
+  jammerTreeControlByAssetId={jammerTreeControlByAssetId}
+  setJammerTreeControlField={setJammerTreeControlField}
+  handleJammerToggle={handleJammerToggle}
+/> */}
+
+
+{/* <AssetDetailsPanel
+  assets={assets}
+  selectedAssetId={selectedAssetId}
+  setSelectedAssetId={setSelectedAssetId}
+  onAssetClick={handleAssetFlyTo}
+  nodeHealthList={nodeHealthList}
+  jammerLifecycleByAssetId={jammerLifecycleByAssetId}
+  jammerTreeControlByAssetId={jammerTreeControlByAssetId}
+  setJammerTreeControlField={setJammerTreeControlField}
+  handleJammerToggle={handleJammerToggle}
+/> */}
+
+
 <AssetDetailsPanel
   assets={filteredAssets}
   selectedAssetId={selectedAssetId}
@@ -1645,6 +1730,10 @@ const handleAssetFlyTo = (asset: any) => {
   setJammerTreeControlField={setJammerTreeControlField}
   handleJammerToggle={handleJammerToggle}
 />
+
+
+
+
   </div>
 )}
 
