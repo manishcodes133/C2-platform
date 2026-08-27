@@ -1,11 +1,10 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, String
+from sqlalchemy import Boolean, DateTime, Float, Integer, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
-
-from ..db.base import Base
+from microservices.trackfit.db.base import Base
 
 
 class Location(Base):
@@ -33,13 +32,38 @@ class Location(Base):
         nullable=False,
     )
 
-    accuracy: Mapped[float | None] = mapped_column(
+    speed: Mapped[float | None] = mapped_column(
         Float,
         nullable=True,
     )
 
-    recorded_at: Mapped[datetime] = mapped_column(
+    bearing: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True,
+    )
+
+    altitude: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True,
+    )
+
+    battery_level: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    is_charging: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
+    )
+
+    timestamp: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         index=True,
+    )
+
+    tracking_status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
     )
