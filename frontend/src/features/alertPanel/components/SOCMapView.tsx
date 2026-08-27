@@ -1,4 +1,4 @@
-import { useContext, useMemo, useRef, useState } from "react";
+import { useContext, useMemo, useRef, useState, useEffect } from "react";
 import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import { ThemeContext } from "../../../context/ThemeContext";
@@ -7,7 +7,7 @@ import { useMapEvents } from "react-leaflet";
 import L from "leaflet";
 import { ZoomIn, ZoomOut } from "lucide-react";
 import { BASE_MAP_OPTIONS } from "../../../components/mapViewConfig";
-import MapFilterSidebar from "../components/MapFilterSidebar";
+import SOCMapRightSidebar from "../components/SOCMapRightSidebar";
 import { resolveCoordinates } from "../../../utils/resolveAlertCoordinates";
 
 type AlertRecord = {
@@ -65,6 +65,22 @@ function MouseTracker({
   return null;
 }
 
+const getDistanceKm = (
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+) => {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+};
+
 export default function SOCMapView({ alerts = [] }: Props) {
   const theme = useContext(ThemeContext);
   const [showBaseMapSelector, setShowBaseMapSelector] = useState(false);
@@ -89,7 +105,21 @@ export default function SOCMapView({ alerts = [] }: Props) {
 
   const [trackResolved, setTrackResolved] = useState(false);
 
+  const [trackCritical, setTrackCritical] = useState(false);
+
   const [radius, setRadius] = useState(250);
+
+  type TimeRange = "15s" | "30s" | "60s" | "All";
+  const [timeRange, setTimeRange] = useState<TimeRange>("All");
+  const [currentTime, setCurrentTime] = useState(Date.now());
+
+  useEffect(() => {
+    if (timeRange === "All") return;
+    const interval = setInterval(() => {
+      setCurrentTime(Date.now());
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [timeRange]);
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [isRightSidebarVisible, setIsRightSidebarVisible] = useState(false);
@@ -153,43 +183,92 @@ export default function SOCMapView({ alerts = [] }: Props) {
     "THREAT",
   ];
 
-  const filteredAlerts = alerts.filter((alert) => {
-    // Search
-    if (
-      searchText &&
-      !(
-        alert.type?.toLowerCase().includes(searchText.toLowerCase()) ||
-        alert.status?.toLowerCase().includes(searchText.toLowerCase()) ||
-        alert.description?.toLowerCase().includes(searchText.toLowerCase())
-      )
-    ) {
-      return false;
+  const filteredAlerts = (() => {
+    let filtered = alerts.filter((alert) => {
+      // Search
+      if (
+        searchText &&
+        !(
+          alert.type?.toLowerCase().includes(searchText.toLowerCase()) ||
+          alert.status?.toLowerCase().includes(searchText.toLowerCase()) ||
+          alert.description?.toLowerCase().includes(searchText.toLowerCase())
+        )
+      ) {
+        return false;
+      }
+
+      // Type
+      if (selectedTypes.length > 0 && !selectedTypes.includes(alert.type || "")) {
+        return false;
+      }
+
+      const status = (alert.status || "").toLowerCase();
+
+      // Active
+      if (trackOnlyActive && status !== "active") {
+        return false;
+      }
+
+      // Acknowledged
+      if (trackAcknowledged && status !== "acknowledged") {
+        return false;
+      }
+
+      // Resolved
+      if (trackResolved && status !== "resolved") {
+        return false;
+      }
+
+      if (timeRange !== "All") {
+        const rangeMs = timeRange === "15s" ? 15000 : timeRange === "30s" ? 30000 : 60000;
+        const alertTime = new Date(alert.timestamp || alert.created_at || "").getTime();
+        if (!isNaN(alertTime) && currentTime - alertTime > rangeMs) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
+    const hasLat = latitude.trim() !== "";
+    const hasLon = longitude.trim() !== "";
+
+    if (onlyLocatedAlerts) {
+      filtered = filtered.filter((a) => {
+        const resolved = resolveCoordinates({
+          lat: a.location?.lat,
+          lon: a.location?.lon,
+          cameraId: a.cameraId,
+          providerCameraId: a.providerCameraId,
+        });
+        return resolved.lat != null && resolved.lon != null;
+      });
     }
 
-    // Type
-    if (selectedTypes.length > 0 && !selectedTypes.includes(alert.type || "")) {
-      return false;
+    if (hasLat && hasLon) {
+      const searchLat = Number(latitude);
+      const searchLon = Number(longitude);
+      filtered = filtered.map((alert) => {
+        const resolved = resolveCoordinates({
+          lat: alert.location?.lat,
+          lon: alert.location?.lon,
+          cameraId: alert.cameraId,
+          providerCameraId: alert.providerCameraId,
+        });
+        if (resolved.lat == null || resolved.lon == null) {
+          return { ...alert, distance: Number.MAX_SAFE_INTEGER };
+        }
+        return { ...alert, distance: getDistanceKm(searchLat, searchLon, resolved.lat, resolved.lon) };
+      }).sort((a: any, b: any) => a.distance - b.distance);
+      
+      if (radius > 0) {
+        filtered = filtered.filter((a: any) => a.distance <= radius);
+      } else {
+        filtered = filtered.slice(0, 1);
+      }
     }
-
-    const status = (alert.status || "").toLowerCase();
-
-    // Active
-    if (trackOnlyActive && status !== "active") {
-      return false;
-    }
-
-    // Acknowledged
-    if (trackAcknowledged && status !== "acknowledged") {
-      return false;
-    }
-
-    // Resolved
-    if (trackResolved && status !== "resolved") {
-      return false;
-    }
-
-    return true;
-  });
+    return filtered;
+  })();
 
   // const [filteredAlerts, setFilteredAlerts] = useState<AlertRecord[]>(alerts);
 
@@ -952,17 +1031,13 @@ export default function SOCMapView({ alerts = [] }: Props) {
   return (
     <div
       style={{
-        height: "calc(100vh - 190px)",
+        height: "100%",
         width: "100%",
         position: "relative",
-        display: "grid",
-        gridTemplateColumns: isRightSidebarVisible ? "minmax(0, 1fr) 340px" : "minmax(0, 1fr) 60px",
+        display: "flex",
         gap: 20,
-        alignItems: "stretch",
-        transition: "grid-template-columns 0.4s cubic-bezier(0.4, 0, 0.2, 1)",
         padding: 16,
         boxSizing: "border-box",
-        overflow: "hidden",
       }}
     >
       {/* ================= MAP CONTAINER ================= */}
@@ -971,8 +1046,8 @@ export default function SOCMapView({ alerts = [] }: Props) {
         style={{
           flex: 1,
           height: "100%",
-          width: "100%",
           minWidth: 0,
+          minHeight: 0,
           position: "relative",
           overflow: "hidden",
 
@@ -1107,32 +1182,7 @@ export default function SOCMapView({ alerts = [] }: Props) {
           ))}
         </div>
         {/* ================= FILTER SIDEBAR ================= */}
-        <MapFilterSidebar
-          alerts={alerts}
-          isDark={isDark}
-          searchText={searchText}
-          setSearchText={setSearchText}
-          selectedTypes={selectedTypes}
-          setSelectedTypes={setSelectedTypes}
-          trackOnlyActive={trackOnlyActive}
-          setTrackOnlyActive={setTrackOnlyActive}
-          trackAcknowledged={trackAcknowledged}
-          setTrackAcknowledged={setTrackAcknowledged}
-          trackResolved={trackResolved}
-          setTrackResolved={setTrackResolved}
-          radius={radius}
-          setRadius={setRadius}
-          filteredCount={filteredAlerts.length}
-
-          latitude={latitude}
-          setLatitude={setLatitude}
-
-          longitude={longitude}
-          setLongitude={setLongitude}
-
-          onlyLocatedAlerts={onlyLocatedAlerts}
-          setOnlyLocatedAlerts={setOnlyLocatedAlerts}
-        />{" "}
+        {/* Removed MapFilterSidebar */} 
         {/* ================= MAP ================= */}
         <MapContainer
           center={mapCenter}
@@ -1465,13 +1515,27 @@ export default function SOCMapView({ alerts = [] }: Props) {
 
       {/* END MAP  */}
 
-      {/* COLLAPSED TAB */}
-      {!isRightSidebarVisible && (
-        <button
-          type="button"
-          onClick={() => setIsRightSidebarVisible(true)}
-          onMouseEnter={() => setIsRightSidebarVisible(true)}
-          title="Expand alert severity panel"
+      {/* RIGHT SIDEBAR WRAPPER */}
+      <div
+        onMouseEnter={() => !isRightSidebarVisible && setIsRightSidebarVisible(true)}
+        onMouseLeave={() => isRightSidebarVisible && setIsRightSidebarVisible(false)}
+        style={{
+          width: isRightSidebarVisible ? 340 : 60,
+          flexShrink: 0,
+          minHeight: 0,
+          transition: "width 0.4s cubic-bezier(0.4, 0, 0.2, 1)",
+          position: "relative",
+          overflow: "hidden",
+          display: "flex",
+          justifyContent: "flex-end",
+          alignItems: "flex-start",
+        }}
+      >
+        {/* COLLAPSED TAB */}
+        {!isRightSidebarVisible && (
+          <button
+            type="button"
+            title="Expand alert severity panel"
           style={{
             width: 60,
             height: 60,
@@ -1507,247 +1571,40 @@ export default function SOCMapView({ alerts = [] }: Props) {
 
       {/*
     RIGHT SIDE PANEL
-============================ */}
+ ============================ */}
       {isRightSidebarVisible && (
-        <div
-          onMouseLeave={() => setIsRightSidebarVisible(false)}
-          style={{
-            width: "100%",
-            height: "75vh",
-
-            display: "flex",
-            flexDirection: "column",
-
-            borderRadius: 18,
-
-            overflow: "hidden",
-
-            backdropFilter: "blur(18px)",
-
-            background: isDark ? "rgba(8,12,22,.95)" : "rgba(255,255,255,.96)",
-
-            border: isDark
-              ? "1px solid rgba(0,229,255,.12)"
-              : "1px solid rgba(15,23,42,.08)",
-
-            boxShadow: "0 14px 32px rgba(0,0,0,.28)",
-
-            zIndex: 1200,
-          }}
-        >
-          {/* ============================
-      ALERT SEVERITY ON MAP VIEW 
-   */}
-          <div
-            style={{
-              paddingBottom: 8,
-              borderBottom: "1px solid rgba(255,255,255,.08)",
-            }}
-          >
-            <div
-              style={{
-                padding: "14px 18px",
-                fontWeight: 700,
-                fontSize: 16,
-                borderBottom: "1px solid rgba(255,255,255,.06)",
-              }}
-            >
-              Alert Severity
-            </div>
-
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr",
-                gap: 8,
-                padding: "12px 16px",
-              }}
-            >
-              {[
-                ["Critical", "#ef4444"],
-                ["High", "#f97316"],
-                ["Medium", "#eab308"],
-                ["Low", "#22c55e"],
-              ].map(([label, color]) => (
-                <div
-                  key={label}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    padding: "10px 12px",
-                    borderRadius: 10,
-                    background: "rgba(255,255,255,.04)",
-                  }}
-                >
-                  <div
-                    style={{
-                      width: 10,
-                      height: 10,
-                      borderRadius: "50%",
-                      background: color,
-                      boxShadow: `0 0 10px ${color}`,
-                    }}
-                  />
-
-                  <span
-                    style={{
-                      fontSize: 13,
-                      fontWeight: 600,
-                    }}
-                  >
-                    {label}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* 
-      LIVE ALERTS
- */}
-          <div
-            style={{
-              flex: 1,
-
-              minHeight: 0,
-              display: "flex",
-              flexDirection: "column",
-              overflow: "hidden",
-              scrollbarWidth: "thin",
-              scrollbarColor: "#38bdf8 transparent",
-            }}
-          >
-            {/* Header */}
-            <div
-              style={{
-                padding: "14px 18px",
-                background: "rgba(255,255,255,.02)",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                borderBottom: "1px solid rgba(255,255,255,.06)",
-              }}
-            >
-              <span
-                style={{
-                  fontWeight: 700,
-                  fontSize: 15,
-                }}
-              >
-                Live Alerts
-              </span>
-
-              <div
-                style={{
-                  minWidth: 28,
-                  height: 28,
-                  borderRadius: 999,
-                  background: "#0284c7",
-                  color: "#fff",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: 12,
-                  fontWeight: 700,
-                }}
-              >
-                {filteredAlerts.length}
-              </div>
-            </div>
-
-            {/* List */}
-            <div
-              style={{
-                padding: "14px",
-                overflowY: "auto",
-                overflowX: "hidden",
-
-                flex: 1,
-
-                display: "flex",
-                flexDirection: "column",
-
-                gap: 10,
-              }}
-            >
-              {filteredAlerts.map((alert) => (
-                <div
-                  key={alert.id}
-                  onClick={() => handleAlertSelect(alert, "list")}
-                  style={{
-                    padding: "10px  12px",
-                    borderRadius: 10,
-                    borderLeft: `4px solid ${getSeverityColor(alert.severity)}`,
-                    background: selectedAlertId === alert.id
-                      ? isDark ? "rgba(0,229,255,0.15)" : "rgba(14,165,233,0.15)"
-                      : isDark ? "rgba(255,255,255,.04)" : "#F8FAFC",
-                    transition: ".25s",
-                    cursor: "pointer",
-                    wordBreak: "break-word",
-                    border: selectedAlertId === alert.id
-                      ? isDark ? "1px solid rgba(0,229,255,0.4)" : "1px solid rgba(14,165,233,0.4)"
-                      : "1px solid rgba(255,255,255,.04)",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      marginBottom: 8,
-                    }}
-                  >
-                    <strong>{alert.type}</strong>
-
-                    <span
-                      style={{
-                        color: getSeverityColor(alert.severity),
-                        fontSize: 12,
-                        fontWeight: 700,
-                      }}
-                    >
-                      {alert.severity}
-                    </span>
-                  </div>
-
-                  <div
-                    style={{
-                      color: "#94A3B8",
-                      fontSize: 12,
-                      marginBottom: 6,
-                    }}
-                  >
-                    📍 {alert.location?.lat?.toFixed(5)},{" "}
-                    {alert.location?.lon?.toFixed(5)}
-                  </div>
-
-                  <div
-                    style={{
-                      fontSize: 12,
-                      color: alert.status === "active" ? "#22c55e" : "#94A3B8",
-                    }}
-                  >
-                    {alert.status}
-                  </div>
-                </div>
-              ))}
-
-              {filteredAlerts.length === 0 && (
-                <div
-                  style={{
-                    padding: 30,
-                    textAlign: "center",
-                    color: "#94A3B8",
-                  }}
-                >
-                  No alerts found.
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        <SOCMapRightSidebar
+          alerts={alerts}
+          filteredAlerts={filteredAlerts}
+          isDark={isDark}
+          searchText={searchText}
+          setSearchText={setSearchText}
+          selectedTypes={selectedTypes}
+          setSelectedTypes={setSelectedTypes}
+          trackOnlyActive={trackOnlyActive}
+          setTrackOnlyActive={setTrackOnlyActive}
+          trackAcknowledged={trackAcknowledged}
+          setTrackAcknowledged={setTrackAcknowledged}
+          trackResolved={trackResolved}
+          setTrackResolved={setTrackResolved}
+          trackCritical={trackCritical}
+          setTrackCritical={setTrackCritical}
+          radius={radius}
+          setRadius={setRadius}
+          latitude={latitude}
+          setLatitude={setLatitude}
+          longitude={longitude}
+          setLongitude={setLongitude}
+          onlyLocatedAlerts={onlyLocatedAlerts}
+          setOnlyLocatedAlerts={setOnlyLocatedAlerts}
+          selectedAlertId={selectedAlertId}
+          handleAlertSelect={handleAlertSelect}
+          getSeverityColor={getSeverityColor}
+          timeRange={timeRange}
+          setTimeRange={setTimeRange}
+        />
       )}
+      </div>
     </div>
   );
 }

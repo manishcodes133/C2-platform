@@ -103,6 +103,9 @@ import {
   Trash2,
   Maximize,
   X,
+  Clock,
+  Check,
+  ChevronDown,
 } from "lucide-react";
 
 import "leaflet-ellipse";
@@ -1818,6 +1821,19 @@ const handleAssetClick = useCallback((asset: any) => {
   const [resetCounter, setResetCounter] = useState(0);
   const [showAssets, setShowAssets] = useState(true);
   const [showAlerts, setShowAlerts] = useState(initialShowAlerts);
+
+  type TimeRange = "15s" | "30s" | "60s" | "All";
+  const [timeRange, setTimeRange] = useState<TimeRange>("All");
+  const [currentTime, setCurrentTime] = useState(Date.now());
+  const [isAlertDropdownOpen, setIsAlertDropdownOpen] = useState(false);
+
+  useEffect(() => {
+    if (timeRange === "All") return;
+    const interval = setInterval(() => {
+      setCurrentTime(Date.now());
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [timeRange]);
   const [showSignals, setShowSignals] = useState(initialShowSignals);
   const [showRangeOverlays, setShowRangeOverlays] = useState(true);
 
@@ -2902,13 +2918,22 @@ const handleAssetClick = useCallback((asset: any) => {
   const alertMarkers = alerts.filter((alert) => {
     // const status = String(alert.status ?? "").toUpperCase();
     const status = normalizeStatus(String(alert.status ?? ""));
-    return (
-      // (status === "NEW" || status === "ACKNOWLEDGED") &&
-      (status === "NEW" || status === "ACKNOWLEDGED" || status === "IN_PROGRESS" || status === "RESOLVED") &&
+    const isValidStatus = (status === "NEW" || status === "ACKNOWLEDGED" || status === "IN_PROGRESS" || status === "RESOLVED");
+    const hasValidLocation = typeof alert.latitude === "number" && typeof alert.longitude === "number";
 
-      typeof alert.latitude === "number" &&
-      typeof alert.longitude === "number"
-    );
+    if (!isValidStatus || !hasValidLocation) {
+      return false;
+    }
+
+    if (timeRange !== "All") {
+      const rangeMs = timeRange === "15s" ? 15000 : timeRange === "30s" ? 30000 : 60000;
+      const alertTime = new Date(alert.timestamp || alert.created_at || "").getTime();
+      if (!isNaN(alertTime) && currentTime - alertTime > rangeMs) {
+        return false;
+      }
+    }
+
+    return true;
   });
 
   const STATUS_PRIORITY = ["NEW", "ACKNOWLEDGED", "IN_PROGRESS", "RESOLVED"];
@@ -6403,6 +6428,18 @@ const handleAssetClick = useCallback((asset: any) => {
             : (TOOLBAR_DIRECTION === "row" ? "+" : "▲"))}
       </button>
 
+      {/* Invisible overlay for closing alert dropdown when clicking outside */}
+      {isAlertDropdownOpen && (
+        <div
+          onClick={() => setIsAlertDropdownOpen(false)}
+          style={{
+            position: "fixed",
+            top: 0, left: 0, right: 0, bottom: 0,
+            zIndex: 999
+          }}
+        />
+      )}
+
       {/* --- TACTICAL GLASS TOOLBAR --- */}
       {toolbarVisible && (
         <div
@@ -6475,12 +6512,11 @@ const handleAssetClick = useCallback((asset: any) => {
             {
               icon: AlertTriangle,
               title: "Alerts",
-              // onClick: () => setShowAlerts(!showAlerts),
               onClick: () => {
-                setShowAlerts(!showAlerts);
+                setShowAlerts(true);
                 setHighlightedAssetId(null);
+                setIsAlertDropdownOpen(!isAlertDropdownOpen);
               },
-
               active: showAlerts,
               color: "#fb7185",
             },
@@ -6503,29 +6539,83 @@ const handleAssetClick = useCallback((asset: any) => {
               active: showBaseMapSelector,
             },
           ].map((btn, idx) => (
-            <button
-              key={idx}
-              type="button"
-              title={btn.title}
-              onClick={btn.onClick}
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: "8px",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                background: btn.active
-                  ? "rgba(56, 189, 248, 0.2)"
-                  : "rgba(255,255,255,0.05)",
-                border: `1px solid ${btn.active ? "#38bdf8" : "rgba(255,255,255,0.1)"}`,
-                color: btn.color || "#f8fafc",
-                transition: "all 0.2s",
-              }}
-            >
-              <btn.icon size={16} strokeWidth={2.2} />
-            </button>
+            <div key={idx} style={{ position: "relative", display: "flex" }}>
+              <button
+                type="button"
+                title={btn.title}
+                onClick={btn.onClick}
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: "8px",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  background: btn.active
+                    ? "rgba(56, 189, 248, 0.2)"
+                    : "rgba(255,255,255,0.05)",
+                  border: `1px solid ${btn.active ? "#38bdf8" : "rgba(255,255,255,0.1)"}`,
+                  color: btn.color || "#f8fafc",
+                  transition: "all 0.2s",
+                }}
+              >
+                <btn.icon size={16} strokeWidth={2.2} />
+              </button>
+
+              {/* Time Range Popover for Alerts Button */}
+              {btn.title === "Alerts" && isAlertDropdownOpen && (
+                <div
+                  style={{
+                    position: "absolute",
+                    top: "100%",
+                    left: "50%",
+                    transform: "translateX(-50%)",
+                    marginTop: 8,
+                    width: 120,
+                    background: "rgba(15,23,42,.98)",
+                    border: "1px solid rgba(56, 189, 248, 0.3)",
+                    borderRadius: 10,
+                    boxShadow: "0 10px 25px rgba(0,0,0,0.5)",
+                    padding: "4px",
+                    zIndex: 2000,
+                    display: "flex",
+                    flexDirection: "column",
+                  }}
+                >
+                  {["15s", "30s", "60s", "All", "Off"].map((option) => {
+                    const isSelected = option === "Off" ? !showAlerts : (showAlerts && timeRange === option);
+                    return (
+                      <div
+                        key={option}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (option === "Off") {
+                            setShowAlerts(false);
+                            setIsAlertDropdownOpen(false);
+                          } else {
+                            setTimeRange(option as TimeRange);
+                            setShowAlerts(true);
+                          }
+                        }}
+                        style={{
+                          padding: "8px 12px",
+                          borderRadius: 6,
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          background: isSelected ? "rgba(255,255,255,.05)" : "transparent",
+                        }}
+                      >
+                        <span style={{ fontSize: 13, fontWeight: 600, color: "#f8fafc" }}>{option}</span>
+                        {isSelected && <Check size={14} color="#38bdf8" />}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           ))}
 
           {/* Separator */}

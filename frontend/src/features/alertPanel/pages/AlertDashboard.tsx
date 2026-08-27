@@ -466,8 +466,9 @@ export default function AlertDashboard() {
     <div
       style={{
         display: "flex",
-        height: "100vh",
-        width: "100vw",
+        flex: 1,
+        height: "100%",
+        width: "100%",
         background: ui.bg,
         color: ui.text,
         overflow: "hidden",
@@ -489,7 +490,7 @@ export default function AlertDashboard() {
       </aside> */}
 
       {/* MAIN */}
-      <main style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+      <main style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0 }}>
         {/* <Topbar
           isSidebarVisible={isSidebarExpanded}
           onToggleSidebar={() => setSidebarExpanded((p) => !p)}
@@ -553,7 +554,7 @@ export default function AlertDashboard() {
           </div>
         </div>
         {/* CONTENT */}
-        <div style={{ flex: 1, overflow: "hidden" }}>
+        <div style={{ flex: 1, overflow: "hidden", minHeight: 0, minWidth: 0 }}>
           <DfIntersectionNotificationPopup />
           {activeTab === "dashboard" ? (
             <AlertOverviewDashboard />
