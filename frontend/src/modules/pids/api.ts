@@ -396,3 +396,64 @@ export const pidsDeleteSpecificMapConfig = (id: string) =>
 
 export const pidsListMapConfigs = (asset_id?: string) =>
   axios.get<PIDSZoneUploadMetaListRead[]>("/api/pids/map-config/uploads", { params: { asset_id } });
+
+export const uploadPidsZones = (file: File) => {
+  const formData = new FormData();
+  formData.append("file", file);
+  return axios.post<PIDSZoneSyncResult>("/api/pids/map-zones/upload", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+};
+
+export const getPidsZonesForAsset = (assetId: string) =>
+  axios.get<PIDSMapZoneRecord[]>(`/api/pids/map-zones/${assetId}`);
+
+export const createPidsZoneDirect = (
+  assetId: string,
+  zoneNumber: number,
+  startLat: number, startLon: number,
+  endLat: number, endLon: number,
+  midPoints: [number, number][],
+) =>
+  axios.post<PIDSMapZoneRecord>(`/api/pids/map-zones/${assetId}/create`, {
+    zone_number: zoneNumber,
+    start_lat: startLat, start_lon: startLon,
+    end_lat: endLat, end_lon: endLon,
+    mid_points: midPoints,
+  });
+
+export const addPidsZonePoint = (zoneId: string, lat: number, lon: number) =>
+  axios.post<PIDSMapZoneRecord>(`/api/pids/map-zones/${zoneId}/points`, { lat, lon });
+
+export const updatePidsZonePoint = (pointId: string, lat: number, lon: number) =>
+  axios.patch<PIDSMapZoneRecord>(`/api/pids/map-zones/points/${pointId}`, { lat, lon });
+
+export const deletePidsZonePoint = (pointId: string) =>
+  axios.delete<PIDSMapZoneRecord>(`/api/pids/map-zones/points/${pointId}`);
+
+export const deletePidsZone = (zoneId: string) =>
+  axios.delete(`/api/pids/map-zones/${zoneId}`);
+
+export interface PIDSZoneSyncResult {
+  matched: string[];
+  unmatched: string[];
+}
+
+export interface PIDSMapPointRecord {
+  id: string;
+  latitude: number;
+  longitude: number;
+}
+
+export interface PIDSMapPathRecord {
+  id: string;
+  sequence_no: number;
+  start_point: PIDSMapPointRecord;
+  end_point: PIDSMapPointRecord;
+}
+
+export interface PIDSMapZoneRecord {
+  id: string;
+  zone_number: number;
+  paths: PIDSMapPathRecord[];
+}

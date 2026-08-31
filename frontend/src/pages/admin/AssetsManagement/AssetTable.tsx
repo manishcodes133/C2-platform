@@ -13,6 +13,7 @@ interface AssetTableProps {
   loading: boolean;
   deletingAssetId: string | null;
   selectedFenceAssetId: string | null;
+  selectedPidsAssetId: string | null;
   directionFinderProfileByAssetId: Record<string, DirectionFinderProfileRecord>;
   jammerProfileByAssetId: Record<string, JammerProfileRecord>;
   vehicleProfileByAssetId: Record<string, VehicleListRecord>;
@@ -20,6 +21,7 @@ interface AssetTableProps {
   onStartEdit: (asset: AssetRecord) => void;
   onDeleteAsset: (assetId: string, assetName: string) => void;
   onSelectFenceAsset: (assetId: string) => void;
+  onSelectPidsAsset: (assetId: string) => void;
 }
 
 export default function AssetTable({
@@ -28,6 +30,7 @@ export default function AssetTable({
   loading,
   deletingAssetId,
   selectedFenceAssetId,
+  selectedPidsAssetId,
   directionFinderProfileByAssetId,
   jammerProfileByAssetId,
   vehicleProfileByAssetId,
@@ -35,6 +38,7 @@ export default function AssetTable({
   onStartEdit,
   onDeleteAsset,
   onSelectFenceAsset,
+  onSelectPidsAsset,
 }: AssetTableProps) {
   const { theme } = useTheme();
 
@@ -157,13 +161,16 @@ export default function AssetTable({
                 onClick={
                   isElectricFenceSelected
                     ? () => onSelectFenceAsset(asset.id)
-                    : undefined
+                    : isPidsSelected
+                      ? () => onSelectPidsAsset(asset.id)
+                      : undefined
                 }
                 style={{
                   borderTop: `1px solid ${theme.colors.border}`,
-                  cursor: isElectricFenceSelected ? "pointer" : "default",
+                  cursor: isElectricFenceSelected || isPidsSelected ? "pointer" : "default",
                   background:
-                    isElectricFenceSelected && selectedFenceAssetId === asset.id
+                    (isElectricFenceSelected && selectedFenceAssetId === asset.id) ||
+                    (isPidsSelected && selectedPidsAssetId === asset.id)
                       ? "rgba(17,193,202,0.10)"
                       : "transparent",
                 }}

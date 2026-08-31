@@ -55,7 +55,16 @@ from ..schemas import (
     ZoneWrite,
     MapConfigSummary,
     PIDSZoneUploadMetaListRead,
+    PIDSZoneSyncResult,
+    PIDSZoneDirectCreate,
+    PIDSZonePointCreate,
+    PIDSPendingZoneRead,
+    PIDSMapZoneRead,
 )
+#     MapConfigSummary,
+#     PIDSZoneUploadMetaListRead,
+# )
+
 from ..services import (
     AlarmService,
     DashboardService,
@@ -432,6 +441,14 @@ async def list_map_configs(
 ) -> list[PIDSZoneUploadMetaListRead]:
     return await MapConfigService(db).list_configs(asset_id=asset_id)
 
+# @router.patch("/map-config/uploads/{meta_id}/active", status_code=status.HTTP_204_NO_CONTENT)
+# async def activate_map_config(
+#     meta_id: UUID,
+#     db: AsyncSession = Depends(get_db),
+#     _claims=Depends(_CONFIGURE),
+# ) -> None:
+#     await MapConfigService(db).set_active_config(meta_id)
+
 @router.patch("/map-config/uploads/{meta_id}/active", status_code=status.HTTP_204_NO_CONTENT)
 async def activate_map_config(
     meta_id: UUID,
@@ -441,6 +458,129 @@ async def activate_map_config(
     await MapConfigService(db).set_active_config(meta_id)
 
 
+# ── Individual zone management (fence-style: bulk sync + pending + direct CRUD) ──
+
+@router.post("/map-zones/upload", response_model=PIDSZoneSyncResult)
+async def sync_map_zones(
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_CONFIGURE),
+) -> PIDSZoneSyncResult:
+    try:
+        contents = await file.read()
+        return await MapConfigService(db).sync_zones_from_file(contents, file.filename or "")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# @router.get("/map-zones/{asset_id}")
+# async def get_zones_for_asset(
+@router.get("/map-zones/{asset_id}", response_model=list[PIDSMapZoneRead])
+async def get_zones_for_asset(
+    asset_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_READ),
+):
+    return await MapConfigService(db).get_zones_for_asset(asset_id)
+
+
+# @router.post("/map-zones/{asset_id}/create")
+# async def create_zone_direct(
+@router.post("/map-zones/{asset_id}/create", response_model=PIDSMapZoneRead)
+async def create_zone_direct(
+    asset_id: UUID,
+    payload: PIDSZoneDirectCreate,
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_CONFIGURE),
+):
+    try:
+        return await MapConfigService(db).create_zone_directly(
+            asset_id,
+            payload.zone_number,
+            payload.start_lat, payload.start_lon,
+            payload.end_lat, payload.end_lon,
+            payload.mid_points,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# @router.post("/map-zones/{zone_id}/points")
+# async def add_zone_point(
+@router.post("/map-zones/{zone_id}/points", response_model=PIDSMapZoneRead)
+async def add_zone_point(
+    zone_id: UUID,
+    payload: PIDSZonePointCreate,
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_CONFIGURE),
+):
+    try:
+        return await MapConfigService(db).add_zone_point(zone_id, payload.lat, payload.lon)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# @router.patch("/map-zones/points/{point_id}")
+# async def update_zone_point(
+@router.patch("/map-zones/points/{point_id}", response_model=PIDSMapZoneRead)
+async def update_zone_point(
+    point_id: UUID,
+    payload: PIDSZonePointCreate,
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_CONFIGURE),
+):
+    try:
+        return await MapConfigService(db).update_zone_point(point_id, payload.lat, payload.lon)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# @router.delete("/map-zones/points/{point_id}")
+# async def delete_zone_point(
+@router.delete("/map-zones/points/{point_id}", response_model=PIDSMapZoneRead)
+async def delete_zone_point(
+    point_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_CONFIGURE),
+):
+    try:
+        return await MapConfigService(db).delete_zone_point(point_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/map-zones/{zone_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_zone(
+    zone_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_CONFIGURE),
+) -> None:
+    ok = await MapConfigService(db).delete_zone(zone_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Zone not found")
+
+
+@router.get("/map-zones/pending/list", response_model=list[PIDSPendingZoneRead])
+async def list_pending_zones(
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_READ),
+) -> list:
+    return await MapConfigService(db).list_pending_zone_uploads()
+
+
+@router.delete("/map-zones/pending/{pending_id}")
+async def delete_pending_zone(
+    pending_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_CONFIGURE),
+):
+    ok = await MapConfigService(db).delete_pending_zone_upload(pending_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Pending zone not found")
+    return {"deleted": True}
+
+
+# ── WebSocket ────────────────────────────────────────────────────────────────
 # ── WebSocket ────────────────────────────────────────────────────────────────
 
 @router.websocket("/ws")
