@@ -1,0 +1,29 @@
+name: Runner Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows
+
+    steps:
+      - name: Test runner
+        shell: powershell
+        run: |
+          Write-Host "================================"
+          Write-Host "Gitea Runner is working"
+          Write-Host "================================"
+          Write-Host "Computer: $env:COMPUTERNAME"
+          Write-Host "User: $env:USERNAME"
+
+      - name: Test Docker
+        shell: powershell
+        run: |
+          docker --version
+          docker info
+
+      - name: Test network
+        shell: powershell
+        run: |
+          Test-NetConnection office-git01 -Port 3000
