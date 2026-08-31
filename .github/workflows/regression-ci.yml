@@ -2,7 +2,7 @@ name: C2 Platform CI/CD
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, df27]
     tags: ["v*.*.*"]
   pull_request:
   workflow_dispatch:
