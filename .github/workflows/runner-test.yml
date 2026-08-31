@@ -1,6 +1,9 @@
 name: Runner Test
 
 on:
+  push:
+    branches:
+      - df27
   workflow_dispatch:
 
 jobs:
