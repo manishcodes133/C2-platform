@@ -95,3 +95,18 @@ class PIDSMapPath(Base):
     zone = relationship("PIDSMapZone", back_populates="paths")
     start_point = relationship("PIDSMapPoint", foreign_keys=[start_point_id])
     end_point = relationship("PIDSMapPoint", foreign_keys=[end_point_id])
+
+
+
+class PIDSPendingZoneUpload(Base):
+    __tablename__ = "pids_pending_zone_uploads"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    device_name = Column(String(255), nullable=False)
+    zone_number = Column(Integer, nullable=False)
+    start_lat = Column(Float, nullable=False)
+    start_lon = Column(Float, nullable=False)
+    end_lat = Column(Float, nullable=False)
+    end_lon = Column(Float, nullable=False)
+    mid_points = Column(JSONB, nullable=False, default=list)
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
