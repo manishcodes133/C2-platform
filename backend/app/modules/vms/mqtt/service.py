@@ -22,7 +22,7 @@ class MQTTService:
         self.config = config or MQTTConfig()
         self.subscriber = MQTTSubscriber(
             config=self.config,
-            on_message_callback=self.handle_mqtt_event,
+            # on_message_callback=self.handle_mqtt_event,
         )
 
     async def handle_mqtt_event(self, payload: MQTTAlertPayload) -> None:
@@ -96,13 +96,13 @@ class MQTTService:
                 camera_name = camera.name
                 lat = camera.lat
                 lon = camera.lon
-            else:
-                logger.warning(
-                    f"[VMS EVENT] Camera mapping failed\n"
-                    f"provider=i2v\n"
-                    f"provider_camera_id={provider_camera_id}\n"
-                    f"camera_name={camera_name}"
-                )
+            # else:
+                # logger.warning(
+                    # f"[VMS EVENT] Camera mapping failed\n"
+                    # f"provider=i2v\n"
+                    # f"provider_camera_id={provider_camera_id}\n"
+                    # f"camera_name={camera_name}"
+                # )
 
             # 2. Parse timestamp with UTC fallback
             parsed_ts = None

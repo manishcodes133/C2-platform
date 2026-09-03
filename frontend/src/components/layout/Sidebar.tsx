@@ -277,9 +277,9 @@ export default function Sidebar({
             {navItem("/operator/dashboard", "Operator Dashboard", Radio)}
             {navItem("/operator/alerts", "Alerts", Bell, totalAlertsCount, hasUnreadAlerts)}
             {navItem("/operator/map", "Tactical Map", Map)}
-            {navItem("/operator/electric-fence", "Electric Fence", Shield)}
-            {navItem("/operator/signal-analyzer", "Signal Analyzer", Signal)}
-            {navItem("/operator/reporting", "Reporting Dashboard", BarChart3)}
+            {/* {navItem("/operator/electric-fence", "Electric Fence", Shield)} */}
+            {/* {navItem("/operator/signal-analyzer", "Signal Analyzer", Signal)} */}
+            {/* {navItem("/operator/reporting", "Reporting Dashboard", BarChart3)} */}
             {/* ======================================================
             // TEMPORARILY DISABLED - SIGNAL VIEW FEATURE
             // Reason: Signal View is being disabled for testing.
@@ -288,14 +288,14 @@ export default function Sidebar({
             {/* ======================================================
             // END TEMPORARY DISABLE
             // ====================================================== */}
-            {navItem("/vms/dashboard", "Video Management", Radio)}
-            {navItem("/cellular/interception", "Cellular Interception", Signal)}
+            {/* {navItem("/vms/dashboard", "Video Management", Radio)}
+            {navItem("/cellular/interception", "Cellular Interception", Signal)} */}
             {navItem("/operator/df-intelligence", "DF Intelligence", Antenna)}
-            {navItem("/operator/vehicle-tracking", "Vehicle Tracking", Truck)}
+            {/* {navItem("/operator/vehicle-tracking", "Vehicle Tracking", Truck)}
             {navItem("/operator/radar", "Radar", ScanLine)}
-            {navItem("/operator/jammer", "(i) Jammer", Crosshair)}
+            {navItem("/operator/jammer", "(i) Jammer", Crosshair)} */}
             
-        {navItem("/pids", "Perimeter Security", ShieldAlert)}
+        {/* {navItem("/pids", "Perimeter Security", ShieldAlert)} */}
 
           </>
         )}

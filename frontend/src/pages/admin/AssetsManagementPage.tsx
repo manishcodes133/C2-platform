@@ -375,7 +375,35 @@ export default function AssetsManagementPage() {
   const [savingAssetId, setSavingAssetId] = useState<string | null>(null);
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
 
+const [selectedLatitude, setSelectedLatitude] =
+  useState<number | null>(null);
 
+const [selectedLongitude, setSelectedLongitude] =
+  useState<number | null>(null);
+
+  const [flyToLatitude, setFlyToLatitude] =
+  useState<number | null>(null);
+
+const [flyToLongitude, setFlyToLongitude] =
+  useState<number | null>(null);
+
+const [flyToAssetName, setFlyToAssetName] =
+  useState<string | null>(null);
+
+const handleFlyToLocation = (
+  latitude: number,
+  longitude: number,
+  assetName: string
+) => {
+  // Update map center
+  setSelectedLatitude(latitude);
+  setSelectedLongitude(longitude);
+
+  // Update fly-to marker
+  setFlyToLatitude(latitude);
+  setFlyToLongitude(longitude);
+  setFlyToAssetName(assetName);
+};
 
 
 
@@ -2711,6 +2739,7 @@ export default function AssetsManagementPage() {
                       onStartEdit={startEdit}
                       onDeleteAsset={handleDeleteAsset}
                       onSelectFenceAsset={(id) => setSelectedFenceAssetId(id)}
+                      onFlyToLocation={handleFlyToLocation}
                       onSelectPidsAsset={(id) => setSelectedPidsAssetId(id)}
                     />
 
@@ -3739,8 +3768,8 @@ export default function AssetsManagementPage() {
               }}
             >
               <LocationPicker
-                latitude={latitude}
-                longitude={longitude}
+                latitude={selectedLatitude}
+                longitude={selectedLongitude}
                 theme={theme}
                 onLocationChange={(lat, lng) => {
                   setLatitude(lat.toString());

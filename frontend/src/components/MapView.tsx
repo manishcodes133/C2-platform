@@ -123,6 +123,9 @@ import type { DroneTarget } from "../features/anti-drone/useAntiDroneData";
 
 import { RADAR_COLORS } from "../features/anti-drone/radar/useMultiRadar";
 
+
+
+
 const ASSET_ICON_COLOR_OVERRIDES_KEY =
   "ui.operator.map.assetIconColorOverrides";
 
@@ -175,6 +178,20 @@ type Props = {
     severity: string;
     zone_type: string;
   }[];
+
+  /** Electric fence path lines (start->end, ordered, computed via nearest-fit) */
+  fencePaths?: {
+    assetId: string;
+    positions: [number, number][];
+    state: "armed" | "disarmed" | "alarm" | "offline";
+  }[];
+
+  /** Highlight/focus support (already used by ElectricFencePage, was missing here) */
+  selectedAssetId?: string;
+  blinkingAssetId?: string | null;
+  children?: React.ReactNode;
+  filterProps?: any;
+  hideToolbar?: boolean;
 };
 
 export type JammerControlConfig = {
@@ -281,6 +298,129 @@ function MapCenterController({
   useEffect(() => {
     onZoomChange(map.getZoom());
   }, [map, onZoomChange]);
+
+  return null;
+}
+
+function AutoPositionActiveAssets({ assets }: { assets: any[] }) {
+  const map = useMap();
+  const hasPositioned = useRef(false);
+
+  useEffect(() => {
+    if (hasPositioned.current) return;
+    if (!assets || assets.length === 0) return;
+
+    hasPositioned.current = true;
+
+    const activeAssets = assets.filter(
+      (a) =>
+        (String(a.state).toUpperCase() === "ACTIVE" || String(a.status).toUpperCase() === "ACTIVE") &&
+        Number.isFinite(Number(a.latitude)) &&
+        Number.isFinite(Number(a.longitude))
+    );
+
+    if (activeAssets.length === 0) return;
+
+    if (activeAssets.length === 1) {
+      const a = activeAssets[0];
+      map.flyTo([Number(a.latitude), Number(a.longitude)], map.getZoom(), { animate: true, duration: 1.5 });
+    } else {
+      const bounds = L.latLngBounds(activeAssets.map((a) => [Number(a.latitude), Number(a.longitude)]));
+      map.fitBounds(bounds, { padding: [50, 50], maxZoom: 14, animate: true, duration: 1.5 });
+    }
+  }, [map, assets]);
+
+  return null;
+}
+
+interface MapFlyToAssetProps {
+  asset: any | null;
+}
+
+function MapFlyToAsset({ asset }: MapFlyToAssetProps) {
+  const map = useMap();
+
+  useEffect(() => {
+    if (!asset) {
+      return;
+    }
+
+    const lat = Number(asset.latitude);
+    const lng = Number(asset.longitude);
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      console.warn("FlyTo skipped: invalid coordinates", {
+        asset,
+        lat,
+        lng,
+      });
+      return;
+    }
+
+    // Make sure Leaflet has the latest container size
+    map.invalidateSize();
+
+    // Fly directly to the selected asset
+    map.flyTo(
+      [lat, lng],
+      14,
+      {
+        animate: true,
+        duration: 1.2,
+        easeLinearity: 0.25,
+      }
+    );
+  }, [
+    asset?.id,
+    asset?.latitude,
+    asset?.longitude,
+    map,
+  ]);
+
+  return null;
+}
+
+
+function MapLocationClickHandler({
+  setLatitude,
+  setLongitude,
+  setRadius,
+  filterProps,
+}: {
+  setLatitude: React.Dispatch<
+    React.SetStateAction<string>
+  >;
+
+  setLongitude: React.Dispatch<
+    React.SetStateAction<string>
+  >;
+
+  setRadius: React.Dispatch<
+    React.SetStateAction<string>
+  >;
+  filterProps?: any;
+}) {
+  useMapEvents({
+    click(event) {
+      const lat = event.latlng.lat;
+      const lng = event.latlng.lng;
+
+      // Automatically fill coordinates
+      setLatitude(lat.toFixed(6));
+      setLongitude(lng.toFixed(6));
+
+      // Default radius = 5 KM only when empty
+      setRadius((currentRadius) =>
+        currentRadius.trim() === ""
+          ? "5"
+          : currentRadius
+      );
+      
+      if (filterProps?.onMapClick) {
+        filterProps.onMapClick(lat, lng);
+      }
+    },
+  });
 
   return null;
 }
@@ -1401,16 +1541,29 @@ export default function MapView({
   focusLocation = null,
   onDfSensorClick,
   highlightedDfSensorId = null,
+  children,
+  hideToolbar = false,
+  filterProps,
 }: Props) {
 
-
-  const { latestBySystem, systemIds, selectedSystems } = useDFContext();
-
+const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
+  const { latestBySystem: globalLatestBySystem, filteredLatestBySystem, systemIds, selectedSystems } = useDFContext();
+  const latestBySystem = isDfIntelligence ? filteredLatestBySystem : globalLatestBySystem;
+  const [isDark, setIsDark] = useState(false);
   const { mode } = useTheme();
   const defaultCenter = DELHI_CENTER;
   const [blinkOn, setBlinkOn] = useState(true);
   const [highlightedAssetId, setHighlightedAssetId] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (selectedAssetId) {
+      setHighlightedAssetId(selectedAssetId);
+      const timer = setTimeout(() => {
+        setHighlightedAssetId((current) => (current === selectedAssetId ? null : current));
+      }, 8000);
+      return () => clearTimeout(timer);
+    }
+  }, [selectedAssetId]);
   const [openPopupAlertIds, setOpenPopupAlertIds] = useState<Set<string>>(new Set());
 
   const [alertPopupScreenPos, setAlertPopupScreenPos] = useState<{ x: number, y: number } | null>(null);
@@ -1425,17 +1578,44 @@ export default function MapView({
   const [mousePosition, setMousePosition] = useState<[number, number] | null>(
     null,
   );
-  const [now, setNow] = useState(Date.now());
+  const [hiddenIntersectionCardIds, setHiddenIntersectionCardIds] = useState<Set<string>>(new Set());
+  const [showDfInfoPanel, setShowDfInfoPanel] = useState(false);
 
-  useEffect(() => {
+  const activeDirectionFinderAssetsRef = useRef<AssetRecord[] | null>(null);
 
-    const interval = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
+  const doaIconCacheRef = useRef<Map<string, {
+    doa: number | null;
+    doaColor: string;
+    doaLabelText: string;
+    labelIcon?: L.DivIcon;
+    arrowIcon?: L.DivIcon;
+  }>>(new Map());
 
-    return () => clearInterval(interval);
 
-  }, []);
+
+const handleAssetClick = useCallback((asset: any) => {
+  if (!asset) {
+    return;
+  }
+
+  const latitude = Number(asset.latitude);
+  const longitude = Number(asset.longitude);
+
+  if (
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude)
+  ) {
+    setSelectedAsset(asset);
+    return;
+  }
+
+  setSelectedAsset({
+    ...asset,
+    latitude,
+    longitude,
+  });
+}, []);
+
 
 
   const activeIds =
@@ -2072,16 +2252,196 @@ export default function MapView({
     return () => clearInterval(timer);
   }, []);
 
-  const visibleAssets = useMemo(
-    () =>
-      showOnlyDirectionFinders
-        ? assets.filter(
-          (asset) =>
-            (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER",
-        )
-        : assets,
-    [assets, showOnlyDirectionFinders],
-  );
+
+  // const visibleAssets = useMemo(() => {
+  //   return (assets ?? []).filter((asset) => {
+  //     const matchesDirectionFinder =
+  //       !showOnlyDirectionFinders ||
+  //       (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER";
+
+  //     const keyword = searchText.trim().toLowerCase();
+
+  //     const matchesSearch =
+  //       keyword === "" ||
+  //       (asset.name ?? "").toLowerCase().includes(keyword) ||
+  //       (asset.type ?? "").toLowerCase().includes(keyword) ||
+  //       (asset.status ?? "").toLowerCase().includes(keyword);
+
+  //     const matchesType =
+  //       selectedTypes.length === 0 ||
+  //       selectedTypes.includes(asset.type ?? "");
+
+  //     const matchesStatus =
+  //       selectedStatuses.length === 0 ||
+  //       selectedStatuses.includes(asset.status ?? "");
+
+  //     const hasLocation =
+  //       asset.latitude != null &&
+  //       asset.longitude != null;
+
+  //     const matchesLocation =
+  //       !onlyLocatedAssets || hasLocation;
+
+  //     return (
+  //       matchesDirectionFinder &&
+  //       matchesSearch &&
+  //       matchesType &&
+  //       matchesStatus &&
+  //       matchesLocation
+  //     );
+  //   });
+  // }, [
+  //   assets,
+  //   showOnlyDirectionFinders,
+  //   searchText,
+  //   selectedTypes,
+  //   selectedStatuses,
+  //   onlyLocatedAssets,
+  // ]);
+
+
+
+
+
+  //Search Function
+
+
+
+
+
+  //   const getDistanceKm = (
+  //   lat1: number,
+  //   lng1: number,
+  //   lat2: number,
+  //   lng2: number
+  // ) => {
+  //   const R = 6371;
+
+  //   const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  //   const dLng = ((lng2 - lng1) * Math.PI) / 180;
+
+  //   const a =
+  //     Math.sin(dLat / 2) ** 2 +
+  //     Math.cos((lat1 * Math.PI) / 180) *
+  //       Math.cos((lat2 * Math.PI) / 180) *
+  //       Math.sin(dLng / 2) ** 2;
+
+  //   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  // };
+
+
+  const getDistanceKm = (
+    lat1: number,
+    lng1: number,
+    lat2: number,
+    lng2: number
+  ) => {
+    const R = 6371;
+
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLng = ((lng2 - lng1) * Math.PI) / 180;
+
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) ** 2;
+
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  };
+
+
+
+  // const filteredAssets = useMemo(() => {
+  //   const lat = Number(latitude);
+  //   const lng = Number(longitude);
+  //   const searchRadius = Number(radius);
+
+  //   return visibleAssets
+  //     .filter((asset) => {
+  //       const keyword = searchText.trim().toLowerCase();
+
+  //         const matchesSearch =
+  //           !keyword ||
+  //           asset.name?.toLowerCase().includes(keyword) ||
+  //           asset.type?.toLowerCase().includes(keyword) ||
+  //           asset.status?.toLowerCase().includes(keyword);
+
+
+  //     const matchesType = (selectedTypes ?? [])
+  //   .map((t) => t.trim().toUpperCase())
+  //   .includes(assetType);
+
+  // const matchesStatus = (selectedStatuses ?? [])
+  //   .map((s) => s.trim().toUpperCase())
+  //   .includes(assetStatus);
+  //         const hasLocation =
+  //           asset.latitude != null &&
+  //           asset.longitude != null;
+
+  //         const matchesLocation =
+  //           !onlyLocatedAssets || hasLocation;
+
+  //       // Location Radius Filter
+  //       let withinRadius = true;
+
+  //       if (
+  //         latitude &&
+  //         longitude &&
+  //         radius &&
+  //         hasLocation
+  //       ) {
+  //         const distance = getDistanceKm(
+  //           lat,
+  //           lng,
+  //           Number(asset.latitude),
+  //           Number(asset.longitude)
+  //         );
+
+  //         withinRadius = distance <= searchRadius;
+  //       }
+
+  //         return (
+  //           matchesSearch &&
+  //           matchesType &&
+  //           matchesStatus &&
+  //           matchesLocation &&
+  //         withinRadius
+  //         );
+  //       })
+  //     .map((asset) => ({
+  //       ...asset,
+  //       distance:
+  //         latitude &&
+  //         longitude &&
+  //         asset.latitude != null &&
+  //         asset.longitude != null
+  //           ? getDistanceKm(
+  //               lat,
+  //               lng,
+  //               Number(asset.latitude),
+  //               Number(asset.longitude)
+  //             )
+  //           : Number.MAX_VALUE,
+  //     }))
+  //     .sort((a, b) => a.distance - b.distance);
+  //   }, [
+  //     visibleAssets,
+  //     searchText,
+  //     selectedTypes,
+  //     selectedStatuses,
+  //     onlyLocatedAssets,
+  //   latitude,
+  //   longitude,
+  //   radius,
+  //   ]);
+
+
+
+
+  const visibleAssets = assets ?? [];
+
+  
 
   const setJammerControlField = useCallback(
     (assetId: string, field: keyof JammerPopupControlState, value: string) => {
@@ -3080,16 +3440,26 @@ export default function MapView({
   return (
     <div
       style={
-        {
-          position: "relative",
-          height: mapHeight,
-          width: "100%",
-          borderRadius: "12px",
-          overflow: "hidden",
-          border: "1px solid rgba(56, 189, 248, 0.3)", // Sky blue border
-          boxShadow: "0 8px 32px rgba(0, 0, 0, 0.4)",
-          ["--jammer-popup-alpha" as string]: jammerPopupAlpha,
-        } as React.CSSProperties
+        isFullscreen
+          ? {
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            height: "100vh",
+            width: "100vw",
+            background: "#0f172a",
+            overflow: "hidden",
+          }
+          : {
+            position: "relative",
+            height: mapHeight,
+            width: "100%",
+            borderRadius: "12px",
+            overflow: "hidden",
+            border: "1px solid rgba(56, 189, 248, 0.3)",
+            boxShadow: "0 8px 32px rgba(0, 0, 0, 0.4)",
+            ["--jammer-popup-alpha" as string]: jammerPopupAlpha,
+          }
       }
     >
       <MapContainer
@@ -3108,6 +3478,14 @@ export default function MapView({
         bounceAtZoomLimits={false}
         style={{ height: "100%", width: "100%" }}
       >
+
+          <MapLocationClickHandler
+    setLatitude={setLatitude}
+    setLongitude={setLongitude}
+    setRadius={setRadius}
+  />
+
+<MapFlyTo location={focusLocation} />
 
         <RFHeatmap
           points={heatPoints}
@@ -3184,7 +3562,7 @@ export default function MapView({
           visibleAssets.map((asset) => {
             // CRITICAL FIX
             if (!Number.isFinite(asset.latitude) || !Number.isFinite(asset.longitude)) {
-              console.warn("❌ Skipping invalid asset:", asset);
+              // console.warn("❌ Skipping invalid asset:", asset);
               return null;
             }
 
@@ -4260,7 +4638,7 @@ export default function MapView({
 
         {showSignals &&
           showTriangulationOverlay &&
-          triangulationPolygon.length > 2 && (
+          triangulationPolygon && triangulationPolygon.length > 2 && (
             <Polygon
               positions={triangulationPolygon}
               pathOptions={{

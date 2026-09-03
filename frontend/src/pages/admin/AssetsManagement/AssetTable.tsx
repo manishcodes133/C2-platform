@@ -1,5 +1,5 @@
 import React from "react";
-import { Pencil, Trash2, Loader2 } from "lucide-react";
+import { Pencil, Trash2, Loader2, LocateFixed, } from "lucide-react";
 import { useTheme } from "../../../context/ThemeContext";
 import { type AssetRecord, type JammerProfileRecord } from "../../../api/assets";
 import { type DirectionFinderProfileRecord } from "../../../api/directionFinders";
@@ -21,7 +21,7 @@ interface AssetTableProps {
   onStartEdit: (asset: AssetRecord) => void;
   onDeleteAsset: (assetId: string, assetName: string) => void;
   onSelectFenceAsset: (assetId: string) => void;
-  onSelectPidsAsset: (assetId: string) => void;
+  onFlyToLocation: (latitude: number, longitude: number) => void;
 }
 
 export default function AssetTable({
@@ -38,7 +38,7 @@ export default function AssetTable({
   onStartEdit,
   onDeleteAsset,
   onSelectFenceAsset,
-  onSelectPidsAsset,
+  onFlyToLocation,
 }: AssetTableProps) {
   const { theme } = useTheme();
 
@@ -341,6 +341,46 @@ export default function AssetTable({
                       gap: 12,
                     }}
                   >
+
+                        {/* Fly to Location */}
+    <button
+      onClick={(e) => {
+        e.stopPropagation();
+
+        const latitude = Number(asset.latitude);
+        const longitude = Number(asset.longitude);
+
+        if (
+          !Number.isFinite(latitude) ||
+          !Number.isFinite(longitude)
+        ) {
+          return;
+        }
+
+        onFlyToLocation(latitude, longitude);
+      }}
+      title="Fly to Location"
+      aria-label={`Fly to ${asset.name}`}
+      style={{
+        background: "transparent",
+        border: "none",
+        padding: 0,
+        cursor: "pointer",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <LocateFixed
+        size={18}
+        color={theme.colors.primary}
+        strokeWidth={2.2}
+      />
+    </button>
+
+
+
+
                     <button
                       onClick={() => onStartEdit(asset)}
                       title="Edit Asset"

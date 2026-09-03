@@ -170,6 +170,7 @@ app.add_middleware(
     allow_origins=settings.BACKEND_CORS_ORIGINS,
     allow_origin_regex=settings.BACKEND_CORS_ORIGIN_REGEX,
     allow_credentials=True,
+    # allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -224,8 +225,8 @@ app.include_router(
 app.include_router(jammer_ew_router)
 
 # VMS Module
-from app.modules.vms.api.router import router as vms_router
-app.include_router(vms_router)
+# from app.modules.vms.api.router import router as vms_router
+# app.include_router(vms_router)
 
 # PIDS Module — Senstar Network Manager Interface
 from app.modules.pids import models as _pids_models  # noqa: F401 — register tables
@@ -815,14 +816,14 @@ async def startup_services() -> None:
     #     print(f"[STARTUP] Application will continue without database - some features may be unavailable")
 
     # ── Step 3: seed Jammer EW defaults ──────────────────────────────────────
-    from app.database import AsyncSessionLocal
-    from app.services.jammer_ew_service import seed_jammer_ew_defaults
+    # from app.database import AsyncSessionLocal
+    # from app.services.jammer_ew_service import seed_jammer_ew_defaults
 
-    try:
-        async with AsyncSessionLocal() as _seed_db:
-            await seed_jammer_ew_defaults(_seed_db)
-    except Exception as exc:
-        print(f"[STARTUP] seed_jammer_ew_defaults failed (non-fatal): {exc}")
+    # try:
+    #     async with AsyncSessionLocal() as _seed_db:
+    #         await seed_jammer_ew_defaults(_seed_db)
+    # except Exception as exc:
+    #     print(f"[STARTUP] seed_jammer_ew_defaults failed (non-fatal): {exc}")
 
 
     try :

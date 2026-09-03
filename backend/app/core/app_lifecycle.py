@@ -91,7 +91,7 @@ async def initialize_runtime_services(app: FastAPI) -> None:
         # Jammer init handles its own schema errors internally.
         # TODO: Remove guard once Alembic migration chain is fully repaired
         #       (assets.location geometry, assets.device_code).
-        await ensure_default_jammer(session)
+        # await ensure_default_jammer(session)
 
         # Fetch DF listener ports — guarded against missing columns/tables.
         # TODO: Remove guards once migration 'add port to direction_finder_profiles' is applied.
