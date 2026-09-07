@@ -9,7 +9,9 @@ import {
   Navigation,
   X,
   ChevronUp,
-  ChevronDown
+  ChevronDown,
+  Pin,
+  PinOff,
 } from "lucide-react";
 import AssetMapFilterSidebar from "../../components/AssetMapFilterSidebar";
 import { useTheme } from "../../context/ThemeContext";
@@ -52,6 +54,18 @@ interface Props {
   jammerTreeControlByAssetId?: Record<string, any>;
   setJammerTreeControlField?: any;
   handleJammerToggle?: any;
+
+  /**
+   * Pin state — when true the sidebar stays open even when the
+   * mouse leaves the panel. Controlled by the parent (OperatorMapPage).
+   */
+  isPinned?: boolean;
+
+  /**
+   * Called when the user clicks the Pin / Unpin button.
+   * The parent is responsible for toggling the state.
+   */
+  onTogglePin?: () => void;
 }
 
 /* ============================================================
@@ -65,6 +79,8 @@ export default function AssetDetailsPanel({
   setSelectedAssetId,
   onAssetClick,
   nodeHealthList,
+  isPinned = false,
+  onTogglePin,
 }: Props) {
   const { theme } = useTheme();
 
@@ -525,59 +541,52 @@ export default function AssetDetailsPanel({
             </div>
           </div>
 
-          {/* ONLINE / OFFLINE */}
+          {/* PIN BUTTON */}
 
-          <div
-            style={{
-              display: "flex",
-
-              alignItems: "center",
-
-              gap: 7,
-
-              padding: "6px 10px",
-
-              borderRadius: 30,
-
-              background: isOnline
-                ? "rgba(34,197,94,.10)"
-                : "rgba(239,68,68,.10)",
-
-              border: isOnline
-                ? "1px solid rgba(34,197,94,.28)"
-                : "1px solid rgba(239,68,68,.28)",
-
-              color: isOnline
-                ? theme.colors.success
-                : theme.colors.danger,
-
-              fontSize: 9,
-
-              fontWeight: 900,
-
-              letterSpacing: 0.8,
-            }}
-          >
-            <span
-              style={{
-                width: 6,
-                height: 6,
-
-                borderRadius: "50%",
-
-                background: isOnline
-                  ? theme.colors.success
-                  : theme.colors.danger,
-
-                boxShadow: isOnline
-                  ? `0 0 8px ${theme.colors.success}`
-                  : `0 0 8px ${theme.colors.danger}`,
-              }}
-            />
-
-            {isOnline
-              ? "ONLINE"
-              : "OFFLINE"}
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            {/* PIN / UNPIN BUTTON */}
+            {onTogglePin !== undefined && (
+              <button
+                type="button"
+                onClick={onTogglePin}
+                aria-label={isPinned ? "Unpin sidebar" : "Pin sidebar open"}
+                title={isPinned ? "Unpin sidebar — it will auto-collapse" : "Pin sidebar open"}
+                style={{
+                  width: 30,
+                  height: 30,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: 9,
+                  border: isPinned
+                    ? `1px solid ${theme.colors.primary}55`
+                    : `1px solid ${theme.colors.border}`,
+                  background: isPinned
+                    ? `${theme.colors.primary}18`
+                    : theme.colors.surfaceAlt,
+                  color: isPinned
+                    ? theme.colors.primary
+                    : theme.colors.textSecondary,
+                  cursor: "pointer",
+                  transition: "all .18s ease",
+                  flexShrink: 0,
+                }}
+                onMouseEnter={(e) => {
+                  const el = e.currentTarget;
+                  el.style.color = theme.colors.primary;
+                  el.style.borderColor = `${theme.colors.primary}55`;
+                  el.style.background = `${theme.colors.primary}18`;
+                }}
+                onMouseLeave={(e) => {
+                  const el = e.currentTarget;
+                  el.style.color = isPinned ? theme.colors.primary : theme.colors.textSecondary;
+                  el.style.borderColor = isPinned ? `${theme.colors.primary}55` : theme.colors.border;
+                  el.style.background = isPinned ? `${theme.colors.primary}18` : theme.colors.surfaceAlt;
+                }}
+              >
+                {isPinned ? <PinOff size={14} /> : <Pin size={14} />}
+              </button>
+            )}
           </div>
         </div>
 
