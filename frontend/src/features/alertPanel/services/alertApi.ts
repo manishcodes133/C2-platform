@@ -56,6 +56,8 @@ const mapBackendAlert = (item: any): Alert => ({
   timestamp:
     item.created_at ||
     "",
+  created_at: item.created_at || "",
+  updated_at: item.updated_at || "",
 
   location: {
     lat: item.latitude || null,

@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, null
 from fastapi import HTTPException
 from datetime import datetime
 import random
@@ -164,6 +164,7 @@ async def create_module_alert(
         alert_type=alert_type.upper(),
         severity=normalize_severity(severity),
         status="NEW",
+        updated_at=null(),
         description=description,
         location=build_point(latitude, longitude),
         other=other,
@@ -583,6 +584,7 @@ async def simulate_alerts_batch(db: AsyncSession, count: int = 50):
             alert_type=template["alert_type"],
             severity=severity,
             status="NEW",
+            updated_at=null(),
             description=description,
             location=WKTElement(f"POINT({longitude} {latitude})", srid=4326),
         )
@@ -978,7 +980,7 @@ async def create_df_intersection_alert(db: AsyncSession, payload):
         description=description,
         location=point_wkt,
         created_at=now_utc,
-        updated_at=now_utc,
+        updated_at=null(),
         last_seen=now_utc,
         confidence=getattr(payload, "confidence", 1.0) or 1.0,
         occurrence_count=1,

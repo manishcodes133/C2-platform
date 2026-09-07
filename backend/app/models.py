@@ -130,7 +130,7 @@ class Alert(Base):
     acknowledged_by = Column(UUID(as_uuid=True), ForeignKey("users.id"))
     acknowledged_at = Column(TIMESTAMP(timezone=True))
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
-    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), nullable=True, onupdate=func.now())
     last_seen = Column(TIMESTAMP(timezone=True), server_default=func.now())
     confidence = Column(Float, default=1.0)
     occurrence_count = Column(Integer, default=1)

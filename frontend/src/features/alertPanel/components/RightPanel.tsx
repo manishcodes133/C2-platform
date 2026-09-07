@@ -67,6 +67,7 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
   const setAlerts = useAlertStore((s) => s.setAlerts);
 
   const [status, setStatus] = useState<AlertStatus>("NEW");
+  const [sopData, setSopData] = useState<any>(null);
   const [assignedTo, setAssignedTo] = useState("Operator 1");
   const [showHistory, setShowHistory] = useState(false);
   const [l2Timer, setL2Timer] = useState(92);
@@ -101,16 +102,13 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
 
 
   const progress = useMemo(() => {
-    const map: Record<AlertStatus, number> = {
-      NEW: 0,
-      ACKNOWLEDGED: 35,
-      IN_PROGRESS: 60,
-      RESOLVED: 100,
-      CLOSED: 100,
-    };
-
-    return map[status];
-  }, [status]);
+    if (!sopData || !sopData.steps) return 0;
+    const completed = sopData.steps.filter(
+      (s: any) => s.status?.toLowerCase() === "completed" || s.status?.toLowerCase() === "skipped"
+    ).length;
+    if (sopData.steps.length === 0) return 0;
+    return Math.round((completed / sopData.steps.length) * 100);
+  }, [sopData]);
 
   const escalation: EscalationItem[] = useMemo(() => {
     return [
@@ -159,6 +157,7 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
 
     try {
       const sop = await getSopByAlert(selectedAlert.id);
+      setSopData(sop);
 
       setStatus((prev) => {
         // Never leave CLOSED
@@ -246,9 +245,6 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
   const handleStart = () => {
     setStatus("IN_PROGRESS");
     addActivity(`Alert handling started by ${assignedTo}`);
-
-
-
   };
 
   const handleClose = () => {

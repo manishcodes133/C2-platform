@@ -225,7 +225,7 @@
 //   );
 // }
 
-import { useContext, useState } from "react";
+import { useContext, useState, useEffect } from "react";
 import Sidebar from "../../../components/layout/Sidebar";
 import Topbar from "../../../components/layout/Topbar";
 
@@ -277,6 +277,15 @@ export default function AlertDashboard() {
 
   const [isSidebarExpanded, setSidebarExpanded] = useState(false);
   const [selectedAlert, setSelectedAlert] = useState<Alert | null>(null);
+
+  useEffect(() => {
+    if (selectedAlert) {
+      const updated = alerts.find((a) => a.id === selectedAlert.id);
+      if (updated && updated !== selectedAlert) {
+        setSelectedAlert(updated);
+      }
+    }
+  }, [alerts, selectedAlert]);
 
   /* ================= TAB BUTTON ================= */
 
