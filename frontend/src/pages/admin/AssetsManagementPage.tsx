@@ -46,6 +46,7 @@ import {
 
 import VMSConfigurationsSection from "./vms/VMSConfigurationsSection";
 import CamerasManagementPage from "../../modules/cameras/pages/CamerasManagementPage";
+import AccessControlManagementPage from "../../modules/access-control/pages/AccessControlManagementPage";
 import LocationPicker from "../../components/layout/LocationPicker";
 import AssetTable from "./AssetsManagement/AssetTable";
 import AddAsset from "./AssetsManagement/AddAsset";
@@ -2950,6 +2951,8 @@ const handleFlyToLocation = (
               <VMSConfigurationsSection />
             ) : assetType === "CAMERA" ? (
               <CamerasManagementPage />
+            ) : assetType === "ACCESS_CONTROL" ? (
+              <AccessControlManagementPage />
             ) : (
               <>
                 <div

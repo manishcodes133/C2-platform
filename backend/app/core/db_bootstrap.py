@@ -101,6 +101,18 @@ SCHEMA_PATCH_STATEMENTS = [
     "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'ADMIN' AND (p.resource, p.action) IN (('electric_fence_path','read'),('electric_fence_path','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
     "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'OPERATOR' AND (p.resource, p.action) IN (('electric_fence_path','read')) ON CONFLICT (role_id, permission_id) DO NOTHING",
     "ALTER TABLE pids_zone_upload_meta ADD COLUMN IF NOT EXISTS asset_id UUID REFERENCES assets(id) ON DELETE CASCADE",
+    "ALTER TABLE access_doors ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
+    "ALTER TABLE access_doors ADD COLUMN IF NOT EXISTS sync_status VARCHAR(64) DEFAULT 'synced'",
+    "ALTER TABLE access_doors ADD COLUMN IF NOT EXISTS synced_at TIMESTAMP WITH TIME ZONE",
+    "ALTER TABLE access_doors ADD COLUMN IF NOT EXISTS admin_asset_id UUID",
+    "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS is_orphaned BOOLEAN NOT NULL DEFAULT FALSE",
+    "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS capture_method VARCHAR(50)",
+    "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS device_picture_url TEXT",
+    "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS device_picture TEXT",
+    "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS device_picture_base64 TEXT",
+    "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS enrolled_picture_base64 TEXT",
+    "ALTER TABLE access_buildings ADD COLUMN IF NOT EXISTS coordinates JSONB",
+    "ALTER TABLE vms_cameras ADD COLUMN IF NOT EXISTS is_selected BOOLEAN NOT NULL DEFAULT FALSE",
     """
     DO $$
     DECLARE
