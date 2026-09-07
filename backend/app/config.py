@@ -124,7 +124,7 @@ class Settings(BaseSettings):
     # ── MQTT ──────────────────────────────────────────────────────────────
     MQTT_ENABLED: bool = True
     MQTT_BROKER_HOST: str = "203.190.139.10"
-    MQTT_BROKER_PORT: int = 1884
+    MQTT_BROKER_PORT: int = 1883
     MQTT_TOPIC: str = "client1/alerts"
     MQTT_CLIENT_ID: str = "c2_vms_mqtt_client"
     MQTT_KEEPALIVE: int = 60

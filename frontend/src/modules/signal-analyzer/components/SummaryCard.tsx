@@ -90,25 +90,27 @@ export default function SummaryCard({
         }}>
           {value}
         </div>
-        <div
-          className="osa-summary-trend"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "4px 8px",
-            borderRadius: 4,
-            background: trendPositive ? "rgba(0,255,156,0.12)" : "rgba(255,59,59,0.12)",
-            color: trendPositive ? theme.colors.success : theme.colors.danger,
-            fontSize: "11px",
-            fontWeight: 700,
-            minWidth: 64,
-            textAlign: "center",
-            fontFamily: theme.typography.fontFamily,
-          }}
-        >
-          {trend}
-        </div>
+        {trend && (
+          <div
+            className="osa-summary-trend"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "4px 8px",
+              borderRadius: 4,
+              background: trendPositive ? "rgba(0,255,156,0.12)" : "rgba(255,59,59,0.12)",
+              color: trendPositive ? theme.colors.success : theme.colors.danger,
+              fontSize: "11px",
+              fontWeight: 700,
+              minWidth: 64,
+              textAlign: "center",
+              fontFamily: theme.typography.fontFamily,
+            }}
+          >
+            {trend}
+          </div>
+        )}
       </div>
 
       <div

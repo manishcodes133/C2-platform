@@ -11,7 +11,7 @@ Public entry points:
 """
 
 from .adapters import VMSProvider, VMSProviderError, VMSProviderFactory
-# from .api.router import router as vms_router
+from .api.router import router as vms_router
 from .config import get_mediamtx_config
 from .services import VMSConfigurationService, VMSService
 
@@ -21,6 +21,6 @@ __all__ = [
     "VMSProviderFactory",
     "VMSService",
     "VMSConfigurationService",
-    # "vms_router",
+    "vms_router",
     "get_mediamtx_config",
 ]
