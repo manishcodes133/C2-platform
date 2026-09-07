@@ -1627,7 +1627,8 @@ export default function MapView({
 
   const activeIds =
     (selectedSystems?.length ?? 0) > 0 ? selectedSystems : systemIds;
-
+  
+  const now = Date.now();
   const stations: Station[] = activeIds
     .map((sid) => {
 
@@ -1641,7 +1642,7 @@ export default function MapView({
 
       if (
         !ts ||
-        now - ts > 2000
+        now - ts > 10000
       ) {
         return null;
       }
