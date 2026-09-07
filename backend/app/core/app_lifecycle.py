@@ -92,7 +92,10 @@ async def initialize_runtime_services(app: FastAPI) -> None:
                 "disabled for this session. Error: %s", exc
             )
 
-        await ensure_default_jammer(session)
+        # Jammer init handles its own schema errors internally.
+        # TODO: Remove guard once Alembic migration chain is fully repaired
+        #       (assets.location geometry, assets.device_code).
+        # await ensure_default_jammer(session)
 
         if check_table_exists("direction_finder_profiles") and check_column_exists(
             "direction_finder_profiles", "port"

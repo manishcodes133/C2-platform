@@ -217,25 +217,25 @@ export function useAssetsData() {
     /* ============================================================
      // PIDS NODE — Create Asset API Logic
      // ============================================================ */
-    else if (isPidsSelected && assetSpecificPayload.pidsExcelFile) {
-      try {
-        const { default: api } = await import("../../../api/axios");
-        const formData = new FormData();
-        formData.append("file", assetSpecificPayload.pidsExcelFile);
-        await api.post(
-          `/api/pids/map-config/upload?asset_id=${createdAsset.data.id}`,
-          formData,
-          {
-            headers: {
-              "Content-Type": "multipart/form-data",
-            },
-          }
-        );
-      } catch (err) {
-        await deleteAsset(createdAsset.data.id);
-        throw new Error("Failed to upload PIDS excel configuration.");
-      }
-    }
+    // else if (isPidsSelected && assetSpecificPayload.pidsExcelFile) {
+    //   try {
+    //     const { default: api } = await import("../../../api/axios");
+    //     const formData = new FormData();
+    //     formData.append("file", assetSpecificPayload.pidsExcelFile);
+    //     await api.post(
+    //       `/api/pids/map-config/upload?asset_id=${createdAsset.data.id}`,
+    //       formData,
+    //       {
+    //         headers: {
+    //           "Content-Type": "multipart/form-data",
+    //         },
+    //       }
+    //     );
+    //   } catch (err) {
+    //     await deleteAsset(createdAsset.data.id);
+    //     throw new Error("Failed to upload PIDS excel configuration.");
+    //   }
+    // }
 
     /* ============================================================
      // JAMMER — Create Asset API Logic
@@ -363,25 +363,25 @@ export function useAssetsData() {
     /* ============================================================
      // PIDS NODE — Update Asset API Logic
      // ============================================================ */
-    if (isPidsSelected && assetSpecificPayload.editingPidsExcelFile) {
-      try {
-        const { default: api } = await import("../../../api/axios");
-        const formData = new FormData();
-        formData.append("file", assetSpecificPayload.editingPidsExcelFile);
-        await api.post(`/api/pids/map-config/upload?asset_id=${assetId}`, formData, {
-          headers: {
-            "Content-Type": "multipart/form-data",
-          },
-        });
-      } catch (err) {
-        throw new Error("Failed to upload updated PIDS excel configuration.");
-      }
-    }
+    // if (isPidsSelected && assetSpecificPayload.editingPidsExcelFile) {
+    //   try {
+    //     const { default: api } = await import("../../../api/axios");
+    //     const formData = new FormData();
+    //     formData.append("file", assetSpecificPayload.editingPidsExcelFile);
+    //     await api.post(`/api/pids/map-config/upload?asset_id=${assetId}`, formData, {
+    //       headers: {
+    //         "Content-Type": "multipart/form-data",
+    //       },
+    //     });
+    //   } catch (err) {
+    //     throw new Error("Failed to upload updated PIDS excel configuration.");
+    //   }
+    // }
 
     /* ============================================================
      // DIRECTION FINDER — Update Asset API Logic
      // ============================================================ */
-    else if (isDirectionFinderSelected) {
+    if (isDirectionFinderSelected) {
       const existingProfile = directionFinderProfileByAssetId[assetId];
       const dfPayload = {
         manufacturer: assetSpecificPayload.editingDfManufacturer.trim() || null,

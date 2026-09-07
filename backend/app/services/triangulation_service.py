@@ -126,16 +126,64 @@ def is_recent(timestamp_str: str):
 # Bearing intersection
 # =========================================================
 
+# def intersect_bearings(a, b):
+
+#     x1 = a["lon"]
+#     y1 = a["lat"]
+
+#     x2 = b["lon"]
+#     y2 = b["lat"]
+
+#     theta1 = radians(a["DOA"])
+#     theta2 = radians(b["DOA"])
+
+#     dx1 = sin(theta1)
+#     dy1 = cos(theta1)
+
+#     dx2 = sin(theta2)
+#     dy2 = cos(theta2)
+
+#     denominator = dx1 * dy2 - dy1 * dx2
+
+#     # Parallel
+#     if abs(denominator) < 1e-6:
+#         return None
+
+#     t = (
+#         ((x2 - x1) * dy2)
+#         - ((y2 - y1) * dx2)
+#     ) / denominator
+
+#     px = x1 + t * dx1
+#     py = y1 + t * dy1
+
+#     return {
+#         "lat": py,
+#         "lon": px,
+#     }
+
 def intersect_bearings(a, b):
+    """
+    Find intersection of two FORWARD bearing rays.
 
-    x1 = a["lon"]
-    y1 = a["lat"]
+    Returns None if the mathematical intersection lies
+    behind either station.
+    """
 
-    x2 = b["lon"]
-    y2 = b["lat"]
+    x1 = float(a["lon"])
+    y1 = float(a["lat"])
 
-    theta1 = radians(a["DOA"])
-    theta2 = radians(b["DOA"])
+    x2 = float(b["lon"])
+    y2 = float(b["lat"])
+
+    theta1 = radians(float(a["DOA"]))
+    theta2 = radians(float(b["DOA"]))
+
+    # Bearing:
+    # 0   = North
+    # 90  = East
+    # 180 = South
+    # 270 = West
 
     dx1 = sin(theta1)
     dy1 = cos(theta1)
@@ -143,16 +191,32 @@ def intersect_bearings(a, b):
     dx2 = sin(theta2)
     dy2 = cos(theta2)
 
+    # Cross product of direction vectors
     denominator = dx1 * dy2 - dy1 * dx2
 
-    # Parallel
+    # Nearly parallel
     if abs(denominator) < 1e-6:
         return None
 
+    delta_x = x2 - x1
+    delta_y = y2 - y1
+
+    # Distance along bearing A to intersection
     t = (
-        ((x2 - x1) * dy2)
-        - ((y2 - y1) * dx2)
+        delta_x * dy2
+        - delta_y * dx2
     ) / denominator
+
+    # Distance along bearing B to intersection
+    u = (
+        delta_x * dy1
+        - delta_y * dx1
+    ) / denominator
+
+    # IMPORTANT:
+    # Both intersections must be in front of the stations.
+    if t < 0 or u < 0:
+        return None
 
     px = x1 + t * dx1
     py = y1 + t * dy1
@@ -160,6 +224,8 @@ def intersect_bearings(a, b):
     return {
         "lat": py,
         "lon": px,
+        "distance_a": t,
+        "distance_b": u,
     }
 
 def centroid_changed(new_centroid):
@@ -312,125 +378,138 @@ def triangulate():
         # print("❌ NOT ENOUGH STATIONS")
         return None
 
-    # intersections = []
+    intersections = []
 
     # # ---------------------------------------------
     # # Pairwise intersections
     # # ---------------------------------------------
 
-    # for a, b in combinations(stations, 2):
+    for a, b in combinations(stations, 2):
 
-    #     print(
-    #         "🔀 PAIR:",
-    #         a["system_id"],
-    #         b["system_id"]
-    #     )
+        print(
+            "🔀 PAIR:",
+            a["system_id"],
+            b["system_id"]
+        )
 
-    #     angle_diff = abs(
-    #         float(a["DOA"])
-    #         - float(b["DOA"])
-    #     )
+        angle_diff = abs(
+            float(a["DOA"])
+            - float(b["DOA"])
+        )
 
-    #     angle_diff = min(
-    #         angle_diff,
-    #         360 - angle_diff,
-    #     )
+        angle_diff = min(
+            angle_diff,
+            360 - angle_diff,
+        )
 
-    #     print("📐 ANGLE DIFF:", angle_diff)
+        print("📐 ANGLE DIFF:", angle_diff)
 
-    #     if angle_diff < MIN_CROSS_ANGLE_DEG:
-    #         print("⚠️ PARALLEL SKIPPED")
-    #         continue
+        if angle_diff < MIN_CROSS_ANGLE_DEG:
+            print("⚠️ PARALLEL SKIPPED")
+            continue
 
-    #     pt = intersect_bearings(a, b)
+        pt = intersect_bearings(a, b)
 
-    #     print("📍 INTERSECTION:", pt)
+        if pt is None:
+            print(
+                f"❌ NO FORWARD INTERSECTION: "
+                f"{a['system_id']} -> {b['system_id']}"
+            )
+            continue
 
-    #     if pt:
-    #         intersections.append(pt)
+        print(
+            f"✅ FORWARD INTERSECTION: "
+            f"{pt['lat']}, {pt['lon']}"
+        )
+
+        intersections.append(pt)
 
     # # ---------------------------------------------
     # # No intersections
     # # ---------------------------------------------
 
-    # if not intersections:
-    #     print("❌ NO INTERSECTIONS")
-    #     return None
-
-    best_point = triangulate_least_squares(stations)
-
-    if best_point is None:
+    if not intersections:
+        print("❌ NO INTERSECTIONS")
         return None
 
-    centroid = {
-        "lat": best_point["lat"],
-        "lon": best_point["lon"],
-    }
+    if len(intersections) < 2:
+        print("❌ ONLY ONE VALID INTERSECTION")
+        return None
 
-    intersections = [centroid]
+    # best_point = triangulate_least_squares(stations)
+
+    # if best_point is None:
+    #     return None
+
+    # centroid = {
+    #     "lat": best_point["lat"],
+    #     "lon": best_point["lon"],
+    # }
+
+    # intersections = [centroid]
         
 
     # ---------------------------------------------
     # Centroid
     # ---------------------------------------------
 
-    # centroid = {
-    #     "lat": (
-    #         sum(p["lat"] for p in intersections)
-    #         / len(intersections)
-    #     ),
+    centroid = {
+        "lat": (
+            sum(p["lat"] for p in intersections)
+            / len(intersections)
+        ),
 
-    #     "lon": (
-    #         sum(p["lon"] for p in intersections)
-    #         / len(intersections)
-    #     ),
-    # }
+        "lon": (
+            sum(p["lon"] for p in intersections)
+            / len(intersections)
+        ),
+    }
 
-    # print("🎯 CENTROID:", centroid)
+    print("🎯 CENTROID:", centroid)
 
-    # if not centroid_changed(centroid):
+    if not centroid_changed(centroid):
 
-    #     print(
-    #         "⚠️ CENTROID UNCHANGED - SKIPPING"
-    #     )
+        print(
+            "⚠️ CENTROID UNCHANGED - SKIPPING"
+        )
 
-    #     return None
+        # return None
 
     # ---------------------------------------------
     # Ellipse
     # ---------------------------------------------
 
-    # lats = [p["lat"] for p in intersections]
-    # lons = [p["lon"] for p in intersections]
+    lats = [p["lat"] for p in intersections]
+    lons = [p["lon"] for p in intersections]
 
-    # lat_spread = max(lats) - min(lats)
-    # lon_spread = max(lons) - min(lons)
+    lat_spread = max(lats) - min(lats)
+    lon_spread = max(lons) - min(lons)
 
-    # major_axis_m = (
-    #     max(lat_spread, lon_spread)
-    #     * 111000
-    #     * 1.8
-    # )
+    major_axis_m = (
+        max(lat_spread, lon_spread)
+        * 111000
+        * 1.8
+    )
 
-    # minor_axis_m = (
-    #     min(lat_spread, lon_spread)
-    #     * 111000
-    #     * 1.2
-    # )
+    minor_axis_m = (
+        min(lat_spread, lon_spread)
+        * 111000
+        * 1.2
+    )
 
-    # dx = lons[-1] - lons[0]
-    # dy = lats[-1] - lats[0]
+    dx = lons[-1] - lons[0]
+    dy = lats[-1] - lats[0]
 
-    # angle_deg = degrees(
-    #     atan2(dy, dx)
-    # )
+    angle_deg = degrees(
+        atan2(dy, dx)
+    )
 
-    residuals = best_point["residual"]
+    # residuals = best_point["residual"]
 
-    if len(residuals) > 0:
-        sigma = (residuals[0] / max(1, len(stations) - 2)) ** 0.5
-    else:
-        sigma = 0.0
+    # if len(residuals) > 0:
+    #     sigma = (residuals[0] / max(1, len(stations) - 2)) ** 0.5
+    # else:
+    #     sigma = 0.0
 
     result = {
         "type": "triangulation",
@@ -439,16 +518,16 @@ def triangulate():
 
         "intersections": intersections,
 
-        # "ellipse": {
-        #     "major_axis_m": major_axis_m,
-        #     "minor_axis_m": minor_axis_m,
-        #     "angle_deg": angle_deg,
-        # },
         "ellipse": {
-            "major_axis_m": sigma * 111000 * 2,
-            "minor_axis_m": sigma * 111000,
-            "angle_deg": 0,
+            "major_axis_m": major_axis_m,
+            "minor_axis_m": minor_axis_m,
+            "angle_deg": angle_deg,
         },
+        # "ellipse": {
+        #     "major_axis_m": sigma * 111000 * 2,
+        #     "minor_axis_m": sigma * 111000,
+        #     "angle_deg": 0,
+        # },
 
         "station_count": len(stations),
 
@@ -457,8 +536,8 @@ def triangulate():
         "stations": stations,
     }
 
-    # print("🎯 TRIANGULATION RESULT:")
-    # print(result)
+    print("🎯 TRIANGULATION RESULT:")
+    print(result)
 
     return result
 

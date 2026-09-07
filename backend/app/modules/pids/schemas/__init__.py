@@ -35,6 +35,10 @@ from .map_config import (
     PIDSZoneUploadMetaRead,
     PIDSZoneUploadMetaListRead,
     MapConfigSummary,
+    PIDSZonePointCreate,
+    PIDSZoneDirectCreate,
+    PIDSPendingZoneRead,
+    PIDSZoneSyncResult,
 )
 
 __all__ = [

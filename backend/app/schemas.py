@@ -77,10 +77,12 @@ class UserUpdate(BaseModel):
 class UserRead(BaseModel):
     id: uuid.UUID
     username: str
-    email: str
+    email: str | None = None
     is_active: bool
     role_id: int | None = None
     created_at: datetime | None = None
+    imei_number : str | None = None
+    is_mobile_user : bool | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

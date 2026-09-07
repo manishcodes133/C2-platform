@@ -1824,7 +1824,6 @@ export default function AssetMapFilterSidebar({
 
   onMapLocationSelect,
 }: Props) {
-  const [collapsed, setCollapsed] = useState(false);
 
   /*
    * IMPORTANT:
@@ -1966,7 +1965,7 @@ export default function AssetMapFilterSidebar({
     return [
       ...new Set(
         (assets ?? [])
-          .map((a) => a.type)
+          .map((a) => (a.type ?? "").trim().toUpperCase())
           .filter(
             (type): type is string =>
               Boolean(type)
@@ -1979,7 +1978,7 @@ export default function AssetMapFilterSidebar({
     return [
       ...new Set(
         (assets ?? [])
-          .map((a) => a.status)
+          .map((a) => (a.status ?? "").trim().toUpperCase())
           .filter(
             (status): status is string =>
               Boolean(status)
@@ -2380,7 +2379,8 @@ const handleMapLocationSelect = (
     ) => void;
   }) => {
     return (
-      <label
+      <div
+        onClick={() => onChange(!checked)}
         style={{
           display: "flex",
           justifyContent: "space-between",
@@ -2429,15 +2429,14 @@ const handleMapLocationSelect = (
           <input
             type="checkbox"
             checked={checked}
-            onChange={(e) =>
-              onChange(e.target.checked)
-            }
+            readOnly
             style={{
               width: 16,
               height: 16,
               flexShrink: 0,
               accentColor: colors.primary,
               cursor: "pointer",
+              pointerEvents: "none",
             }}
           />
 
@@ -2480,7 +2479,7 @@ const handleMapLocationSelect = (
         >
           {total}
         </div>
-      </label>
+      </div>
     );
   };
 
@@ -3010,7 +3009,8 @@ const handleMapLocationSelect = (
         </div>
 
         {/* Only located */}
-        <label
+        <div
+          onClick={() => setOnlyLocatedAssets(!onlyLocatedAssets)}
           style={{
             marginTop: 10,
             display: "flex",
@@ -3034,15 +3034,12 @@ const handleMapLocationSelect = (
           <input
             type="checkbox"
             checked={onlyLocatedAssets}
-            onChange={(e) =>
-              setOnlyLocatedAssets(
-                e.target.checked
-              )
-            }
+            readOnly
             style={{
               width: 16,
               height: 16,
               accentColor: colors.primary,
+              pointerEvents: "none",
             }}
           />
 
@@ -3076,7 +3073,7 @@ const handleMapLocationSelect = (
                 : colors.muted
             }
           />
-        </label>
+        </div>
 
         {/* Clear location */}
         {(latitude ||
@@ -3476,83 +3473,19 @@ const handleMapLocationSelect = (
       </style>
 
       {/* ======================================================
-          COLLAPSED BUTTON
-      ====================================================== */}
-
-      {collapsed && (
-        <button
-          type="button"
-          onClick={() =>
-            setCollapsed(false)
-          }
-          style={{
-            position: "absolute",
-            left: 18,
-            top: 16,
-            width: 48,
-            height: 48,
-            borderRadius: 13,
-            border: `1px solid ${colors.borderStrong}`,
-            background: colors.panel,
-            backdropFilter:
-              "blur(22px)",
-            WebkitBackdropFilter:
-              "blur(22px)",
-            color: colors.primary,
-            cursor: "pointer",
-            zIndex: 1500,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            boxShadow: colors.shadow,
-          }}
-        >
-          <ChevronRight size={21} />
-        </button>
-      )}
-
-      {/* ======================================================
           PANEL
       ====================================================== */}
 
       <div
         style={{
-          position: "absolute",
-          left: collapsed
-            ? isDfIntelligence
-              ? -330
-              : -370
-            : 18,
-
-          top: 16,
-
-          width: isDfIntelligence
-            ? 300
-            : 330,
-
-          maxWidth:
-            "calc(100vw - 36px)",
-
-          height: "auto",
-
-          maxHeight:
-            "calc(100% - 32px)",
-
-          zIndex: 1400,
-
+          width: "100%",
           display: "flex",
           flexDirection: "column",
-
-          borderRadius: 18,
-
+          borderRadius: 8,
           overflow: "hidden",
-
-          background:
-            colors.panel,
-
+          background: colors.panel,
           backdropFilter:
             "blur(26px) saturate(140%)",
-
           WebkitBackdropFilter:
             "blur(26px) saturate(140%)",
 
@@ -3567,119 +3500,6 @@ const handleMapLocationSelect = (
           color: colors.text,
         }}
       >
-        {/* ====================================================
-            HEADER
-        ==================================================== */}
-
-        <div
-          style={{
-            padding:
-              "15px 16px 12px",
-            borderBottom: `1px solid ${colors.divider}`,
-            background: darkMode
-              ? "linear-gradient(180deg, rgba(12,44,63,.28), transparent)"
-              : "linear-gradient(180deg, rgba(255,255,255,.7), transparent)",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              justifyContent:
-                "space-between",
-              alignItems: "center",
-              gap: 10,
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 10,
-                minWidth: 0,
-              }}
-            >
-              <div
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 10,
-                  flexShrink: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  background:
-                    colors.primarySoft,
-                  border: `1px solid ${colors.primary}45`,
-                  boxShadow: `0 0 20px ${colors.primary}12`,
-                }}
-              >
-                <Crosshair
-                  size={19}
-                  color={colors.primary}
-                />
-              </div>
-
-              <div
-                style={{
-                  minWidth: 0,
-                }}
-              >
-                <div
-                  style={{
-                    color: colors.text,
-                    fontWeight: 850,
-                    fontSize: 16,
-                    letterSpacing: ".2px",
-                  }}
-                >
-                  Asset Filters
-                </div>
-
-                <div
-                  style={{
-                    color: colors.subtext,
-                    fontSize: 10,
-                    fontWeight: 800,
-                    letterSpacing:
-                      "1.1px",
-                    marginTop: 2,
-                    textTransform:
-                      "uppercase",
-                  }}
-                >
-                  {isDfIntelligence
-                    ? "DF INTELLIGENCE"
-                    : "ASSET Management SYSTEM"}
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() =>
-                setCollapsed(true)
-              }
-              style={{
-                width: 34,
-                height: 34,
-                flexShrink: 0,
-                borderRadius: 9,
-                border: `1px solid ${colors.border}`,
-                background:
-                  colors.card,
-                color: colors.text,
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                transition:
-                  "all .2s ease",
-              }}
-            >
-              <ChevronLeft size={18} />
-            </button>
-          </div>
-        </div>
 
         {/* ====================================================
             COUNTER
@@ -3909,9 +3729,6 @@ const handleMapLocationSelect = (
         <div
           className="asset-filter-scroll"
           style={{
-            flex: 1,
-            minHeight: 0,
-            overflowY: "auto",
             padding:
               "4px 14px 15px",
           }}

@@ -14,8 +14,17 @@ from sqlalchemy import delete, select, update, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from ..models.map_config import PIDSMapPath, PIDSMapPoint, PIDSMapZone, PIDSZoneUploadMeta
-from ..schemas.map_config import MapConfigSummary, PIDSZoneUploadMetaListRead
+# from ..models.map_config import PIDSMapPath, PIDSMapPoint, PIDSMapZone, PIDSZoneUploadMeta
+# from ..schemas.map_config import MapConfigSummary, PIDSZoneUploadMetaListRead
+# import uuid
+from ..models.map_config import PIDSMapPath, PIDSMapPoint, PIDSMapZone, PIDSZoneUploadMeta, PIDSPendingZoneUpload
+from ..schemas.map_config import (
+    MapConfigSummary,
+    PIDSZoneUploadMetaListRead,
+    PIDSZoneSyncResult,
+    PIDSPendingZoneRead,
+)
+from app.models import Asset
 import uuid
 
 logger = logging.getLogger(__name__)
@@ -452,3 +461,377 @@ class MapConfigService:
         await self.db.commit()
         print("[MAP IMPORT TRACE] Post-commit")
         return await self.get_summary(asset_id=asset_id)
+    
+    
+    # ── Manual / individual zone editing (mirrors ElectricFence path service) ──
+
+    async def _get_or_create_manual_meta(self, asset_id: uuid.UUID) -> PIDSZoneUploadMeta:
+        """
+        Individual zone create/edit/delete operations need somewhere to live.
+        We reuse the asset's currently-active meta row if one exists; otherwise
+        we create a fresh, empty, active meta row to hold manually-managed zones.
+        """
+        existing = (
+            await self.db.execute(
+                select(PIDSZoneUploadMeta).where(
+                    PIDSZoneUploadMeta.asset_id == asset_id,
+                    PIDSZoneUploadMeta.is_active == True,  # noqa: E712
+                )
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            return existing
+
+        meta = PIDSZoneUploadMeta(
+            id=uuid.uuid4(),
+            asset_id=asset_id,
+            filename=None,
+            status="SUCCESS",
+            is_active=True,
+        )
+        self.db.add(meta)
+        await self.db.flush()
+        return meta
+
+    def _build_zone_geometry(
+        self,
+        zone: PIDSMapZone,
+        start: tuple[float, float],
+        end: tuple[float, float],
+        mid_points: list[tuple[float, float]],
+    ) -> None:
+        """Populate points + sequential paths for a zone from start/mid/end coords."""
+        ordered = [start, *mid_points, end]
+        points: list[PIDSMapPoint] = []
+        for i, (lat, lon) in enumerate(ordered, start=1):
+            pt = PIDSMapPoint(
+                id=uuid.uuid4(),
+                zone_id=zone.id,
+                point_number=i,
+                latitude=lat,
+                longitude=lon,
+                altitude=0.0,
+            )
+            self.db.add(pt)
+            points.append(pt)
+
+        cumulative = 0.0
+        for i in range(len(points) - 1):
+            length_m = haversine_distance(
+                points[i].latitude, points[i].longitude,
+                points[i + 1].latitude, points[i + 1].longitude,
+            )
+            path = PIDSMapPath(
+                id=uuid.uuid4(),
+                zone_id=zone.id,
+                path_name=f"Segment {i + 1}",
+                start_point_id=points[i].id,
+                end_point_id=points[i + 1].id,
+                sequence_no=i + 1,
+                is_enabled=True,
+                path_length_m=length_m,
+                cumulative_start_m=cumulative,
+                cumulative_end_m=cumulative + length_m,
+            )
+            self.db.add(path)
+            cumulative += length_m
+
+        zone.total_points = len(points)
+        zone.total_paths = max(0, len(points) - 1)
+        zone.total_length_m = cumulative
+
+    async def create_zone_directly(
+        self,
+        asset_id: uuid.UUID,
+        zone_number: int,
+        start_lat: float, start_lon: float,
+        end_lat: float, end_lon: float,
+        mid_points: list[tuple[float, float]],
+    ) -> PIDSMapZone:
+        meta = await self._get_or_create_manual_meta(asset_id)
+
+        existing = (
+            await self.db.execute(
+                select(PIDSMapZone).where(
+                    PIDSMapZone.meta_id == meta.id,
+                    PIDSMapZone.zone_number == zone_number,
+                )
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            raise ValueError(f"Zone {zone_number} already exists for this asset.")
+
+        zone = PIDSMapZone(
+            id=uuid.uuid4(),
+            meta_id=meta.id,
+            zone_number=zone_number,
+            name=f"Zone {zone_number}",
+        )
+        self.db.add(zone)
+        await self.db.flush()
+
+        self._build_zone_geometry(zone, (start_lat, start_lon), (end_lat, end_lon), mid_points)
+
+        await self.db.commit()
+        # await self.db.refresh(zone)
+        # return zone
+        return await self._get_zone_full(zone.id)
+
+    async def _get_zone_full(self, zone_id: uuid.UUID) -> PIDSMapZone:
+        zone = (
+            await self.db.execute(
+                select(PIDSMapZone)
+                .where(PIDSMapZone.id == zone_id)
+                # .options(selectinload(PIDSMapZone.points), selectinload(PIDSMapZone.paths))
+                .options(
+                    selectinload(PIDSMapZone.points),
+                    selectinload(PIDSMapZone.paths).selectinload(PIDSMapPath.start_point),
+                    selectinload(PIDSMapZone.paths).selectinload(PIDSMapPath.end_point),
+                )
+            )
+        ).scalar_one()
+        return zone
+    # async def get_zones_for_asset(self, asset_id: uuid.UUID) -> list[PIDSMapZone]:
+    #     meta = (
+    async def get_zones_for_asset(self, asset_id: uuid.UUID) -> list[PIDSMapZone]:
+        asset = await self.db.get(Asset, asset_id)
+        if asset is not None:
+            await self.try_link_pending_zones(asset)
+
+        meta = (
+            await self.db.execute(
+                select(PIDSZoneUploadMeta).where(
+                    PIDSZoneUploadMeta.asset_id == asset_id,
+                    PIDSZoneUploadMeta.is_active == True,  # noqa: E712
+                )
+            )
+        ).scalar_one_or_none()
+        if meta is None:
+            return []
+        rows = (
+            await self.db.execute(
+                select(PIDSMapZone)
+                .where(PIDSMapZone.meta_id == meta.id)
+                # .options(selectinload(PIDSMapZone.points), selectinload(PIDSMapZone.paths))
+                .options(
+                    selectinload(PIDSMapZone.points),
+                    selectinload(PIDSMapZone.paths).selectinload(PIDSMapPath.start_point),
+                    selectinload(PIDSMapZone.paths).selectinload(PIDSMapPath.end_point),
+                )
+                .order_by(PIDSMapZone.zone_number)
+            )
+        ).scalars().all()
+        return rows
+
+    async def add_zone_point(self, zone_id: uuid.UUID, lat: float, lon: float) -> PIDSMapZone:
+        zone = (
+            await self.db.execute(
+                select(PIDSMapZone)
+                .where(PIDSMapZone.id == zone_id)
+                .options(selectinload(PIDSMapZone.points))
+            )
+        ).scalar_one_or_none()
+        if zone is None:
+            raise ValueError("Zone not found.")
+
+        existing_points = sorted(zone.points, key=lambda p: p.point_number)
+        coords = [(p.latitude, p.longitude) for p in existing_points]
+
+        # Cheapest-insertion: find the edge where inserting adds least distance
+        best_index = 1
+        best_added_cost = None
+        for i in range(len(coords) - 1):
+            a, b = coords[i], coords[i + 1]
+            existing = haversine_distance(a[0], a[1], b[0], b[1])
+            via_new = haversine_distance(a[0], a[1], lat, lon) + haversine_distance(lat, lon, b[0], b[1])
+            added = via_new - existing
+            if best_added_cost is None or added < best_added_cost:
+                best_added_cost = added
+                best_index = i + 1
+
+        coords.insert(best_index, (lat, lon))
+
+        await self._rebuild_zone_from_coords(zone, coords)
+        await self.db.commit()
+        # await self.db.refresh(zone)
+        # return zone
+        return await self._get_zone_full(zone.id)
+
+
+    async def update_zone_point(self, point_id: uuid.UUID, lat: float, lon: float) -> PIDSMapZone:
+        point = await self.db.get(PIDSMapPoint, point_id)
+        if point is None:
+            raise ValueError("Point not found.")
+        zone = (
+            await self.db.execute(
+                select(PIDSMapZone)
+                .where(PIDSMapZone.id == point.zone_id)
+                .options(selectinload(PIDSMapZone.points))
+            )
+        ).scalar_one_or_none()
+
+        point.latitude = lat
+        point.longitude = lon
+        await self.db.flush()
+
+        coords = [(p.latitude, p.longitude) for p in sorted(zone.points, key=lambda p: p.point_number)]
+        await self._rebuild_zone_from_coords(zone, coords)
+        await self.db.commit()
+        # await self.db.refresh(zone)
+        # return zone
+        return await self._get_zone_full(zone.id)
+
+    async def delete_zone_point(self, point_id: uuid.UUID) -> PIDSMapZone:
+        point = await self.db.get(PIDSMapPoint, point_id)
+        if point is None:
+            raise ValueError("Point not found.")
+        zone = (
+            await self.db.execute(
+                select(PIDSMapZone)
+                .where(PIDSMapZone.id == point.zone_id)
+                .options(selectinload(PIDSMapZone.points))
+            )
+        ).scalar_one_or_none()
+
+        ordered = sorted(zone.points, key=lambda p: p.point_number)
+        if len(ordered) <= 2:
+            raise ValueError("Cannot delete - a zone must keep at least a start and an end point.")
+        if point.id == ordered[0].id or point.id == ordered[-1].id:
+            raise ValueError("Cannot delete the start or end point. Edit its coordinates instead.")
+
+        coords = [(p.latitude, p.longitude) for p in ordered if p.id != point.id]
+        await self._rebuild_zone_from_coords(zone, coords)
+        await self.db.commit()
+        # await self.db.refresh(zone)
+        # return zone
+        return await self._get_zone_full(zone.id)
+
+    async def _rebuild_zone_from_coords(self, zone: PIDSMapZone, coords: list[tuple[float, float]]) -> None:
+        """Wipe this zone's points/paths and rebuild them from a flat coordinate list."""
+        await self.db.execute(delete(PIDSMapPath).where(PIDSMapPath.zone_id == zone.id))
+        await self.db.execute(delete(PIDSMapPoint).where(PIDSMapPoint.zone_id == zone.id))
+        await self.db.flush()
+        start, end = coords[0], coords[-1]
+        mids = coords[1:-1]
+        self._build_zone_geometry(zone, start, end, mids)
+
+    async def delete_zone(self, zone_id: uuid.UUID) -> bool:
+        zone = await self.db.get(PIDSMapZone, zone_id)
+        if zone is None:
+            return False
+        await self.db.delete(zone)
+        await self.db.commit()
+        return True
+
+    # ── Bulk name-matched sync (mirrors sync_fence_paths_from_file) ──
+
+    async def sync_zones_from_file(self, file_bytes: bytes, filename: str) -> PIDSZoneSyncResult:
+        """
+        Expected columns per row: device_name, zone_number, start_lat, start_lon,
+        end_lat, end_lon, mid_points ("lat1,lon1; lat2,lon2").
+        Matches rows to Assets by device_name == Asset.name.
+        """
+        wb = openpyxl.load_workbook(BytesIO(file_bytes), data_only=True)
+        ws = wb.active
+        rows = list(ws.iter_rows(values_only=True))
+        headers = [str(h).strip().lower() if h else "" for h in rows[0]]
+
+        def col(name: str, row: tuple) -> Any:
+            try:
+                return row[headers.index(name)]
+            except (ValueError, IndexError):
+                return None
+
+        matched: list[str] = []
+        unmatched: list[str] = []
+
+        for row in rows[1:]:
+            if all(c is None for c in row):
+                continue
+            device_name = str(col("device_name", row) or "").strip()
+            if not device_name:
+                continue
+
+            try:
+                zone_number = int(col("zone_number", row))
+                start_lat = float(col("start_lat", row))
+                start_lon = float(col("start_lon", row))
+                end_lat = float(col("end_lat", row))
+                end_lon = float(col("end_lon", row))
+            except (TypeError, ValueError):
+                unmatched.append(device_name)
+                continue
+
+            mid_raw = col("mid_points", row)
+            mid_points: list[tuple[float, float]] = []
+            if mid_raw:
+                for chunk in str(mid_raw).split(";"):
+                    parts = chunk.strip().split(",")
+                    if len(parts) == 2:
+                        try:
+                            mid_points.append((float(parts[0]), float(parts[1])))
+                        except ValueError:
+                            pass
+
+            asset = (
+                await self.db.execute(select(Asset).where(Asset.name == device_name))
+            ).scalar_one_or_none()
+
+            if asset is None:
+                pending = PIDSPendingZoneUpload(
+                    id=uuid.uuid4(),
+                    device_name=device_name,
+                    zone_number=zone_number,
+                    start_lat=start_lat, start_lon=start_lon,
+                    end_lat=end_lat, end_lon=end_lon,
+                    mid_points=[list(p) for p in mid_points],
+                )
+                self.db.add(pending)
+                unmatched.append(device_name)
+                continue
+
+            try:
+                await self.create_zone_directly(
+                    asset.id, zone_number, start_lat, start_lon, end_lat, end_lon, mid_points,
+                )
+            except ValueError:
+                pass  # zone already existed for this asset/number — leave as-is
+            matched.append(device_name)
+
+        await self.db.commit()
+        return PIDSZoneSyncResult(matched=matched, unmatched=unmatched)
+
+    async def try_link_pending_zones(self, asset: Asset) -> None:
+        pending_rows = (
+            await self.db.execute(
+                select(PIDSPendingZoneUpload).where(PIDSPendingZoneUpload.device_name == asset.name)
+            )
+        ).scalars().all()
+
+        for pending in pending_rows:
+            mid_points = [(p[0], p[1]) for p in pending.mid_points]
+            try:
+                await self.create_zone_directly(
+                    asset.id, pending.zone_number,
+                    pending.start_lat, pending.start_lon,
+                    pending.end_lat, pending.end_lon,
+                    mid_points,
+                )
+            except ValueError:
+                pass
+            await self.db.delete(pending)
+
+        if pending_rows:
+            await self.db.commit()
+
+    async def list_pending_zone_uploads(self) -> list[PIDSPendingZoneUpload]:
+        rows = await self.db.execute(select(PIDSPendingZoneUpload))
+        return rows.scalars().all()
+
+    async def delete_pending_zone_upload(self, pending_id: uuid.UUID) -> bool:
+        pending = await self.db.get(PIDSPendingZoneUpload, pending_id)
+        if pending is None:
+            return False
+        await self.db.delete(pending)
+        await self.db.commit()
+        return True

@@ -170,6 +170,7 @@ app.add_middleware(
     allow_origins=settings.BACKEND_CORS_ORIGINS,
     allow_origin_regex=settings.BACKEND_CORS_ORIGIN_REGEX,
     allow_credentials=True,
+    # allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -815,14 +816,14 @@ async def startup_services() -> None:
     #     print(f"[STARTUP] Application will continue without database - some features may be unavailable")
 
     # ── Step 3: seed Jammer EW defaults ──────────────────────────────────────
-    from app.database import AsyncSessionLocal
-    from app.services.jammer_ew_service import seed_jammer_ew_defaults
+    # from app.database import AsyncSessionLocal
+    # from app.services.jammer_ew_service import seed_jammer_ew_defaults
 
-    try:
-        async with AsyncSessionLocal() as _seed_db:
-            await seed_jammer_ew_defaults(_seed_db)
-    except Exception as exc:
-        print(f"[STARTUP] seed_jammer_ew_defaults failed (non-fatal): {exc}")
+    # try:
+    #     async with AsyncSessionLocal() as _seed_db:
+    #         await seed_jammer_ew_defaults(_seed_db)
+    # except Exception as exc:
+    #     print(f"[STARTUP] seed_jammer_ew_defaults failed (non-fatal): {exc}")
 
 
     try :
@@ -866,11 +867,11 @@ async def startup_services() -> None:
 
 
     # async with AsyncSessionLocal() as session:
-    #     service = CameraService(session)
+        # service = CameraService(session)
 
-    #     result = await perform_camera_sync(service)
+        # result = await perform_camera_sync(service)
 
-    #     print("Initial camera sync:", result)
+        # print("Initial camera sync:", result)
 
     from app.services.electric_fence_poller import electric_fence_poll_loop
     

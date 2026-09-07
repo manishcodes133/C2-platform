@@ -52,7 +52,22 @@ class Settings(BaseSettings):
         "http://0.0.0.0:3000",
         "http://localhost:3000",
         "http://localhost:5173",
+        "http://100.84.122.69:3000",
+        
     ]
+    # BACKEND_CORS_ORIGINS: List[str] = ["*",
+    #                                 "http://100.84.122.69:3000",
+    #                                  "http://0.0.0.0:3000",
+    #      "http://localhost:3000", ]
+
+    # BACKEND_CORS_ORIGINS: List[str] = [
+    #     "*",
+    #     "http://100.84.122.69:3000",
+    #     "http://0.0.0.0:3000",
+    #     "http://localhost:3000",
+    #     "http://localhost:8000",
+    # ]
+
     BACKEND_CORS_ORIGIN_REGEX: str = (
         r"^https?://("
         r"localhost"
