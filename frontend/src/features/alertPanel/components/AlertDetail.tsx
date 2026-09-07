@@ -706,7 +706,7 @@ function Meta({
   ui: ReturnType<typeof getUI>;
 }) {
   return (
-    <div style={metaItem}>
+    <div style={metaItem(ui)} title={`${label}: ${value}`}>
       <div style={metaLabel(ui)}>{label}</div>
       <div style={{ ...metaValue(ui), color: color || ui.text }}>{value}</div>
     </div>
@@ -741,10 +741,10 @@ const emptyState: CSSProperties = {
 
 const alertHeader = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   display: "grid",
-  gridTemplateColumns: "54px minmax(0, 1fr)",
+  gridTemplateColumns: "44px minmax(0, 1fr)",
   alignItems: "center",
-  gap: 14,
-  padding: "14px 16px",
+  gap: 12,
+  padding: "12px 20px",
   borderBottom: `1px solid ${ui.borderSoft}`,
   flexShrink: 0,
 });
@@ -755,66 +755,59 @@ const pageHeader = (
   display: "flex",
   justifyContent: "space-between",
   alignItems: "center",
-
-  padding: "18px 22px",
-
+  padding: "14px 20px",
   borderBottom: `1px solid ${ui.borderSoft}`,
-
   background: ui.isDark
     ? "linear-gradient(90deg, rgba(2,12,27,.98), rgba(15,23,42,.94))"
     : "linear-gradient(90deg,#ffffff,#f8fafc)",
-
   flexShrink: 0,
 });
 
 const pageTitle = (
   ui: ReturnType<typeof getUI>
 ): CSSProperties => ({
-  fontSize: 24,
+  fontSize: 18,
   fontWeight: 800,
-  letterSpacing: "0.08em",
+  letterSpacing: "0.06em",
   color: ui.text,
   textTransform: "uppercase",
+  margin: 0,
+  lineHeight: 1.2,
 });
 
 const pageSubtitle = (
   ui: ReturnType<typeof getUI>
 ): CSSProperties => ({
-  marginTop: 4,
-  fontSize: 13,
+  marginTop: 3,
+  fontSize: 12,
   color: ui.muted,
+  lineHeight: 1.2,
 });
 
 const pageBadge = (
   ui: ReturnType<typeof getUI>
 ): CSSProperties => ({
-  padding: "8px 16px",
-
+  padding: "6px 14px",
   borderRadius: 999,
-
   background: "rgba(14,165,233,.12)",
-
   border: `1px solid ${ui.accent}`,
-
   color: ui.accent,
-
-  fontWeight: 700,
-
-  fontSize: 12,
-
-  letterSpacing: ".08em",
+  fontWeight: 800,
+  fontSize: 11,
+  letterSpacing: ".06em",
+  lineHeight: 1,
 });
 
 const alertIconBox: CSSProperties = {
-  width: 46,
-  height: 46,
+  width: 44,
+  height: 44,
   borderRadius: 8,
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
   background: "rgba(239,68,68,0.13)",
   color: "#ef4444",
-  fontSize: 28,
+  fontSize: 24,
 };
 
 const alertMainInfo: CSSProperties = { minWidth: 0 };
@@ -828,61 +821,80 @@ const titleRow: CSSProperties = {
 const title = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   margin: 0,
   color: ui.text,
-  fontSize: 20,
-  fontWeight: 900,
+  fontSize: 17,
+  fontWeight: 800,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
+  lineHeight: 1.2,
 });
 
 const severityBadge: CSSProperties = {
   color: "#ef4444",
   border: "1px solid rgba(239,68,68,0.6)",
   background: "rgba(239,68,68,0.12)",
-  borderRadius: 5,
-  padding: "4px 10px",
-  fontSize: 11,
+  borderRadius: 4,
+  padding: "3px 8px",
+  fontSize: 10.5,
   fontWeight: 900,
+  lineHeight: 1,
 };
 
 const subText = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   color: ui.muted,
-  fontSize: 12,
-  marginTop: 5,
+  fontSize: 11.5,
+  marginTop: 3,
+  lineHeight: 1.2,
 });
 
 const summaryGrid = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   display: "grid",
   gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
-  gap: 12,
-  padding: "12px 16px",
+  gap: 8,
+  padding: "12px 20px",
   borderBottom: `1px solid ${ui.borderSoft}`,
+  background: ui.isDark ? "rgba(15,23,42,0.35)" : "rgba(241,245,249,0.45)",
   flexShrink: 0,
 });
 
-const metaItem: CSSProperties = { minWidth: 0 };
+const metaItem = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  minWidth: 0,
+  padding: "7px 10px",
+  borderRadius: 6,
+  background: ui.isDark ? "rgba(255,255,255,0.03)" : "#ffffff",
+  border: `1px solid ${ui.borderSoft}`,
+  display: "flex",
+  flexDirection: "column",
+  justifyContent: "center",
+});
 
 const metaLabel = (ui: ReturnType<typeof getUI>): CSSProperties => ({
-  color: ui.muted2,
-  fontSize: 10,
+  color: ui.muted,
+  fontSize: 9,
   fontWeight: 800,
-  marginBottom: 4,
+  letterSpacing: "0.5px",
+  textTransform: "uppercase",
+  marginBottom: 3,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
 });
 
 const metaValue = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   color: ui.text,
-  fontSize: 12,
-  fontWeight: 900,
+  fontSize: 11.5,
+  fontWeight: 800,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
+  lineHeight: 1.2,
 });
 
 const contentPanel: CSSProperties = {
   flex: 1,
   minHeight: 0,
   overflow: "hidden",
-  padding: 12,
+  padding: "14px 20px",
   display: "flex",
   flexDirection: "column",
 };
@@ -892,11 +904,12 @@ const sopHeader = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   gridTemplateColumns: "minmax(0, 1fr) 210px",
   alignItems: "center",
   gap: 16,
-  padding: "12px",
+  padding: "10px 14px",
   borderRadius: 8,
   background: ui.panel,
   border: `1px solid ${ui.borderSoft}`,
   flexShrink: 0,
+  marginBottom: 12,
 });
 
 const sopLabel = (ui: ReturnType<typeof getUI>): CSSProperties => ({
@@ -928,9 +941,9 @@ const progressTop = (ui: ReturnType<typeof getUI>): CSSProperties => ({
 });
 
 const progressTrack: CSSProperties = {
-  height: 7,
+  height: 6,
   background: "rgba(148,163,184,0.18)",
-  borderRadius: 20,
+  borderRadius: 10,
   overflow: "hidden",
 };
 
@@ -938,30 +951,40 @@ const progressFill = (value: number): CSSProperties => ({
   width: `${value}%`,
   height: "100%",
   background: "linear-gradient(90deg, #0284c7, #38bdf8)",
-  borderRadius: 20,
+  borderRadius: 10,
   transition: "width 0.25s ease",
 });
 
 const gateBox = (ui: ReturnType<typeof getUI>): CSSProperties => ({
-  marginTop: 16,
-  padding: 24,
+  margin: "24px auto",
+  maxWidth: 480,
+  width: "100%",
+  padding: "24px 20px",
   borderRadius: 10,
   background: ui.panelSoft,
   border: `1px solid ${ui.border}`,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
   textAlign: "center",
+  boxSizing: "border-box",
 });
 
 const gateTitle = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   color: ui.accent,
-  fontSize: 18,
+  fontSize: 17,
   fontWeight: 900,
   margin: 0,
+  lineHeight: 1.2,
 });
 
 const gateText = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   color: ui.muted,
-  fontSize: 13,
+  fontSize: 12.5,
   margin: "8px 0 18px",
+  maxWidth: 380,
+  lineHeight: 1.4,
 });
 
 const timeline: CSSProperties = {
@@ -1145,15 +1168,21 @@ const actionsRow: CSSProperties = {
 };
 
 const primaryBtn: CSSProperties = {
-  height: 38,
+  height: 40,
   borderRadius: 6,
   border: "1px solid rgba(14,165,233,0.65)",
   background: "linear-gradient(135deg, #0284c7, #1d4ed8)",
   color: "#e0f2fe",
-  fontSize: 12,
-  fontWeight: 900,
+  fontSize: 12.5,
+  fontWeight: 800,
+  letterSpacing: "0.4px",
   cursor: "pointer",
-  padding: "0 16px",
+  padding: "0 24px",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 6,
+  transition: "all 0.2s ease",
 };
 
 const secondaryBtn = (ui: ReturnType<typeof getUI>): CSSProperties => ({

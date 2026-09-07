@@ -360,8 +360,10 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
               <div style={mainText(ui)}>{assignedTo}</div>
             </div>
 
-            <div style={onlineBadge}>ONLINE</div>
-            <div style={userIcon(ui)}>👤</div>
+            <div style={assignRight}>
+              <div style={onlineBadge}>ONLINE</div>
+              <div style={userIcon(ui)}>👤</div>
+            </div>
           </div>
 
           <div style={actionRow}>
@@ -513,8 +515,6 @@ function formatTimer(seconds: number) {
 
 const rightPanelShell = (ui: ReturnType<typeof getUI>) => ({
   width: "100%",
-  minWidth: 320,
-  maxWidth: 380,
   height: "100%",
   minHeight: 0,
   display: "flex",
@@ -531,8 +531,8 @@ const rightPanelScroll = {
   overflowX: "hidden" as const,
   display: "flex",
   flexDirection: "column" as const,
-  gap: 14,
-  padding: "0 8px 8px 0",
+  gap: 12,
+  padding: "0 4px 8px 0",
   boxSizing: "border-box" as const,
 };
 
@@ -541,7 +541,7 @@ const card = (ui: ReturnType<typeof getUI>) => ({
   boxSizing: "border-box" as const,
   background: ui.cardBg,
   border: `1px solid ${ui.border}`,
-  borderRadius: 10,
+  borderRadius: 12,
   padding: 14,
   boxShadow: ui.shadow,
 });
@@ -549,27 +549,28 @@ const card = (ui: ReturnType<typeof getUI>) => ({
 const header = (ui: ReturnType<typeof getUI>) => ({
   display: "flex",
   alignItems: "center",
-  gap: 10,
+  gap: 8,
   color: ui.accent,
-  fontSize: 13,
+  fontSize: 12.5,
   fontWeight: 800,
-  letterSpacing: "1px",
-  marginBottom: 14,
+  letterSpacing: "0.8px",
+  marginBottom: 12,
   whiteSpace: "nowrap" as const,
 });
 
 const headerGlow = (ui: ReturnType<typeof getUI>) => ({
-  width: 4,
-  height: 16,
+  width: 3.5,
+  height: 14,
   background: ui.accent,
-  boxShadow: `0 0 12px ${ui.accent}`,
+  boxShadow: `0 0 10px ${ui.accent}`,
+  borderRadius: 2,
 });
 
 const statusHeader = {
   display: "flex",
   justifyContent: "space-between",
-  alignItems: "center",
-  marginBottom: 10,
+  alignItems: "flex-end",
+  marginBottom: 8,
 };
 
 const statusTitle = (status: AlertStatus) => {
@@ -583,21 +584,23 @@ const statusTitle = (status: AlertStatus) => {
 
   return {
     color: colorMap[status],
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: 900,
-    marginTop: 4,
+    marginTop: 2,
+    lineHeight: 1.2,
   };
 };
 
 const progressText = (ui: ReturnType<typeof getUI>) => ({
   color: ui.accent,
-  fontSize: 18,
+  fontSize: 16,
   fontWeight: 900,
+  lineHeight: 1.2,
 });
 
 const progressTrack = {
-  height: 7,
-  borderRadius: 20,
+  height: 6,
+  borderRadius: 10,
   background: "rgba(148,163,184,0.18)",
   overflow: "hidden",
 };
@@ -605,7 +608,7 @@ const progressTrack = {
 const progressFill = (value: number) => ({
   width: `${value}%`,
   height: "100%",
-  borderRadius: 20,
+  borderRadius: 10,
   background: "linear-gradient(90deg, #0284c7, #38bdf8)",
   transition: "width 0.3s ease",
 });
@@ -613,7 +616,7 @@ const progressFill = (value: number) => ({
 const controlGrid = {
   display: "grid",
   gridTemplateColumns: "1fr 1fr",
-  gap: 10,
+  gap: 8,
 };
 
 const controlBtn = (
@@ -646,84 +649,110 @@ const controlBtn = (
 
   return {
     width: "100%",
-    minHeight: 48,
-    borderRadius: 7,
+    height: 44,
+    borderRadius: 6,
     border: `1px solid ${disabled ? ui.borderSoft : colors[type].border}`,
     background: disabled ? ui.disabledBg : colors[type].bg,
     color: disabled ? ui.disabledText : colors[type].color,
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: 800,
     cursor: disabled ? "not-allowed" : "pointer",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    textAlign: "center" as const,
     whiteSpace: "normal" as const,
-    lineHeight: 1.2,
-    padding: "8px 6px",
+    lineHeight: 1.15,
+    padding: "0 6px",
     boxSizing: "border-box" as const,
-    opacity: disabled ? 0.7 : 1,
+    opacity: disabled ? 0.65 : 1,
+    letterSpacing: "0.3px",
   };
 };
 
 const assignTop = {
-  display: "grid",
-  gridTemplateColumns: "1fr auto auto",
+  display: "flex",
   alignItems: "center",
-  gap: 12,
-  marginBottom: 14,
+  justifyContent: "space-between",
+  marginBottom: 10,
+  padding: "8px 10px",
+  borderRadius: 6,
+  background: "rgba(148,163,184,0.06)",
+  border: "1px solid rgba(148,163,184,0.12)",
+};
+
+const assignRight = {
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
 };
 
 const muted = (ui: ReturnType<typeof getUI>) => ({
   color: ui.muted,
-  fontSize: 11,
+  fontSize: 10,
+  fontWeight: 700,
+  textTransform: "uppercase" as const,
+  letterSpacing: "0.5px",
 });
 
 const mainText = (ui: ReturnType<typeof getUI>) => ({
   color: ui.text,
   fontSize: 13,
-  fontWeight: 700,
+  fontWeight: 800,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap" as const,
+  marginTop: 2,
+  lineHeight: 1.2,
 });
 
 const onlineBadge = {
   color: "#22c55e",
   background: "rgba(34,197,94,0.15)",
   border: "1px solid rgba(34,197,94,0.25)",
-  borderRadius: 6,
-  padding: "4px 10px",
-  fontSize: 11,
+  borderRadius: 4,
+  padding: "3px 8px",
+  fontSize: 10,
   fontWeight: 800,
   whiteSpace: "nowrap" as const,
+  lineHeight: 1,
 };
 
 const userIcon = (ui: ReturnType<typeof getUI>) => ({
-  width: 36,
-  height: 36,
+  width: 28,
+  height: 28,
   borderRadius: "50%",
   border: `1px solid ${ui.border}`,
   color: ui.text,
-  background: ui.isDark ? "transparent" : "#ffffff",
+  background: ui.isDark ? "rgba(255,255,255,0.05)" : "#ffffff",
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
+  fontSize: 13,
   flexShrink: 0,
 });
 
 const actionRow = {
   display: "grid",
   gridTemplateColumns: "1fr 1fr",
-  gap: 10,
+  gap: 8,
 };
 
 const secondaryBtn = (ui: ReturnType<typeof getUI>) => ({
   width: "100%",
-  height: 40,
+  height: 36,
   borderRadius: 6,
   border: `1px solid ${ui.borderSoft}`,
   background: ui.secondaryBg,
   color: ui.textSoft,
-  fontSize: 12,
+  fontSize: 11,
   fontWeight: 800,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 6,
   cursor: "pointer",
+  transition: "all 0.15s ease",
 });
 
 const escalationRow = (ui: ReturnType<typeof getUI>) => ({
