@@ -3729,8 +3729,6 @@ const handleMapLocationSelect = (
         <div
           className="asset-filter-scroll"
           style={{
-            maxHeight: 350,
-            overflowY: "auto",
             padding:
               "4px 14px 15px",
           }}

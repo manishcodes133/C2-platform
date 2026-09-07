@@ -68,7 +68,7 @@ export default function AssetDetailsPanel({
 }: Props) {
   const { theme } = useTheme();
 
-  const [detailsVisible, setDetailsVisible] = useState(true);
+  const [detailsVisible, setDetailsVisible] = useState(false);
   const [panelOpen, setPanelOpen] = useState(true);
   const [assetListVisible, setAssetListVisible] = useState(true);
   const [isFiltersMinimized, setIsFiltersMinimized] = useState(false);
@@ -95,7 +95,7 @@ export default function AssetDetailsPanel({
   ============================================================ */
 
   const selectedAsset = useMemo(() => {
-    if (visibleAssets.length === 0) {
+    if (!selectedAssetId || visibleAssets.length === 0) {
       return null;
     }
 
@@ -104,7 +104,7 @@ export default function AssetDetailsPanel({
         String(asset?.id) === String(selectedAssetId),
     );
 
-    return matchingAsset ?? visibleAssets[0];
+    return matchingAsset ?? null;
   }, [visibleAssets, selectedAssetId]);
 
   /* ============================================================
@@ -124,24 +124,18 @@ export default function AssetDetailsPanel({
   ============================================================ */
 
   useEffect(() => {
-    if (visibleAssets.length === 0) {
+    if (!selectedAssetId) {
       return;
     }
 
     const selectedStillVisible = visibleAssets.some(
-      (asset) =>
-        String(asset?.id) === String(selectedAssetId),
+      (asset) => String(asset?.id) === String(selectedAssetId)
     );
 
-    if (!selectedStillVisible && selectedAsset?.id != null) {
-      setSelectedAssetId(String(selectedAsset.id));
+    if (!selectedStillVisible) {
+      setSelectedAssetId(null as any);
     }
-  }, [
-    visibleAssets,
-    selectedAssetId,
-    selectedAsset,
-    setSelectedAssetId,
-  ]);
+  }, [visibleAssets, selectedAssetId, setSelectedAssetId]);
 
   /* ============================================================
      NODE HEALTH
@@ -190,6 +184,7 @@ export default function AssetDetailsPanel({
 
   useEffect(() => {
     if (!selectedAsset) {
+      setDetailsVisible(false);
       return;
     }
 
@@ -384,6 +379,17 @@ export default function AssetDetailsPanel({
         `}
       </style>
 
+      <div
+        className="asset-details-scroll"
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: "auto",
+          overflowX: "hidden",
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
       {/* ========================================================
           HEADER
       ======================================================== */}
@@ -981,20 +987,8 @@ export default function AssetDetailsPanel({
       ================================================== */}
 
             <div
-              className="asset-list-scroll"
               style={{
-                flex: 1,
-
-                minHeight: 0,
-
-                maxHeight: "100%",
-
-                overflowY: "auto",
-
-                overflowX: "hidden",
-
                 display: "flex",
-
                 flexDirection: "column",
 
                 gap: 10,
@@ -1311,6 +1305,7 @@ export default function AssetDetailsPanel({
             </div>
           </>
         )}
+      </div>
       </div>
 
       {/* ========================================================

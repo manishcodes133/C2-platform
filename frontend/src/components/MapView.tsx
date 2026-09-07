@@ -78,6 +78,7 @@ import {
   toQuadKey,
 } from "./mapViewUtils";
 import MapOverlaysPanel from "./MapOverlaysPanel";
+import MapFlyTo from "./MapFlyTo";
 import {
   Save,
   RotateCcw,
@@ -192,6 +193,8 @@ type Props = {
   children?: React.ReactNode;
   filterProps?: any;
   hideToolbar?: boolean;
+  isDfIntelligence?: boolean;
+  isFullscreen?: boolean;
 };
 
 export type JammerControlConfig = {
@@ -255,8 +258,7 @@ function MapCenterController({
       ? `${focusLocation.lat},${focusLocation.lng},${focusLocation.zoom ?? ""}`
       : null;
     if (focusKey && focusKey !== prevFocusRef.current) {
-      userInteractedRef.current = false;
-      lastTargetKeyRef.current = null;
+      userInteractedRef.current = true; // User triggered manual fly-to, disable auto-centering
       prevFocusRef.current = focusKey;
     }
   }, [focusLocation]);
@@ -387,15 +389,15 @@ function MapLocationClickHandler({
   setRadius,
   filterProps,
 }: {
-  setLatitude: React.Dispatch<
+  setLatitude?: React.Dispatch<
     React.SetStateAction<string>
   >;
 
-  setLongitude: React.Dispatch<
+  setLongitude?: React.Dispatch<
     React.SetStateAction<string>
   >;
 
-  setRadius: React.Dispatch<
+  setRadius?: React.Dispatch<
     React.SetStateAction<string>
   >;
   filterProps?: any;
@@ -406,16 +408,18 @@ function MapLocationClickHandler({
       const lng = event.latlng.lng;
 
       // Automatically fill coordinates
-      setLatitude(lat.toFixed(6));
-      setLongitude(lng.toFixed(6));
+      if (setLatitude) setLatitude(lat.toFixed(6));
+      if (setLongitude) setLongitude(lng.toFixed(6));
 
       // Default radius = 5 KM only when empty
-      setRadius((currentRadius) =>
-        currentRadius.trim() === ""
-          ? "5"
-          : currentRadius
-      );
-      
+      if (setRadius) {
+        setRadius((currentRadius) =>
+          currentRadius.trim() === ""
+            ? "5"
+            : currentRadius
+        );
+      }
+
       if (filterProps?.onMapClick) {
         filterProps.onMapClick(lat, lng);
       }
@@ -1544,9 +1548,12 @@ export default function MapView({
   children,
   hideToolbar = false,
   filterProps,
+  isDfIntelligence = false,
+  selectedAssetId,
+  isFullscreen = false,
 }: Props) {
 
-const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
+  const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
   const { latestBySystem: globalLatestBySystem, filteredLatestBySystem, systemIds, selectedSystems } = useDFContext();
   const latestBySystem = isDfIntelligence ? filteredLatestBySystem : globalLatestBySystem;
   const [isDark, setIsDark] = useState(false);
@@ -1593,28 +1600,28 @@ const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
 
 
 
-const handleAssetClick = useCallback((asset: any) => {
-  if (!asset) {
-    return;
-  }
+  const handleAssetClick = useCallback((asset: any) => {
+    if (!asset) {
+      return;
+    }
 
-  const latitude = Number(asset.latitude);
-  const longitude = Number(asset.longitude);
+    const latitude = Number(asset.latitude);
+    const longitude = Number(asset.longitude);
 
-  if (
-    !Number.isFinite(latitude) ||
-    !Number.isFinite(longitude)
-  ) {
-    setSelectedAsset(asset);
-    return;
-  }
+    if (
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude)
+    ) {
+      setSelectedAsset(asset);
+      return;
+    }
 
-  setSelectedAsset({
-    ...asset,
-    latitude,
-    longitude,
-  });
-}, []);
+    setSelectedAsset({
+      ...asset,
+      latitude,
+      longitude,
+    });
+  }, []);
 
 
 
@@ -2441,7 +2448,7 @@ const handleAssetClick = useCallback((asset: any) => {
 
   const visibleAssets = assets ?? [];
 
-  
+
 
   const setJammerControlField = useCallback(
     (assetId: string, field: keyof JammerPopupControlState, value: string) => {
@@ -2809,26 +2816,23 @@ const handleAssetClick = useCallback((asset: any) => {
   }, [mapZoom]);
   const mapCenter: [number, number] = useMemo(
     () =>
-    // If parent requested a focus location, prefer that
-    (focusLocation ? [focusLocation.lat, focusLocation.lng] as [number, number] :
-      (triangulationCentroid
-        ? triangulationCentroid
-        : hasAlertMarkers
-          ? [
-            alertMarkers[0].latitude as number,
-            alertMarkers[0].longitude as number,
-          ]
-          : hasAssets
-            ? [visibleAssets[0].latitude, visibleAssets[0].longitude]
-            : hasSignals
-              ? [signals[0].latitude, signals[0].longitude]
-              : hasHeatCells
-                ? [heatCells[0].latitude_bucket, heatCells[0].longitude_bucket]
-                : hasCoverage
-                  ? [coveragePoints[0].latitude, coveragePoints[0].longitude]
-                  : defaultCenter)),
+    (triangulationCentroid
+      ? triangulationCentroid
+      : hasAlertMarkers
+        ? [
+          alertMarkers[0].latitude as number,
+          alertMarkers[0].longitude as number,
+        ]
+        : hasAssets
+          ? [visibleAssets[0].latitude, visibleAssets[0].longitude]
+          : hasSignals
+            ? [signals[0].latitude, signals[0].longitude]
+            : hasHeatCells
+              ? [heatCells[0].latitude_bucket, heatCells[0].longitude_bucket]
+              : hasCoverage
+                ? [coveragePoints[0].latitude, coveragePoints[0].longitude]
+                : defaultCenter),
     [
-      focusLocation,
       triangulationCentroid,
       hasAlertMarkers,
       hasAssets,
@@ -3479,13 +3483,15 @@ const handleAssetClick = useCallback((asset: any) => {
         style={{ height: "100%", width: "100%" }}
       >
 
-          <MapLocationClickHandler
-    setLatitude={setLatitude}
-    setLongitude={setLongitude}
-    setRadius={setRadius}
-  />
+        <MapLocationClickHandler
+          setLatitude={filterProps?.setLatitude}
+          setLongitude={filterProps?.setLongitude}
+          setRadius={filterProps?.setRadius}
+          filterProps={filterProps}
+        />
 
-<MapFlyTo location={focusLocation} />
+        <AutoPositionActiveAssets assets={visibleAssets} />
+        <MapFlyTo location={focusLocation} />
 
         <RFHeatmap
           points={heatPoints}
