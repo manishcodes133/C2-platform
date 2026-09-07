@@ -22,7 +22,7 @@ __all__ = [
     "EventService",
     "EventBroadcaster",
     "event_broadcaster",
-    # "IncidentService",
+    "IncidentService",
     "RecordingResolver",
     "ResolvedRecording",
     "RecordingChunk",

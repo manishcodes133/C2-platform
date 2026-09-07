@@ -225,8 +225,8 @@ app.include_router(
 app.include_router(jammer_ew_router)
 
 # VMS Module
-# from app.modules.vms.api.router import router as vms_router
-# app.include_router(vms_router)
+from app.modules.vms.api.router import router as vms_router
+app.include_router(vms_router)
 
 # PIDS Module — Senstar Network Manager Interface
 from app.modules.pids import models as _pids_models  # noqa: F401 — register tables
@@ -867,11 +867,11 @@ async def startup_services() -> None:
 
 
     # async with AsyncSessionLocal() as session:
-    #     service = CameraService(session)
+        # service = CameraService(session)
 
-    #     result = await perform_camera_sync(service)
+        # result = await perform_camera_sync(service)
 
-    #     print("Initial camera sync:", result)
+        # print("Initial camera sync:", result)
 
     from app.services.electric_fence_poller import electric_fence_poll_loop
     

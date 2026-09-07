@@ -259,10 +259,10 @@ export default function Sidebar({
             {navItem("/admin/assets", "Assets & Systems", Database)}
             {navItem("/admin/geofences", "Geofences", Map)}
             
-              {navItem("/admin/geospatial", "Geospatial", Map)}
+              {/* {navItem("/admin/geospatial", "Geospatial", Map)}
             {navItem("/admin/reporting", "Reporting ", BarChart3)}
            
-            {navItem("/vms/dashboard", "Video Management", Radio)} 
+            {navItem("/vms/dashboard", "Video Management", Radio)}  */}
           </>
         )}
 
