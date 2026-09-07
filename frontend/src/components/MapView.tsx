@@ -1549,6 +1549,7 @@ export default function MapView({
   dfSensorMarkers = [],
   geofencePolygons = [],
   radarTracks = [],
+  fencePaths = [],
   assetConnectionMode = "none",
   mapHeight = "500px",
   showOnlyDirectionFinders = false,
@@ -5247,6 +5248,43 @@ export default function MapView({
               </Popup>
             </Polygon>
           ))}
+          {/* ── ELECTRIC FENCE PATH LINES ── */}
+        ` {fencePaths &&
+            fencePaths.map((fp) => {
+              const isAlarm = fp.state === "alarm";
+              const isSelected = selectedAssetId === fp.assetId;
+              const isBlinking = blinkingAssetId === fp.assetId;
+              const shouldBlink = isAlarm || isBlinking;
+  
+              const baseColor =
+                fp.state === "alarm" ? "#ef4444"
+                  : fp.state === "armed" ? "#22c55e"
+                    : fp.state === "offline" ? "#334155"
+                      : "#64748b"; // disarmed (fence off) - dark grey
+  
+              const color = shouldBlink && !fenceBlinkTick ? "#7f1d1d" : baseColor;
+              const opacity = shouldBlink && !fenceBlinkTick ? 0.35 : 1;
+  
+              return (
+                <Polyline
+                  key={`fence-path-${fp.assetId}`}
+                  positions={fp.positions}
+                  pathOptions={{
+                    color,
+                    weight: isSelected ? 5 : 3,
+                    opacity,
+                  }}
+                >
+                  <Popup>
+                    <div style={{ color: "#f8fafc", background: "rgba(15,23,42,0.95)", padding: 8, borderRadius: 6 }}>
+                      <strong>Fence Path</strong>
+                      <br />
+                      State: {fp.state.toUpperCase()}
+                    </div>
+                  </Popup>
+                </Polyline>
+              );
+            })}`
 
         {/* ── RADAR TRACKS (live drone positions from multi-radar) ── */}
         {(() => {
