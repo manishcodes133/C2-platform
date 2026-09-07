@@ -177,6 +177,8 @@ async def delete_asset(asset_id: uuid.UUID, db: AsyncSession):
             detail="Asset not found",
         )
 
+    is_signal_analyzer = (asset.type or "").upper().replace("-", "_") == "SIGNAL_ANALYZER"
+
     await db.execute(
         delete(DirectionFinderProfile).where(
             DirectionFinderProfile.asset_id == asset_id
@@ -185,6 +187,10 @@ async def delete_asset(asset_id: uuid.UUID, db: AsyncSession):
     await db.execute(delete(JammerProfile).where(JammerProfile.asset_id == asset_id))
     await db.delete(asset)
     await db.commit()
+
+    if is_signal_analyzer:
+        from app.services.decodio_config_service import sync_decodio_config_from_asset
+        await sync_decodio_config_from_asset(db, asset=None)
 
 
 async def list_assets(db: AsyncSession):

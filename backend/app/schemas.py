@@ -144,8 +144,8 @@ class DfIntersectionCreateRequest(BaseModel):
 
 class DecodioConfigUpdate(BaseModel):
     enabled: bool
-    host: str
-    port: int = Field(ge=1, le=65535)
+    host: str | None = ""
+    port: int | None = Field(default=0, ge=0, le=65535)
     connect_timeout_seconds: float = Field(gt=0)
     read_timeout_seconds: float = Field(gt=0)
     heartbeat_interval_seconds: int = Field(gt=0)

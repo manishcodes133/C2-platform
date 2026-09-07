@@ -1,20 +1,23 @@
 export const BAND_OPTIONS = [
-    { value: "HF", label: "HF (3-30 MHz)" },
-    { value: "VHF", label: "VHF (30-300 MHz)" },
-    { value: "UHF", label: "UHF (300-3000 MHz)" },
-  
+  { value: "HF", label: "HF (3-30 MHz)" },
+  { value: "VHF", label: "VHF (30-300 MHz)" },
+  { value: "UHF", label: "UHF (300-3000 MHz)" },
+
 ];
 
-export const SIGNAL_TYPE_OPTIONS = [
-  { value: "Known", label: "Known" },
-  { value: "Unknown", label: "Unknown" },
-  { value: "Drone Signals", label: "Drone Signals" },
-  { value: "PMR Radios", label: "PMR Radios" },
+export const PROTOCOL_OPTIONS = [
+  { value: "AM", label: "AM" },
+  { value: "FM", label: "FM" },
   { value: "TETRA", label: "TETRA" },
-  { value: "LoRa / LoRaWAN", label: "LoRa / LoRaWAN" },
-  { value: "HF Communication", label: "HF Communication" },
-  { value: "Others", label: "Others" },
+  { value: "DMR", label: "DMR" },
+  { value: "Cellular", label: "Cellular" },
+  { value: "LoRa", label: "LoRa" },
+  { value: "Aeronautical", label: "Aeronautical" },
+  { value: "Digital", label: "Digital" },
+  { value: "Unknown", label: "Unknown" },
 ];
+
+export const SIGNAL_TYPE_OPTIONS = PROTOCOL_OPTIONS;
 
 export const MODULATION_OPTIONS = [
   "All",

@@ -897,45 +897,108 @@ async def get_dynamic_signal_stats(db: AsyncSession, min_freq_hz: int | None = N
 
 
 async def get_dynamic_summary_cards(db: AsyncSession, min_freq_hz: int | None = None, max_freq_hz: int | None = None) -> dict:
-    from sqlalchemy import select, func
-    from app.models import SignalAnalyzer
+    empty_response = {
+        "knownSignals": 0,
+        "unknownSignals": 0,
+        "droneSignals": 0,
+        "pmrUsage": 0,
+        "tetraSignals": 0,
+        "loraSignals": 0,
+        "hfSignals": 0,
+        "totalDetections": 0
+    }
 
-    query = select(
-        func.count().label("total"),
-        func.count().filter(SignalAnalyzer.is_known == True).label("known"),
-        func.count().filter(SignalAnalyzer.is_known == False).label("unknown"),
-        func.count().filter(SignalAnalyzer.signal_type == "Drone Signal").label("drone"),
-        func.count().filter(SignalAnalyzer.signal_type == "PMR").label("pmr"),
-        func.count().filter(SignalAnalyzer.signal_type == "TETRA").label("tetra"),
-        func.count().filter(SignalAnalyzer.signal_type == "LoRa/LoRaWAN").label("lora"),
-        func.count().filter(SignalAnalyzer.band == "HF").label("hf")
-    )
-    query = apply_frequency_filters(query, SignalAnalyzer, min_freq_hz, max_freq_hz)
+    try:
+        from app.core.app_lifecycle import get_decodio_service_instance
+        service = get_decodio_service_instance()
+    except Exception:
+        service = None
 
-    res = await db.execute(query)
-    r = res.fetchone()
+    if not service or not service.enabled or not getattr(service, "cache", None):
+        return empty_response
 
-    if not r or r.total == 0:
-        return {
-            "knownSignals": 0,
-            "unknownSignals": 0,
-            "droneSignals": 0,
-            "pmrUsage": 0,
-            "tetraSignals": 0,
-            "loraSignals": 0,
-            "hfSignals": 0,
-            "totalDetections": 0
-        }
+    streams = service.cache.get_all_streams() if hasattr(service.cache, "get_all_streams") else list(service.cache.streams.values())
+    if not streams:
+        return empty_response
+
+    known = 0
+    unknown = 0
+    drone = 0
+    pmr = 0
+    tetra = 0
+    lora = 0
+    hf = 0
+    total = 0
+
+    for st in streams:
+        # Evaluate active stream runtime state
+        is_disabled = st.get("Disabled") is True or st.get("disabled") is True
+        is_running = st.get("Running")
+        if is_running is not None and is_running is False:
+            continue
+        if is_disabled:
+            continue
+
+        status_str = str(
+            st.get("ChannelStatus")
+            or st.get("status")
+            or st.get("Channel Status")
+            or st.get("Status")
+            or ""
+        ).upper().strip()
+        if status_str in ("STOP", "STOPPED", "DISABLED", "INACTIVE"):
+            continue
+
+        raw_freq = st.get("Frequency") or st.get("frequency") or st.get("Freq")
+        freq_hz = None
+        if raw_freq is not None:
+            try:
+                freq_hz = int(raw_freq)
+            except (ValueError, TypeError):
+                pass
+
+        if min_freq_hz is not None and freq_hz is not None and freq_hz < min_freq_hz:
+            continue
+        if max_freq_hz is not None and freq_hz is not None and freq_hz > max_freq_hz:
+            continue
+
+        total += 1
+
+        label = str(st.get("Label") or st.get("label") or "").strip()
+        protocol = str(st.get("Protocol") or st.get("protocol") or "").strip()
+        proto_upper = protocol.upper()
+        label_upper = label.upper()
+
+        is_identified = bool(label or protocol)
+        if is_identified:
+            known += 1
+        else:
+            unknown += 1
+
+        if "DRONE" in proto_upper or "DRONE" in label_upper or "UAV" in proto_upper or "OCUSYNC" in proto_upper:
+            drone += 1
+
+        if any(p in proto_upper or p in label_upper for p in ["PMR", "DMR", "P25", "DDPMR"]):
+            pmr += 1
+
+        if "TETRA" in proto_upper or "TETRA" in label_upper:
+            tetra += 1
+
+        if "LORA" in proto_upper or "LORA" in label_upper:
+            lora += 1
+
+        if freq_hz is not None and freq_hz < 30_000_000:
+            hf += 1
 
     return {
-        "knownSignals": r.known,
-        "unknownSignals": r.unknown if r.unknown else (r.total - r.known),
-        "droneSignals": r.drone,
-        "pmrUsage": r.pmr,
-        "tetraSignals": r.tetra,
-        "loraSignals": r.lora,
-        "hfSignals": r.hf,
-        "totalDetections": r.total
+        "knownSignals": known,
+        "unknownSignals": unknown,
+        "droneSignals": drone,
+        "pmrUsage": pmr,
+        "tetraSignals": tetra,
+        "loraSignals": lora,
+        "hfSignals": hf,
+        "totalDetections": total
     }
 
 

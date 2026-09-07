@@ -1,3 +1,4 @@
+from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,22 +47,21 @@ async def _get_active_signal_analyzer_asset(db: AsyncSession) -> Asset | None:
 async def ensure_decodio_config(db: AsyncSession) -> DecodioApiConfig:
     sa_asset = await _get_active_signal_analyzer_asset(db)
 
-    default_host = getattr(settings, "DECODIO_HOST", "127.0.0.1")
-    default_port = getattr(settings, "DECODIO_PORT", 12346)
-    default_enabled = getattr(settings, "DECODIO_ENABLED", True)
-
-    target_host = sa_asset.ip_address if (sa_asset and sa_asset.ip_address) else default_host
-    target_port = sa_asset.port if (sa_asset and sa_asset.port) else default_port
-    target_enabled = (sa_asset.status == "ACTIVE") if sa_asset else default_enabled
+    target_host = sa_asset.ip_address if (sa_asset and sa_asset.ip_address) else ""
+    target_port = sa_asset.port if (sa_asset and sa_asset.port) else 0
+    target_enabled = (sa_asset.status == "ACTIVE") if sa_asset else False
 
     result = await db.execute(select(DecodioApiConfig).limit(1))
     config = result.scalar_one_or_none()
     if config is not None:
         changed = False
-        if target_host and config.host != target_host:
+        if config.enabled != target_enabled:
+            config.enabled = target_enabled
+            changed = True
+        if config.host != target_host:
             config.host = target_host
             changed = True
-        if target_port and config.port != target_port:
+        if config.port != target_port:
             config.port = target_port
             changed = True
         if not config.event_aliases:
@@ -91,46 +91,33 @@ async def ensure_decodio_config(db: AsyncSession) -> DecodioApiConfig:
     return config
 
 
-async def sync_decodio_config_from_asset(db: AsyncSession, asset: Asset, app=None) -> DecodioConfigRead | None:
-    if not asset or (asset.type or "").upper().replace("-", "_") != "SIGNAL_ANALYZER":
-        return None
-
+async def sync_decodio_config_from_asset(db: AsyncSession, asset: Optional[Asset] = None, app=None) -> Optional[DecodioConfigRead]:
     config = await ensure_decodio_config(db)
-    changed = False
-
-    if asset.ip_address and config.host != asset.ip_address:
-        config.host = asset.ip_address
-        changed = True
-    if asset.port and config.port != asset.port:
-        config.port = asset.port
-        changed = True
-
-    is_active = (asset.status == "ACTIVE")
-    if config.enabled != is_active:
-        config.enabled = is_active
-        changed = True
-
-    if changed:
-        await db.commit()
-        await db.refresh(config)
-
     read_cfg = _to_read(config)
 
+    service = None
     if app is not None:
         service = getattr(app.state, "decodio_service", None)
-        if service is not None:
-            await service.apply_runtime_config(
-                enabled=read_cfg.enabled,
-                host=read_cfg.host,
-                port=read_cfg.port,
-                connect_timeout=read_cfg.connect_timeout_seconds,
-                read_timeout=read_cfg.read_timeout_seconds,
-                heartbeat_interval=read_cfg.heartbeat_interval_seconds,
-                reconnect_max_seconds=read_cfg.reconnect_max_seconds,
-                ack_timeout_seconds=read_cfg.ack_timeout_seconds,
-                json_format=read_cfg.json_format,
-                event_aliases=read_cfg.event_aliases,
-            )
+    if service is None:
+        try:
+            from app.core.app_lifecycle import get_decodio_service_instance
+            service = get_decodio_service_instance()
+        except ImportError:
+            service = None
+
+    if service is not None:
+        await service.apply_runtime_config(
+            enabled=read_cfg.enabled,
+            host=read_cfg.host or "",
+            port=read_cfg.port or 0,
+            connect_timeout=read_cfg.connect_timeout_seconds,
+            read_timeout=read_cfg.read_timeout_seconds,
+            heartbeat_interval=read_cfg.heartbeat_interval_seconds,
+            reconnect_max_seconds=read_cfg.reconnect_max_seconds,
+            ack_timeout_seconds=read_cfg.ack_timeout_seconds,
+            json_format=read_cfg.json_format,
+            event_aliases=read_cfg.event_aliases,
+        )
 
     return read_cfg
 
