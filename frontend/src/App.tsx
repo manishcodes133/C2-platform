@@ -141,14 +141,6 @@ export default function App() {
 
             {/* ── Full-screen modules (no AppLayout — self-contained) ── */}
             <Route
-              path="/operator/radar"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                  <AntiDronePage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
               path="/operator/jammer"
               element={
                 <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
@@ -466,6 +458,14 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                     <VehicleTrackingPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/radar"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <AntiDronePage />
                   </ProtectedRoute>
                 }
               />
