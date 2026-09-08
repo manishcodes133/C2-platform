@@ -143,7 +143,7 @@ function Dashboard() {
       if ((a.type ?? "UNKNOWN").toUpperCase() === "DIRECTION_FINDER") {
         const canonicalKey = a.signal_source || a.id || a.name;
         const isLive = Boolean(latestBySystem[canonicalKey]);
-        map.set(a.id, { ...a, status: isLive ? "ACTIVE" : "DEACTIVE" });
+        map.set(a.id, { ...a, status: isLive ? "ACTIVE" : "INACTIVE" });
       } else {
         map.set(a.id, a);
       }

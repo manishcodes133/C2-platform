@@ -56,7 +56,7 @@ def save_to_db(data: dict):
         if asset:
             asset.status = "ACTIVE"
         else:
-            asset.status = "DEACTIVE"
+            asset.status = "INACTIVE"
 
 
         reading = DfReadings(

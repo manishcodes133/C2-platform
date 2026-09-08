@@ -109,6 +109,9 @@ import {
   Plus,
   Minus,
   GripVertical,
+  Clock,
+  Check,
+  ChevronDown,
 } from "lucide-react";
 
 import "leaflet-ellipse";
@@ -1630,7 +1633,7 @@ export default function MapView({
       const next = !prev;
       try {
         localStorage.setItem(MAP_DF_INFO_PINNED_KEY, String(next));
-      } catch {}
+      } catch { }
       if (next) {
         setIsDfInfoExpanded(true);
       }
@@ -1658,7 +1661,7 @@ export default function MapView({
           return parsed;
         }
       }
-    } catch {}
+    } catch { }
     return { x: 16, y: 16 };
   });
 
@@ -1695,7 +1698,7 @@ export default function MapView({
       setToolbarPos((current) => {
         try {
           localStorage.setItem("ui.operator.map.toolbarPos", JSON.stringify(current));
-        } catch {}
+        } catch { }
         return current;
       });
     };
@@ -1747,7 +1750,7 @@ export default function MapView({
 
   const activeIds =
     (selectedSystems?.length ?? 0) > 0 ? selectedSystems : systemIds;
-  
+
   const now = Date.now();
   const stations: Station[] = activeIds
     .map((sid) => {
@@ -1804,6 +1807,19 @@ export default function MapView({
   const [resetCounter, setResetCounter] = useState(0);
   const [showAssets, setShowAssets] = useState(true);
   const [showAlerts, setShowAlerts] = useState(initialShowAlerts);
+
+  type TimeRange = "15s" | "30s" | "60s" | "All";
+  const [timeRange, setTimeRange] = useState<TimeRange>("All");
+  const [currentTime, setCurrentTime] = useState(Date.now());
+  const [isAlertDropdownOpen, setIsAlertDropdownOpen] = useState(false);
+
+  useEffect(() => {
+    if (timeRange === "All") return;
+    const interval = setInterval(() => {
+      setCurrentTime(Date.now());
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [timeRange]);
   const [showSignals, setShowSignals] = useState(initialShowSignals);
   const [showRangeOverlays, setShowRangeOverlays] = useState(true);
 
@@ -2702,13 +2718,22 @@ export default function MapView({
   const alertMarkers = alerts.filter((alert) => {
     // const status = String(alert.status ?? "").toUpperCase();
     const status = normalizeStatus(String(alert.status ?? ""));
-    return (
-      // (status === "NEW" || status === "ACKNOWLEDGED") &&
-      (status === "NEW" || status === "ACKNOWLEDGED" || status === "IN_PROGRESS" || status === "RESOLVED") &&
+    const isValidStatus = (status === "NEW" || status === "ACKNOWLEDGED" || status === "IN_PROGRESS" || status === "RESOLVED");
+    const hasValidLocation = typeof alert.latitude === "number" && typeof alert.longitude === "number";
 
-      typeof alert.latitude === "number" &&
-      typeof alert.longitude === "number"
-    );
+    if (!isValidStatus || !hasValidLocation) {
+      return false;
+    }
+
+    if (timeRange !== "All") {
+      const rangeMs = timeRange === "15s" ? 15000 : timeRange === "30s" ? 30000 : 60000;
+      const alertTime = new Date(alert.timestamp || alert.created_at || "").getTime();
+      if (!isNaN(alertTime) && currentTime - alertTime > rangeMs) {
+        return false;
+      }
+    }
+
+    return true;
   });
 
   const STATUS_PRIORITY = ["NEW", "ACKNOWLEDGED", "IN_PROGRESS", "RESOLVED"];
@@ -5643,7 +5668,7 @@ export default function MapView({
               const next = !prev;
               try {
                 localStorage.setItem("ui.operator.map.showToolbar", String(next));
-              } catch {}
+              } catch { }
               return next;
             });
           }}
@@ -5760,8 +5785,9 @@ export default function MapView({
               icon: AlertTriangle,
               title: "Alerts",
               onClick: () => {
-                setShowAlerts(!showAlerts);
+                setShowAlerts(true);
                 setHighlightedAssetId(null);
+                setIsAlertDropdownOpen(!isAlertDropdownOpen);
               },
               active: showAlerts,
               color: "#fb7185",

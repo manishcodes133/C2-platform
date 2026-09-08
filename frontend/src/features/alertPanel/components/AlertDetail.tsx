@@ -108,6 +108,21 @@ function getCurrentDateTime() {
   });
 }
 
+function formatDateIST(isoString?: string | null) {
+  if (!isoString) return "-";
+  const date = new Date(isoString);
+  if (isNaN(date.getTime())) return "-";
+  return date.toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
 function createPendingSteps(): Step[] {
   return [
     {
@@ -455,8 +470,8 @@ export default function AlertDetail({
         <Meta ui={ui} label="PROGRESS" value={`${progress}%`} color={ui.success} />
         <Meta ui={ui} label="PRIORITY" value={selectedAlert.severity?.toUpperCase() || "-"} color={ui.warning} />
         <Meta ui={ui} label="TYPE" value={selectedAlert.type?.toUpperCase() || "-"} />
-        <Meta ui={ui} label="FIRST SEEN" value={selectedAlert.timestamp || "-"} />
-        <Meta ui={ui} label="LAST UPDATE" value={getCurrentDateTime()} />
+        <Meta ui={ui} label="FIRST SEEN" value={formatDateIST(selectedAlert.created_at || selectedAlert.timestamp)} />
+        <Meta ui={ui} label="LAST UPDATE" value={selectedAlert.updated_at ? formatDateIST(selectedAlert.updated_at) : "—"} />
         <Meta ui={ui} label="SOURCE DEVICE" value={selectedAlert.sourceDevice || "-"} />
         <Meta
           ui={ui}

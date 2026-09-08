@@ -3,6 +3,7 @@ console.log("🔥 NEW ALERT LIST LOADED");
 import { useContext, useMemo, useState, useEffect } from "react";
 import { Alert } from "../types/alert.types";
 import { ThemeContext } from "../../../context/ThemeContext";
+import { Clock, Check, ChevronDown } from "lucide-react";
 
 // const tabs = ["ALL", "NEW", "ACK", "IN PROGRESS"] as const;
 const tabs = ["ALL", "NEW", "ACK", "IN PROGRESS", "RESOLVED"] as const;
@@ -89,6 +90,19 @@ export default function AlertList({
     [alerts]
   );
 
+  type TimeRange = "15s" | "30s" | "60s" | "All";
+  const [timeRange, setTimeRange] = useState<TimeRange>("All");
+  const [currentTime, setCurrentTime] = useState(Date.now());
+  const [isAlertTimeDropdownOpen, setIsAlertTimeDropdownOpen] = useState(false);
+
+  useEffect(() => {
+    if (timeRange === "All") return;
+    const interval = setInterval(() => {
+      setCurrentTime(Date.now());
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [timeRange]);
+
   const tabCounts = useMemo(() => {
     return {
       ALL: normalizedAlerts.length,
@@ -115,6 +129,14 @@ export default function AlertList({
 
   const filteredAlerts = useMemo(() => {
     let result = [...normalizedAlerts];
+
+    if (timeRange !== "All") {
+      const rangeMs = timeRange === "15s" ? 15000 : timeRange === "30s" ? 30000 : 60000;
+      result = result.filter(a => {
+        const alertTime = new Date(a.timestamp).getTime();
+        return !isNaN(alertTime) && currentTime - alertTime <= rangeMs;
+      });
+    }
 
     if (activeTab === "NEW") result = result.filter((a) => a.status === "new");
 
@@ -187,7 +209,7 @@ export default function AlertList({
 
     return result;
     // }, [normalizedAlerts, activeTab, search, sortBy]);
-  }, [normalizedAlerts, activeTab, activeSeverityTab, search, sortBy]);
+  }, [normalizedAlerts, activeTab, activeSeverityTab, search, sortBy, timeRange, currentTime]);
 
   const visibleAlerts = filteredAlerts.slice(0, visibleCount);
 
@@ -198,7 +220,82 @@ export default function AlertList({
   return (
     <aside style={container(ui)}>
       <div style={cardShell(ui)}>
-        <Header title="ALERT FEED" ui={ui} />
+        <Header 
+          title="ALERT FEED" 
+          ui={ui} 
+          rightElement={
+            <div style={{ position: "relative" }}>
+              <div
+                onClick={() => setIsAlertTimeDropdownOpen(!isAlertTimeDropdownOpen)}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "4px 8px",
+                  background: ui.isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.03)",
+                  border: `1px solid ${ui.borderSoft}`,
+                  borderRadius: 6,
+                  cursor: "pointer",
+                }}
+              >
+                <Clock size={12} color={ui.accent} />
+                <span style={{ fontSize: 11, fontWeight: 600, color: ui.text }}>{timeRange}</span>
+                <ChevronDown size={12} color={ui.muted} />
+              </div>
+              
+              {isAlertTimeDropdownOpen && (
+                <>
+                  <div
+                    onClick={() => setIsAlertTimeDropdownOpen(false)}
+                    style={{ position: "fixed", inset: 0, zIndex: 99 }}
+                  />
+                  <div
+                    style={{
+                      position: "absolute",
+                      top: "100%",
+                      right: 0,
+                      marginTop: 4,
+                      width: 90,
+                      background: ui.cardBg,
+                      border: `1px solid ${ui.border}`,
+                      borderRadius: 8,
+                      boxShadow: ui.shadow,
+                      padding: "4px",
+                      zIndex: 100,
+                      display: "flex",
+                      flexDirection: "column",
+                    }}
+                  >
+                    {["15s", "30s", "60s", "All"].map((option) => (
+                      <div
+                        key={option}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setTimeRange(option as TimeRange);
+                          setIsAlertTimeDropdownOpen(false);
+                        }}
+                        style={{
+                          padding: "6px 8px",
+                          borderRadius: 4,
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          background: timeRange === option 
+                            ? (ui.isDark ? "rgba(255,255,255,.05)" : "rgba(14,165,233,.08)") 
+                            : "transparent",
+                        }}
+                      >
+                        <span style={{ fontSize: 11, fontWeight: 600, color: ui.text }}>{option}</span>
+                        {timeRange === option && <Check size={12} color={ui.accent} />}
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          }
+        />
 
         <div style={topActionRow}>
           <div style={searchBox(ui)}>
@@ -358,12 +455,13 @@ export default function AlertList({
   );
 }
 
-function Header({ title, ui }: { title: string; ui: ReturnType<typeof getUI> }) {
+function Header({ title, ui, rightElement }: { title: string; ui: ReturnType<typeof getUI>; rightElement?: React.ReactNode }) {
   return (
     <div style={header(ui)}>
       <span style={headerIcon(ui)}>⌁</span>
       <span>{title}</span>
       <span style={headerSpacer} />
+      {rightElement}
       <span style={headerAction(ui)}>⚱</span>
       <span style={headerAction(ui)}>☷</span>
     </div>

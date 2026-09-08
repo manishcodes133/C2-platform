@@ -425,7 +425,9 @@ export default function AssetDetailsPanel({
           borderBottom:
             `1px solid ${theme.colors.border}`,
 
-          position: "relative",
+          position: "sticky",
+          top: 0,
+          zIndex: 20,
 
           overflow: "hidden",
         }}

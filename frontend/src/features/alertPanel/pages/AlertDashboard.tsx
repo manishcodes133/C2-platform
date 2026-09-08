@@ -225,7 +225,7 @@
 //   );
 // }
 
-import { useContext, useState } from "react";
+import { useContext, useState, useEffect } from "react";
 import Sidebar from "../../../components/layout/Sidebar";
 import Topbar from "../../../components/layout/Topbar";
 
@@ -277,6 +277,15 @@ export default function AlertDashboard() {
 
   const [isSidebarExpanded, setSidebarExpanded] = useState(false);
   const [selectedAlert, setSelectedAlert] = useState<Alert | null>(null);
+
+  useEffect(() => {
+    if (selectedAlert) {
+      const updated = alerts.find((a) => a.id === selectedAlert.id);
+      if (updated && updated !== selectedAlert) {
+        setSelectedAlert(updated);
+      }
+    }
+  }, [alerts, selectedAlert]);
 
   /* ================= TAB BUTTON ================= */
 
@@ -443,6 +452,7 @@ export default function AlertDashboard() {
     <div
       style={{
         display: "flex",
+        flex: 1,
         height: "100%",
         width: "100%",
         background: ui.bg,
@@ -466,7 +476,7 @@ export default function AlertDashboard() {
       </aside> */}
 
       {/* MAIN */}
-      <main style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+      <main style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0 }}>
         {/* <Topbar
           isSidebarVisible={isSidebarExpanded}
           onToggleSidebar={() => setSidebarExpanded((p) => !p)}
@@ -521,7 +531,7 @@ export default function AlertDashboard() {
           </div>
         </div>
         {/* CONTENT */}
-        <div style={{ flex: 1, overflow: "hidden", minHeight: 0 }}>
+        <div style={{ flex: 1, overflow: "hidden", minHeight: 0, minWidth: 0 }}>
           <DfIntersectionNotificationPopup />
           {activeTab === "dashboard" ? (
             <AlertOverviewDashboard />
