@@ -5249,7 +5249,7 @@ export default function MapView({
             </Polygon>
           ))}
         {/* ── ELECTRIC FENCE PATH LINES ── */}
-        ` {fencePaths &&
+        {/* ` {fencePaths &&
           fencePaths.map((fp) => {
             const isAlarm = fp.state === "alarm";
             const isSelected = selectedAssetId === fp.assetId;
@@ -5284,7 +5284,7 @@ export default function MapView({
                 </Popup>
               </Polyline>
             );
-          })}`
+          })}` */}
 
         {/* ── RADAR TRACKS (live drone positions from multi-radar) ── */}
         {(() => {
