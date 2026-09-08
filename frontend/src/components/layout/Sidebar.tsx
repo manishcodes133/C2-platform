@@ -284,7 +284,7 @@ export default function Sidebar({
             // TEMPORARILY DISABLED - SIGNAL VIEW FEATURE
             // Reason: Signal View is being disabled for testing.
             // ====================================================== */}
-             {navItem("/operator/signal-view", "Signal View", Signal)}
+             {/* {navItem("/operator/signal-view", "Signal View", Signal)} */}
             {/* ======================================================
             // END TEMPORARY DISABLE
             // ====================================================== */}

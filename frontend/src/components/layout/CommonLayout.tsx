@@ -20,7 +20,6 @@ export default function CommonLayout({ children }: CommonLayoutProps) {
         <main className="flex-1 overflow-auto p-4">
           {children}
         </main>
-      </div>
     </div>
   );
 }

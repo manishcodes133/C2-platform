@@ -225,7 +225,7 @@
 //   );
 // }
 
-import { useContext, useState } from "react";
+import { useContext, useState, useEffect } from "react";
 import Sidebar from "../../../components/layout/Sidebar";
 import Topbar from "../../../components/layout/Topbar";
 
@@ -278,6 +278,15 @@ export default function AlertDashboard() {
   const [isSidebarExpanded, setSidebarExpanded] = useState(false);
   const [selectedAlert, setSelectedAlert] = useState<Alert | null>(null);
 
+  useEffect(() => {
+    if (selectedAlert) {
+      const updated = alerts.find((a) => a.id === selectedAlert.id);
+      if (updated && updated !== selectedAlert) {
+        setSelectedAlert(updated);
+      }
+    }
+  }, [alerts, selectedAlert]);
+
   /* ================= TAB BUTTON ================= */
 
   function TabButton({
@@ -294,20 +303,15 @@ export default function AlertDashboard() {
         onClick={onClick}
         style={{
           position: "relative",
-
-          width: 170,
-          height: 52,
-
+          width: 140,
+          height: 38,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-
-          borderRadius: 14,
-
+          borderRadius: 10,
           border: active
             ? "1px solid rgba(0,229,255,0.35)"
             : "1px solid transparent",
-
           background: active
             ? isDark
               ? `
@@ -325,25 +329,17 @@ export default function AlertDashboard() {
               )
             `
             : "transparent",
-
           color: active ? "#00e5ff" : ui.text,
-
-          fontSize: 13,
-
+          fontSize: 12,
           fontWeight: active ? 700 : 600,
-
-          letterSpacing: 0.8,
-
+          letterSpacing: 0.6,
           cursor: "pointer",
-
           transition: "all .25s ease",
-
           transform: active ? "translateY(-1px)" : "translateY(0)",
-
           boxShadow: active
             ? isDark
-              ? "0 8px 24px rgba(0,229,255,.15)"
-              : "0 8px 20px rgba(0,229,255,.12)"
+              ? "0 4px 16px rgba(0,229,255,.15)"
+              : "0 4px 14px rgba(0,229,255,.12)"
             : "none",
         }}
       >
@@ -351,35 +347,25 @@ export default function AlertDashboard() {
           <div
             style={{
               position: "absolute",
-
               bottom: 0,
-
-              left: 24,
-
-              right: 24,
-
-              height: 3,
-
+              left: 18,
+              right: 18,
+              height: 2.5,
               borderRadius: 999,
-
               background: "linear-gradient(90deg,#00e5ff,#00a3ff)",
-
-              boxShadow: "0 0 12px rgba(0,229,255,.45)",
+              boxShadow: "0 0 10px rgba(0,229,255,.45)",
             }}
           />
         )}
 
         <div
           style={{
-            width: 8,
-            height: 8,
+            width: 7,
+            height: 7,
             borderRadius: "50%",
-
-            marginRight: 10,
-
+            marginRight: 8,
             background: active ? "#00e5ff" : isDark ? "#475569" : "#94a3b8",
-
-            boxShadow: active ? "0 0 10px #00e5ff" : "none",
+            boxShadow: active ? "0 0 8px #00e5ff" : "none",
           }}
         />
 
@@ -466,8 +452,9 @@ export default function AlertDashboard() {
     <div
       style={{
         display: "flex",
-        height: "100vh",
-        width: "100vw",
+        flex: 1,
+        height: "100%",
+        width: "100%",
         background: ui.bg,
         color: ui.text,
         overflow: "hidden",
@@ -489,7 +476,7 @@ export default function AlertDashboard() {
       </aside> */}
 
       {/* MAIN */}
-      <main style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+      <main style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0 }}>
         {/* <Topbar
           isSidebarVisible={isSidebarExpanded}
           onToggleSidebar={() => setSidebarExpanded((p) => !p)}
@@ -501,35 +488,26 @@ export default function AlertDashboard() {
             display: "flex",
             justifyContent: "center",
             alignItems: "center",
-
-            marginBottom: 20,
-
+            padding: "10px 16px 8px 16px",
             width: "100%",
+            boxSizing: "border-box",
           }}
         >
           <div
             style={{
               display: "flex",
               alignItems: "center",
-
-              gap: 8,
-
-              padding: 8,
-
-              borderRadius: 18,
-
+              gap: 6,
+              padding: 4,
+              borderRadius: 12,
               background: isDark
                 ? "rgba(15,23,42,0.55)"
                 : "rgba(255,255,255,0.9)",
-
               border: `1px solid ${ui.panelBorder}`,
-
               backdropFilter: "blur(18px)",
-
               boxShadow: isDark
-                ? "0 8px 32px rgba(0,0,0,0.35)"
-                : "0 8px 24px rgba(15,23,42,0.08)",
-
+                ? "0 4px 20px rgba(0,0,0,0.25)"
+                : "0 4px 16px rgba(15,23,42,0.06)",
               width: "fit-content",
             }}
           >
@@ -553,7 +531,7 @@ export default function AlertDashboard() {
           </div>
         </div>
         {/* CONTENT */}
-        <div style={{ flex: 1, overflow: "hidden" }}>
+        <div style={{ flex: 1, overflow: "hidden", minHeight: 0, minWidth: 0 }}>
           <DfIntersectionNotificationPopup />
           {activeTab === "dashboard" ? (
             <AlertOverviewDashboard />
@@ -561,11 +539,14 @@ export default function AlertDashboard() {
             <div
               style={{
                 height: "100%",
-                padding: 16,
+                minHeight: 0,
+                padding: "0 16px 16px 16px",
                 display: "grid",
-                gridTemplateColumns: "340px 1fr 320px",
+                gridTemplateColumns: "360px minmax(0, 1fr) 340px",
                 gap: 16,
                 background: "transparent",
+                boxSizing: "border-box",
+                overflow: "hidden",
               }}
             >
               <AlertList

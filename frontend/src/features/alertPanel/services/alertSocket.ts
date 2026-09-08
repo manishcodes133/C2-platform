@@ -64,6 +64,8 @@ export const connectAlertSocket = (onMessage: (a: Alert) => void) => {
           sector: "A1",
           timestamp:
             a.created_at || a.timestamp || useAlertStore.getState().alerts.find(al => al.id === a.id)?.timestamp || "",
+          created_at: a.created_at || "",
+          updated_at: a.updated_at || "",
           location: {
             lat: a.latitude ?? null,
             lon: a.longitude ?? null,

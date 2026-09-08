@@ -311,7 +311,7 @@ class TcpListenerService:
                 pass
             
             if last_system_id:
-                await self.set_df_status(last_system_id, "DEACTIVE")
+                await self.set_df_status(last_system_id, "INACTIVE")
             logger.info(f"TCP client disconnected: {conn_id}")
 
 

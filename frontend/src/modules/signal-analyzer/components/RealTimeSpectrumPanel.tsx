@@ -387,7 +387,7 @@ import WaterfallCard from "../../../components/signal-analyzer/WaterfallCard";
 import { useTheme } from "../../../context/ThemeContext";
 import type { DisplayMode } from "../hooks/useDisplayMode";
 import type { SignalData } from "../../../types/signalAnalyzer";
-import type { DetectedSignal } from "../types/signalAnalyzer.types";
+import type { DetectedSignal, DecodioCarrier } from "../types/signalAnalyzer.types";
 
 const INTENSITY_STOPS = [
   { color: "#3b82f6", label: "-120 dBm" },
@@ -448,6 +448,7 @@ export interface LiveMetadata {
 interface RealTimeSpectrumPanelProps {
   spectrum: SignalData;
   waterfallRows: number[][];
+  waterfallTimestamps?: string[];
   powerRange: { min: number; max: number };
   displayMode: DisplayMode;
   setDisplayMode: (mode: DisplayMode) => void;
@@ -459,11 +460,15 @@ interface RealTimeSpectrumPanelProps {
   cardRef?: React.RefObject<HTMLDivElement>;
   liveMetadata?: LiveMetadata | null;
   signals?: DetectedSignal[];
+  carriers?: DecodioCarrier[];
+  selectedStreamId?: string | number | null;
+  onSelectCarrier?: (carrier: DecodioCarrier) => void;
 }
 
 function RealTimeSpectrumPanel({
   spectrum,
   waterfallRows,
+  waterfallTimestamps,
   powerRange,
   displayMode,
   setDisplayMode,
@@ -475,6 +480,9 @@ function RealTimeSpectrumPanel({
   cardRef,
   liveMetadata,
   signals,
+  carriers,
+  selectedStreamId,
+  onSelectCarrier,
 }: RealTimeSpectrumPanelProps) {
   const { theme } = useTheme();
 
@@ -704,6 +712,9 @@ function RealTimeSpectrumPanel({
                 centerFrequency={centerFrequency}
                 span={span}
                 signals={signals}
+                carriers={carriers}
+                selectedStreamId={selectedStreamId}
+                onSelectCarrier={onSelectCarrier}
               />
               {/* Paused overlay intentionally removed (visual-only change). */}
             </div>
@@ -712,6 +723,7 @@ function RealTimeSpectrumPanel({
             <div style={{ minHeight: 320, position: "relative" }}>
               <WaterfallCard
                 rows={waterfallRows}
+                timestamps={waterfallTimestamps}
                 refLevel={refLevel}
                 displayRange={displayRange}
                 centerFrequency={centerFrequency}

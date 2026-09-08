@@ -64,8 +64,8 @@ def normalize_value(value: Any) -> Any:
 
 def normalize_record(record: Dict[str, Any]) -> Dict[str, Any]:
     normalized = {}
-    for field in DECODIO_FIELDS:
-        normalized[field] = normalize_value(record.get(field))
+    for key, val in record.items():
+        normalized[key] = normalize_value(val)
     return normalized
 
 
@@ -81,38 +81,19 @@ def clean_json_content(content: str) -> str:
 
 
 def parse_decodio_message(msg: str) -> Dict[str, Any]:
-    """Parse a single Decodio JSON message."""
+    """Parse a single Decodio JSON message dynamically preserving all fields."""
     try:
         data = json.loads(msg)
     except json.JSONDecodeError as e:
         return {"error": f"JSON decode error: {e}", "raw_message": msg}
 
-    parsed = {
-        "DeviceId": data.get("DeviceId"),
-        "Alias": data.get("Alias"),
-        "StreamId": data.get("StreamId"),
-        "Protocol": data.get("Protocol"),
-        "Power": data.get("Power"),
-        "Status": data.get("Status"),
-        "Running": data.get("Running"),
-        "Disabled": data.get("Disabled"),
-        "Lock": data.get("Lock"),
-        "ModeId": data.get("ModeId"),
-        "SR": data.get("SR"),
-        "Reason": data.get("Reason"),
-        "Label": data.get("Label"),
-        "Position": data.get("Position"),
-        "Time": data.get("Time"),
-        "UUID": data.get("UUID"),
-        "Version": data.get("Version"),
-        "Command": data.get("Command"),
-        "Color": data.get("Color"),
-        "Notes": data.get("Notes"),
-        "raw_message": msg,
-        "parsed_at": time.time(),
-    }
+    if isinstance(data, dict):
+        parsed = dict(data)
+        parsed["raw_message"] = msg
+        parsed["parsed_at"] = time.time()
+        return normalize_record(parsed)
 
-    return normalize_record(parsed)
+    return {"raw_message": msg, "parsed_at": time.time()}
 
 
 class DecodioDataParser:

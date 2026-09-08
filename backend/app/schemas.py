@@ -77,10 +77,12 @@ class UserUpdate(BaseModel):
 class UserRead(BaseModel):
     id: uuid.UUID
     username: str
-    email: str
+    email: str | None = None
     is_active: bool
     role_id: int | None = None
     created_at: datetime | None = None
+    imei_number : str | None = None
+    is_mobile_user : bool | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -144,8 +146,8 @@ class DfIntersectionCreateRequest(BaseModel):
 
 class DecodioConfigUpdate(BaseModel):
     enabled: bool
-    host: str
-    port: int = Field(ge=1, le=65535)
+    host: str | None = ""
+    port: int | None = Field(default=0, ge=0, le=65535)
     connect_timeout_seconds: float = Field(gt=0)
     read_timeout_seconds: float = Field(gt=0)
     heartbeat_interval_seconds: int = Field(gt=0)
@@ -222,7 +224,7 @@ class CoordinateConvertResponse(BaseModel):
 class AssetCreate(BaseModel):
     name: str
     type: str | None = None
-    status: str = "DEACTIVE"
+    status: str = "INACTIVE"
 
     # SIGNAL_ANALYZER specific fields
     signal_source: str | None = None

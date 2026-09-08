@@ -2,7 +2,7 @@ import { useMemo, useState, useEffect } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import type { SignalFilters } from "../types/signalAnalyzer.types";
 import FilterSection from "./FilterSection";
-import { BAND_OPTIONS, MODULATION_OPTIONS, QUICK_TIME_OPTIONS, SIGNAL_TYPE_OPTIONS, LOCATION_OPTIONS } from "../constants/filterOptions";
+import { BAND_OPTIONS, MODULATION_OPTIONS, QUICK_TIME_OPTIONS, SIGNAL_TYPE_OPTIONS, PROTOCOL_OPTIONS, LOCATION_OPTIONS } from "../constants/filterOptions";
 
 function DualRangeSlider({
   min,
@@ -364,9 +364,9 @@ export default function SignalFiltersPanel({
           </div>
         </FilterSection>
 
-        <FilterSection title="Signal Type">
+        <FilterSection title="Protocol Type">
           <div style={{ display: "grid", gap: theme.spacing.xs }}>
-            {SIGNAL_TYPE_OPTIONS.map((option) => (
+            {PROTOCOL_OPTIONS.map((option) => (
               <label
                 key={option.value}
                 style={{

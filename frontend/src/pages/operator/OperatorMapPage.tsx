@@ -1626,6 +1626,15 @@ console.log("[OPERATOR MAP] filtered:", filteredAssets.length);
                 jammerTreeControlByAssetId={jammerTreeControlByAssetId}
                 setJammerTreeControlField={setJammerTreeControlField}
                 handleJammerToggle={handleJammerToggle}
+                isPinned={isTreePinned}
+                onTogglePin={() => {
+                  setIsTreePinned((prev) => {
+                    const next = !prev;
+                    // Keep sidebar visible when pinning
+                    if (next) setIsTreeVisible(true);
+                    return next;
+                  });
+                }}
               />
             </div>
           )}
