@@ -170,10 +170,10 @@ class RecordingResolver:
             resolved.end,
         )
 
-        if result and isinstance(result, dict) and result.get("playback_url"):
-            logger.info("[RecordingResolver] Playback URL generated successfully")
+        if result and isinstance(result, dict) and (result.get("playback_url") or result.get("session_id") or result.get("offer_sdp")):
+            logger.info("[RecordingResolver] Playback URL/WebRTC session generated successfully")
         else:
-            logger.warning("[RecordingResolver] No playback URL returned from provider")
+            logger.warning("[RecordingResolver] No playback URL or session returned from provider")
 
         return result
 

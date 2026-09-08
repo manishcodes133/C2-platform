@@ -34,11 +34,15 @@ import {
   Camera,
 } from 'lucide-react';
 import mpegts from 'mpegts.js';
-import  type { Player as MpegtsPlayer } from 'mpegts.js';
+import type { Player as MpegtsPlayer } from 'mpegts.js';
 import { useTheme } from '../../../context/ThemeContext';
+import type { VMSPlaybackResponse } from '../api';
+import { useMilestonePlaybackWebRTC } from '../hooks/useMilestonePlaybackWebRTC';
 
 interface PlaybackPlayerProps {
-  playbackUrl: string;
+  playbackUrl?: string;
+  playbackData?: VMSPlaybackResponse | null;
+  cameraId?: string;
   start: Date;
   end: Date;
   autoPlay?: boolean;
@@ -46,6 +50,9 @@ interface PlaybackPlayerProps {
   onSnapshot?: () => void;
   onError?: (error: string) => void;
   onStatusChange?: (status: 'idle' | 'loading' | 'playing' | 'paused' | 'error') => void;
+  onSeekRequested?: (newTime: Date) => void;
+  onSpeedRequested?: (speed: number) => void;
+  onReturnToLive?: () => void;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -85,6 +92,8 @@ function detectMediaType(url: string): 'mpegts' | 'hls' | 'native' {
 
 export default function PlaybackPlayer({
   playbackUrl,
+  playbackData,
+  cameraId,
   start,
   end,
   autoPlay = false,
@@ -92,6 +101,9 @@ export default function PlaybackPlayer({
   onSnapshot,
   onError,
   onStatusChange,
+  onSeekRequested,
+  onSpeedRequested,
+  onReturnToLive,
   className,
   style,
 }: PlaybackPlayerProps) {
@@ -99,6 +111,15 @@ export default function PlaybackPlayer({
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const mpegtsPlayerRef = useRef<MpegtsPlayer | null>(null);
+
+  const isWebRTC = playbackData?.protocol === 'WebRTC' || Boolean(playbackData?.offer_sdp);
+  const activeCameraId = cameraId || playbackData?.camera_id || '';
+
+  const {
+    stream: webrtcStream,
+    status: webrtcStatus,
+    error: webrtcError,
+  } = useMilestonePlaybackWebRTC(activeCameraId, isWebRTC ? (playbackData ?? null) : null);
 
   const [status, setStatus] = useState<PlaybackStatus>('idle');
   const [isPlaying, setIsPlaying] = useState(false);
@@ -114,6 +135,37 @@ export default function PlaybackPlayer({
     setStatus(newStatus);
     onStatusChange?.(newStatus);
   }, [onStatusChange]);
+
+  // Handle WebRTC stream attachment
+  useEffect(() => {
+    if (!isWebRTC) return;
+    const video = videoRef.current;
+    if (!video) return;
+
+    if (webrtcStream) {
+      video.srcObject = webrtcStream;
+      video.play().catch((err) => {
+        console.warn('[PlaybackPlayer] WebRTC play error:', err.message);
+      });
+    } else {
+      video.srcObject = null;
+    }
+  }, [isWebRTC, webrtcStream]);
+
+  // Sync WebRTC status to player status
+  useEffect(() => {
+    if (!isWebRTC) return;
+    if (webrtcStatus === 'connecting') updateStatus('loading');
+    if (webrtcStatus === 'connected') {
+      updateStatus('playing');
+      setIsPlaying(true);
+    }
+    if (webrtcStatus === 'error' && webrtcError) {
+      setError(webrtcError);
+      updateStatus('error');
+      onError?.(webrtcError);
+    }
+  }, [isWebRTC, webrtcStatus, webrtcError, onError, updateStatus]);
 
   /**
    * Destroy the mpegts.js player instance and release resources.
@@ -246,8 +298,7 @@ export default function PlaybackPlayer({
     };
 
     const handleError = () => {
-      // Only handle native errors when mpegts.js is NOT in use
-      // (mpegts.js handles its own errors via events)
+      if (isWebRTC) return;
       if (mpegtsPlayerRef.current) return;
 
       const mediaError = video.error;
@@ -286,11 +337,11 @@ export default function PlaybackPlayer({
       video.removeEventListener('error', handleError);
       video.removeEventListener('progress', handleProgress);
     };
-  }, [onError, seekTimeSeconds, updateStatus]);
+  }, [isWebRTC, onError, seekTimeSeconds, updateStatus]);
 
   // ─── Load media when playbackUrl changes ───────────────────────────────────
   useEffect(() => {
-    if (!playbackUrl) return;
+    if (isWebRTC || !playbackUrl) return;
 
     const resolvedUrl = resolvePlaybackUrl(playbackUrl);
     const mediaType = detectMediaType(resolvedUrl);
@@ -311,7 +362,7 @@ export default function PlaybackPlayer({
       // Native HTML5 for MP4, WebM, or HLS (Safari supports natively)
       initNativePlayer(resolvedUrl);
     }
-  }, [playbackUrl, destroyMpegtsPlayer, initMpegtsPlayer, initNativePlayer]);
+  }, [isWebRTC, playbackUrl, destroyMpegtsPlayer, initMpegtsPlayer, initNativePlayer]);
 
   // ─── Cleanup on unmount ────────────────────────────────────────────────────
   useEffect(() => {
@@ -356,12 +407,14 @@ export default function PlaybackPlayer({
   };
 
   const handleSpeedChange = () => {
-    const speeds = [0.25, 0.5, 1, 1.5, 2, 4, 8, 16];
+    const speeds = isWebRTC ? [0.5, 1, 2, 4] : [0.25, 0.5, 1, 1.5, 2, 4, 8, 16];
     const currentIdx = speeds.indexOf(playbackSpeed);
     const nextIdx = (currentIdx + 1) % speeds.length;
     const newSpeed = speeds[nextIdx];
     setPlaybackSpeed(newSpeed);
-    if (videoRef.current) {
+    if (isWebRTC && onSpeedRequested) {
+      onSpeedRequested(newSpeed);
+    } else if (videoRef.current) {
       videoRef.current.playbackRate = newSpeed;
     }
   };
@@ -599,11 +652,18 @@ export default function PlaybackPlayer({
             </button>
 
             <button
-              onClick={() => handleFrameStep('backward')}
-              title="Previous frame"
+              onClick={() => {
+                if (isWebRTC && onSeekRequested) {
+                  const targetMs = start.getTime() + (currentTime - 10) * 1000;
+                  onSeekRequested(new Date(targetMs));
+                } else {
+                  handleSeek(Math.max(0, currentTime - 10));
+                }
+              }}
+              title="Seek -10 seconds"
               style={{
-                width: 32,
                 height: 32,
+                padding: '0 8px',
                 borderRadius: 6,
                 background: 'transparent',
                 border: `1px solid ${theme.colors.border}`,
@@ -612,17 +672,27 @@ export default function PlaybackPlayer({
                 alignItems: 'center',
                 justifyContent: 'center',
                 cursor: 'pointer',
+                fontSize: 11,
+                fontWeight: 700,
+                fontFamily: 'monospace',
               }}
             >
-              <SkipBack size={14} />
+              -10s
             </button>
 
             <button
-              onClick={() => handleFrameStep('forward')}
-              title="Next frame"
+              onClick={() => {
+                if (isWebRTC && onSeekRequested) {
+                  const targetMs = start.getTime() + (currentTime + 10) * 1000;
+                  onSeekRequested(new Date(targetMs));
+                } else {
+                  handleSeek(Math.min(duration, currentTime + 10));
+                }
+              }}
+              title="Seek +10 seconds"
               style={{
-                width: 32,
                 height: 32,
+                padding: '0 8px',
                 borderRadius: 6,
                 background: 'transparent',
                 border: `1px solid ${theme.colors.border}`,
@@ -631,9 +701,12 @@ export default function PlaybackPlayer({
                 alignItems: 'center',
                 justifyContent: 'center',
                 cursor: 'pointer',
+                fontSize: 11,
+                fontWeight: 700,
+                fontFamily: 'monospace',
               }}
             >
-              <SkipForward size={14} />
+              +10s
             </button>
 
             <div
@@ -715,6 +788,29 @@ export default function PlaybackPlayer({
             >
               {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
             </button>
+
+            {onReturnToLive && (
+              <button
+                onClick={onReturnToLive}
+                title="Return to Live View"
+                style={{
+                  height: 32,
+                  padding: '0 10px',
+                  borderRadius: 6,
+                  background: 'rgba(0,255,156,0.12)',
+                  border: '1px solid rgba(0,255,156,0.3)',
+                  color: '#00FF9C',
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                ● Live
+              </button>
+            )}
 
             <button
               onClick={handleToggleFullscreen}

@@ -320,8 +320,11 @@ class MilestoneProvider(VMSProvider):
         Returns the Milestone response (may be empty / 204).
         """
         try:
+            answer_description = answer_sdp.strip()
+            if not answer_description.startswith("{"):
+                answer_description = self._wrap_sdp("answer", answer_description)
             body = {
-                "answerSDP": self._wrap_sdp("answer", answer_sdp),
+                "answerSDP": answer_description,
             }
             data = await self._client.patch(
                 f"{self._client.endpoint('webrtc_session')}/{session_id}",
@@ -416,27 +419,102 @@ class MilestoneProvider(VMSProvider):
         end: datetime,
     ) -> list[dict]:
         """
-        Retrieve recording sequences for a time range.
+        Milestone XProtect REST API does not provide a REST sequences endpoint.
+        Playback is time-based via WebRTC session (playbackTimeNode).
+        """
+        logger.info(
+            "[MilestoneProvider] get_recordings called for camera_id=%s. "
+            "Milestone uses time-based WebRTC playback; returning empty sequence list.",
+            camera_id,
+        )
+        return []
 
-        Calls: GET /API/{v}/cameras/{id}/sequences
-               ?startTime=ISO8601&endTime=ISO8601
+    async def get_playback_url(
+        self,
+        camera_id: str,
+        start: datetime,
+        end: datetime,
+        speed: float = 1.0,
+        skip_gaps: bool = True,
+    ) -> dict:
+        """
+        Start a WebRTC playback session for a camera at a specific timestamp.
+
+        Calls: POST /API/{v}/webRTC/session
+        Body:
+            {
+              "cameraId": camera_id,
+              "includeAudio": false,
+              "playbackTimeNode": {
+                "playbackTime": "YYYY-MM-DDTHH:mm:ss.sssZ",
+                "skipGaps": true,
+                "speed": 1.0
+              }
+            }
         """
         try:
-            params = {
-                "startTime": start.isoformat(),
-                "endTime": end.isoformat(),
+            body = {
+                "cameraId": camera_id,
+                "includeAudio": False,
+                "playbackTimeNode": {
+                    "playbackTime": self._milestone_timestamp(start),
+                    "skipGaps": skip_gaps,
+                    "speed": speed,
+                },
             }
-            data = await self._client.get(
-                self._client.camera_endpoint("recordings", camera_id),
-                params=params,
+
+            data = await self._client.post(
+                self._client.endpoint("webrtc_session"),
+                json=body,
             )
-            segments = self._extract_list(data, "array")
-            return [self._map_recording(camera_id, s) for s in segments]
+
+            session_id = (
+                data.get("sessionId")
+                or data.get("session_id")
+                or data.get("SessionId", "")
+            )
+
+            raw_offer = (
+                data.get("offerSDP")
+                or data.get("offer_sdp")
+                or data.get("sdp", "")
+            )
+            offer_sdp = self._unwrap_sdp(raw_offer)
+            ice_servers = data.get("iceServers") or data.get("ice_servers") or []
+
+            logger.info(
+                "[MilestoneProvider] WebRTC playback session created: camera=%s session=%s time=%s",
+                camera_id,
+                session_id,
+                start.isoformat(),
+            )
+
+            return {
+                "provider": self.provider_name,
+                "camera_id": camera_id,
+                "session_id": session_id,
+                "offer_sdp": offer_sdp,
+                "ice_servers": ice_servers,
+                "protocol": "WebRTC",
+                "playback_url": "",
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+            }
+
         except MilestoneClientError as exc:
             logger.error(
-                "[MilestoneProvider] get_recordings(%s) failed: %s", camera_id, exc
+                "[MilestoneProvider] get_playback_url(%s) failed: %s", camera_id, exc
             )
-            return []
+            raise
+
+    @staticmethod
+    def _milestone_timestamp(dt: datetime) -> str:
+        """Return the fixed-width ISO 8601 UTC timestamp format required by Milestone."""
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.astimezone(timezone.utc)
+        return dt.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
 
     # ── PTZ ───────────────────────────────────────────────────────────────────
 

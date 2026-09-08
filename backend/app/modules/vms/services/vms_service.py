@@ -251,11 +251,18 @@ class VMSService:
         start: datetime,
         end: datetime,
     ) -> Optional[dict]:
-        """Get playback URL using the shared RecordingResolver.
-
-        The resolver ensures the same camera resolution and chunk lookup
-        used by export.
+        """Get playback URL using direct provider for Milestone or RecordingResolver for i2V.
         """
+        provider = await self.get_active_provider()
+        provider_id = await self._resolve_provider_camera_id(camera_id)
+
+        if getattr(provider, "provider_name", "") == "milestone":
+            logger.info(
+                "[PLAYBACK] Direct Milestone WebRTC playback session for camera UUID: %s (provider_id: %s)",
+                camera_id, provider_id
+            )
+            return await provider.get_playback_url(provider_id, start, end)
+
         from .recording_resolver import RecordingResolver
 
         logger.info("[PLAYBACK] Incoming camera UUID: %s", camera_id)
@@ -267,10 +274,10 @@ class VMSService:
             return {"playback_url": ""}
 
         result = await resolver.get_playback_url(resolved)
-        if result and isinstance(result, dict) and result.get("playback_url"):
-            logger.info("[PLAYBACK] Playback URL generated successfully")
+        if result and isinstance(result, dict) and (result.get("playback_url") or result.get("session_id") or result.get("offer_sdp")):
+            logger.info("[PLAYBACK] Playback URL/WebRTC session generated successfully")
         else:
-            logger.warning("[PLAYBACK] No playback URL returned from provider")
+            logger.warning("[PLAYBACK] No playback URL or session returned from provider")
         return result
 
     async def export_recording(

@@ -243,12 +243,16 @@ export const vmsRecordings = (cameraId: string, start?: string, end?: string) =>
 
 export type VMSPlaybackResponse = {
   camera_id: string;
-  playback_url: string;
+  playback_url?: string;
   start: string;
   end: string;
-  session_id?: number | null;
+  session_id?: string | number | null;
   seek_time_seconds?: number | null;
   duration_minutes?: number | null;
+  provider?: string;
+  protocol?: string;
+  offer_sdp?: string;
+  ice_servers?: RTCIceServer[];
 };
 
 export const vmsPlaybackUrl = (cameraId: string, start: string, end: string) =>

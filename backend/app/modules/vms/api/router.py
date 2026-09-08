@@ -680,8 +680,11 @@ async def get_playback_url(
     and returns a backend proxy URL that authenticates on behalf of the browser.
     """
     try:
-        start_dt = datetime.fromisoformat(start)
-        end_dt = datetime.fromisoformat(end)
+        # ISO8601 parsing helper for 'Z'
+        start_clean = start.replace("Z", "+00:00") if start.endswith("Z") else start
+        end_clean = end.replace("Z", "+00:00") if end.endswith("Z") else end
+        start_dt = datetime.fromisoformat(start_clean)
+        end_dt = datetime.fromisoformat(end_clean)
         
         logger.info(
             "[PLAYBACK][Router] Incoming request: camera=%s, start=%s, end=%s",
@@ -692,7 +695,23 @@ async def get_playback_url(
         
         logger.info("[PLAYBACK][Router] Service returned result")
         
-        # result is a dict with playback_url and optional session metadata
+        # If the active provider returned a WebRTC session descriptor (Milestone),
+        # return the signalling parameters directly to the frontend.
+        if isinstance(result, dict) and (result.get("protocol") == "WebRTC" or result.get("offer_sdp")):
+            logger.info("[PLAYBACK][Router] Returning WebRTC playback session descriptor")
+            return {
+                "camera_id": camera_id,
+                "provider": result.get("provider", "milestone"),
+                "session_id": result.get("session_id"),
+                "offer_sdp": result.get("offer_sdp"),
+                "ice_servers": result.get("ice_servers", []),
+                "protocol": "WebRTC",
+                "playback_url": "",
+                "start": start,
+                "end": end,
+            }
+
+        # result is a dict with playback_url and optional session metadata (i2V)
         playback_url = ""
         session_id = None
         seek_time_seconds = None

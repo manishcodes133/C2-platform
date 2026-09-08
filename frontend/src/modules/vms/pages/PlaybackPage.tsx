@@ -53,6 +53,7 @@ import {
   vmsCreateExport,
   type VMSCamera,
   type VMSRecording,
+  type VMSPlaybackResponse,
 } from "../api";
 import PlaybackPlayer from "../components/PlaybackPlayer";
 import SnapshotDialog from "../components/SnapshotDialog";
@@ -68,6 +69,7 @@ interface PlaybackMetadata {
 
 interface RecordingWithPlayback extends VMSRecording {
   playbackUrl?: string;
+  playbackData?: VMSPlaybackResponse;
   metadata?: PlaybackMetadata;
   loading?: boolean;
   error?: string;
@@ -1369,7 +1371,48 @@ export default function PlaybackPage() {
     fetchCameras();
   }, []);
 
-  // ── Fetch recordings (preserved exactly) ────────────────────────────────────
+  // ── Load playback URL (preserved exactly) ───────────────────────────────────
+  const loadPlayback = useCallback(
+    async (recording: RecordingWithPlayback, speed?: number) => {
+      if (!selectedCameraId) return;
+      setSelectedRecording({ ...recording, loading: true, error: undefined });
+      setPlaybackError(null);
+
+      try {
+        console.log("[PlaybackPage] Requesting playback:", {
+          cameraId: selectedCameraId,
+          start: recording.start,
+          end: recording.end,
+        });
+        const { data } = await vmsPlaybackUrl(selectedCameraId, recording.start, recording.end);
+        console.log("[PlaybackPage] Playback response:", data);
+
+        const recordingWithUrl: RecordingWithPlayback = {
+          ...recording,
+          playbackUrl: data.playback_url || (data.protocol === "WebRTC" ? "webrtc" : ""),
+          playbackData: data,
+          metadata: {
+            sessionId: typeof data.session_id === "number" ? data.session_id : undefined,
+            seekTimeSeconds: data.seek_time_seconds,
+            durationMinutes: data.duration_minutes,
+          },
+          loading: false,
+        };
+        setSelectedRecording(recordingWithUrl);
+        setPlaybackError(null);
+      } catch (err: any) {
+        const errorMsg =
+          err?.response?.data?.detail ||
+          (err instanceof Error ? err.message : "Failed to load playback URL");
+        setSelectedRecording({ ...recording, loading: false, error: errorMsg });
+        setPlaybackError(errorMsg);
+        console.error("Playback URL fetch error:", err);
+      }
+    },
+    [selectedCameraId],
+  );
+
+  // ── Fetch recordings ────────────────────────────────────
   const fetchRecordings = useCallback(async () => {
     if (!selectedCameraId) {
       setError("Please select a camera");
@@ -1396,8 +1439,18 @@ export default function PlaybackPage() {
       const { data } = await vmsRecordings(selectedCameraId, startDateTime, endDateTime);
       const recordingsData = Array.isArray(data) ? data : [];
       setRecordings(recordingsData);
-      if (recordingsData.length === 0) {
-        setError("No recordings found for the selected time range");
+
+      if (recordingsData.length > 0) {
+        setSelectedRecording(recordingsData[0]);
+        loadPlayback(recordingsData[0]);
+      } else {
+        const timeRangeRec: RecordingWithPlayback = {
+          id: `range-${startDateTime}`,
+          camera_id: selectedCameraId,
+          start: startDateTime,
+          end: endDateTime,
+        };
+        loadPlayback(timeRangeRec);
       }
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : "Failed to fetch recordings";
@@ -1406,47 +1459,30 @@ export default function PlaybackPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedCameraId, startDate, startTime, endDate, endTime]);
+  }, [selectedCameraId, startDate, startTime, endDate, endTime, loadPlayback]);
 
-  // ── Load playback URL (preserved exactly) ───────────────────────────────────
-  const loadPlayback = useCallback(
-    async (recording: RecordingWithPlayback) => {
-      if (!selectedCameraId) return;
-      setSelectedRecording({ ...recording, loading: true, error: undefined });
-      setPlaybackError(null);
-
-      try {
-        console.log("[PlaybackPage] Requesting playback:", {
-          cameraId: selectedCameraId,
-          start: recording.start,
-          end: recording.end,
-        });
-        const { data } = await vmsPlaybackUrl(selectedCameraId, recording.start, recording.end);
-        console.log("[PlaybackPage] Playback response:", data);
-
-        const recordingWithUrl: RecordingWithPlayback = {
-          ...recording,
-          playbackUrl: data.playback_url,
-          metadata: {
-            sessionId: data.session_id,
-            seekTimeSeconds: data.seek_time_seconds,
-            durationMinutes: data.duration_minutes,
-          },
-          loading: false,
-        };
-        setSelectedRecording(recordingWithUrl);
-        setPlaybackError(null);
-      } catch (err: any) {
-        const errorMsg =
-          err?.response?.data?.detail ||
-          (err instanceof Error ? err.message : "Failed to load playback URL");
-        setSelectedRecording({ ...recording, loading: false, error: errorMsg });
-        setPlaybackError(errorMsg);
-        console.error("Playback URL fetch error:", err);
-      }
+  const handleSeekRequested = useCallback(
+    (newTime: Date) => {
+      if (!selectedRecording) return;
+      loadPlayback({
+        ...selectedRecording,
+        start: newTime.toISOString(),
+      });
     },
-    [selectedCameraId],
+    [selectedRecording, loadPlayback]
   );
+
+  const handleSpeedRequested = useCallback(
+    (speed: number) => {
+      if (!selectedRecording) return;
+      loadPlayback(selectedRecording, speed);
+    },
+    [selectedRecording, loadPlayback]
+  );
+
+  const handleReturnToLive = useCallback(() => {
+    navigate("/vms/dashboard");
+  }, [navigate]);
 
   // ── Derived state (preserved exactly) ───────────────────────────────────────
   const selectedCamera = useMemo(
@@ -2112,15 +2148,20 @@ export default function PlaybackPage() {
                   </div>
                 )}
 
-                {selectedRecording?.playbackUrl ? (
+                {selectedRecording?.playbackUrl || selectedRecording?.playbackData?.offer_sdp ? (
                   <PlaybackPlayer
-                    playbackUrl={selectedRecording.playbackUrl}
+                    playbackUrl={selectedRecording.playbackUrl || ""}
+                    playbackData={selectedRecording.playbackData}
+                    cameraId={selectedCameraId}
                     start={new Date(selectedRecording.start)}
                     end={new Date(selectedRecording.end)}
                     autoPlay={true}
                     seekTimeSeconds={selectedRecording.metadata?.seekTimeSeconds ?? 0}
                     onSnapshot={handleSnapshot}
                     onError={(err) => setPlaybackError(err)}
+                    onSeekRequested={handleSeekRequested}
+                    onSpeedRequested={handleSpeedRequested}
+                    onReturnToLive={handleReturnToLive}
                     style={{ height: "100%" }}
                   />
                 ) : (
