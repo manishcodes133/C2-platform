@@ -12,7 +12,6 @@ import {
   getElectricFencePaths,
   type ElectricFencePathRecord,
 } from "../../api/electricFences";
-import { Maximize2, Minimize2 } from "lucide-react";
 
 // ---- Everything below lives in this ONE file on purpose. No new files, ----
 // ---- no new imports beyond what your original working page already used. ----
@@ -45,6 +44,8 @@ type FenceDevice = {
     Sen4: 0 | 1;
   };
 };
+
+type FenceCommandAction = "fence" | "ack" | "gd1" | "gd2";
 
 // const INITIAL_DEVICES: FenceDevice[] = [
 //   { id: "ef-001", name: "Energizer 1", ip: "192.168.10.101", firmware: "new", online: true, raw: { Mains: 1, Fence: 1, Gd1: 0, Gd2: 0, Intr: 0, Sync: 1, BTV: 144, Temp: 27 } },
@@ -275,12 +276,14 @@ function DeviceOverviewPanel({ device }: { device: FenceDevice }) {
 // ---- Right: controls for the selected device ----
 function DeviceActionsPanel({
   device,
+  busyAction,
   onToggleFence,
   onAckAlarm,
   onToggleGadget1,
   onToggleGadget2,
 }: {
   device: FenceDevice;
+  busyAction?: FenceCommandAction;
   onToggleFence: (id: string) => void;
   onAckAlarm: (id: string) => void;
   onToggleGadget1: (id: string) => void;
@@ -291,10 +294,10 @@ function DeviceActionsPanel({
   const alarmActive = device.raw.Intr === 1;
   const gadget2Ok = device.firmware === "new";
 
-  const btn = (label: string, disabled: boolean, onClick: () => void) => (
+  const btn = (label: string, disabled: boolean, onClick: () => void, busy = false) => (
     <button
       type="button"
-      disabled={disabled}
+      disabled={disabled || busy}
       onClick={onClick}
       style={{
         border: `1px solid ${theme.colors.border}`,
@@ -302,15 +305,15 @@ function DeviceActionsPanel({
         background: theme.colors.surfaceAlt,
         color: disabled ? theme.colors.textSecondary : theme.colors.textPrimary,
         padding: `${theme.spacing.sm} ${theme.spacing.md}`,
-        cursor: disabled ? "not-allowed" : "pointer",
+        cursor: disabled || busy ? "not-allowed" : "pointer",
         fontWeight: 600,
         fontSize: 13,
-        opacity: disabled ? 0.55 : 1,
+        opacity: disabled || busy ? 0.55 : 1,
         textAlign: "left",
         width: "100%",
       }}
     >
-      {label}
+      {busy ? "Sending..." : label}
     </button>
   );
 
@@ -322,10 +325,10 @@ function DeviceActionsPanel({
         <div style={{ color: theme.colors.textSecondary, fontSize: 12 }}>{device.lat}, {device.lon} · {device.firmware} firmware</div>
       </div>
       <div style={{ display: "grid", gap: 8 }}>
-        {btn(device.raw.Fence === 1 ? "Turn Fence OFF" : "Turn Fence ON", offline, () => onToggleFence(device.id))}
-        {btn(alarmActive ? "Acknowledge Alarm" : "No Active Alarm", offline || !alarmActive, () => onAckAlarm(device.id))}
-        {btn(device.raw.Gd1 === 1 ? "Gadget-1: Turn OFF" : "Gadget-1: Turn ON", offline, () => onToggleGadget1(device.id))}
-        {btn(gadget2Ok ? (device.raw.Gd2 === 1 ? "Gadget-2: Turn OFF" : "Gadget-2: Turn ON") : "Gadget-2: Not available (old firmware)", offline || !gadget2Ok, () => onToggleGadget2(device.id))}
+        {btn(device.raw.Fence === 1 ? "Turn Fence OFF" : "Turn Fence ON", offline, () => onToggleFence(device.id), busyAction === "fence")}
+        {btn(alarmActive ? "Acknowledge Alarm" : "No Active Alarm", offline || !alarmActive, () => onAckAlarm(device.id), busyAction === "ack")}
+        {btn(device.raw.Gd1 === 1 ? "Gadget-1: Turn OFF" : "Gadget-1: Turn ON", offline, () => onToggleGadget1(device.id), busyAction === "gd1")}
+        {btn(gadget2Ok ? (device.raw.Gd2 === 1 ? "Gadget-2: Turn OFF" : "Gadget-2: Turn ON") : "Gadget-2: Not available (old firmware)", offline || !gadget2Ok, () => onToggleGadget2(device.id), busyAction === "gd2")}
       </div>
     </Card>
   );
@@ -338,6 +341,16 @@ export default function ElectricFencePage() {
   // const [isMapExpanded, setIsMapExpanded] = useState(false);
   const [blinkingDeviceId, setBlinkingDeviceId] = useState<string | null>(null);
   const [notification, setNotification] = useState<string | null>(null);
+  const [commandInProgressById, setCommandInProgressById] = useState<Record<string, FenceCommandAction | undefined>>({});
+
+  // While a controller command is in flight, ignore status requests that started
+  // before the command completed. This prevents a slow 5-second poll from
+  // overwriting the optimistic UI with stale controller state.
+  const acceptStatusRequestsAfterRef = useRef<Record<string, number>>({});
+  // Prevent duplicate fence clicks without showing a blocking "Sending..." state.
+  const fenceCommandLockRef = useRef<Record<string, boolean>>({});
+  const notificationTimerRef = useRef<number | null>(null);
+  const blinkTimerRef = useRef<number | null>(null);
 
   const [fencePathsByAssetId, setFencePathsByAssetId] = useState<Record<string, ElectricFencePathRecord>>({});
 
@@ -349,10 +362,21 @@ export default function ElectricFencePage() {
   }, [selectedDevice]);
 
   useEffect(() => {
-    loadRealDevices();
-    loadFencePaths();
-    const interval = setInterval(loadRealDevices, 5000);
-    return () => clearInterval(interval);
+    void loadRealDevices();
+    void loadFencePaths();
+    const interval = window.setInterval(() => {
+      void loadRealDevices();
+    }, 500);
+
+    return () => {
+      window.clearInterval(interval);
+      if (notificationTimerRef.current !== null) {
+        window.clearTimeout(notificationTimerRef.current);
+      }
+      if (blinkTimerRef.current !== null) {
+        window.clearTimeout(blinkTimerRef.current);
+      }
+    };
   }, []);
 
   const loadFencePaths = async () => {
@@ -369,6 +393,8 @@ export default function ElectricFencePage() {
   };
 
   const loadRealDevices = async () => {
+    const requestStartedAt = Date.now();
+
     try {
       const [assetsRes, profilesRes, statusRes] = await Promise.all([
         getAssets(),
@@ -412,8 +438,28 @@ export default function ElectricFencePage() {
       });
 
       setDevices((prev) => {
+        const previousById = Object.fromEntries(prev.map((d) => [d.id, d]));
         const dummyOnly = prev.filter((d) => INITIAL_DEVICES.some((x) => x.id === d.id));
-        return [...dummyOnly, ...realDevices];
+
+        const mergedRealDevices = realDevices.map((device) => {
+          const acceptAfter = acceptStatusRequestsAfterRef.current[device.id] ?? 0;
+          const previous = previousById[device.id] as FenceDevice | undefined;
+
+          // A status request that began before the latest command completed can
+          // contain stale Fence/Gadget/Intrusion values. Keep the immediate UI
+          // state until a post-command status request arrives.
+          if (previous && requestStartedAt < acceptAfter) {
+            return {
+              ...device,
+              online: previous.online,
+              raw: previous.raw,
+            };
+          }
+
+          return device;
+        });
+
+        return [...dummyOnly, ...mergedRealDevices];
       });
 
       if (realDevices.length > 0) {
@@ -430,64 +476,201 @@ export default function ElectricFencePage() {
   };
 
   const updateRaw = (id: string, patch: Partial<FenceDevice["raw"]>) => {
-    setDevices((prev) => prev.map((d) => (d.id === id ? { ...d, raw: { ...d.raw, ...patch } } : d)));
+    setDevices((prev) =>
+      prev.map((d) =>
+        d.id === id ? { ...d, raw: { ...d.raw, ...patch } } : d,
+      ),
+    );
   };
 
   const isDummy = (id: string) => INITIAL_DEVICES.some((d) => d.id === id);
 
-  const handleToggleFence = async (id: string) => {
+  const showNotification = (message: string, durationMs = 3500) => {
+    setNotification(message);
+    if (notificationTimerRef.current !== null) {
+      window.clearTimeout(notificationTimerRef.current);
+    }
+    notificationTimerRef.current = window.setTimeout(() => {
+      setNotification(null);
+      notificationTimerRef.current = null;
+    }, durationMs);
+  };
+
+  const setCommandBusy = (id: string, action?: FenceCommandAction) => {
+    setCommandInProgressById((prev) => {
+      const next = { ...prev };
+      if (action) next[id] = action;
+      else delete next[id];
+      return next;
+    });
+  };
+
+  const scheduleStatusVerification = (id: string) => {
+    // The command endpoint may return before ftstatus.xml reflects the new state.
+    // Verify twice without blocking the operator UI.
+    window.setTimeout(() => {
+      void loadRealDevices();
+    }, 250);
+    window.setTimeout(() => {
+      void loadRealDevices();
+    }, 1200);
+
+    // A final verification covers slower controllers while remaining non-blocking.
+    window.setTimeout(() => {
+      void loadRealDevices();
+      delete acceptStatusRequestsAfterRef.current[id];
+    }, 2500);
+  };
+
+  const handleToggleFence = (id: string) => {
+    // Internal lock only. Do NOT put the fence button into a "Sending..." UI state.
+    // That was hiding the optimistic ON/OFF state and making the page look slow.
+    if (fenceCommandLockRef.current[id]) return;
+
+    const device = devices.find((x) => x.id === id);
+    if (!device) return;
+
+    const previousFence = device.raw.Fence;
+    const nextFence: 0 | 1 = previousFence === 1 ? 0 : 1;
+
+    fenceCommandLockRef.current[id] = true;
+
+    // Update the visible state FIRST. React now immediately renders the opposite
+    // action text (Turn Fence OFF / Turn Fence ON) and the new map/path state.
+    acceptStatusRequestsAfterRef.current[id] = Number.POSITIVE_INFINITY;
+    updateRaw(id, { Fence: nextFence });
+    showNotification(`${device.name}: Fence ${nextFence === 1 ? "ON" : "OFF"}.`);
+
     if (isDummy(id)) {
-      const d = devices.find((x) => x.id === id);
-      if (d) updateRaw(id, { Fence: d.raw.Fence === 1 ? 0 : 1 });
+      delete fenceCommandLockRef.current[id];
+      delete acceptStatusRequestsAfterRef.current[id];
       return;
     }
-    await sendElectricFenceCommand(id, "fence");
-    await loadRealDevices();
+
+    // Fire-and-forget. No React busy state is set for the fence button.
+    void sendElectricFenceCommand(id, "fence")
+      .then(() => {
+        acceptStatusRequestsAfterRef.current[id] = Date.now();
+        delete fenceCommandLockRef.current[id];
+        scheduleStatusVerification(id);
+      })
+      .catch((error) => {
+        delete fenceCommandLockRef.current[id];
+        delete acceptStatusRequestsAfterRef.current[id];
+        updateRaw(id, { Fence: previousFence });
+        console.error("Electric fence command failed", error);
+        showNotification(`${device.name}: Fence command failed. Previous state restored.`, 500);
+      });
   };
 
   const handleAckAlarm = async (id: string) => {
-    const d = devices.find((x) => x.id === id);
-    if (d) {
-      setNotification(`Device "${d.name}" alarm acknowledged.`);
-      setBlinkingDeviceId(id);
+    if (commandInProgressById[id]) return;
 
-      // Auto clear blinking and notification after 5 seconds
-      setTimeout(() => {
-        setBlinkingDeviceId(null);
-      }, 5000);
+    const device = devices.find((x) => x.id === id);
+    if (!device) return;
 
-      setTimeout(() => {
-        setNotification(null);
-      }, 6000);
+    const previousIntrusion = device.raw.Intr;
+    updateRaw(id, { Intr: 0 });
+    setBlinkingDeviceId(id);
+
+    if (blinkTimerRef.current !== null) {
+      window.clearTimeout(blinkTimerRef.current);
     }
+    blinkTimerRef.current = window.setTimeout(() => {
+      setBlinkingDeviceId(null);
+      blinkTimerRef.current = null;
+    }, 500);
 
     if (isDummy(id)) {
-      updateRaw(id, { Intr: 0 });
+      showNotification(`Device "${device.name}" alarm acknowledged.`);
       return;
     }
-    await sendElectricFenceCommand(id, "ack");
-    await loadRealDevices();
+
+    setCommandBusy(id, "ack");
+    acceptStatusRequestsAfterRef.current[id] = Number.POSITIVE_INFINITY;
+    showNotification(`${device.name}: Acknowledging alarm...`, 2500);
+
+    try {
+      await sendElectricFenceCommand(id, "ack");
+      acceptStatusRequestsAfterRef.current[id] = Date.now();
+      showNotification(`Device "${device.name}" alarm acknowledged.`);
+      scheduleStatusVerification(id);
+    } catch (error) {
+      delete acceptStatusRequestsAfterRef.current[id];
+      updateRaw(id, { Intr: previousIntrusion });
+      console.error("Electric fence alarm acknowledgement failed", error);
+      showNotification(`${device.name}: Alarm acknowledgement failed.`, 500);
+    } finally {
+      setCommandBusy(id);
+    }
   };
 
   const handleToggleGadget1 = async (id: string) => {
+    if (commandInProgressById[id]) return;
+
+    const device = devices.find((x) => x.id === id);
+    if (!device) return;
+
+    const previous = device.raw.Gd1;
+    const next: 0 | 1 = previous === 1 ? 0 : 1;
+    updateRaw(id, { Gd1: next });
+
     if (isDummy(id)) {
-      const d = devices.find((x) => x.id === id);
-      if (d) updateRaw(id, { Gd1: d.raw.Gd1 === 1 ? 0 : 1 });
+      showNotification(`${device.name}: Gadget-1 ${next === 1 ? "ON" : "OFF"}.`);
       return;
     }
-    await sendElectricFenceCommand(id, "gd1");
-    await loadRealDevices();
+
+    setCommandBusy(id, "gd1");
+    acceptStatusRequestsAfterRef.current[id] = Number.POSITIVE_INFINITY;
+
+    try {
+      await sendElectricFenceCommand(id, "gd1");
+      acceptStatusRequestsAfterRef.current[id] = Date.now();
+      showNotification(`${device.name}: Gadget-1 ${next === 1 ? "ON" : "OFF"} command accepted.`);
+      scheduleStatusVerification(id);
+    } catch (error) {
+      delete acceptStatusRequestsAfterRef.current[id];
+      updateRaw(id, { Gd1: previous });
+      console.error("Gadget-1 command failed", error);
+      showNotification(`${device.name}: Gadget-1 command failed.`, 500);
+    } finally {
+      setCommandBusy(id);
+    }
   };
 
   const handleToggleGadget2 = async (id: string) => {
+    if (commandInProgressById[id]) return;
+
+    const device = devices.find((x) => x.id === id);
+    if (!device) return;
+
+    const previous = device.raw.Gd2;
+    const next: 0 | 1 = previous === 1 ? 0 : 1;
+    updateRaw(id, { Gd2: next });
+
     if (isDummy(id)) {
-      const d = devices.find((x) => x.id === id);
-      if (d) updateRaw(id, { Gd2: d.raw.Gd2 === 1 ? 0 : 1 });
+      showNotification(`${device.name}: Gadget-2 ${next === 1 ? "ON" : "OFF"}.`);
       return;
     }
-    await sendElectricFenceCommand(id, "gd2");
-    await loadRealDevices();
+
+    setCommandBusy(id, "gd2");
+    acceptStatusRequestsAfterRef.current[id] = Number.POSITIVE_INFINITY;
+
+    try {
+      await sendElectricFenceCommand(id, "gd2");
+      acceptStatusRequestsAfterRef.current[id] = Date.now();
+      showNotification(`${device.name}: Gadget-2 ${next === 1 ? "ON" : "OFF"} command accepted.`);
+      scheduleStatusVerification(id);
+    } catch (error) {
+      delete acceptStatusRequestsAfterRef.current[id];
+      updateRaw(id, { Gd2: previous });
+      console.error("Gadget-2 command failed", error);
+      showNotification(`${device.name}: Gadget-2 command failed.`, 500);
+    } finally {
+      setCommandBusy(id);
+    }
   };
+
   const fenceAssets = useMemo(() => devices.map((d) => ({ id: d.id, name: d.name, type: "FENCE", status: d.online ? "online" : "offline", latitude: d.lat, longitude: d.lon })), [devices]);
 
   const fenceMapPaths = useMemo(() => {
@@ -585,6 +768,7 @@ export default function ElectricFencePage() {
               <div style={{ height: "38vh" }}>
                 <DeviceActionsPanel
                   device={selectedDevice}
+                  busyAction={commandInProgressById[selectedDevice.id]}
                   onToggleFence={handleToggleFence}
                   onAckAlarm={handleAckAlarm}
                   onToggleGadget1={handleToggleGadget1}

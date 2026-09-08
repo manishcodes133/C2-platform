@@ -155,7 +155,7 @@ class SignalAnalyzerAccessLogFilter(logging.Filter):
 
 logging.getLogger("uvicorn.access").addFilter(SignalAnalyzerAccessLogFilter())
 
-app = FastAPI(title="C2 Platform")
+app = FastAPI(title=settings.APP_NAME)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -165,14 +165,18 @@ from app.core.mode_manager import set_app_instance
 set_app_instance(app)
 app.add_middleware(SlowAPIMiddleware)
 
+# CORS
+# Accepts any HTTP/HTTPS origin matched by BACKEND_CORS_ORIGIN_REGEX in config.py.
+# Recommended config value for unrestricted IP/hostname/port access:
+#     BACKEND_CORS_ORIGIN_REGEX = r"^https?://[^/]+$"
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.BACKEND_CORS_ORIGINS,
     allow_origin_regex=settings.BACKEND_CORS_ORIGIN_REGEX,
     allow_credentials=True,
-    # allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["*"],
 )
 
 app.include_router(auth_router.router)
@@ -241,9 +245,7 @@ async def jammer_ws_live(websocket: WebSocket):
     await jammer_live_stream_handler(websocket)
 
 
-from app.config import settings
-
-print(settings.DATABASE_URL)
+print(f"[MAIN] DATABASE_URL: {settings.DATABASE_URL}")
 app.include_router(tracking_router.router)
 
 app.include_router(radar_router.router)
