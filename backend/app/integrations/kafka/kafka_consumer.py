@@ -69,11 +69,6 @@ def save_to_db(data: dict):
 
         if asset:
             asset.status = "ACTIVE"
-<<<<<<< HEAD
-=======
-        else:
-            asset.status = "INACTIVE"
->>>>>>> d7f8425f7aab9f3808a1b22abb840636d281c11f
 
         technical_node_id = data.get("network_node_id") or profile.network_node_id or data.get("system_id")
         display_system_id = asset.name if (asset and asset.name) else (data.get("system_id") or str(technical_node_id))
