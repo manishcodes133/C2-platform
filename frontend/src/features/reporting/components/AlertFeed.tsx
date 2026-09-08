@@ -232,7 +232,21 @@ export default function AlertFeed({ data: _ignoredData }: { data?: any }) {
                 <td style={td(theme)}>
                   <SeverityBadge severity={row.severity} />
                 </td>
-                <td style={td(theme)}>{row.alert}</td>
+                {/* <td style={td(theme)}>{row.alert}</td> */}
+
+                <td
+                  style={{
+                    ...td(theme),
+                    maxWidth: 260,
+                    width: 260,
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                  }}
+                  title={row.alert}
+                >
+                  {row.alert}
+                </td>
                 <td style={td(theme)}>{row.source}</td>
                 <td style={td(theme)}>{row.sector}</td>
                 <td style={td(theme)}>
