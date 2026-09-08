@@ -36,7 +36,7 @@ function Dashboard() {
   const [assets, setAssets] = useState<AssetRecord[]>([]);
   const [vehicleAssets, setVehicleAssets] = useState<AssetRecord[]>([]);
   const assetsWsRef = useRef<WebSocket | null>(null);
-  const assetsReconnectRef = useRef<NodeJS.Timeout | null>(null);
+  const assetsReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Helper ref to avoid stale closures in WS
   const loadRef = useRef<(() => void) | null>(null);
@@ -139,18 +139,31 @@ function Dashboard() {
 
   const mapAssets = useMemo(() => {
     const map = new Map<string, AssetRecord>();
+    const hasFilter = selectedSystems.length > 0 && !selectedSystems.includes("NONE");
     assets.forEach((a) => {
       if ((a.type ?? "UNKNOWN").toUpperCase() === "DIRECTION_FINDER") {
-        const canonicalKey = a.signal_source || a.id || a.name;
-        const isLive = Boolean(latestBySystem[canonicalKey]);
+        if (hasFilter) {
+          const matches =
+            selectedSystems.includes(a.name) ||
+            (a.signal_source && selectedSystems.includes(a.signal_source)) ||
+            selectedSystems.includes(a.id);
+          if (!matches) return;
+        }
+        const isLive = Boolean(
+          (a.name && latestBySystem[a.name]) ||
+          (a.signal_source && latestBySystem[a.signal_source]) ||
+          latestBySystem[a.id]
+        );
         map.set(a.id, { ...a, status: isLive ? "ACTIVE" : "DEACTIVE" });
       } else {
-        map.set(a.id, a);
+        if (!hasFilter) map.set(a.id, a);
       }
     });
-    vehicleAssets.forEach((a) => map.set(a.id, a));
+    if (!hasFilter) {
+      vehicleAssets.forEach((a) => map.set(a.id, a));
+    }
     return Array.from(map.values());
-  }, [assets, vehicleAssets, latestBySystem]);
+  }, [assets, vehicleAssets, latestBySystem, selectedSystems]);
 
  
   useEffect(() => {

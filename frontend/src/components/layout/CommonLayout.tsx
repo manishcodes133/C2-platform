@@ -11,8 +11,8 @@ export default function CommonLayout({ children }: CommonLayoutProps) {
     <div className="flex h-screen overflow-hidden bg-gray-100">
       <Sidebar />
 
-      {/* <div className="flex flex-1 flex-col overflow-hidden">
-        <Topbar
+      <div className="flex flex-1 flex-col overflow-hidden">
+        {/* <Topbar
           isSidebarVisible={true}
           onToggleSidebar={() => {}}
         /> */}

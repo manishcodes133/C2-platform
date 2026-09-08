@@ -27,10 +27,21 @@ TOPIC = "tcp_events"
 # -------------------------------
 # DB Helper
 # -------------------------------
-def get_profile(session: Session, system_id: str):
+def get_profile(session: Session, system_id: str | None):
+    if not system_id:
+        return None
+    raw = str(system_id).strip()
+    profile = (
+        session.query(DirectionFinderProfile)
+        .filter_by(network_node_id=raw)
+        .first()
+    )
+    if profile:
+        return profile
     return (
         session.query(DirectionFinderProfile)
-        .filter_by(network_node_id=system_id)
+        .join(Asset, DirectionFinderProfile.asset_id == Asset.id)
+        .filter(Asset.name == raw)
         .first()
     )
 
@@ -42,36 +53,50 @@ def save_to_db(data: dict):
     session = SessionLocal()
 
     try:
-        profile = get_profile(session, data["system_id"])
+        profile = None
+        if data.get("network_node_id"):
+            profile = get_profile(session, data["network_node_id"])
+        if not profile and data.get("system_id"):
+            profile = get_profile(session, data["system_id"])
 
         if not profile:
-            print("[DF KAFKA] No matching profile for:", data["system_id"])
+            print("[DF KAFKA] No matching profile for:", data.get("system_id"), "node:", data.get("network_node_id"))
             return None
-        
 
         asset = session.query(Asset).filter(
             Asset.id == profile.asset_id
-        ).first()
+        ).first() if profile.asset_id else None
 
         if asset:
             asset.status = "ACTIVE"
-        else:
-            asset.status = "DEACTIVE"
 
+        technical_node_id = data.get("network_node_id") or profile.network_node_id or data.get("system_id")
+        display_system_id = asset.name if (asset and asset.name) else (data.get("system_id") or str(technical_node_id))
+
+        raw_ts = data.get("timestamp")
+        if isinstance(raw_ts, str):
+            try:
+                parsed_ts = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+            except Exception:
+                parsed_ts = datetime.now(timezone.utc)
+        elif isinstance(raw_ts, datetime):
+            parsed_ts = raw_ts
+        else:
+            parsed_ts = datetime.now(timezone.utc)
 
         reading = DfReadings(
             df_profile_id=profile.id,
-            system_id=data["system_id"],
-            external_id=data["id"],
-            status=data["status"],
-            timestamp=datetime.fromisoformat(data["timestamp"]),
-            frequency_mhz=data["freq"],
-            bandwidth_khz=data["bw"],
-            power_dbm=data["power"],
-            snr_db=data["snr"],
-            doa_deg=data["doa"],
-            latitude=data["latitude"],
-            longitude=data["longitude"],
+            system_id=str(technical_node_id),
+            external_id=data.get("id"),
+            status=data.get("status"),
+            timestamp=parsed_ts,
+            frequency_mhz=data.get("freq"),
+            bandwidth_khz=data.get("bw"),
+            power_dbm=data.get("power"),
+            snr_db=data.get("snr"),
+            doa_deg=data.get("doa"),
+            latitude=data.get("latitude"),
+            longitude=data.get("longitude"),
             raw_payload=data,
         )
 
@@ -84,14 +109,15 @@ def save_to_db(data: dict):
 
         return {
             "id": str(reading.external_id),
-            "system_id": reading.system_id,
+            "system_id": display_system_id,
+            "network_node_id": str(technical_node_id),
             "lat": reading.latitude,
             "lon": reading.longitude,
             "DOA": reading.doa_deg,
             "power": reading.power_dbm,
             "timestamp": reading.timestamp.isoformat(),
-            "freq" :reading.frequency_mhz,
-            "snr" : reading.snr_db,
+            "freq": reading.frequency_mhz,
+            "snr": reading.snr_db,
             "status": reading.status,
             "bw": reading.bandwidth_khz,
             "duration": data.get("duration"),

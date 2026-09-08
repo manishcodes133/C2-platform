@@ -48,6 +48,9 @@ def start_tcp_server():
 def normalize_frequency(freq):
     return round(freq, 1) 
 
+
+from app.services.asset_service import resolve_df_asset_identity_sync, resolve_df_asset_name
+
 def handle_client(conn, addr):
     buffer = ""
 
@@ -73,10 +76,14 @@ def handle_client(conn, addr):
                 try:
                     raw = json.loads(line)
 
+                    raw_sys_id = raw.get("system_id")
+                    display_sys_id, technical_node_id = resolve_df_asset_identity_sync(raw_sys_id)
+
                     # ✅ ADD ID + TIMESTAMP (IMPORTANT FOR UI)
                     enriched_raw = {
                         "id": int(uuid.uuid4().int % 1000000),
-                        "system_id": raw.get("system_id"),
+                        "system_id": display_sys_id,
+                        "network_node_id": technical_node_id,
                         "freq": normalize_frequency(raw.get("freq")),
                         "power": raw.get("power"),
                         "snr": raw.get("snr", 0),

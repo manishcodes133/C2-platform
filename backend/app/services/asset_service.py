@@ -35,7 +35,7 @@ def _asset_projection():
             Asset.type,
             Asset.status,
             case(
-                (Asset.type == "DIRECTION_FINDER", func.coalesce(DirectionFinderProfile.network_node_id, Asset.signal_source)),
+                (Asset.type == "DIRECTION_FINDER", func.coalesce(Asset.name, DirectionFinderProfile.network_node_id, Asset.signal_source)),
                 else_=Asset.signal_source
             ).label("signal_source"),
             Asset.frequency.label("frequency"),
@@ -196,3 +196,131 @@ async def get_asset_count(db):
         select(func.count(Asset.id))
     )
     return result.scalar() or 0
+
+
+def resolve_df_asset_identity_sync(system_id: str | None, session=None) -> tuple[str, str | None]:
+    """
+    Synchronously resolves incoming DF system identifier to:
+    (canonical_operator_facing_name, technical_network_node_id).
+
+    Resolution Order:
+    1. Look up DirectionFinderProfile where network_node_id == raw_id.
+       If found, fetch linked Asset. If asset.name exists, return (asset.name, profile.network_node_id).
+    2. Look up Asset where Asset.name == raw_id (Direction Finder assets).
+       If found, fetch linked profile.network_node_id. Return (asset.name, profile.network_node_id).
+    3. Fallback: if no match found (e.g. "999"), log warning and return (raw_id, raw_id).
+    """
+    if not system_id:
+        return ("UNKNOWN", None)
+
+    raw_id = str(system_id).strip()
+    should_close = False
+    if session is None:
+        from app.database_sync import SessionLocal
+        session = SessionLocal()
+        should_close = True
+
+    try:
+        # 1. Match by network_node_id (e.g. "11" -> profile -> "Guru1")
+        profile = (
+            session.query(DirectionFinderProfile)
+            .filter_by(network_node_id=raw_id)
+            .first()
+        )
+        if profile and profile.asset_id:
+            asset = session.query(Asset).filter(Asset.id == profile.asset_id).first()
+            if asset and asset.name:
+                return (asset.name, profile.network_node_id or raw_id)
+
+        # 2. Match by Asset.name (e.g. "Guru1" -> "Guru1", node "11")
+        asset = (
+            session.query(Asset)
+            .filter(Asset.name == raw_id)
+            .first()
+        )
+        if asset:
+            profile = (
+                session.query(DirectionFinderProfile)
+                .filter(DirectionFinderProfile.asset_id == asset.id)
+                .first()
+            )
+            node_id = profile.network_node_id if (profile and profile.network_node_id) else raw_id
+            return (asset.name or raw_id, node_id)
+
+        from app.logging_config import logger
+        logger.warning(f"No configured Direction Finder asset found for identifier: {raw_id}")
+        return (raw_id, raw_id)
+    except Exception as exc:
+        from app.logging_config import logger
+        logger.error(f"Error resolving DF asset identity sync for {raw_id}: {exc}")
+        return (raw_id, raw_id)
+    finally:
+        if should_close:
+            session.close()
+
+
+async def resolve_df_asset_identity_async(system_id: str | None, db: AsyncSession | None = None) -> tuple[str, str | None]:
+    """
+    Asynchronously resolves incoming DF system identifier to:
+    (canonical_operator_facing_name, technical_network_node_id).
+    """
+    if not system_id:
+        return ("UNKNOWN", None)
+
+    raw_id = str(system_id).strip()
+
+    async def _resolve(session: AsyncSession) -> tuple[str, str | None]:
+        # 1. Match by network_node_id
+        profile_res = await session.execute(
+            select(DirectionFinderProfile).where(DirectionFinderProfile.network_node_id == raw_id)
+        )
+        profile = profile_res.scalars().first()
+        if profile and profile.asset_id:
+            asset_res = await session.execute(
+                select(Asset).where(Asset.id == profile.asset_id)
+            )
+            asset = asset_res.scalars().first()
+            if asset and asset.name:
+                return (asset.name, profile.network_node_id or raw_id)
+
+        # 2. Match by Asset.name
+        asset_res = await session.execute(
+            select(Asset).where(Asset.name == raw_id)
+        )
+        asset = asset_res.scalars().first()
+        if asset:
+            prof_res = await session.execute(
+                select(DirectionFinderProfile).where(DirectionFinderProfile.asset_id == asset.id)
+            )
+            prof = prof_res.scalars().first()
+            node_id = prof.network_node_id if (prof and prof.network_node_id) else raw_id
+            return (asset.name or raw_id, node_id)
+
+        from app.logging_config import logger
+        logger.warning(f"No configured Direction Finder asset found for identifier: {raw_id}")
+        return (raw_id, raw_id)
+
+    if db is not None:
+        try:
+            return await _resolve(db)
+        except Exception as exc:
+            from app.logging_config import logger
+            logger.error(f"Error resolving DF asset identity async for {raw_id}: {exc}")
+            return (raw_id, raw_id)
+
+    from app.database import AsyncSessionLocal
+    async with AsyncSessionLocal() as session:
+        try:
+            return await _resolve(session)
+        except Exception as exc:
+            from app.logging_config import logger
+            logger.error(f"Error resolving DF asset identity async for {raw_id}: {exc}")
+            return (raw_id, raw_id)
+
+
+def resolve_df_asset_name(system_id: str | None) -> str | None:
+    """Convenience helper returning just the canonical operator-facing name."""
+    if not system_id:
+        return None
+    canonical_name, _ = resolve_df_asset_identity_sync(system_id)
+    return canonical_name

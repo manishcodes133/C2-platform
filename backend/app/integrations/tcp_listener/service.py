@@ -14,7 +14,7 @@ from app.models import Alert
 
 from sqlalchemy import update, select
 from app.models import Asset, DirectionFinderProfile
-
+from app.services.asset_service import resolve_df_asset_identity_async
 
 from app.integrations.kafka.kafka_producer import send_to_kafka
 
@@ -233,14 +233,23 @@ class TcpListenerService:
 
     
     async def set_df_status(self, system_id: str, status: str):
+        canonical_sys_id, technical_node_id = await resolve_df_asset_identity_async(system_id)
         async with AsyncSessionLocal() as db:
-
             asset_id = await db.scalar(
-                select(DirectionFinderProfile.asset_id)
-                .where(
-                    DirectionFinderProfile.network_node_id == system_id
-                )
+                select(Asset.id).where(Asset.name == canonical_sys_id)
             )
+
+            if not asset_id and technical_node_id:
+                asset_id = await db.scalar(
+                    select(DirectionFinderProfile.asset_id).where(
+                        DirectionFinderProfile.network_node_id == technical_node_id
+                    )
+                )
+
+            if not asset_id:
+                asset_id = await db.scalar(
+                    select(Asset.id).where(Asset.name == system_id)
+                )
 
             if not asset_id:
                 print(f"No asset mapped to {system_id}")
@@ -254,7 +263,7 @@ class TcpListenerService:
 
             await db.commit()
 
-            print(f"{system_id} -> {status}.*****************")
+            print(f"{canonical_sys_id} ({system_id}) -> {status}.*****************")
 
 
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -347,22 +356,19 @@ class TcpListenerService:
             # Get frequency
             freq = payload.get("freq")
 
-            # Filter: allow only 120-140 MHz
-            #if freq is None or not (425 <= float(freq) <= 435):
-             #   print(f"⏭️ Skipping frequency: {freq} MHz")
-              #  return
+            raw_system_id = payload.get("system_id")
+            canonical_sys_id, technical_node_id = await resolve_df_asset_identity_async(raw_system_id)
 
-            system_id = payload.get("system_id")
-
-            if system_id:
-                await self.set_df_status(system_id, "ACTIVE")
+            if canonical_sys_id or raw_system_id:
+                await self.set_df_status(canonical_sys_id or raw_system_id, "ACTIVE")
 
         except Exception as e:
-            print("❌ JSON error:", e)
+            logger.error("JSON error in TCP frame: %s", e)
             return
 
         kafka_message = {
-            "system_id": payload.get("system_id"),
+            "system_id": canonical_sys_id,
+            "network_node_id": technical_node_id,
             "id": payload.get("id"),
             "status": payload.get("status"),
             "freq": freq,
@@ -379,7 +385,8 @@ class TcpListenerService:
             "peak": payload.get("peak"),
         }
 
-        print("🚀 Sending to Kafka:", kafka_message)
+        logger.info("Sending to Kafka: %s", kafka_message)
+        print("[TCP LISTENER] Sending to Kafka:", kafka_message)
 
         await asyncio.to_thread(send_to_kafka, kafka_message)
 
