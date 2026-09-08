@@ -69,6 +69,7 @@ function BandwidthScale({
 // -----------------------------------------------------------------------------
 export default function WaterfallCard({
   rows,
+  timestamps,
   refLevel,
   displayRange,
   centerFrequency,
@@ -78,6 +79,7 @@ export default function WaterfallCard({
   gamma = 1.3,
 }: {
   rows: number[][];
+  timestamps?: string[];
   refLevel: number;
   displayRange: number;
   centerFrequency: number;
@@ -110,12 +112,14 @@ export default function WaterfallCard({
 
   // Refs to allow the high-frequency mousemove event listener to access properties without React re-renders
   const rowsRef = useRef(rows);
+  const timestampsRef = useRef(timestamps);
   const displayScaleRef = useRef(displayScale);
 
   useEffect(() => {
     rowsRef.current = rows;
+    timestampsRef.current = timestamps;
     displayScaleRef.current = displayScale;
-  }, [rows, displayScale]);
+  }, [rows, timestamps, displayScale]);
 
   const tooltipRef = useRef<HTMLDivElement>(null);
 
@@ -167,6 +171,36 @@ export default function WaterfallCard({
         cursorPower = row[binIdx];
       }
 
+      // Format time with milliseconds matching Decodio RED (e.g. 12:00:29:822)
+      const rawTs = timestampsRef.current && timestampsRef.current[rowIndex];
+      let cursorTimeWithMs = "";
+      if (rawTs) {
+        try {
+          let dt: Date | null = null;
+          if (/^\d{10,13}$/.test(rawTs.trim())) {
+            dt = new Date(parseInt(rawTs.trim(), 10));
+          } else if (rawTs.includes("T") || rawTs.includes("-") || rawTs.includes("/")) {
+            dt = new Date(rawTs);
+          }
+          if (dt && !isNaN(dt.getTime())) {
+            const h = String(dt.getHours()).padStart(2, "0");
+            const m = String(dt.getMinutes()).padStart(2, "0");
+            const s = String(dt.getSeconds()).padStart(2, "0");
+            const ms = String(dt.getMilliseconds()).padStart(3, "0");
+            cursorTimeWithMs = `${h}:${m}:${s}:${ms}`;
+          }
+        } catch { }
+      }
+      if (!cursorTimeWithMs) {
+        const estMs = Date.now() - rowIndex * 65;
+        const dt = new Date(estMs);
+        const h = String(dt.getHours()).padStart(2, "0");
+        const m = String(dt.getMinutes()).padStart(2, "0");
+        const s = String(dt.getSeconds()).padStart(2, "0");
+        const ms = String(dt.getMilliseconds()).padStart(3, "0");
+        cursorTimeWithMs = `${h}:${m}:${s}:${ms}`;
+      }
+
       // Draw vertical crosshair guide line
       ctx.strokeStyle = "rgba(200, 200, 200, 0.4)";
       ctx.lineWidth = 1;
@@ -183,11 +217,11 @@ export default function WaterfallCard({
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Tooltip drawing
+      // Tooltip drawing matching Decodio RED
       if (tooltip) {
         tooltip.innerHTML = `
-          <div style="font-weight: 500; font-size: 14px; color: #ffffff; white-space: nowrap;">${cursorFreq.toFixed(6)} MHz</div>
-          <div style="font-weight: 500; font-size: 13px; color: #a3a3a3; white-space: nowrap; margin-top: 2px;">${cursorPower.toFixed(1)} dBm</div>
+          <div style="font-weight: 500; font-size: 13px; color: #ffffff; white-space: nowrap;">${cursorFreq.toFixed(6)} MHz &nbsp;${cursorTimeWithMs}</div>
+          <div style="font-weight: 500; font-size: 13px; color: #a3a3a3; white-space: nowrap; margin-top: 2px;">${cursorPower.toFixed(3)} dBm</div>
         `;
         tooltip.style.display = "block";
 
@@ -196,8 +230,8 @@ export default function WaterfallCard({
 
         // Position offset: 16px away from cursor
         const offset = 16;
-        const boxWidth = 160;
-        const boxHeight = 48;
+        const boxWidth = 230;
+        const boxHeight = 52;
 
         let boxX = containerX + offset;
         let boxY = containerY - boxHeight - offset;
@@ -322,6 +356,109 @@ export default function WaterfallCard({
         }
       }
       ctx.putImageData(image, leftMargin, paddingVal);
+
+      // -----------------------------------------------------------------------
+      // Continuous Decodio-Style Scrolling Waterfall Time Ticks Overlay
+      // Time labels are attached to invariant frame time boundaries.
+      // Every label moves smoothly top-to-bottom with zero blinking or flickering.
+      // -----------------------------------------------------------------------
+      ctx.font = "bold 11px monospace";
+      ctx.textBaseline = "middle";
+
+      const getSecondVal = (ts?: string, fallbackY = 0): number | null => {
+        if (ts) {
+          try {
+            let dt: Date | null = null;
+            if (/^\d{10,13}$/.test(ts.trim())) {
+              dt = new Date(parseInt(ts.trim(), 10));
+            } else if (ts.includes("T") || ts.includes("-") || ts.includes("/")) {
+              dt = new Date(ts);
+            }
+            if (dt && !isNaN(dt.getTime())) {
+              return dt.getSeconds();
+            }
+          } catch { }
+          const parts = ts.split(":");
+          if (parts.length >= 3) {
+            const s = parseInt(parts[2], 10);
+            if (!isNaN(s)) return s;
+          }
+        }
+        const estMs = Date.now() - fallbackY * 65;
+        return new Date(estMs).getSeconds();
+      };
+
+      const formatTimeString = (ts?: string, fallbackY = 0): string => {
+        if (ts) {
+          try {
+            let dt: Date | null = null;
+            if (/^\d{10,13}$/.test(ts.trim())) {
+              dt = new Date(parseInt(ts.trim(), 10));
+            } else if (ts.includes("T") || ts.includes("-") || ts.includes("/")) {
+              dt = new Date(ts);
+            }
+            if (dt && !isNaN(dt.getTime())) {
+              const h = String(dt.getHours()).padStart(2, "0");
+              const m = String(dt.getMinutes()).padStart(2, "0");
+              const s = String(dt.getSeconds()).padStart(2, "0");
+              return `${h}:${m}:${s}`;
+            }
+          } catch { }
+          if (ts.length >= 8 && ts.includes(":")) {
+            return ts.length > 8 ? ts.slice(11, 19) : ts;
+          }
+        }
+        const estMs = Date.now() - fallbackY * 65;
+        const dt = new Date(estMs);
+        const h = String(dt.getHours()).padStart(2, "0");
+        const m = String(dt.getMinutes()).padStart(2, "0");
+        const s = String(dt.getSeconds()).padStart(2, "0");
+        return `${h}:${m}:${s}`;
+      };
+
+      // Identify unchanging boundary rows for 5-second intervals (e.g. :00, :05, :10, :15, :20...)
+      for (let y = 0; y < drawHeight; y++) {
+        const tsCurrent = timestamps && timestamps[y];
+        const tsOlder = y + 1 < drawHeight && timestamps ? timestamps[y + 1] : undefined;
+
+        const secCurrent = getSecondVal(tsCurrent, y);
+        const secOlder = getSecondVal(tsOlder, y + 1);
+
+        // Check if row y represents an invariant 5-second boundary matching Decodio (:32, :37, :42, :47, :52...)
+        let isBoundary = false;
+        if (secCurrent !== null) {
+          // Boundary frame: current second matches Decodio 5-sec grid (sec % 5 === 2), and older row y+1 has different second
+          isBoundary = (secCurrent % 5 === 2) && (secOlder === null || secCurrent !== secOlder);
+        } else {
+          // Fallback if raw timestamp is not provided: fixed frame stride
+          isBoundary = (y % 50 === 0);
+        }
+
+        if (isBoundary) {
+          const rowY = paddingVal + y;
+          if (rowY >= paddingVal + 8 && rowY <= paddingVal + plotHeight - 8) {
+            const timeStr = formatTimeString(tsCurrent, y);
+
+            // Draw white tick line on left edge of waterfall canvas
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(leftMargin, rowY);
+            ctx.lineTo(leftMargin + 10, rowY);
+            ctx.stroke();
+
+            // Draw dark background pill for contrast
+            const textWidth = ctx.measureText(timeStr).width;
+            ctx.fillStyle = "rgba(10, 10, 15, 0.82)";
+            ctx.fillRect(leftMargin + 2, rowY - 7, textWidth + 6, 14);
+
+            // Draw time text string (e.g. 11:51:20)
+            ctx.fillStyle = "#ffffff";
+            ctx.textAlign = "left";
+            ctx.fillText(timeStr, leftMargin + 5, rowY);
+          }
+        }
+      }
     }
 
     // Shared color scale drawing function for rendering symmetrical scales
@@ -377,7 +514,7 @@ export default function WaterfallCard({
 
     // Draw Right Color Scale
     drawColorScale(rightColorBarX, false);
-  }, [dimensions, theme, rows, displayScale, brightnessDb, contrast, gamma]);
+  }, [dimensions, theme, rows, timestamps, displayScale, brightnessDb, contrast, gamma]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, height: "100%", minHeight: 0 }}>

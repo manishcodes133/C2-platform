@@ -17,5 +17,4 @@ COPY ./src ./src
 ENV PYTHONPATH=/app/src
 
 EXPOSE 8001
-
-CMD ["uvicorn", "microservices.trackfit.main:app", "--host", "0.0.0.0", "--port", "8001"]
+CMD ["sh", "-c", "alembic -c /app/src/microservices/trackfit/alembic.ini upgrade head && uvicorn microservices.trackfit.main:app --host 0.0.0.0 --port 8001"]

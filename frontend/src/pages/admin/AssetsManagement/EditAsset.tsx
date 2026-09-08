@@ -615,7 +615,7 @@ export default function EditAsset({
                       type="number"
                     />
                   </EditField>
-                  <div>
+                  {/* <div>
                     <label
                       style={{
                         display: "block",
@@ -640,7 +640,7 @@ export default function EditAsset({
                         background: theme.colors.surface,
                       }}
                     />
-                  </div>
+                  </div> */}
                 </>
               )}
 

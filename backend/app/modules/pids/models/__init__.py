@@ -14,7 +14,7 @@ from .comm_log import PIDSCommunicationLog
 from .point import PIDSPoint, PIDSPointState
 from .device_summary import PIDSDeviceSummary
 from .state_event import PIDSStateEvent
-from .map_config import PIDSZoneUploadMeta, PIDSMapZone, PIDSMapPoint, PIDSMapPath
+from .map_config import PIDSZoneUploadMeta, PIDSMapZone, PIDSMapPoint, PIDSMapPath, PIDSPendingZoneUpload
 
 __all__ = [
     "PIDSDevice",
@@ -31,4 +31,5 @@ __all__ = [
     "PIDSMapZone",
     "PIDSMapPoint",
     "PIDSMapPath",
+    "PIDSPendingZoneUpload",
 ]

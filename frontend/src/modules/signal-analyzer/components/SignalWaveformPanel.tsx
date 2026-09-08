@@ -340,15 +340,18 @@ function SignalWaveformPanel({ signal }: Props) {
 
   const waveformSamples = useMemo(() => {
     if (!signal) return generateMockWaveform("Unknown", 1);
-    return generateMockWaveform(signal.type, parseInt(signal.id, 10));
+    const sigType = signal.type || signal.modulation || "Unknown";
+    const sigId = parseInt(String(signal.id || "1"), 10) || 1;
+    return generateMockWaveform(sigType, sigId);
   }, [signal]);
 
+  const sigType = signal?.type || signal?.modulation || "";
   const waveColor = signal
-    ? signal.type === "Drone Signal"
+    ? sigType === "Drone Signal"
       ? "#a855f7"
-      : signal.type.includes("UHF") || signal.type.includes("VHF")
+      : sigType.includes("UHF") || sigType.includes("VHF")
       ? "#00e5ff"
-      : signal.type === "TETRA"
+      : sigType === "TETRA"
       ? "#22c55e"
       : "#22c55e"
     : "#22c55e";

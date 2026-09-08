@@ -73,6 +73,25 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
   const pendingRef = useRef<Record<string, RFRecord>>({});
   const schedulerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lastAcceptedRef = useRef<Record<string, RFRecord>>({});
+  const timeoutRefs = useRef<Record<string, NodeJS.Timeout>>({});
+
+  const markStale = useCallback((sid: string) => {
+    setRfData((prev) => {
+      const arr = prev[sid];
+      if (!arr || arr.length === 0 || arr[0].isStale) return prev;
+      
+      const now = Date.now();
+      const lastTimestamp = new Date(arr[0].timestamp!).getTime();
+      if (now - lastTimestamp >= RF_STALE_TIMEOUT_MS) {
+        const next = { ...prev };
+        const newArr = [...arr];
+        newArr[0] = { ...newArr[0], isStale: true };
+        next[sid] = newArr;
+        return next;
+      }
+      return prev;
+    });
+  }, []);
 
   // ── Fixed flush scheduler — publish latest packets to React state ─────────
   const flush = useCallback(() => {
@@ -82,6 +101,16 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
     // Extract all latest packets and clear the buffer immediately
     const latestPackets = Object.values(pendingRef.current);
     pendingRef.current = {};
+
+    latestPackets.forEach((rec) => {
+      const sid = rec.system_id;
+      if (timeoutRefs.current[sid]) {
+        clearTimeout(timeoutRefs.current[sid]);
+      }
+      if (rec.status !== "OBSOLETE") {
+        timeoutRefs.current[sid] = setTimeout(() => markStale(sid), RF_STALE_TIMEOUT_MS + 500);
+      }
+    });
 
     setRfData((prev) => {
       let changed = false;
@@ -225,44 +254,16 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     connect();
 
-    // Start fixed interval scheduler (e.g., 50ms for 20 FPS)
-    schedulerRef.current = setInterval(flush, 50);
+    // Start fixed interval scheduler (e.g., 500ms for 2 FPS)
+    schedulerRef.current = setInterval(flush, 500);
 
     return () => {
       wsRef.current?.close();
       if (retryRef.current) clearTimeout(retryRef.current);
       if (schedulerRef.current) clearInterval(schedulerRef.current);
+      Object.values(timeoutRefs.current).forEach(t => clearTimeout(t));
     };
   }, [connect, flush]);
-
-  // ── Staleness cleanup interval ──────────────────────────────────────────────
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setRfData((prev) => {
-        const now = Date.now();
-        let changed = false;
-        const next = { ...prev };
-
-        for (const [sid, arr] of Object.entries(next)) {
-          if (arr.length > 0) {
-            const lastTimestamp = new Date(arr[0].timestamp!).getTime();
-            if (now - lastTimestamp > RF_STALE_TIMEOUT_MS) {
-              if (!arr[0].isStale) {
-                const newArr = [...arr];
-                newArr[0] = { ...newArr[0], isStale: true };
-                next[sid] = newArr;
-                changed = true;
-              }
-            }
-          }
-        }
-
-        return changed ? next : prev;
-      });
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, []);
 
   // ── Selection actions ──────────────────────────────────────────────────────
   const toggleSystem = useCallback((id: string) => {

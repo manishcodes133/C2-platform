@@ -258,11 +258,11 @@ export default function Sidebar({
             {navItem("/admin/users", "Identity & Access", Users)}
             {navItem("/admin/assets", "Assets & Systems", Database)}
             {navItem("/admin/geofences", "Geofences", Map)}
-            {/*
-              {navItem("/admin/geospatial", "Geospatial", Map)}
+            
+              {/* {navItem("/admin/geospatial", "Geospatial", Map)}
             {navItem("/admin/reporting", "Reporting ", BarChart3)}
            
-            {navItem("/vms/dashboard", "Video Management", Radio)} */}
+            {navItem("/vms/dashboard", "Video Management", Radio)}  */}
           </>
         )}
 
@@ -277,28 +277,29 @@ export default function Sidebar({
             {navItem("/operator/dashboard", "Operator Dashboard", Radio)}
             {navItem("/operator/alerts", "Alerts", Bell, totalAlertsCount, hasUnreadAlerts)}
             {navItem("/operator/map", "Tactical Map", Map)}
-            {navItem("/operator/electric-fence", "Electric Fence", Shield)}
+            {navItem("/operator/electric-fence", "Electric Fence", Shield)} 
             {navItem("/operator/signal-analyzer", "Signal Analyzer", Signal)}
             {navItem("/operator/reporting", "Reporting Dashboard", BarChart3)}
             {/* ======================================================
             // TEMPORARILY DISABLED - SIGNAL VIEW FEATURE
             // Reason: Signal View is being disabled for testing.
             // ====================================================== */}
-            {/* {navItem("/operator/signal-view", "Signal View", Signal)} */}
+             {/* {navItem("/operator/signal-view", "Signal View", Signal)} */}
             {/* ======================================================
             // END TEMPORARY DISABLE
             // ====================================================== */}
             {navItem("/vms/dashboard", "Video Management", Radio)}
-            {navItem("/cellular/interception", "Cellular Interception", Signal)}
+            {navItem("/cellular/interception", "Cellular Interception", Signal)} 
             {navItem("/operator/df-intelligence", "DF Intelligence", Antenna)}
             {navItem("/operator/vehicle-tracking", "Vehicle Tracking", Truck)}
             {navItem("/operator/radar", "Radar", ScanLine)}
-            {navItem("/operator/jammer", "(i) Jammer", Crosshair)}
+            {navItem("/operator/jammer", "(i) Jammer", Crosshair)} 
             
-        {navItem("/pids", "Perimeter Security", ShieldAlert)}
+         {navItem("/pids", "Perimeter Security", ShieldAlert)}
 
           </>
         )}
+      
 
         {/* {hasPermission("crfs:read") &&
           navItem("/cellular/interception", "Cellular Interception", Signal)}

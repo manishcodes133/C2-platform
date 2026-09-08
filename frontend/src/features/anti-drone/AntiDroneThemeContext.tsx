@@ -1,9 +1,5 @@
-/**
- * Anti-Drone Theme Context
- * Provides dark/light mode toggle scoped to the Anti-Drone section.
- * Applies .ad-light class to the wrapper div — CSS variables do the rest.
- */
-import React, { createContext, useCallback, useContext, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { useTheme } from "../../context/ThemeContext";
 
 export type AdTheme = "dark" | "light";
 
@@ -22,17 +18,40 @@ const Ctx = createContext<AdThemeCtx>({
 const STORAGE_KEY = "ad_theme";
 
 export function AdThemeProvider({ children }: { children: React.ReactNode }) {
+  const { mode: globalMode, setThemeMode } = useTheme();
+
   const [theme, setTheme] = useState<AdTheme>(() => {
-    try { return (localStorage.getItem(STORAGE_KEY) as AdTheme) ?? "dark"; } catch { return "dark"; }
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY) as AdTheme | null;
+      if (stored === "light" || stored === "dark") return stored;
+      return (globalMode as AdTheme) ?? "dark";
+    } catch {
+      return (globalMode as AdTheme) ?? "dark";
+    }
   });
+
+  // Keep in sync with global theme changes (e.g. from topbar sun/moon button)
+  useEffect(() => {
+    if (globalMode && (globalMode === "light" || globalMode === "dark")) {
+      setTheme(globalMode);
+      try {
+        localStorage.setItem(STORAGE_KEY, globalMode);
+      } catch {}
+    }
+  }, [globalMode]);
 
   const toggle = useCallback(() => {
     setTheme((prev) => {
       const next = prev === "dark" ? "light" : "dark";
-      try { localStorage.setItem(STORAGE_KEY, next); } catch { /* ignore */ }
+      try {
+        localStorage.setItem(STORAGE_KEY, next);
+      } catch {}
+      if (setThemeMode) {
+        setThemeMode(next);
+      }
       return next;
     });
-  }, []);
+  }, [setThemeMode]);
 
   const isDark = theme === "dark";
   const t = useCallback((dark: string, light: string) => isDark ? dark : light, [isDark]);
@@ -41,7 +60,17 @@ export function AdThemeProvider({ children }: { children: React.ReactNode }) {
     <Ctx.Provider value={{ theme, toggle, isDark, t }}>
       <div
         className={theme === "light" ? "ad-light" : undefined}
-        style={{ height: "100%", background: "var(--ad-bg)", color: "var(--ad-text)", transition: "background 0.25s, color 0.25s" }}
+        style={{
+          height: "100%",
+          width: "100%",
+          background: "var(--ad-bg)",
+          color: "var(--ad-text)",
+          transition: "background 0.25s, color 0.25s",
+          display: "flex",
+          flexDirection: "column",
+          flex: 1,
+          minHeight: 0,
+        }}
       >
         {children}
       </div>
@@ -52,3 +81,4 @@ export function AdThemeProvider({ children }: { children: React.ReactNode }) {
 export function useAdTheme(): AdThemeCtx {
   return useContext(Ctx);
 }
+

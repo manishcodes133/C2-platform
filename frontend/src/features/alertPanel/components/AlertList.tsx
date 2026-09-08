@@ -362,7 +362,6 @@ export default function AlertList({
           })}
         </div>
 
-
         <div style={sortLabel(ui)}>Sort by: Priority (High → Low)</div>
 
         <div style={listArea}>
@@ -383,7 +382,11 @@ export default function AlertList({
               >
                 <div style={{ ...severityBar, background: sColor }} />
 
-                <div style={badgeRow}>
+                {/* Card Top Row: Title + Status Badge */}
+                <div style={alertTopRow}>
+                  <div style={alertTitle(ui)} title={alert.title}>
+                    {alert.title}
+                  </div>
                   <div style={statusBadge(stColor)}>
                     {normalize(alert.status) === "acknowledged"
                       ? "ACK"
@@ -391,15 +394,11 @@ export default function AlertList({
                   </div>
                 </div>
 
-                <div style={alertTop}>
-                  <div style={leftContent}>
-                    <div style={alertTitle(ui)}>{alert.title}</div>
-
-                    <div style={deviceLine(ui)}>
-                      ⦿ {alert.sourceDevice || "-"} • {alert.sector || "-"}
-                    </div>
+                {/* Card Sub Row: Device Info + Timestamp */}
+                <div style={alertSubRow}>
+                  <div style={deviceLine(ui)} title={`${alert.sourceDevice || "-"} • ${alert.sector || "-"}`}>
+                    ⦿ {alert.sourceDevice || "-"} • {alert.sector || "-"}
                   </div>
-
                   <div style={timeText(ui)}>
                     {alert.timestamp ? new Date(alert.timestamp).toLocaleTimeString("en-IN", {
                       timeZone: "Asia/Kolkata",
@@ -411,10 +410,11 @@ export default function AlertList({
                   </div>
                 </div>
 
+                {/* Card Bottom Meta Row: Type, Severity, ID */}
                 <div style={alertBottom(ui)}>
                   <div style={metaBlock}>
                     <div style={metaLabel(ui)}>TYPE</div>
-                    <div style={metaValue(ui)}>{alert.type?.toUpperCase() || "-"}</div>
+                    <div style={metaValue(ui)} title={alert.type || "-"}>{alert.type?.toUpperCase() || "-"}</div>
                   </div>
 
                   <div style={metaBlock}>
@@ -426,7 +426,7 @@ export default function AlertList({
 
                   <div style={metaBlock}>
                     <div style={metaLabel(ui)}>ID</div>
-                    <div style={metaValue(ui)}>{alert.id}</div>
+                    <div style={metaValue(ui)} title={alert.id}>{alert.id}</div>
                   </div>
                 </div>
               </div>
@@ -506,8 +506,6 @@ function getUI(isDark: boolean) {
 
 const container = (ui: ReturnType<typeof getUI>) => ({
   width: "100%",
-  minWidth: 320,
-  maxWidth: 380,
   height: "100%",
   minHeight: 0,
   display: "flex",
@@ -522,55 +520,57 @@ const cardShell = (ui: ReturnType<typeof getUI>) => ({
   display: "flex",
   flexDirection: "column" as const,
   overflow: "hidden",
-  padding: 16,
+  padding: 14,
   boxSizing: "border-box" as const,
   background: ui.shellBg,
   border: `1px solid ${ui.border}`,
-  borderRadius: 16,
+  borderRadius: 12,
   boxShadow: ui.shadow,
 });
 
 const header = (ui: ReturnType<typeof getUI>) => ({
   display: "flex",
   alignItems: "center",
-  gap: 10,
+  gap: 8,
   color: ui.accent,
-  fontSize: 14,
+  fontSize: 13,
   fontWeight: 800,
   letterSpacing: "0.8px",
   lineHeight: 1.2,
-  marginBottom: 18,
+  marginBottom: 12,
 });
 
 const headerIcon = (ui: ReturnType<typeof getUI>) => ({
   color: ui.accent,
-  fontSize: 15,
+  fontSize: 14,
 });
 
 const headerSpacer = { flex: 1 };
 
 const headerAction = (ui: ReturnType<typeof getUI>) => ({
   color: ui.muted,
-  fontSize: 14,
+  fontSize: 13,
 });
 
 const topActionRow = {
   display: "grid",
-  gridTemplateColumns: "minmax(0, 1fr) 110px",
-  gap: 10,
-  marginBottom: 14,
+  gridTemplateColumns: "minmax(0, 1fr) 105px",
+  gap: 8,
+  marginBottom: 10,
+  alignItems: "center",
 };
 
 const searchBox = (ui: ReturnType<typeof getUI>) => ({
-  height: 42,
+  height: 38,
   display: "flex",
   alignItems: "center",
   gap: 8,
-  padding: "0 12px",
-  borderRadius: 10,
+  padding: "0 10px",
+  borderRadius: 8,
   border: `1px solid ${ui.border}`,
   background: ui.inputBg,
   boxSizing: "border-box" as const,
+  width: "100%",
 });
 
 const searchIcon = (ui: ReturnType<typeof getUI>) => ({
@@ -586,49 +586,51 @@ const searchInput = (ui: ReturnType<typeof getUI>) => ({
   border: "none",
   outline: "none",
   color: ui.text,
-  fontSize: 13,
+  fontSize: 12,
   fontWeight: 500,
 });
 
 const selectBox = (ui: ReturnType<typeof getUI>) => ({
-  height: 42,
-  borderRadius: 10,
+  height: 38,
+  width: "100%",
+  borderRadius: 8,
   border: `1px solid ${ui.border}`,
   background: ui.selectBg,
   color: ui.text,
-  fontSize: 12,
+  fontSize: 11.5,
   fontWeight: 600,
   outline: "none",
-  padding: "0 10px",
+  padding: "0 8px",
   boxSizing: "border-box" as const,
+  cursor: "pointer",
 });
 
 const tabContainer = {
   display: "flex",
   flexWrap: "nowrap" as const,
-  gap: 4,
-  marginBottom: 12,
+  gap: 5,
+  marginBottom: 8,
   overflowX: "auto" as const,
-  scrollbarWidth: "none" as const, // Firefox
-  msOverflowStyle: "none" as const, // IE
+  paddingBottom: 2,
+  scrollbarWidth: "none" as const,
+  msOverflowStyle: "none" as const,
+  WebkitMaskImage:
+    "linear-gradient(to right, black calc(100% - 20px), transparent 100%)",
+  maskImage:
+    "linear-gradient(to right, black calc(100% - 20px), transparent 100%)",
 };
 
 const tabStyle = (active: boolean, ui: ReturnType<typeof getUI>) => ({
-  display: "flex",
+  display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-
   flex: "0 0 auto",
-
-  height: 28,
-  padding: "0 8px",
-
-  borderRadius: 14,
-
+  height: 26,
+  padding: "0 9px",
+  borderRadius: 6,
   border: active
     ? `1px solid ${ui.accent}`
     : `1px solid ${ui.borderSoft}`,
-
   background: active
     ? ui.isDark
       ? "rgba(56,189,248,0.18)"
@@ -636,34 +638,20 @@ const tabStyle = (active: boolean, ui: ReturnType<typeof getUI>) => ({
     : ui.isDark
       ? "rgba(15,23,42,0.55)"
       : "#fff",
-
   color: active ? ui.accent : ui.muted,
-
-  fontSize: 10,
+  fontSize: 10.5,
   fontWeight: 600,
   lineHeight: 1,
-
   cursor: "pointer",
-  transition: "all .2s ease",
-
+  transition: "all .15s ease",
   whiteSpace: "nowrap" as const,
-});
-
-const filterTitle = (ui: ReturnType<typeof getUI>) => ({
-  color: ui.soft,
-  fontSize: 11,
-  fontWeight: 700,
-  letterSpacing: "0.6px",
-  marginBottom: 8,
-  marginTop: 4,
-  textTransform: "uppercase" as const,
 });
 
 const sortLabel = (ui: ReturnType<typeof getUI>) => ({
   color: ui.muted,
-  fontSize: 11,
+  fontSize: 10.5,
   fontWeight: 600,
-  marginBottom: 12,
+  marginBottom: 10,
   paddingLeft: 2,
 });
 
@@ -674,7 +662,7 @@ const listArea = {
   overflowX: "hidden" as const,
   display: "flex",
   flexDirection: "column" as const,
-  gap: 12,
+  gap: 10,
   paddingRight: 4,
 };
 
@@ -684,10 +672,13 @@ const alertCard = (
   ui: ReturnType<typeof getUI>
 ) => ({
   position: "relative" as const,
-  padding: "16px 16px 14px 18px",
-  borderRadius: 14,
+  padding: "12px 14px 10px 14px",
+  borderRadius: 10,
   cursor: "pointer",
-  transition: "all 0.22s ease",
+  transition: "all 0.18s ease",
+  display: "flex",
+  flexDirection: "column" as const,
+  gap: 8,
   background: active
     ? ui.isDark
       ? `linear-gradient(135deg, ${color}18, rgba(15,23,42,0.92))`
@@ -696,74 +687,78 @@ const alertCard = (
   border: active ? `1px solid ${color}66` : `1px solid ${ui.borderSoft}`,
   boxShadow: active
     ? ui.isDark
-      ? `0 0 24px ${color}16`
-      : `0 10px 24px ${color}16`
+      ? `0 0 20px ${color}16`
+      : `0 8px 20px ${color}16`
     : ui.isDark
       ? "0 0 0 rgba(0,0,0,0)"
-      : "0 4px 14px rgba(15,23,42,0.04)",
+      : "0 2px 8px rgba(15,23,42,0.04)",
 });
 
 const severityBar = {
   position: "absolute" as const,
   left: 0,
-  top: 14,
-  bottom: 14,
-  width: 4,
-  borderRadius: 12,
+  top: 8,
+  bottom: 8,
+  width: 3.5,
+  borderRadius: "0 4px 4px 0",
 };
 
-const alertTop = {
-  display: "grid",
-  gridTemplateColumns: "minmax(0, 1fr) auto",
-  gap: 12,
-  alignItems: "start",
-  marginBottom: 14,
-  paddingRight: 84,
-};
-
-const leftContent = {
-  minWidth: 0,
+const alertTopRow = {
   display: "flex",
-  flexDirection: "column" as const,
-  gap: 4,
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: 8,
+  width: "100%",
+};
+
+const alertSubRow = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: 8,
+  width: "100%",
 };
 
 const alertTitle = (ui: ReturnType<typeof getUI>) => ({
   color: ui.text,
-  fontSize: 14,
+  fontSize: 13.5,
   fontWeight: 800,
-  lineHeight: 1.35,
+  lineHeight: 1.3,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap" as const,
+  flex: 1,
+  minWidth: 0,
 });
 
 const deviceLine = (ui: ReturnType<typeof getUI>) => ({
   color: ui.muted,
-  fontSize: 11.5,
+  fontSize: 11,
   fontWeight: 500,
-  lineHeight: 1.4,
+  lineHeight: 1.3,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap" as const,
+  flex: 1,
+  minWidth: 0,
 });
 
 const timeText = (ui: ReturnType<typeof getUI>) => ({
   color: ui.soft,
-  fontSize: 11,
+  fontSize: 10.5,
   fontWeight: 600,
   lineHeight: 1.2,
   whiteSpace: "nowrap" as const,
   flexShrink: 0,
-  marginTop: 2,
 });
 
 const alertBottom = (ui: ReturnType<typeof getUI>) => ({
   display: "grid",
   gridTemplateColumns: "1fr 1fr 1fr",
-  gap: 12,
+  gap: 8,
   borderTop: `1px solid ${ui.borderSoft}`,
-  paddingTop: 12,
+  paddingTop: 8,
+  marginTop: 2,
   alignItems: "start",
 });
 
@@ -773,58 +768,52 @@ const metaBlock = {
 
 const metaLabel = (ui: ReturnType<typeof getUI>) => ({
   color: ui.soft,
-  fontSize: 10,
-  fontWeight: 700,
-  letterSpacing: "0.5px",
-  marginBottom: 5,
-  lineHeight: 1.2,
+  fontSize: 9.5,
+  fontWeight: 800,
+  letterSpacing: "0.4px",
+  marginBottom: 2,
+  lineHeight: 1.1,
 });
 
 const metaValue = (ui: ReturnType<typeof getUI>) => ({
   color: ui.text,
-  fontSize: 11.5,
+  fontSize: 11,
   fontWeight: 700,
-  lineHeight: 1.35,
+  lineHeight: 1.2,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap" as const,
 });
-
-const badgeRow = {
-  position: "absolute" as const,
-  top: 14,
-  right: 14,
-  display: "flex",
-  alignItems: "center",
-};
 
 const statusBadge = (color: string) => ({
   color,
   border: `1px solid ${color}66`,
   background: `${color}14`,
   borderRadius: 999,
-  padding: "5px 10px",
-  fontSize: 10,
+  padding: "3px 8px",
+  fontSize: 9.5,
   fontWeight: 800,
-  letterSpacing: "0.4px",
-  minWidth: 48,
+  letterSpacing: "0.3px",
   textAlign: "center" as const,
+  flexShrink: 0,
+  lineHeight: 1,
+  whiteSpace: "nowrap" as const,
 });
 
 const loadMoreWrap = {
   display: "flex",
   justifyContent: "center",
-  paddingTop: 16,
+  paddingTop: 12,
 };
 
 const loadMoreBtn = (ui: ReturnType<typeof getUI>) => ({
-  width: 200,
-  height: 40,
-  borderRadius: 10,
+  width: 180,
+  height: 36,
+  borderRadius: 8,
   border: `1px solid ${ui.border}`,
   background: ui.isDark ? "rgba(15,23,42,0.82)" : "#ffffff",
   color: ui.text,
-  fontSize: 11.5,
+  fontSize: 11,
   fontWeight: 800,
   letterSpacing: "0.4px",
   cursor: "pointer",

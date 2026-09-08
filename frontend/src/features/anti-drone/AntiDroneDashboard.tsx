@@ -721,7 +721,8 @@ function DashboardInner() {
 
   return (
     <div style={{
-      width: "100vw", height: "100vh",
+      width: "100%", height: "100%",
+      flex: 1, minHeight: 0,
       display: "grid",
       gridTemplateColumns: "260px 2.4fr 1.5fr",
       gridTemplateRows: "70px 1fr 44px",

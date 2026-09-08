@@ -33,9 +33,6 @@ import type { CoveragePoint } from "../api/planning";
 import { useTheme } from "../context/ThemeContext";
 import RFHeatmap from "./RFHeatmap";
 import "leaflet-ellipse";
-// import  {MapFlyTo} from "./mapFlyTo"
-
-import MapFlyTo from "./MapFlyTo";
 
 import {
   ASSET_TYPE_ORDER,
@@ -54,6 +51,8 @@ import {
   JAMMER_SIGNAL_RING_COUNT,
   MAP_NODE_LABELS_VISIBLE_KEY,
   MAP_SAVED_VIEW_KEY,
+  MAP_DF_INFO_PINNED_KEY,
+  MAP_TOOLBAR_PINNED_KEY,
   MAX_JAMMER_POPUP_ALPHA,
   MIN_JAMMER_POPUP_ALPHA,
   MODULE_ID_OPTIONS,
@@ -81,6 +80,7 @@ import {
   toQuadKey,
 } from "./mapViewUtils";
 import MapOverlaysPanel from "./MapOverlaysPanel";
+import MapFlyTo from "./MapFlyTo";
 import {
   Save,
   RotateCcw,
@@ -101,15 +101,20 @@ import {
   MapPin,
   Edit2,
   Trash2,
-  Maximize,
-  X,
+  Maximize2,
+  Minimize2,
+  Pin,
+  PinOff,
+  Route,
+  Plus,
+  Minus,
+  GripVertical,
   Clock,
   Check,
   ChevronDown,
 } from "lucide-react";
 
 import "leaflet-ellipse";
-import { resolveAlertRecordTitle } from "../utils/alertTitle";
 
 // import { triangulate,
 //   getBearingLine,
@@ -124,7 +129,6 @@ import {
 } from "../features/df-intelligence/utils/triangulation";
 
 import type { DroneTarget } from "../features/anti-drone/useAntiDroneData";
-import { processActiveIntersections } from "../features/df-intelligence/services/dfIntersectionLifecycle";
 // // ...
 // type Props = {
 //   // ... existing props ...
@@ -133,7 +137,6 @@ import { processActiveIntersections } from "../features/df-intelligence/services
 
 import { RADAR_COLORS } from "../features/anti-drone/radar/useMultiRadar";
 
-import AssetMapFilterSidebar from "./AssetMapFilterSidebar";
 
 
 
@@ -143,15 +146,14 @@ const ASSET_ICON_COLOR_OVERRIDES_KEY =
 type Props = {
   assets?: AssetRecord[];
   alerts?: AlertRecord[];
-  signals?: RFSignal[];
+  // signals?: RFSignal[];
   tcpRecentMessages?: TcpClientStatus["recent_messages"];
   radarTracks?: (DroneTarget & { radarId?: string })[];
-  heatCells?: HeatCell[];
+  // heatCells?: HeatCell[];
   coveragePoints?: CoveragePoint[];
-  triangulation?: TriangulationResult | null;
+  // triangulation?: TriangulationResult | null;
   assetConnectionMode?: "none" | "mesh";
   mapHeight?: string;
-  isDfIntelligence?: boolean;
   showOnlyDirectionFinders?: boolean;
   jammerLifecycleByAssetId?: Record<string, string>;
   jammerActionInProgressId?: string | null;
@@ -202,7 +204,10 @@ type Props = {
   selectedAssetId?: string;
   blinkingAssetId?: string | null;
   children?: React.ReactNode;
+  filterProps?: any;
   hideToolbar?: boolean;
+  isDfIntelligence?: boolean;
+  isFullscreen?: boolean;
 };
 
 export type JammerControlConfig = {
@@ -261,30 +266,12 @@ function MapCenterController({
     },
   });
 
-
-  useEffect(() => {
-    console.log("focusLocation =", focusLocation);
-
-    if (!focusLocation) return;
-
-    map.flyTo(
-      [focusLocation.lat, focusLocation.lng],
-      focusLocation.zoom ?? 18,
-      {
-        animate: true,
-        duration: 1.5,
-      }
-    );
-  }, [focusLocation, map]);
-
-
   useEffect(() => {
     const focusKey = focusLocation
       ? `${focusLocation.lat},${focusLocation.lng},${focusLocation.zoom ?? ""}`
       : null;
     if (focusKey && focusKey !== prevFocusRef.current) {
-      userInteractedRef.current = false;
-      lastTargetKeyRef.current = null;
+      userInteractedRef.current = true; // User triggered manual fly-to, disable auto-centering
       prevFocusRef.current = focusKey;
     }
   }, [focusLocation]);
@@ -295,8 +282,6 @@ function MapCenterController({
       lastTargetKeyRef.current = null;
     }
   }, [resetCounter]);
-
-
 
   useEffect(() => {
     if (!shouldFollowCenter || !center) return;
@@ -325,11 +310,40 @@ function MapCenterController({
     map.setView([lat, lng], map.getZoom(), { animate: false });
   }, [center, map, shouldFollowCenter]);
 
-
-
   useEffect(() => {
     onZoomChange(map.getZoom());
   }, [map, onZoomChange]);
+
+  return null;
+}
+
+function AutoPositionActiveAssets({ assets }: { assets: any[] }) {
+  const map = useMap();
+  const hasPositioned = useRef(false);
+
+  useEffect(() => {
+    if (hasPositioned.current) return;
+    if (!assets || assets.length === 0) return;
+
+    hasPositioned.current = true;
+
+    const activeAssets = assets.filter(
+      (a) =>
+        (String(a.state).toUpperCase() === "ACTIVE" || String(a.status).toUpperCase() === "ACTIVE") &&
+        Number.isFinite(Number(a.latitude)) &&
+        Number.isFinite(Number(a.longitude))
+    );
+
+    if (activeAssets.length === 0) return;
+
+    if (activeAssets.length === 1) {
+      const a = activeAssets[0];
+      map.flyTo([Number(a.latitude), Number(a.longitude)], map.getZoom(), { animate: true, duration: 1.5 });
+    } else {
+      const bounds = L.latLngBounds(activeAssets.map((a) => [Number(a.latitude), Number(a.longitude)]));
+      map.fitBounds(bounds, { padding: [50, 50], maxZoom: 14, animate: true, duration: 1.5 });
+    }
+  }, [map, assets]);
 
   return null;
 }
@@ -386,18 +400,20 @@ function MapLocationClickHandler({
   setLatitude,
   setLongitude,
   setRadius,
+  filterProps,
 }: {
-  setLatitude: React.Dispatch<
+  setLatitude?: React.Dispatch<
     React.SetStateAction<string>
   >;
 
-  setLongitude: React.Dispatch<
+  setLongitude?: React.Dispatch<
     React.SetStateAction<string>
   >;
 
-  setRadius: React.Dispatch<
+  setRadius?: React.Dispatch<
     React.SetStateAction<string>
   >;
+  filterProps?: any;
 }) {
   useMapEvents({
     click(event) {
@@ -405,15 +421,21 @@ function MapLocationClickHandler({
       const lng = event.latlng.lng;
 
       // Automatically fill coordinates
-      setLatitude(lat.toFixed(6));
-      setLongitude(lng.toFixed(6));
+      if (setLatitude) setLatitude(lat.toFixed(6));
+      if (setLongitude) setLongitude(lng.toFixed(6));
 
       // Default radius = 5 KM only when empty
-      setRadius((currentRadius) =>
-        currentRadius.trim() === ""
-          ? "5"
-          : currentRadius
-      );
+      if (setRadius) {
+        setRadius((currentRadius) =>
+          currentRadius.trim() === ""
+            ? "5"
+            : currentRadius
+        );
+      }
+
+      if (filterProps?.onMapClick) {
+        filterProps.onMapClick(lat, lng);
+      }
     },
   });
 
@@ -640,14 +662,6 @@ function DrawMeasureControl({
         return;
       }
 
-
-      const [mapFlyTo, setMapFlyTo] =
-  useState<{
-    lat: number;
-    lng: number;
-    zoom?: number;
-  } | null>(null);
-  
       const drawToolbar = (drawControl as any)._toolbars?.draw;
       const polygonHandler = drawToolbar?._modes?.polygon?.handler;
       const polylineHandler = drawToolbar?._modes?.polyline?.handler;
@@ -1151,6 +1165,9 @@ function MapResizeController() {
     const settleTimer = window.setTimeout(scheduleInvalidate, 800);
 
     window.addEventListener("resize", scheduleInvalidate);
+    // Invalidate after browser fullscreen transitions so tiles fill correctly
+    document.addEventListener("fullscreenchange", scheduleInvalidate);
+    document.addEventListener("webkitfullscreenchange", scheduleInvalidate);
 
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined") {
@@ -1167,6 +1184,8 @@ function MapResizeController() {
       window.clearTimeout(earlyTimer);
       window.clearTimeout(settleTimer);
       window.removeEventListener("resize", scheduleInvalidate);
+      document.removeEventListener("fullscreenchange", scheduleInvalidate);
+      document.removeEventListener("webkitfullscreenchange", scheduleInvalidate);
       resizeObserver?.disconnect();
     };
   }, [map]);
@@ -1368,241 +1387,125 @@ function DFLines({
   const map = useMap();
   const groupRef = useRef<L.LayerGroup | null>(null);
 
-  const stationLayersRef = useRef<Record<string, {
-    solidLine: L.Polyline;
-    mainDashed: L.Polyline | null;
-    fadeSegs: L.Polyline[];
-  }>>({});
-
-  const triangulationLayersRef = useRef<{
-    markers: L.CircleMarker[];
-    ellipse: any | null;
-    polygon: L.Polygon | null;
-  }>({ markers: [], ellipse: null, polygon: null });
-
-  // 1. Initialize layerGroup once
   useEffect(() => {
+    injectAnim();
+
+    if (groupRef.current) {
+      map.removeLayer(groupRef.current);
+    }
+
     const group = L.layerGroup().addTo(map);
     groupRef.current = group;
+
+    // ONLY DRAW WHEN ENABLED
+    if (showOverlay) {
+
+      // -----------------------------------
+      // Bearing Lines
+      // -----------------------------------
+
+      stations.forEach((st) => {
+        if (isNaN(st.bearing)) return;
+
+        const color = systemColor(st.system_id, systemIds);
+
+        const coords = getBearingLine(
+          st.lat,
+          st.lon,
+          st.bearing,
+          150,
+        );
+
+        const line = L.polyline(coords, {
+          color,
+          weight: 2.5,
+          opacity: 0.9,
+          dashArray: "8 5",
+        });
+
+        line.on("add", () => {
+          const el = (line as any)._path as SVGPathElement;
+
+          if (el) {
+            el.classList.add("df-line");
+          }
+        });
+
+        line.addTo(group);
+      });
+
+      // -----------------------------------
+      // Triangulation
+      // -----------------------------------
+
+      if (triangulation) {
+
+        triangulation.intersections.forEach((pt) => {
+
+          L.circleMarker([pt.lat, pt.lon], {
+            radius: 6,
+            color: "#facc15",
+            fillColor: "#facc15",
+            fillOpacity: 0.9,
+            weight: 2,
+          })
+            .bindTooltip("RF Intersection")
+            .addTo(group);
+        });
+
+        const ellipse = triangulation.ellipse;
+
+        // @ts-ignore
+        const rfEllipse = L.ellipse(
+          [
+            triangulation.centroid.lat,
+            triangulation.centroid.lon,
+          ],
+          [
+            ellipse.major_axis_m,
+            ellipse.minor_axis_m,
+          ],
+          ellipse.angle_deg,
+          {
+            color: "#60a5fa",
+            weight: 1,
+            fillColor: "#60a5fa",
+            fillOpacity: 0.15,
+            dashArray: "12 8",
+          },
+        );
+
+        rfEllipse.addTo(group);
+
+        if (triangulation.intersections.length >= 3) {
+
+          L.polygon(
+            triangulation.intersections.map((p) => [
+              p.lat,
+              p.lon,
+            ]),
+            {
+              color: "#ef4444",
+              weight: 1.5,
+              fillColor: "#ef4444",
+              fillOpacity: 0.07,
+            },
+          ).addTo(group);
+        }
+      }
+    }
+
     return () => {
       map.removeLayer(group);
-      groupRef.current = null;
     };
-  }, [map]);
 
-  // 2. Sync Station Bearing Lines
-  useEffect(() => {
-    const group = groupRef.current;
-    if (!group) return;
-
-    if (!showOverlay) {
-      Object.values(stationLayersRef.current).forEach(layers => {
-        group.removeLayer(layers.solidLine);
-        if (layers.mainDashed) group.removeLayer(layers.mainDashed);
-        layers.fadeSegs.forEach(seg => group.removeLayer(seg));
-      });
-      stationLayersRef.current = {};
-      return;
-    }
-
-    const currentIds = new Set(stations.map((st) => st.system_id));
-
-    // Remove stale layers
-    Object.keys(stationLayersRef.current).forEach((sid) => {
-      if (!currentIds.has(sid)) {
-        const layers = stationLayersRef.current[sid];
-        group.removeLayer(layers.solidLine);
-        if (layers.mainDashed) group.removeLayer(layers.mainDashed);
-        layers.fadeSegs.forEach(seg => group.removeLayer(seg));
-        delete stationLayersRef.current[sid];
-      }
-    });
-
-    // Add or update active layers
-    stations.forEach((st) => {
-      if (isNaN(st.bearing)) return;
-      const color = systemColor(st.system_id, systemIds);
-
-      const pwr = Number.isFinite(st.power) ? Math.max(-120, Math.min(0, st.power)) : -60;
-      const pwrFraction = (pwr + 120) / 120; // 0 at -120 dBm, 1 at 0 dBm
-
-      const latRad = (st.lat * Math.PI) / 180;
-      const metersPerPixel = (156543.033928 * Math.cos(latRad)) / Math.pow(2, map.getZoom() || 13);
-      const solidDistanceM = 180 * metersPerPixel;
-
-      const minLengthKm = Math.max(30, (solidDistanceM / 1000) + 15);
-      const totalLengthKm = minLengthKm + pwrFraction * (150 - minLengthKm);
-      const totalLengthM = totalLengthKm * 1000;
-
-      const baselineCoords = getBearingLine(st.lat, st.lon, st.bearing, 150);
-      const style = getBearingStyleFromPower(st.power, 2.5, 0.9);
-
-      if (!baselineCoords || baselineCoords.length < 2) return;
-      const startPos = baselineCoords[0];
-      const baselineEnd = baselineCoords[1];
-
-      const splitPoint = destinationPointFromBearing(startPos, st.bearing, solidDistanceM);
-
-      let layers = stationLayersRef.current[st.system_id];
-
-      if (!layers) {
-        const solidLine = L.polyline([startPos, splitPoint], {
-          color, weight: style.weight, opacity: style.opacity, interactive: false
-        });
-        solidLine.on("add", () => {
-          const el = (solidLine as any)._path as SVGPathElement;
-          if (el) el.classList.add("df-line");
-        });
-        solidLine.addTo(group);
-
-        layers = { solidLine, mainDashed: null, fadeSegs: [] };
-        stationLayersRef.current[st.system_id] = layers;
-      } else {
-        layers.solidLine.setLatLngs([startPos, splitPoint]);
-        layers.solidLine.setStyle({ color, weight: style.weight, opacity: style.opacity });
-      }
-
-      const interpolateAlongBaseline = (distanceM: number): [number, number] => {
-        if (distanceM <= solidDistanceM) return splitPoint;
-        const fraction = Math.min(1, Math.max(0, (distanceM - solidDistanceM) / (150000 - solidDistanceM)));
-        return [
-          splitPoint[0] + fraction * (baselineEnd[0] - splitPoint[0]),
-          splitPoint[1] + fraction * (baselineEnd[1] - splitPoint[1]),
-        ];
-      };
-
-      if (totalLengthM > solidDistanceM) {
-        const fadeFraction = 0.35;
-        const fadeStartM = Math.max(solidDistanceM, totalLengthM * (1 - fadeFraction));
-
-        if (fadeStartM > solidDistanceM) {
-          const fadeStartPoint = interpolateAlongBaseline(fadeStartM);
-          if (!layers.mainDashed) {
-            layers.mainDashed = L.polyline([splitPoint, fadeStartPoint], {
-              color, weight: style.weight, opacity: style.opacity, dashArray: "8 5", interactive: false
-            });
-            layers.mainDashed.on("add", () => {
-              const el = (layers.mainDashed as any)._path as SVGPathElement;
-              if (el) el.classList.add("df-line");
-            });
-            layers.mainDashed.addTo(group);
-          } else {
-            layers.mainDashed.setLatLngs([splitPoint, fadeStartPoint]);
-            layers.mainDashed.setStyle({ color, weight: style.weight, opacity: style.opacity });
-          }
-        } else if (layers.mainDashed) {
-          group.removeLayer(layers.mainDashed);
-          layers.mainDashed = null;
-        }
-
-        const numFadeSegments = 8;
-        while (layers.fadeSegs.length < numFadeSegments) {
-          const fadeSeg = L.polyline([], { dashArray: "8 5", interactive: false });
-          fadeSeg.on("add", () => {
-            const el = (fadeSeg as any)._path as SVGPathElement;
-            if (el) el.classList.add("df-line");
-          });
-          fadeSeg.addTo(group);
-          layers.fadeSegs.push(fadeSeg);
-        }
-
-        for (let i = 0; i < numFadeSegments; i++) {
-          const d1 = fadeStartM + (totalLengthM - fadeStartM) * (i / numFadeSegments);
-          const d2 = fadeStartM + (totalLengthM - fadeStartM) * ((i + 1) / numFadeSegments);
-          const midFraction = (i + 0.5) / numFadeSegments;
-          const segOpacity = style.opacity * (1 - midFraction);
-
-          const fadeSeg = layers.fadeSegs[i];
-          if (segOpacity <= 0.01) {
-            fadeSeg.setLatLngs([]);
-            continue;
-          }
-
-          const p1 = interpolateAlongBaseline(d1);
-          const p2 = interpolateAlongBaseline(d2);
-          fadeSeg.setLatLngs([p1, p2]);
-          fadeSeg.setStyle({ color, weight: style.weight, opacity: segOpacity });
-        }
-      } else {
-        if (layers.mainDashed) {
-          group.removeLayer(layers.mainDashed);
-          layers.mainDashed = null;
-        }
-        layers.fadeSegs.forEach(seg => seg.setLatLngs([]));
-      }
-    });
-  }, [stations, systemIds, showOverlay, map]);
-
-  // 3. Sync Triangulation
-  useEffect(() => {
-    const group = groupRef.current;
-    if (!group) return;
-
-    const tLayers = triangulationLayersRef.current;
-
-    if (!showOverlay || !triangulation) {
-      tLayers.markers.forEach(m => group.removeLayer(m));
-      tLayers.markers = [];
-      if (tLayers.ellipse) { group.removeLayer(tLayers.ellipse); tLayers.ellipse = null; }
-      if (tLayers.polygon) { group.removeLayer(tLayers.polygon); tLayers.polygon = null; }
-      return;
-    }
-
-    while (tLayers.markers.length < triangulation.intersections.length) {
-      const m = L.circleMarker([0, 0], {
-        radius: 6, color: "#facc15", fillColor: "#facc15", fillOpacity: 0.9, weight: 2, interactive: false
-      }).bindTooltip("RF Intersection").addTo(group);
-      tLayers.markers.push(m);
-    }
-    while (tLayers.markers.length > triangulation.intersections.length) {
-      const m = tLayers.markers.pop()!;
-      group.removeLayer(m);
-    }
-    triangulation.intersections.forEach((pt, i) => {
-      tLayers.markers[i].setLatLng([pt.lat, pt.lon]);
-    });
-
-    const ellipseParams = triangulation.ellipse;
-    if (!tLayers.ellipse) {
-      // @ts-ignore
-      tLayers.ellipse = L.ellipse(
-        [triangulation.centroid.lat, triangulation.centroid.lon],
-        [ellipseParams.major_axis_m, ellipseParams.minor_axis_m],
-        ellipseParams.angle_deg,
-        { color: "#60a5fa", weight: 1, fillColor: "#60a5fa", fillOpacity: 0.15, dashArray: "12 8", interactive: false }
-      ).addTo(group);
-    } else {
-      // Safely update or recreate the ellipse plugin layer
-      if (typeof tLayers.ellipse.setRadius === 'function') {
-        tLayers.ellipse.setLatLng([triangulation.centroid.lat, triangulation.centroid.lon]);
-        tLayers.ellipse.setRadius([ellipseParams.major_axis_m, ellipseParams.minor_axis_m]);
-        if (typeof tLayers.ellipse.setTilt === 'function') tLayers.ellipse.setTilt(ellipseParams.angle_deg);
-      } else {
-        group.removeLayer(tLayers.ellipse);
-        // @ts-ignore
-        tLayers.ellipse = L.ellipse(
-          [triangulation.centroid.lat, triangulation.centroid.lon],
-          [ellipseParams.major_axis_m, ellipseParams.minor_axis_m],
-          ellipseParams.angle_deg,
-          { color: "#60a5fa", weight: 1, fillColor: "#60a5fa", fillOpacity: 0.15, dashArray: "12 8", interactive: false }
-        ).addTo(group);
-      }
-    }
-
-    if (triangulation.intersections.length >= 3) {
-      const latlngs = triangulation.intersections.map(p => [p.lat, p.lon] as [number, number]);
-      if (!tLayers.polygon) {
-        tLayers.polygon = L.polygon(latlngs, {
-          color: "#ef4444", weight: 1.5, fillColor: "#ef4444", fillOpacity: 0.07
-        }).addTo(group);
-      } else {
-        tLayers.polygon.setLatLngs(latlngs);
-      }
-    } else if (tLayers.polygon) {
-      group.removeLayer(tLayers.polygon);
-      tLayers.polygon = null;
-    }
-  }, [triangulation, showOverlay, map]);
+  }, [
+    stations,
+    systemIds,
+    triangulation,
+    showOverlay,
+    map,
+  ]);
 
   return null;
 }
@@ -1637,28 +1540,6 @@ type DFSystemRecord = {
   lastUpdate?: number;
 };
 
-function getBearingStyleFromPower(
-  power: number | undefined | null,
-  defaultWeight: number = 2.5,
-  defaultOpacity: number = 0.9,
-): { opacity: number; weight: number } {
-  if (power === undefined || power === null || isNaN(power)) {
-    return { opacity: defaultOpacity, weight: defaultWeight };
-  }
-  const clampedPower = Math.max(-120, Math.min(0, power));
-  const t = (clampedPower + 120) / 120; // 0.0 at -120 dBm, 1.0 at 0 dBm
-  const opacity = Number((0.20 + t * 0.80).toFixed(2));
-
-  let weightMult = 1.0;
-  if (clampedPower > -60) {
-    const s = (clampedPower + 60) / 60; // 0.0 at -60 dBm, 1.0 at 0 dBm
-    weightMult = 1.0 + s * 0.5;
-  }
-  const weight = Number((defaultWeight * weightMult).toFixed(2));
-
-  return { opacity, weight };
-}
-
 export default function MapView({
   assets = [],
   alerts = [],
@@ -1670,13 +1551,10 @@ export default function MapView({
   dfBearingLines = [],
   dfSensorMarkers = [],
   geofencePolygons = [],
-  fencePaths = [],
-  selectedAssetId,
-  blinkingAssetId = null,
   radarTracks = [],
+  fencePaths = [],
   assetConnectionMode = "none",
   mapHeight = "500px",
-  isDfIntelligence = false,
   showOnlyDirectionFinders = false,
   jammerLifecycleByAssetId = {},
   jammerActionInProgressId = null,
@@ -1688,13 +1566,13 @@ export default function MapView({
   highlightedDfSensorId = null,
   children,
   hideToolbar = false,
+  filterProps,
+  isDfIntelligence = false,
+  selectedAssetId,
+  isFullscreen = false,
 }: Props) {
 
-const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
-  const [latitude, setLatitude] = useState("");
-  const [longitude, setLongitude] = useState("");
-  const [radius, setRadius] = useState("");
-
+  const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
   const { latestBySystem: globalLatestBySystem, filteredLatestBySystem, systemIds, selectedSystems } = useDFContext();
   const latestBySystem = isDfIntelligence ? filteredLatestBySystem : globalLatestBySystem;
   const [isDark, setIsDark] = useState(false);
@@ -1703,6 +1581,15 @@ const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
   const [blinkOn, setBlinkOn] = useState(true);
   const [highlightedAssetId, setHighlightedAssetId] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (selectedAssetId) {
+      setHighlightedAssetId(selectedAssetId);
+      const timer = setTimeout(() => {
+        setHighlightedAssetId((current) => (current === selectedAssetId ? null : current));
+      }, 8000);
+      return () => clearTimeout(timer);
+    }
+  }, [selectedAssetId]);
   const [openPopupAlertIds, setOpenPopupAlertIds] = useState<Set<string>>(new Set());
 
   const [alertPopupScreenPos, setAlertPopupScreenPos] = useState<{ x: number, y: number } | null>(null);
@@ -1713,22 +1600,107 @@ const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
 
   const popupRefs = useRef<Map<string, L.Popup>>(new Map());
 
-  const [isFullscreen, setIsFullscreen] = useState(false);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      window.dispatchEvent(new Event("resize"));
-    }, 50);
-    return () => clearTimeout(timer);
-  }, [isFullscreen]);
-
-
   const [mapZoom, setMapZoom] = useState(13);
   const [mousePosition, setMousePosition] = useState<[number, number] | null>(
     null,
   );
   const [hiddenIntersectionCardIds, setHiddenIntersectionCardIds] = useState<Set<string>>(new Set());
   const [showDfInfoPanel, setShowDfInfoPanel] = useState(false);
+
+  // DF Information Panel Pin state with localStorage persistence
+  const [isDfInfoPinned, setIsDfInfoPinned] = useState<boolean>(() => {
+    try {
+      const stored = localStorage.getItem(MAP_DF_INFO_PINNED_KEY);
+      return stored === null ? true : stored === "true";
+    } catch {
+      return true;
+    }
+  });
+  const [isDfInfoHovered, setIsDfInfoHovered] = useState<boolean>(false);
+  const [isDfInfoExpanded, setIsDfInfoExpanded] = useState<boolean>(true);
+
+  const handleToggleDfInfoPin = useCallback(() => {
+    setIsDfInfoPinned((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(MAP_DF_INFO_PINNED_KEY, String(next));
+      } catch { }
+      if (next) {
+        setIsDfInfoExpanded(true);
+      }
+      return next;
+    });
+  }, []);
+
+  // Tactical Toolbar visibility state (+ / - button on top-right of map)
+  const [showMapToolbar, setShowMapToolbar] = useState<boolean>(() => {
+    try {
+      const stored = localStorage.getItem("ui.operator.map.showToolbar");
+      return stored === null ? true : stored === "true";
+    } catch {
+      return true;
+    }
+  });
+
+  // Draggable Toolbar Position state with localStorage persistence
+  const [toolbarPos, setToolbarPos] = useState<{ x: number; y: number }>(() => {
+    try {
+      const stored = localStorage.getItem("ui.operator.map.toolbarPos");
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (typeof parsed?.x === "number" && typeof parsed?.y === "number") {
+          return parsed;
+        }
+      }
+    } catch { }
+    return { x: 16, y: 16 };
+  });
+
+  const [isDraggingToolbar, setIsDraggingToolbar] = useState(false);
+  const dragRef = useRef<{ startX: number; startY: number; initX: number; initY: number } | null>(null);
+
+  const handleToolbarDragStart = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingToolbar(true);
+    dragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      initX: toolbarPos.x,
+      initY: toolbarPos.y,
+    };
+  }, [toolbarPos]);
+
+  useEffect(() => {
+    if (!isDraggingToolbar) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!dragRef.current) return;
+      const dx = e.clientX - dragRef.current.startX;
+      const dy = e.clientY - dragRef.current.startY;
+      const newX = Math.max(8, Math.min(window.innerWidth - 80, dragRef.current.initX + dx));
+      const newY = Math.max(8, Math.min(window.innerHeight - 60, dragRef.current.initY + dy));
+      setToolbarPos({ x: newX, y: newY });
+    };
+
+    const handleMouseUp = () => {
+      setIsDraggingToolbar(false);
+      dragRef.current = null;
+      setToolbarPos((current) => {
+        try {
+          localStorage.setItem("ui.operator.map.toolbarPos", JSON.stringify(current));
+        } catch { }
+        return current;
+      });
+    };
+
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+  }, [isDraggingToolbar]);
 
   const activeDirectionFinderAssetsRef = useRef<AssetRecord[] | null>(null);
 
@@ -1741,62 +1713,67 @@ const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
   }>>(new Map());
 
 
-  // const [searchText, setSearchText] = useState("");
 
-  const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
+  const handleAssetClick = useCallback((asset: any) => {
+    if (!asset) {
+      return;
+    }
 
+    const latitude = Number(asset.latitude);
+    const longitude = Number(asset.longitude);
 
+    if (
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude)
+    ) {
+      setSelectedAsset(asset);
+      return;
+    }
 
-
-const handleAssetClick = useCallback((asset: any) => {
-  if (!asset) {
-    return;
-  }
-
-  const latitude = Number(asset.latitude);
-  const longitude = Number(asset.longitude);
-
-  if (
-    !Number.isFinite(latitude) ||
-    !Number.isFinite(longitude)
-  ) {
-    setSelectedAsset(asset);
-    return;
-  }
-
-  setSelectedAsset({
-    ...asset,
-    latitude,
-    longitude,
-  });
-}, []);
+    setSelectedAsset({
+      ...asset,
+      latitude,
+      longitude,
+    });
+  }, []);
 
 
 
   const activeIds =
     (selectedSystems?.length ?? 0) > 0 ? selectedSystems : systemIds;
 
-  const stations: Station[] = useMemo(() => {
-    return activeIds
-      .map((sid) => {
-        const r = latestBySystem[sid];
-        if (!r) return null;
+  const now = Date.now();
+  const stations: Station[] = activeIds
+    .map((sid) => {
 
-        const lat = Number(r.lat);
-        const lon = Number(r.lon);
 
-        if (isNaN(lat) || isNaN(lon)) return null;
+      const r = latestBySystem[sid];
+      if (!r) return null;
 
-        return {
-          system_id: sid,
-          lat,
-          lon,
-          bearing: r.doa,
-          power: r.power,
-        };
-      })
-      .filter(Boolean) as Station[];
-  }, [activeIds, latestBySystem]);
+      const ts = new Date(
+        r.timestamp ?? 0
+      ).getTime();
+
+      if (
+        !ts ||
+        now - ts > 10000
+      ) {
+        return null;
+      }
+
+      const lat = Number(r.lat);
+      const lon = Number(r.lon);
+
+      if (isNaN(lat) || isNaN(lon)) return null;
+
+      return {
+        system_id: sid,
+        lat,
+        lon,
+        bearing: r.doa,
+      };
+    })
+    .filter(Boolean) as Station[];
 
 
   // 👇 ADD THIS HERE
@@ -1858,45 +1835,78 @@ const handleAssetClick = useCallback((asset: any) => {
   });
   const [polygonColor, setPolygonColor] = useState("#0ea5e9");
   const [polylineColor, setPolylineColor] = useState("#16a34a");
-
-  const [fenceBlinkTick, setFenceBlinkTick] = useState(true);
-  useEffect(() => {
-    const id = setInterval(() => setFenceBlinkTick((v) => !v), 500);
-    return () => clearInterval(id);
-  }, []);
-
   const [circleColor, setCircleColor] = useState("#f59e0b");
   const [activeDrawShape, setActiveDrawShape] = useState<DrawShapeType | null>(
     null,
   );
   const [activeTool, setActiveTool] = useState<string | null>(null);
-  const [toolbarVisible, setToolbarVisible] = useState(true);
-  const toolbarRef = useRef<HTMLDivElement | null>(null);
-  const [toolbarHeight, setToolbarHeight] = useState(0);
-
-
-
-
-
-  useEffect(() => {
-    const el = toolbarRef.current;
-    if (!el) {
-      setToolbarHeight(0);
-      return;
-    }
-    const ro = new ResizeObserver((entries) => {
-      const h = entries[0]?.contentRect.height ?? el.clientHeight;
-      setToolbarHeight(h);
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [toolbarVisible]);
-
-  const TOOLBAR_DIRECTION: "row" | "column" = "row";
-
-  const TOGGLE_SYMBOL_STYLE: "arrow" | "plusminus" = "arrow";
   const mapRef = useRef<L.Map | null>(null);
   const drawControlRef = useRef<any>(null);
+  // Ref to the outer wrapper div — used for native browser Fullscreen API
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  // Internal fullscreen state: true when THIS map is in fullscreen mode
+  const [isFs, setIsFs] = useState(false);
+
+  // Keep isFs in sync with the browser's native fullscreen element
+  useEffect(() => {
+    const handleFsChange = () => {
+      const fsEl = document.fullscreenElement ||
+        (document as any).webkitFullscreenElement;
+      setIsFs(fsEl === containerRef.current);
+    };
+    document.addEventListener("fullscreenchange", handleFsChange);
+    document.addEventListener("webkitfullscreenchange", handleFsChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFsChange);
+      document.removeEventListener("webkitfullscreenchange", handleFsChange);
+    };
+  }, []);
+
+  // Toggle fullscreen: prefer the browser native API, fall back to CSS-only
+  const toggleFullscreen = useCallback(async () => {
+    const el = containerRef.current;
+    if (!el) return;
+    const fsEl = document.fullscreenElement ||
+      (document as any).webkitFullscreenElement;
+    try {
+      if (!fsEl) {
+        // Enter fullscreen
+        if (el.requestFullscreen) {
+          await el.requestFullscreen();
+        } else if ((el as any).webkitRequestFullscreen) {
+          await (el as any).webkitRequestFullscreen();
+        } else {
+          // Browser doesn’t support native API — use CSS overlay
+          setIsFs(true);
+        }
+      } else {
+        // Exit fullscreen
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if ((document as any).webkitExitFullscreen) {
+          await (document as any).webkitExitFullscreen();
+        } else {
+          setIsFs(false);
+        }
+      }
+    } catch {
+      // requestFullscreen may throw if user gesture is lost; do CSS fallback
+      setIsFs((prev) => !prev);
+    }
+  }, []);
+
+  // Also ESC key exits the CSS-only overlay fallback
+  useEffect(() => {
+    if (!isFs) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" &&
+        !(document.fullscreenElement || (document as any).webkitFullscreenElement)) {
+        setIsFs(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isFs]);
 
   const handleActiveShapeChange = useCallback((shape: DrawShapeType | null) => {
     setActiveDrawShape(shape);
@@ -1935,7 +1945,6 @@ const handleAssetClick = useCallback((asset: any) => {
     },
     [activeTool],
   );
-
   const [baseMapId, setBaseMapId] = useState<string>("osm");
   const [showBaseMapSelector, setShowBaseMapSelector] = useState(false);
   const [baseMapTileErrors, setBaseMapTileErrors] = useState(0);
@@ -2497,48 +2506,8 @@ const handleAssetClick = useCallback((asset: any) => {
   //Search Function
 
 
-  const [searchText, setSearchText] = useState("");
-
-  const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
-  const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
-  const [filtersInitialized, setFiltersInitialized] = useState(false);
-
-  const assetTypes = useMemo(() => {
-    return [
-      ...new Set(
-        (assets ?? [])
-          .map((a) => (a.type ?? "").trim().toUpperCase())
-          .filter(Boolean)
-      ),
-    ].sort();
-  }, [assets]);
-
-  const assetStatuses = useMemo(() => {
-    return [
-      ...new Set(
-        (assets ?? [])
-          .map((a) => (a.status ?? "").trim().toUpperCase())
-          .filter(Boolean)
-      ),
-    ].sort();
-  }, [assets]);
 
 
-  useEffect(() => {
-    if (
-      !filtersInitialized &&
-      assetTypes.length > 0 &&
-      assetStatuses.length > 0
-    ) {
-      setSelectedTypes(assetTypes);
-      setSelectedStatuses(assetStatuses);
-      setFiltersInitialized(true);
-    }
-  }, [
-    filtersInitialized,
-    assetTypes,
-    assetStatuses,
-  ]);
 
   //   const getDistanceKm = (
   //   lat1: number,
@@ -2668,189 +2637,11 @@ const handleAssetClick = useCallback((asset: any) => {
   //   ]);
 
 
-  const filteredAssets = useMemo(() => {
-    const keyword = searchText.trim().toLowerCase();
-
-    const lat = Number(latitude);
-    const lng = Number(longitude);
-    const searchRadius = Number(radius);
-
-    return (assets ?? [])
-      .filter((asset) => {
-        const assetType = (asset.type ?? "").trim().toUpperCase();
-        const assetStatus = (asset.status ?? "").trim().toUpperCase();
-
-        if (
-          showOnlyDirectionFinders &&
-          assetType !== "DIRECTION_FINDER"
-        ) {
-          return false;
-        }
-
-        if (
-          keyword &&
-          !(
-            (asset.name ?? "").toLowerCase().includes(keyword) ||
-            assetType.toLowerCase().includes(keyword) ||
-            assetStatus.toLowerCase().includes(keyword)
-          )
-        ) {
-          return false;
-        }
-
-        if (selectedTypes.length === 0) {
-          return false;
-        }
-
-        if (!selectedTypes.includes(assetType)) {
-          return false;
-        }
-
-        if (selectedStatuses.length === 0) {
-          return false;
-        }
-
-        if (!selectedStatuses.includes(assetStatus)) {
-          return false;
-        }
-
-        const hasLocation =
-          asset.latitude != null &&
-          asset.longitude != null;
-
-        if (onlyLocatedAssets && !hasLocation) {
-          return false;
-        }
-
-        if (
-          latitude &&
-          longitude &&
-          radius &&
-          hasLocation
-        ) {
-          const distance = getDistanceKm(
-            lat,
-            lng,
-            Number(asset.latitude),
-            Number(asset.longitude)
-          );
-
-          if (distance > searchRadius) {
-            return false;
-          }
-
-          return true;
-        }
-
-        return true;
-      })
-      .map((asset) => ({
-        ...asset,
-        distance:
-          latitude &&
-            longitude &&
-            asset.latitude != null &&
-            asset.longitude != null
-            ? getDistanceKm(
-              lat,
-              lng,
-              Number(asset.latitude),
-              Number(asset.longitude)
-            )
-            : Number.MAX_VALUE,
-      }))
-      .sort((a, b) => a.distance - b.distance);
-  }, [
-    assets,
-    showOnlyDirectionFinders,
-    searchText,
-    selectedTypes,
-    selectedStatuses,
-    onlyLocatedAssets,
-    latitude,
-    longitude,
-    radius,
-  ]);
-
-  const visibleAssets = useMemo(() => {
-    const keyword = searchText.trim().toLowerCase();
-
-    return (assets ?? []).filter((asset) => {
-      const assetType = (asset.type ?? "").trim().toUpperCase();
-      const assetStatus = (asset.status ?? "").trim().toUpperCase();
-
-      // ==========================
-      // Direction Finder Filter
-      // ==========================
-      if (
-        showOnlyDirectionFinders &&
-        assetType !== "DIRECTION_FINDER"
-      ) {
-        return false;
-      }
-
-      // ==========================
-      // Search Filter
-      // ==========================
-      if (keyword) {
-        const matchesSearch =
-          (asset.name ?? "").toLowerCase().includes(keyword) ||
-          assetType.toLowerCase().includes(keyword) ||
-          assetStatus.toLowerCase().includes(keyword);
-
-        if (!matchesSearch) {
-          return false;
-        }
-      }
-
-      // ==========================
-      // Asset Type Filter
-      // ==========================
-      if (selectedTypes.length === 0) {
-        // None selected → show nothing
-        return false;
-      }
-
-      if (!selectedTypes.includes(assetType)) {
-        return false;
-      }
-
-      // ==========================
-      // Asset Status Filter
-      // ==========================
-      if (selectedStatuses.length === 0) {
-        // None selected → show nothing
-        return false;
-      }
-
-      if (!selectedStatuses.includes(assetStatus)) {
-        return false;
-      }
-
-      // ==========================
-      // Only Located Assets
-      // ==========================
-      const hasLocation =
-        asset.latitude != null &&
-        asset.longitude != null;
-
-      if (onlyLocatedAssets && !hasLocation) {
-        return false;
-      }
-
-      return true;
-    });
-  }, [
-    assets,
-    searchText,
-    selectedTypes,
-    selectedStatuses,
-    onlyLocatedAssets,
-    showOnlyDirectionFinders,
-  ]);
 
 
-  
+  const visibleAssets = assets ?? [];
+
+
 
   const setJammerControlField = useCallback(
     (assetId: string, field: keyof JammerPopupControlState, value: string) => {
@@ -2978,13 +2769,8 @@ const handleAssetClick = useCallback((asset: any) => {
     return result;
   }, [alertsByLocation]);
 
-  const directionFinderAssets = useMemo(
-    () =>
-      visibleAssets.filter(
-        (asset) =>
-          (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER",
-      ),
-    [visibleAssets],
+  const directionFinderAssets = visibleAssets.filter(
+    (asset) => (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER",
   );
   const pointerAnchorAsset =
     directionFinderAssets.find((asset) =>
@@ -2993,48 +2779,10 @@ const handleAssetClick = useCallback((asset: any) => {
     directionFinderAssets[0] ??
     null;
 
-  const activeDirectionFinderAssets = useMemo(() => {
-    if (!directionFinderAssets || directionFinderAssets.length === 0) return [];
-    return directionFinderAssets.filter((asset) => {
-      const rawDoa =
-        dfBearingLines?.find(
-          (l) =>
-            l.key.includes(asset.id) ||
-            l.key.includes(asset.name) ||
-            (asset.signal_source && l.key.includes(asset.signal_source)),
-        )?.bearing ??
-        stations?.find(
-          (s) =>
-            s.system_id === asset.id ||
-            s.system_id === asset.name ||
-            (asset.signal_source && s.system_id === asset.signal_source),
-        )?.bearing ??
-        latestBySystem[asset.id]?.doa ??
-        latestBySystem[asset.name]?.doa ??
-        (asset.signal_source ? latestBySystem[asset.signal_source]?.doa : undefined) ??
-        stations?.find(
-          (s) =>
-            Math.abs(s.lat - asset.latitude) < 0.0001 &&
-            Math.abs(s.lon - asset.longitude) < 0.0001,
-        )?.bearing ??
-        dfBearingLines?.find(
-          (l) =>
-            l.positions &&
-            l.positions[0] &&
-            Math.abs(l.positions[0][0] - asset.latitude) < 0.0001 &&
-            Math.abs(l.positions[0][1] - asset.longitude) < 0.0001,
-        )?.bearing;
-
-      return typeof rawDoa === "number" && !isNaN(rawDoa);
-    });
-  }, [directionFinderAssets, dfBearingLines, stations, latestBySystem]);
-
-  activeDirectionFinderAssetsRef.current = activeDirectionFinderAssets;
-
   const visibleStations = useMemo(() => {
-    if (!activeDirectionFinderAssets || activeDirectionFinderAssets.length === 0) return [];
+    if (!directionFinderAssets || directionFinderAssets.length === 0) return [];
     return stations.filter((st) =>
-      activeDirectionFinderAssets.some(
+      directionFinderAssets.some(
         (asset) =>
           st.system_id === asset.id ||
           st.system_id === asset.name ||
@@ -3043,13 +2791,13 @@ const handleAssetClick = useCallback((asset: any) => {
             Math.abs(st.lon - asset.longitude) < 0.0001),
       ),
     );
-  }, [stations, activeDirectionFinderAssets]);
+  }, [stations, directionFinderAssets]);
 
   const visibleDfBearingLines = useMemo(() => {
-    if (!activeDirectionFinderAssets || activeDirectionFinderAssets.length === 0) return [];
+    if (!directionFinderAssets || directionFinderAssets.length === 0) return [];
     if (!dfBearingLines) return [];
     return dfBearingLines.filter((line) =>
-      activeDirectionFinderAssets.some(
+      directionFinderAssets.some(
         (asset) =>
           line.key.includes(asset.id) ||
           line.key.includes(asset.name) ||
@@ -3060,13 +2808,13 @@ const handleAssetClick = useCallback((asset: any) => {
             Math.abs(line.positions[0][1] - asset.longitude) < 0.0001),
       ),
     );
-  }, [dfBearingLines, activeDirectionFinderAssets]);
+  }, [dfBearingLines, directionFinderAssets]);
 
   const visibleTriangulation = useMemo(() => {
-    if (!activeDirectionFinderAssets || activeDirectionFinderAssets.length === 0) return null;
+    if (!directionFinderAssets || directionFinderAssets.length === 0) return null;
     if (!triangulation) return null;
     const filteredRays = (triangulation.rays ?? []).filter((ray) =>
-      activeDirectionFinderAssets.some(
+      directionFinderAssets.some(
         (asset) =>
           ray.source_id.includes(asset.id) ||
           ray.source_id.includes(asset.name) ||
@@ -3076,13 +2824,13 @@ const handleAssetClick = useCallback((asset: any) => {
       ),
     );
     return { ...triangulation, rays: filteredRays };
-  }, [triangulation, activeDirectionFinderAssets]);
+  }, [triangulation, directionFinderAssets]);
 
   const visibleTriangulationData = useMemo(() => {
-    if (!activeDirectionFinderAssets || activeDirectionFinderAssets.length === 0) return null;
+    if (!directionFinderAssets || directionFinderAssets.length === 0) return null;
     if (!triangulationData) return null;
     const filteredRays = (triangulationData.rays ?? []).filter((ray) =>
-      activeDirectionFinderAssets.some(
+      directionFinderAssets.some(
         (asset) =>
           ray.source_id.includes(asset.id) ||
           ray.source_id.includes(asset.name) ||
@@ -3092,7 +2840,7 @@ const handleAssetClick = useCallback((asset: any) => {
       ),
     );
     return { ...triangulationData, rays: filteredRays };
-  }, [triangulationData, activeDirectionFinderAssets]);
+  }, [triangulationData, directionFinderAssets]);
   const latestTcpFrame = useMemo(() => {
     if (tcpRecentMessages.length === 0) {
       return null;
@@ -3270,26 +3018,23 @@ const handleAssetClick = useCallback((asset: any) => {
   }, [mapZoom]);
   const mapCenter: [number, number] = useMemo(
     () =>
-    // If parent requested a focus location, prefer that
-    (focusLocation ? [focusLocation.lat, focusLocation.lng] as [number, number] :
-      (triangulationCentroid
-        ? triangulationCentroid
-        : hasAlertMarkers
-          ? [
-            alertMarkers[0].latitude as number,
-            alertMarkers[0].longitude as number,
-          ]
-          : hasAssets
-            ? [visibleAssets[0].latitude, visibleAssets[0].longitude]
-            : hasSignals
-              ? [signals[0].latitude, signals[0].longitude]
-              : hasHeatCells
-                ? [heatCells[0].latitude_bucket, heatCells[0].longitude_bucket]
-                : hasCoverage
-                  ? [coveragePoints[0].latitude, coveragePoints[0].longitude]
-                  : defaultCenter)),
+    (triangulationCentroid
+      ? triangulationCentroid
+      : hasAlertMarkers
+        ? [
+          alertMarkers[0].latitude as number,
+          alertMarkers[0].longitude as number,
+        ]
+        : hasAssets
+          ? [visibleAssets[0].latitude, visibleAssets[0].longitude]
+          : hasSignals
+            ? [signals[0].latitude, signals[0].longitude]
+            : hasHeatCells
+              ? [heatCells[0].latitude_bucket, heatCells[0].longitude_bucket]
+              : hasCoverage
+                ? [coveragePoints[0].latitude, coveragePoints[0].longitude]
+                : defaultCenter),
     [
-      focusLocation,
       triangulationCentroid,
       hasAlertMarkers,
       hasAssets,
@@ -3538,88 +3283,47 @@ const handleAssetClick = useCallback((asset: any) => {
   const getCleanDfName = useCallback((rawId: string, defaultIdx: number = 0) => {
     if (!rawId) return directionFinderAssets[defaultIdx]?.name || `DF ${defaultIdx + 1}`;
 
-    const clean = rawId.replace(/^(station-|dfline-|ray-|lob-overlay-int-|dfnode-|df-)/i, "").trim();
-    if (!clean) return directionFinderAssets[defaultIdx]?.name || `DF ${defaultIdx + 1}`;
-
-    // 1. Direct string match against human-readable assets (directionFinderAssets & assets)
-    const assetCandidates = [...directionFinderAssets, ...(assets ?? [])];
-    const stringMatched = assetCandidates.find((a) => {
-      const id = a.id || a.system_id || "";
-      const name = a.name || "";
-      const sig = a.signal_source || "";
-      if (!id && !name && !sig) return false;
-      if (rawId === id || rawId === name || rawId === sig) return true;
-      if (clean === id || clean === name || clean === sig) return true;
-      if (id && (rawId.includes(id) || id.includes(rawId) || clean.includes(id) || id.includes(clean))) return true;
-      if (name && (rawId.toLowerCase().includes(name.toLowerCase()) || name.toLowerCase().includes(rawId.toLowerCase()) || clean.toLowerCase().includes(name.toLowerCase()) || name.toLowerCase().includes(clean.toLowerCase()))) return true;
-      if (sig && (rawId.includes(sig) || sig.includes(rawId) || clean.includes(sig) || sig.includes(clean))) return true;
-      return false;
-    });
-
-    if (stringMatched && stringMatched.name && stringMatched.name.trim().length > 0) {
-      return stringMatched.name;
-    }
-
-    // 2. Coordinate & registry cross-reference: check if rawId / clean corresponds to a station, bearing line, or detection with coordinates
-    let targetLat: number | undefined;
-    let targetLon: number | undefined;
-
-    const matchedStation = stations?.find((s) => s.system_id === rawId || s.system_id === clean || s.system_id.includes(clean) || clean.includes(s.system_id));
-    if (matchedStation && typeof matchedStation.lat === "number" && typeof matchedStation.lon === "number") {
-      targetLat = matchedStation.lat;
-      targetLon = matchedStation.lon;
-    } else {
-      const matchedLine = dfBearingLines?.find((l) => l.key === rawId || l.key === clean || l.key.includes(clean) || clean.includes(l.key));
-      if (matchedLine && matchedLine.positions && matchedLine.positions[0]) {
-        targetLat = matchedLine.positions[0][0];
-        targetLon = matchedLine.positions[0][1];
-      } else if (latestBySystem) {
-        const matchedDet = latestBySystem[rawId] || latestBySystem[clean] || Object.values(latestBySystem).find((d) => d.source_node === rawId || d.source_node === clean || (d.source_node && (d.source_node.includes(clean) || clean.includes(d.source_node))));
-        if (matchedDet && typeof matchedDet.lat === "number" && typeof matchedDet.lon === "number") {
-          targetLat = matchedDet.lat;
-          targetLon = matchedDet.lon;
-        }
-      }
-    }
-
-    if (typeof targetLat === "number" && typeof targetLon === "number" && !isNaN(targetLat) && !isNaN(targetLon)) {
-      const coordMatched = assetCandidates.find((a) => {
-        if (typeof a.latitude === "number" && typeof a.longitude === "number" && !isNaN(a.latitude) && !isNaN(a.longitude)) {
-          return Math.abs(a.latitude - targetLat) < 0.0001 && Math.abs(a.longitude - targetLon) < 0.0001;
-        }
-        return false;
-      });
-      if (coordMatched && coordMatched.name && coordMatched.name.trim().length > 0) {
-        return coordMatched.name;
-      }
-    }
-
-    // 3. Fallback check on all candidates (including dfSensorMarkers or stations if they have names)
-    const allCandidates = [
-      ...assetCandidates,
+    const allCandidates: { id?: string; name?: string; system_id?: string; signal_source?: string }[] = [
+      ...directionFinderAssets,
+      ...(assets ?? []),
       ...(stations ?? []),
       ...(dfSensorMarkers ?? []),
     ];
 
-    const fallbackMatched = allCandidates.find((a) => {
-      const id = a.id || a.system_id || "";
-      const name = a.name || "";
-      const sig = a.signal_source || "";
-      if (rawId === id || rawId === name || rawId === sig || clean === id || clean === name || clean === sig) return true;
-      return false;
-    });
+    const matched = allCandidates.find(
+      (a) => {
+        const id = a.id || a.system_id || "";
+        const name = a.name || "";
+        const sig = a.signal_source || "";
+        if (!id && !name && !sig) return false;
+        if (rawId === id || rawId === name || rawId === sig) return true;
+        if (id && (rawId.includes(id) || id.includes(rawId))) return true;
+        if (name && (rawId.toLowerCase().includes(name.toLowerCase()) || name.toLowerCase().includes(rawId.toLowerCase()))) return true;
+        if (sig && (rawId.includes(sig) || sig.includes(rawId))) return true;
+        return false;
+      }
+    );
 
-    if (fallbackMatched && fallbackMatched.name && fallbackMatched.name.trim().length > 0) {
-      return fallbackMatched.name;
-    }
+    if (matched && matched.name) return matched.name;
+    if (matched && (matched.id || matched.system_id)) return matched.id || matched.system_id;
 
-    if (fallbackMatched && (fallbackMatched.id || fallbackMatched.system_id)) {
-      return fallbackMatched.id || fallbackMatched.system_id;
+    const clean = rawId.replace(/^(station-|dfline-|ray-|lob-overlay-int-|dfnode-|df-)/i, "").trim();
+    if (clean && clean !== rawId) {
+      const cleanMatched = allCandidates.find(
+        (a) => {
+          const id = a.id || a.system_id || "";
+          const name = a.name || "";
+          if (id && (id.toLowerCase().includes(clean.toLowerCase()) || clean.toLowerCase().includes(id.toLowerCase()))) return true;
+          if (name && (name.toLowerCase().includes(clean.toLowerCase()) || clean.toLowerCase().includes(name.toLowerCase()))) return true;
+          return false;
+        }
+      );
+      if (cleanMatched && cleanMatched.name) return cleanMatched.name;
     }
 
     if (clean && !clean.match(/^\d+$/)) return clean;
     return directionFinderAssets[defaultIdx]?.name || `DF ${defaultIdx + 1}`;
-  }, [directionFinderAssets, assets, stations, dfSensorMarkers, dfBearingLines, latestBySystem]);
+  }, [directionFinderAssets, assets, stations, dfSensorMarkers]);
 
   const lobIntersections = useMemo(() => {
     if (!showTriangulationOverlay) return [];
@@ -3678,9 +3382,7 @@ const handleAssetClick = useCallback((asset: any) => {
       });
     }
 
-    if (showSignals && triangulationIntersections && triangulationIntersections.length > 0) {
-      // Backend already provided intersection coordinates; do not re-intersect rays on frontend.
-    } else if (showSignals && visibleTriangulation?.rays && visibleTriangulation.rays.length > 0) {
+    if (showSignals && visibleTriangulation?.rays && visibleTriangulation.rays.length > 0) {
       visibleTriangulation.rays.forEach((ray, idx) => {
         if (
           Number.isFinite(ray.source_latitude) &&
@@ -3706,218 +3408,80 @@ const handleAssetClick = useCallback((asset: any) => {
       });
     }
 
-    const results: { id: string; lat: number; lon: number; df1?: string; df2?: string; distanceKm?: number; dfDistances?: { name: string; distanceKm: number }[] }[] = [];
+    if (segments.length < 2) return [];
 
-    if (showSignals && triangulationIntersections && triangulationIntersections.length > 0) {
-      triangulationIntersections.forEach((pt: any, idx: number) => {
-        const lat = typeof pt.latitude === "number" ? pt.latitude : pt.lat;
-        const lon = typeof pt.longitude === "number" ? pt.longitude : pt.lon;
-        if (typeof lat === "number" && typeof lon === "number" && Number.isFinite(lat) && Number.isFinite(lon)) {
-          const sources = pt.sourceSystemIds || pt.sourceSensorIds || [];
-          const dfDistances: { name: string; distanceKm: number }[] = [];
-          let df1 = sources[0] ? getCleanDfName(sources[0], 0) : (directionFinderAssets[0]?.name || "DF 1");
-          let df2 = sources[1] ? getCleanDfName(sources[1], 1) : (directionFinderAssets[1]?.name || "DF 2");
+    const results: { id: string; lat: number; lon: number; df1?: string; df2?: string }[] = [];
 
-          if (Array.isArray(sources) && sources.length > 0) {
-            sources.forEach((src: string, srcIdx: number) => {
-              const cleanName = getCleanDfName(src, srcIdx);
-              let srcLat: number | undefined;
-              let srcLon: number | undefined;
-              const matchedAsset = directionFinderAssets.find((a) => a.id === src || a.name === src || a.signal_source === src || a.system_id === src);
-              if (matchedAsset && typeof matchedAsset.latitude === "number" && typeof matchedAsset.longitude === "number") {
-                srcLat = matchedAsset.latitude;
-                srcLon = matchedAsset.longitude;
-              } else {
-                const matchedStation = visibleStations?.find((s) => s.system_id === src || s.name === src || s.id === src);
-                if (matchedStation && typeof matchedStation.lat === "number" && typeof matchedStation.lon === "number") {
-                  srcLat = matchedStation.lat;
-                  srcLon = matchedStation.lon;
-                } else if (directionFinderAssets[srcIdx] && typeof directionFinderAssets[srcIdx].latitude === "number" && typeof directionFinderAssets[srcIdx].longitude === "number") {
-                  srcLat = directionFinderAssets[srcIdx].latitude;
-                  srcLon = directionFinderAssets[srcIdx].longitude;
-                }
-              }
-              if (typeof srcLat === "number" && typeof srcLon === "number" && Number.isFinite(srcLat) && Number.isFinite(srcLon)) {
-                const dKm = L.latLng(srcLat, srcLon).distanceTo(L.latLng(lat, lon)) / 1000;
-                dfDistances.push({ name: cleanName, distanceKm: dKm });
-              }
-            });
-            if (dfDistances[0]) df1 = dfDistances[0].name;
-            if (dfDistances[1]) df2 = dfDistances[1].name;
-          } else if (directionFinderAssets.length >= 2) {
-            directionFinderAssets.slice(0, Math.max(2, directionFinderAssets.length)).forEach((asset, aIdx) => {
-              const cleanName = asset.name || asset.id || `DF ${aIdx + 1}`;
-              if (typeof asset.latitude === "number" && typeof asset.longitude === "number" && Number.isFinite(asset.latitude) && Number.isFinite(asset.longitude)) {
-                const dKm = L.latLng(asset.latitude, asset.longitude).distanceTo(L.latLng(lat, lon)) / 1000;
-                dfDistances.push({ name: cleanName, distanceKm: dKm });
-              }
-            });
-            if (dfDistances[0]) df1 = dfDistances[0].name;
-            if (dfDistances[1]) df2 = dfDistances[1].name;
-          }
+    for (let i = 0; i < segments.length; i++) {
+      for (let j = i + 1; j < segments.length; j++) {
+        const s1 = segments[i];
+        const s2 = segments[j];
 
-          const distanceKm = dfDistances[0]?.distanceKm;
-          results.push({
-            id: pt.id || `backend-int-${lat.toFixed(5)}-${lon.toFixed(5)}`,
-            lat,
-            lon,
-            df1,
-            df2,
-            distanceKm,
-            dfDistances,
-          });
+        const x1 = s1.p1[1], y1 = s1.p1[0];
+        const x2 = s1.p2[1], y2 = s1.p2[0];
+        const x3 = s2.p1[1], y3 = s2.p1[0];
+        const x4 = s2.p2[1], y4 = s2.p2[0];
+
+        const dx1 = x2 - x1, dy1 = y2 - y1;
+        const dx2 = x4 - x3, dy2 = y4 - y3;
+
+        const det = dx1 * dy2 - dy1 * dx2;
+        if (Math.abs(det) < 1e-10) continue;
+
+        const t = ((x3 - x1) * dy2 - (y3 - y1) * dx2) / det;
+        const u = ((x3 - x1) * dy1 - (y3 - y1) * dx1) / det;
+
+        if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+
+        const lon_int = x1 + t * dx1;
+        const lat_int = y1 + t * dy1;
+
+        if (
+          !Number.isFinite(lat_int) ||
+          !Number.isFinite(lon_int) ||
+          isNaN(lat_int) ||
+          isNaN(lon_int) ||
+          Math.abs(lat_int) > 90 ||
+          Math.abs(lon_int) > 180
+        ) {
+          continue;
         }
-      });
-    }
 
-    if (segments.length >= 2) {
-      for (let i = 0; i < segments.length; i++) {
-        for (let j = i + 1; j < segments.length; j++) {
-          const s1 = segments[i];
-          const s2 = segments[j];
-
-          const P1 = L.CRS.EPSG3857.project(L.latLng(s1.p1[0], s1.p1[1]));
-          const P2 = L.CRS.EPSG3857.project(L.latLng(s1.p2[0], s1.p2[1]));
-          const P3 = L.CRS.EPSG3857.project(L.latLng(s2.p1[0], s2.p1[1]));
-          const P4 = L.CRS.EPSG3857.project(L.latLng(s2.p2[0], s2.p2[1]));
-
-          const x1 = P1.x, y1 = P1.y;
-          const x2 = P2.x, y2 = P2.y;
-          const x3 = P3.x, y3 = P3.y;
-          const x4 = P4.x, y4 = P4.y;
-
-          const dx1 = x2 - x1, dy1 = y2 - y1;
-          const dx2 = x4 - x3, dy2 = y4 - y3;
-
-          const det = dx1 * dy2 - dy1 * dx2;
-          if (Math.abs(det) < 1e-10) continue;
-
-          const t = ((x3 - x1) * dy2 - (y3 - y1) * dx2) / det;
-          const u = ((x3 - x1) * dy1 - (y3 - y1) * dx1) / det;
-
-          if (t < 0 || t > 1 || u < 0 || u > 1) continue;
-
-          const X_int = x1 + t * dx1;
-          const Y_int = y1 + t * dy1;
-
-          const unproj = L.CRS.EPSG3857.unproject(L.point(X_int, Y_int));
-          const lat_int = unproj.lat;
-          const lon_int = unproj.lng;
-
-          if (
-            !Number.isFinite(lat_int) ||
-            !Number.isFinite(lon_int) ||
-            isNaN(lat_int) ||
-            isNaN(lon_int) ||
-            Math.abs(lat_int) > 90 ||
-            Math.abs(lon_int) > 180
-          ) {
-            continue;
+        const isDuplicate = results.some(
+          (ex) =>
+            Math.abs(ex.lat - lat_int) < 1e-6 &&
+            Math.abs(ex.lon - lon_int) < 1e-6
+        );
+        if (!isDuplicate) {
+          let df1Label = getCleanDfName(s1.id, 0);
+          let df2Label = getCleanDfName(s2.id, 1);
+          if (df1Label === df2Label && directionFinderAssets.length >= 2) {
+            df1Label = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
+            df2Label = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
           }
-
-          const isDuplicate = results.some(
-            (ex) =>
-              Math.abs(ex.lat - lat_int) < 1e-6 &&
-              Math.abs(ex.lon - lon_int) < 1e-6
-          );
-          if (!isDuplicate) {
-            let df1Label = getCleanDfName(s1.id, 0);
-            let df2Label = getCleanDfName(s2.id, 1);
-            let df1Lat = s1.p1[0];
-            let df1Lon = s1.p1[1];
-            let df2Lat = s2.p1[0];
-            let df2Lon = s2.p1[1];
-            if (df1Label === df2Label && directionFinderAssets.length >= 2) {
-              df1Label = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
-              df2Label = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
-              if (typeof directionFinderAssets[0].latitude === "number" && typeof directionFinderAssets[0].longitude === "number") {
-                df1Lat = directionFinderAssets[0].latitude;
-                df1Lon = directionFinderAssets[0].longitude;
-              }
-              if (typeof directionFinderAssets[1].latitude === "number" && typeof directionFinderAssets[1].longitude === "number") {
-                df2Lat = directionFinderAssets[1].latitude;
-                df2Lon = directionFinderAssets[1].longitude;
-              }
-            }
-            let distanceKm: number | undefined;
-            let dist2: number | undefined;
-            if (Number.isFinite(df1Lat) && Number.isFinite(df1Lon) && Number.isFinite(lat_int) && Number.isFinite(lon_int)) {
-              distanceKm = L.latLng(df1Lat, df1Lon).distanceTo(L.latLng(lat_int, lon_int)) / 1000;
-            }
-            if (Number.isFinite(df2Lat) && Number.isFinite(df2Lon) && Number.isFinite(lat_int) && Number.isFinite(lon_int)) {
-              dist2 = L.latLng(df2Lat, df2Lon).distanceTo(L.latLng(lat_int, lon_int)) / 1000;
-            }
-            const dfDistances: { name: string; distanceKm: number }[] = [];
-            if (typeof distanceKm === "number" && !isNaN(distanceKm)) {
-              dfDistances.push({ name: df1Label, distanceKm });
-            }
-            if (typeof dist2 === "number" && !isNaN(dist2)) {
-              dfDistances.push({ name: df2Label, distanceKm: dist2 });
-            }
-            results.push({
-              id: `lob-overlay-int-${s1.id}-${s2.id}-${lat_int.toFixed(5)}-${lon_int.toFixed(5)}`,
-              lat: lat_int,
-              lon: lon_int,
-              df1: df1Label,
-              df2: df2Label,
-              distanceKm,
-              dfDistances,
-            });
-          }
+          results.push({
+            id: `lob-overlay-int-${s1.id}-${s2.id}-${results.length}`,
+            lat: lat_int,
+            lon: lon_int,
+            df1: df1Label,
+            df2: df2Label,
+          });
         }
       }
     }
 
     return results;
-  }, [showTriangulationOverlay, directionFinderAssets, visibleStations, visibleDfBearingLines, showSignals, visibleTriangulation, triangulationIntersections, getCleanDfName]);
+  }, [showTriangulationOverlay, directionFinderAssets, visibleStations, visibleDfBearingLines, showSignals, visibleTriangulation, getCleanDfName]);
 
   const panelIntersections = useMemo(() => {
-    if (!showTriangulationOverlay) return [];
-    const list: { id: string; lat: number; lon: number; df1: string; df2: string; distanceKm?: number; dfDistances?: { name: string; distanceKm: number }[] }[] = [];
+    const list: { id: string; lat: number; lon: number; df1: string; df2: string }[] = [];
 
     lobIntersections.forEach((pt) => {
       let df1 = pt.df1 ? getCleanDfName(pt.df1, 0) : (directionFinderAssets[0]?.name || "DF 1");
       let df2 = pt.df2 ? getCleanDfName(pt.df2, 1) : (directionFinderAssets[1]?.name || "DF 2");
-      let df1Lat: number | undefined;
-      let df1Lon: number | undefined;
-      let df2Lat: number | undefined;
-      let df2Lon: number | undefined;
       if (df1 === df2 && directionFinderAssets.length >= 2) {
         df1 = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
         df2 = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
-        if (typeof directionFinderAssets[0].latitude === "number" && typeof directionFinderAssets[0].longitude === "number") {
-          df1Lat = directionFinderAssets[0].latitude;
-          df1Lon = directionFinderAssets[0].longitude;
-        }
-        if (typeof directionFinderAssets[1].latitude === "number" && typeof directionFinderAssets[1].longitude === "number") {
-          df2Lat = directionFinderAssets[1].latitude;
-          df2Lon = directionFinderAssets[1].longitude;
-        }
-      }
-      let distanceKm = pt.distanceKm;
-      let dfDistances = pt.dfDistances ? [...pt.dfDistances] : undefined;
-      if (!dfDistances || dfDistances.length === 0) {
-        dfDistances = [];
-        if (typeof distanceKm !== "number" && typeof df1Lat === "number" && typeof df1Lon === "number" && Number.isFinite(df1Lat) && Number.isFinite(df1Lon)) {
-          distanceKm = L.latLng(df1Lat, df1Lon).distanceTo(L.latLng(pt.lat, pt.lon)) / 1000;
-        }
-        if (typeof distanceKm === "number" && !isNaN(distanceKm)) {
-          dfDistances.push({ name: df1, distanceKm });
-        }
-        let dist2: number | undefined;
-        if (typeof df2Lat === "number" && typeof df2Lon === "number" && Number.isFinite(df2Lat) && Number.isFinite(df2Lon)) {
-          dist2 = L.latLng(df2Lat, df2Lon).distanceTo(L.latLng(pt.lat, pt.lon)) / 1000;
-        } else if (directionFinderAssets[1] && typeof directionFinderAssets[1].latitude === "number" && typeof directionFinderAssets[1].longitude === "number") {
-          dist2 = L.latLng(directionFinderAssets[1].latitude, directionFinderAssets[1].longitude).distanceTo(L.latLng(pt.lat, pt.lon)) / 1000;
-        }
-        if (typeof dist2 === "number" && !isNaN(dist2)) {
-          dfDistances.push({ name: df2, distanceKm: dist2 });
-        }
-      } else {
-        dfDistances = dfDistances.map((d, dIdx) => ({
-          name: getCleanDfName(d.name, dIdx),
-          distanceKm: d.distanceKm,
-        }));
       }
       list.push({
         id: pt.id,
@@ -3925,8 +3489,6 @@ const handleAssetClick = useCallback((asset: any) => {
         lon: pt.lon,
         df1,
         df2,
-        distanceKm,
-        dfDistances,
       });
     });
 
@@ -3940,70 +3502,26 @@ const handleAssetClick = useCallback((asset: any) => {
       );
       if (!isDup) {
         const sources = pt.sourceSystemIds || pt.sourceSensorIds || [];
-        const dfDistances: { name: string; distanceKm: number }[] = [];
         let df1 = sources[0] ? getCleanDfName(sources[0], 0) : (directionFinderAssets[0]?.name || "DF 1");
         let df2 = sources[1] ? getCleanDfName(sources[1], 1) : (directionFinderAssets[1]?.name || "DF 2");
-
-        if (Array.isArray(sources) && sources.length > 0) {
-          sources.forEach((src: string, srcIdx: number) => {
-            const cleanName = getCleanDfName(src, srcIdx);
-            let srcLat: number | undefined;
-            let srcLon: number | undefined;
-            const matchedAsset = directionFinderAssets.find((a) => a.id === src || a.name === src || a.signal_source === src || a.system_id === src);
-            if (matchedAsset && typeof matchedAsset.latitude === "number" && typeof matchedAsset.longitude === "number") {
-              srcLat = matchedAsset.latitude;
-              srcLon = matchedAsset.longitude;
-            } else {
-              const matchedStation = stations.find((s) => s.system_id === src || s.name === src || s.id === src);
-              if (matchedStation && typeof matchedStation.lat === "number" && typeof matchedStation.lon === "number") {
-                srcLat = matchedStation.lat;
-                srcLon = matchedStation.lon;
-              } else if (directionFinderAssets[srcIdx] && typeof directionFinderAssets[srcIdx].latitude === "number" && typeof directionFinderAssets[srcIdx].longitude === "number") {
-                srcLat = directionFinderAssets[srcIdx].latitude;
-                srcLon = directionFinderAssets[srcIdx].longitude;
-              }
-            }
-            if (typeof srcLat === "number" && typeof srcLon === "number" && Number.isFinite(srcLat) && Number.isFinite(srcLon) && Number.isFinite(lat) && Number.isFinite(lon)) {
-              const dKm = L.latLng(srcLat, srcLon).distanceTo(L.latLng(lat, lon)) / 1000;
-              dfDistances.push({ name: cleanName, distanceKm: dKm });
-            }
-          });
-          if (dfDistances[0]) df1 = dfDistances[0].name;
-          if (dfDistances[1]) df2 = dfDistances[1].name;
-        } else if (directionFinderAssets.length >= 2) {
-          directionFinderAssets.slice(0, Math.max(2, directionFinderAssets.length)).forEach((asset, aIdx) => {
-            const cleanName = asset.name || asset.id || `DF ${aIdx + 1}`;
-            if (typeof asset.latitude === "number" && typeof asset.longitude === "number" && Number.isFinite(asset.latitude) && Number.isFinite(asset.longitude) && Number.isFinite(lat) && Number.isFinite(lon)) {
-              const dKm = L.latLng(asset.latitude, asset.longitude).distanceTo(L.latLng(lat, lon)) / 1000;
-              dfDistances.push({ name: cleanName, distanceKm: dKm });
-            }
-          });
-          if (dfDistances[0]) df1 = dfDistances[0].name;
-          if (dfDistances[1]) df2 = dfDistances[1].name;
+        if (df1 === df2 && directionFinderAssets.length >= 2) {
+          df1 = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
+          df2 = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
         }
-
-        let distanceKm = dfDistances[0]?.distanceKm;
         list.push({
           id: `backend-int-${idx}`,
           lat,
           lon,
           df1,
           df2,
-          distanceKm,
-          dfDistances,
         });
       }
     });
 
     return list;
-  }, [showTriangulationOverlay, lobIntersections, triangulationIntersections, directionFinderAssets, stations, getCleanDfName]);
+  }, [lobIntersections, triangulationIntersections, directionFinderAssets, getCleanDfName]);
 
-  useEffect(() => {
-    if (!showTriangulationOverlay) return;
-    processActiveIntersections(panelIntersections);
-  }, [showTriangulationOverlay, panelIntersections]);
-
-  // ── COMPASS OVERLAY ADDED ──
+  // ── MODULAR COMPASS OVERLAY DEFINITIONS & GEOMETRY MEMOIZATION ──
   const COMPASS_DEGREE_HEADINGS = useMemo(() => [45, 90, 135, 180, 225, 270, 315], []);
   const COMPASS_CARDINAL_HEADINGS = useMemo(() => [
     { heading: 0, label: "N" },
@@ -4012,153 +3530,23 @@ const handleAssetClick = useCallback((asset: any) => {
     { heading: 270, label: "W" },
   ], []);
 
-  const dfCircleScaleFactors = useMemo(() => {
-    const scaleMap = new Map<string, number>();
-    if (!showAssets || !showRangeOverlays || !activeDirectionFinderAssets || activeDirectionFinderAssets.length <= 2) {
-      return scaleMap;
-    }
-
-    activeDirectionFinderAssets.forEach((asset) => {
-      const key = asset.id || asset.name || `${asset.latitude}-${asset.longitude}`;
-      const nominalRadiusM = getAssetCircleRadiusMeters(asset);
-      if (!nominalRadiusM || nominalRadiusM <= 0) {
-        scaleMap.set(key, 1);
-        return;
-      }
-
-      const overlappingNeighbors: { distM: number }[] = [];
-      activeDirectionFinderAssets.forEach((other) => {
-        if (other === asset) return;
-        const otherRadiusM = getAssetCircleRadiusMeters(other);
-        if (!otherRadiusM || otherRadiusM <= 0) return;
-
-        const dy = (asset.latitude - other.latitude) * 111320;
-        const dx = (asset.longitude - other.longitude) * 111320 * Math.cos((asset.latitude * Math.PI) / 180);
-        const distM = Math.sqrt(dx * dx + dy * dy);
-
-        if (distM < (nominalRadiusM + otherRadiusM) * 0.75) {
-          overlappingNeighbors.push({ distM });
-        }
-      });
-
-      // Scenario 1: Only 1 or 2 DFs total (self + <= 1 neighbor)
-      if (overlappingNeighbors.length + 1 <= 2) {
-        scaleMap.set(key, 1);
-        return;
-      }
-
-      // Scenario 2: Clustered DFs (> 2 DFs occupying very similar lat/lon positions)
-      const minDist = Math.min(...overlappingNeighbors.map((n) => n.distM));
-      const targetRadiusM = Math.min(nominalRadiusM * 0.55, Math.max(nominalRadiusM * 0.15, minDist * 0.45));
-      scaleMap.set(key, targetRadiusM / nominalRadiusM);
-    });
-
-    return scaleMap;
-  }, [showAssets, showRangeOverlays, activeDirectionFinderAssets]);
-
-  const dfClusterVisualStyles = useMemo(() => {
-    const styleMap = new Map<string, { fillColor: string; fillOpacity: number; isClustered: boolean }>();
-    if (!showAssets || !showRangeOverlays || !activeDirectionFinderAssets) {
-      return styleMap;
-    }
-
-    const isLightMode = mode === "light";
-    const defaultFill = isLightMode ? "#1e40af" : "#000000";
-    const defaultOpacity = isLightMode ? 0.26 : 0.30;
-
-    // Filter to only clustered DFs (reusing existing detection where scaleFactor < 1)
-    const clusteredAssets = activeDirectionFinderAssets.filter((a) => {
-      const key = a.id || a.name || `${a.latitude}-${a.longitude}`;
-      const scale = dfCircleScaleFactors.get(key) ?? 1;
-      return scale < 1;
-    });
-
-    // Sort clustered assets deterministically by id/name so DF 1, DF 2, DF 3 get consistent colors
-    const sortedClustered = [...clusteredAssets].sort((a, b) =>
-      (a.id || a.name || "").localeCompare(b.id || b.name || "")
-    );
-
-    // Tactical palette for clustered DFs (Blue, Green, Amber, Purple, Cyan)
-    const palette = isLightMode
-      ? ["#1e40af", "#16a34a", "#d97706", "#70637dff", "#0891b2"]
-      : ["#000000", "#064e3b", "#78350f", "#260a51ff", "#164e63"];
-
-    // Check if any clustered DF is currently selected
-    const isAnyClusteredSelected = sortedClustered.some((a) => {
-      const sid = a.id || a.name || "";
-      if (highlightedAssetId && (highlightedAssetId === sid || highlightedAssetId === a.id)) return true;
-      if (highlightedDfSensorId && (highlightedDfSensorId === sid || highlightedDfSensorId === a.id)) return true;
-      if (selectedSystems && selectedSystems.length > 0 && (selectedSystems.includes(sid) || selectedSystems.includes(a.id || ""))) return true;
-      return false;
-    });
-
-    activeDirectionFinderAssets.forEach((asset) => {
-      const key = asset.id || asset.name || `${asset.latitude}-${asset.longitude}`;
-      const scale = dfCircleScaleFactors.get(key) ?? 1;
-
-      if (scale >= 1) {
-        // Non-clustered DF: continue rendering exactly as today with zero visual changes
-        styleMap.set(key, { fillColor: defaultFill, fillOpacity: defaultOpacity, isClustered: false });
-      } else {
-        // Clustered DF: assign unique tactical color
-        const idx = sortedClustered.indexOf(asset);
-        const fillColor = palette[idx % palette.length];
-
-        // Check if this specific DF is selected
-        const sid = asset.id || asset.name || "";
-        const isThisSelected =
-          (highlightedAssetId && (highlightedAssetId === sid || highlightedAssetId === asset.id)) ||
-          (highlightedDfSensorId && (highlightedDfSensorId === sid || highlightedDfSensorId === asset.id)) ||
-          (selectedSystems && selectedSystems.length > 0 && (selectedSystems.includes(sid) || selectedSystems.includes(asset.id || "")));
-
-        // If another clustered DF is selected and this one is not, slightly reduce opacity to improve readability
-        const fillOpacity = (isAnyClusteredSelected && !isThisSelected) ? defaultOpacity * 0.55 : defaultOpacity;
-
-        styleMap.set(key, { fillColor, fillOpacity, isClustered: true });
-      }
-    });
-
-    return styleMap;
-  }, [showAssets, showRangeOverlays, activeDirectionFinderAssets, dfCircleScaleFactors, mode, highlightedAssetId, highlightedDfSensorId, selectedSystems]);
-
-  const activeDfGeometryFingerprint = useMemo(() => {
-    if (!showAssets || !showRangeOverlays || !showTriangulationOverlay || !activeDirectionFinderAssets || activeDirectionFinderAssets.length === 0) {
-      return "inactive";
-    }
-    return activeDirectionFinderAssets
-      .map((asset) => {
-        const nominalRadiusM = getAssetCircleRadiusMeters(asset) || 0;
-        const key = asset.id || asset.name || `${asset.latitude}-${asset.longitude}`;
-        const scaleFactor = dfCircleScaleFactors.get(key) ?? 1;
-        return `${key}:${asset.latitude.toFixed(6)},${asset.longitude.toFixed(6)}:${nominalRadiusM}:${scaleFactor}`;
-      })
-      .sort()
-      .join("|");
-  }, [showAssets, showRangeOverlays, showTriangulationOverlay, activeDirectionFinderAssets, dfCircleScaleFactors]);
-
   const dfCompassGeometry = useMemo(() => {
-    if (!showAssets || !showRangeOverlays || !showTriangulationOverlay || activeDfGeometryFingerprint === "inactive") {
+    if (!showAssets || !showRangeOverlays || !showTriangulationOverlay || !directionFinderAssets) {
       return new Map();
     }
     const geomMap = new Map<string, {
       visibilityMode: "HIGH" | "MEDIUM" | "LOW";
-      degreeLabels: { heading: number; label: string; pos: [number, number]; icon?: L.DivIcon }[];
-      cardinalLabels: { heading: number; label: string; pos: [number, number]; icon?: L.DivIcon }[];
+      degreeLabels: { heading: number; label: string; pos: [number, number] }[];
+      cardinalLabels: { heading: number; label: string; pos: [number, number] }[];
       majorTicks: [[number, number], [number, number]][];
       mediumTicks: [[number, number], [number, number]][];
       minorTicks: [[number, number], [number, number]][];
       northPointerPos: [number, number];
-      northPointerIcon?: L.DivIcon;
-      northLabelIcon?: L.DivIcon;
     }>();
 
-    const assetsToProcess = activeDirectionFinderAssetsRef.current || activeDirectionFinderAssets;
-    assetsToProcess.forEach((asset) => {
-      const nominalRadiusM = getAssetCircleRadiusMeters(asset);
-      if (!nominalRadiusM || nominalRadiusM <= 0) return;
-      const key = asset.id || asset.name || `${asset.latitude}-${asset.longitude}`;
-      const scaleFactor = dfCircleScaleFactors.get(key) ?? 1;
-      const radiusM = nominalRadiusM * scaleFactor;
+    directionFinderAssets.forEach((asset) => {
+      const radiusM = getAssetCircleRadiusMeters(asset);
+      if (!radiusM || radiusM <= 0) return;
       const center: [number, number] = [asset.latitude, asset.longitude];
 
       // Determine actual rendered size in screen pixels based on current mapZoom
@@ -4173,23 +3561,15 @@ const handleAssetClick = useCallback((asset: any) => {
         visibilityMode = "MEDIUM";
       }
 
-      const northLabelIcon = L.divIcon({
-        className: "",
-        html: `<div style="color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center;">0°</div>`,
-        iconSize: [26, 18],
-        iconAnchor: [13, 9],
-      });
-
       if (visibilityMode === "LOW") {
-        geomMap.set(key, {
+        geomMap.set(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`, {
           visibilityMode,
           degreeLabels: [],
           cardinalLabels: [],
           majorTicks: [],
           mediumTicks: [],
           minorTicks: [],
-          northPointerPos: [center[0], center[1]],
-          northLabelIcon,
+          northPointerPos: [0, 0],
         });
         return;
       }
@@ -4200,7 +3580,7 @@ const handleAssetClick = useCallback((asset: any) => {
           ? COMPASS_DEGREE_HEADINGS.filter((h) => h % 90 === 0)
           : COMPASS_DEGREE_HEADINGS;
 
-      // Degree labels: 270° uses 0.66R; 0°/90°/180° use 0.71R
+      // Degree labels: 270° uses 0.66R; 0°/90°/180° use 0.71R; intermediate degrees stay at 0.81R to maintain clean consistent gap beneath/beside repositioned cardinal markers
       const degreeLabels = activeDegreeHeadings.map((heading) => {
         let offsetMultiplier = 0.81;
         if (heading === 270) {
@@ -4208,43 +3588,24 @@ const handleAssetClick = useCallback((asset: any) => {
         } else if (heading % 90 === 0) {
           offsetMultiplier = 0.71;
         }
-        const label = `${heading}°`;
         return {
           heading,
-          label,
+          label: `${heading}°`,
           pos: destinationPointFromBearing(center, heading, radiusM * offsetMultiplier),
-          icon: L.divIcon({
-            className: "",
-            html: `<div style="color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center;">${label}</div>`,
-            iconSize: [30, 18],
-            iconAnchor: [15, 9],
-          }),
         };
       });
 
-      // Cardinal labels: N(0), E(90), S(180), W(270) moved inward slightly
+      // Cardinal labels: N(0), E(90), S(180), W(270) moved inward slightly to 0.88R to avoid overlapping major tick marks
       const cardinalLabels = COMPASS_CARDINAL_HEADINGS.map(({ heading, label }) => ({
         heading,
         label,
         pos: destinationPointFromBearing(center, heading, radiusM * 0.88),
-        icon: L.divIcon({
-          className: "",
-          html: `<div style="color: #FF3B30; font-weight: 900; font-size: 18px; white-space: nowrap; text-align: center; font-family: monospace, sans-serif; letter-spacing: 1px;">${label}</div>`,
-          iconSize: [26, 26],
-          iconAnchor: [13, 13],
-        }),
       }));
 
       // Tactical North Pointer above 0°
       const northPointerPos = destinationPointFromBearing(center, 0, radiusM * 1.05);
-      const northPointerIcon = L.divIcon({
-        className: "",
-        html: `<div style="display: flex; align-items: center; justify-content: center; width: 16px; height: 22px;"><svg viewBox="0 0 16 22" width="14" height="20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M7 0L14 11L7 22L0 11L7 0Z" fill="#18181b" stroke="#cbd5e1" stroke-width="1.5"/><path d="M7 4L10 11L7 18L4 11L7 4Z" fill="#f8fafc" opacity="0.6"/></svg></div>`,
-        iconSize: [16, 22],
-        iconAnchor: [8, 11],
-      });
 
-      // Tactical Compass Perimeter Ticks
+      // Tactical Compass Perimeter Ticks (Major: 45°, Medium: 15°, Minor: 5°)
       const majorTicks: [[number, number], [number, number]][] = [];
       const mediumTicks: [[number, number], [number, number]][] = [];
       const minorTicks: [[number, number], [number, number]][] = [];
@@ -4267,7 +3628,7 @@ const handleAssetClick = useCallback((asset: any) => {
         }
       }
 
-      geomMap.set(key, {
+      geomMap.set(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`, {
         visibilityMode,
         degreeLabels,
         cardinalLabels,
@@ -4275,19 +3636,21 @@ const handleAssetClick = useCallback((asset: any) => {
         mediumTicks,
         minorTicks,
         northPointerPos,
-        northPointerIcon,
-        northLabelIcon,
       });
     });
 
     return geomMap;
-  }, [showAssets, showRangeOverlays, showTriangulationOverlay, activeDfGeometryFingerprint, COMPASS_DEGREE_HEADINGS, COMPASS_CARDINAL_HEADINGS, mapZoom, dfCircleScaleFactors]);
+  }, [showAssets, showRangeOverlays, showTriangulationOverlay, directionFinderAssets, COMPASS_DEGREE_HEADINGS, COMPASS_CARDINAL_HEADINGS, mapZoom]);
 
   console.log("STATIONS:", stations);
+  // Merged fullscreen: native browser FS state OR external isFullscreen prop
+  const fullscreen = isFs || isFullscreen;
+
   return (
     <div
+      ref={containerRef}
       style={
-        isFullscreen
+        fullscreen
           ? {
             position: "fixed",
             inset: 0,
@@ -4309,35 +3672,6 @@ const handleAssetClick = useCallback((asset: any) => {
           }
       }
     >
-      <AssetMapFilterSidebar
-        assets={
-          showOnlyDirectionFinders
-            ? (assets || []).filter((a) => (a.type || "").toUpperCase() === "DIRECTION_FINDER")
-            : (assets || [])
-        }
-        searchText={searchText}
-        setSearchText={setSearchText}
-        selectedTypes={selectedTypes}
-        setSelectedTypes={setSelectedTypes}
-        selectedStatuses={selectedStatuses}
-        setSelectedStatuses={setSelectedStatuses}
-        onlyLocatedAssets={onlyLocatedAssets}
-        setOnlyLocatedAssets={setOnlyLocatedAssets}
-        isDfIntelligence={isDfIntelligence}
-
-        latitude={latitude}
-        setLatitude={setLatitude}
-
-        longitude={longitude}
-        setLongitude={setLongitude}
-
-        radius={radius}
-        setRadius={setRadius}
-
-        filteredCount={filteredAssets.length}
-        isDark={isDark}
-      />
-
       <MapContainer
         className={mapDarkFilterClass}
         center={safeInitialCenter}
@@ -4355,13 +3689,15 @@ const handleAssetClick = useCallback((asset: any) => {
         style={{ height: "100%", width: "100%" }}
       >
 
-          <MapLocationClickHandler
-    setLatitude={setLatitude}
-    setLongitude={setLongitude}
-    setRadius={setRadius}
-  />
+        <MapLocationClickHandler
+          setLatitude={filterProps?.setLatitude}
+          setLongitude={filterProps?.setLongitude}
+          setRadius={filterProps?.setRadius}
+          filterProps={filterProps}
+        />
 
-<MapFlyTo location={focusLocation} />
+        <AutoPositionActiveAssets assets={visibleAssets} />
+        <MapFlyTo location={focusLocation} />
 
         <RFHeatmap
           points={heatPoints}
@@ -4394,8 +3730,6 @@ const handleAssetClick = useCallback((asset: any) => {
         />
         <ScaleControl position="bottomleft" />
 
-        {children}
-
         {selectedBaseMap.requiresQuadKey ? (
           <BingTileLayer
             key={`${selectedBaseMap.id}-${mode}`}
@@ -4419,10 +3753,6 @@ const handleAssetClick = useCallback((asset: any) => {
             }}
           />
 
-
-          
-
-
           // <DFLines stations={stations} systemIds={systemIds} />
         )}
 
@@ -4441,31 +3771,21 @@ const handleAssetClick = useCallback((asset: any) => {
         />
 
         {showAssets &&
-          filteredAssets.map((asset) => {
+          visibleAssets.map((asset) => {
             // CRITICAL FIX
             if (!Number.isFinite(asset.latitude) || !Number.isFinite(asset.longitude)) {
-              console.warn("❌ Skipping invalid asset:", asset);
+              // console.warn("❌ Skipping invalid asset:", asset);
               return null;
             }
 
             const assetTypeKey = (asset.type ?? "UNKNOWN").trim().toUpperCase();
-            const isDfActive =
-              assetTypeKey === "DIRECTION_FINDER" &&
-              activeDirectionFinderAssets.some(
-                (a) => a === asset || (a.id && a.id === asset.id) || (a.name && a.name === asset.name),
-              );
-            const displayStatus =
-              assetTypeKey === "DIRECTION_FINDER"
-                ? (isDfActive ? "ACTIVE" : "INACTIVE")
-                : asset.status;
-
             const jammerLifecycleState =
               jammerLifecycleByAssetId[asset.id] ?? "ACTIVE_SERVICE";
             const isJammer = assetTypeKey === "JAMMER";
             const isJamming = jammerLifecycleState.toUpperCase() === "JAMMING";
             const actionPending = jammerActionInProgressId === asset.id;
             const markerStatus =
-              isJammer && isJamming ? "JAMMING" : displayStatus;
+              isJammer && isJamming ? "JAMMING" : asset.status;
 
             const baseAssetSettings = getAssetTypeSettings(asset.type);
             const overrideColor = assetIconColorOverrides[assetTypeKey];
@@ -4550,18 +3870,18 @@ const handleAssetClick = useCallback((asset: any) => {
                           <span
                             style={{
                               color:
-                                displayStatus === "ACTIVE" ? "#4ade80" : "#fb7185",
+                                asset.status === "ACTIVE" ? "#4ade80" : "#fb7185",
                               fontWeight: "bold",
                               fontSize: "11px",
                               background:
-                                displayStatus === "ACTIVE"
+                                asset.status === "ACTIVE"
                                   ? "rgba(74, 222, 128, 0.1)"
                                   : "rgba(251, 113, 133, 0.1)",
                               padding: "1px 6px",
                               borderRadius: "10px",
                             }}
                           >
-                            {displayStatus}
+                            {asset.status}
                           </span>
                         </div>
 
@@ -4890,60 +4210,27 @@ const handleAssetClick = useCallback((asset: any) => {
 
         {showAssets &&
           showRangeOverlays &&
-          [...activeDirectionFinderAssets]
-            .filter((asset) => !["INACTIVE", "OFFLINE", "DISABLED"].includes(String(asset.status ?? "").toUpperCase()))
-            .sort((a, b) => {
-              const aKey = a.id || a.name || `${a.latitude}-${a.longitude}`;
-              const bKey = b.id || b.name || `${b.latitude}-${b.longitude}`;
-              const aStyle = dfClusterVisualStyles.get(aKey);
-              const bStyle = dfClusterVisualStyles.get(bKey);
-              if (!aStyle?.isClustered && !bStyle?.isClustered) return 0;
-
-              const isSelected = (asset: any) => {
-                const sid = asset.id || asset.name || "";
-                return (
-                  (highlightedAssetId && (highlightedAssetId === sid || highlightedAssetId === asset.id)) ||
-                  (highlightedDfSensorId && (highlightedDfSensorId === sid || highlightedDfSensorId === asset.id)) ||
-                  (selectedSystems && selectedSystems.length > 0 && (selectedSystems.includes(sid) || selectedSystems.includes(asset.id || "")))
-                );
-              };
-              const aSel = isSelected(a) ? 1 : 0;
-              const bSel = isSelected(b) ? 1 : 0;
-              return aSel - bSel;
-            })
-            .map((asset) => {
-              const nominalRadiusM = getAssetCircleRadiusMeters(asset);
-              const key = asset.id || asset.name || `${asset.latitude}-${asset.longitude}`;
-              const scaleFactor = dfCircleScaleFactors.get(key) ?? 1;
-              const radiusM = nominalRadiusM ? nominalRadiusM * scaleFactor : null;
-              const compassGeom = dfCompassGeometry.get(key);
-              const isTacticalCompass = showTriangulationOverlay && compassGeom && compassGeom.visibilityMode !== "LOW";
-              const isLightMode = mode === "light";
-              const defaultTacticalFillColor = isLightMode ? "#1e40af" : "#000000";
-              const defaultTacticalOpacity = isLightMode ? 0.26 : 0.30;
-
-              const style = dfClusterVisualStyles.get(key);
-              const fillColor = isTacticalCompass
-                ? (style?.fillColor ?? defaultTacticalFillColor)
-                : dfRangeColor;
-              const fillOpacity = isTacticalCompass
-                ? (style?.fillOpacity ?? defaultTacticalOpacity)
-                : 0.08;
-
-              return radiusM ? (
-                <Circle
-                  key={`df-circle-${asset.id}`}
-                  center={[asset.latitude, asset.longitude]}
-                  radius={radiusM}
-                  pathOptions={{
-                    color: dfRangeColor,
-                    weight: 2,
-                    fillColor,
-                    fillOpacity,
-                  }}
-                />
-              ) : null;
-            })}
+          directionFinderAssets.map((asset) => {
+            const radiusM = getAssetCircleRadiusMeters(asset);
+            const compassGeom = dfCompassGeometry.get(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`);
+            const isTacticalCompass = showTriangulationOverlay && compassGeom && compassGeom.visibilityMode !== "LOW";
+            const isLightMode = mode === "light";
+            const tacticalFillColor = isLightMode ? "#1e40af" : "#000000";
+            const tacticalFillOpacity = isLightMode ? 0.26 : 0.30;
+            return radiusM ? (
+              <Circle
+                key={`df-circle-${asset.id}`}
+                center={[asset.latitude, asset.longitude]}
+                radius={radiusM}
+                pathOptions={{
+                  color: dfRangeColor,
+                  weight: 2,
+                  fillColor: isTacticalCompass ? tacticalFillColor : dfRangeColor,
+                  fillOpacity: isTacticalCompass ? tacticalFillOpacity : 0.08,
+                }}
+              />
+            ) : null;
+          })}
 
         {showAssets &&
           showRangeOverlays &&
@@ -5345,7 +4632,7 @@ const handleAssetClick = useCallback((asset: any) => {
                   border: `1px solid ${alertSeverityColor}44`,
                 }}>
                   <div style={{ fontWeight: 700, color: alertSeverityColor, marginBottom: 8 }}>
-                    {resolveAlertRecordTitle(alert)}
+                    {alert.alert_name ?? "ALERT"}
                   </div>
                   <div style={{ fontSize: 12 }}>Severity: {alert.severity}</div>
                   <div style={{ fontSize: 12 }}>Status: {alert.status}</div>
@@ -5405,7 +4692,7 @@ const handleAssetClick = useCallback((asset: any) => {
                   border: `1px solid ${alertSeverityColor}44`,
                 }}>
                   <div style={{ fontWeight: 700, color: alertSeverityColor, marginBottom: 8 }}>
-                    {resolveAlertRecordTitle(alert)}
+                    {alert.alert_name ?? "ALERT"}
                   </div>
                   <div style={{ fontSize: 12 }}>Severity: {alert.severity}</div>
                   <div style={{ fontSize: 12 }}>Status: {alert.status}</div>
@@ -5454,60 +4741,70 @@ const handleAssetClick = useCallback((asset: any) => {
 
         {showSignals &&
           showTriangulationOverlay &&
-          visibleTriangulation?.rays.map((ray) => {
-            const pwr =
-              typeof (ray as any).power === "number"
-                ? (ray as any).power
-                : latestBySystem[ray.source_id]?.power;
-            const style = getBearingStyleFromPower(
-              pwr,
-              Math.min(5.4, 3.2 * lowZoomStyleScale),
-              0.9,
-            );
+          visibleTriangulation?.rays.map((ray) => (
+            <Fragment key={`tri-ray-group-${ray.source_id}`}>
+              <Polyline
+                key={`tri-ray-halo-${ray.source_id}`}
+                positions={[
+                  [ray.source_latitude, ray.source_longitude],
+                  [ray.end_latitude, ray.end_longitude],
+                ]}
+                pathOptions={{
+                  color: "#f8fafc",
+                  weight: Math.min(6.8, 4.2 * lowZoomStyleScale),
+                  opacity: 0.5,
+                }}
+              />
+              <Polyline
+                key={`tri-ray-${ray.source_id}`}
+                positions={[
+                  [ray.source_latitude, ray.source_longitude],
+                  [ray.end_latitude, ray.end_longitude],
+                ]}
+                pathOptions={{
+                  color:
+                    triangulationRayColorBySource.get(ray.source_id) ??
+                    "#ef4444",
+                  weight: Math.min(5.4, 3.2 * lowZoomStyleScale),
+                  dashArray: "8 6",
+                  opacity: 0.9,
+                }}
+              >
+                <Popup>
+                  <div>
+                    <strong>{ray.source_id}</strong>
+                    <div>Bearing: {ray.bearing_deg.toFixed(1)} deg</div>
+                    <div>Confidence: {(ray.confidence * 100).toFixed(1)}%</div>
+                  </div>
+                </Popup>
+              </Polyline>
+            </Fragment>
+          ))}
 
-            return (
-              <Fragment key={`tri-ray-group-${ray.source_id}`}>
-                <Polyline
-                  key={`tri-ray-halo-${ray.source_id}`}
-                  positions={[
-                    [ray.source_latitude, ray.source_longitude],
-                    [ray.end_latitude, ray.end_longitude],
-                  ]}
-                  pathOptions={{
-                    color: "#f8fafc",
-                    weight: Math.min(6.8, 4.2 * lowZoomStyleScale),
-                    opacity: 0.5,
-                    interactive: false,
-                  }}
-                />
-                <Polyline
-                  key={`tri-ray-${ray.source_id}`}
-                  positions={[
-                    [ray.source_latitude, ray.source_longitude],
-                    [ray.end_latitude, ray.end_longitude],
-                  ]}
-                  pathOptions={{
-                    color:
-                      triangulationRayColorBySource.get(ray.source_id) ??
-                      "#ef4444",
-                    weight: style.weight,
-                    dashArray: "8 6",
-                    opacity: style.opacity,
-                  }}
-                >
-                  <Popup>
-                    <div>
-                      <strong>{ray.source_id}</strong>
-                      <div>Bearing: {ray.bearing_deg.toFixed(1)} deg</div>
-                      <div>Confidence: {(ray.confidence * 100).toFixed(1)}%</div>
-                    </div>
-                  </Popup>
-                </Polyline>
-              </Fragment>
-            );
-          })}
-
-        {/* Backend intersections are unified inside lobIntersections for consistent single-source interactive markers */}
+        {showSignals &&
+          showTriangulationOverlay &&
+          triangulationIntersections.map((point, index) => (
+            <CircleMarker
+              key={`tri-x-${index}`}
+              center={[point.latitude, point.longitude]}
+              radius={4.2 * lowZoomStyleScale}
+              pathOptions={{
+                color: "#f8fafc",
+                fillColor: "#f59e0b",
+                fillOpacity: 0.92,
+                weight: 1.5,
+              }}
+            >
+              <Popup>
+                <div>
+                  <strong>Triangulation Intersection</strong>
+                  <div>
+                    {point.latitude.toFixed(5)}, {point.longitude.toFixed(5)}
+                  </div>
+                </div>
+              </Popup>
+            </CircleMarker>
+          ))}
 
         {showSignals && showTriangulationOverlay && triangulationCentroid && (
           <>
@@ -5553,7 +4850,7 @@ const handleAssetClick = useCallback((asset: any) => {
 
         {showSignals &&
           showTriangulationOverlay &&
-          triangulationPolygon.length > 2 && (
+          triangulationPolygon && triangulationPolygon.length > 2 && (
             <Polygon
               positions={triangulationPolygon}
               pathOptions={{
@@ -5561,7 +4858,6 @@ const handleAssetClick = useCallback((asset: any) => {
                 weight: Math.min(3.8, 2.4 * lowZoomStyleScale),
                 dashArray: "11 7",
                 fillOpacity: 0.16,
-                interactive: false,
               }}
             />
           )}
@@ -5599,27 +4895,24 @@ const handleAssetClick = useCallback((asset: any) => {
               weight: 3,
               dashArray: "10 5",
               opacity: 0.9,
-              interactive: false,
             }}
           />
         )}
-        {/* DF BEARING LINES (NEW) */}
+        {/* 🔥 DF BEARING LINES (NEW) */}
         {showTriangulationOverlay &&
           visibleDfBearingLines &&
           visibleDfBearingLines.map((line) => {
             const color = getColorFromId(line.key); // 👈 ADD THIS
-            const style = getBearingStyleFromPower(line.power, 4, 0.95);
 
             return (
               <Polyline
                 key={line.key}
                 positions={line.positions}
                 pathOptions={{
-                  color, //  USE THIS
-                  weight: style.weight,
+                  color, // 👈 USE THIS
+                  weight: 4,
                   dashArray: "10 6",
-                  opacity: style.opacity,
-                  interactive: false,
+                  opacity: 0.95,
                 }}
               />
             );
@@ -5631,75 +4924,22 @@ const handleAssetClick = useCallback((asset: any) => {
               key={pt.id}
               center={[pt.lat, pt.lon]}
               radius={5 * lowZoomStyleScale}
-              bubbleEvents={false}
               pathOptions={{
                 color: "#ffffff",
                 fillColor: "#f97316",
                 fillOpacity: 0.95,
                 weight: 1.5,
               }}
-              eventHandlers={{
-                click: (e) => {
-                  e.originalEvent?.stopPropagation();
-                  setHiddenIntersectionCardIds((prev) => {
-                    if (!prev.has(pt.id)) return prev;
-                    const next = new Set(prev);
-                    next.delete(pt.id);
-                    return next;
-                  });
-                },
-              }}
             >
               <Tooltip
                 permanent={true}
                 direction="right"
                 offset={[8, 0]}
-                className="lob-interactive-annotation-container"
+                className="lob-persistent-annotation"
               >
-                <div
-                  className={`lob-interactive-card ${hiddenIntersectionCardIds.has(pt.id) ? "lob-card-hidden" : "lob-card-visible"}`}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px" }}>
-                    <div>
-                      <div>Latitude: {pt.lat.toFixed(6)}</div>
-                      <div>Longitude: {pt.lon.toFixed(6)}</div>
-                    </div>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        e.preventDefault();
-                        setHiddenIntersectionCardIds((prev) => new Set(prev).add(pt.id));
-                      }}
-                      style={{
-                        background: "transparent",
-                        border: "none",
-                        color: "#64748b",
-                        cursor: "pointer",
-                        padding: "0 2px",
-                        fontSize: "14px",
-                        lineHeight: "1",
-                        fontWeight: "bold",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        transition: "color 0.15s ease",
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.color = "#0f172a")}
-                      onMouseLeave={(e) => (e.currentTarget.style.color = "#64748b")}
-                      title="Dismiss card (Click marker to restore)"
-                    >
-                      ×
-                    </button>
-                  </div>
-                  {pt.dfDistances && pt.dfDistances.length > 0
-                    ? pt.dfDistances.map((d, dIdx) => (
-                      <div key={dIdx}>
-                        Distance from {d.name}: {d.distanceKm.toFixed(1)} km
-                      </div>
-                    ))
-                    : typeof pt.distanceKm === "number" && !isNaN(pt.distanceKm) && (
-                      <div>Distance from {pt.df1 || "DF"}: {pt.distanceKm.toFixed(1)} km</div>
-                    )}
+                <div>
+                  <div>Latitude: {pt.lat.toFixed(6)}</div>
+                  <div>Longitude: {pt.lon.toFixed(6)}</div>
                 </div>
               </Tooltip>
             </CircleMarker>
@@ -5708,281 +4948,271 @@ const handleAssetClick = useCallback((asset: any) => {
         {showAssets &&
           showRangeOverlays &&
           showTriangulationOverlay &&
-          activeDirectionFinderAssets
-            .filter((asset) => !["INACTIVE", "OFFLINE", "DISABLED"].includes(String(asset.status ?? "").toUpperCase()))
-            .map((asset) => {
-              const nominalRadiusM = getAssetCircleRadiusMeters(asset);
-              if (!nominalRadiusM || nominalRadiusM <= 0) return null;
-              const scaleFactor = dfCircleScaleFactors.get(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`) ?? 1;
-              const radiusM = nominalRadiusM * scaleFactor;
+          directionFinderAssets.map((asset) => {
+            const radiusM = getAssetCircleRadiusMeters(asset);
+            if (!radiusM || radiusM <= 0) return null;
 
-              const center: [number, number] = [asset.latitude, asset.longitude];
+            const center: [number, number] = [asset.latitude, asset.longitude];
 
-              // 1. North Reference Line (0° True North)
-              const northEnd = destinationPointFromBearing(center, 0, radiusM);
-              const northLabelPos = destinationPointFromBearing(
-                center,
-                0,
-                radiusM * 0.76,
-              );
+            // 1. North Reference Line (0° True North)
+            const northEnd = destinationPointFromBearing(center, 0, radiusM);
+            const northLabelPos = destinationPointFromBearing(
+              center,
+              0,
+              radiusM * 0.76,
+            );
 
-              // Fetch Backend DOA accurately from existing state without modifying backend/state
-              const rawDoa =
-                typeof asset.bearing_deg === "number" && !isNaN(asset.bearing_deg)
-                  ? asset.bearing_deg
-                  : dfBearingLines?.find(
-                    (l) =>
-                      l.key.includes(asset.id) ||
-                      l.key.includes(asset.name) ||
-                      (asset.signal_source && l.key.includes(asset.signal_source)),
-                  )?.bearing ??
-                  stations?.find(
-                    (s) =>
-                      s.system_id === asset.id ||
-                      s.system_id === asset.name ||
-                      (asset.signal_source && s.system_id === asset.signal_source),
-                  )?.bearing ??
-                  latestBySystem[asset.id]?.doa ??
-                  latestBySystem[asset.name]?.doa ??
-                  (asset.signal_source
-                    ? latestBySystem[asset.signal_source]?.doa
-                    : undefined) ??
-                  stations?.find(
-                    (s) =>
-                      Math.abs(s.lat - asset.latitude) < 0.0001 &&
-                      Math.abs(s.lon - asset.longitude) < 0.0001,
-                  )?.bearing ??
-                  dfBearingLines?.find(
-                    (l) =>
-                      l.positions &&
-                      l.positions[0] &&
-                      Math.abs(l.positions[0][0] - asset.latitude) < 0.0001 &&
-                      Math.abs(l.positions[0][1] - asset.longitude) < 0.0001,
-                  )?.bearing;
+            // Fetch Backend DOA accurately from existing state without modifying backend/state
+            const rawDoa =
+              typeof asset.bearing_deg === "number" && !isNaN(asset.bearing_deg)
+                ? asset.bearing_deg
+                : dfBearingLines?.find(
+                  (l) =>
+                    l.key.includes(asset.id) ||
+                    l.key.includes(asset.name) ||
+                    (asset.signal_source && l.key.includes(asset.signal_source)),
+                )?.bearing ??
+                stations?.find(
+                  (s) =>
+                    s.system_id === asset.id ||
+                    s.system_id === asset.name ||
+                    (asset.signal_source && s.system_id === asset.signal_source),
+                )?.bearing ??
+                latestBySystem[asset.id]?.doa ??
+                latestBySystem[asset.name]?.doa ??
+                (asset.signal_source
+                  ? latestBySystem[asset.signal_source]?.doa
+                  : undefined) ??
+                stations?.find(
+                  (s) =>
+                    Math.abs(s.lat - asset.latitude) < 0.0001 &&
+                    Math.abs(s.lon - asset.longitude) < 0.0001,
+                )?.bearing ??
+                dfBearingLines?.find(
+                  (l) =>
+                    l.positions &&
+                    l.positions[0] &&
+                    Math.abs(l.positions[0][0] - asset.latitude) < 0.0001 &&
+                    Math.abs(l.positions[0][1] - asset.longitude) < 0.0001,
+                )?.bearing;
 
-              const isDoaValid =
-                typeof rawDoa === "number" && !isNaN(rawDoa);
+            const doa =
+              typeof rawDoa === "number" && !isNaN(rawDoa)
+                ? ((rawDoa % 360) + 360) % 360
+                : null;
 
-              if (!isDoaValid) return null;
+            if (doa === null) return null;
 
-              const isNegativeDoa = rawDoa < 0;
-              const doa = isNegativeDoa ? rawDoa : ((rawDoa % 360) + 360) % 360;
-
-              // 2. DOA Angle Arc (clockwise from North to Existing LOB)
-              const arcPositions: [number, number][] = [];
-              const arcRadiusM = radiusM * 0.35;
-              if (doa !== null) {
-                const steps = Math.max(15, Math.ceil(Math.abs(doa) / 3));
-                for (let i = 0; i <= steps; i++) {
-                  const angle = (i / steps) * doa;
-                  arcPositions.push(
-                    destinationPointFromBearing(center, angle, arcRadiusM),
-                  );
-                }
+            // 2. DOA Angle Arc (clockwise from North to Existing LOB)
+            const arcPositions: [number, number][] = [];
+            const arcRadiusM = radiusM * 0.35;
+            if (doa !== null) {
+              const steps = Math.max(15, Math.ceil(doa / 3));
+              for (let i = 0; i <= steps; i++) {
+                const angle = (i / steps) * doa;
+                arcPositions.push(
+                  destinationPointFromBearing(center, angle, arcRadiusM),
+                );
               }
+            }
 
-              // 3. DOA Degree Label (outside DF circle along the bearing line after circle boundary & arrow)
-              const labelRadiusM = radiusM * 1.12;
-              const circumferencePos =
-                doa !== null
-                  ? destinationPointFromBearing(center, doa, labelRadiusM)
-                  : null;
-              const doaLabelText =
-                doa !== null
-                  ? Number.isInteger(doa)
-                    ? `${doa}°`
-                    : `${Number(doa.toFixed(1))}°`
-                  : "";
+            // 3. DOA Degree Label (near midpoint of angle arc, slightly offset)
+            const midAngleDeg = doa !== null ? doa / 2 : 0;
+            const labelRadiusM = arcRadiusM * 1.18;
+            const doaLabelPos =
+              doa !== null
+                ? destinationPointFromBearing(center, midAngleDeg, labelRadiusM)
+                : null;
+            const doaLabelText =
+              doa !== null
+                ? Number.isInteger(doa)
+                  ? `${doa}°`
+                  : `${Number(doa.toFixed(1))}°`
+                : "";
 
-              const compassGeom = dfCompassGeometry.get(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`);
-              const doaLabelPos = circumferencePos;
-              const doaLabelAnchor: [number, number] = [21, 10];
+            const compassGeom = dfCompassGeometry.get(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`);
 
-              // Internal tactical DOA arrow positions (from near center 0.04R to inner compass perimeter 0.94R)
-              const doaArrowStart =
-                doa !== null
-                  ? destinationPointFromBearing(center, doa, radiusM * 0.04)
-                  : null;
-              const doaArrowEnd =
-                doa !== null
-                  ? destinationPointFromBearing(center, doa, radiusM * 0.94)
-                  : null;
-              const matchingLine = dfBearingLines?.find(
-                (l) =>
-                  l.key.includes(asset.id) ||
-                  l.key.includes(asset.name) ||
-                  (asset.signal_source && l.key.includes(asset.signal_source)),
-              );
-              const doaColor = matchingLine
-                ? getColorFromId(matchingLine.key)
-                : getColorFromId(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`);
+            // Internal tactical DOA arrow positions (from near center 0.04R to inner compass perimeter 0.94R)
+            const doaArrowStart =
+              doa !== null
+                ? destinationPointFromBearing(center, doa, radiusM * 0.04)
+                : null;
+            const doaArrowEnd =
+              doa !== null
+                ? destinationPointFromBearing(center, doa, radiusM * 0.94)
+                : null;
+            const matchingLine = dfBearingLines?.find(
+              (l) =>
+                l.key.includes(asset.id) ||
+                l.key.includes(asset.name) ||
+                (asset.signal_source && l.key.includes(asset.signal_source)),
+            );
+            const doaColor = matchingLine
+              ? getColorFromId(matchingLine.key)
+              : getColorFromId(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`);
 
-              const assetKey = asset.id || asset.name || `${asset.latitude}-${asset.longitude}`;
-              let cachedDoaIcons = doaIconCacheRef.current.get(assetKey);
-              if (
-                !cachedDoaIcons ||
-                cachedDoaIcons.doa !== doa ||
-                cachedDoaIcons.doaColor !== doaColor ||
-                cachedDoaIcons.doaLabelText !== doaLabelText
-              ) {
-                cachedDoaIcons = {
-                  doa,
-                  doaColor,
-                  doaLabelText,
-                  labelIcon:
-                    doa !== null && doaLabelPos
-                      ? L.divIcon({
-                        className: "",
-                        html: `<div style="color: #ef4444; font-weight: 800; font-size: 12px; background: rgba(255, 255, 255, 0.95); padding: 1px 6px; border-radius: 4px; border: 1.5px solid #f87171; box-shadow: 0 1px 3px rgba(0,0,0,0.25); white-space: nowrap; text-align: center;">${doaLabelText}</div>`,
-                        iconSize: [42, 20],
-                        iconAnchor: doaLabelAnchor,
-                      })
-                      : undefined,
-                  arrowIcon:
-                    doa !== null && doaArrowEnd
-                      ? L.divIcon({
-                        className: "",
-                        html: `<div style="display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; transform: rotate(${doa}deg); transform-origin: center center;"><svg viewBox="0 0 22 22" width="20" height="20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M11 2L18 19L11 15L4 19L11 2Z" fill="${doaColor}" stroke="#18181b" stroke-width="1.5" stroke-linejoin="round"/></svg></div>`,
-                        iconSize: [22, 22],
-                        iconAnchor: [11, 11],
-                      })
-                      : undefined,
-                };
-                doaIconCacheRef.current.set(assetKey, cachedDoaIcons);
-              }
+            return (
+              <Fragment key={`doa-vis-${asset.id}`}>
+                {/* North Reference Line */}
+                <Polyline
+                  positions={[center, northEnd]}
+                  pathOptions={{
+                    color: "#18181b",
+                    weight: 2,
+                    dashArray: "3 5",
+                    opacity: 0.85,
+                    interactive: false,
+                  }}
+                />
+                {(!compassGeom || compassGeom.visibilityMode !== "LOW") && (
+                  <Marker
+                    position={northLabelPos}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<div style="color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center;">0°</div>`,
+                      iconSize: [26, 18],
+                      iconAnchor: [13, 9],
+                    })}
+                    interactive={false}
+                  />
+                )}
 
-              return (
-                <Fragment key={`doa-vis-${asset.id}`}>
-                  {/* North Reference Line */}
+                {/* Red DOA Arc */}
+                {doa !== null && arcPositions.length > 1 && (
                   <Polyline
-                    positions={[center, northEnd]}
+                    positions={arcPositions}
                     pathOptions={{
-                      color: "#18181b",
-                      weight: 2,
-                      dashArray: "3 5",
-                      opacity: 0.85,
+                      color: "#ef4444",
+                      weight: 3.5,
+                      opacity: 0.95,
+                      lineCap: "round",
+                      lineJoin: "round",
                       interactive: false,
                     }}
                   />
-                  {(!compassGeom || compassGeom.visibilityMode !== "LOW") && compassGeom && compassGeom.northLabelIcon && (
+                )}
+
+                {/* DOA Degree Label */}
+                {doa !== null && doaLabelPos && (
+                  <Marker
+                    position={doaLabelPos}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<div style="color: #ef4444; font-weight: 800; font-size: 12px; background: rgba(255, 255, 255, 0.9); padding: 1px 6px; border-radius: 4px; border: 1.5px solid #f87171; box-shadow: 0 1px 2px rgba(0,0,0,0.15); white-space: nowrap; text-align: center;">${doaLabelText}</div>`,
+                      iconSize: [40, 20],
+                      iconAnchor: [20, 10],
+                    })}
+                    interactive={false}
+                  />
+                )}
+
+                {/* ── VISUAL COMPASS PERIMETER TICKS ── */}
+                {compassGeom && compassGeom.majorTicks && compassGeom.majorTicks.length > 0 && (
+                  <Polyline
+                    positions={compassGeom.majorTicks}
+                    pathOptions={{
+                      color: "#f8fafc",
+                      weight: 2.5,
+                      opacity: 0.9,
+                      interactive: false,
+                    }}
+                  />
+                )}
+                {compassGeom && compassGeom.mediumTicks && compassGeom.mediumTicks.length > 0 && (
+                  <Polyline
+                    positions={compassGeom.mediumTicks}
+                    pathOptions={{
+                      color: "#cbd5e1",
+                      weight: 1.5,
+                      opacity: 0.7,
+                      interactive: false,
+                    }}
+                  />
+                )}
+                {compassGeom && compassGeom.minorTicks && compassGeom.minorTicks.length > 0 && (
+                  <Polyline
+                    positions={compassGeom.minorTicks}
+                    pathOptions={{
+                      color: "#94a3b8",
+                      weight: 1,
+                      opacity: 0.45,
+                      interactive: false,
+                    }}
+                  />
+                )}
+
+                {/* ── TACTICAL NORTH POINTER ABOVE 0° ── */}
+                {compassGeom && compassGeom.northPointerPos && compassGeom.northPointerPos[0] !== 0 && (
+                  <Marker
+                    position={compassGeom.northPointerPos}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<div style="display: flex; align-items: center; justify-content: center; width: 16px; height: 22px;"><svg viewBox="0 0 16 22" width="14" height="20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M7 0L14 11L7 22L0 11L7 0Z" fill="#18181b" stroke="#cbd5e1" stroke-width="1.5"/><path d="M7 4L10 11L7 18L4 11L7 4Z" fill="#f8fafc" opacity="0.6"/></svg></div>`,
+                      iconSize: [16, 22],
+                      iconAnchor: [8, 11],
+                    })}
+                    interactive={false}
+                  />
+                )}
+
+                {/* ── INTERNAL TACTICAL DOA ARROW OVERLAY ── */}
+                {doa !== null && doaArrowStart && doaArrowEnd && (!compassGeom || compassGeom.visibilityMode !== "LOW") && (
+                  <Polyline
+                    positions={[doaArrowStart, doaArrowEnd]}
+                    pathOptions={{
+                      color: doaColor,
+                      weight: 3.5,
+                      opacity: 0.95,
+                      interactive: false,
+                    }}
+                  />
+                )}
+                {doa !== null && doaArrowEnd && (!compassGeom || compassGeom.visibilityMode !== "LOW") && (
+                  <Marker
+                    position={doaArrowEnd}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<div style="display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; transform: rotate(${doa}deg); transform-origin: center center;"><svg viewBox="0 0 22 22" width="20" height="20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M11 2L18 19L11 15L4 19L11 2Z" fill="${doaColor}" stroke="#18181b" stroke-width="1.5" stroke-linejoin="round"/></svg></div>`,
+                      iconSize: [22, 22],
+                      iconAnchor: [11, 11],
+                    })}
+                    interactive={false}
+                  />
+                )}
+
+                {/* ── VISUAL COMPASS MARKINGS (DEGREE LABELS & CARDINALS) ── */}
+                {compassGeom &&
+                  compassGeom.degreeLabels.map((item) => (
                     <Marker
-                      position={northLabelPos}
-                      icon={compassGeom.northLabelIcon}
+                      key={`compass-deg-${asset.id}-${item.heading}`}
+                      position={item.pos}
+                      icon={L.divIcon({
+                        className: "",
+                        html: `<div style="color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center;">${item.label}</div>`,
+                        iconSize: [30, 18],
+                        iconAnchor: [15, 9],
+                      })}
                       interactive={false}
                     />
-                  )}
+                  ))}
 
-                  {/* Red DOA Arc */}
-                  {doa !== null && arcPositions.length > 1 && (
-                    <Polyline
-                      positions={arcPositions}
-                      pathOptions={{
-                        color: isNegativeDoa ? "#ef4444" : dfRangeColor,
-                        weight: 3.5,
-                        opacity: 0.95,
-                        lineCap: "round",
-                        lineJoin: "round",
-                        interactive: false,
-                      }}
-                    />
-                  )}
-
-                  {/* DOA Degree Label */}
-                  {doa !== null && doaLabelPos && cachedDoaIcons.labelIcon && (
+                {compassGeom &&
+                  compassGeom.cardinalLabels.map((item) => (
                     <Marker
-                      position={doaLabelPos}
-                      icon={cachedDoaIcons.labelIcon}
+                      key={`compass-cardinal-${asset.id}-${item.heading}`}
+                      position={item.pos}
+                      icon={L.divIcon({
+                        className: "",
+                        html: `<div style="color: #FF3B30; font-weight: 900; font-size: 18px; white-space: nowrap; text-align: center; font-family: monospace, sans-serif; letter-spacing: 1px;">${item.label}</div>`,
+                        iconSize: [26, 26],
+                        iconAnchor: [13, 13],
+                      })}
                       interactive={false}
                     />
-                  )}
-
-                  {/* ── VISUAL COMPASS PERIMETER TICKS ── */}
-                  {compassGeom && compassGeom.majorTicks && compassGeom.majorTicks.length > 0 && (
-                    <Polyline
-                      positions={compassGeom.majorTicks}
-                      pathOptions={{
-                        color: "#f8fafc",
-                        weight: 2.5,
-                        opacity: 0.9,
-                        interactive: false,
-                      }}
-                    />
-                  )}
-                  {compassGeom && compassGeom.mediumTicks && compassGeom.mediumTicks.length > 0 && (
-                    <Polyline
-                      positions={compassGeom.mediumTicks}
-                      pathOptions={{
-                        color: "#cbd5e1",
-                        weight: 1.5,
-                        opacity: 0.7,
-                        interactive: false,
-                      }}
-                    />
-                  )}
-                  {compassGeom && compassGeom.minorTicks && compassGeom.minorTicks.length > 0 && (
-                    <Polyline
-                      positions={compassGeom.minorTicks}
-                      pathOptions={{
-                        color: "#94a3b8",
-                        weight: 1,
-                        opacity: 0.45,
-                        interactive: false,
-                      }}
-                    />
-                  )}
-
-                  {/* ── TACTICAL NORTH POINTER ABOVE 0° ── */}
-                  {compassGeom && compassGeom.northPointerPos && compassGeom.northPointerPos[0] !== 0 && compassGeom.northPointerIcon && (
-                    <Marker
-                      position={compassGeom.northPointerPos}
-                      icon={compassGeom.northPointerIcon}
-                      interactive={false}
-                    />
-                  )}
-
-                  {/* ── INTERNAL TACTICAL DOA ARROW OVERLAY ── */}
-                  {doa !== null && doaArrowStart && doaArrowEnd && (!compassGeom || compassGeom.visibilityMode !== "LOW") && (
-                    <Polyline
-                      positions={[doaArrowStart, doaArrowEnd]}
-                      pathOptions={{
-                        color: doaColor,
-                        weight: 3.5,
-                        opacity: 0.95,
-                        interactive: false,
-                      }}
-                    />
-                  )}
-                  {doa !== null && doaArrowEnd && (!compassGeom || compassGeom.visibilityMode !== "LOW") && cachedDoaIcons.arrowIcon && (
-                    <Marker
-                      position={doaArrowEnd}
-                      icon={cachedDoaIcons.arrowIcon}
-                      interactive={false}
-                    />
-                  )}
-
-                  {/* ── VISUAL COMPASS MARKINGS (DEGREE LABELS & CARDINALS) ── */}
-                  {compassGeom &&
-                    compassGeom.degreeLabels.map((item) => item.icon && (
-                      <Marker
-                        key={`compass-deg-${asset.id}-${item.heading}`}
-                        position={item.pos}
-                        icon={item.icon}
-                        interactive={false}
-                      />
-                    ))}
-
-                  {compassGeom &&
-                    compassGeom.cardinalLabels.map((item) => item.icon && (
-                      <Marker
-                        key={`compass-cardinal-${asset.id}-${item.heading}`}
-                        position={item.pos}
-                        icon={item.icon}
-                        interactive={false}
-                      />
-                    ))}
-                </Fragment>
-              );
-            })}
+                  ))}
+              </Fragment>
+            );
+          })}
         {/* DF SENSOR MARKERS */}
         {dfSensorMarkers &&
           dfSensorMarkers.map((sensor) => {
@@ -6043,9 +5273,8 @@ const handleAssetClick = useCallback((asset: any) => {
               </Popup>
             </Polygon>
           ))}
-
         {/* ── ELECTRIC FENCE PATH LINES ── */}
-        {fencePaths &&
+        {/* ` {fencePaths &&
           fencePaths.map((fp) => {
             const isAlarm = fp.state === "alarm";
             const isSelected = selectedAssetId === fp.assetId;
@@ -6080,7 +5309,7 @@ const handleAssetClick = useCallback((asset: any) => {
                 </Popup>
               </Polyline>
             );
-          })}
+          })}` */}
 
         {/* ── RADAR TRACKS (live drone positions from multi-radar) ── */}
         {(() => {
@@ -6280,7 +5509,7 @@ const handleAssetClick = useCallback((asset: any) => {
                     }}
                   >✕</button>
                   <div style={{ fontWeight: 700, color: c, marginBottom: 6 }}>
-                    {resolveAlertRecordTitle(alert)}
+                    {alert.alert_name ?? "ALERT"}
                   </div>
                   <div>Severity: {alert.severity}</div>
                   <div>Status: {alert.status}</div>
@@ -6355,7 +5584,7 @@ const handleAssetClick = useCallback((asset: any) => {
                     }}
                   >✕</button>
                   <div style={{ fontWeight: 700, color: c, marginBottom: 6 }}>
-                    {resolveAlertRecordTitle(alert)}
+                    {alert.alert_name ?? "ALERT"}
                   </div>
                   {/* {isTop && ( */}
                   <>
@@ -6376,91 +5605,89 @@ const handleAssetClick = useCallback((asset: any) => {
         );
       })()}
 
-      {/* --- TACTICAL GLASS TOOLBAR (TOP HORIZONTAL) --- */}
-      {/* <div
-        style={{
-          position: "absolute",
-          left: 16,
-          top: 16,
-          zIndex: 1000,
-          display: "flex",
-          flexDirection: "row",
-          flexWrap: "wrap",
-          gap: 8,
-          padding: "8px 12px",
-          borderRadius: "16px",
-          background: "rgba(15, 23, 42, 0.7)",
-          backdropFilter: "blur(12px)",
-          border: "1px solid rgba(56, 189, 248, 0.3)",
-          boxShadow: "0 10px 25px rgba(0,0,0,0.3)",
-        }}
-      > */}
-      <button
-        type="button"
-        title={toolbarVisible ? "Hide toolbar" : "Show toolbar"}
-        onClick={() => setToolbarVisible((v) => !v)}
-        style={{
-          position: "absolute",
-          right: 16,
-          top: 16,
-          zIndex: 1001,
-          width: 28,
-          height: 28,
-          borderRadius: "8px",
-          cursor: "pointer",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          background: "rgba(15, 23, 42, 0.85)",
-          backdropFilter: "blur(12px)",
-          border: "1px solid rgba(56, 189, 248, 0.4)",
-          color: "#38bdf8",
-          fontSize: 14,
-          fontWeight: 700,
-          lineHeight: 1,
-          boxShadow: "0 6px 16px rgba(0,0,0,0.3)",
-        }}
-      >
-        {TOGGLE_SYMBOL_STYLE === "plusminus"
-          ? (toolbarVisible ? "-" : "+")
-          : (toolbarVisible
-            ? (TOOLBAR_DIRECTION === "row" ? "-" : "▼")
-            : (TOOLBAR_DIRECTION === "row" ? "+" : "▲"))}
-      </button>
-
-      {/* Invisible overlay for closing alert dropdown when clicking outside */}
-      {isAlertDropdownOpen && (
-        <div
-          onClick={() => setIsAlertDropdownOpen(false)}
-          style={{
-            position: "fixed",
-            top: 0, left: 0, right: 0, bottom: 0,
-            zIndex: 999
+      {/* Top-Right Toolbar Toggle (+ / -) */}
+      {!hideToolbar && (
+        <button
+          type="button"
+          title={showMapToolbar ? "Hide Toolbar (−)" : "Show Toolbar (+)"}
+          onClick={() => {
+            setShowMapToolbar((prev) => {
+              const next = !prev;
+              try {
+                localStorage.setItem("ui.operator.map.showToolbar", String(next));
+              } catch { }
+              return next;
+            });
           }}
-        />
-      )}
-
-      {/* --- TACTICAL GLASS TOOLBAR --- */}
-      {toolbarVisible && (
-        <div
-          ref={toolbarRef}
           style={{
             position: "absolute",
-            left: 16,
             top: 16,
+            right: 16,
+            zIndex: 1000,
+            width: 36,
+            height: 36,
+            borderRadius: "10px",
+            background: "rgba(15, 23, 42, 0.8)",
+            backdropFilter: "blur(12px)",
+            WebkitBackdropFilter: "blur(12px)",
+            border: "1px solid rgba(56, 189, 248, 0.35)",
+            boxShadow: "0 10px 25px rgba(0,0,0,0.35)",
+            color: "#38bdf8",
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            transition: "all 0.2s ease",
+          }}
+        >
+          {showMapToolbar ? <Minus size={18} strokeWidth={2.5} /> : <Plus size={18} strokeWidth={2.5} />}
+        </button>
+      )}
+
+      {/* --- TACTICAL GLASS TOOLBAR (TOP HORIZONTAL) --- */}
+      {!hideToolbar && showMapToolbar && (
+        <div
+          style={{
+            position: "absolute",
+            left: toolbarPos.x,
+            top: toolbarPos.y,
             zIndex: 1000,
             display: "flex",
-            flexDirection: TOOLBAR_DIRECTION,
-            flexWrap: TOOLBAR_DIRECTION === "row" ? "wrap" : "nowrap",
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
             gap: 8,
             padding: "8px 12px",
             borderRadius: "16px",
             background: "rgba(15, 23, 42, 0.7)",
             backdropFilter: "blur(12px)",
-            border: "1px solid rgba(56, 189, 248, 0.3)",
-            boxShadow: "0 10px 25px rgba(0,0,0,0.3)",
+            WebkitBackdropFilter: "blur(12px)",
+            border: `1px solid ${isDraggingToolbar ? "#38bdf8" : "rgba(56, 189, 248, 0.3)"}`,
+            boxShadow: isDraggingToolbar
+              ? "0 15px 35px rgba(0,0,0,0.5), 0 0 15px rgba(56, 189, 248, 0.3)"
+              : "0 10px 25px rgba(0,0,0,0.3)",
+            userSelect: isDraggingToolbar ? "none" : "auto",
+            transition: isDraggingToolbar ? "none" : "box-shadow 0.2s, border-color 0.2s",
           }}
         >
+          {/* Drag Handle */}
+          <div
+            onMouseDown={handleToolbarDragStart}
+            title="Drag to move toolbar on map"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: isDraggingToolbar ? "grabbing" : "grab",
+              padding: "0 2px",
+              color: isDraggingToolbar ? "#38bdf8" : "rgba(255,255,255,0.4)",
+              userSelect: "none",
+              touchAction: "none",
+            }}
+          >
+            <GripVertical size={18} strokeWidth={2} />
+          </div>
+
           {[
             {
               icon: Save,
@@ -6487,13 +5714,6 @@ const handleAssetClick = useCallback((asset: any) => {
               active: showRangeOverlays,
               color: "#38bdf8",
             },
-            // {
-            //   icon: CircleIcon,
-            //   title: "Coverage",
-            //   onClick: () => setShowRangeOverlays(!showRangeOverlays),
-            //   active: showRangeOverlays,
-            //   color: "#38bdf8",
-            // },
             {
               icon: Radio,
               title: "Signals",
@@ -6508,7 +5728,6 @@ const handleAssetClick = useCallback((asset: any) => {
               active: showTriangulationOverlay,
               color: "#22c55e",
             },
-
             {
               icon: AlertTriangle,
               title: "Alerts",
@@ -6532,91 +5751,182 @@ const handleAssetClick = useCallback((asset: any) => {
               onClick: () => setShowColorPanel(!showColorPanel),
               active: showColorPanel,
             },
-            {
-              icon: Layers,
-              title: "Map Layers",
-              onClick: () => setShowBaseMapSelector(!showBaseMapSelector),
-              active: showBaseMapSelector,
-            },
           ].map((btn, idx) => (
-            <div key={idx} style={{ position: "relative", display: "flex" }}>
-              <button
-                type="button"
-                title={btn.title}
-                onClick={btn.onClick}
+            <button
+              key={idx}
+              type="button"
+              title={btn.title}
+              onClick={btn.onClick}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: "8px",
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                background: btn.active
+                  ? "rgba(56, 189, 248, 0.2)"
+                  : "rgba(255,255,255,0.05)",
+                border: `1px solid ${btn.active ? "#38bdf8" : "rgba(255,255,255,0.1)"}`,
+                color: btn.color || "#f8fafc",
+                transition: "all 0.2s",
+              }}
+            >
+              <btn.icon size={16} strokeWidth={2.2} />
+            </button>
+          ))}
+
+          {/* Map Layers button with anchored dropdown below */}
+          <div style={{ position: "relative" }}>
+            <button
+              type="button"
+              title="Map Layers"
+              onClick={() => setShowBaseMapSelector(!showBaseMapSelector)}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: "8px",
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                background: showBaseMapSelector
+                  ? "rgba(56, 189, 248, 0.2)"
+                  : "rgba(255,255,255,0.05)",
+                border: `1px solid ${showBaseMapSelector ? "#38bdf8" : "rgba(255,255,255,0.1)"}`,
+                color: showBaseMapSelector ? "#38bdf8" : "#f8fafc",
+                transition: "all 0.2s",
+              }}
+            >
+              <Layers size={16} strokeWidth={2.2} />
+            </button>
+
+            {showBaseMapSelector && (
+              <div
                 style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: "8px",
-                  cursor: "pointer",
+                  position: "absolute",
+                  left: "50%",
+                  transform: "translateX(-50%)",
+                  top: "calc(100% + 8px)",
+                  zIndex: 1100,
+                  minWidth: 170,
+                  background: "rgba(15, 23, 42, 0.95)",
+                  backdropFilter: "blur(14px)",
+                  padding: "6px",
+                  borderRadius: "10px",
+                  border: "1px solid rgba(56, 189, 248, 0.4)",
+                  boxShadow: "0 10px 25px rgba(0,0,0,0.5)",
                   display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  background: btn.active
-                    ? "rgba(56, 189, 248, 0.2)"
-                    : "rgba(255,255,255,0.05)",
-                  border: `1px solid ${btn.active ? "#38bdf8" : "rgba(255,255,255,0.1)"}`,
-                  color: btn.color || "#f8fafc",
-                  transition: "all 0.2s",
+                  flexDirection: "column",
+                  gap: "4px",
                 }}
               >
-                <btn.icon size={16} strokeWidth={2.2} />
-              </button>
-
-              {/* Time Range Popover for Alerts Button */}
-              {btn.title === "Alerts" && isAlertDropdownOpen && (
                 <div
                   style={{
-                    position: "absolute",
-                    top: "100%",
-                    left: "50%",
-                    transform: "translateX(-50%)",
-                    marginTop: 8,
-                    width: 120,
-                    background: "rgba(15,23,42,.98)",
-                    border: "1px solid rgba(56, 189, 248, 0.3)",
-                    borderRadius: 10,
-                    boxShadow: "0 10px 25px rgba(0,0,0,0.5)",
-                    padding: "4px",
-                    zIndex: 2000,
-                    display: "flex",
-                    flexDirection: "column",
+                    fontSize: 10,
+                    fontWeight: 700,
+                    textTransform: "uppercase",
+                    color: "#38bdf8",
+                    padding: "4px 8px 2px",
+                    letterSpacing: "0.5px",
                   }}
                 >
-                  {["15s", "30s", "60s", "All", "Off"].map((option) => {
-                    const isSelected = option === "Off" ? !showAlerts : (showAlerts && timeRange === option);
-                    return (
-                      <div
-                        key={option}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (option === "Off") {
-                            setShowAlerts(false);
-                            setIsAlertDropdownOpen(false);
-                          } else {
-                            setTimeRange(option as TimeRange);
-                            setShowAlerts(true);
-                          }
-                        }}
-                        style={{
-                          padding: "8px 12px",
-                          borderRadius: 6,
-                          cursor: "pointer",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          background: isSelected ? "rgba(255,255,255,.05)" : "transparent",
-                        }}
-                      >
-                        <span style={{ fontSize: 13, fontWeight: 600, color: "#f8fafc" }}>{option}</span>
-                        {isSelected && <Check size={14} color="#38bdf8" />}
-                      </div>
-                    );
-                  })}
+                  Base Map
                 </div>
-              )}
-            </div>
-          ))}
+                {BASE_MAP_OPTIONS.map((opt) => {
+                  const isSelected = baseMapId === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        handleBaseMapSelectionChange(opt.id);
+                        setShowBaseMapSelector(false);
+                      }}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        padding: "6px 10px",
+                        borderRadius: "6px",
+                        background: isSelected ? "rgba(56, 189, 248, 0.2)" : "transparent",
+                        border: isSelected ? "1px solid rgba(56, 189, 248, 0.4)" : "1px solid transparent",
+                        color: isSelected ? "#38bdf8" : "#f1f5f9",
+                        fontSize: "12px",
+                        fontWeight: isSelected ? 600 : 400,
+                        cursor: "pointer",
+                        textAlign: "left",
+                        whiteSpace: "nowrap",
+                        transition: "all 0.15s ease",
+                      }}
+                      onMouseEnter={(e) => {
+                        if (!isSelected) e.currentTarget.style.background = "rgba(255, 255, 255, 0.08)";
+                      }}
+                      onMouseLeave={(e) => {
+                        if (!isSelected) e.currentTarget.style.background = "transparent";
+                      }}
+                    >
+                      <span>{opt.label || opt.id}</span>
+                      {isSelected && <span style={{ color: "#38bdf8", fontSize: "11px", marginLeft: 8 }}>✓</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Separator */}
+          <div
+            style={{
+              width: 1,
+              height: 28,
+              background: "rgba(255,255,255,0.15)",
+              margin: "0 2px",
+              alignSelf: "center",
+            }}
+          />
+
+          {/* Radar Trail Duration Control */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              height: 36,
+              padding: "0 8px 0 10px",
+              borderRadius: "8px",
+              background: radarTrailDurationMs > 0 ? "rgba(56, 189, 248, 0.15)" : "rgba(255,255,255,0.05)",
+              border: `1px solid ${radarTrailDurationMs > 0 ? "rgba(56, 189, 248, 0.4)" : "rgba(255,255,255,0.1)"}`,
+              transition: "all 0.2s",
+            }}
+            title="Track Trail Duration"
+          >
+            <Route size={16} strokeWidth={2.2} color={radarTrailDurationMs > 0 ? "#38bdf8" : "#94a3b8"} />
+            <span style={{ fontSize: 11, fontWeight: 600, color: radarTrailDurationMs > 0 ? "#e0f2fe" : "#94a3b8", whiteSpace: "nowrap" }}>
+              Trail:
+            </span>
+            <select
+              value={radarTrailDurationMs}
+              onChange={(e) => setRadarTrailDurationMs(Number(e.target.value))}
+              style={{
+                background: "rgba(15, 23, 42, 0.85)",
+                color: "#f8fafc",
+                border: "1px solid rgba(56, 189, 248, 0.3)",
+                borderRadius: 6,
+                padding: "2px 6px",
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: "pointer",
+                outline: "none",
+              }}
+            >
+              <option value={15000} style={{ background: "#0f172a", color: "#f8fafc" }}>15s</option>
+              <option value={30000} style={{ background: "#0f172a", color: "#f8fafc" }}>30s</option>
+              <option value={60000} style={{ background: "#0f172a", color: "#f8fafc" }}>60s</option>
+              <option value={0} style={{ background: "#0f172a", color: "#94a3b8" }}>Off</option>
+            </select>
+          </div>
 
           {/* Separator */}
           <div
@@ -6710,51 +6020,43 @@ const handleAssetClick = useCallback((asset: any) => {
               <Icon size={16} strokeWidth={2.2} />
             </button>
           ))}
-        </div>
-      )}
 
-      {/* Radar Trail Duration Control */}
-      {!hideToolbar && (
-        <div
-          style={{
-            position: "absolute",
-            left: 16,
-            top: 64,
-            zIndex: 1000,
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "6px 10px",
-            borderRadius: "10px",
-            background: "rgba(15, 23, 42, 0.7)",
-            backdropFilter: "blur(12px)",
-            border: "1px solid rgba(56, 189, 248, 0.3)",
-            fontSize: 11,
-          }}
-        >
-          <span style={{ color: "#94a3b8", whiteSpace: "nowrap" }}>Trail:</span>
-          <select
-            value={radarTrailDurationMs}
-            onChange={(e) => setRadarTrailDurationMs(Number(e.target.value))}
+          {/* Separator before fullscreen button */}
+          <div
             style={{
-              background: "#1e293b",
-              color: "#f8fafc",
-              border: "1px solid #334155",
-              borderRadius: 4,
-              padding: "2px 6px",
-              fontSize: 11,
+              width: 1,
+              height: 28,
+              background: "rgba(255,255,255,0.15)",
+              margin: "0 2px",
+              alignSelf: "center",
+            }}
+          />
+
+          {/* Fullscreen toggle */}
+          <button
+            type="button"
+            title={isFs ? "Exit fullscreen (ESC)" : "Enter fullscreen"}
+            onClick={toggleFullscreen}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: "8px",
               cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: isFs ? "rgba(56, 189, 248, 0.2)" : "rgba(255,255,255,0.05)",
+              border: `1px solid ${isFs ? "#38bdf8" : "rgba(255,255,255,0.1)"}`,
+              color: isFs ? "#38bdf8" : "#f8fafc",
+              transition: "all 0.2s",
             }}
           >
-            <option value={15000}>15s</option>
-            <option value={30000}>30s</option>
-            <option value={60000}>60s</option>
-            <option value={0}>Off</option>
-          </select>
+            {isFs ? <Minimize2 size={16} strokeWidth={2.2} /> : <Maximize2 size={16} strokeWidth={2.2} />}
+          </button>
         </div>
       )}
 
-      {!hideToolbar && showColorPanel && (
+      {showColorPanel && (
         <div
           style={{
             position: "absolute",
@@ -6867,12 +6169,11 @@ const handleAssetClick = useCallback((asset: any) => {
       )}
 
       {/* --- FLOATING STATUS BAR (BOTTOM LEFT) --- */}
-      {/* --- FLOATING STATUS BAR (BOTTOM LEFT) --- */}
       <div
         style={{
           position: "absolute",
-          left: 115,
-          bottom: 15,
+          left: 92,
+          bottom: 20,
           zIndex: 1000,
           display: "flex",
           gap: "10px",
@@ -6900,112 +6201,95 @@ const handleAssetClick = useCallback((asset: any) => {
         )}
       </div>
 
-      {/* ── DF INFORMATION FLOATING TOGGLE BUTTON & PANEL ── */}
+      {/* ── DF INFORMATION FLOATING PANEL (BOTTOM-RIGHT ABOVE COMPASS) ── */}
       {directionFinderAssets && directionFinderAssets.length > 0 && (
-        <>
-          {/* Floating Toggle Button */}
-          <button
-            type="button"
-            onClick={() => setShowDfInfoPanel((prev) => !prev)}
-            title="Toggle DF Information Panel"
-            style={{
-              position: "absolute",
-              right: "clamp(10px, 1.8vw, 24px)",
-              bottom: isFullscreen
-                ? "clamp(30px, 4vh, 40px)"
-                : "calc(clamp(30px, 4vh, 40px) + clamp(40px, 4.5vw, 56px) + 14px)",
-              zIndex: 1000,
-              background: showDfInfoPanel
-                ? "rgba(0, 229, 255, 0.25)"
-                : "rgba(11, 26, 46, 0.88)",
-              backdropFilter: "blur(10px)",
-              WebkitBackdropFilter: "blur(10px)",
-              border: showDfInfoPanel
-                ? "1px solid rgba(0, 229, 255, 0.8)"
-                : "1px solid rgba(0, 229, 255, 0.35)",
-              borderRadius: "20px",
-              boxShadow: showDfInfoPanel
-                ? "0 0 16px rgba(0, 229, 255, 0.35), 0 4px 12px rgba(0, 0, 0, 0.4)"
-                : "0 4px 14px rgba(0, 0, 0, 0.35), 0 0 10px rgba(0, 229, 255, 0.12)",
-              padding: "6px 14px",
-              color: showDfInfoPanel ? "#ffffff" : "#00e5ff",
-              fontFamily: "system-ui, -apple-system, sans-serif",
-              fontSize: "12px",
-              fontWeight: 600,
-              display: "flex",
-              alignItems: "center",
-              gap: "7px",
-              cursor: "pointer",
-              transition: "all 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
-              outline: "none",
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = showDfInfoPanel
-                ? "rgba(0, 229, 255, 0.35)"
-                : "rgba(11, 26, 46, 0.95)";
-              e.currentTarget.style.borderColor = "rgba(0, 229, 255, 0.8)";
-              e.currentTarget.style.boxShadow = "0 0 18px rgba(0, 229, 255, 0.4), 0 4px 14px rgba(0, 0, 0, 0.5)";
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = showDfInfoPanel
-                ? "rgba(0, 229, 255, 0.25)"
-                : "rgba(11, 26, 46, 0.88)";
-              e.currentTarget.style.borderColor = showDfInfoPanel
-                ? "1px solid rgba(0, 229, 255, 0.8)"
-                : "rgba(0, 229, 255, 0.35)";
-              e.currentTarget.style.boxShadow = showDfInfoPanel
-                ? "0 0 16px rgba(0, 229, 255, 0.35), 0 4px 12px rgba(0, 0, 0, 0.4)"
-                : "0 4px 14px rgba(0, 0, 0, 0.35), 0 0 10px rgba(0, 229, 255, 0.12)";
-            }}
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="12" cy="12" r="10" />
-              <line x1="12" y1="16" x2="12" y2="12" />
-              <line x1="12" y1="8" x2="12.01" y2="8" />
-            </svg>
-            <span>DF Info</span>
-            {activeDirectionFinderAssets.length > 0 && (
-              <span
-                style={{
-                  background: "rgba(0, 255, 156, 0.18)",
-                  color: "#00ff9c",
-                  fontSize: "10px",
-                  fontWeight: 700,
-                  padding: "1px 6px",
-                  borderRadius: "10px",
-                  border: "1px solid rgba(0, 255, 156, 0.35)",
-                }}
-              >
-                {activeDirectionFinderAssets.length}
-              </span>
-            )}
-          </button>
-
-          {/* Dismissible Floating Panel */}
+        !isDfInfoPinned && !isDfInfoHovered && !isDfInfoExpanded ? (
+          /* Minimized Docked Pill */
           <div
             style={{
               position: "absolute",
               right: "clamp(10px, 1.8vw, 24px)",
-              bottom: isFullscreen
-                ? "calc(clamp(30px, 4vh, 40px) + 40px + 52px)"
-                : "calc(clamp(30px, 4vh, 40px) + clamp(40px, 4.5vw, 56px) + 54px + 52px)",
-              width: "clamp(280px, 22vw, 320px)",
-              maxHeight: "clamp(260px, 45vh, 420px)",
-              background: "rgba(11, 26, 46, 0.88)",
+              bottom: "calc(clamp(10px, 2.2vh, 24px) + clamp(48px, 5.5vw, 64px) + 14px)",
+              zIndex: 1000,
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              background: "rgba(11, 26, 46, 0.92)",
               backdropFilter: "blur(10px)",
               WebkitBackdropFilter: "blur(10px)",
-              border: "1px solid rgba(0, 229, 255, 0.25)",
-              borderRadius: "8px",
-              boxShadow: "0 8px 32px rgba(0, 0, 0, 0.4), 0 0 15px rgba(0, 229, 255, 0.1)",
+              border: "1px solid rgba(0, 229, 255, 0.35)",
+              borderRadius: "20px",
+              padding: "6px 12px",
+              boxShadow: "0 8px 24px rgba(0, 0, 0, 0.4), 0 0 12px rgba(0, 229, 255, 0.2)",
+              cursor: "pointer",
+              color: "#d7f3ff",
+              fontSize: "11px",
+              fontWeight: 700,
+              letterSpacing: "0.5px",
+              textTransform: "uppercase",
+              transition: "all 0.2s ease",
+              userSelect: "none",
+            }}
+            onClick={() => setIsDfInfoExpanded(true)}
+            onMouseEnter={() => setIsDfInfoHovered(true)}
+            title="Click or hover to expand DF Information"
+          >
+            <span
+              style={{
+                width: "7px",
+                height: "7px",
+                borderRadius: "50%",
+                background: "#00ff9c",
+                boxShadow: "0 0 8px #00ff9c",
+              }}
+            />
+            <span>DF Info ({directionFinderAssets.length})</span>
+            <button
+              type="button"
+              title="Pin DF Information open"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleToggleDfInfoPin();
+              }}
+              style={{
+                background: "rgba(0, 229, 255, 0.15)",
+                border: "1px solid rgba(0, 229, 255, 0.35)",
+                borderRadius: "6px",
+                color: "#00e5ff",
+                cursor: "pointer",
+                padding: "3px 6px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                marginLeft: "4px",
+                transition: "all 0.15s ease",
+              }}
+            >
+              <Pin size={12} />
+            </button>
+          </div>
+        ) : (
+          /* Full Expanded Floating Panel */
+          <div
+            onMouseEnter={() => setIsDfInfoHovered(true)}
+            onMouseLeave={() => {
+              setIsDfInfoHovered(false);
+              if (!isDfInfoPinned) {
+                setIsDfInfoExpanded(false);
+              }
+            }}
+            style={{
+              position: "absolute",
+              right: "clamp(10px, 1.8vw, 24px)",
+              bottom: "calc(clamp(10px, 2.2vh, 24px) + clamp(48px, 5.5vw, 64px) + 14px)",
+              width: "clamp(280px, 22vw, 320px)",
+              maxHeight: "clamp(260px, 45vh, 420px)",
+              background: "rgba(11, 26, 46, 0.92)",
+              backdropFilter: "blur(12px)",
+              WebkitBackdropFilter: "blur(12px)",
+              border: "1px solid rgba(0, 229, 255, 0.3)",
+              borderRadius: "10px",
+              boxShadow: "0 8px 32px rgba(0, 0, 0, 0.5), 0 0 20px rgba(0, 229, 255, 0.15)",
               padding: "10px 12px",
               zIndex: 1000,
               color: "#d7f3ff",
@@ -7014,12 +6298,9 @@ const handleAssetClick = useCallback((asset: any) => {
               display: "flex",
               flexDirection: "column",
               gap: "10px",
-              pointerEvents: showDfInfoPanel ? "auto" : "none",
+              pointerEvents: "auto",
               overflow: "hidden",
-              opacity: showDfInfoPanel ? 1 : 0,
-              transform: showDfInfoPanel ? "translateY(0) scale(1)" : "translateY(12px) scale(0.96)",
-              visibility: showDfInfoPanel ? "visible" : "hidden",
-              transition: "opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1), transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.22s",
+              transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
             }}
           >
             {/* Panel Title Header */}
@@ -7055,7 +6336,7 @@ const handleAssetClick = useCallback((asset: any) => {
                 />
                 DF Information
               </span>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                 <span
                   style={{
                     fontSize: "10px",
@@ -7067,41 +6348,33 @@ const handleAssetClick = useCallback((asset: any) => {
                     border: "1px solid rgba(0, 229, 255, 0.2)",
                   }}
                 >
-                  {activeDirectionFinderAssets.length} ACTIVE
+                  {directionFinderAssets.length} ACTIVE
                 </span>
                 <button
                   type="button"
-                  onClick={() => setShowDfInfoPanel(false)}
-                  title="Close DF Information Panel"
+                  onClick={handleToggleDfInfoPin}
+                  aria-label={isDfInfoPinned ? "Unpin DF Information" : "Pin DF Information"}
+                  title={isDfInfoPinned ? "Unpin DF Information — auto-collapse when mouse leaves" : "Pin DF Information open"}
                   style={{
-                    background: "rgba(0, 229, 255, 0.08)",
-                    border: "1px solid rgba(0, 229, 255, 0.25)",
-                    borderRadius: "4px",
-                    color: "#00e5ff",
-                    width: "22px",
-                    height: "22px",
+                    width: 24,
+                    height: 24,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
+                    borderRadius: 6,
+                    border: isDfInfoPinned
+                      ? "1px solid rgba(0, 229, 255, 0.5)"
+                      : "1px solid rgba(255, 255, 255, 0.15)",
+                    background: isDfInfoPinned
+                      ? "rgba(0, 229, 255, 0.2)"
+                      : "rgba(255, 255, 255, 0.05)",
+                    color: isDfInfoPinned ? "#00e5ff" : "#94a3b8",
                     cursor: "pointer",
-                    fontSize: "13px",
-                    fontWeight: "bold",
-                    lineHeight: 1,
+                    transition: "all 0.18s ease",
                     padding: 0,
-                    transition: "all 0.15s ease",
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.background = "rgba(0, 229, 255, 0.2)";
-                    e.currentTarget.style.borderColor = "rgba(0, 229, 255, 0.5)";
-                    e.currentTarget.style.color = "#ffffff";
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = "rgba(0, 229, 255, 0.08)";
-                    e.currentTarget.style.borderColor = "rgba(0, 229, 255, 0.25)";
-                    e.currentTarget.style.color = "#00e5ff";
                   }}
                 >
-                  ×
+                  {isDfInfoPinned ? <PinOff size={13} /> : <Pin size={13} />}
                 </button>
               </div>
             </div>
@@ -7137,18 +6410,27 @@ const handleAssetClick = useCallback((asset: any) => {
                     gap: "6px",
                   }}
                 >
-                  {activeDirectionFinderAssets.map((asset, idx) => {
+                  {directionFinderAssets.map((asset, idx) => {
                     const name = asset.name || asset.id || `DF ${idx + 1}`;
                     const lat = typeof asset.latitude === "number" ? asset.latitude.toFixed(5) : "N/A";
                     const lon = typeof asset.longitude === "number" ? asset.longitude.toFixed(5) : "N/A";
+                    const isHighlighted = highlightedAssetId === asset.id;
                     return (
                       <div
                         key={asset.id || `df-asset-${idx}`}
+                        onClick={() => {
+                          if (typeof asset.latitude === "number" && typeof asset.longitude === "number") {
+                            mapRef.current?.flyTo([asset.latitude, asset.longitude], Math.max(mapZoom, 14), { duration: 0.8 });
+                            setHighlightedAssetId(asset.id);
+                          }
+                        }}
                         style={{
-                          background: "rgba(5, 13, 22, 0.6)",
-                          border: "1px solid rgba(255, 255, 255, 0.08)",
+                          background: isHighlighted ? "rgba(0, 229, 255, 0.18)" : "rgba(5, 13, 22, 0.6)",
+                          border: isHighlighted ? "1px solid rgba(0, 229, 255, 0.6)" : "1px solid rgba(255, 255, 255, 0.08)",
                           borderRadius: "6px",
                           padding: "6px 8px",
+                          cursor: "pointer",
+                          transition: "all 0.15s ease",
                         }}
                       >
                         <div
@@ -7157,9 +6439,37 @@ const handleAssetClick = useCallback((asset: any) => {
                             color: "#ffffff",
                             fontSize: "11.5px",
                             marginBottom: "3px",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
                           }}
                         >
-                          {name}
+                          <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                            <span style={{ color: "#00e5ff" }}>●</span> {name}
+                          </span>
+                          <button
+                            type="button"
+                            title="Locate / Focus DF on map"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (typeof asset.latitude === "number" && typeof asset.longitude === "number") {
+                                mapRef.current?.flyTo([asset.latitude, asset.longitude], Math.max(mapZoom, 14), { duration: 0.8 });
+                                setHighlightedAssetId(asset.id);
+                              }
+                            }}
+                            style={{
+                              background: "transparent",
+                              border: "none",
+                              color: "#38bdf8",
+                              cursor: "pointer",
+                              padding: "2px",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                            }}
+                          >
+                            <MapPin size={12} />
+                          </button>
                         </div>
                         <div
                           style={{
@@ -7239,11 +6549,16 @@ const handleAssetClick = useCallback((asset: any) => {
                     panelIntersections.map((intItem, idx) => (
                       <div
                         key={intItem.id || `panel-int-${idx}`}
+                        onClick={() => {
+                          mapRef.current?.flyTo([intItem.lat, intItem.lon], Math.max(mapZoom, 14), { duration: 0.8 });
+                        }}
                         style={{
                           background: "rgba(5, 13, 22, 0.6)",
                           border: "1px solid rgba(245, 158, 11, 0.25)",
                           borderRadius: "6px",
                           padding: "6px 8px",
+                          cursor: "pointer",
+                          transition: "all 0.15s ease",
                         }}
                       >
                         <div
@@ -7254,14 +6569,36 @@ const handleAssetClick = useCallback((asset: any) => {
                             marginBottom: "4px",
                             display: "flex",
                             alignItems: "center",
-                            gap: "4px",
+                            justifyContent: "space-between",
                           }}
                         >
-                          <span>Intersection</span>
-                          <span style={{ color: "#94a3b8" }}>•</span>
-                          <span style={{ color: "#ffffff", fontWeight: 800 }}>
-                            {intItem.df1} ↔ {intItem.df2}
-                          </span>
+                          <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                            <span>Intersection</span>
+                            <span style={{ color: "#94a3b8" }}>•</span>
+                            <span style={{ color: "#ffffff", fontWeight: 800 }}>
+                              {intItem.df1} ↔ {intItem.df2}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            title="Locate intersection on map"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              mapRef.current?.flyTo([intItem.lat, intItem.lon], Math.max(mapZoom, 14), { duration: 0.8 });
+                            }}
+                            style={{
+                              background: "transparent",
+                              border: "none",
+                              color: "#f59e0b",
+                              cursor: "pointer",
+                              padding: "2px",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                            }}
+                          >
+                            <MapPin size={12} />
+                          </button>
                         </div>
                         <div
                           style={{
@@ -7278,19 +6615,6 @@ const handleAssetClick = useCallback((asset: any) => {
                           <span style={{ color: "#d7f3ff" }}>{intItem.lat.toFixed(6)}</span>
                           <span>Longitude:</span>
                           <span style={{ color: "#d7f3ff" }}>{intItem.lon.toFixed(6)}</span>
-                          {intItem.dfDistances && intItem.dfDistances.length > 0
-                            ? intItem.dfDistances.map((d, dIdx) => (
-                              <Fragment key={dIdx}>
-                                <span>Distance from {d.name}:</span>
-                                <span style={{ color: "#d7f3ff" }}>{d.distanceKm.toFixed(1)} km</span>
-                              </Fragment>
-                            ))
-                            : typeof intItem.distanceKm === "number" && !isNaN(intItem.distanceKm) && (
-                              <>
-                                <span>Distance from {intItem.df1 || "DF"}:</span>
-                                <span style={{ color: "#d7f3ff" }}>{intItem.distanceKm.toFixed(1)} km</span>
-                              </>
-                            )}
                         </div>
                       </div>
                     ))
@@ -7299,96 +6623,15 @@ const handleAssetClick = useCallback((asset: any) => {
               </div>
             </div>
           </div>
-        </>
+        )
       )}
 
-      {isFullscreen && (
-        <div
-          style={{
-            position: "absolute",
-            top: 16,
-            right: 60,
-            zIndex: 1000,
-          }}
-        >
-          <button
-            onClick={() => setIsFullscreen(false)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 8,
-              padding: "6px 12px",
-              height: 32,
-              borderRadius: 8,
-              background: "rgba(220, 38, 38, 0.9)", // red-600 with opacity
-              backdropFilter: "blur(8px)",
-              border: "1px solid rgba(248, 113, 113, 0.6)", // red-400
-              color: "#fff",
-              fontSize: 12,
-              fontWeight: 700,
-              cursor: "pointer",
-              transition: "all 0.2s ease",
-              boxShadow: "0 4px 12px rgba(220, 38, 38, 0.4)",
-            }}
-            onMouseOver={(e) => {
-              e.currentTarget.style.background = "rgba(239, 68, 68, 1)"; // red-500
-              e.currentTarget.style.border = "1px solid rgba(252, 165, 165, 1)";
-            }}
-            onMouseOut={(e) => {
-              e.currentTarget.style.background = "rgba(220, 38, 38, 0.9)";
-              e.currentTarget.style.border = "1px solid rgba(248, 113, 113, 0.6)";
-            }}
-          >
-            <X size={16} strokeWidth={2.5} />
-            EXIT
-          </button>
-        </div>
-      )}
-
-      {!isFullscreen && (
-        <div
-          style={{
-            position: "absolute",
-            right: "clamp(10px, 1.8vw, 24px)",
-            bottom: "clamp(30px, 4vh, 40px)",
-            zIndex: 1000,
-          }}
-        >
-          <button
-            onClick={() => setIsFullscreen(true)}
-            style={{
-              width: "clamp(40px, 4.5vw, 56px)",
-              height: "clamp(40px, 4.5vw, 56px)",
-              borderRadius: "50%",
-              background: "rgba(15, 23, 42, 0.8)",
-              border: "2px solid #38bdf8",
-              color: "#38bdf8",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-              transition: "all 0.2s ease",
-              boxShadow: "0 0 15px rgba(56, 189, 248, 0.2)",
-            }}
-            onMouseOver={(e) => {
-              e.currentTarget.style.background = "rgba(15, 23, 42, 0.95)";
-            }}
-            onMouseOut={(e) => {
-              e.currentTarget.style.background = "rgba(15, 23, 42, 0.8)";
-            }}
-          >
-            <Maximize size={20} />
-          </button>
-        </div>
-      )}
-
-      {/* Compact Tactical Compass (BOTTOM LEFT) */}
+      {/* Compact Tactical Compass (BOTTOM RIGHT, RESOLUTION AWARE) */}
       <div
         style={{
           position: "absolute",
-          left: "15px",
-          bottom: "65px",
+          right: "clamp(10px, 1.8vw, 24px)",
+          bottom: "clamp(10px, 2.2vh, 24px)",
           zIndex: 1000,
         }}
       >
@@ -7495,41 +6738,6 @@ const handleAssetClick = useCallback((asset: any) => {
         onToggleAssetLegend={() => setShowAssetLegend((current) => !current)}
       /> */}
 
-      {/* Floating Selectors */}
-      {showBaseMapSelector && (
-        <div
-          style={{
-            position: "absolute",
-            left: 92,
-            top: 250,
-            zIndex: 1100,
-            background: "#1e293b",
-            padding: "10px",
-            borderRadius: "8px",
-            border: "1px solid #38bdf8",
-          }}
-        >
-          <select
-            value={baseMapId}
-            onChange={(e) => {
-              handleBaseMapSelectionChange(e.target.value);
-              setShowBaseMapSelector(false);
-            }}
-            style={{
-              background: "#0f172a",
-              color: "white",
-              border: "1px solid #334155",
-              padding: "4px",
-            }}
-          >
-            {BASE_MAP_OPTIONS.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
     </div>
   );
 }

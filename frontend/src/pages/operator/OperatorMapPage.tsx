@@ -38,8 +38,8 @@ import { getLiveVehicles } from "../../api/vehicles";
 import { mapVehicleToAsset } from "../../features/vehicle-tracking/utils";
 import { getGeofences, type GeofenceRecord } from "../../api/geofences";
 import { useMultiRadar } from "../../features/anti-drone/radar/useMultiRadar";
-import AssetMapFilterSidebar from "../../components/AssetMapFilterSidebar";
 import AssetDetailsPanel from "./AssetDetailsPanel";
+import { useAssetFilter } from "../../hooks/useAssetFilter";
 // (path apne project structure ke hisab se adjust karo)
 
 // ============================================================================
@@ -65,7 +65,7 @@ function destinationPoint(
 
   const lat2 = Math.asin(
     Math.sin(lat1) * Math.cos(distance / R) +
-      Math.cos(lat1) * Math.sin(distance / R) * Math.cos(brng),
+    Math.cos(lat1) * Math.sin(distance / R) * Math.cos(brng),
   );
 
   const lon2 =
@@ -282,15 +282,15 @@ export default function OperatorMapPage() {
   const [selectedAssetTypes, setSelectedAssetTypes] = useState<string[]>([]);
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
 
-const [selectedAssetId, setSelectedAssetId] =
-  useState<string | null>(null);
+  const [selectedAssetId, setSelectedAssetId] =
+    useState<string | null>(null);
 
-const [focusLocation, setFocusLocation] =
-  useState<{
-    lat: number;
-    lng: number;
-    zoom?: number;
-  } | null>(null);
+  const [focusLocation, setFocusLocation] =
+    useState<{
+      lat: number;
+      lng: number;
+      zoom?: number;
+    } | null>(null);
 
 
   const [nodeHealthList, setNodeHealthList] = useState<NodeHealthRecord[]>([]);
@@ -301,7 +301,7 @@ const [focusLocation, setFocusLocation] =
     try {
       const raw = localStorage.getItem("ui.operator.expandedTypes");
       if (raw) return JSON.parse(raw) as string[];
-    } catch {}
+    } catch { }
     return [];
   });
 
@@ -356,19 +356,14 @@ const [focusLocation, setFocusLocation] =
 
 
 
-const [searchText, setSearchText] = useState("");
+  const filterProps = useAssetFilter(assets, false);
+  const { filteredAssets } = filterProps;
 
-const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
-
-const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
-
-const [onlyLocatedAssets, setOnlyLocatedAssets] = useState(false);
-
-const [mapFlyTo, setMapFlyTo] = useState<{
-  lat: number;
-  lng: number;
-  zoom?: number;
-} | null>(null);
+  const [mapFlyTo, setMapFlyTo] = useState<{
+    lat: number;
+    lng: number;
+    zoom?: number;
+  } | null>(null);
 
 
 
@@ -495,7 +490,7 @@ const [mapFlyTo, setMapFlyTo] = useState<{
         }
       };
 
-      ws.onerror = () => {};
+      ws.onerror = () => { };
 
       ws.onclose = () => {
         assetsWsRef.current = null;
@@ -544,7 +539,7 @@ const [mapFlyTo, setMapFlyTo] = useState<{
               prev.map(a => a.id === msg.alert.id ? msg.alert : a)
             );
           }
-        } catch {}
+        } catch { }
       };
 
       ws.onclose = () => {
@@ -554,11 +549,11 @@ const [mapFlyTo, setMapFlyTo] = useState<{
             alertsReconnectRef.current = null;
             connect();
             load();
-            
+
           }, 3000);
         }
       };
-      ws.onerror = () => {};
+      ws.onerror = () => { };
     };
 
     connect();
@@ -878,7 +873,7 @@ const [mapFlyTo, setMapFlyTo] = useState<{
     }
     return map;
   }, [assets]);
-  
+
   const assetsByType = useMemo(() => {
     const grouped = new Map<string, AssetRecord[]>();
     for (const asset of assets) {
@@ -1290,103 +1285,86 @@ const [mapFlyTo, setMapFlyTo] = useState<{
 
   // FUNCTION 
 
-const filteredAssets = (assets ?? []).filter((asset) => {
-  const search = searchText.trim().toLowerCase();
 
-  const matchesSearch =
-    search === "" ||
-    asset.name.toLowerCase().includes(search) ||
-    (asset.type ?? "").toLowerCase().includes(search) ||
-    asset.status.toLowerCase().includes(search);
 
-  const matchesType =
-    selectedTypes.length === 0 ||
-    selectedTypes.includes(asset.type ?? "");
 
-  const matchesStatus =
-    selectedStatuses.length === 0 ||
-    selectedStatuses.includes(asset.status);
+  const handleAssetClick = useCallback(
+    (asset: any) => {
+      if (!asset?.id) {
+        return;
+      }
 
-  const matchesLocation =
-    !onlyLocatedAssets ||
-    asset.location != null ||
-    (
-      asset.latitude !== undefined &&
-      asset.longitude !== undefined
-    );
+      // Keep selected asset synchronized
+      setSelectedAssetId(String(asset.id));
 
-  return (
-    matchesSearch &&
-    matchesType &&
-    matchesStatus &&
-    matchesLocation
+      const lat = Number(asset.latitude);
+      const lng = Number(asset.longitude);
+
+      // No valid coordinates = select only, don't fly
+      if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng)
+      ) {
+        console.warn(
+          "[OPERATOR MAP] Asset has no valid coordinates:",
+          asset,
+        );
+
+        return;
+      }
+
+      // Tell MapView to fly to this asset
+      setFocusLocation({
+        lat,
+        lng,
+        zoom: 18,
+      });
+    },
+    [],
   );
-});
 
 
-const handleAssetClick = useCallback(
-  (asset: any) => {
-    if (!asset?.id) {
+  const handleAssetFlyTo = (asset: any) => {
+    if (!asset) {
       return;
     }
-
-    // Keep selected asset synchronized
-    setSelectedAssetId(String(asset.id));
 
     const lat = Number(asset.latitude);
     const lng = Number(asset.longitude);
 
-    // No valid coordinates = select only, don't fly
     if (
       !Number.isFinite(lat) ||
       !Number.isFinite(lng)
     ) {
       console.warn(
-        "[OPERATOR MAP] Asset has no valid coordinates:",
+        "Cannot fly to asset. Invalid coordinates:",
         asset,
       );
 
       return;
     }
 
-    // Tell MapView to fly to this asset
     setFocusLocation({
       lat,
       lng,
       zoom: 18,
     });
-  },
-  [],
+  };
+
+
+
+console.log(
+  "[OPERATOR MAP] filteredAssets:",
+  filteredAssets.map((a) => ({
+    id: a.id,
+    name: a.name,
+    type: a.type,
+    lat: a.latitude,
+    lng: a.longitude,
+  }))
 );
-
-
-const handleAssetFlyTo = (asset: any) => {
-  if (!asset) {
-    return;
-  }
-
-  const lat = Number(asset.latitude);
-  const lng = Number(asset.longitude);
-
-  if (
-    !Number.isFinite(lat) ||
-    !Number.isFinite(lng)
-  ) {
-    console.warn(
-      "Cannot fly to asset. Invalid coordinates:",
-      asset,
-    );
-
-    return;
-  }
-
-  setFocusLocation({
-    lat,
-    lng,
-    zoom: 18,
-  });
-};
-
+console.log("[OPERATOR MAP] total:", assets.length);
+console.log("[OPERATOR MAP] filtered:", filteredAssets.length);
 
   // =========================================================================
   // RENDER
@@ -1559,7 +1537,7 @@ const handleAssetFlyTo = (asset: any) => {
 
             <DFProvider>
               <MapView
-                assets={assets}
+                assets={filteredAssets}
                 alerts={alerts}
                 signals={signals}
                 heatCells={heatCells}
@@ -1573,6 +1551,9 @@ const handleAssetFlyTo = (asset: any) => {
                 mapHeight={OPERATOR_MAP_PANEL_HEIGHT}
                 geofencePolygons={geofencePolygons}
                 radarTracks={radarTracks}
+                filterProps={filterProps}
+                selectedAssetId={selectedAssetId ?? undefined}
+                focusLocation={focusLocation}
               />
             </DFProvider>
           </div>
@@ -1617,36 +1598,46 @@ const handleAssetFlyTo = (asset: any) => {
           )}
 
           {/* SIDEBAR */}
-         
-         {isTreeVisible && (
-  <div
-    onMouseLeave={() => {
-      if (!isTreePinned) {
-        setIsTreeVisible(false);
-      }
-    }}
-    style={{
-      display: "flex",
-      gap: 16,
-      maxHeight: OPERATOR_MAP_PANEL_HEIGHT,
-    }}
-  >
-   
 
-    {/* RIGHT DETAILS PANEL */}
-<AssetDetailsPanel
-  assets={filteredAssets}
-  selectedAssetId={selectedAssetId}
-  setSelectedAssetId={setSelectedAssetId}
-  onAssetClick={handleAssetFlyTo}
-  nodeHealthList={nodeHealthList}
-  jammerLifecycleByAssetId={jammerLifecycleByAssetId}
-  jammerTreeControlByAssetId={jammerTreeControlByAssetId}
-  setJammerTreeControlField={setJammerTreeControlField}
-  handleJammerToggle={handleJammerToggle}
-/>
-  </div>
-)}
+          {isTreeVisible && (
+            <div
+              onMouseLeave={() => {
+                if (!isTreePinned) {
+                  setIsTreeVisible(false);
+                }
+              }}
+              style={{
+                display: "flex",
+                gap: 16,
+                maxHeight: OPERATOR_MAP_PANEL_HEIGHT,
+              }}
+            >
+
+
+              {/* RIGHT DETAILS PANEL */}
+              <AssetDetailsPanel
+                assets={assets}
+                filterProps={filterProps}
+                selectedAssetId={selectedAssetId}
+                setSelectedAssetId={setSelectedAssetId}
+                onAssetClick={handleAssetFlyTo}
+                nodeHealthList={nodeHealthList}
+                jammerLifecycleByAssetId={jammerLifecycleByAssetId}
+                jammerTreeControlByAssetId={jammerTreeControlByAssetId}
+                setJammerTreeControlField={setJammerTreeControlField}
+                handleJammerToggle={handleJammerToggle}
+                isPinned={isTreePinned}
+                onTogglePin={() => {
+                  setIsTreePinned((prev) => {
+                    const next = !prev;
+                    // Keep sidebar visible when pinning
+                    if (next) setIsTreeVisible(true);
+                    return next;
+                  });
+                }}
+              />
+            </div>
+          )}
 
 
         </div>

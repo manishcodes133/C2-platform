@@ -12,14 +12,21 @@ class DecodioStateCache:
     def upsert_device(self, device_id: str, payload: dict[str, Any]) -> None:
         self.devices[device_id] = payload
 
-    def upsert_stream(self, stream_id: str, payload: dict[str, Any]) -> None:
-        self.streams[stream_id] = payload
+    def upsert_stream(self, stream_id: str | int, payload: dict[str, Any]) -> None:
+        key = str(stream_id)
+        if key in self.streams:
+            self.streams[key].update(payload)
+        else:
+            self.streams[key] = dict(payload)
+
+    def get_all_streams(self) -> list[dict[str, Any]]:
+        return list(self.streams.values())
 
     def remove_device(self, device_id: str) -> None:
-        self.devices.pop(device_id, None)
+        self.devices.pop(str(device_id), None)
 
     def remove_stream(self, stream_id: str) -> None:
-        self.streams.pop(stream_id, None)
+        self.streams.pop(str(stream_id), None)
 
     def mark_synced(self) -> None:
         self.last_sync_at = datetime.now(timezone.utc)
