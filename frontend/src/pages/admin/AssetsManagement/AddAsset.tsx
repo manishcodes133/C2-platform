@@ -371,7 +371,7 @@ export default function AddAsset({
         columnGap: theme.spacing.md,
       }}
     >
-      <div style={{ fontSize: 18, fontWeight: 600 }}>Add New Asset</div>
+      {/* <div style={{ fontSize: 18, fontWeight: 600 }}>Add New Asset</div> */}
 
       <div
         style={{

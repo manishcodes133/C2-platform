@@ -66,7 +66,7 @@ const FloatingInput = ({
   const { theme } = useTheme();
 
   return (
-    <div style={{ position: "relative", width: "100%" }}>
+    <div style={{ position: "relative", width: "100%", minWidth: 0 }}>
       <label
         style={{
           position: "absolute",
@@ -90,6 +90,8 @@ const FloatingInput = ({
         onChange={onChange}
         style={{
           width: "100%",
+          minWidth: 0,
+          boxSizing: "border-box",
           padding: "16px 12px 6px 12px",
           border: `1px solid ${theme.colors.border}`,
           borderRadius: theme.radius.sm,
@@ -106,9 +108,19 @@ function AddZonePointRow({ onAdd }: { onAdd: (lat: number, lon: number) => Promi
   const [lon, setLon] = useState("");
   const [saving, setSaving] = useState(false);
   return (
-    <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
-      <input type="number" placeholder="Latitude" value={lat} onChange={(e) => setLat(e.target.value)} style={{ flex: 1, padding: "6px 8px", borderRadius: 4, border: "1px solid #444" }} />
-      <input type="number" placeholder="Longitude" value={lon} onChange={(e) => setLon(e.target.value)} style={{ flex: 1, padding: "6px 8px", borderRadius: 4, border: "1px solid #444" }} />
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr) auto",
+        gap: 8,
+        marginTop: 4,
+        width: "100%",
+        minWidth: 0,
+        alignItems: "center",
+      }}
+    >
+      <input type="number" placeholder="Latitude" value={lat} onChange={(e) => setLat(e.target.value)} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", padding: "6px 8px", borderRadius: 4, border: "1px solid #444" }} />
+      <input type="number" placeholder="Longitude" value={lon} onChange={(e) => setLon(e.target.value)} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", padding: "6px 8px", borderRadius: 4, border: "1px solid #444" }} />
       <button
         type="button"
         disabled={saving}
@@ -1355,6 +1367,8 @@ const handleFlyToLocation = (
 
       setFieldErrors({});
 
+      setIsAddModalOpen(false);
+
       await loadAssets();
     } catch (err: any) {
       const detail = err?.response?.data?.detail;
@@ -2530,31 +2544,374 @@ const handleFlyToLocation = (
   };
 
   return (
-    <AppLayout>
+    <>
+      <style>{`
+        @media (max-width: 1100px) {
+          .asset-management-layout {
+            grid-template-columns: minmax(0, 1fr) !important;
+          }
+          .asset-management-side-panel {
+            position: static !important;
+          }
+        }
+        .asset-management-main-column {
+          width: 100%;
+          min-width: 0;
+          min-height: calc(100vh - 190px);
+        }
+        .asset-management-main-column > .asset-management-table-card {
+          flex: 1 1 auto;
+          min-height: 0;
+        }
+        .asset-management-modal-form > div {
+          min-width: 0;
+        }
+        .asset-management-modal-form > div[style*="border"] {
+          box-shadow: none !important;
+        }
+        .asset-management-modal-form > div:first-child {
+          border-radius: 12px !important;
+        }
+        .asset-management-side-panel {
+          width: 100%;
+          max-width: 100%;
+          align-self: stretch;
+        }
+        .asset-management-side-panel > div:first-child {
+          width: 100%;
+        }
+        .asset-management-toolbar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 14px;
+          flex-wrap: wrap;
+          padding: 12px 14px;
+          border: 1px solid rgba(0, 214, 255, 0.16);
+          border-radius: 12px;
+          background: ${theme.colors.surface};
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+        }
+        .asset-management-toolbar-title {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          min-width: 0;
+        }
+        .asset-management-add-button {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          min-height: 38px;
+          padding: 8px 15px;
+          border: 1px solid rgba(0, 214, 255, 0.45);
+          border-radius: 9px;
+          background: ${theme.colors.primary};
+          color: ${theme.colors.textPrimary};
+          font-weight: 800;
+          font-size: 13px;
+          cursor: pointer;
+          box-shadow: 0 6px 18px rgba(0, 190, 255, 0.2);
+          transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        .asset-management-add-button:hover {
+          transform: translateY(-1px);
+          box-shadow: 0 9px 22px rgba(0, 190, 255, 0.28);
+        }
+        .asset-management-table-card {
+          min-width: 0;
+          width: 100%;
+          min-height: 280px;
+          overflow: hidden;
+          border: 1px solid rgba(0, 214, 255, 0.13);
+          border-radius: 12px;
+          background: ${theme.colors.surface};
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+        }
+        .asset-management-modal-overlay {
+          position: fixed;
+          inset: 0;
+          z-index: 5000;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 24px;
+          box-sizing: border-box;
+          background: rgba(0, 0, 0, 0.42);
+          backdrop-filter: blur(7px);
+          -webkit-backdrop-filter: blur(7px);
+          overflow: auto;
+          animation: assetModalFadeIn 0.16s ease-out;
+        }
+        .asset-management-add-modal {
+          width: min(1180px, calc(100vw - 48px));
+          max-width: 100%;
+          max-height: calc(100vh - 48px);
+          min-width: 0;
+          min-height: 0;
+          display: flex;
+          flex-direction: column;
+          overflow: hidden;
+          border: 1px solid rgba(0, 214, 255, 0.28);
+          border-radius: 16px;
+          background: ${theme.colors.surface};
+          box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45), 0 0 35px rgba(0, 210, 255, 0.08);
+          animation: assetModalSlideIn 0.18s ease-out;
+        }
+        .asset-management-modal-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 14px 18px;
+          border-bottom: 1px solid ${theme.colors.border};
+          background: ${theme.colors.surfaceAlt};
+          flex: 0 0 auto;
+        }
+        .asset-management-modal-body {
+          min-width: 0;
+          min-height: 0;
+          overflow-y: auto;
+          overflow-x: hidden;
+          padding: 16px;
+        }
+        .asset-management-modal-content-grid {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+          gap: 16px;
+          align-items: start;
+          min-width: 0;
+        }
+        .asset-management-modal-form {
+          min-width: 0;
+        }
+        .asset-management-modal-location {
+          position: sticky;
+          top: 0;
+          min-width: 0;
+          width: 100%;
+          padding: 10px;
+          box-sizing: border-box;
+          border: 1px solid rgba(0, 214, 255, 0.18);
+          border-radius: 12px;
+          background: ${theme.colors.surfaceAlt};
+          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.20);
+        }
+        .asset-management-modal-location .leaflet-container {
+          width: 100% !important;
+          min-height: 360px;
+        }
+        .asset-management-modal-location-title {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          margin-bottom: 8px;
+          color: ${theme.colors.textPrimary};
+          font-size: 12px;
+          font-weight: 800;
+        }
+        .asset-management-modal-coordinates {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 8px;
+          margin-top: 8px;
+        }
+        .asset-management-modal-coordinate {
+          min-width: 0;
+          padding: 8px 9px;
+          border: 1px solid ${theme.colors.border};
+          border-radius: 8px;
+          background: ${theme.colors.surface};
+        }
+        .asset-management-modal-coordinate-label {
+          display: block;
+          margin-bottom: 3px;
+          font-size: 9px;
+          color: ${theme.colors.textSecondary};
+          text-transform: uppercase;
+          letter-spacing: 0.04em;
+        }
+        .asset-management-modal-coordinate-value {
+          display: block;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          font-size: 11px;
+          color: ${theme.colors.textPrimary};
+          font-weight: 700;
+        }
+        .asset-management-modal-close {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 32px;
+          height: 32px;
+          border: 1px solid ${theme.colors.border};
+          border-radius: 8px;
+          background: ${theme.colors.surface};
+          color: ${theme.colors.textSecondary};
+          cursor: pointer;
+          flex: 0 0 auto;
+        }
+        .asset-management-modal-close:hover {
+          color: ${theme.colors.textPrimary};
+          background: ${theme.colors.surfaceAlt};
+        }
+        .asset-management-table-card table thead,
+        .asset-management-table-card table thead tr,
+        .asset-management-table-card table thead th {
+          background: ${theme.colors.surfaceAlt} !important;
+          color: ${theme.colors.textPrimary} !important;
+          border-color: ${theme.colors.border} !important;
+        }
+        .asset-management-table-card table tbody tr {
+          background: ${theme.colors.surface} !important;
+          color: ${theme.colors.textPrimary} !important;
+        }
+        .asset-management-table-card table tbody tr:hover {
+          background: ${theme.colors.surfaceAlt} !important;
+        }
+        .asset-management-add-button {
+          background: ${theme.colors.primary} !important;
+          color: ${theme.colors.textPrimary} !important;
+          border-color: ${theme.colors.border} !important;
+        }
+        .asset-management-config-actions {
+          margin-top: 14px;
+          padding: 12px;
+          border: 1px solid ${theme.colors.border};
+          border-radius: 12px;
+          background: ${theme.colors.surfaceAlt};
+          display: grid;
+          gap: 9px;
+        }
+        .asset-management-config-actions-title {
+          font-size: 12px;
+          font-weight: 800;
+          color: ${theme.colors.textPrimary};
+        }
+        .asset-management-config-actions-subtitle {
+          margin-top: 2px;
+          font-size: 10px;
+          color: ${theme.colors.textSecondary};
+        }
+        .asset-management-config-actions-row {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+        .asset-management-config-action-button {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 7px;
+          min-height: 36px;
+          padding: 8px 12px;
+          border: 1px solid ${theme.colors.border};
+          border-radius: 8px;
+          background: ${theme.colors.surface};
+          color: ${theme.colors.textPrimary};
+          font-size: 12px;
+          font-weight: 700;
+          cursor: pointer;
+          transition: transform 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+        }
+        .asset-management-config-action-button:hover:not(:disabled) {
+          transform: translateY(-1px);
+          background: ${theme.colors.surfaceAlt};
+        }
+        .asset-management-config-action-button.primary {
+          background: ${theme.colors.primary};
+          color: ${theme.colors.textPrimary};
+        }
+        .asset-management-config-action-button:disabled {
+          cursor: not-allowed;
+          opacity: 0.45;
+        }
+
+        @keyframes assetModalFadeIn {
+          from { opacity: 0; }
+          to { opacity: 1; }
+        }
+        @keyframes assetModalSlideIn {
+          from { opacity: 0; transform: translateY(10px) scale(0.99); }
+          to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @media (max-width: 1100px) {
+          .asset-management-layout {
+            grid-template-columns: minmax(0, 1fr) !important;
+          }
+          .asset-management-side-panel {
+            position: static !important;
+          }
+        }
+        @media (max-width: 640px) {
+          .asset-management-layout {
+            gap: 14px !important;
+          }
+          .asset-management-two-col {
+            grid-template-columns: minmax(0, 1fr) !important;
+          }
+          .asset-management-toolbar {
+            padding: 10px;
+          }
+          .asset-management-add-button {
+            width: 100%;
+          }
+          .asset-management-modal-overlay {
+            padding: 10px;
+          }
+          .asset-management-add-modal {
+            width: 100%;
+            max-height: calc(100vh - 20px);
+            border-radius: 12px;
+          }
+          .asset-management-modal-body {
+            padding: 12px;
+          }
+          .asset-management-modal-content-grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+          .asset-management-modal-location {
+            position: static;
+          }
+          .asset-management-modal-coordinates {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+        }
+      `}</style>
+      <AppLayout>
       <PageContainer title="Asset Management">
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: assetType === "CAMERA" ? "1fr" : "minmax(0, 2fr) minmax(420px, 1fr)",
-            gap: assetType === "CAMERA" ? 0 : 24,
+            gridTemplateColumns: "minmax(0, 1fr)",
+            gap: 14,
             width: "100%",
+            maxWidth: "100%",
+            minWidth: 0,
             alignItems: "start",
+            boxSizing: "border-box",
           }}
+          className="asset-management-layout"
         >
           <div
+            className="asset-management-main-column"
             style={{
               display: "flex",
               flexDirection: "column",
-              gap: 20,
+              gap: 14,
               minWidth: 0,
+              width: "100%",
             }}
           >
             <div
               style={{
                 display: "flex",
-                justifyContent: "space-between",
                 alignItems: "center",
-                flexWrap: "wrap",
+                minWidth: 0,
               }}
             >
               <select
@@ -2570,7 +2927,9 @@ const handleFlyToLocation = (
                   background: theme.colors.surface,
                   color: theme.colors.textPrimary,
                   fontFamily: theme.typography.fontFamily,
-                  minWidth: 240,
+                  minWidth: 220,
+                  maxWidth: "100%",
+                  boxSizing: "border-box",
                 }}
               >
                 {ASSET_TYPE_OPTIONS.map((typeOption) => (
@@ -2607,8 +2966,106 @@ const handleFlyToLocation = (
                       gap: theme.spacing.lg,
                     }}
                   >
-                    {/* ================= ADD FORM ================= */}
-                    <AddAsset
+                    {/* ================= ADD ASSET TOOLBAR ================= */}
+                    <div className="asset-management-toolbar">
+                      <div className="asset-management-toolbar-title">
+                        <div
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: "50%",
+                            background: theme.colors.primary,
+                            boxShadow: `0 0 12px ${theme.colors.primary}`,
+                            flex: "0 0 auto",
+                          }}
+                        />
+                        <div style={{ minWidth: 0 }}>
+                          <div
+                            style={{
+                              fontSize: 15,
+                              fontWeight: 800,
+                              color: theme.colors.textPrimary,
+                            }}
+                          >
+                            {ASSET_TYPE_OPTIONS.find((item) => item.value === assetType)?.label ?? assetType}
+                          </div>
+                          <div
+                            style={{
+                              marginTop: 2,
+                              fontSize: 11,
+                              color: theme.colors.textSecondary,
+                            }}
+                          >
+                            Manage existing assets or add a new {assetType.toLowerCase().replace(/_/g, " ")}.
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="asset-management-add-button"
+                        onClick={openAddModal}
+                        disabled={creating}
+                        title="Add a new asset"
+                      >
+                        <Plus size={16} strokeWidth={2.5} />
+                        Add New Asset
+                      </button>
+                    </div>
+
+                    {/* ================= ADD ASSET MODAL ================= */}
+                    {isAddModalOpen && (
+                      <div
+                        className="asset-management-modal-overlay"
+                        onMouseDown={(e) => {
+                          if (e.target === e.currentTarget) closeAddModal();
+                        }}
+                      >
+                        <div
+                          className="asset-management-add-modal"
+                          role="dialog"
+                          aria-modal="true"
+                          aria-label="Add New Asset"
+                          onMouseDown={(e) => e.stopPropagation()}
+                        >
+                          <div className="asset-management-modal-header">
+                            <div style={{ minWidth: 0 }}>
+                              <div
+                                style={{
+                                  fontSize: 16,
+                                  fontWeight: 800,
+                                  color: theme.colors.textPrimary,
+                                }}
+                              >
+                                Add New Asset
+                              </div>
+                              <div
+                                style={{
+                                  marginTop: 3,
+                                  fontSize: 11,
+                                  color: theme.colors.textSecondary,
+                                }}
+                              >
+                                {ASSET_TYPE_OPTIONS.find((item) => item.value === assetType)?.label ?? assetType} configuration
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              className="asset-management-modal-close"
+                              onClick={closeAddModal}
+                              disabled={creating}
+                              aria-label="Close add asset form"
+                              title={creating ? "Saving asset..." : "Close"}
+                            >
+                              <X size={18} />
+                            </button>
+                          </div>
+
+                          <div className="asset-management-modal-body">
+                            <div className="asset-management-modal-content-grid">
+                              <div className="asset-management-modal-form">
+                            <AddAsset
                       assetType={assetType}
                       creating={creating}
                       fieldErrors={fieldErrors}
@@ -2724,8 +3181,193 @@ const handleFlyToLocation = (
                       onCreate={handleCreateAsset}
                     />
 
-                    {/* ================= TABLE ================= */}
-                    <AssetTable
+                    {isElectricFenceSelected && (
+                      <div className="asset-management-config-actions">
+                        <div>
+                          <div className="asset-management-config-actions-title">Electric Fence Path Configuration</div>
+                          <div className="asset-management-config-actions-subtitle">
+                            Upload a fence path or manage the path points for the selected fence device.
+                          </div>
+                        </div>
+                        <input
+                          ref={fencePathFileInputRef}
+                          type="file"
+                          accept=".csv,.xlsx,.xls"
+                          style={{ display: "none" }}
+                          onChange={handleFencePathFileSelected}
+                        />
+                        <div className="asset-management-config-actions-row">
+                          <button
+                            type="button"
+                            className="asset-management-config-action-button"
+                            onClick={() => fencePathFileInputRef.current?.click()}
+                            disabled={uploadingPaths}
+                          >
+                            <Upload size={14} />
+                            {uploadingPaths ? "Uploading..." : "Upload Fence Paths"}
+                          </button>
+                          <button
+                            type="button"
+                            className="asset-management-config-action-button"
+                            onClick={() => openPathModal("view")}
+                            disabled={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId]}
+                          >
+                            <Eye size={14} /> View Path
+                          </button>
+                          <button
+                            type="button"
+                            className="asset-management-config-action-button primary"
+                            onClick={() => openPathModal("edit")}
+                            disabled={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId]}
+                          >
+                            <Pencil size={14} /> Edit Path
+                          </button>
+                          <button
+                            type="button"
+                            className="asset-management-config-action-button"
+                            onClick={openCreatePathModal}
+                            disabled={!selectedFenceAssetId || !!fencePathsByAssetId[selectedFenceAssetId]}
+                          >
+                            <Plus size={14} /> Create Path
+                          </button>
+                        </div>
+                        {pathUploadMessage && (
+                          <div className="asset-management-config-actions-subtitle">{pathUploadMessage}</div>
+                        )}
+                      </div>
+                    )}
+
+                    {isPidsSelected && (
+                      <div className="asset-management-config-actions">
+                        <div>
+                          <div className="asset-management-config-actions-title">PIDS Zone Configuration</div>
+                          <div className="asset-management-config-actions-subtitle">
+                            Upload PIDS zones or manage zones for the selected PIDS device.
+                          </div>
+                        </div>
+                        <input
+                          ref={pidsZonesFileInputRef}
+                          type="file"
+                          accept=".csv,.xlsx,.xls"
+                          style={{ display: "none" }}
+                          onChange={handlePidsZonesFileSelected}
+                        />
+                        <div className="asset-management-config-actions-row">
+                          <button
+                            type="button"
+                            className="asset-management-config-action-button"
+                            onClick={() => pidsZonesFileInputRef.current?.click()}
+                            disabled={uploadingPidsZones}
+                          >
+                            <Upload size={14} />
+                            {uploadingPidsZones ? "Uploading..." : "Upload PIDS Zones"}
+                          </button>
+                          <button
+                            type="button"
+                            className="asset-management-config-action-button"
+                            onClick={() => openZoneModal("view")}
+                            disabled={!selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0}
+                          >
+                            <Eye size={14} /> View Zones
+                          </button>
+                          <button
+                            type="button"
+                            className="asset-management-config-action-button primary"
+                            onClick={() => openZoneModal("edit")}
+                            disabled={!selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0}
+                          >
+                            <Pencil size={14} /> Edit Zones
+                          </button>
+                          <button
+                            type="button"
+                            className="asset-management-config-action-button"
+                            onClick={() => setCreateZoneModalOpen(true)}
+                            disabled={!selectedPidsAssetId}
+                          >
+                            <Plus size={14} /> Create Zone
+                          </button>
+                        </div>
+                        {pidsZonesUploadMessage && (
+                          <div className="asset-management-config-actions-subtitle">{pidsZonesUploadMessage}</div>
+                        )}
+                      </div>
+                    )}
+                              </div>
+
+                              {assetType !== "CAMERA" && (
+                                <div className="asset-management-modal-location">
+                                  {/* <div className="asset-management-modal-location-title">
+                                
+                                  </div> */}
+                                  <LocationPicker
+                                    latitude={latitude === "" ? null : Number(latitude)}
+                                    longitude={longitude === "" ? null : Number(longitude)}
+                                    theme={theme}
+                                    onLocationChange={(lat, lng) => {
+                                      if (lat !== null && lat !== undefined) {
+                                        setLatitude(lat.toString());
+                                      }
+                                      if (lng !== null && lng !== undefined) {
+                                        setLongitude(lng.toString());
+                                      }
+                                    }}
+                                  />
+                                  <div className="asset-management-modal-coordinates">
+                                    <div className="asset-management-modal-coordinate">
+                                      <span className="asset-management-modal-coordinate-label">Latitude</span>
+                                      <span className="asset-management-modal-coordinate-value">
+                                        {latitude || "Not selected"}
+                                      </span>
+                                    </div>
+                                    <div className="asset-management-modal-coordinate">
+                                      <span className="asset-management-modal-coordinate-label">Longitude</span>
+                                      <span className="asset-management-modal-coordinate-value">
+                                        {longitude || "Not selected"}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* ================= ASSET LIST ================= */}
+                    <div className="asset-management-table-card">
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 10,
+                          padding: "11px 14px",
+                          borderBottom: `1px solid ${theme.colors.border}`,
+                        }}
+                      >
+                        <div>
+                          <div
+                            style={{
+                              fontSize: 14,
+                              fontWeight: 800,
+                              color: theme.colors.textPrimary,
+                            }}
+                          >
+                            Asset List
+                          </div>
+                          <div
+                            style={{
+                              marginTop: 2,
+                              fontSize: 11,
+                              color: theme.colors.textSecondary,
+                            }}
+                          >
+                            {filteredAssets.length} {filteredAssets.length === 1 ? "asset" : "assets"} configured
+                          </div>
+                        </div>
+                      </div>
+                      <AssetTable
                       filteredAssets={filteredAssets}
                       assetType={assetType}
                       loading={loading}
@@ -2741,7 +3383,8 @@ const handleFlyToLocation = (
                       onSelectFenceAsset={(id) => setSelectedFenceAssetId(id)}
                       onFlyToLocation={handleFlyToLocation}
                       onSelectPidsAsset={(id) => setSelectedPidsAssetId(id)}
-                    />
+                      />
+                    </div>
 
                     {/* ================= EDIT FORM ================= */}
 
@@ -3034,11 +3677,14 @@ const handleFlyToLocation = (
                         background: theme.colors.surface,
                         borderRadius: theme.radius.lg,
                         border: `1px solid ${theme.colors.border}`,
-                        width: "min(560px, 92vw)",
-                        maxHeight: "80vh",
+                        width: "min(640px, calc(100vw - 32px))",
+                        maxWidth: "calc(100vw - 32px)",
+                        maxHeight: "calc(100vh - 32px)",
+                        minHeight: 0,
                         display: "grid",
-                        gridTemplateRows: "auto 1fr auto",
+                        gridTemplateRows: "auto minmax(0, 1fr) auto",
                         overflow: "hidden",
+                        minWidth: 0,
                       }}
                     >
                       <div
@@ -3156,11 +3802,13 @@ const handleFlyToLocation = (
                                         );
                                     }}
                                     style={{
+                                      width: "100%",
+                                      minWidth: 0,
+                                      boxSizing: "border-box",
                                       padding: "6px 8px",
                                       borderRadius: 4,
                                       border: `1px solid ${theme.colors.border}`,
                                       background: theme.colors.surface,
-                                      width: "100%",
                                     }}
                                   />
                                   <input
@@ -3180,11 +3828,13 @@ const handleFlyToLocation = (
                                         );
                                     }}
                                     style={{
+                                      width: "100%",
+                                      minWidth: 0,
+                                      boxSizing: "border-box",
                                       padding: "6px 8px",
                                       borderRadius: 4,
                                       border: `1px solid ${theme.colors.border}`,
                                       background: theme.colors.surface,
-                                      width: "100%",
                                     }}
                                   />
                                   <button
@@ -3325,11 +3975,14 @@ const handleFlyToLocation = (
                         background: theme.colors.surface,
                         borderRadius: theme.radius.lg,
                         border: `1px solid ${theme.colors.border}`,
-                        width: "min(560px, 92vw)",
-                        maxHeight: "80vh",
+                        width: "min(640px, calc(100vw - 32px))",
+                        maxWidth: "calc(100vw - 32px)",
+                        maxHeight: "calc(100vh - 32px)",
+                        minHeight: 0,
                         display: "grid",
-                        gridTemplateRows: "auto 1fr auto",
+                        gridTemplateRows: "auto minmax(0, 1fr) auto",
                         overflow: "hidden",
+                        minWidth: 0,
                       }}
                     >
                       <div
@@ -3452,6 +4105,9 @@ const handleFlyToLocation = (
                                 )
                               }
                               style={{
+                                width: "100%",
+                                minWidth: 0,
+                                boxSizing: "border-box",
                                 padding: "8px 10px",
                                 borderRadius: 6,
                                 border: `1px solid ${theme.colors.border}`,
@@ -3470,6 +4126,9 @@ const handleFlyToLocation = (
                                 )
                               }
                               style={{
+                                width: "100%",
+                                minWidth: 0,
+                                boxSizing: "border-box",
                                 padding: "8px 10px",
                                 borderRadius: 6,
                                 border: `1px solid ${theme.colors.border}`,
@@ -3737,8 +4396,7 @@ const handleFlyToLocation = (
                 flexDirection: "column",
                 gap: 20,
                 minWidth: 0,
-                position: "sticky",
-                top: 20,
+                position: "relative",
               }}
             >
               <LocationPicker
@@ -3756,299 +4414,12 @@ const handleFlyToLocation = (
               />
             </div>
           )} */}
-          {!isElectricFenceSelected && !isPidsSelected && assetType !== "CAMERA" && (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 20,
-                minWidth: 0,
-                position: "sticky",
-                top: 20,
-              }}
-            >
-              <LocationPicker
-                latitude={selectedLatitude}
-                longitude={selectedLongitude}
-                theme={theme}
-                onLocationChange={(lat, lng) => {
-                  setLatitude(lat.toString());
-                  setLongitude(lng.toString());
-                }}
-              />
-            </div>
-          )}
 
-          {isElectricFenceSelected && (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 10,
-                minWidth: 0,
-                position: "sticky",
-                top: 20,
-              }}
-            >
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <input
-                  ref={fencePathFileInputRef}
-                  type="file"
-                  accept=".csv,.xlsx,.xls"
-                  style={{ display: "none" }}
-                  onChange={handleFencePathFileSelected}
-                />
-                <button
-                  type="button"
-                  onClick={() => fencePathFileInputRef.current?.click()}
-                  disabled={uploadingPaths}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    border: `1px solid ${theme.colors.border}`,
-                    borderRadius: theme.radius.md,
-                    background: theme.colors.surfaceAlt,
-                    color: theme.colors.textPrimary,
-                    padding: "8px 14px",
-                    cursor: uploadingPaths ? "not-allowed" : "pointer",
-                    fontWeight: 600,
-                    fontSize: 13,
-                    opacity: uploadingPaths ? 0.6 : 1,
-                  }}
-                >
-                  <Upload size={14} />
-                  {uploadingPaths ? "Uploading..." : "Upload Fence Paths"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openPathModal("view")}
-                  disabled={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId]}
-                  title={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId ?? ""] ? "Select a fence device from the table first" : "View fence path points"}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    border: `1px solid ${theme.colors.border}`,
-                    borderRadius: theme.radius.md,
-                    background: theme.colors.surfaceAlt,
-                    color: theme.colors.textPrimary,
-                    padding: "8px 14px",
-                    cursor: !selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId ?? ""] ? "not-allowed" : "pointer",
-                    fontWeight: 600,
-                    fontSize: 13,
-                    opacity: !selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId ?? ""] ? 0.5 : 1,
-                  }}
-                >
-                  <Eye size={14} />
-                  View Path
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openPathModal("edit")}
-                  disabled={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId]}
-                  title={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId ?? ""] ? "Select a fence device from the table first" : "Edit fence path points"}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    border: `1px solid ${theme.colors.border}`,
-                    borderRadius: theme.radius.md,
-                    background: theme.colors.primary,
-                    color: "#fff",
-                    padding: "8px 14px",
-                    cursor: !selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId ?? ""] ? "not-allowed" : "pointer",
-                    fontWeight: 600,
-                    fontSize: 13,
-                    opacity: !selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId ?? ""] ? 0.5 : 1,
-                  }}
-                >
-                  <Pencil size={14} />
-                  Edit Path
-                </button>
-                <button
-                  type="button"
-                  onClick={openCreatePathModal}
-                  disabled={!selectedFenceAssetId || !!fencePathsByAssetId[selectedFenceAssetId]}
-                  title={!selectedFenceAssetId ? "Select a fence device from the table first" : fencePathsByAssetId[selectedFenceAssetId] ? "This device already has a fence path" : "Create a new fence path for this device"}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    border: `1px solid ${theme.colors.border}`,
-                    borderRadius: theme.radius.md,
-                    background: theme.colors.surfaceAlt,
-                    color: theme.colors.textPrimary,
-                    padding: "8px 14px",
-                    cursor: !selectedFenceAssetId || !!fencePathsByAssetId[selectedFenceAssetId] ? "not-allowed" : "pointer",
-                    fontWeight: 600,
-                    fontSize: 13,
-                    opacity: !selectedFenceAssetId || !!fencePathsByAssetId[selectedFenceAssetId] ? 0.5 : 1,
-                  }}
-                >
-                  <Plus size={14} />
-                  Create Path
-                </button>
-              </div>
-              {pathUploadMessage && (
-                <div style={{ fontSize: 12, color: theme.colors.textSecondary }}>
-                  {pathUploadMessage}
-                </div>
-              )}
-              <LocationPicker
-                latitude={latitude}
-                longitude={longitude}
-                theme={theme}
-                onLocationChange={(lat, lng) => {
-                  setLatitude(lat.toString());
-                  setLongitude(lng.toString());
-                }}
-              />
-            </div>
-          )}
 
-          {isPidsSelected && (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 10,
-                minWidth: 0,
-                position: "sticky",
-                top: 20,
-              }}
-            >
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <input
-                  ref={pidsZonesFileInputRef}
-                  type="file"
-                  accept=".csv,.xlsx,.xls"
-                  style={{ display: "none" }}
-                  onChange={handlePidsZonesFileSelected}
-                />
-                <button
-                  type="button"
-                  onClick={() => pidsZonesFileInputRef.current?.click()}
-                  disabled={uploadingPidsZones}
-                  title="Upload PIDS zones file"
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    border: `1px solid ${theme.colors.border}`,
-                    borderRadius: theme.radius.md,
-                    background: theme.colors.surfaceAlt,
-                    color: theme.colors.textPrimary,
-                    padding: "8px 14px",
-                    cursor: uploadingPidsZones ? "not-allowed" : "pointer",
-                    fontWeight: 600,
-                    fontSize: 13,
-                    opacity: uploadingPidsZones ? 0.5 : 1,
-                  }}
-                >
-                  <Upload size={14} />
-                  {uploadingPidsZones ? "Uploading..." : "Upload PIDS Zones"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openZoneModal("view")}
-                  disabled={!selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0}
-                  title={
-                    !selectedPidsAssetId
-                      ? "Select a PIDS device from the table first"
-                      : (pidsZonesByAssetId[selectedPidsAssetId] ?? []).length === 0
-                        ? "This device has no zones yet"
-                        : "View zone points"
-                  }
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    border: `1px solid ${theme.colors.border}`,
-                    borderRadius: theme.radius.md,
-                    background: theme.colors.surfaceAlt,
-                    color: theme.colors.textPrimary,
-                    padding: "8px 14px",
-                    cursor: !selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0 ? "not-allowed" : "pointer",
-                    fontWeight: 600,
-                    fontSize: 13,
-                    opacity: !selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0 ? 0.5 : 1,
-                  }}
-                >
-                  <Eye size={14} />
-                  View Zones
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openZoneModal("edit")}
-                  disabled={!selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0}
-                  title={
-                    !selectedPidsAssetId
-                      ? "Select a PIDS device from the table first"
-                      : (pidsZonesByAssetId[selectedPidsAssetId] ?? []).length === 0
-                        ? "This device has no zones yet"
-                        : "Edit zone points"
-                  }
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    border: `1px solid ${theme.colors.border}`,
-                    borderRadius: theme.radius.md,
-                    background: theme.colors.primary,
-                    color: "#fff",
-                    padding: "8px 14px",
-                    cursor: !selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0 ? "not-allowed" : "pointer",
-                    fontWeight: 600,
-                    fontSize: 13,
-                    opacity: !selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0 ? 0.5 : 1,
-                  }}
-                >
-                  <Pencil size={14} />
-                  Edit Zones
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCreateZoneModalOpen(true)}
-                  disabled={!selectedPidsAssetId}
-                  title={!selectedPidsAssetId ? "Select a PIDS device from the table first" : "Create a new zone for this device"}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    border: `1px solid ${theme.colors.border}`,
-                    borderRadius: theme.radius.md,
-                    background: theme.colors.surfaceAlt,
-                    color: theme.colors.textPrimary,
-                    padding: "8px 14px",
-                    cursor: !selectedPidsAssetId ? "not-allowed" : "pointer",
-                    fontWeight: 600,
-                    fontSize: 13,
-                    opacity: !selectedPidsAssetId ? 0.5 : 1,
-                  }}
-                >
-                  <Plus size={14} />
-                  Create Zone
-                </button>
-              </div>
-              {pidsZonesUploadMessage && (
-                <div style={{ fontSize: 12, color: theme.colors.textSecondary }}>
-                  {pidsZonesUploadMessage}
-                </div>
-              )}
-              <LocationPicker
-                latitude={latitude}
-                longitude={longitude}
-                theme={theme}
-                onLocationChange={(lat, lng) => {
-                  setLatitude(lat.toString());
-                  setLongitude(lng.toString());
-                }}
-              />
-            </div>
-          )}
+          
         </div>
       </PageContainer>
-    </AppLayout>
+      </AppLayout>
+    </>
   );
 }
