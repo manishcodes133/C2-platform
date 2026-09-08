@@ -140,14 +140,6 @@ export default function App() {
             <Route path="/screen/threat" element={<ThreatScreen />} />
 
             {/* ── Full-screen modules (no AppLayout — self-contained) ── */}
-            <Route
-              path="/operator/jammer"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                  <JammerPage />
-                </ProtectedRoute>
-              }
-            />
 
             {/* ── Layout routes — AppLayout stays mounted, only content swaps ── */}
             <Route element={<AppLayoutRoute />}>
@@ -466,6 +458,14 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                     <AntiDronePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/jammer"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <JammerPage />
                   </ProtectedRoute>
                 }
               />

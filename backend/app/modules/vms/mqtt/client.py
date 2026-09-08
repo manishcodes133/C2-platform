@@ -32,7 +32,7 @@ class MQTTClient:
         username = self.config.username
         password = self.config.password
 
-        return aiomqtt.Client(
+        client = aiomqtt.Client(
             hostname=self.config.broker_host,
             port=self.config.broker_port,
             identifier=self.config.client_id,
@@ -40,6 +40,27 @@ class MQTTClient:
             username=username if username else None,
             password=password if password else None,
         )
+
+        for attr_name in (
+            "_on_socket_register_write",
+            "_on_socket_unregister_write",
+            "_on_socket_register_read",
+            "_on_socket_unregister_read",
+        ):
+            if hasattr(client, attr_name):
+                orig_cb = getattr(client, attr_name)
+
+                def _make_safe(cb):
+                    def _safe_wrapper(*args, **kwargs):
+                        try:
+                            return cb(*args, **kwargs)
+                        except (NotImplementedError, AttributeError, OSError):
+                            pass
+                    return _safe_wrapper
+
+                setattr(client, attr_name, _make_safe(orig_cb))
+
+        return client
 
     async def listen(self, topic: str) -> AsyncGenerator[aiomqtt.Message, None]:
         """
@@ -68,7 +89,7 @@ class MQTTClient:
                     async for message in client.messages:
                         yield message
 
-            except aiomqtt.MqttError as err:
+            except (aiomqtt.MqttError, OSError, TimeoutError) as err:
                 self._connected = False
                 self._client = None
                 logger.warning(
@@ -90,8 +111,14 @@ class MQTTClient:
             if not self.config.enabled:
                 break
 
-            await asyncio.sleep(reconnect_interval)
+            try:
+                await asyncio.sleep(reconnect_interval)
+            except asyncio.CancelledError:
+                self._connected = False
+                self._client = None
+                raise
             reconnect_interval = min(reconnect_interval * 2, max_interval)
 
         self._connected = False
         logger.info("MQTT listener connection loop exited.")
+

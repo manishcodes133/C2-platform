@@ -135,46 +135,9 @@ function DashboardSection({
   );
 }
 
-// ── Section title bar ─────────────────────────────────────────────────────────
-const SECTION_META: Record<NavSection, { title: string; subtitle: string; icon: string; color: string }> = {
-  "dashboard":        { title: "TACTICAL DASHBOARD",      subtitle: "Central EW Command Overview",          icon: "⊞", color: "#00d5ff" },
-  "jammer-control":   { title: "JAMMER CONTROL",          subtitle: "Electronic Warfare Operations",        icon: "⚡", color: "#ff8a00" },
-  "spectrum":         { title: "SPECTRUM ANALYZER",       subtitle: "Live RF Spectrum Intelligence",        icon: "〜", color: "#ff8a00" },
-  "threat-detection": { title: "THREAT DETECTION",        subtitle: "Aerial & RF Threat Tracking",          icon: "◎", color: "#ff3b3b" },
-  "signal-intel":     { title: "SIGNAL INTELLIGENCE",     subtitle: "SIGINT — RF Intercept & Analysis",     icon: "↑", color: "#a78bfa" },
-  "ew-operations":    { title: "EW OPERATIONS",           subtitle: "Advanced EW Modules — Full Suite",     icon: "🎯", color: "#ff3b3b" },
-  "settings":         { title: "SYSTEM SETTINGS",         subtitle: "EW Platform Configuration",           icon: "⚙", color: "#00ff88" },
-  "logs":             { title: "LOGS & REPORTS",          subtitle: "Mission Events & Analytics",           icon: "≡", color: "#00d5ff" },
-};
-
-function SectionTitleBar({ section }: { section: NavSection }) {
-  const { t } = useJammerTheme();
-  const meta = SECTION_META[section];
-  return (
-    <div style={{
-      display: "flex", alignItems: "center", gap: 12,
-      padding: "6px 14px", flexShrink: 0,
-      borderBottom: `1px solid ${t.border}`,
-      background: `${meta.color}06`,
-    }}>
-      <span style={{ fontSize: 16, color: meta.color }}>{meta.icon}</span>
-      <div>
-        <div style={{ fontSize: 11, fontWeight: 800, color: meta.color, letterSpacing: "2px" }}>{meta.title}</div>
-        <div style={{ fontSize: 8, color: t.muted, letterSpacing: "1px" }}>{meta.subtitle}</div>
-      </div>
-      <div style={{ flex: 1 }} />
-      <div style={{
-        fontSize: 8, color: meta.color, padding: "2px 8px", borderRadius: 4,
-        background: `${meta.color}12`, border: `1px solid ${meta.color}30`,
-        fontWeight: 700, letterSpacing: "1px",
-      }}>OPERATIONAL</div>
-    </div>
-  );
-}
-
 // ── Inner dashboard ───────────────────────────────────────────────────────────
 function DashboardInner() {
-  const { t, mode, toggle } = useJammerTheme();
+  const { t } = useJammerTheme();
   const { telemetry, connected } = useJammerWebSocket();
   const [activeSection, setActiveSection] = useState<NavSection>("dashboard");
   const [bands,         setBands]         = useState<FrequencyBand[]>([]);
@@ -228,7 +191,7 @@ function DashboardInner() {
     <div
       className="jammer-root"
       style={{
-        width: "100vw", height: "100vh",
+        width: "100%", height: "100%", flex: 1,
         background: t.bg,
         display: "flex", flexDirection: "column",
         overflow: "hidden",
@@ -240,22 +203,17 @@ function DashboardInner() {
       <JammerHeader
         telemetry={telemetry}
         connected={connected}
-        themeMode={mode}
-        onThemeToggle={toggle}
+        activeSection={activeSection}
+        onSelectSection={setActiveSection}
       />
 
       <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
-        <JammerSideNav active={activeSection} onSelect={setActiveSection} />
-
         {/* Main content area */}
         <main style={{
           flex: 1, display: "flex", flexDirection: "column",
           overflow: "hidden", background: t.bg,
           transition: "background 0.3s",
         }}>
-          {/* Section title bar */}
-          <SectionTitleBar section={activeSection} />
-
           {/* Action toast */}
           {actionMsg && (
             <div style={{

@@ -1,78 +1,13 @@
 /**
  * JammerHeader.tsx
- * Top command bar — fully dual-theme.
- *
- * Dark:  tactical military HUD — deep navy, cyan accents, neon glow
- * Light: aerospace defense console — white elevated bar, blue accents, soft shadows
- *
- * All colors come from JammerThemeContext tokens.
- * headerBg / chipBg / liveGreen* tokens drive the light-mode redesign.
- * NO hardcoded dark colors.
+ * Top command bar with integrated horizontal Jammer navigation.
  */
 
-import React, { useEffect, useState } from "react";
+import React from "react";
 import type { JammerTelemetry } from "../../hooks/jammer/useJammerWebSocket";
-import type { JammerThemeMode } from "../../context/JammerThemeContext";
 import { useJammerTheme } from "../../context/JammerThemeContext";
-
-// ── Status chip ───────────────────────────────────────────────────────────────
-function Chip({
-  label,
-  value,
-  valueColor,
-}: {
-  label: string;
-  value: string;
-  valueColor: string;
-}) {
-  const { t, mode } = useJammerTheme();
-  const [hovered, setHovered] = useState(false);
-
-  const bg = hovered && mode === "light"
-    ? "rgba(0, 157, 255, 0.05)"
-    : t.chipBg;
-
-  return (
-    <div
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{
-        display:       "flex",
-        flexDirection: "column",
-        alignItems:    "center",
-        gap:           1,
-        padding:       "4px 10px",
-        background:    bg,
-        border:        `1px solid ${t.chipBorder}`,
-        borderRadius:  5,
-        boxShadow:     t.chipShadow,
-        transition:    "background 0.2s, border-color 0.2s, box-shadow 0.2s",
-        cursor:        "default",
-        flexShrink:    0,
-      }}
-    >
-      <span style={{
-        fontSize:      8,
-        color:         t.chipMuted,
-        letterSpacing: "1.5px",
-        textTransform: "uppercase",
-        fontWeight:    600,
-        transition:    "color 0.3s",
-      }}>
-        {label}
-      </span>
-      <span style={{
-        fontSize:      11,
-        fontWeight:    700,
-        color:         valueColor,
-        letterSpacing: "0.5px",
-        transition:    "color 0.3s",
-      }}>
-        {value}
-      </span>
-    </div>
-  );
-}
+import type { NavSection } from "./JammerDashboard";
+import JammerSideNav from "./JammerSideNav";
 
 // ── Live / Offline indicator ──────────────────────────────────────────────────
 function LiveIndicator({ connected }: { connected: boolean }) {
@@ -99,6 +34,7 @@ function LiveIndicator({ connected }: { connected: boolean }) {
       fontWeight: 700,
       color:      textColor,
       transition: "color 0.3s",
+      flexShrink: 0,
     }}>
       <span style={{
         display:      "inline-block",
@@ -116,91 +52,29 @@ function LiveIndicator({ connected }: { connected: boolean }) {
   );
 }
 
-// ── Theme toggle button ───────────────────────────────────────────────────────
-function ThemeToggle({
-  themeMode,
-  onToggle,
-}: {
-  themeMode: JammerThemeMode;
-  onToggle: () => void;
-}) {
-  const { t } = useJammerTheme();
-  const [hovered, setHovered] = useState(false);
-
-  return (
-    <button
-      onClick={onToggle}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      title={`Switch to ${themeMode === "dark" ? "light" : "dark"} mode`}
-      style={{
-        width:      28,
-        height:     28,
-        borderRadius: 6,
-        border:     `1px solid ${t.chipBorder}`,
-        background: hovered ? t.chipBg : "transparent",
-        cursor:     "pointer",
-        display:    "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        color:      t.accent,
-        flexShrink: 0,
-        transition: "background 0.2s, border-color 0.2s",
-      }}
-    >
-      {themeMode === "dark"
-        ? (
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="12" cy="12" r="5" />
-            <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
-          </svg>
-        ) : (
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-          </svg>
-        )
-      }
-    </button>
-  );
-}
-
-// ── Uptime formatter ──────────────────────────────────────────────────────────
-function fmtUptime(s: number) {
-  const h   = Math.floor(s / 3600);
-  const m   = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
-}
-
 // ── JammerHeader ──────────────────────────────────────────────────────────────
 export default function JammerHeader({
   telemetry,
   connected,
-  themeMode,
-  onThemeToggle,
+  activeSection,
+  onSelectSection,
 }: {
-  telemetry:      JammerTelemetry | null;
-  connected:      boolean;
-  themeMode?:     JammerThemeMode;
-  onThemeToggle?: () => void;
+  telemetry?:     JammerTelemetry | null;
+  connected?:     boolean;
+  activeSection?: NavSection;
+  onSelectSection?: (s: NavSection) => void;
 }) {
-  const { t, mode } = useJammerTheme();
-  const [utc, setUtc] = useState(new Date().toUTCString().slice(0, -4));
-
-  useEffect(() => {
-    const tmr = setInterval(() => setUtc(new Date().toUTCString().slice(0, -4)), 1000);
-    return () => clearInterval(tmr);
-  }, []);
+  const { t } = useJammerTheme();
 
   return (
     <header style={{
-      height:       46,
+      height:       48,
       background:   t.headerBg,
       borderBottom: `1px solid ${t.headerBorder}`,
       display:      "flex",
       alignItems:   "center",
       padding:      "0 14px",
-      gap:          10,
+      gap:          12,
       flexShrink:   0,
       boxShadow:    t.headerShadow,
       transition:   "background 0.3s, border-color 0.3s, box-shadow 0.3s",
@@ -264,38 +138,19 @@ export default function JammerHeader({
       {/* ── Divider ──────────────────────────────────────────────────── */}
       <div style={{
         width:      1,
-        height:     30,
+        height:     28,
         background: t.headerDivider,
         flexShrink: 0,
         transition: "background 0.3s",
       }} />
 
-      {/* ── Status chips ─────────────────────────────────────────────── */}
-      <div style={{
-        display:  "flex",
-        gap:      6,
-        flex:     1,
-        flexWrap: "wrap",
-        minWidth: 0,
-      }}>
-        <Chip label="System"  value="OPERATIONAL"                                      valueColor={t.green}  />
-        <Chip label="Jammer"  value="ACTIVE"                                           valueColor={t.accent} />
-        <Chip label="Power"   value={`${telemetry?.power_output?.toFixed(1) ?? "—"}%`} valueColor={t.orange} />
-        <Chip label="Temp"    value={`${telemetry?.system_temp?.toFixed(1) ?? "—"}°C`} valueColor={t.accent} />
-        <Chip label="Uptime"  value={fmtUptime(telemetry?.uptime_seconds ?? 0)}        valueColor={t.accent} />
-        <Chip label="UTC"     value={utc}                                               valueColor={mode === "light" ? "#102132" : t.accent} />
-      </div>
+      {/* ── Horizontal Navigation Tabs ────────────────────────────────── */}
+      {activeSection && onSelectSection && (
+        <JammerSideNav active={activeSection} onSelect={onSelectSection} />
+      )}
 
       {/* ── Live indicator ───────────────────────────────────────────── */}
-      <LiveIndicator connected={connected} />
-
-      {/* ── Theme toggle ─────────────────────────────────────────────── */}
-      {onThemeToggle && (
-        <ThemeToggle
-          themeMode={themeMode ?? mode}
-          onToggle={onThemeToggle}
-        />
-      )}
+      {connected !== undefined && <LiveIndicator connected={connected} />}
     </header>
   );
 }
