@@ -143,12 +143,12 @@ const ASSET_ICON_COLOR_OVERRIDES_KEY =
 type Props = {
   assets?: AssetRecord[];
   alerts?: AlertRecord[];
-  // signals?: RFSignal[];
+  signals?: RFSignal[];
   tcpRecentMessages?: TcpClientStatus["recent_messages"];
   radarTracks?: (DroneTarget & { radarId?: string })[];
-  // heatCells?: HeatCell[];
+  heatCells?: HeatCell[];
   coveragePoints?: CoveragePoint[];
-  // triangulation?: TriangulationResult | null;
+  triangulation?: TriangulationResult | null;
   assetConnectionMode?: "none" | "mesh";
   mapHeight?: string;
   showOnlyDirectionFinders?: boolean;
@@ -314,11 +314,19 @@ function MapCenterController({
   return null;
 }
 
-function AutoPositionActiveAssets({ assets }: { assets: any[] }) {
+function AutoPositionActiveAssets({
+  assets,
+  disabled = false,
+}: {
+  assets: any[];
+  disabled?: boolean;
+}) {
   const map = useMap();
   const hasPositioned = useRef(false);
 
   useEffect(() => {
+    // A user-saved view always has priority over automatic asset positioning.
+    if (disabled) return;
     if (hasPositioned.current) return;
     if (!assets || assets.length === 0) return;
 
@@ -340,7 +348,7 @@ function AutoPositionActiveAssets({ assets }: { assets: any[] }) {
       const bounds = L.latLngBounds(activeAssets.map((a) => [Number(a.latitude), Number(a.longitude)]));
       map.fitBounds(bounds, { padding: [50, 50], maxZoom: 14, animate: true, duration: 1.5 });
     }
-  }, [map, assets]);
+  }, [map, assets, disabled]);
 
   return null;
 }
@@ -1566,6 +1574,7 @@ export default function MapView({
   filterProps,
   isDfIntelligence = false,
   selectedAssetId,
+  blinkingAssetId = null,
   isFullscreen = false,
 }: Props) {
 
@@ -3085,6 +3094,49 @@ export default function MapView({
     setAutoOfflineFallbackActive(false);
     setBaseMapId(nextBaseMapId);
   }, []);
+  const handleSaveCurrentView = useCallback(() => {
+    const map = mapRef.current;
+
+    // Capture the real Leaflet viewport at click-time so saving does not depend
+    // on moveend/zoomend having already updated React state.
+    if (map) {
+      const center = map.getCenter();
+      const zoom = map.getZoom();
+
+      if (
+        Number.isFinite(center.lat) &&
+        Number.isFinite(center.lng) &&
+        Number.isFinite(zoom)
+      ) {
+        const nextView: SavedMapView = {
+          center: [center.lat, center.lng],
+          zoom,
+        };
+
+        setCurrentView(nextView);
+        setSavedView(nextView);
+
+        // Persist immediately as well as through the savedView effect.
+        try {
+          localStorage.setItem(MAP_SAVED_VIEW_KEY, JSON.stringify(nextView));
+        } catch (error) {
+          console.warn("Unable to save map view", error);
+        }
+        return;
+      }
+    }
+
+    // Fallback for the brief interval before mapRef is available.
+    if (currentView) {
+      setSavedView(currentView);
+      try {
+        localStorage.setItem(MAP_SAVED_VIEW_KEY, JSON.stringify(currentView));
+      } catch (error) {
+        console.warn("Unable to save map view", error);
+      }
+    }
+  }, [currentView]);
+
   const handleResetView = useCallback(() => {
     setResetCounter((current) => current + 1);
   }, []);
@@ -3671,11 +3723,11 @@ export default function MapView({
           filterProps={filterProps}
         />
 
-        <AutoPositionActiveAssets assets={visibleAssets} />
+        <AutoPositionActiveAssets assets={visibleAssets} disabled={hasSavedView} />
         <MapFlyTo location={focusLocation} />
 
         <RFHeatmap
-          points={heatPoints}
+          points={showTriangulationOverlay ? heatPoints : []}
         />
         <MapCenterController
           center={mapCenter}
@@ -4687,6 +4739,7 @@ export default function MapView({
         </Pane>
 
         {showSignals &&
+          showTriangulationOverlay &&
           showHeatOverlay &&
           heatCells.map((cell, index) => (
             <CircleMarker
@@ -5249,7 +5302,7 @@ export default function MapView({
             </Polygon>
           ))}
           {/* ── ELECTRIC FENCE PATH LINES ── */}
-        ` {fencePaths &&
+          {fencePaths &&
             fencePaths.map((fp) => {
               const isAlarm = fp.state === "alarm";
               const isSelected = selectedAssetId === fp.assetId;
@@ -5262,8 +5315,8 @@ export default function MapView({
                     : fp.state === "offline" ? "#334155"
                       : "#64748b"; // disarmed (fence off) - dark grey
   
-              const color = shouldBlink && !fenceBlinkTick ? "#7f1d1d" : baseColor;
-              const opacity = shouldBlink && !fenceBlinkTick ? 0.35 : 1;
+              const color = shouldBlink && !blinkOn ? "#7f1d1d" : baseColor;
+              const opacity = shouldBlink && !blinkOn ? 0.35 : 1;
   
               return (
                 <Polyline
@@ -5284,7 +5337,7 @@ export default function MapView({
                   </Popup>
                 </Polyline>
               );
-            })}`
+            })}
 
         {/* ── RADAR TRACKS (live drone positions from multi-radar) ── */}
         {(() => {
@@ -5667,7 +5720,7 @@ export default function MapView({
             {
               icon: Save,
               title: "Save View",
-              onClick: () => currentView && setSavedView(currentView),
+              onClick: handleSaveCurrentView,
               active: !!savedView,
             },
             {
@@ -6678,12 +6731,7 @@ export default function MapView({
           typeof navigator !== "undefined" ? navigator.onLine : false
         }
         currentViewAvailable={Boolean(currentView)}
-        onSaveCurrentView={() => {
-          if (!currentView) {
-            return;
-          }
-          setSavedView(currentView);
-        }}
+        onSaveCurrentView={handleSaveCurrentView}
         hasSavedView={Boolean(savedView)}
         onResetView={handleResetView}
         showAssets={showAssets}
