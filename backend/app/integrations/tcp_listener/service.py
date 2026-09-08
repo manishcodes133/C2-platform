@@ -50,6 +50,7 @@ class TcpListenerService:
         self._client_last_error: str | None = None
         self._client_messages_received = 0
         self._client_messages_rejected = 0
+        self._active_asset_ids: set[str] = set()
 
     async def start(self) -> None:
         if not self.enabled:
@@ -232,38 +233,44 @@ class TcpListenerService:
 
 
     
-    async def set_df_status(self, system_id: str, status: str):
-        canonical_sys_id, technical_node_id = await resolve_df_asset_identity_async(system_id)
-        async with AsyncSessionLocal() as db:
-            asset_id = await db.scalar(
-                select(Asset.id).where(Asset.name == canonical_sys_id)
-            )
+    async def set_df_status(self, system_id: str, status: str, asset_id: Any = None):
+        target_asset_id = asset_id
+        if not target_asset_id:
+            from app.services.df_resolver import df_resolver
+            resolved = await df_resolver.resolve_async(system_id)
+            if resolved and resolved.is_found and resolved.asset_id:
+                target_asset_id = resolved.asset_id
 
-            if not asset_id and technical_node_id:
-                asset_id = await db.scalar(
-                    select(DirectionFinderProfile.asset_id).where(
-                        DirectionFinderProfile.network_node_id == technical_node_id
-                    )
-                )
-
-            if not asset_id:
-                asset_id = await db.scalar(
+        if not target_asset_id:
+            async with AsyncSessionLocal() as db:
+                target_asset_id = await db.scalar(
                     select(Asset.id).where(Asset.name == system_id)
                 )
+                if not target_asset_id:
+                    target_asset_id = await db.scalar(
+                        select(DirectionFinderProfile.asset_id).where(
+                            DirectionFinderProfile.network_node_id == system_id
+                        )
+                    )
 
-            if not asset_id:
-                print(f"No asset mapped to {system_id}")
-                return
+        if not target_asset_id:
+            return
 
+        aid_str = str(target_asset_id)
+        if status == "ACTIVE" and aid_str in self._active_asset_ids:
+            return
+
+        async with AsyncSessionLocal() as db:
             await db.execute(
                 update(Asset)
-                .where(Asset.id == asset_id)
+                .where(Asset.id == target_asset_id)
                 .values(status=status)
             )
-
             await db.commit()
+            if status == "ACTIVE":
+                self._active_asset_ids.add(aid_str)
 
-            print(f"{canonical_sys_id} ({system_id}) -> {status}.*****************")
+            print(f"[DF STATUS] {system_id} -> {status}")
 
 
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:

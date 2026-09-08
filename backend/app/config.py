@@ -107,6 +107,11 @@ class Settings(BaseSettings):
     TCP_LISTENER_MAX_LINE_BYTES: int = 16384
     TCP_LISTENER_ENABLED: bool = True
 
+    # ── Direction Finder Resolver Cache ──────────────────────────────────
+    DF_ASSET_CACHE_TTL_SECONDS: int = 300
+    DF_ASSET_NEGATIVE_CACHE_TTL_SECONDS: int = 30
+    DF_ASSET_CACHE_MAX_SIZE: int = 10000
+
     # ── CRFS ──────────────────────────────────────────────────────────────
     CRFS_ENABLED: bool = False
     CRFS_HOST: str = "0.0.0.0"
