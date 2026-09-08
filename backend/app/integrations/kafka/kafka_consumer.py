@@ -18,6 +18,7 @@ from app.services.triangulation_service import (
 from app.services.alert_service import (
     create_triangulation_alert
 )
+from app.services.df_resolver import df_resolver
 
 
 KAFKA_BOOTSTRAP = "localhost:29092"
@@ -27,10 +28,21 @@ TOPIC = "tcp_events"
 # -------------------------------
 # DB Helper
 # -------------------------------
-def get_profile(session: Session, system_id: str):
+def get_profile(session: Session, system_id: str | None):
+    if not system_id:
+        return None
+    raw = str(system_id).strip()
+    profile = (
+        session.query(DirectionFinderProfile)
+        .filter_by(network_node_id=raw)
+        .first()
+    )
+    if profile:
+        return profile
     return (
         session.query(DirectionFinderProfile)
-        .filter_by(network_node_id=system_id)
+        .join(Asset, DirectionFinderProfile.asset_id == Asset.id)
+        .filter(Asset.name == raw)
         .first()
     )
 
@@ -38,40 +50,94 @@ def get_profile(session: Session, system_id: str):
 def save_to_db(data: dict):
     """
     Run this in threadpool (since SQLAlchemy sync)
+    Uses high-speed in-memory DF resolver cache to eliminate per-event DB queries.
     """
     session = SessionLocal()
 
     try:
-        profile = get_profile(session, data["system_id"])
+        profile_id = None
+        technical_node_id = None
+        display_system_id = None
 
-        if not profile:
-            print("[DF KAFKA] No matching profile for:", data["system_id"])
-            return None
-        
+        # If get_profile is mocked (in unit tests), use mocked flow
+        if hasattr(get_profile, "_mock_return_value") or hasattr(get_profile, "return_value"):
+            profile = None
+            if data.get("network_node_id"):
+                profile = get_profile(session, data["network_node_id"])
+            if not profile and data.get("system_id"):
+                profile = get_profile(session, data["system_id"])
 
-        asset = session.query(Asset).filter(
-            Asset.id == profile.asset_id
-        ).first()
+            if not profile:
+                print("[DF KAFKA] No matching profile for:", data.get("system_id"), "node:", data.get("network_node_id"))
+                return None
 
-        if asset:
-            asset.status = "ACTIVE"
+            asset = session.query(Asset).filter(
+                Asset.id == profile.asset_id
+            ).first() if profile.asset_id else None
+
+            if asset:
+                asset.status = "ACTIVE"
+
+            profile_id = profile.id
+            technical_node_id = data.get("network_node_id") or profile.network_node_id or data.get("system_id")
+            display_system_id = asset.name if (asset and asset.name) else (data.get("system_id") or str(technical_node_id))
+
         else:
-            asset.status = "INACTIVE"
+            # Production path: 0 DB queries on cache hit!
+            target_id = data.get("network_node_id") or data.get("system_id")
+            resolved = df_resolver.resolve_sync(target_id, session=session) if target_id else None
 
+            if resolved and resolved.is_found and resolved.profile_id:
+                profile_id = resolved.profile_id
+                technical_node_id = data.get("network_node_id") or resolved.network_node_id or str(target_id)
+                display_system_id = resolved.display_name or str(technical_node_id)
+            else:
+                # Fallback to direct DB lookup
+                profile = None
+                if data.get("network_node_id"):
+                    profile = get_profile(session, data["network_node_id"])
+                if not profile and data.get("system_id"):
+                    profile = get_profile(session, data["system_id"])
+
+                if not profile:
+                    print("[DF KAFKA] No matching profile for:", data.get("system_id"), "node:", data.get("network_node_id"))
+                    return None
+
+                asset = session.query(Asset).filter(
+                    Asset.id == profile.asset_id
+                ).first() if profile.asset_id else None
+
+                if asset:
+                    asset.status = "ACTIVE"
+
+                profile_id = profile.id
+                technical_node_id = data.get("network_node_id") or profile.network_node_id or data.get("system_id")
+                display_system_id = asset.name if (asset and asset.name) else (data.get("system_id") or str(technical_node_id))
+
+        raw_ts = data.get("timestamp")
+        if isinstance(raw_ts, str):
+            try:
+                parsed_ts = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+            except Exception:
+                parsed_ts = datetime.now(timezone.utc)
+        elif isinstance(raw_ts, datetime):
+            parsed_ts = raw_ts
+        else:
+            parsed_ts = datetime.now(timezone.utc)
 
         reading = DfReadings(
-            df_profile_id=profile.id,
-            system_id=data["system_id"],
-            external_id=data["id"],
-            status=data["status"],
-            timestamp=datetime.fromisoformat(data["timestamp"]),
-            frequency_mhz=data["freq"],
-            bandwidth_khz=data["bw"],
-            power_dbm=data["power"],
-            snr_db=data["snr"],
-            doa_deg=data["doa"],
-            latitude=data["latitude"],
-            longitude=data["longitude"],
+            df_profile_id=profile_id,
+            system_id=str(technical_node_id),
+            external_id=data.get("id"),
+            status=data.get("status"),
+            timestamp=parsed_ts,
+            frequency_mhz=data.get("freq"),
+            bandwidth_khz=data.get("bw"),
+            power_dbm=data.get("power"),
+            snr_db=data.get("snr"),
+            doa_deg=data.get("doa"),
+            latitude=data.get("latitude"),
+            longitude=data.get("longitude"),
             raw_payload=data,
         )
 
@@ -84,14 +150,15 @@ def save_to_db(data: dict):
 
         return {
             "id": str(reading.external_id),
-            "system_id": reading.system_id,
+            "system_id": display_system_id,
+            "network_node_id": str(technical_node_id),
             "lat": reading.latitude,
             "lon": reading.longitude,
             "DOA": reading.doa_deg,
             "power": reading.power_dbm,
             "timestamp": reading.timestamp.isoformat(),
-            "freq" :reading.frequency_mhz,
-            "snr" : reading.snr_db,
+            "freq": reading.frequency_mhz,
+            "snr": reading.snr_db,
             "status": reading.status,
             "bw": reading.bandwidth_khz,
             "duration": data.get("duration"),

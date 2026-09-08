@@ -164,6 +164,16 @@ class Settings(BaseSettings):
 
     TCP_LISTENER_ENABLED: bool = True
 
+    # ── Direction Finder Resolver Cache ──────────────────────────────────
+    DF_ASSET_CACHE_TTL_SECONDS: int = 300
+    DF_ASSET_NEGATIVE_CACHE_TTL_SECONDS: int = 30
+    DF_ASSET_CACHE_MAX_SIZE: int = 10000
+
+    # ── Direction Finder Resolver Cache ──────────────────────────────────
+    DF_ASSET_CACHE_TTL_SECONDS: int = 300
+    DF_ASSET_NEGATIVE_CACHE_TTL_SECONDS: int = 30
+    DF_ASSET_CACHE_MAX_SIZE: int = 10000
+
     # -----------------------------------------------------------------------
     # CRFS
     # -----------------------------------------------------------------------

@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from app.models import User, Role
 from app.core.security import hash_password
 
-
+#helloollkj
 async def create_user(data, db: AsyncSession):
     role_id = getattr(data, "role_id", None)
     if role_id is None:

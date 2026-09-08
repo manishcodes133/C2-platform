@@ -35,7 +35,7 @@ def _asset_projection():
             Asset.type,
             Asset.status,
             case(
-                (Asset.type == "DIRECTION_FINDER", func.coalesce(DirectionFinderProfile.network_node_id, Asset.signal_source)),
+                (Asset.type == "DIRECTION_FINDER", func.coalesce(Asset.name, DirectionFinderProfile.network_node_id, Asset.signal_source)),
                 else_=Asset.signal_source
             ).label("signal_source"),
             Asset.frequency.label("frequency"),
@@ -109,6 +109,10 @@ async def create_asset(data, db: AsyncSession):
     # Triggers a full reload on the operator map for new assets
     await manager.broadcast({"type": "asset_created", "data": payload})
 
+    # Invalidate DF resolver cache if this is or could be a DF asset
+    from app.services.df_resolver import df_resolver
+    df_resolver.invalidate_asset(asset_id=result.id, name=result.name)
+
     return result
 
 
@@ -122,6 +126,7 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
             detail="Asset not found",
         )
 
+    old_name = asset.name
     asset.name = data.name
     asset.type = _normalize_asset_type(data.type)
     asset.status = data.status
@@ -140,6 +145,11 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
 
 
     await db.commit()
+
+    # Invalidate DF resolver cache for previous name, new name, and asset ID
+    from app.services.df_resolver import df_resolver
+    df_resolver.invalidate_asset(asset_id=asset_id, name=old_name)
+    df_resolver.invalidate_asset(asset_id=asset_id, name=data.name)
 
     row = await db.execute(_asset_projection().where(Asset.id == asset_id))
     result = row.one()
@@ -177,6 +187,7 @@ async def delete_asset(asset_id: uuid.UUID, db: AsyncSession):
             detail="Asset not found",
         )
 
+    old_name = asset.name
     is_signal_analyzer = (asset.type or "").upper().replace("-", "_") == "SIGNAL_ANALYZER"
 
     await db.execute(
@@ -187,6 +198,10 @@ async def delete_asset(asset_id: uuid.UUID, db: AsyncSession):
     await db.execute(delete(JammerProfile).where(JammerProfile.asset_id == asset_id))
     await db.delete(asset)
     await db.commit()
+
+    # Invalidate DF resolver cache for deleted asset
+    from app.services.df_resolver import df_resolver
+    df_resolver.invalidate_asset(asset_id=asset_id, name=old_name)
 
     if is_signal_analyzer:
         from app.services.decodio_config_service import sync_decodio_config_from_asset
@@ -202,3 +217,16 @@ async def get_asset_count(db):
         select(func.count(Asset.id))
     )
     return result.scalar() or 0
+
+
+# ── Direction Finder Identity Resolution (Cached & Optimized) ───────────
+
+from app.services.df_resolver import (
+    ResolvedDfAsset,
+    df_resolver,
+    resolve_df_asset_identity_async,
+    resolve_df_asset_identity_sync,
+    resolve_df_asset_name,
+    resolve_df_asset_async,
+    resolve_df_asset_sync,
+)
