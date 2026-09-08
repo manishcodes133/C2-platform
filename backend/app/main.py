@@ -5,12 +5,17 @@ import threading
 from app.modules.vms.services.sync_service import SyncService
 
 # NOTE:
-# WindowsProactorEventLoopPolicy must be set BEFORE uvicorn creates the loop.
+# WindowsSelectorEventLoopPolicy must be set BEFORE uvicorn creates the loop.
 # Prefer starting the server via backend/run.py (which sets this at process start).
 # This block is kept as a safety net for cases where app.main is imported first.
+#
+# Windows SelectorEventLoopPolicy is required because several libraries/services
+# in this app (radar TCP server, vehicle TCP server, signal analyzer TCP ingest,
+# PIDS TCP client, MQTT client, etc.) rely on add_reader()/add_writer(), which
+# ProactorEventLoop does NOT implement (raises NotImplementedError).
 if sys.platform == "win32":
     try:
-        asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     except Exception:
         pass
 
@@ -155,7 +160,7 @@ class SignalAnalyzerAccessLogFilter(logging.Filter):
 
 logging.getLogger("uvicorn.access").addFilter(SignalAnalyzerAccessLogFilter())
 
-app = FastAPI(title=settings.APP_NAME)
+app = FastAPI(title="C2 Platform")
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -165,18 +170,14 @@ from app.core.mode_manager import set_app_instance
 set_app_instance(app)
 app.add_middleware(SlowAPIMiddleware)
 
-# CORS
-# Accepts any HTTP/HTTPS origin matched by BACKEND_CORS_ORIGIN_REGEX in config.py.
-# Recommended config value for unrestricted IP/hostname/port access:
-#     BACKEND_CORS_ORIGIN_REGEX = r"^https?://[^/]+$"
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.BACKEND_CORS_ORIGINS,
     allow_origin_regex=settings.BACKEND_CORS_ORIGIN_REGEX,
     allow_credentials=True,
+    # allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["*"],
 )
 
 app.include_router(auth_router.router)
@@ -245,7 +246,9 @@ async def jammer_ws_live(websocket: WebSocket):
     await jammer_live_stream_handler(websocket)
 
 
-print(f"[MAIN] DATABASE_URL: {settings.DATABASE_URL}")
+from app.config import settings
+
+print(settings.DATABASE_URL)
 app.include_router(tracking_router.router)
 
 app.include_router(radar_router.router)
@@ -414,7 +417,7 @@ async def debug_db_status() -> dict:
     Verify database connectivity and radar_tracks table health.
     Run this first when diagnosing pgAdmin visibility issues.
     """
-    
+
     from sqlalchemy import text
 
     try:
@@ -850,18 +853,18 @@ async def startup_services() -> None:
     except Exception as exc:
         with open(TRACE_FILE, "w") as f:
             f.write(f"OUTER ERROR: {exc}")
-        
+
     try:
         await initialize_runtime_services(app)
     except Exception as exc:
         print(f"[STARTUP] [WARNING] Runtime service initialization failed: {exc}")
-    
+
     # 🔥 START TCP servers as daemon threads (non-blocking)
     try:
         threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
     except Exception as exc:
         print(f"[STARTUP] [WARNING] Signal analyzer TCP server failed to start: {exc}")
-    
+
     try:
         threading.Thread(target=start_vehicle_tcp_server, daemon=True).start()
     except Exception as exc:
@@ -876,8 +879,8 @@ async def startup_services() -> None:
         # print("Initial camera sync:", result)
 
     from app.services.electric_fence_poller import electric_fence_poll_loop
-    
-    
+
+
     # 🔥 START background tasks (continue even if some fail)
     _start_background_task(kafka_listener(), "kafka_listener")
     _start_background_task(fusion_broadcast_loop(), "fusion_broadcast_loop")
