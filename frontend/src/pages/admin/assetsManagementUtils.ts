@@ -9,6 +9,8 @@ export const ASSET_TYPE_OPTIONS = [
   { label: "VMS",              value: "VMS"              },
   { label: "PIDS Node",        value: "PIDS_NODE"        },
   { label: "Camera",           value: "CAMERA"           },
+  { label: "Sand Box",         value: "SAND_BOX"         },
+  { label: "Light",            value: "LIGHT"            },
 ] as const;
 
 export type AssetTypeOption = (typeof ASSET_TYPE_OPTIONS)[number]["value"];
@@ -44,6 +46,12 @@ export const normalizeAssetType = (value: string | null | undefined) => {
   }
   if (condensed === "CAMERA") {
     return "CAMERA";
+  }
+  if (condensed === "SANDBOX" || condensed === "SAND_BOX") {
+    return "SAND_BOX";
+  }
+  if (condensed === "LIGHT") {
+    return "LIGHT";
   }
   return normalized;
 };

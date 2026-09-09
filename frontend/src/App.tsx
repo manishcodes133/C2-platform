@@ -50,6 +50,7 @@ const VMSDashboardPage = lazy(() => import("./modules/vms/pages/VMSDashboardPage
 const VMSPlaybackPage = lazy(() => import("./modules/vms/pages/PlaybackPage"));
 const VMSDiagnosticsPage = lazy(() => import("./modules/vms/pages/VMSDiagnosticsPage"));
 const PIDSWorkspacePage = lazy(() => import("./modules/pids/pages/PIDSWorkspacePage"));
+const FloodlightPage = lazy(() => import("./pages/operator/FloodlightPage"));
 const AlertOverviewDashboard = lazy(
   () => import("./features/alertPanel/pages/AlertOverviewDashboard")
 );
@@ -341,6 +342,18 @@ export default function App() {
                     <ElectricFencePage />
                   </ProtectedRoute>
                 }
+              />
+              <Route
+                path="/operator/floodlight"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN", "OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <FloodlightPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/floodlight"
+                element={<Navigate to="/operator/floodlight" replace />}
               />
               <Route
                 path="/operator/alerts"

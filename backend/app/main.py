@@ -233,6 +233,10 @@ from app.modules.pids.api.router import router as pids_router
 from app.modules.pids.runtime import get_runtime as get_pids_runtime
 app.include_router(pids_router)
 
+# Flood Light Module — ModEdge Gateway
+from app.modules.flood_light import models as _fl_models  # noqa: F401 — register tables
+from app.modules.flood_light.api.router import router as flood_light_router
+app.include_router(flood_light_router)
 
 @app.websocket("/ws/jammer/live")
 async def jammer_ws_live(websocket: WebSocket):
@@ -807,12 +811,12 @@ async def startup_services() -> None:
     signal_stream_hub.loop = asyncio.get_running_loop()
 
     # 🔥 Database bootstrap with graceful error handling
-    # try:
-    #     async with engine.begin() as conn:
-    #         await bootstrap_database(conn)
-    # except Exception as exc:
-    #     print(f"[STARTUP] [WARNING] Database bootstrap failed: {exc}")
-    #     print(f"[STARTUP] Application will continue without database - some features may be unavailable")
+    try:
+        async with engine.begin() as conn:
+            await bootstrap_database(conn)
+    except Exception as exc:
+        print(f"[STARTUP] [WARNING] Database bootstrap failed: {exc}")
+        print(f"[STARTUP] Application will continue without database - some features may be unavailable")
 
     # ── Step 3: seed Jammer EW defaults ──────────────────────────────────────
     from app.database import AsyncSessionLocal
@@ -925,6 +929,16 @@ async def startup_services() -> None:
     except Exception as exc:
         print(f"[STARTUP] VMS MQTT Service failed to start: {exc}")
 
+    # Flood Light MQTT Service Startup
+    try:
+        from app.modules.flood_light.mqtt.service import FloodLightMQTTService
+        fl_mqtt_service = FloodLightMQTTService()
+        app.state.fl_mqtt_service = fl_mqtt_service
+        await fl_mqtt_service.start()
+        print("[STARTUP] Flood Light MQTT Service started")
+    except Exception as exc:
+        print(f"[STARTUP] Flood Light MQTT Service failed to start: {exc}")
+
 
 # @app.on_event("startup")
 # async def startup_services() -> None:
@@ -952,6 +966,15 @@ async def shutdown_services() -> None:
             print("[SHUTDOWN] VMS MQTT Service stopped")
         except Exception as exc:
             print(f"[SHUTDOWN] VMS MQTT Service stop failed: {exc}")
+
+    # Flood Light MQTT Service Shutdown
+    fl_mqtt_service = getattr(app.state, "fl_mqtt_service", None)
+    if fl_mqtt_service:
+        try:
+            await fl_mqtt_service.stop()
+            print("[SHUTDOWN] Flood Light MQTT Service stopped")
+        except Exception as exc:
+            print(f"[SHUTDOWN] Flood Light MQTT Service stop failed: {exc}")
 
     await shutdown_runtime_services(app)
     await stop_radar_tcp_server()

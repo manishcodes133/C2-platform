@@ -122,6 +122,20 @@ class Settings(BaseSettings):
     MQTT_CORRELATION_SAME_ALERT_TYPE: bool = True
     MQTT_CORRELATION_SAME_ZONE: bool = True
 
+    # ── Flood Light MQTT ──────────────────────────────────────────────────────
+    # If not set, the Flood Light MQTT service falls back to MQTT_* base values.
+    FL_MQTT_ENABLED: bool | None = None           # default: same as MQTT_ENABLED
+    FL_MQTT_BROKER_HOST: str | None = None        # default: same as MQTT_BROKER_HOST
+    FL_MQTT_BROKER_PORT: int | None = None        # default: same as MQTT_BROKER_PORT
+    FL_MQTT_CLIENT_ID: str = "c2_flood_light_mqtt_client"
+    FL_MQTT_BASE_TOPIC: str = "DYNASAS/lighting"
+    FL_MQTT_KEEPALIVE: int | None = None          # default: same as MQTT_KEEPALIVE
+    FL_MQTT_RECONNECT_INTERVAL: int | None = None
+    FL_MQTT_MAX_RECONNECT_INTERVAL: int | None = None
+    FL_MQTT_USERNAME: str | None = None
+    FL_MQTT_PASSWORD: str | None = None
+    FL_MQTT_PUBLISH_QOS: int = 1
+
     # ── Validators ────────────────────────────────────────────────────────
 
     @model_validator(mode="after")

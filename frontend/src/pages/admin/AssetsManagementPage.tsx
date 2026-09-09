@@ -148,6 +148,9 @@ export default function AssetsManagementPage() {
     jammerProfileByAssetId,
     electricFenceProfileByAssetId,
     vehicleProfileByAssetId,
+    sandBoxOptions,
+    sandBoxProfileByAssetId,
+    lightProfileByAssetId,
     loadAssets,
     executeCreateAsset,
     executeUpdateAsset,
@@ -197,6 +200,8 @@ export default function AssetsManagementPage() {
   const isSignalAnalyzerSelected = assetType === "SIGNAL_ANALYZER";
   const isElectricFenceSelected = assetType === "ELECTRIC_FENCE";
   const isPidsSelected = assetType === "PIDS_NODE";
+  const isSandBoxSelected = assetType === "SAND_BOX";
+  const isLightSelected = assetType === "LIGHT";
 
   // Signal Analyzer specific fields
   const [signalSource, setSignalSource] = useState("Streamer");
@@ -290,6 +295,20 @@ export default function AssetsManagementPage() {
   const [newZonePointLon, setNewZonePointLon] = useState("");
   const [deletingZoneNumber, setDeletingZoneNumber] = useState<number | null>(null);
 
+  
+  // Sand Box fields
+  // const [sandBoxIpAddress, setSandBoxIpAddress] = useState("");
+  const [sandBoxSiteId, setSandBoxSiteId] = useState("");
+  // const [sandBoxPort, setSandBoxPort] = useState("");
+  const [sandBoxGatewayId, setSandBoxGatewayId] = useState("");
+  const [sandBoxChannelCount, setSandBoxChannelCount] = useState("");
+
+  // Light fields
+  // const [lightSandboxId, setLightSandboxId] = useState("");
+  const [lightId, setLightId] = useState("");
+  const [lightSandboxId, setLightSandboxId] = useState("");
+  const [lightSandboxName, setLightSandboxName] = useState("");
+
   // Vehicle fields
   const [vehicleNumber, setVehicleNumber] = useState("");
   const [vehicleSubType, setVehicleSubType] = useState("VEHICLE_PATROL");
@@ -371,6 +390,17 @@ export default function AssetsManagementPage() {
   const [editingPidsExcelFile, setEditingPidsExcelFile] = useState<File | null>(
     null,
   );
+
+  
+  // const [editingSandBoxIpAddress, setEditingSandBoxIpAddress] = useState("");
+  const [editingSandBoxSiteId, setEditingSandBoxSiteId] = useState("");
+  // const [editingSandBoxPort, setEditingSandBoxPort] = useState("");
+  const [editingSandBoxGatewayId, setEditingSandBoxGatewayId] = useState("");
+  const [editingSandBoxChannelCount, setEditingSandBoxChannelCount] = useState("");
+  // const [editingLightSandboxId, setEditingLightSandboxId] = useState("");
+  const [editingLightId, setEditingLightId] = useState("");
+  const [editingLightSandboxId, setEditingLightSandboxId] = useState("");
+  const [editingLightSandboxName, setEditingLightSandboxName] = useState("");
 
   const [savingAssetId, setSavingAssetId] = useState<string | null>(null);
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
@@ -907,6 +937,15 @@ export default function AssetsManagementPage() {
     setVehicleMaxSpeed("");
     setVehicleImei("");
     setVehicleSim("");
+
+    // setSandBoxIpAddress("");
+    setSandBoxSiteId("");
+    // setSandBoxPort("");
+    setSandBoxGatewayId("");
+    setSandBoxChannelCount("");
+    // setLightSandboxId("");
+    setLightId("");
+    setLightSandboxId("");
   };
 
   const openAddModal = () => {
@@ -986,7 +1025,7 @@ export default function AssetsManagementPage() {
      * - Signal Analyzer
      * - Electric Fence
      */
-    if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected && !isVehicleSelected) {
+    if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected) {
       requiredNumber("rangeM", rangeM, "Circle Range (km) is required.");
 
       if (rangeM !== null && rangeM !== undefined && String(rangeM).trim() !== "") {
@@ -1289,6 +1328,18 @@ export default function AssetsManagementPage() {
         pidsPort,
         pidsUnitId,
         pidsExcelFile,
+        // Sand Box fields
+        // sandBoxIpAddress,
+        // sandBoxPort,
+        // sandBoxChannelCount,
+        // // Light fields
+        // lightSandboxId,
+        sandBoxSiteId,
+        sandBoxGatewayId,
+        sandBoxChannelCount,
+        // Light fields
+        lightId,
+        lightSandboxId,
       };
 
       if (isVehicleSelected) {
@@ -1390,6 +1441,9 @@ export default function AssetsManagementPage() {
 
     const electricFenceProfile = electricFenceProfileByAssetId[asset.id];
 
+    const sandBoxProfile = sandBoxProfileByAssetId[asset.id];
+    const lightProfile = lightProfileByAssetId[asset.id];
+
     setEditingAssetId(asset.id);
     setEditingName(asset.name);
     setEditingLatitude(String(asset.latitude ?? ""));
@@ -1486,6 +1540,26 @@ export default function AssetsManagementPage() {
     setEditVehicleImei(vehicleProfile?.imei_number ?? "");
     setEditVehicleSim(vehicleProfile?.sim_number ?? "");
 
+    // setEditingSandBoxIpAddress(sandBoxProfile?.ip_address ?? "");
+    // setEditingSandBoxPort(
+    //   sandBoxProfile?.port !== undefined && sandBoxProfile?.port !== null
+    //     ? String(sandBoxProfile.port)
+    //     : "",
+    // );
+    setEditingSandBoxSiteId(sandBoxProfile?.site_id ?? "");
+    setEditingSandBoxGatewayId(sandBoxProfile?.gateway_id ?? "");
+
+    setEditingSandBoxChannelCount(
+      sandBoxProfile?.channel_count !== undefined && sandBoxProfile?.channel_count !== null
+        ? String(sandBoxProfile.channel_count)
+        : "",
+    );
+    // setEditingLightSandboxId(lightProfile?.sandbox_asset_id ?? "");
+    setEditingLightId(lightProfile?.light_id ?? "");
+    setEditingLightSandboxId(lightProfile?.sandbox_asset_id ?? "");
+
+    setEditingLightSandboxName(lightProfile?.sandbox_name ?? "");
+
     if (asset.type === "PIDS_NODE") {
       setEditingPidsIpAddress(asset.ip_address ?? "");
       setEditingPidsPort(asset.port ? String(asset.port) : "");
@@ -1554,6 +1628,16 @@ export default function AssetsManagementPage() {
     setEditVehicleMaxSpeed("");
     setEditVehicleImei("");
     setEditVehicleSim("");
+
+    // setEditingSandBoxIpAddress("");
+    setEditingSandBoxSiteId("");
+    // setEditingSandBoxPort("");
+    setEditingSandBoxGatewayId("");
+    setEditingSandBoxChannelCount("");
+    // setEditingLightSandboxId("");
+    setEditingLightId("");
+    setEditingLightSandboxId("");
+    setEditingLightSandboxName("");
 
     setError(null);
     setEditError(null);
@@ -1734,7 +1818,7 @@ export default function AssetsManagementPage() {
      * - Electric Fence -> not required
      * - Everything else -> required
      */
-    if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected && !isVehicleSelected) {
+    if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected) {
       required("rangeM", editingRangeM, "Circle Range (km) is required.");
 
       if (editingRangeM !== null && editingRangeM !== undefined && String(editingRangeM).trim() !== "") {
@@ -2040,6 +2124,18 @@ export default function AssetsManagementPage() {
         editVehicleMaxSpeed,
         editVehicleImei,
         editVehicleSim,
+        // Sand Box fields
+        // editingSandBoxIpAddress,
+        // editingSandBoxPort,
+        // editingSandBoxChannelCount,
+        // // Light fields
+        // editingLightSandboxId,
+        editingSandBoxSiteId,
+        editingSandBoxGatewayId,
+        editingSandBoxChannelCount,
+        // Light fields
+        editingLightId,
+        editingLightSandboxId,
       };
 
       await executeUpdateAsset(assetId, assetType, commonFields, assetSpecificPayload);
@@ -2274,7 +2370,9 @@ export default function AssetsManagementPage() {
       !isPidsSelected &&
       !isSignalAnalyzerSelected &&
       !isElectricFenceSelected &&
-      !isVehicleSelected
+      !isVehicleSelected &&
+      !isSandBoxSelected &&
+      !isLightSelected
     ) {
       if (!validateRequired([rangeM])) {
         errors.rangeM = "Circle Range is required.";
@@ -2693,6 +2791,24 @@ export default function AssetsManagementPage() {
                       setVehicleImei={setVehicleImei}
                       vehicleSim={vehicleSim}
                       setVehicleSim={setVehicleSim}
+                      // sandBoxIpAddress={sandBoxIpAddress}
+                      // setSandBoxIpAddress={setSandBoxIpAddress}
+                      // sandBoxPort={sandBoxPort}
+                      // setSandBoxPort={setSandBoxPort}
+                      sandBoxSiteId={sandBoxSiteId}
+                      setSandBoxSiteId={setSandBoxSiteId}
+                      sandBoxGatewayId={sandBoxGatewayId}
+                      setSandBoxGatewayId={setSandBoxGatewayId}
+
+                      sandBoxChannelCount={sandBoxChannelCount}
+                      setSandBoxChannelCount={setSandBoxChannelCount}
+                      // lightSandboxId={lightSandboxId}
+                      lightId={lightId}
+                      setLightId={setLightId}
+                      lightSandboxId={lightSandboxId}
+
+                      setLightSandboxId={setLightSandboxId}
+                      sandBoxOptions={sandBoxOptions}
                       onCreate={handleCreateAsset}
                     />
 
@@ -2708,6 +2824,8 @@ export default function AssetsManagementPage() {
                       jammerProfileByAssetId={jammerProfileByAssetId}
                       vehicleProfileByAssetId={vehicleProfileByAssetId}
                       electricFenceProfileByAssetId={electricFenceProfileByAssetId}
+                      sandBoxProfileByAssetId={sandBoxProfileByAssetId}
+                      lightProfileByAssetId={lightProfileByAssetId}
                       onStartEdit={startEdit}
                       onDeleteAsset={handleDeleteAsset}
                       onSelectFenceAsset={(id) => setSelectedFenceAssetId(id)}
@@ -2832,6 +2950,24 @@ export default function AssetsManagementPage() {
                         setEditVehicleImei={setEditVehicleImei}
                         editVehicleSim={editVehicleSim}
                         setEditVehicleSim={setEditVehicleSim}
+                        // editingSandBoxIpAddress={editingSandBoxIpAddress}
+                        // setEditingSandBoxIpAddress={setEditingSandBoxIpAddress}
+                        // editingSandBoxPort={editingSandBoxPort}
+                        // setEditingSandBoxPort={setEditingSandBoxPort}
+                        editingSandBoxSiteId={editingSandBoxSiteId}
+                        setEditingSandBoxSiteId={setEditingSandBoxSiteId}
+                        editingSandBoxGatewayId={editingSandBoxGatewayId}
+                        setEditingSandBoxGatewayId={setEditingSandBoxGatewayId}
+
+                        editingSandBoxChannelCount={editingSandBoxChannelCount}
+                        setEditingSandBoxChannelCount={setEditingSandBoxChannelCount}
+                        // editingLightSandboxId={editingLightSandboxId}
+                        editingLightId={editingLightId}
+                        setEditingLightId={setEditingLightId}
+                        editingLightSandboxId={editingLightSandboxId}
+                        
+                        setEditingLightSandboxId={setEditingLightSandboxId}
+                        sandBoxOptions={sandBoxOptions}
                         onSave={handleSaveAsset}
                         onCancel={cancelEdit}
                       />

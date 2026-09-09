@@ -1,1 +1,187 @@
-INNER ERROR: Multiple rows were found when one or none was required
+{
+  "meta": {
+    "id": "05613399-bf3e-4e9a-ba92-775e9fc49dd7",
+    "uploaded_at": "2026-09-08T06:42:06.098711Z",
+    "total_zones": 0,
+    "total_paths": 0,
+    "total_points": 0,
+    "filename": null,
+    "status": "SUCCESS",
+    "is_active": true,
+    "parse_logs": []
+  },
+  "zones": [
+    {
+      "id": "2338a5ae-1205-43dd-9de0-44b845ca30a3",
+      "zone_number": 1,
+      "name": "Zone 1",
+      "asset_id": null,
+      "min_latitude": null,
+      "max_latitude": null,
+      "min_longitude": null,
+      "max_longitude": null,
+      "center_latitude": null,
+      "center_longitude": null,
+      "total_points": 4,
+      "total_paths": 3,
+      "total_length_m": 287602.15927183215,
+      "paths": [
+        {
+          "id": "4282a6ea-4d8e-4cef-aa33-a41eb71c1cbf",
+          "path_name": "Segment 1",
+          "sequence_no": 1,
+          "is_enabled": true,
+          "path_length_m": 118016.34357709496,
+          "cumulative_start_m": 0.0,
+          "cumulative_end_m": 118016.34357709496,
+          "start_point": {
+            "id": "af355ab9-a1b2-467d-a5ae-2ed1779cb89f",
+            "point_number": 1,
+            "latitude": 26.5,
+            "longitude": 90.5,
+            "altitude": 0.0
+          },
+          "end_point": {
+            "id": "373d069d-aa7e-4586-bdb9-eacbad73b819",
+            "point_number": 2,
+            "latitude": 27.56,
+            "longitude": 90.56,
+            "altitude": 0.0
+          }
+        },
+        {
+          "id": "f4dcbd59-8fc5-4dfa-988c-77c168de465a",
+          "path_name": "Segment 2",
+          "sequence_no": 2,
+          "is_enabled": true,
+          "path_length_m": 95219.26947162501,
+          "cumulative_start_m": 118016.34357709496,
+          "cumulative_end_m": 213235.61304871997,
+          "start_point": {
+            "id": "373d069d-aa7e-4586-bdb9-eacbad73b819",
+            "point_number": 2,
+            "latitude": 27.56,
+            "longitude": 90.56,
+            "altitude": 0.0
+          },
+          "end_point": {
+            "id": "74fa381c-3308-4595-9b38-52dcce9fecdc",
+            "point_number": 3,
+            "latitude": 27.23,
+            "longitude": 91.45,
+            "altitude": 0.0
+          }
+        },
+        {
+          "id": "2fb34cd5-9cc1-4731-83ce-71d01ae70083",
+          "path_name": "Segment 3",
+          "sequence_no": 3,
+          "is_enabled": true,
+          "path_length_m": 74366.54622311216,
+          "cumulative_start_m": 213235.61304871997,
+          "cumulative_end_m": 287602.15927183215,
+          "start_point": {
+            "id": "74fa381c-3308-4595-9b38-52dcce9fecdc",
+            "point_number": 3,
+            "latitude": 27.23,
+            "longitude": 91.45,
+            "altitude": 0.0
+          },
+          "end_point": {
+            "id": "8cf3144a-78cf-4b6e-9cb2-e418aba212ae",
+            "point_number": 4,
+            "latitude": 27.78,
+            "longitude": 91.879,
+            "altitude": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "fa4b6415-aed5-4db4-81bb-431af6da02d1",
+      "zone_number": 2,
+      "name": "Zone 2",
+      "asset_id": null,
+      "min_latitude": null,
+      "max_latitude": null,
+      "min_longitude": null,
+      "max_longitude": null,
+      "center_latitude": null,
+      "center_longitude": null,
+      "total_points": 4,
+      "total_paths": 3,
+      "total_length_m": 227906.84694222573,
+      "paths": [
+        {
+          "id": "f3c65fb5-eb25-417e-8f3b-3d476e7ae79a",
+          "path_name": "Segment 1",
+          "sequence_no": 1,
+          "is_enabled": true,
+          "path_length_m": 78734.14260555463,
+          "cumulative_start_m": 0.0,
+          "cumulative_end_m": 78734.14260555463,
+          "start_point": {
+            "id": "c3c30be8-b59e-4e34-9e2d-5ecff9b2dd1e",
+            "point_number": 1,
+            "latitude": 27.78,
+            "longitude": 91.879,
+            "altitude": 0.0
+          },
+          "end_point": {
+            "id": "95a2d4ef-9d91-45f5-8ff5-9af664cfe76b",
+            "point_number": 2,
+            "latitude": 27.89,
+            "longitude": 92.67,
+            "altitude": 0.0
+          }
+        },
+        {
+          "id": "50bfc8b0-492b-45dc-938e-dcf37ee55437",
+          "path_name": "Segment 2",
+          "sequence_no": 2,
+          "is_enabled": true,
+          "path_length_m": 128656.27018366559,
+          "cumulative_start_m": 78734.14260555463,
+          "cumulative_end_m": 207390.41278922022,
+          "start_point": {
+            "id": "95a2d4ef-9d91-45f5-8ff5-9af664cfe76b",
+            "point_number": 2,
+            "latitude": 27.89,
+            "longitude": 92.67,
+            "altitude": 0.0
+          },
+          "end_point": {
+            "id": "e1e9ece8-88d9-4a8e-b72d-5cb7c000d207",
+            "point_number": 3,
+            "latitude": 28.78,
+            "longitude": 93.51,
+            "altitude": 0.0
+          }
+        },
+        {
+          "id": "a87417ef-0ac5-4b96-ba1c-c99704e0fd8e",
+          "path_name": "Segment 3",
+          "sequence_no": 3,
+          "is_enabled": true,
+          "path_length_m": 20516.434153005514,
+          "cumulative_start_m": 207390.41278922022,
+          "cumulative_end_m": 227906.84694222573,
+          "start_point": {
+            "id": "e1e9ece8-88d9-4a8e-b72d-5cb7c000d207",
+            "point_number": 3,
+            "latitude": 28.78,
+            "longitude": 93.51,
+            "altitude": 0.0
+          },
+          "end_point": {
+            "id": "194357a1-e328-4813-ab9e-c8e14582a96f",
+            "point_number": 4,
+            "latitude": 28.9,
+            "longitude": 93.67,
+            "altitude": 0.0
+          }
+        }
+      ]
+    }
+  ]
+}
