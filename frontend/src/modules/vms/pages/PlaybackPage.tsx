@@ -2097,7 +2097,7 @@ export default function PlaybackPage() {
                   <ToolBtn
                     icon={<Bookmark size={13} />}
                     label="Bookmark (unavailable — backend not configured)"
-                    disabled
+                    // disabled
                   />
 
                   {/* Export Clip */}
