@@ -49,7 +49,7 @@ def normalize_frequency(freq):
     return round(freq, 1) 
 
 
-from app.services.asset_service import resolve_df_asset_identity_sync, resolve_df_asset_name
+from app.services.asset_service import resolve_df_asset_identity_sync, resolve_df_asset_sync, resolve_df_asset_name
 
 def handle_client(conn, addr):
     buffer = ""
@@ -77,7 +77,11 @@ def handle_client(conn, addr):
                     raw = json.loads(line)
 
                     raw_sys_id = raw.get("system_id")
-                    display_sys_id, technical_node_id = resolve_df_asset_identity_sync(raw_sys_id)
+                    resolved = resolve_df_asset_sync(raw_sys_id)
+                    display_sys_id = resolved.display_name
+                    technical_node_id = resolved.network_node_id
+                    sig_lat = resolved.latitude if (resolved and resolved.is_found) else raw.get("lat")
+                    sig_lon = resolved.longitude if (resolved and resolved.is_found) else raw.get("lon")
 
                     # ✅ ADD ID + TIMESTAMP (IMPORTANT FOR UI)
                     enriched_raw = {
@@ -87,8 +91,8 @@ def handle_client(conn, addr):
                         "freq": normalize_frequency(raw.get("freq")),
                         "power": raw.get("power"),
                         "snr": raw.get("snr", 0),
-                        "lat": raw.get("lat", 0),
-                        "lon": raw.get("lon", 0),
+                        "lat": sig_lat,
+                        "lon": sig_lon,
                         "DOA": raw.get("doa"),
                         "timestamp": datetime.utcnow().isoformat()
                     }

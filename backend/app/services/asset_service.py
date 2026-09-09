@@ -229,4 +229,5 @@ from app.services.df_resolver import (
     resolve_df_asset_name,
     resolve_df_asset_async,
     resolve_df_asset_sync,
+    resolve_df_asset_coordinates,
 )

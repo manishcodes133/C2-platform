@@ -242,5 +242,71 @@ class TestDfResolverOptimization(unittest.TestCase):
         self.assertEqual(name, "Guru1")
 
 
+    def test_coordinate_resolution_and_caching(self):
+        """Resolver retrieves and caches Asset latitude and longitude."""
+        resolver = DirectionFinderResolver(ttl_seconds=300)
+        mock_session = MagicMock()
+
+        asset_id = uuid.uuid4()
+        profile_id = uuid.uuid4()
+        # Row with latitude and longitude: (asset_id, name, network_node_id, profile_id, lat, lon)
+        mock_row = (asset_id, "DF-Site1", "1001", profile_id, 12.7637232, 77.8653048)
+        mock_result = MagicMock()
+        mock_result.first.return_value = mock_row
+        mock_session.execute.return_value = mock_result
+
+        # 1. First lookup (Cache MISS)
+        res1 = resolver.resolve_sync("1001", session=mock_session)
+        self.assertEqual(res1.display_name, "DF-Site1")
+        self.assertEqual(res1.network_node_id, "1001")
+        self.assertEqual(res1.latitude, 12.7637232)
+        self.assertEqual(res1.longitude, 77.8653048)
+        self.assertEqual(mock_session.execute.call_count, 1)
+
+        # 2. Second lookup (Cache HIT -> 0 DB queries)
+        res2 = resolver.resolve_sync("1001", session=mock_session)
+        self.assertEqual(res2.latitude, 12.7637232)
+        self.assertEqual(res2.longitude, 77.8653048)
+        self.assertEqual(mock_session.execute.call_count, 1)
+
+        # 3. Extended tuple helper
+        display_name, tech_id, lat, lon = res2.as_extended_tuple()
+        self.assertEqual(display_name, "DF-Site1")
+        self.assertEqual(tech_id, "1001")
+        self.assertEqual(lat, 12.7637232)
+        self.assertEqual(lon, 77.8653048)
+
+    def test_coordinate_invalidation_upon_asset_update(self):
+        """When an Asset location is updated, invalidate_asset clears cached coordinates and next lookup fetches updated coordinates."""
+        resolver = DirectionFinderResolver(ttl_seconds=300)
+        mock_session = MagicMock()
+
+        asset_id = uuid.uuid4()
+        profile_id = uuid.uuid4()
+
+        # First location
+        mock_row1 = (asset_id, "DF-Site1", "1001", profile_id, 12.7637232, 77.8653048)
+        # Updated location
+        mock_row2 = (asset_id, "DF-Site1", "1001", profile_id, 12.8000000, 77.9000000)
+
+        mock_result = MagicMock()
+        mock_result.first.side_effect = [mock_row1, mock_row2]
+        mock_session.execute.return_value = mock_result
+
+        res1 = resolver.resolve_sync("1001", session=mock_session)
+        self.assertEqual(res1.latitude, 12.7637232)
+        self.assertEqual(res1.longitude, 77.8653048)
+
+        # Invalidate as called in asset_service.py update_asset
+        resolver.invalidate_asset(asset_id=asset_id, name="DF-Site1")
+
+        # Next signal automatically resolves new coordinates
+        res2 = resolver.resolve_sync("1001", session=mock_session)
+        self.assertEqual(res2.latitude, 12.8000000)
+        self.assertEqual(res2.longitude, 77.9000000)
+        self.assertEqual(mock_session.execute.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
+

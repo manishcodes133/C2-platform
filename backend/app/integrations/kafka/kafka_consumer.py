@@ -59,6 +59,9 @@ def save_to_db(data: dict):
         technical_node_id = None
         display_system_id = None
 
+        signal_lat = data.get("latitude")
+        signal_lon = data.get("longitude")
+
         # If get_profile is mocked (in unit tests), use mocked flow
         if hasattr(get_profile, "_mock_return_value") or hasattr(get_profile, "return_value"):
             profile = None
@@ -77,6 +80,11 @@ def save_to_db(data: dict):
 
             if asset:
                 asset.status = "ACTIVE"
+                from app.services.df_resolver import _extract_coords_from_obj
+                asset_lat, asset_lon = _extract_coords_from_obj(asset)
+                if asset_lat is not None and asset_lon is not None:
+                    signal_lat = asset_lat
+                    signal_lon = asset_lon
 
             profile_id = profile.id
             technical_node_id = data.get("network_node_id") or profile.network_node_id or data.get("system_id")
@@ -91,6 +99,10 @@ def save_to_db(data: dict):
                 profile_id = resolved.profile_id
                 technical_node_id = data.get("network_node_id") or resolved.network_node_id or str(target_id)
                 display_system_id = resolved.display_name or str(technical_node_id)
+                # Asset coordinates from resolver take precedence
+                if resolved.latitude is not None and resolved.longitude is not None:
+                    signal_lat = resolved.latitude
+                    signal_lon = resolved.longitude
             else:
                 # Fallback to direct DB lookup
                 profile = None
@@ -109,6 +121,11 @@ def save_to_db(data: dict):
 
                 if asset:
                     asset.status = "ACTIVE"
+                    from app.services.df_resolver import _extract_coords_from_obj
+                    asset_lat, asset_lon = _extract_coords_from_obj(asset)
+                    if asset_lat is not None and asset_lon is not None:
+                        signal_lat = asset_lat
+                        signal_lon = asset_lon
 
                 profile_id = profile.id
                 technical_node_id = data.get("network_node_id") or profile.network_node_id or data.get("system_id")
@@ -136,8 +153,8 @@ def save_to_db(data: dict):
             power_dbm=data.get("power"),
             snr_db=data.get("snr"),
             doa_deg=data.get("doa"),
-            latitude=data.get("latitude"),
-            longitude=data.get("longitude"),
+            latitude=signal_lat,
+            longitude=signal_lon,
             raw_payload=data,
         )
 

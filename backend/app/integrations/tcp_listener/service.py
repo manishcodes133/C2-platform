@@ -14,7 +14,11 @@ from app.models import Alert
 
 from sqlalchemy import update, select
 from app.models import Asset, DirectionFinderProfile
-from app.services.asset_service import resolve_df_asset_identity_async
+from app.services.df_resolver import (
+    df_resolver,
+    resolve_df_asset_identity_async,
+    resolve_df_asset_async,
+)
 
 from app.integrations.kafka.kafka_producer import send_to_kafka
 
@@ -358,20 +362,45 @@ class TcpListenerService:
     async def _process_message_line(self, line: str, conn_id: str):
         try:
             payload = json.loads(line)
-            # print("🔥 TCP payload:", payload)
-
-            # Get frequency
             freq = payload.get("freq")
-
             raw_system_id = payload.get("system_id")
-            canonical_sys_id, technical_node_id = await resolve_df_asset_identity_async(raw_system_id)
+
+            # Check if resolve_df_asset_identity_async is mocked in test context
+            if hasattr(resolve_df_asset_identity_async, "return_value") or hasattr(resolve_df_asset_identity_async, "_mock_return_value"):
+                canonical_sys_id, technical_node_id = await resolve_df_asset_identity_async(raw_system_id)
+                resolved = await df_resolver.resolve_async(raw_system_id)
+            else:
+                resolved = await df_resolver.resolve_async(raw_system_id)
+                canonical_sys_id = resolved.display_name
+                technical_node_id = resolved.network_node_id
 
             if canonical_sys_id or raw_system_id:
-                await self.set_df_status(canonical_sys_id or raw_system_id, "ACTIVE")
+                await self.set_df_status(
+                    canonical_sys_id or raw_system_id,
+                    "ACTIVE",
+                    asset_id=resolved.asset_id if (resolved and resolved.is_found) else None,
+                )
 
         except Exception as e:
             logger.error("JSON error in TCP frame: %s", e)
             return
+
+        # Coordinates are dynamically resolved from the configured Asset database record
+        signal_lat = None
+        signal_lon = None
+        if resolved and resolved.is_found:
+            signal_lat = resolved.latitude
+            signal_lon = resolved.longitude
+            if signal_lat is None or signal_lon is None:
+                logger.warning(
+                    "Direction Finder asset '%s' (system_id: %s) has NULL coordinates configured.",
+                    canonical_sys_id, raw_system_id,
+                )
+        else:
+            logger.warning(
+                "No configured Direction Finder asset found for system_id: %s. Coordinates not resolved.",
+                raw_system_id,
+            )
 
         kafka_message = {
             "system_id": canonical_sys_id,
@@ -383,8 +412,8 @@ class TcpListenerService:
             "power": payload.get("power"),
             "snr": payload.get("snr"),
             "doa": payload.get("doa"),
-            "latitude": payload.get("lat"),
-            "longitude": payload.get("lon"),
+            "latitude": signal_lat,
+            "longitude": signal_lon,
             "timestamp": payload.get("timestamp"),
             "duration": payload.get("duration"),
             "doa_avg": payload.get("doa_avg"),

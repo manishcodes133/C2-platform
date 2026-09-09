@@ -268,6 +268,133 @@ class TestDFAssetNameMapping(unittest.TestCase):
         self.assertEqual(kafka_payload["status"], "UPDATE")
 
 
+    @patch("app.integrations.tcp_listener.service.send_to_kafka")
+    @patch("app.integrations.tcp_listener.service.df_resolver.resolve_async")
+    def test_tcp_listener_enriches_coordinates_from_asset_without_lat_lon_in_signal(self, mock_resolve_async, mock_send_kafka):
+        """Signals without lat/lon must be enriched with latitude and longitude from the resolved Asset."""
+        import asyncio
+        from app.integrations.tcp_listener.service import TcpListenerService
+        from app.services.df_resolver import ResolvedDfAsset
+
+        asset_id = uuid.uuid4()
+        profile_id = uuid.uuid4()
+        mock_resolve_async.return_value = ResolvedDfAsset(
+            display_name="DF_Alpha",
+            asset_id=asset_id,
+            network_node_id="1001",
+            profile_id=profile_id,
+            latitude=12.7637232,
+            longitude=77.8653048,
+            is_found=True,
+        )
+
+        service = TcpListenerService(
+            enabled=True,
+            host="127.0.0.1",
+            port=5014,
+            idle_timeout_seconds=10,
+            max_line_bytes=65536,
+        )
+        service.set_df_status = unittest.mock.AsyncMock()
+
+        async def run_async():
+            # Payload sent by Python client without 'lat' or 'lon'
+            line = '{"system_id": "1001", "id": 885001, "status": "UPDATE", "freq": 450.123, "bw": 20.5, "power": -70.2, "snr": 25.4, "doa": 310, "timestamp": "2026-09-09T10:00:00Z"}'
+            await service._process_message_line(line, "127.0.0.1:54321")
+
+        asyncio.run(run_async())
+
+        mock_send_kafka.assert_called_once()
+        kafka_payload = mock_send_kafka.call_args[0][0]
+
+        # Verified: Dynamic coordinates populated strictly from Asset
+        self.assertEqual(kafka_payload["system_id"], "DF_Alpha")
+        self.assertEqual(kafka_payload["network_node_id"], "1001")
+        self.assertEqual(kafka_payload["latitude"], 12.7637232)
+        self.assertEqual(kafka_payload["longitude"], 77.8653048)
+        self.assertEqual(kafka_payload["freq"], 450.123)
+        self.assertEqual(kafka_payload["doa"], 310)
+
+    @patch("app.integrations.tcp_listener.service.send_to_kafka")
+    @patch("app.integrations.tcp_listener.service.df_resolver.resolve_async")
+    def test_tcp_listener_handles_unmapped_system_id_gracefully(self, mock_resolve_async, mock_send_kafka):
+        """Unmapped system_id must not crash, and must not invent fake/default coordinates."""
+        import asyncio
+        from app.integrations.tcp_listener.service import TcpListenerService
+        from app.services.df_resolver import ResolvedDfAsset
+
+        mock_resolve_async.return_value = ResolvedDfAsset(
+            display_name="UNKNOWN_9999",
+            asset_id=None,
+            network_node_id="UNKNOWN_9999",
+            profile_id=None,
+            latitude=None,
+            longitude=None,
+            is_found=False,
+        )
+
+        service = TcpListenerService(
+            enabled=True,
+            host="127.0.0.1",
+            port=5014,
+            idle_timeout_seconds=10,
+            max_line_bytes=65536,
+        )
+        service.set_df_status = unittest.mock.AsyncMock()
+
+        async def run_async():
+            line = '{"system_id": "9999", "id": 885002, "status": "UPDATE", "freq": 450.0, "doa": 180, "timestamp": "2026-09-09T10:00:00Z"}'
+            await service._process_message_line(line, "127.0.0.1:54321")
+
+        asyncio.run(run_async())
+
+        mock_send_kafka.assert_called_once()
+        kafka_payload = mock_send_kafka.call_args[0][0]
+
+        self.assertIsNone(kafka_payload["latitude"])
+        self.assertIsNone(kafka_payload["longitude"])
+
+    @patch("app.integrations.tcp_listener.service.send_to_kafka")
+    @patch("app.integrations.tcp_listener.service.df_resolver.resolve_async")
+    def test_tcp_listener_handles_null_asset_coordinates(self, mock_resolve_async, mock_send_kafka):
+        """Asset with NULL coordinates must result in None coordinates, never fake defaults."""
+        import asyncio
+        from app.integrations.tcp_listener.service import TcpListenerService
+        from app.services.df_resolver import ResolvedDfAsset
+
+        mock_resolve_async.return_value = ResolvedDfAsset(
+            display_name="DF_NoCoords",
+            asset_id=uuid.uuid4(),
+            network_node_id="1002",
+            profile_id=uuid.uuid4(),
+            latitude=None,
+            longitude=None,
+            is_found=True,
+        )
+
+        service = TcpListenerService(
+            enabled=True,
+            host="127.0.0.1",
+            port=5014,
+            idle_timeout_seconds=10,
+            max_line_bytes=65536,
+        )
+        service.set_df_status = unittest.mock.AsyncMock()
+
+        async def run_async():
+            line = '{"system_id": "1002", "id": 885003, "status": "UPDATE", "freq": 450.0, "doa": 180, "timestamp": "2026-09-09T10:00:00Z"}'
+            await service._process_message_line(line, "127.0.0.1:54321")
+
+        asyncio.run(run_async())
+
+        mock_send_kafka.assert_called_once()
+        kafka_payload = mock_send_kafka.call_args[0][0]
+
+        self.assertIsNone(kafka_payload["latitude"])
+        self.assertIsNone(kafka_payload["longitude"])
+
+
 if __name__ == "__main__":
     unittest.main()
+
 

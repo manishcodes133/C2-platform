@@ -26,13 +26,38 @@ import uuid
 import unittest
 import unittest.mock
 
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
+from geoalchemy2 import Geometry
 
 from app.models import Asset, DirectionFinderProfile
 
 logger = logging.getLogger(__name__)
+
+
+def _extract_coords_from_obj(row_or_obj: Any) -> tuple[float | None, float | None]:
+    """Helper to safely extract (latitude, longitude) floats from row, model, or geometry."""
+    lat = None
+    lon = None
+    if row_or_obj is not None:
+        if isinstance(row_or_obj, (tuple, list)):
+            if len(row_or_obj) > 4 and row_or_obj[4] is not None:
+                lat = row_or_obj[4]
+            if len(row_or_obj) > 5 and row_or_obj[5] is not None:
+                lon = row_or_obj[5]
+        else:
+            lat = getattr(row_or_obj, "latitude", None)
+            lon = getattr(row_or_obj, "longitude", None)
+            if (lat is None or lon is None) and hasattr(row_or_obj, "location") and row_or_obj.location is not None:
+                try:
+                    from geoalchemy2.shape import to_shape
+                    pt = to_shape(row_or_obj.location)
+                    lon = float(pt.x)
+                    lat = float(pt.y)
+                except Exception:
+                    pass
+    return (float(lat) if lat is not None else None, float(lon) if lon is not None else None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,11 +67,17 @@ class ResolvedDfAsset:
     asset_id: uuid.UUID | str | None
     network_node_id: str | None
     profile_id: uuid.UUID | str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
     is_found: bool = True
 
     def as_tuple(self) -> tuple[str, str | None]:
         """Backward-compatible tuple: (canonical_operator_facing_name, technical_network_node_id)."""
         return (self.display_name, self.network_node_id or self.display_name)
+
+    def as_extended_tuple(self) -> tuple[str, str | None, float | None, float | None]:
+        """(canonical_operator_facing_name, technical_network_node_id, latitude, longitude)."""
+        return (self.display_name, self.network_node_id or self.display_name, self.latitude, self.longitude)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -54,6 +85,8 @@ class ResolvedDfAsset:
             "asset_id": str(self.asset_id) if self.asset_id else None,
             "network_node_id": self.network_node_id,
             "profile_id": str(self.profile_id) if self.profile_id else None,
+            "latitude": self.latitude,
+            "longitude": self.longitude,
             "is_found": self.is_found,
         }
 
@@ -212,7 +245,7 @@ class DirectionFinderResolver:
     def _build_query_stmt(raw_id: str):
         """
         Builds a single query joining Asset and DirectionFinderProfile.
-        Returns (Asset.id, Asset.name, DirectionFinderProfile.network_node_id, DirectionFinderProfile.id).
+        Returns (Asset.id, Asset.name, DirectionFinderProfile.network_node_id, DirectionFinderProfile.id, latitude, longitude).
         """
         return (
             select(
@@ -220,6 +253,8 @@ class DirectionFinderResolver:
                 Asset.name.label("display_name"),
                 DirectionFinderProfile.network_node_id.label("network_node_id"),
                 DirectionFinderProfile.id.label("profile_id"),
+                func.ST_Y(Asset.location.cast(Geometry)).label("latitude"),
+                func.ST_X(Asset.location.cast(Geometry)).label("longitude"),
             )
             .select_from(Asset)
             .outerjoin(DirectionFinderProfile, DirectionFinderProfile.asset_id == Asset.id)
@@ -228,6 +263,10 @@ class DirectionFinderResolver:
                     DirectionFinderProfile.network_node_id == raw_id,
                     Asset.name == raw_id,
                 )
+            )
+            .order_by(
+                DirectionFinderProfile.created_at.desc() if hasattr(DirectionFinderProfile, "created_at") else Asset.created_at.desc(),
+                Asset.created_at.desc(),
             )
             .limit(1)
         )
@@ -252,6 +291,8 @@ class DirectionFinderResolver:
                 asset_id=None,
                 network_node_id=None,
                 profile_id=None,
+                latitude=None,
+                longitude=None,
                 is_found=False,
             )
 
@@ -281,12 +322,19 @@ class DirectionFinderResolver:
 
                 if row is not None and (isinstance(row, (tuple, list)) or hasattr(row, "__getitem__")):
                     try:
-                        asset_id, name, node_id, profile_id = row[0], row[1], row[2], row[3]
+                        asset_id = row[0]
+                        name = row[1]
+                        node_id = row[2]
+                        profile_id = row[3]
+                        lat = row[4] if len(row) > 4 else getattr(row, "latitude", None)
+                        lon = row[5] if len(row) > 5 else getattr(row, "longitude", None)
                     except (TypeError, IndexError):
                         asset_id = getattr(row, "asset_id", None)
                         name = getattr(row, "display_name", None)
                         node_id = getattr(row, "network_node_id", None)
                         profile_id = getattr(row, "profile_id", None)
+                        lat = getattr(row, "latitude", None)
+                        lon = getattr(row, "longitude", None)
 
                     display_name = name or (str(node_id) if node_id else raw_id)
                     technical_id = str(node_id) if node_id else raw_id
@@ -295,6 +343,8 @@ class DirectionFinderResolver:
                         asset_id=asset_id,
                         network_node_id=technical_id,
                         profile_id=profile_id,
+                        latitude=float(lat) if lat is not None else None,
+                        longitude=float(lon) if lon is not None else None,
                         is_found=True,
                     )
                     self._put_cached(raw_id, resolved, is_negative=False)
@@ -311,6 +361,8 @@ class DirectionFinderResolver:
                     asset_id=None,
                     network_node_id=raw_id,
                     profile_id=None,
+                    latitude=None,
+                    longitude=None,
                     is_found=False,
                 )
                 self._put_cached(raw_id, not_found_asset, is_negative=True)
@@ -331,6 +383,8 @@ class DirectionFinderResolver:
                     asset_id=None,
                     network_node_id=raw_id,
                     profile_id=None,
+                    latitude=None,
+                    longitude=None,
                     is_found=False,
                 )
             finally:
@@ -359,6 +413,8 @@ class DirectionFinderResolver:
                 asset_id=None,
                 network_node_id=None,
                 profile_id=None,
+                latitude=None,
+                longitude=None,
                 is_found=False,
             )
 
@@ -398,7 +454,21 @@ class DirectionFinderResolver:
                     res = sess.execute(stmt)
                     row = res.first()
                     if row is not None:
-                        asset_id, name, node_id, profile_id = row[0], row[1], row[2], row[3]
+                        try:
+                            asset_id = row[0]
+                            name = row[1]
+                            node_id = row[2]
+                            profile_id = row[3]
+                            lat = row[4] if len(row) > 4 else getattr(row, "latitude", None)
+                            lon = row[5] if len(row) > 5 else getattr(row, "longitude", None)
+                        except (TypeError, IndexError):
+                            asset_id = getattr(row, "asset_id", None)
+                            name = getattr(row, "display_name", None)
+                            node_id = getattr(row, "network_node_id", None)
+                            profile_id = getattr(row, "profile_id", None)
+                            lat = getattr(row, "latitude", None)
+                            lon = getattr(row, "longitude", None)
+
                         display_name = name or (str(node_id) if node_id else raw_id)
                         technical_id = str(node_id) if node_id else raw_id
                         resolved = ResolvedDfAsset(
@@ -406,6 +476,8 @@ class DirectionFinderResolver:
                             asset_id=asset_id,
                             network_node_id=technical_id,
                             profile_id=profile_id,
+                            latitude=float(lat) if lat is not None else None,
+                            longitude=float(lon) if lon is not None else None,
                             is_found=True,
                         )
                         self._put_cached(raw_id, resolved, is_negative=False)
@@ -418,7 +490,21 @@ class DirectionFinderResolver:
                         res = sess.execute(stmt)
                         first_res = res.first() if hasattr(res, "first") else res
                         if first_res is not None and not isinstance(first_res, unittest.mock.NonCallableMock):
-                            asset_id, name, node_id, profile_id = first_res[0], first_res[1], first_res[2], first_res[3]
+                            try:
+                                asset_id = first_res[0]
+                                name = first_res[1]
+                                node_id = first_res[2]
+                                profile_id = first_res[3]
+                                lat = first_res[4] if len(first_res) > 4 else getattr(first_res, "latitude", None)
+                                lon = first_res[5] if len(first_res) > 5 else getattr(first_res, "longitude", None)
+                            except (TypeError, IndexError):
+                                asset_id = getattr(first_res, "asset_id", None)
+                                name = getattr(first_res, "display_name", None)
+                                node_id = getattr(first_res, "network_node_id", None)
+                                profile_id = getattr(first_res, "profile_id", None)
+                                lat = getattr(first_res, "latitude", None)
+                                lon = getattr(first_res, "longitude", None)
+
                             display_name = name or (str(node_id) if node_id else raw_id)
                             technical_id = str(node_id) if node_id else raw_id
                             resolved = ResolvedDfAsset(
@@ -426,6 +512,8 @@ class DirectionFinderResolver:
                                 asset_id=asset_id,
                                 network_node_id=technical_id,
                                 profile_id=profile_id,
+                                latitude=float(lat) if lat is not None else None,
+                                longitude=float(lon) if lon is not None else None,
                                 is_found=True,
                             )
                             self._put_cached(raw_id, resolved, is_negative=False)
@@ -439,11 +527,14 @@ class DirectionFinderResolver:
                         if profile and not isinstance(profile, unittest.mock.NonCallableMock) and profile.asset_id:
                             asset = sess.query(Asset).filter(Asset.id == profile.asset_id).first()
                             if asset and not isinstance(asset, unittest.mock.NonCallableMock) and asset.name:
+                                lat, lon = _extract_coords_from_obj(asset)
                                 resolved = ResolvedDfAsset(
                                     display_name=asset.name,
                                     asset_id=asset.id,
                                     network_node_id=profile.network_node_id or raw_id,
                                     profile_id=profile.id,
+                                    latitude=lat,
+                                    longitude=lon,
                                     is_found=True,
                                 )
                                 self._put_cached(raw_id, resolved, is_negative=False)
@@ -454,11 +545,14 @@ class DirectionFinderResolver:
                             profile = sess.query(DirectionFinderProfile).filter(DirectionFinderProfile.asset_id == asset.id).first()
                             node_id = profile.network_node_id if (profile and not isinstance(profile, unittest.mock.NonCallableMock) and profile.network_node_id) else raw_id
                             prof_id = profile.id if (profile and not isinstance(profile, unittest.mock.NonCallableMock)) else None
+                            lat, lon = _extract_coords_from_obj(asset)
                             resolved = ResolvedDfAsset(
                                 display_name=asset.name or raw_id,
                                 asset_id=asset.id,
                                 network_node_id=node_id,
                                 profile_id=prof_id,
+                                latitude=lat,
+                                longitude=lon,
                                 is_found=True,
                             )
                             self._put_cached(raw_id, resolved, is_negative=False)
@@ -475,6 +569,8 @@ class DirectionFinderResolver:
                     asset_id=None,
                     network_node_id=raw_id,
                     profile_id=None,
+                    latitude=None,
+                    longitude=None,
                     is_found=False,
                 )
                 self._put_cached(raw_id, not_found_asset, is_negative=True)
@@ -487,6 +583,8 @@ class DirectionFinderResolver:
                     asset_id=None,
                     network_node_id=raw_id,
                     profile_id=None,
+                    latitude=None,
+                    longitude=None,
                     is_found=False,
                 )
             finally:
@@ -658,3 +756,15 @@ def resolve_df_asset_sync(
 ) -> ResolvedDfAsset:
     """Synchronously resolves to structured ResolvedDfAsset."""
     return df_resolver.resolve_sync(system_id, session=session)
+
+
+def resolve_df_asset_coordinates(
+    system_id: str | None,
+    session: Session | None = None,
+) -> tuple[float | None, float | None]:
+    """Convenience helper returning (latitude, longitude) for a system ID."""
+    if not system_id:
+        return (None, None)
+    resolved = df_resolver.resolve_sync(system_id, session=session)
+    return (resolved.latitude, resolved.longitude)
+
