@@ -76,6 +76,7 @@ export default function AlertTrend({ data = [] }: { data: TrendPoint[] }) {
     display: "flex",
     alignItems: "center",
     minHeight: 40,
+    margin: "-18px -18px 14px -18px",
   }}
 >
   Alerts By Trend
