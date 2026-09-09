@@ -16,13 +16,16 @@ ATTENDANCE would otherwise get an empty feed.
 
 What it deliberately does not do
 --------------------------------
-FaceChk's public API only returns *successful* punches. Rejected/denied
-attempts exist in the AMS portal ("Rejected Punch Logs") but are not exposed
-by any public endpoint, so **every FaceChk-sourced event is GRANTED**. The
-DENIED / FORCED / TAILGATE results in this system come from local sources —
-operator actions and door state transitions. If the vendor later exposes a
-rejected-punch endpoint, add a second pull here and map it to RESULT_DENIED;
-nothing else needs to change.
+``/api/public/detailed`` only returns *successful*, recognised punches —
+every row from it is GRANTED. Denials of a *recognised* employee (wrong
+shift, blacklisted, etc.) exist in the AMS portal ("Rejected Punch Logs")
+but are not exposed by any public endpoint, so those still come from local
+sources only — operator actions and door state transitions.
+
+``/api/public/intruder`` (see :meth:`SyncService.sync_intruders`) covers the
+other kind of denial: a face FaceChk could not recognise at all. Those are
+pulled and stored as RESULT_DENIED, identified by the vendor's own
+``intruder_id`` since there is no employee to name.
 
 Idempotency
 -----------
@@ -33,6 +36,7 @@ missed run backfills itself without creating duplicates.
 
 from __future__ import annotations
 
+import base64
 import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
@@ -52,7 +56,9 @@ from ..models import (
     AccessEmployee,
     AccessEvent,
     RESULT_GRANTED,
+    RESULT_DENIED,
     SOURCE_FACECHK,
+    SOURCE_FACECHK_INTRUDER,
 )
 from ..websocket import EVENT_SYNC_STATUS, broadcaster
 from .serializers import zone_label
@@ -105,6 +111,44 @@ class SyncState:
 
 
 state = SyncState()
+
+
+def _sniff_image_mime(image_base64: str) -> str:
+    """Detect the real image format from its magic bytes.
+
+    FaceChk's ``image_mime_type`` field is not trustworthy: on this tenant it
+    reports ``image/jpeg`` for punch photos that are actually Windows Bitmap
+    (``BM`` header). Browsers refuse to render a data URI whose declared MIME
+    type doesn't match its bytes, so the format is sniffed directly instead of
+    trusting the vendor's label.
+    """
+    header = base64.b64decode(image_base64[:12] + "==", validate=False)
+    if header.startswith(b"BM"):
+        return "image/bmp"
+    if header.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if header.startswith(b"\x89PNG"):
+        return "image/png"
+    if header.startswith(b"GIF8"):
+        return "image/gif"
+    return "image/jpeg"
+
+
+def resolve_facechk_image_url(value: Optional[str]) -> Optional[str]:
+    """Resolve an enrolled-photo reference from FaceChk to a fetchable URL.
+
+    ``/api/public/employee/list`` and ``/api/public/employee/detail`` return
+    the enrolled photo as a path relative to the API host (e.g.
+    ``"/images/<tenant>/enrollment/<date>/<emp>_<id>.jpeg"``), not base64 and
+    not an absolute URL. Storing that path verbatim made every enrolled
+    picture render as a broken ``data:image/jpeg;base64,/images/...`` URI.
+    """
+    if not value:
+        return None
+    value = value.strip()
+    if not value or value.startswith(("http://", "https://", "data:")):
+        return value or None
+    return settings.facechk_base_url.rstrip("/") + "/" + value.lstrip("/")
 
 
 def _parse_punch_moment(row: dict[str, Any]) -> Optional[datetime]:
@@ -330,18 +374,26 @@ class SyncService:
                                     )
                                     continue
 
-                            # Extract device picture from punch payload (NEVER fallback to enrolled photo)
-                            device_pic = (
-                                row.get("capture_image")
-                                or row.get("device_image")
-                                or row.get("device_picture")
-                                or row.get("captured_image")
-                                or row.get("punch_image")
-                                or row.get("image_url")
-                                or row.get("photo_url")
-                                or row.get("recognition_image")
-                                or row.get("photo")
-                            )
+                            # Extract device picture from punch payload (NEVER fallback to enrolled photo).
+                            # "image_base64" is what FaceChk returns when the request body
+                            # carries page_size + include_image (see FaceChkClient.detailed_attendance);
+                            # it is bare base64 with no data-URI prefix and an unreliable
+                            # image_mime_type, so the real format is sniffed from the bytes.
+                            image_b64 = row.get("image_base64")
+                            if image_b64:
+                                device_pic = f"data:{_sniff_image_mime(image_b64)};base64,{image_b64}"
+                            else:
+                                device_pic = (
+                                    row.get("capture_image")
+                                    or row.get("device_image")
+                                    or row.get("device_picture")
+                                    or row.get("captured_image")
+                                    or row.get("punch_image")
+                                    or row.get("image_url")
+                                    or row.get("photo_url")
+                                    or row.get("recognition_image")
+                                    or row.get("photo")
+                                )
 
                             # Extract enrolled picture
                             enrolled_pic = row.get("employee_image") or row.get("enrolled_picture")
@@ -434,6 +486,116 @@ class SyncService:
 
         return new_events
 
+    # ── Intruder (unregistered face) ingestion ──────────────────────────────
+    async def sync_intruders(self) -> int:
+        """Pull the lookback window's intruder log and persist unseen rows.
+
+        Mirrors :meth:`sync_attendance`, but against ``/api/public/intruder``
+        instead of ``/api/public/detailed``: no ``employee_id`` — the whole
+        point of this endpoint is faces FaceChk did not recognise — so every
+        row becomes a ``RESULT_DENIED`` event with the vendor's ``intruder_id``
+        standing in for an employee code (no name — nothing was enrolled to
+        name). Kept under its own ``source`` so its ``id`` sequence can never
+        collide with a punch id from the attendance endpoint.
+        """
+        if not settings.facechk_configured:
+            raise FaceChkNotConfigured(
+                "FACECHK_TOKEN is not set — skipping intruder sync."
+            )
+
+        end = date.today()
+        start = (
+            datetime.now(tz=_LOCAL_TZ) - timedelta(hours=settings.sync_lookback_hours)
+        ).date()
+
+        doors = await self._door_index()
+        seen_external_ids = await self._existing_external_ids(
+            start, end, source=SOURCE_FACECHK_INTRUDER
+        )
+
+        new_events = 0
+        days_ok = 0
+        refused: dict[str, str] = {}
+        last_error: Optional[FaceChkError] = None
+        async with FaceChkClient() as client:
+            for day in _each_day(start, end):
+                try:
+                    async for page in client.iter_intruder_events(day, day):
+                        for row in page:
+                            external_id = row.get("id")
+                            if external_id is None:
+                                continue
+                            key = str(external_id)
+                            if key in seen_external_ids:
+                                continue
+
+                            occurred_at = _parse_punch_moment(row)
+                            if occurred_at is None:
+                                logger.debug(
+                                    "access_control.sync.intruder_unparseable_row id=%s", key
+                                )
+                                continue
+
+                            device_name = (row.get("device_name") or "").strip() or None
+                            door = (
+                                (doors.get(device_name) or doors.get(device_name.lower()))
+                                if device_name
+                                else None
+                            )
+
+                            image_b64 = row.get("image_base64")
+                            device_pic = (
+                                f"data:{_sniff_image_mime(image_b64)};base64,{image_b64}"
+                                if image_b64
+                                else None
+                            )
+
+                            # An intruder record carries no employee_id (FaceChk did not
+                            # recognise the face), only its own "intruder_id" — surface
+                            # that as the event's user id instead of a blank "—".
+                            intruder_id = row.get("intruder_id")
+
+                            self.session.add(
+                                AccessEvent(
+                                    source=SOURCE_FACECHK_INTRUDER,
+                                    external_id=key,
+                                    occurred_at=occurred_at,
+                                    # Reported as a denial: FaceChk did not recognise this
+                                    # face, so it was refused, same as any other DENIED entry.
+                                    result=RESULT_DENIED,
+                                    door_id=door.id if door else None,
+                                    door_name=door.name if door else device_name,
+                                    zone_name=zone_label(door.zone) if door else None,
+                                    device_name=device_name,
+                                    is_orphaned=door is None or not getattr(door, "is_active", True),
+                                    employee_code=str(intruder_id) if intruder_id else None,
+                                    method=_infer_method(door),
+                                    temperature=_temperature(row),
+                                    office_name=row.get("office_name"),
+                                    device_picture=device_pic,
+                                    device_picture_base64=device_pic,
+                                    device_picture_url=device_pic,
+                                    raw=row,
+                                )
+                            )
+                            seen_external_ids.add(key)
+                            new_events += 1
+
+                    days_ok += 1
+                except FaceChkError as exc:
+                    refused[day.isoformat()] = str(exc)
+                    last_error = exc
+                    logger.warning(
+                        "access_control.sync.intruder_day_refused day=%s err=%s", day, exc
+                    )
+                    continue
+
+        if refused and days_ok == 0 and last_error is not None:
+            raise last_error
+
+        await self.session.commit()
+        return new_events
+
     async def _door_index(self) -> dict[str, AccessDoor]:
         from sqlalchemy.orm import selectinload
 
@@ -461,7 +623,9 @@ class SyncService:
                 idx.setdefault(key.lower(), door)
         return idx
 
-    async def _existing_external_ids(self, start: date, end: date) -> set[str]:
+    async def _existing_external_ids(
+        self, start: date, end: date, *, source: str = SOURCE_FACECHK
+    ) -> set[str]:
         """External ids already stored for the window, to skip re-inserting."""
         window_start = datetime.combine(
             start, datetime.min.time(), tzinfo=_LOCAL_TZ
@@ -472,7 +636,7 @@ class SyncService:
 
         result = await self.session.execute(
             select(AccessEvent.external_id).where(
-                AccessEvent.source == SOURCE_FACECHK,
+                AccessEvent.source == source,
                 AccessEvent.external_id.is_not(None),
                 AccessEvent.occurred_at >= window_start,
                 AccessEvent.occurred_at < window_end,
@@ -554,7 +718,7 @@ class SyncService:
                     employee.enrolled = bool(row.get("enrolled"))
                     employee.overtime = row.get("overtime")
                     employee.min_overtime = row.get("min_overtime")
-                    employee.image_b64 = row.get("employee_image")
+                    employee.image_b64 = resolve_facechk_image_url(row.get("employee_image"))
                     employee.synced_at = now
                     upserted += 1
 
@@ -571,6 +735,10 @@ async def run_sync_cycle(session: AsyncSession, *, include_employees: bool = Fal
 
     try:
         ingested = await service.sync_attendance()
+        try:
+            ingested += await service.sync_intruders()
+        except Exception as intruder_exc:
+            logger.warning("access_control.sync.intruders_failed err=%s", intruder_exc)
         if include_employees and settings.employee_sync_enabled:
             try:
                 await service.sync_employees()

@@ -540,9 +540,18 @@ async def get_event_details(
             detail=f"Access event '{event_id}' not found",
         )
 
-    # 1. Enrolled picture lookup (from access_employees or FaceChk Public API)
+    # 1. Enrolled picture lookup (from access_employees or FaceChk Public API).
+    # Skipped for intruder events: "employee_code" there is FaceChk's own
+    # intruder_id, not a real employee, and looking it up as one risks a
+    # spurious match against an unrelated employee sharing that numeric id.
     enrolled_picture = None
-    if event.employee_code and event.employee_code != "—":
+    from ..models import SOURCE_FACECHK_INTRUDER
+
+    if (
+        event.employee_code
+        and event.employee_code != "—"
+        and event.source != SOURCE_FACECHK_INTRUDER
+    ):
         emp_stmt = select(AccessEmployee).where(AccessEmployee.employee_code == event.employee_code)
         emp = (await session.execute(emp_stmt)).scalar_one_or_none()
         if emp and emp.image_b64:
@@ -564,7 +573,9 @@ async def get_event_details(
                         emp_data = resp.json()
                         data_block = emp_data.get("data") if isinstance(emp_data, dict) else {}
                         if isinstance(data_block, dict) and data_block.get("employee_image"):
-                            enrolled_picture = data_block.get("employee_image")
+                            from ..services.sync_service import resolve_facechk_image_url
+
+                            enrolled_picture = resolve_facechk_image_url(data_block.get("employee_image"))
                             if emp:
                                 emp.image_b64 = enrolled_picture
                                 await session.commit()

@@ -88,6 +88,7 @@ class FaceChkClient:
     EP_EMPLOYEE_LIST = "/api/public/employee/list"
     EP_EMPLOYEE_ALLOT = "/api/public/employee/allot"
     EP_SHIFT_ROSTER_UPDATE = "/api/public/shift-roster/update"
+    EP_INTRUDER = "/api/public/intruder"
 
     def __init__(
         self,
@@ -281,6 +282,11 @@ class FaceChkClient:
                 "end_date": str(end_date),
                 "device_usage": usage or "",
                 "page": page,
+                # page_size + include_image asks FaceChk to embed each punch's
+                # device-captured photo as base64 in the row (field
+                # "image_base64"), instead of a bare attendance record.
+                "page_size": 100,
+                "include_image": True,
             },
         )
 
@@ -299,6 +305,62 @@ class FaceChkClient:
         total_pages = 1
         while page <= total_pages and page <= limit:
             envelope = await self.detailed_attendance(
+                start_date,
+                end_date,
+                page=page,
+                office_name=office_name,
+                device_usage=device_usage,
+            )
+            total_pages = int(envelope.get("total_pages") or 1)
+            rows = envelope.get("data") or []
+            if not rows:
+                return
+            yield rows
+            page += 1
+
+    # ── 1b. Intruder log (unregistered / unrecognised faces) ─────────────────
+    async def intruder_events(
+        self,
+        start_date: date | str,
+        end_date: date | str,
+        *,
+        page: int = 1,
+        office_name: str | None = None,
+        device_usage: str | None = None,
+    ) -> dict[str, Any]:
+        """One page of intruder (unregistered-face) detections."""
+        usage = (
+            device_usage if device_usage is not None else settings.facechk_device_usage
+        )
+        office = office_name if office_name is not None else settings.facechk_office_name
+        return await self._post(
+            self.EP_INTRUDER,
+            {
+                "start_date": str(start_date),
+                "end_date": str(end_date),
+                "office_name": office or "",
+                "device_usage": usage or "",
+                "page": page,
+                "page_size": 100,
+                "include_image": True,
+            },
+        )
+
+    async def iter_intruder_events(
+        self,
+        start_date: date | str,
+        end_date: date | str,
+        *,
+        office_name: str | None = None,
+        device_usage: str | None = None,
+        max_pages: int | None = None,
+    ) -> AsyncIterator[list[dict[str, Any]]]:
+        """Yield each page's ``data`` list, stopping at ``total_pages``."""
+        limit = max_pages if max_pages is not None else settings.sync_max_pages
+        page = 1
+        total_pages = 1
+        while page <= total_pages and page <= limit:
+            envelope = await self.intruder_events(
                 start_date,
                 end_date,
                 page=page,

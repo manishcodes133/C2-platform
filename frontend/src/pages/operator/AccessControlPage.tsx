@@ -236,13 +236,18 @@ function AccessEventDetailModal({
   const isUnregistered = event.result === "UNREGISTERED";
   const statusColor = isGranted ? "#10b981" : isDenied ? "#ef4444" : "#94a3b8";
 
+  // NOTE: deliberately does NOT fall back to event.profilePictureUrl — the backend
+  // sets that field to "enrolled photo, or the device photo if there is no enrolled
+  // photo" (a generic combined thumbnail for list rows). Falling back to it here
+  // meant an intruder (no enrolment) showed the device-captured photo a second
+  // time, mislabeled as "Enrolled Picture".
   const enrolledUrl =
     event.enrolledPictureUrl ||
     (event.enrolledPicture
       ? (String(event.enrolledPicture).startsWith("http") || String(event.enrolledPicture).startsWith("data:")
           ? event.enrolledPicture
           : `data:image/jpeg;base64,${event.enrolledPicture}`)
-      : event.profilePictureUrl);
+      : null);
 
   const rawDevice = event.devicePictureBase64 || event.devicePicture || event.devicePictureUrl;
   const deviceUrl = rawDevice
@@ -361,31 +366,40 @@ function AccessEventDetailModal({
               border: `1px solid ${theme.colors.border}`,
             }}
           >
-            {/* Left: Enrolled Picture */}
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px", flex: 1 }}>
-              <span style={{ fontSize: "11px", fontWeight: 700, color: theme.colors.textSecondary, textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                Enrolled Picture
-              </span>
-              {renderPictureSafely(enrolledUrl, "Enrolled", theme.colors.primary, isDark, theme.colors.border, theme.colors.textMuted)}
-            </div>
+            {/* Left: Enrolled Picture — only when there's an enrolled employee to compare against,
+                or while that's still being determined (the detail fetch is in flight). An
+                intruder/unregistered detection ends up with no enrolment once loaded, so this
+                side is skipped rather than showing an empty box next to a real photo. Keeping
+                it reserved during `loading` (instead of popping in afterward) avoids a
+                single-picture -> dual-picture layout jump once the real photo arrives. */}
+            {(loading || enrolledUrl) && (
+              <>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px", flex: 1 }}>
+                  <span style={{ fontSize: "11px", fontWeight: 700, color: theme.colors.textSecondary, textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    Enrolled Picture
+                  </span>
+                  {renderPictureSafely(enrolledUrl, "Enrolled", theme.colors.primary, isDark, theme.colors.border, theme.colors.textMuted, loading && !enrolledUrl)}
+                </div>
 
-            {/* Divider */}
-            <div
-              style={{
-                fontWeight: 800,
-                fontSize: "12px",
-                color: theme.colors.primary,
-                padding: "5px 9px",
-                background: isDark ? "rgba(6,182,212,0.12)" : "#e0f2fe",
-                borderRadius: "50%",
-                border: `1px solid ${theme.colors.primary}33`,
-              }}
-            >
-              vs
-            </div>
+                {/* Divider */}
+                <div
+                  style={{
+                    fontWeight: 800,
+                    fontSize: "12px",
+                    color: theme.colors.primary,
+                    padding: "5px 9px",
+                    background: isDark ? "rgba(6,182,212,0.12)" : "#e0f2fe",
+                    borderRadius: "50%",
+                    border: `1px solid ${theme.colors.primary}33`,
+                  }}
+                >
+                  vs
+                </div>
+              </>
+            )}
 
             {/* Right: Device Captured */}
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px", flex: 1 }}>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px", flex: 1, maxWidth: (loading || enrolledUrl) ? undefined : "220px" }}>
               <span style={{ fontSize: "11px", fontWeight: 700, color: theme.colors.textSecondary, textTransform: "uppercase", letterSpacing: "0.5px" }}>
                 Device Captured
               </span>
@@ -611,7 +625,8 @@ function renderPictureSafely(
   borderColor: string,
   isDark: boolean,
   border: string,
-  textMuted: string
+  textMuted: string,
+  isLoading: boolean = false
 ) {
   if (!pictureData) {
     return (
@@ -633,8 +648,14 @@ function renderPictureSafely(
           padding: "6px",
         }}
       >
-        {type === "Enrolled" ? <UserCheck size={22} /> : <Camera size={22} />}
-        <span>No {type} Picture</span>
+        {isLoading ? (
+          <span>Loading…</span>
+        ) : (
+          <>
+            {type === "Enrolled" ? <UserCheck size={22} /> : <Camera size={22} />}
+            <span>No {type} Picture</span>
+          </>
+        )}
       </div>
     );
   }
