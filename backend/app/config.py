@@ -212,7 +212,7 @@ class Settings(BaseSettings):
 
     MQTT_CLIENT_ID: str = "c2_vms_mqtt_client"
 
-    MQTT_KEEPALIVE: int = 60
+    MQTT_KEEPALIVE: int = 60 
 
     MQTT_RECONNECT_INTERVAL: int = 5
     MQTT_MAX_RECONNECT_INTERVAL: int = 60
