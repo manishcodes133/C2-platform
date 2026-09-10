@@ -1,13 +1,14 @@
-import { useContext, useMemo, useRef, useState, useEffect } from "react";
+import { useContext, useMemo, useRef, useState, useEffect, useCallback } from "react";
 import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import { ThemeContext } from "../../../context/ThemeContext";
 import { Layers, ChevronLeft } from "lucide-react";
 import { useMapEvents } from "react-leaflet";
 import L from "leaflet";
-import { ZoomIn, ZoomOut } from "lucide-react";
+import { ZoomIn, ZoomOut, Maximize2, Minimize2 } from "lucide-react";
 import { BASE_MAP_OPTIONS } from "../../../components/mapViewConfig";
 import SOCMapRightSidebar from "../components/SOCMapRightSidebar";
+import AlertSeverityLegend from "./AlertSeverityLegend";
 import { resolveCoordinates } from "../../../utils/resolveAlertCoordinates";
 
 type AlertRecord = {
@@ -94,10 +95,44 @@ export default function SOCMapView({ alerts = [] }: Props) {
       : true;
 
   const mapRef = useRef<L.Map | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const handleFsChange = () => {
+      const fsEl = document.fullscreenElement || (document as any).webkitFullscreenElement;
+      setIsFullscreen(fsEl === containerRef.current);
+    };
+    document.addEventListener("fullscreenchange", handleFsChange);
+    document.addEventListener("webkitfullscreenchange", handleFsChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFsChange);
+      document.removeEventListener("webkitfullscreenchange", handleFsChange);
+    };
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    const el = containerRef.current;
+    if (!el) return;
+    const fsEl = document.fullscreenElement || (document as any).webkitFullscreenElement;
+    try {
+      if (!fsEl) {
+        if (el.requestFullscreen) await el.requestFullscreen();
+        else if ((el as any).webkitRequestFullscreen) await (el as any).webkitRequestFullscreen();
+        else setIsFullscreen(true);
+      } else {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if ((document as any).webkitExitFullscreen) await (document as any).webkitExitFullscreen();
+        else setIsFullscreen(false);
+      }
+    } catch {
+      setIsFullscreen((prev) => !prev);
+    }
+  }, []);
 
   const [searchText, setSearchText] = useState("");
 
-  const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
+  const [selectedTypes, setSelectedTypes] = useState<string[] | null>(null);
 
   const [trackOnlyActive, setTrackOnlyActive] = useState(false);
 
@@ -198,7 +233,7 @@ export default function SOCMapView({ alerts = [] }: Props) {
       }
 
       // Type
-      if (selectedTypes.length > 0 && !selectedTypes.includes(alert.type || "")) {
+      if (selectedTypes !== null && !selectedTypes.includes(alert.type || "")) {
         return false;
       }
 
@@ -260,7 +295,7 @@ export default function SOCMapView({ alerts = [] }: Props) {
         }
         return { ...alert, distance: getDistanceKm(searchLat, searchLon, resolved.lat, resolved.lon) };
       }).sort((a: any, b: any) => a.distance - b.distance);
-      
+
       if (radius > 0) {
         filtered = filtered.filter((a: any) => a.distance <= radius);
       } else {
@@ -1043,6 +1078,7 @@ export default function SOCMapView({ alerts = [] }: Props) {
       {/* ================= MAP CONTAINER ================= */}
 
       <div
+        ref={containerRef}
         style={{
           flex: 1,
           height: "100%",
@@ -1180,9 +1216,38 @@ export default function SOCMapView({ alerts = [] }: Props) {
               <btn.icon size={18} strokeWidth={2.2} />
             </button>
           ))}
+
+          {/* Fullscreen Button */}
+          <button
+            title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+            onClick={toggleFullscreen}
+            style={{
+              width: 40,
+              height: 40,
+              marginLeft: 4,
+              borderRadius: 8,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              background: "rgba(255,255,255,.05)",
+              border: "1px solid rgba(255,255,255,.1)",
+              color: "#fff",
+              transition: ".2s",
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = "#0284c7";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = "rgba(255,255,255,.05)";
+            }}
+          >
+            {isFullscreen ? <Minimize2 size={18} strokeWidth={2.2} /> : <Maximize2 size={18} strokeWidth={2.2} />}
+          </button>
         </div>
         {/* ================= FILTER SIDEBAR ================= */}
-        {/* Removed MapFilterSidebar */} 
+        {/* Removed MapFilterSidebar */}
+
         {/* ================= MAP ================= */}
         <MapContainer
           center={mapCenter}
@@ -1430,18 +1495,25 @@ export default function SOCMapView({ alerts = [] }: Props) {
           ))}
         </MapContainer>
 
+        {/* ================= ALERT SEVERITY OVERLAY ================= */}
+        <AlertSeverityLegend isDark={isDark} />
+
         {/* 
             LIVE COORDINATES
         */}
         <div
           style={{
             position: "absolute",
-            left: sidebarOpen ? 370 : 20,
+            left: "50%",
+            transform: "translateX(-50%)",
             bottom: 20,
             zIndex: 1000,
-            transition: "left .3s ease",
+            display: "flex",
+            alignItems: "flex-end",
+            gap: 10,
           }}
         >
+          {/* Coordinates */}
           {mousePosition && (
             <div
               style={{
@@ -1454,6 +1526,9 @@ export default function SOCMapView({ alerts = [] }: Props) {
                 fontSize: 12,
                 fontFamily: "monospace",
                 boxShadow: "0 8px 18px rgba(0,0,0,.25)",
+                pointerEvents: "none",
+                display: "flex",
+                alignItems: "center",
               }}
             >
               LAT {mousePosition[0].toFixed(6)}
@@ -1521,6 +1596,7 @@ export default function SOCMapView({ alerts = [] }: Props) {
         onMouseLeave={() => isRightSidebarVisible && setIsRightSidebarVisible(false)}
         style={{
           width: isRightSidebarVisible ? 340 : 60,
+          height: "100%",
           flexShrink: 0,
           minHeight: 0,
           transition: "width 0.4s cubic-bezier(0.4, 0, 0.2, 1)",
@@ -1528,7 +1604,7 @@ export default function SOCMapView({ alerts = [] }: Props) {
           overflow: "hidden",
           display: "flex",
           justifyContent: "flex-end",
-          alignItems: "flex-start",
+          alignItems: "stretch",
         }}
       >
         {/* COLLAPSED TAB */}
@@ -1536,74 +1612,75 @@ export default function SOCMapView({ alerts = [] }: Props) {
           <button
             type="button"
             title="Expand alert severity panel"
-          style={{
-            width: 60,
-            height: 60,
-            borderRadius: 16,
-            border: `1px solid rgba(56, 189, 248, 0.3)`,
-            background: "#ffffff",
-            color: "#0f172a",
-            cursor: "pointer",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            boxShadow: "inset 0 1px 1px rgba(255,255,255,0.05)",
-            transition: "all 0.2s ease",
-            padding: 0,
-            fontWeight: 700,
-            lineHeight: 1,
-            marginTop: 0,
-          }}
-          onMouseOver={(e) => {
-            const el = e.currentTarget as HTMLButtonElement;
-            el.style.background = "#e2e8f0";
-            el.style.borderColor = "rgba(56, 189, 248, 0.5)";
-          }}
-          onMouseOut={(e) => {
-            const el = e.currentTarget as HTMLButtonElement;
-            el.style.background = "#ffffff";
-            el.style.borderColor = "rgba(56, 189, 248, 0.3)";
-          }}
-        >
-          <ChevronLeft size={20} strokeWidth={2.2} />
-        </button>
-      )}
+            style={{
+              width: 60,
+              height: 60,
+              alignSelf: "flex-start",
+              borderRadius: 16,
+              border: `1px solid rgba(56, 189, 248, 0.3)`,
+              background: "#ffffff",
+              color: "#0f172a",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              boxShadow: "inset 0 1px 1px rgba(255,255,255,0.05)",
+              transition: "all 0.2s ease",
+              padding: 0,
+              fontWeight: 700,
+              lineHeight: 1,
+              marginTop: 0,
+            }}
+            onMouseOver={(e) => {
+              const el = e.currentTarget as HTMLButtonElement;
+              el.style.background = "#e2e8f0";
+              el.style.borderColor = "rgba(56, 189, 248, 0.5)";
+            }}
+            onMouseOut={(e) => {
+              const el = e.currentTarget as HTMLButtonElement;
+              el.style.background = "#ffffff";
+              el.style.borderColor = "rgba(56, 189, 248, 0.3)";
+            }}
+          >
+            <ChevronLeft size={20} strokeWidth={2.2} />
+          </button>
+        )}
 
-      {/*
+        {/*
     RIGHT SIDE PANEL
  ============================ */}
-      {isRightSidebarVisible && (
-        <SOCMapRightSidebar
-          alerts={alerts}
-          filteredAlerts={filteredAlerts}
-          isDark={isDark}
-          searchText={searchText}
-          setSearchText={setSearchText}
-          selectedTypes={selectedTypes}
-          setSelectedTypes={setSelectedTypes}
-          trackOnlyActive={trackOnlyActive}
-          setTrackOnlyActive={setTrackOnlyActive}
-          trackAcknowledged={trackAcknowledged}
-          setTrackAcknowledged={setTrackAcknowledged}
-          trackResolved={trackResolved}
-          setTrackResolved={setTrackResolved}
-          trackCritical={trackCritical}
-          setTrackCritical={setTrackCritical}
-          radius={radius}
-          setRadius={setRadius}
-          latitude={latitude}
-          setLatitude={setLatitude}
-          longitude={longitude}
-          setLongitude={setLongitude}
-          onlyLocatedAlerts={onlyLocatedAlerts}
-          setOnlyLocatedAlerts={setOnlyLocatedAlerts}
-          selectedAlertId={selectedAlertId}
-          handleAlertSelect={handleAlertSelect}
-          getSeverityColor={getSeverityColor}
-          timeRange={timeRange}
-          setTimeRange={setTimeRange}
-        />
-      )}
+        {isRightSidebarVisible && (
+          <SOCMapRightSidebar
+            alerts={alerts}
+            filteredAlerts={filteredAlerts}
+            isDark={isDark}
+            searchText={searchText}
+            setSearchText={setSearchText}
+            selectedTypes={selectedTypes}
+            setSelectedTypes={setSelectedTypes}
+            trackOnlyActive={trackOnlyActive}
+            setTrackOnlyActive={setTrackOnlyActive}
+            trackAcknowledged={trackAcknowledged}
+            setTrackAcknowledged={setTrackAcknowledged}
+            trackResolved={trackResolved}
+            setTrackResolved={setTrackResolved}
+            trackCritical={trackCritical}
+            setTrackCritical={setTrackCritical}
+            radius={radius}
+            setRadius={setRadius}
+            latitude={latitude}
+            setLatitude={setLatitude}
+            longitude={longitude}
+            setLongitude={setLongitude}
+            onlyLocatedAlerts={onlyLocatedAlerts}
+            setOnlyLocatedAlerts={setOnlyLocatedAlerts}
+            selectedAlertId={selectedAlertId}
+            handleAlertSelect={handleAlertSelect}
+            getSeverityColor={getSeverityColor}
+            timeRange={timeRange}
+            setTimeRange={setTimeRange}
+          />
+        )}
       </div>
     </div>
   );

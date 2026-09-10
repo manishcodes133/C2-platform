@@ -50,8 +50,8 @@ export default function MonthView({
       <div
         style={{
           textAlign: "center",
-          marginBottom: 10,
-          fontSize: 18,
+          marginBottom: 6,
+          fontSize: 16,
           fontWeight: 700,
           color:
             "var(--text-primary)",
@@ -72,8 +72,8 @@ export default function MonthView({
           display: "grid",
           gridTemplateColumns:
             "repeat(7,1fr)",
-          gap: 4,
-          marginBottom: 6,
+          gap: 3,
+          marginBottom: 4,
         }}
       >
         {[
@@ -106,7 +106,7 @@ export default function MonthView({
           display: "grid",
           gridTemplateColumns:
             "repeat(7,1fr)",
-          gap: 4,
+          gap: 3,
         }}
       >
         {Array.from({
@@ -136,11 +136,11 @@ export default function MonthView({
             <div
               key={dateString}
               style={{
-                height: 58,
-                borderRadius: 8,
+                height: 38,
+                borderRadius: 6,
                 background:
                   getColor(count),
-                padding: 4,
+                padding: "2px 4px",
                 display: "flex",
                 flexDirection:
                   "column",
@@ -161,7 +161,7 @@ export default function MonthView({
               <div
                 style={{
                   textAlign: "center",
-                  fontSize: 14,
+                  fontSize: 12,
                   fontWeight: 700,
                 }}
               >
@@ -179,7 +179,7 @@ export default function MonthView({
           justifyContent:
             "center",
           gap: 12,
-          marginTop: 12,
+          marginTop: 8,
           flexWrap: "wrap",
         }}
       >

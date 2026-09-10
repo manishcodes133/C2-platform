@@ -171,6 +171,8 @@ export default function AlertTimeHeatmap() {
         flexDirection: "column",
         gap: 12,
         minHeight: 0,
+        padding: 16,
+        boxSizing: "border-box",
       }}
     >
       <CalendarHeader
@@ -198,7 +200,7 @@ export default function AlertTimeHeatmap() {
     border: "1px solid var(--border)",
     borderRadius: 12,
     padding: 12,
-    overflowY: "auto",
+    overflow: "hidden",
   }}
 >
         {loading && (
