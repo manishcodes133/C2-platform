@@ -7,6 +7,8 @@ export type Alert = {
   sourceDevice: string;
   sector: string;
   timestamp: string;
+  created_at?: string;
+  updated_at?: string;
   location: {
     lat: number | null;
     lon: number | null;

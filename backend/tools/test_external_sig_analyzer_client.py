@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, '.')
 
+import app.models
+import app.modules.vms.models
 from app.database import AsyncSessionLocal
 from app.services.signal_analyzer_service import save_external_signal_record, enrich_external_signal_record, parse_length_to_ms
 

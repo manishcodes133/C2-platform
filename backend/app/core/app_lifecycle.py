@@ -70,31 +70,33 @@ def build_decodio_service(config: _DecodioSnapshot) -> DecodioIntegrationService
 from app.models import DirectionFinderProfile, Asset
 from app.core.db_utils import check_column_exists, check_table_exists
 
+decodio_service_instance: DecodioIntegrationService | None = None
+
+
+def get_decodio_service_instance() -> DecodioIntegrationService | None:
+    return decodio_service_instance
+
+
 async def initialize_runtime_services(app: FastAPI) -> None:
+    global decodio_service_instance
     decodio_snapshot: _DecodioSnapshot | None = None
     ports = []
 
     async with AsyncSessionLocal() as session:
         try:
             orm_config = await ensure_decodio_config(session)
-            # Materialize all attributes NOW while session is still open.
-            # This prevents DetachedInstanceError when build_decodio_service()
-            # accesses fields after the session closes.
             decodio_snapshot = _snapshot_decodio_config(orm_config)
         except Exception as exc:
             logger.warning(
                 "[startup] Failed to load Decodio config — Decodio service will be "
-                "disabled for this session. TODO: Check decodio_api_config table and "
-                "Alembic migrations. Error: %s", exc
+                "disabled for this session. Error: %s", exc
             )
 
         # Jammer init handles its own schema errors internally.
         # TODO: Remove guard once Alembic migration chain is fully repaired
         #       (assets.location geometry, assets.device_code).
-        await ensure_default_jammer(session)
+        # await ensure_default_jammer(session)
 
-        # Fetch DF listener ports — guarded against missing columns/tables.
-        # TODO: Remove guards once migration 'add port to direction_finder_profiles' is applied.
         if check_table_exists("direction_finder_profiles") and check_column_exists(
             "direction_finder_profiles", "port"
         ):
@@ -106,20 +108,22 @@ async def initialize_runtime_services(app: FastAPI) -> None:
         else:
             logger.warning(
                 "[startup] Skipping DF port query — 'direction_finder_profiles.port' "
-                "column is absent. TCP listeners will not start until the schema "
-                "migration is applied."
+                "column is absent."
             )
 
-    # ── Start Decodio service (outside session — uses plain snapshot) ──────────
+    # ── Start Decodio service ─────────────────────────────────────────────────
     try:
         if decodio_snapshot is not None:
-            app.state.decodio_service = build_decodio_service(decodio_snapshot)
+            decodio_service_instance = build_decodio_service(decodio_snapshot)
+            app.state.decodio_service = decodio_service_instance
             await app.state.decodio_service.start()
         else:
             logger.warning("[startup] Decodio service skipped — no config available.")
+            decodio_service_instance = None
             app.state.decodio_service = None
     except Exception as exc:
         logger.warning("[startup] Decodio service failed to start: %s", exc)
+        decodio_service_instance = None
         app.state.decodio_service = None
 
     # ── Start TCP listeners for DF profiles ───────────────────────────────────

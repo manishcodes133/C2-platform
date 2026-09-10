@@ -3,12 +3,15 @@
  * One WS, one store, all panels subscribe here.
  */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { getAssets, type AssetRecord } from "../../../api/assets";
+import { getDirectionFinderProfiles, type DirectionFinderProfileRecord } from "../../../api/directionFinders";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface RFRecord {
   id: number;
   system_id: string;
+  network_node_id?: string;
   freq: number;
   power: number;
   snr: number;
@@ -30,19 +33,22 @@ export type WsStatus = "connecting" | "live" | "offline";
 interface DFState {
   // Raw data grouped by system_id, capped at 200 per system
   rfData: Record<string, RFRecord[]>;
-  // All known system IDs seen so far
+  // All known system IDs seen so far (canonical asset names)
   systemIds: string[];
   // Which systems are selected (empty = show all)
   selectedSystems: string[];
   wsStatus: WsStatus;
   // Actions
   toggleSystem: (id: string) => void;
+  selectSystem: (id: string | null) => void;
   selectAll: () => void;
   clearSelection: () => void;
   // Derived: filtered records (respects selectedSystems)
   filteredRecords: RFRecord[];
-  // Latest record per system (for map / bearing)
+  // Latest record per system (for map / bearing - respects selectedSystems)
   latestBySystem: Record<string, RFRecord>;
+  // Latest record per system unfiltered (for device panels / card telemetry)
+  allLatestBySystem: Record<string, RFRecord>;
 
   // ── DF Intelligence Specific Frequency Filtering ──
   frequencyFilter: [number, number];
@@ -73,6 +79,104 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
   const pendingRef = useRef<Record<string, RFRecord>>({});
   const schedulerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lastAcceptedRef = useRef<Record<string, RFRecord>>({});
+  const timeoutRefs = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const systemNameMapRef = useRef<Record<string, string>>({});
+
+  // ── Initial & periodic sync of Direction Finder assets from Backend ────────
+  useEffect(() => {
+    let isCancelled = false;
+
+    const syncDfAssets = async () => {
+      try {
+        const [assetsRes, profilesRes] = await Promise.all([
+          getAssets().catch(() => ({ data: [] as AssetRecord[] })),
+          getDirectionFinderProfiles().catch(() => ({ data: [] as DirectionFinderProfileRecord[] })),
+        ]);
+
+        if (isCancelled) return;
+
+        const allAssets = assetsRes.data || [];
+        const dfAssets = allAssets.filter(
+          (a) => (a.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER"
+        );
+        const profiles = profilesRes.data || [];
+
+        // Map profiles by asset_id
+        const profileByAssetId = new Map<string, DirectionFinderProfileRecord>();
+        profiles.forEach((p) => {
+          if (p.asset_id) profileByAssetId.set(p.asset_id, p);
+        });
+
+        const newMap: Record<string, string> = {};
+        const canonicalNames: string[] = [];
+
+        dfAssets.forEach((asset) => {
+          const canonical = asset.name || asset.signal_source || asset.id;
+          if (canonical && !canonicalNames.includes(canonical)) {
+            canonicalNames.push(canonical);
+          }
+          if (asset.id) newMap[asset.id] = canonical;
+          if (asset.name) newMap[asset.name] = canonical;
+          if (asset.signal_source) newMap[asset.signal_source] = canonical;
+
+          const prof = profileByAssetId.get(asset.id);
+          if (prof?.network_node_id) {
+            newMap[String(prof.network_node_id)] = canonical;
+          }
+        });
+
+        // Also map profiles that may have network_node_id and an asset match
+        profiles.forEach((p) => {
+          if (p.network_node_id && !newMap[String(p.network_node_id)]) {
+            const matchedAsset = allAssets.find((a) => a.id === p.asset_id);
+            if (matchedAsset?.name) {
+              newMap[String(p.network_node_id)] = matchedAsset.name;
+              if (!canonicalNames.includes(matchedAsset.name)) {
+                canonicalNames.push(matchedAsset.name);
+              }
+            }
+          }
+        });
+
+        systemNameMapRef.current = { ...systemNameMapRef.current, ...newMap };
+
+        if (canonicalNames.length > 0) {
+          setSystemIds((prev) => {
+            const set = new Set([...canonicalNames, ...prev]);
+            return Array.from(set).sort();
+          });
+        }
+      } catch (err) {
+        console.error("Failed to load DF assets in DFContext", err);
+      }
+    };
+
+    syncDfAssets();
+    const interval = setInterval(syncDfAssets, 15000);
+
+    return () => {
+      isCancelled = true;
+      clearInterval(interval);
+    };
+  }, []);
+
+  const markStale = useCallback((sid: string) => {
+    setRfData((prev) => {
+      const arr = prev[sid];
+      if (!arr || arr.length === 0 || arr[0].isStale) return prev;
+      
+      const now = Date.now();
+      const lastTimestamp = new Date(arr[0].timestamp!).getTime();
+      if (now - lastTimestamp >= RF_STALE_TIMEOUT_MS) {
+        const next = { ...prev };
+        const newArr = [...arr];
+        newArr[0] = { ...newArr[0], isStale: true };
+        next[sid] = newArr;
+        return next;
+      }
+      return prev;
+    });
+  }, []);
 
   // ── Fixed flush scheduler — publish latest packets to React state ─────────
   const flush = useCallback(() => {
@@ -80,8 +184,18 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
     if (pendingKeys.length === 0) return;
 
     // Extract all latest packets and clear the buffer immediately
-    const latestPackets = Object.values(pendingRef.current);
+    const latestPackets: RFRecord[] = Object.values(pendingRef.current);
     pendingRef.current = {};
+
+    latestPackets.forEach((rec) => {
+      const sid = rec.system_id;
+      if (timeoutRefs.current[sid]) {
+        clearTimeout(timeoutRefs.current[sid]);
+      }
+      if (rec.status !== "OBSOLETE") {
+        timeoutRefs.current[sid] = setTimeout(() => markStale(sid), RF_STALE_TIMEOUT_MS + 500);
+      }
+    });
 
     setRfData((prev) => {
       let changed = false;
@@ -140,7 +254,7 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
 
       return changed ? next : prev;
     });
-  }, []);
+  }, [markStale]);
 
   // ── WebSocket connection ───────────────────────────────────────────────────
   const connect = useCallback(() => {
@@ -170,8 +284,24 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
           // Skip non-RF messages (e.g. tcp_alert type)
           if (det.type && det.type !== "rf" && !det.system_id && !det.source_node) return;
 
-          // ── Safe extraction ──────────────────────────────────────────
-          const sid: string = String(det.system_id ?? det.source_node ?? "UNKNOWN");
+          // ── Safe extraction with canonical asset name mapping ──────────
+          const rawSid = String(det.system_id ?? det.source_node ?? "UNKNOWN");
+          const rawNodeId = det.network_node_id !== undefined && det.network_node_id !== null
+            ? String(det.network_node_id)
+            : undefined;
+
+          // Resolve canonical System ID (e.g. "11" -> "Guru1", "Guru1" -> "Guru1")
+          const sid: string = systemNameMapRef.current[rawSid]
+            || (rawNodeId && systemNameMapRef.current[rawNodeId])
+            || rawSid;
+
+          if (rawNodeId && sid && sid !== rawNodeId) {
+            systemNameMapRef.current[rawNodeId] = sid;
+          }
+          if (sid && sid !== "UNKNOWN") {
+            systemNameMapRef.current[sid] = sid;
+          }
+
           const freq = Number(det.freq ?? det.frequency_hz ?? NaN);
           const power = Number(det.power ?? det.power_dbm ?? NaN);
           const snr = Number(det.snr ?? 0);
@@ -195,6 +325,7 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
           const rec: RFRecord = {
             id: Number(det.id) || Date.now() + Math.random(),
             system_id: sid,
+            network_node_id: rawNodeId ?? (rawSid !== sid ? rawSid : undefined),
             freq,
             power,
             snr,
@@ -220,59 +351,46 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
       setWsStatus("offline");
       retryRef.current = setTimeout(connect, 3000);
     };
-  }, [flush]);
+  }, []);
 
   useEffect(() => {
     connect();
 
-    // Start fixed interval scheduler (e.g., 50ms for 20 FPS)
-    schedulerRef.current = setInterval(flush, 50);
+    // Start fixed interval scheduler (e.g., 500ms for 2 FPS)
+    schedulerRef.current = setInterval(flush, 500);
 
     return () => {
       wsRef.current?.close();
       if (retryRef.current) clearTimeout(retryRef.current);
       if (schedulerRef.current) clearInterval(schedulerRef.current);
+      Object.values(timeoutRefs.current).forEach((t) => clearTimeout(t));
     };
   }, [connect, flush]);
 
-  // ── Staleness cleanup interval ──────────────────────────────────────────────
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setRfData((prev) => {
-        const now = Date.now();
-        let changed = false;
-        const next = { ...prev };
-
-        for (const [sid, arr] of Object.entries(next)) {
-          if (arr.length > 0) {
-            const lastTimestamp = new Date(arr[0].timestamp!).getTime();
-            if (now - lastTimestamp > RF_STALE_TIMEOUT_MS) {
-              if (!arr[0].isStale) {
-                const newArr = [...arr];
-                newArr[0] = { ...newArr[0], isStale: true };
-                next[sid] = newArr;
-                changed = true;
-              }
-            }
-          }
-        }
-
-        return changed ? next : prev;
-      });
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, []);
-
   // ── Selection actions ──────────────────────────────────────────────────────
-  const toggleSystem = useCallback((id: string) => {
-    setSelected((prev) =>
-      prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]
-    );
+  const selectAll = useCallback(() => {
+    setSelectedSystems([]);
   }, []);
 
-  const selectAll = useCallback(() => setSelected([]), []);
-  const clearSelection = useCallback(() => setSelected(["NONE"]), []);
+  const selectSystem = useCallback((id: string | null) => {
+    if (!id || id === "ALL") {
+      setSelectedSystems([]);
+    } else {
+      setSelectedSystems([id]);
+    }
+  }, []);
+
+  const toggleSystem = useCallback((id: string) => {
+    if (!id || id === "ALL") {
+      setSelectedSystems([]);
+    } else {
+      setSelectedSystems((prev) => (prev.length === 1 && prev[0] === id ? [] : [id]));
+    }
+  }, []);
+
+  const clearSelection = useCallback(() => {
+    setSelectedSystems(["NONE"]);
+  }, []);
 
   // ── Derived data ───────────────────────────────────────────────────────────
   const filteredRecords = useMemo<RFRecord[]>(() => {
@@ -281,6 +399,7 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
   }, [rfData, selectedSystems, systemIds]);
 
   // ── Provide Context ────────────────────────────────────────────────────────
+  // latestBySystem is filtered to active systems (for map / bearing filtering)
   const latestBySystem = useMemo<Record<string, RFRecord>>(() => {
     const result: Record<string, RFRecord> = {};
     const active = selectedSystems.includes("NONE") ? [] : (selectedSystems.length > 0 ? selectedSystems : systemIds);
@@ -290,6 +409,16 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
     });
     return result;
   }, [rfData, selectedSystems, systemIds]);
+
+  // allLatestBySystem provides telemetry for all systems (unfiltered)
+  const allLatestBySystem = useMemo<Record<string, RFRecord>>(() => {
+    const result: Record<string, RFRecord> = {};
+    systemIds.forEach((sid) => {
+      const arr = rfData[sid];
+      if (arr?.length && !arr[0].isStale) result[sid] = arr[0];
+    });
+    return result;
+  }, [rfData, systemIds]);
 
   // ── DF Intelligence Specific Derived Data ───────────────────────────────────
   const frequencyFilteredRecords = useMemo<RFRecord[]>(() => {
@@ -337,8 +466,8 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
 
   const value: DFState = {
     rfData, systemIds, selectedSystems, wsStatus,
-    toggleSystem, selectAll, clearSelection,
-    filteredRecords, latestBySystem,
+    toggleSystem, selectSystem, selectAll, clearSelection,
+    filteredRecords, latestBySystem, allLatestBySystem,
     frequencyFilter, setFrequencyFilter,
     frequencyFilteredRecords, filteredLatestBySystem,
   };
@@ -361,10 +490,12 @@ export function useDFContextSafe(): DFState {
       selectedSystems: [],
       wsStatus: "offline",
       toggleSystem: () => { },
+      selectSystem: () => { },
       selectAll: () => { },
       clearSelection: () => { },
       filteredRecords: [],
       latestBySystem: {},
+      allLatestBySystem: {},
       frequencyFilter: [10, 60000],
       setFrequencyFilter: () => { },
       frequencyFilteredRecords: [],
@@ -373,3 +504,4 @@ export function useDFContextSafe(): DFState {
   }
   return ctx;
 }
+

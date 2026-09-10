@@ -5,12 +5,17 @@ import threading
 from app.modules.vms.services.sync_service import SyncService
 
 # NOTE:
-# WindowsProactorEventLoopPolicy must be set BEFORE uvicorn creates the loop.
+# WindowsSelectorEventLoopPolicy must be set BEFORE uvicorn creates the loop.
 # Prefer starting the server via backend/run.py (which sets this at process start).
 # This block is kept as a safety net for cases where app.main is imported first.
+#
+# Windows SelectorEventLoopPolicy is required because several libraries/services
+# in this app (radar TCP server, vehicle TCP server, signal analyzer TCP ingest,
+# PIDS TCP client, MQTT client, etc.) rely on add_reader()/add_writer(), which
+# ProactorEventLoop does NOT implement (raises NotImplementedError).
 if sys.platform == "win32":
     try:
-        asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     except Exception:
         pass
 
@@ -170,6 +175,7 @@ app.add_middleware(
     allow_origins=settings.BACKEND_CORS_ORIGINS,
     allow_origin_regex=settings.BACKEND_CORS_ORIGIN_REGEX,
     allow_credentials=True,
+    # allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -415,7 +421,7 @@ async def debug_db_status() -> dict:
     Verify database connectivity and radar_tracks table health.
     Run this first when diagnosing pgAdmin visibility issues.
     """
-    
+
     from sqlalchemy import text
 
     try:
@@ -819,14 +825,14 @@ async def startup_services() -> None:
         print(f"[STARTUP] Application will continue without database - some features may be unavailable")
 
     # ── Step 3: seed Jammer EW defaults ──────────────────────────────────────
-    from app.database import AsyncSessionLocal
-    from app.services.jammer_ew_service import seed_jammer_ew_defaults
+    # from app.database import AsyncSessionLocal
+    # from app.services.jammer_ew_service import seed_jammer_ew_defaults
 
-    try:
-        async with AsyncSessionLocal() as _seed_db:
-            await seed_jammer_ew_defaults(_seed_db)
-    except Exception as exc:
-        print(f"[STARTUP] seed_jammer_ew_defaults failed (non-fatal): {exc}")
+    # try:
+    #     async with AsyncSessionLocal() as _seed_db:
+    #         await seed_jammer_ew_defaults(_seed_db)
+    # except Exception as exc:
+    #     print(f"[STARTUP] seed_jammer_ew_defaults failed (non-fatal): {exc}")
 
 
     try :
@@ -851,18 +857,18 @@ async def startup_services() -> None:
     except Exception as exc:
         with open(TRACE_FILE, "w") as f:
             f.write(f"OUTER ERROR: {exc}")
-        
+
     try:
         await initialize_runtime_services(app)
     except Exception as exc:
         print(f"[STARTUP] [WARNING] Runtime service initialization failed: {exc}")
-    
+
     # 🔥 START TCP servers as daemon threads (non-blocking)
     try:
         threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
     except Exception as exc:
         print(f"[STARTUP] [WARNING] Signal analyzer TCP server failed to start: {exc}")
-    
+
     try:
         threading.Thread(target=start_vehicle_tcp_server, daemon=True).start()
     except Exception as exc:
@@ -870,15 +876,15 @@ async def startup_services() -> None:
 
 
     # async with AsyncSessionLocal() as session:
-    #     service = CameraService(session)
+        # service = CameraService(session)
 
-    #     result = await perform_camera_sync(service)
+        # result = await perform_camera_sync(service)
 
-    #     print("Initial camera sync:", result)
+        # print("Initial camera sync:", result)
 
     from app.services.electric_fence_poller import electric_fence_poll_loop
-    
-    
+
+
     # 🔥 START background tasks (continue even if some fail)
     _start_background_task(kafka_listener(), "kafka_listener")
     _start_background_task(fusion_broadcast_loop(), "fusion_broadcast_loop")

@@ -40,24 +40,52 @@ class DecodioFramer:
                         frames.append(frame)
                         continue
 
-            # 2. Delimiter scanning fallback for JSON control messages
-            idx = self._buffer.find(b"\xFE\xFF")
-            delimiter_len = 2
+            # 2. Delimiter scanning fallback for JSON control messages (\xFE\xFF, \n, \r, \xFE)
+            pos_fe_ff = self._buffer.find(b"\xFE\xFF")
+            pos_nl = self._buffer.find(b"\n")
+            pos_cr = self._buffer.find(b"\r")
+            pos_fe = self._buffer.find(b"\xFE")
 
-            if idx < 0:
-                idx = self._buffer.find(b"\xFE")
-                if idx >= 0:
-                    if idx == len(self._buffer) - 1:
-                        break  # Wait for next byte to see if it's \xFF
-                    delimiter_len = 1
+            candidates = []
+            if pos_fe_ff >= 0:
+                candidates.append((pos_fe_ff, 2))
+            if pos_nl >= 0:
+                candidates.append((pos_nl, 1))
+            if pos_cr >= 0:
+                candidates.append((pos_cr, 1))
+            if pos_fe >= 0:
+                candidates.append((pos_fe, 1))
 
-            if idx < 0:
-                break
+            if candidates:
+                candidates.sort(key=lambda x: x[0])
+                idx, delimiter_len = candidates[0]
 
-            frame = bytes(self._buffer[:idx])
-            del self._buffer[: idx + delimiter_len]
-            if frame:
-                frames.append(frame)
+                if idx == len(self._buffer) - 1 and self._buffer[idx] == 0xFE:
+                    break
+
+                frame = bytes(self._buffer[:idx])
+                del self._buffer[: idx + delimiter_len]
+                if frame and frame.strip():
+                    frames.append(frame)
+                continue
+
+            # 3. Raw JSON object decoding fallback (e.g. concatenated {"command": ...})
+            try:
+                text = self._buffer.decode("utf-8", errors="ignore").lstrip()
+                if text.startswith("{"):
+                    decoder = json.JSONDecoder()
+                    obj, end = decoder.raw_decode(text)
+                    json_str = text[:end]
+                    frame = json_str.encode("utf-8")
+                    frames.append(frame)
+                    raw_bytes_len = len(json_str.encode("utf-8"))
+                    leading_spaces = len(self._buffer) - len(self._buffer.lstrip())
+                    del self._buffer[: leading_spaces + raw_bytes_len]
+                    continue
+            except Exception:
+                pass
+
+            break
 
         return frames
 

@@ -35,6 +35,18 @@ const getRangeForBands = (bands: string[]): { min: number; max: number } => {
   return { min, max };
 };
 
+const DEFAULT_PROTOCOLS = [
+  "AM",
+  "FM",
+  "TETRA",
+  "DMR",
+  "Cellular",
+  "LoRa",
+  "Aeronautical",
+  "Digital",
+  "Unknown",
+];
+
 const createDefaultFilters = (): SignalFilters => {
   const now = new Date();
   const oneHourAgo = new Date(now.getTime() - 1000 * 60 * 60);
@@ -43,16 +55,8 @@ const createDefaultFilters = (): SignalFilters => {
     minFrequencyMhz: 3,
     maxFrequencyMhz: 3000,
     bands: ["HF", "VHF", "UHF"],
-    signalTypes: [
-      "Known",
-      "Unknown",
-      "Drone Signals",
-      "PMR Radios",
-      "TETRA",
-      "LoRa / LoRaWAN",
-      "HF Communication",
-      "Others",
-    ],
+    signalTypes: [...DEFAULT_PROTOCOLS],
+    protocols: [...DEFAULT_PROTOCOLS],
     startTime: getDateTimeLocalString(oneHourAgo),
     endTime: getDateTimeLocalString(now),
     signalStrength: -60,
@@ -137,12 +141,15 @@ export default function useSignalFilters() {
 
   const toggleSignalType = useCallback((signalType: string) => {
     setFilters((prev) => {
-      const hasType = prev.signalTypes.includes(signalType);
+      const currentList = prev.protocols || prev.signalTypes;
+      const hasType = currentList.includes(signalType);
+      const nextList = hasType
+        ? currentList.filter((item) => item !== signalType)
+        : [...currentList, signalType];
       return {
         ...prev,
-        signalTypes: hasType
-          ? prev.signalTypes.filter((item) => item !== signalType)
-          : [...prev.signalTypes, signalType],
+        signalTypes: nextList,
+        protocols: nextList,
       };
     });
   }, []);

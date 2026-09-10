@@ -414,6 +414,8 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
     rfData,
     wsStatus,
     latestBySystem,
+    allLatestBySystem,
+    filteredRecords,
   } = useDFContext();
 
   const { theme } = useTheme();
@@ -451,7 +453,10 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
         ? "CONNECTING"
         : "OFFLINE";
 
-
+  const displayedSystems =
+    selectedSystems.length > 0
+      ? systemIds.filter((sid) => selectedSystems.includes(sid))
+      : systemIds;
 
   return (
     <div
@@ -546,10 +551,7 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
             },
             {
               label: "RECORDS",
-              value: Object.values(rfData).reduce(
-                (acc, arr) => acc + arr.length,
-                0
-              ),
+              value: filteredRecords.length,
               color: "#fbbf24",
             },
           ].map((item) => (
@@ -595,21 +597,27 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
           borderBottom: `1px solid ${C.border}`,
           display: "flex",
           gap: 6,
+          flexWrap: "wrap",
         }}
       >
         <button
+          id="df-filter-btn-all"
           onClick={selectAll}
           style={{
             flex: 1,
-            padding: "4px 0",
+            minWidth: 38,
+            padding: "5px 0",
             borderRadius: 5,
             fontSize: 10,
             fontWeight: 700,
             cursor: "pointer",
-            border: `1px solid ${C.border}`,
+            border: `1px solid ${
+              selectedSystems.length === 0 ? C.accent : C.border
+            }`,
             background:
               selectedSystems.length === 0 ? `${C.accent}22` : "transparent",
             color: selectedSystems.length === 0 ? C.accent : C.text,
+            transition: "all 0.15s ease",
           }}
         >
           ALL
@@ -622,18 +630,21 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
           return (
             <button
               key={sid}
+              id={`df-filter-btn-${sid}`}
               onClick={() => toggleSystem(sid)}
               style={{
                 flex: 1,
-                padding: "4px 0",
+                minWidth: 44,
+                padding: "5px 0",
                 borderRadius: 5,
                 fontSize: 10,
                 fontWeight: 700,
                 cursor: "pointer",
                 border: `1px solid ${isSelected ? color : C.border}`,
-                background: isSelected ? `${color}18` : "transparent",
+                background: isSelected ? `${color}25` : "transparent",
                 color: isSelected ? color : C.muted,
                 fontFamily: "monospace",
+                transition: "all 0.15s ease",
               }}
             >
               {sid}
@@ -657,17 +668,18 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
           </div>
         )}
 
-        {systemIds.map((sid) => {
+        {displayedSystems.map((sid) => {
           const isSelected =
             selectedSystems.length === 0 || selectedSystems.includes(sid);
 
           const color = systemColor(sid, systemIds);
-          const latest = latestBySystem[sid];
+          const latest = allLatestBySystem?.[sid] ?? latestBySystem[sid];
           const records = rfData[sid] ?? [];
 
           return (
             <div
               key={sid}
+              id={`df-device-card-${sid}`}
               style={{
                 padding: "10px",
                 borderRadius: 8,
@@ -675,6 +687,7 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
                 cursor: "pointer",
                 border: `1px solid ${isSelected ? color + "55" : C.border}`,
                 background: isSelected ? `${color}10` : C.card,
+                transition: "all 0.15s ease",
               }}
               onClick={() => toggleSystem(sid)}
             >
@@ -713,8 +726,6 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
           );
         })}
       </div>
-
-
     </div>
   );
 }

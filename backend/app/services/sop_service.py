@@ -109,10 +109,16 @@ async def launch_sop(db: AsyncSession, alert_id, user_id):
         )
         db.add(step)
 
+    alert_result = await db.execute(select(Alert).where(Alert.id == alert_id))
+    alert = alert_result.scalar_one()
+    alert.updated_at = datetime.utcnow()
+
     await db.commit()
     await db.refresh(sop, ["steps"])
 
     sop_data = serialize_sop(sop)
+
+    from app.services.alert_service import get_alert_by_id
 
     await manager.broadcast(
         {
@@ -120,6 +126,12 @@ async def launch_sop(db: AsyncSession, alert_id, user_id):
             "sop": sop_data,
         }
     )
+    
+    alert_data = await get_alert_by_id(db, alert_id)
+    await manager.broadcast({
+        "event": "alert_updated",
+        "alert": alert_data
+    })
 
     return sop_data
 
@@ -163,6 +175,13 @@ async def complete_sop_step(db: AsyncSession, step_id, note: str | None = None):
         sop.status = "COMPLETED"
         sop.completed_at = datetime.utcnow()
 
+    sop_for_alert = await db.execute(select(SopInstance).where(SopInstance.id == step.sop_id))
+    sop_record = sop_for_alert.scalar_one()
+
+    alert_result = await db.execute(select(Alert).where(Alert.id == sop_record.alert_id))
+    alert = alert_result.scalar_one()
+    alert.updated_at = datetime.utcnow()
+
     await db.commit()
 
     sop_result = await db.execute(
@@ -179,6 +198,13 @@ async def complete_sop_step(db: AsyncSession, step_id, note: str | None = None):
             "sop": sop_data,
         }
     )
+
+    from app.services.alert_service import get_alert_by_id
+    alert_data = await get_alert_by_id(db, sop_record.alert_id)
+    await manager.broadcast({
+        "event": "alert_updated",
+        "alert": alert_data
+    })
 
     return sop_data
 

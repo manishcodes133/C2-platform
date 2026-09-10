@@ -7,6 +7,7 @@ Orchestrates forwarding parsed FFT frames to SignalControlService for caching
 and to SignalStreamHub for real-time WebSocket broadcasting.
 """
 
+import asyncio
 from datetime import datetime, timezone
 import struct
 from typing import Any, Dict, List, Optional
@@ -52,14 +53,16 @@ class DecodioIntegrationService:
         self.reconnect_max_seconds = reconnect_max_seconds
         self.ack_timeout_seconds = ack_timeout_seconds
         self.json_format = json_format
-        self.event_aliases = event_aliases or {}
+        self.control_port = self.port if (self.port and self.port > 0) else 0
+        self.fft_port = (self.control_port + 1) if self.control_port > 0 else 0
         self.cache = DecodioStateCache()
-        self.transport = self._build_transport()
+        self.control_transport = self._build_transport(self.control_port)
+        self.fft_transport = self._build_transport(self.fft_port)
 
-    def _build_transport(self) -> DecodioTransport:
+    def _build_transport(self, target_port: int) -> DecodioTransport:
         return DecodioTransport(
             host=self.host,
-            port=self.port,
+            port=target_port,
             connect_timeout=self.connect_timeout,
             read_timeout=self.read_timeout,
             heartbeat_interval=self.heartbeat_interval,
@@ -82,11 +85,13 @@ class DecodioIntegrationService:
         json_format: str,
         event_aliases: Optional[Dict[str, List[str]]],
     ) -> None:
-        await self.transport.stop()
+        await self.stop()
 
         self.enabled = enabled
         self.host = host
         self.port = port
+        self.control_port = self.port if (self.port and self.port > 0) else 0
+        self.fft_port = (self.control_port + 1) if self.control_port > 0 else 0
         self.connect_timeout = connect_timeout
         self.read_timeout = read_timeout
         self.heartbeat_interval = heartbeat_interval
@@ -95,19 +100,41 @@ class DecodioIntegrationService:
         self.json_format = json_format
         self.event_aliases = event_aliases or {}
 
-        self.transport = self._build_transport()
+        self.control_transport = self._build_transport(self.control_port)
+        self.fft_transport = self._build_transport(self.fft_port)
         if self.enabled:
-            await self.transport.start()
+            await self.start()
 
     async def start(self) -> None:
         if not self.enabled:
             logger.info("Decodio integration disabled by configuration")
             return
-        logger.info("Decodio integration enabled. Starting transport for %s:%d", self.host, self.port)
-        await self.transport.start()
+
+        if not self.host or not str(self.host).strip():
+            logger.error("Signal Analyzer IP address is not configured in the database.")
+            return
+
+        if not self.port or self.port <= 0 or self.port > 65534:
+            logger.error("Signal Analyzer base port is not configured in the database.")
+            return
+
+        if self.fft_port > 65535:
+            logger.error("Signal Analyzer derived FFT port exceeds valid TCP port range.")
+            return
+
+        logger.info(
+            "Decodio integration enabled. Starting Control transport for %s:%d and FFT transport for %s:%d",
+            self.host,
+            self.control_port,
+            self.host,
+            self.fft_port,
+        )
+        await self.control_transport.start()
+        await self.fft_transport.start()
 
     async def stop(self) -> None:
-        await self.transport.stop()
+        await self.control_transport.stop()
+        await self.fft_transport.stop()
 
     async def _on_connected(self) -> None:
         logger.info("Decodio connected, running bootstrap sync")
@@ -126,6 +153,13 @@ class DecodioIntegrationService:
         name = self._extract_message_name(message)
         payload = self._extract_payload(message)
 
+        # Check if message is modifyStream command/event
+        command = message.get("Command") or message.get("command") or name
+        if command and str(command).lower() in ("modifystream", "modify_stream"):
+            combined = {**message, **payload} if isinstance(payload, dict) else dict(message)
+            await self.handle_modify_stream(combined)
+            return
+
         if not name:
             return
 
@@ -135,12 +169,58 @@ class DecodioIntegrationService:
             await self.handle_data_info(payload)
         elif self._is_event(name, "triggerUpdate"):
             await self.handle_trigger_update(payload)
-        elif self._is_event(name, "slotInfo"):
-            await self.handle_slot_info(payload)
         elif self._is_event(name, "laInfo"):
             await self.handle_la_info(payload)
         elif self._is_event(name, "LiveChanged"):
             await self.handle_live_changed(payload)
+
+    async def handle_modify_stream(self, payload: Dict[str, Any]) -> None:
+        stream_id = self._extract_entity_id(payload, ["StreamId", "streamId", "id", "UUID", "Uuid"])
+        if not stream_id and payload.get("StreamId") is not None:
+            stream_id = str(payload["StreamId"])
+
+        if not stream_id:
+            logger.debug("modifyStream message received without valid StreamId")
+            return
+
+        if "StreamId" not in payload:
+            payload["StreamId"] = stream_id
+
+        # Canonicalize Filter BW / FilterBW keys
+        filter_bw = payload.get("Filter BW") if payload.get("Filter BW") is not None else payload.get("FilterBW")
+        if filter_bw is None:
+            filter_bw = payload.get("bandwidth")
+        if filter_bw is not None:
+            payload["Filter BW"] = filter_bw
+            payload["FilterBW"] = filter_bw
+
+        from app.integrations.decodio.parser import normalize_record
+        normalized = normalize_record(payload)
+        self.cache.upsert_stream(stream_id, normalized)
+
+        # Persist carrier stream to PostgreSQL database (c2db -> signal_analyzer table)
+        asyncio.create_task(self._persist_carrier_to_db(normalized))
+
+        cached_carrier = self.cache.streams.get(str(stream_id), normalized)
+
+        try:
+            ws_payload = {
+                "type": "carrier_record",
+                "carrier": cached_carrier,
+            }
+            await signal_stream_hub.broadcast(ws_payload)
+        except Exception as ws_exc:
+            logger.debug(f"Failed to broadcast Decodio carrier record: {ws_exc}")
+
+    async def _persist_carrier_to_db(self, carrier_payload: Dict[str, Any]) -> None:
+        try:
+            from app.database import AsyncSessionLocal
+            from app.services.signal_analyzer_service import save_external_signal_record
+
+            async with AsyncSessionLocal() as db:
+                await save_external_signal_record(db, carrier_payload)
+        except Exception as db_exc:
+            logger.debug(f"Failed to persist Decodio carrier record to DB: {db_exc}")
 
     async def handle_binary_envelope(self, message: Dict[str, Any]) -> None:
         """
@@ -296,7 +376,7 @@ class DecodioIntegrationService:
         return str(value)
 
     async def modify_device(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        response = await self.transport.send_command("modifyDevice", payload)
+        response = await self.control_transport.send_command("modifyDevice", payload)
         if response.get("success", True):
             device_id = self._extract_entity_id(payload, ["deviceId", "id"])
             if device_id:
@@ -304,7 +384,7 @@ class DecodioIntegrationService:
         return response
 
     async def start_device(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        response = await self.transport.send_command("startDevice", payload)
+        response = await self.control_transport.send_command("startDevice", payload)
         if response.get("success", True):
             device_id = self._extract_entity_id(payload, ["deviceId", "id"])
             if device_id:
@@ -313,7 +393,7 @@ class DecodioIntegrationService:
         return response
 
     async def stop_device(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        response = await self.transport.send_command("stopDevice", payload)
+        response = await self.control_transport.send_command("stopDevice", payload)
         if response.get("success", True):
             device_id = self._extract_entity_id(payload, ["deviceId", "id"])
             if device_id:
@@ -322,7 +402,7 @@ class DecodioIntegrationService:
         return response
 
     async def delete_device(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        response = await self.transport.send_command("deleteDevice", payload)
+        response = await self.control_transport.send_command("deleteDevice", payload)
         if response.get("success", True):
             device_id = self._extract_entity_id(payload, ["deviceId", "id"])
             if device_id:
@@ -330,15 +410,13 @@ class DecodioIntegrationService:
         return response
 
     async def modify_stream(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        response = await self.transport.send_command("modifyStream", payload)
+        response = await self.control_transport.send_command("modifyStream", payload)
         if response.get("success", True):
-            stream_id = self._extract_entity_id(payload, ["streamId", "id"])
-            if stream_id:
-                self.cache.upsert_stream(stream_id, payload)
+            await self.handle_modify_stream(payload)
         return response
 
     async def delete_stream(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        response = await self.transport.send_command("deleteStream", payload)
+        response = await self.control_transport.send_command("deleteStream", payload)
         if response.get("success", True):
             stream_id = self._extract_entity_id(payload, ["streamId", "id"])
             if stream_id:
@@ -346,10 +424,10 @@ class DecodioIntegrationService:
         return response
 
     async def get_carrier_info(self) -> Dict[str, Any]:
-        return await self.transport.send_command("GetCarrierInfo", {})
+        return await self.control_transport.send_command("GetCarrierInfo", {})
 
     async def add_neighbour_streams(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        return await self.transport.send_command("AddNeighbourStreams", payload)
+        return await self.control_transport.send_command("AddNeighbourStreams", payload)
 
     async def seed_test_events(self) -> Dict[str, Any]:
         now = datetime.now(timezone.utc)
@@ -572,5 +650,5 @@ class DecodioIntegrationService:
 
 
     def health(self) -> DecodioConnectionHealth:
-        transport_health = self.transport.health()
+        transport_health = self.control_transport.health()
         return DecodioConnectionHealth(enabled=self.enabled, **transport_health)

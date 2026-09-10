@@ -48,6 +48,8 @@ async def create_direction_finder_profile(data, db: AsyncSession):
         await db.rollback()
         raise _normalize_integrity_error(exc) from exc
     await db.refresh(profile)
+    from app.services.df_resolver import df_resolver
+    df_resolver.invalidate_asset(asset_id=profile.asset_id, network_node_id=profile.network_node_id)
     return profile
 
 
@@ -67,6 +69,9 @@ async def update_direction_finder_profile(profile_id, data, db: AsyncSession):
     if row is None:
         return None
 
+    old_network_node_id = row.network_node_id
+    asset_id = row.asset_id
+
     updates = data.model_dump(exclude_unset=True)
     rf_min = updates.get("rf_min_mhz", row.rf_min_mhz)
     rf_max = updates.get("rf_max_mhz", row.rf_max_mhz)
@@ -81,6 +86,11 @@ async def update_direction_finder_profile(profile_id, data, db: AsyncSession):
         await db.rollback()
         raise _normalize_integrity_error(exc) from exc
     await db.refresh(row)
+
+    from app.services.df_resolver import df_resolver
+    df_resolver.invalidate_asset(asset_id=asset_id, network_node_id=old_network_node_id)
+    df_resolver.invalidate_asset(asset_id=asset_id, network_node_id=row.network_node_id)
+
     return row
 
 
@@ -89,8 +99,15 @@ async def delete_direction_finder_profile(profile_id, db: AsyncSession):
     if row is None:
         return False
 
+    old_network_node_id = row.network_node_id
+    asset_id = row.asset_id
+
     await db.delete(row)
     await db.commit()
+
+    from app.services.df_resolver import df_resolver
+    df_resolver.invalidate_asset(asset_id=asset_id, network_node_id=old_network_node_id)
+
     return True
 
 

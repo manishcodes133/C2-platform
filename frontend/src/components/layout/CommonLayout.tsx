@@ -12,15 +12,14 @@ export default function CommonLayout({ children }: CommonLayoutProps) {
       <Sidebar />
 
       <div className="flex flex-1 flex-col overflow-hidden">
-        <Topbar
+        {/* <Topbar
           isSidebarVisible={true}
           onToggleSidebar={() => {}}
-        />
+        /> */}
 
         <main className="flex-1 overflow-auto p-4">
           {children}
         </main>
-      </div>
     </div>
   );
 }

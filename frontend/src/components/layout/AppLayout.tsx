@@ -36,6 +36,9 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
   const { theme } = useTheme();
   const location = useLocation();
   const isOperatorMapRoute = location.pathname === "/operator/map";
+  const isAlertsRoute =
+    location.pathname === "/admin/alerts" ||
+    location.pathname === "/operator/alerts";
 
   const [isSidebarVisible, setIsSidebarVisible] = useState<boolean>(() => {
     const stored = localStorage.getItem(SIDEBAR_VISIBLE_KEY);
@@ -107,6 +110,8 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
             overflowY: isOperatorMapRoute ? "hidden" : "auto",
             overflowX: isOperatorMapRoute ? "hidden" : "auto",
             transition: "all 0.2s ease",
+            display: isAlertsRoute ? "flex" : "block",
+            flexDirection: isAlertsRoute ? "column" : undefined,
           }}
         >
           {children}

@@ -86,7 +86,7 @@ class PasswordResetToken(Base):
 class Asset(Base):
     __tablename__ = "assets"
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    name = Column(String)
+    name = Column(String, index=True)
     type = Column(String)
     status = Column(String)
 
@@ -130,7 +130,7 @@ class Alert(Base):
     acknowledged_by = Column(UUID(as_uuid=True), ForeignKey("users.id"))
     acknowledged_at = Column(TIMESTAMP(timezone=True))
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
-    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), nullable=True, onupdate=func.now())
     last_seen = Column(TIMESTAMP(timezone=True), server_default=func.now())
     confidence = Column(Float, default=1.0)
     occurrence_count = Column(Integer, default=1)
@@ -322,7 +322,7 @@ class DirectionFinderProfile(Base):
     altitude_reference = Column(String, default="MSL")
     survey_position_accuracy_m = Column(Float)
 
-    network_node_id = Column(String)
+    network_node_id = Column(String, index=True)
     primary_ipv4 = Column(String)
     port = Column(Integer)
     transport_protocols = Column(JSONB, default=list)
@@ -1240,7 +1240,7 @@ class RadarTrackHistory(Base):
 
     altitude = Column(Float)
 
-    speed_kmh = Column(Float)
+    speed_kmh = Column(Float, default=10)
 
     heading = Column(Float)
 

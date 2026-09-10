@@ -881,6 +881,22 @@ async def get_unified_summary(
         raise HTTPException(status_code=500, detail="Failed to fetch dashboard summary")
 
 
+@api_router.get("/carriers")
+async def get_decodio_carriers(
+    _claims: dict = Depends(require_permission("spectrum", "read")),
+):
+    """Retrieve all current dynamic Decodio carrier records."""
+    try:
+        from app.core.app_lifecycle import get_decodio_service_instance
+        service = get_decodio_service_instance()
+        if service and hasattr(service, "cache"):
+            return service.cache.get_all_streams()
+        return []
+    except Exception as exc:
+        logger.exception("Failed to fetch Decodio carriers: %s", exc)
+        raise HTTPException(status_code=500, detail="Failed to fetch Decodio carrier records")
+
+
 @api_router.get("/signals", response_model=list[SignalAnalyzerResponse])
 async def list_signals_filtered(
     min_freq_hz: int | None = Query(None),
