@@ -162,45 +162,59 @@ def building_to_read(
 
 
 # ── Events ───────────────────────────────────────────────────────────────────
-def event_to_read(event: AccessEvent) -> EventRead:
+def event_to_read(event: AccessEvent, *, include_images: bool = True) -> EventRead:
+    """Serialize one event.
+
+    ``include_images=False`` skips the enrolled/device photo fields entirely
+    (left ``None``) instead of just omitting them from a dict afterward — a
+    device-captured photo is tens of KB of base64, and each event duplicates
+    it across five separate fields below (profile_picture_url, image_b64,
+    device_picture, device_picture_base64, device_picture_url) for backward
+    compatibility with older frontend field names. Multiplied across a list of
+    events, that turns a lightweight log fetch into a multi-megabyte payload
+    for images the log table never renders. Use ``True`` only for a
+    single-event detail fetch, which is what actually displays them.
+    """
     door_label = event.door_name or event.device_name or NO_VALUE
     if event.door_name and event.device_name and event.door_name != event.device_name:
         door_label = f"{event.door_name} — {event.device_name}"
 
     raw = event.raw if isinstance(event.raw, dict) else {}
 
-    # Enrolled image (from employee profile / database)
-    enrolled_raw = (
-        getattr(event, "enrolled_picture_base64", None)
-        or raw.get("enrolled_picture")
-        or raw.get("enrolled_picture_base64")
-        or raw.get("employee_image")
-    )
-    enrolled_url = (
-        f"data:image/jpeg;base64,{enrolled_raw}"
-        if enrolled_raw and len(str(enrolled_raw)) > 50 and not str(enrolled_raw).startswith("http") and not str(enrolled_raw).startswith("data:")
-        else (str(enrolled_raw) if enrolled_raw and (str(enrolled_raw).startswith("http") or str(enrolled_raw).startswith("data:")) else None)
-    )
+    enrolled_raw = device_raw = enrolled_url = device_url = None
+    if include_images:
+        # Enrolled image (from employee profile / database)
+        enrolled_raw = (
+            getattr(event, "enrolled_picture_base64", None)
+            or raw.get("enrolled_picture")
+            or raw.get("enrolled_picture_base64")
+            or raw.get("employee_image")
+        )
+        enrolled_url = (
+            f"data:image/jpeg;base64,{enrolled_raw}"
+            if enrolled_raw and len(str(enrolled_raw)) > 50 and not str(enrolled_raw).startswith("http") and not str(enrolled_raw).startswith("data:")
+            else (str(enrolled_raw) if enrolled_raw and (str(enrolled_raw).startswith("http") or str(enrolled_raw).startswith("data:")) else None)
+        )
 
-    # Device captured image (from physical access terminal)
-    device_raw = (
-        getattr(event, "device_picture_base64", None)
-        or getattr(event, "device_picture", None)
-        or getattr(event, "device_picture_url", None)
-        or raw.get("device_picture")
-        or raw.get("device_picture_base64")
-        or raw.get("capture_image")
-        or raw.get("device_image")
-        or raw.get("device_picture_url")
-        or raw.get("captured_image")
-        or raw.get("photo")
-        or raw.get("image")
-    )
-    device_url = (
-        f"data:image/jpeg;base64,{device_raw}"
-        if device_raw and len(str(device_raw)) > 50 and not str(device_raw).startswith("http") and not str(device_raw).startswith("data:")
-        else (str(device_raw) if device_raw and (str(device_raw).startswith("http") or str(device_raw).startswith("data:")) else None)
-    )
+        # Device captured image (from physical access terminal)
+        device_raw = (
+            getattr(event, "device_picture_base64", None)
+            or getattr(event, "device_picture", None)
+            or getattr(event, "device_picture_url", None)
+            or raw.get("device_picture")
+            or raw.get("device_picture_base64")
+            or raw.get("capture_image")
+            or raw.get("device_image")
+            or raw.get("device_picture_url")
+            or raw.get("captured_image")
+            or raw.get("photo")
+            or raw.get("image")
+        )
+        device_url = (
+            f"data:image/jpeg;base64,{device_raw}"
+            if device_raw and len(str(device_raw)) > 50 and not str(device_raw).startswith("http") and not str(device_raw).startswith("data:")
+            else (str(device_raw) if device_raw and (str(device_raw).startswith("http") or str(device_raw).startswith("data:")) else None)
+        )
 
     is_unregistered = event.result == "UNREGISTERED" or (not event.employee_name and not event.employee_code)
     user_name = "UNREGISTERED" if is_unregistered else (event.employee_name or "UNREGISTERED")
@@ -236,8 +250,8 @@ def event_to_read(event: AccessEvent) -> EventRead:
     )
 
 
-def events_to_read(events: Iterable[AccessEvent]) -> list[EventRead]:
-    return [event_to_read(event) for event in events]
+def events_to_read(events: Iterable[AccessEvent], *, include_images: bool = True) -> list[EventRead]:
+    return [event_to_read(event, include_images=include_images) for event in events]
 
 
 # ── Employees ────────────────────────────────────────────────────────────────

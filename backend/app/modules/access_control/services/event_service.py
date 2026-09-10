@@ -69,7 +69,11 @@ class EventService:
             .order_by(AccessEvent.occurred_at.desc(), AccessEvent.created_at.desc())
             .limit(capped)
         )
-        return events_to_read(result.scalars().all())
+        # Images are deliberately left out here — the log table never renders
+        # them, and each event's photo would otherwise be duplicated across
+        # five response fields (see serializers.event_to_read). The detail
+        # modal fetches a single event's images fresh via get_event_details.
+        return events_to_read(result.scalars().all(), include_images=False)
 
 
     async def page_events(
@@ -111,7 +115,7 @@ class EventService:
             .limit(page_size)
         )
         return EventPage(
-            items=events_to_read(rows.scalars().all()),
+            items=events_to_read(rows.scalars().all(), include_images=False),
             total=int(total),
             page=page,
             page_size=page_size,

@@ -398,12 +398,14 @@ function AccessEventDetailModal({
               </>
             )}
 
-            {/* Right: Device Captured */}
+            {/* Right: Device Captured. The list feed no longer carries image bytes (they're
+                fetched fresh per-event on open, not shipped with every row of the log) so
+                this, like the enrolled slot, shows a loading placeholder until that resolves. */}
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px", flex: 1, maxWidth: (loading || enrolledUrl) ? undefined : "220px" }}>
               <span style={{ fontSize: "11px", fontWeight: 700, color: theme.colors.textSecondary, textTransform: "uppercase", letterSpacing: "0.5px" }}>
                 Device Captured
               </span>
-              {renderPictureSafely(deviceUrl, "Device", statusColor, isDark, theme.colors.border, theme.colors.textMuted)}
+              {renderPictureSafely(deviceUrl, "Device", statusColor, isDark, theme.colors.border, theme.colors.textMuted, loading && !deviceUrl)}
             </div>
           </div>
 
