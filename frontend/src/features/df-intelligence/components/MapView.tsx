@@ -14,6 +14,7 @@ import "leaflet/dist/leaflet.css";
  
 import { useDFContext } from "../context/DFContext";
 import {
+  computeBearingLineIntersections,
   triangulate,
   getBearingLine,
   systemColor,
@@ -118,8 +119,9 @@ function DFLines({
     // ── 2. Triangulation ──────────────────────────────────────────────────
     const validStations = stations.filter((st) => !isNaN(st.bearing));
     if (validStations.length >= 2) {
-      const { intersections, centroid } = triangulate(validStations);
- 
+      const { intersections, triangle, centroid } =
+        computeBearingLineIntersections(validStations, 150);
+
       // Yellow circle markers at each pairwise intersection
       intersections.forEach((pt) => {
         L.circleMarker([pt.lat, pt.lng], {
@@ -132,7 +134,7 @@ function DFLines({
           .bindTooltip("Intersection", { className: "df-tooltip" })
           .addTo(group);
       });
- 
+
       if (centroid) {
         // Dashed lines from each station to centroid
         validStations.forEach((st) => {
@@ -148,11 +150,11 @@ function DFLines({
             },
           ).addTo(group);
         });
- 
+
         // Triangle polygon when 3 stations
-        if (validStations.length >= 3 && intersections.length >= 3) {
+        if (validStations.length >= 3 && triangle.length >= 3) {
           L.polygon(
-            intersections.map((p) => [p.lat, p.lng] as [number, number]),
+            triangle.map((p) => [p.lat, p.lng] as [number, number]),
             {
               color: "#ef4444",
               weight: 1.5,
