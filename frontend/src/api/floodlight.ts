@@ -2,19 +2,13 @@ import api from "./axios";
 
 export interface FloodLightGatewayRecord {
   id: string;
-<<<<<<< HEAD
   asset_id?: string;
-=======
->>>>>>> 64c3e18bdbd367e11645450b3b7d1b484081edef
   site_id: string;
   gateway_id: string;
   name: string;
   status: "online" | "offline" | "unknown";
   uptime_s?: number;
-<<<<<<< HEAD
   channel_count?: number;
-=======
->>>>>>> 64c3e18bdbd367e11645450b3b7d1b484081edef
   num_lights?: number;
   num_groups?: number;
   telemetry_format?: number;
@@ -117,7 +111,6 @@ export interface CommandIssuedResponse {
   message: string;
 }
 
-<<<<<<< HEAD
 export interface FloodLightGatewayCreatePayload {
   site_id: string;
   gateway_id: string;
@@ -144,8 +137,6 @@ export interface FloodLightUpdatePayload {
   name?: string;
 }
 
-=======
->>>>>>> 64c3e18bdbd367e11645450b3b7d1b484081edef
 // ── API Functions ─────────────────────────────────────────────────────────────
 
 export async function getGateways(siteId?: string): Promise<FloodLightGatewayRecord[]> {
@@ -160,7 +151,6 @@ export async function getGateway(id: string): Promise<FloodLightGatewayRecord> {
   return res.data;
 }
 
-<<<<<<< HEAD
 export async function createGateway(payload: FloodLightGatewayCreatePayload): Promise<FloodLightGatewayRecord> {
   const res = await api.post("/api/flood-light/gateways", payload);
   return res.data;
@@ -176,8 +166,6 @@ export async function deleteGateway(id: string): Promise<{ deleted: boolean }> {
   return res.data;
 }
 
-=======
->>>>>>> 64c3e18bdbd367e11645450b3b7d1b484081edef
 export async function getLights(gatewayId?: string, faultOnly = false): Promise<FloodLightRecord[]> {
   const res = await api.get("/api/flood-light/lights", {
     params: {
@@ -194,7 +182,6 @@ export async function getLight(id: string): Promise<FloodLightRecord> {
   return res.data;
 }
 
-<<<<<<< HEAD
 export async function createLight(payload: FloodLightCreatePayload): Promise<FloodLightRecord> {
   const res = await api.post("/api/flood-light/lights", payload);
   return res.data;
@@ -210,8 +197,6 @@ export async function deleteLight(id: string): Promise<{ deleted: boolean }> {
   return res.data;
 }
 
-=======
->>>>>>> 64c3e18bdbd367e11645450b3b7d1b484081edef
 export async function sendLightCommand(id: string, payload: LightCommandPayload): Promise<CommandIssuedResponse> {
   const res = await api.post(`/api/flood-light/lights/${id}/command`, payload);
   return res.data;
