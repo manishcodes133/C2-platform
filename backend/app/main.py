@@ -253,6 +253,10 @@ from app.modules.access_control.api.router import (
 app.include_router(access_control_router)
 app.include_router(buildings_api_router)
 
+# INTELL-I Search — AI operations assistant (Ollama-backed)
+from app.features.intelli_search.router import router as intelli_search_router
+app.include_router(intelli_search_router)
+
 
 @app.get("/api/access-logs/{log_id}/details")
 async def get_access_log_details_alias(

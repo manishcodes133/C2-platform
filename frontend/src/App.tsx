@@ -52,6 +52,7 @@ const VMSDiagnosticsPage = lazy(() => import("./modules/vms/pages/VMSDiagnostics
 const PIDSWorkspacePage = lazy(() => import("./modules/pids/pages/PIDSWorkspacePage"));
 const FloodlightPage = lazy(() => import("./pages/operator/FloodlightPage"));
 const AccessControlPage = lazy(() => import("./pages/operator/AccessControlPage"));
+const IntelliSearchPage = lazy(() => import("./features/intelli-search/pages/IntelliSearchPage"));
 const AlertOverviewDashboard = lazy(
   () => import("./features/alertPanel/pages/AlertOverviewDashboard")
 );
@@ -345,6 +346,14 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredRoles={["ADMIN", "OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                     <AccessControlPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/intelli-search"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN", "OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <IntelliSearchPage />
                   </ProtectedRoute>
                 }
               />

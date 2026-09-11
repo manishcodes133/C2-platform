@@ -240,6 +240,11 @@ class Settings(BaseSettings):
     FL_MQTT_PASSWORD: str | None = None
     FL_MQTT_PUBLISH_QOS: int = 1
 
+    # ── Ollama (INTELL-I Search) ─────────────────────────────────────────────
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "llama3.2"
+    OLLAMA_TIMEOUT_SECONDS: float = 30.0
+
     # ── Validators ────────────────────────────────────────────────────────
 
     @model_validator(mode="after")

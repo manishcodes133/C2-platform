@@ -19,6 +19,7 @@ import {
   ShieldAlert,
   Lightbulb,
   Lock,
+  Bot,
 } from "lucide-react";
 
 type SidebarProps = {
@@ -300,6 +301,7 @@ export default function Sidebar({
         {navItem("/pids", "Perimeter Security", ShieldAlert)}
         {navItem("/operator/floodlight", "Flood Light", Lightbulb)}
         {navItem("/operator/access-control", "Access Control", Lock)}
+        {navItem("/operator/intelli-search", "INTELL-I Search", Bot)}
 
           </>
         )}
