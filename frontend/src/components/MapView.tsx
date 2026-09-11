@@ -123,6 +123,7 @@ import "leaflet-ellipse";
 import { useDFContextSafe as useDFContext } from "../features/df-intelligence/context/DFContext";
 
 import {
+  computeBearingLineIntersections,
   getBearingLine,
   systemColor,
   type Station
@@ -1446,21 +1447,22 @@ function DFLines({
       // Triangulation
       // -----------------------------------
 
-      if (triangulation) {
+      const { intersections: exactIntersections, triangle: exactTriangle } =
+        computeBearingLineIntersections(stations, 150);
 
-        triangulation.intersections.forEach((pt) => {
+      exactIntersections.forEach((pt) => {
+        L.circleMarker([pt.lat, pt.lng], {
+          radius: 6,
+          color: "#facc15",
+          fillColor: "#facc15",
+          fillOpacity: 0.9,
+          weight: 2,
+        })
+          .bindTooltip("RF Intersection")
+          .addTo(group);
+      });
 
-          L.circleMarker([pt.lat, pt.lon], {
-            radius: 6,
-            color: "#facc15",
-            fillColor: "#facc15",
-            fillOpacity: 0.9,
-            weight: 2,
-          })
-            .bindTooltip("RF Intersection")
-            .addTo(group);
-        });
-
+      if (triangulation?.ellipse) {
         const ellipse = triangulation.ellipse;
 
         // @ts-ignore
@@ -1484,22 +1486,21 @@ function DFLines({
         );
 
         rfEllipse.addTo(group);
+      }
 
-        if (triangulation.intersections.length >= 3) {
-
-          L.polygon(
-            triangulation.intersections.map((p) => [
-              p.lat,
-              p.lon,
-            ]),
-            {
-              color: "#ef4444",
-              weight: 1.5,
-              fillColor: "#ef4444",
-              fillOpacity: 0.07,
-            },
-          ).addTo(group);
-        }
+      if (exactTriangle.length >= 3) {
+        L.polygon(
+          exactTriangle.map((p) => [
+            p.lat,
+            p.lng,
+          ]),
+          {
+            color: "#ef4444",
+            weight: 1.5,
+            fillColor: "#ef4444",
+            fillOpacity: 0.07,
+          },
+        ).addTo(group);
       }
     }
 
@@ -3462,7 +3463,15 @@ export default function MapView({
 
     if (segments.length < 2) return [];
 
-    const results: { id: string; lat: number; lon: number; df1?: string; df2?: string }[] = [];
+    const results: {
+      id: string;
+      lat: number;
+      lon: number;
+      df1?: string;
+      df2?: string;
+      distanceKm?: number;
+      dfDistances?: { name: string; distanceKm: number }[];
+    }[] = [];
 
     for (let i = 0; i < segments.length; i++) {
       for (let j = i + 1; j < segments.length; j++) {
@@ -3499,24 +3508,92 @@ export default function MapView({
           continue;
         }
 
-        const isDuplicate = results.some(
+        const existing = results.find(
           (ex) =>
             Math.abs(ex.lat - lat_int) < 1e-6 &&
             Math.abs(ex.lon - lon_int) < 1e-6
         );
-        if (!isDuplicate) {
-          let df1Label = getCleanDfName(s1.id, 0);
-          let df2Label = getCleanDfName(s2.id, 1);
-          if (df1Label === df2Label && directionFinderAssets.length >= 2) {
-            df1Label = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
-            df2Label = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
+
+        const matchingDfDistances: { name: string; distanceKm: number }[] = [];
+
+        // Evaluate all active segments to find every bearing line passing through this intersection
+        segments.forEach((seg, segIdx) => {
+          const sx1 = seg.p1[1];
+          const sy1 = seg.p1[0];
+          const sx2 = seg.p2[1];
+          const sy2 = seg.p2[0];
+          const sdx = sx2 - sx1;
+          const sdy = sy2 - sy1;
+          const slenSq = sdx * sdx + sdy * sdy;
+          if (slenSq < 1e-12) return;
+
+          const st = ((lon_int - sx1) * sdx + (lat_int - sy1) * sdy) / slenSq;
+          if (st < -1e-5 || st > 1 + 1e-5) return;
+
+          const scx = sx1 + Math.max(0, Math.min(1, st)) * sdx;
+          const scy = sy1 + Math.max(0, Math.min(1, st)) * sdy;
+          const sdistSq = (lon_int - scx) * (lon_int - scx) + (lat_int - scy) * (lat_int - scy);
+
+          // Within precision tolerance (~1e-5 deg, ~1 meter)
+          if (sdistSq <= 1e-10) {
+            let dfName = getCleanDfName(seg.id, segIdx);
+            let originLat = seg.p1[0];
+            let originLon = seg.p1[1];
+            if (!Number.isFinite(originLat) || !Number.isFinite(originLon)) {
+              if (directionFinderAssets[segIdx]) {
+                originLat = directionFinderAssets[segIdx].latitude;
+                originLon = directionFinderAssets[segIdx].longitude;
+              }
+            }
+
+            if (Number.isFinite(originLat) && Number.isFinite(originLon)) {
+              const dKm = L.latLng(originLat, originLon).distanceTo(L.latLng(lat_int, lon_int)) / 1000;
+              if (!matchingDfDistances.some((d) => d.name === dfName)) {
+                matchingDfDistances.push({ name: dfName, distanceKm: dKm });
+              }
+            }
           }
+        });
+
+        // Ensure at least the generating segments s1 and s2 are included
+        let df1Label = getCleanDfName(s1.id, 0);
+        let df2Label = getCleanDfName(s2.id, 1);
+        if (df1Label === df2Label && directionFinderAssets.length >= 2) {
+          df1Label = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
+          df2Label = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
+        }
+        if (Number.isFinite(s1.p1[0]) && Number.isFinite(s1.p1[1]) && !matchingDfDistances.some((d) => d.name === df1Label)) {
+          const dKm = L.latLng(s1.p1[0], s1.p1[1]).distanceTo(L.latLng(lat_int, lon_int)) / 1000;
+          matchingDfDistances.push({ name: df1Label, distanceKm: dKm });
+        }
+        if (Number.isFinite(s2.p1[0]) && Number.isFinite(s2.p1[1]) && !matchingDfDistances.some((d) => d.name === df2Label)) {
+          const dKm = L.latLng(s2.p1[0], s2.p1[1]).distanceTo(L.latLng(lat_int, lon_int)) / 1000;
+          matchingDfDistances.push({ name: df2Label, distanceKm: dKm });
+        }
+
+        if (existing) {
+          if (existing.dfDistances) {
+            matchingDfDistances.forEach((d) => {
+              if (!existing.dfDistances!.some((exD) => exD.name === d.name)) {
+                existing.dfDistances!.push(d);
+              }
+            });
+            if (existing.dfDistances.length >= 2) {
+              existing.df1 = existing.dfDistances[0].name;
+              existing.df2 = existing.dfDistances.slice(1).map((d) => d.name).join(" ↔ ");
+            }
+          }
+        } else {
           results.push({
             id: `lob-overlay-int-${s1.id}-${s2.id}-${results.length}`,
             lat: lat_int,
             lon: lon_int,
-            df1: df1Label,
-            df2: df2Label,
+            df1: matchingDfDistances[0]?.name || df1Label,
+            df2: matchingDfDistances.length > 1
+              ? matchingDfDistances.slice(1).map((d) => d.name).join(" ↔ ")
+              : df2Label,
+            distanceKm: matchingDfDistances[0]?.distanceKm,
+            dfDistances: matchingDfDistances,
           });
         }
       }
@@ -3572,6 +3649,58 @@ export default function MapView({
 
     return list;
   }, [lobIntersections, triangulationIntersections, directionFinderAssets, getCleanDfName]);
+
+  const backendTriangulationInfo = useMemo(() => {
+    if (!showTriangulationOverlay) {
+      return { centroid: null, stationChain: "" };
+    }
+
+    let centroid: { lat: number; lon: number } | null = null;
+    if (
+      typeof (visibleTriangulationData as any)?.centroid?.lat === "number" &&
+      typeof (visibleTriangulationData as any)?.centroid?.lon === "number"
+    ) {
+      centroid = {
+        lat: (visibleTriangulationData as any).centroid.lat,
+        lon: (visibleTriangulationData as any).centroid.lon,
+      };
+    } else if (
+      typeof (triangulationData as any)?.centroid?.lat === "number" &&
+      typeof (triangulationData as any)?.centroid?.lon === "number"
+    ) {
+      centroid = {
+        lat: (triangulationData as any).centroid.lat,
+        lon: (triangulationData as any).centroid.lon,
+      };
+    } else if (
+      typeof visibleTriangulation?.centroid_latitude === "number" &&
+      typeof visibleTriangulation?.centroid_longitude === "number"
+    ) {
+      centroid = {
+        lat: visibleTriangulation.centroid_latitude,
+        lon: visibleTriangulation.centroid_longitude,
+      };
+    }
+
+    let stationNames: string[] = [];
+    const rawStations = (triangulationData as any)?.stations;
+    if (Array.isArray(rawStations) && rawStations.length >= 2) {
+      stationNames = rawStations
+        .map((st: any, idx: number) => getCleanDfName(st.system_id || st.id, idx))
+        .filter(Boolean);
+    } else if (panelIntersections && panelIntersections.length > 0) {
+      stationNames = Array.from(
+        new Set(panelIntersections.flatMap((item) => [item.df1, ...(item.df2 ? item.df2.split(" ↔ ") : [])]))
+      );
+    }
+
+    const stationChain = stationNames.length >= 2 ? stationNames.join(" ↔ ") : "";
+
+    return {
+      centroid,
+      stationChain,
+    };
+  }, [showTriangulationOverlay, visibleTriangulationData, triangulationData, visibleTriangulation, panelIntersections, getCleanDfName]);
 
   // ── MODULAR COMPASS OVERLAY DEFINITIONS & GEOMETRY MEMOIZATION ──
   const COMPASS_DEGREE_HEADINGS = useMemo(() => [45, 90, 135, 180, 225, 270, 315], []);
@@ -4983,16 +5112,69 @@ export default function MapView({
                 fillOpacity: 0.95,
                 weight: 1.5,
               }}
+              eventHandlers={{
+                click: (e) => {
+                  e.originalEvent?.stopPropagation();
+                  setHiddenIntersectionCardIds((prev) => {
+                    if (!prev.has(pt.id)) return prev;
+                    const next = new Set(prev);
+                    next.delete(pt.id);
+                    return next;
+                  });
+                },
+              }}
             >
               <Tooltip
                 permanent={true}
                 direction="right"
                 offset={[8, 0]}
-                className="lob-persistent-annotation"
+                className="lob-interactive-annotation-container"
               >
-                <div>
-                  <div>Latitude: {pt.lat.toFixed(6)}</div>
-                  <div>Longitude: {pt.lon.toFixed(6)}</div>
+                <div
+                  className={`lob-interactive-card ${hiddenIntersectionCardIds.has(pt.id) ? "lob-card-hidden" : "lob-card-visible"}`}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px" }}>
+                    <div>
+                      <div>Latitude: {pt.lat.toFixed(6)}</div>
+                      <div>Longitude: {pt.lon.toFixed(6)}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        setHiddenIntersectionCardIds((prev) => new Set(prev).add(pt.id));
+                      }}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "#64748b",
+                        cursor: "pointer",
+                        padding: "0 2px",
+                        fontSize: "14px",
+                        lineHeight: "1",
+                        fontWeight: "bold",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        transition: "color 0.15s ease",
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.color = "#0f172a")}
+                      onMouseLeave={(e) => (e.currentTarget.style.color = "#64748b")}
+                      title="Dismiss card (Click marker to restore)"
+                    >
+                      ×
+                    </button>
+                  </div>
+                  {pt.dfDistances && pt.dfDistances.length > 0
+                    ? pt.dfDistances.map((d, dIdx) => (
+                        <div key={dIdx}>
+                          Distance from {d.name}: {d.distanceKm.toFixed(1)} km
+                        </div>
+                      ))
+                    : typeof pt.distanceKm === "number" && !isNaN(pt.distanceKm) && (
+                        <div>Distance from {pt.df1 || "DF"}: {pt.distanceKm.toFixed(1)} km</div>
+                      )}
                 </div>
               </Tooltip>
             </CircleMarker>
@@ -5326,43 +5508,43 @@ export default function MapView({
               </Popup>
             </Polygon>
           ))}
-          {/* ── ELECTRIC FENCE PATH LINES ── */}
-          {fencePaths &&
-            fencePaths.map((fp) => {
-              const isAlarm = fp.state === "alarm";
-              const isSelected = selectedAssetId === fp.assetId;
-              const isBlinking = blinkingAssetId === fp.assetId;
-              const shouldBlink = isAlarm || isBlinking;
-  
-              const baseColor =
-                fp.state === "alarm" ? "#ef4444"
-                  : fp.state === "armed" ? "#22c55e"
-                    : fp.state === "offline" ? "#334155"
-                      : "#64748b"; // disarmed (fence off) - dark grey
-  
-              const color = shouldBlink && !blinkOn ? "#7f1d1d" : baseColor;
-              const opacity = shouldBlink && !blinkOn ? 0.35 : 1;
-  
-              return (
-                <Polyline
-                  key={`fence-path-${fp.assetId}`}
-                  positions={fp.positions}
-                  pathOptions={{
-                    color,
-                    weight: isSelected ? 5 : 3,
-                    opacity,
-                  }}
-                >
-                  <Popup>
-                    <div style={{ color: "#f8fafc", background: "rgba(15,23,42,0.95)", padding: 8, borderRadius: 6 }}>
-                      <strong>Fence Path</strong>
-                      <br />
-                      State: {fp.state.toUpperCase()}
-                    </div>
-                  </Popup>
-                </Polyline>
-              );
-            })}
+        {/* ── ELECTRIC FENCE PATH LINES ── */}
+        {fencePaths &&
+          fencePaths.map((fp) => {
+            const isAlarm = fp.state === "alarm";
+            const isSelected = selectedAssetId === fp.assetId;
+            const isBlinking = blinkingAssetId === fp.assetId;
+            const shouldBlink = isAlarm || isBlinking;
+
+            const baseColor =
+              fp.state === "alarm" ? "#ef4444"
+                : fp.state === "armed" ? "#22c55e"
+                  : fp.state === "offline" ? "#334155"
+                    : "#64748b"; // disarmed (fence off) - dark grey
+
+            const color = shouldBlink && !blinkOn ? "#7f1d1d" : baseColor;
+            const opacity = shouldBlink && !blinkOn ? 0.35 : 1;
+
+            return (
+              <Polyline
+                key={`fence-path-${fp.assetId}`}
+                positions={fp.positions}
+                pathOptions={{
+                  color,
+                  weight: isSelected ? 5 : 3,
+                  opacity,
+                }}
+              >
+                <Popup>
+                  <div style={{ color: "#f8fafc", background: "rgba(15,23,42,0.95)", padding: 8, borderRadius: 6 }}>
+                    <strong>Fence Path</strong>
+                    <br />
+                    State: {fp.state.toUpperCase()}
+                  </div>
+                </Popup>
+              </Polyline>
+            );
+          })}
 
         {/* ── RADAR TRACKS (live drone positions from multi-radar) ── */}
         {(() => {
@@ -6671,6 +6853,148 @@ export default function MapView({
                         </div>
                       </div>
                     ))
+                  )}
+                </div>
+              </div>
+
+              {/* SECTION 3 — Triangulation */}
+              <div>
+                <div
+                  style={{
+                    fontSize: "10.5px",
+                    fontWeight: 700,
+                    textTransform: "uppercase",
+                    color: "#f59e0b",
+                    marginBottom: "6px",
+                    letterSpacing: "0.5px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <span>Triangulation</span>
+                  {backendTriangulationInfo.centroid && (
+                    <span
+                      style={{
+                        fontSize: "9px",
+                        color: "#fde68a",
+                        background: "rgba(245, 158, 11, 0.2)",
+                        padding: "1px 5px",
+                        borderRadius: "8px",
+                      }}
+                    >
+                      1
+                    </span>
+                  )}
+                </div>
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "6px",
+                  }}
+                >
+                  {!backendTriangulationInfo.centroid ? (
+                    <div
+                      style={{
+                        background: "rgba(5, 13, 22, 0.4)",
+                        border: "1px dashed rgba(255, 255, 255, 0.1)",
+                        borderRadius: "6px",
+                        padding: "8px",
+                        textAlign: "center",
+                        color: "#7fb3d5",
+                        fontStyle: "italic",
+                        fontSize: "11px",
+                      }}
+                    >
+                      No active triangulation
+                    </div>
+                  ) : (
+                    <div
+                      onClick={() => {
+                        mapRef.current?.flyTo(
+                          [backendTriangulationInfo.centroid!.lat, backendTriangulationInfo.centroid!.lon],
+                          Math.max(mapZoom, 14),
+                          { duration: 0.8 }
+                        );
+                      }}
+                      style={{
+                        background: "rgba(5, 13, 22, 0.6)",
+                        border: "1px solid rgba(245, 158, 11, 0.25)",
+                        borderRadius: "6px",
+                        padding: "6px 8px",
+                        cursor: "pointer",
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontWeight: 700,
+                          color: "#fde68a",
+                          fontSize: "11px",
+                          marginBottom: "4px",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                          <span>Triangulation</span>
+                          {backendTriangulationInfo.stationChain && (
+                            <>
+                              <span style={{ color: "#94a3b8" }}>•</span>
+                              <span style={{ color: "#ffffff", fontWeight: 800 }}>
+                                {backendTriangulationInfo.stationChain}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          title="Locate triangulation on map"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            mapRef.current?.flyTo(
+                              [backendTriangulationInfo.centroid!.lat, backendTriangulationInfo.centroid!.lon],
+                              Math.max(mapZoom, 14),
+                              { duration: 0.8 }
+                            );
+                          }}
+                          style={{
+                            background: "transparent",
+                            border: "none",
+                            color: "#f59e0b",
+                            cursor: "pointer",
+                            padding: "2px",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                        >
+                          <MapPin size={12} />
+                        </button>
+                      </div>
+                      <div
+                        style={{
+                          fontFamily: "monospace, sans-serif",
+                          fontSize: "11px",
+                          color: "#7fb3d5",
+                          lineHeight: "1.4",
+                          display: "grid",
+                          gridTemplateColumns: "auto 1fr",
+                          columnGap: "8px",
+                        }}
+                      >
+                        <span>Latitude:</span>
+                        <span style={{ color: "#d7f3ff" }}>
+                          {backendTriangulationInfo.centroid.lat.toFixed(6)}
+                        </span>
+                        <span>Longitude:</span>
+                        <span style={{ color: "#d7f3ff" }}>
+                          {backendTriangulationInfo.centroid.lon.toFixed(6)}
+                        </span>
+                      </div>
+                    </div>
                   )}
                 </div>
               </div>

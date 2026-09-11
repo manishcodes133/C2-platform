@@ -187,6 +187,19 @@ interface AddAssetProps {
   setVehicleImei: (v: string) => void;
   vehicleSim: string;
   setVehicleSim: (v: string) => void;
+  // SandBox fields
+  sandBoxSiteId: string;
+  setSandBoxSiteId: (v: string) => void;
+  sandBoxGatewayId: string;
+  setSandBoxGatewayId: (v: string) => void;
+  sandBoxChannelCount: string;
+  setSandBoxChannelCount: (v: string) => void;
+  // Light fields
+  lightId: string;
+  setLightId: (v: string) => void;
+  lightSandboxId: string;
+  setLightSandboxId: (v: string) => void;
+  sandBoxOptions: { id: string; name: string }[];
   // Submission handler
   onCreate: () => void;
 }
@@ -304,6 +317,17 @@ export default function AddAsset({
   setVehicleImei,
   vehicleSim,
   setVehicleSim,
+  sandBoxSiteId,
+  setSandBoxSiteId,
+  sandBoxGatewayId,
+  setSandBoxGatewayId,
+  sandBoxChannelCount,
+  setSandBoxChannelCount,
+  lightId,
+  setLightId,
+  lightSandboxId,
+  setLightSandboxId,
+  sandBoxOptions = [],
   onCreate,
 }: AddAssetProps) {
   const { theme } = useTheme();
@@ -316,6 +340,8 @@ export default function AddAsset({
   const isSignalAnalyzerSelected = assetType === "SIGNAL_ANALYZER";
   const isElectricFenceSelected = assetType === "ELECTRIC_FENCE";
   const isPidsSelected = assetType === "PIDS_NODE";
+  const isSandBoxSelected = assetType === "SAND_BOX";
+  const isLightSelected = assetType === "LIGHT";
 
   const inputWithErrorStyle = (field: string): React.CSSProperties => {
     if (fieldErrors[field]) {
@@ -425,7 +451,7 @@ export default function AddAsset({
           <FieldError field="longitude" />
         </div>
 
-        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && (
+        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && (
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <FloatingInput
               type="number"
@@ -1078,6 +1104,157 @@ export default function AddAsset({
               value={vehicleSim}
               onChange={(e: any) => setVehicleSim(e.target.value)}
             />
+          </>
+        )}
+
+        {/* {isSandBoxSelected && (
+          <>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                label="IP Address*"
+                value={sandBoxIpAddress}
+                onChange={(e: any) => {
+                  setSandBoxIpAddress(e.target.value);
+                  clearFieldError("sandBoxIpAddress");
+                }}
+                style={inputWithErrorStyle("sandBoxIpAddress")}
+              />
+              <FieldError field="sandBoxIpAddress" />
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                type="number"
+                label="Port*"
+                value={sandBoxPort}
+                onChange={(e: any) => {
+                  setSandBoxPort(e.target.value);
+                  clearFieldError("sandBoxPort");
+                }}
+                style={inputWithErrorStyle("sandBoxPort")}
+              />
+              <FieldError field="sandBoxPort" />
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                type="number"
+                label="Channel Count*"
+                value={sandBoxChannelCount}
+                onChange={(e: any) => {
+                  setSandBoxChannelCount(e.target.value);
+                  clearFieldError("sandBoxChannelCount");
+                }}
+                style={inputWithErrorStyle("sandBoxChannelCount")}
+              />
+              <FieldError field="sandBoxChannelCount" />
+            </div>
+          </>
+        )} */}
+
+        {isSandBoxSelected && (
+          <>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                label="Site ID*"
+                value={sandBoxSiteId}
+                onChange={(e: any) => {
+                  setSandBoxSiteId(e.target.value);
+                  clearFieldError("sandBoxSiteId");
+                }}
+                style={inputWithErrorStyle("sandBoxSiteId")}
+              />
+              <FieldError field="sandBoxSiteId" />
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                label="Gateway ID*"
+                value={sandBoxGatewayId}
+                onChange={(e: any) => {
+                  setSandBoxGatewayId(e.target.value);
+                  clearFieldError("sandBoxGatewayId");
+                }}
+                style={inputWithErrorStyle("sandBoxGatewayId")}
+              />
+              <FieldError field="sandBoxGatewayId" />
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                type="number"
+                label="Channel Count*"
+                value={sandBoxChannelCount}
+                onChange={(e: any) => {
+                  setSandBoxChannelCount(e.target.value);
+                  clearFieldError("sandBoxChannelCount");
+                }}
+                style={inputWithErrorStyle("sandBoxChannelCount")}
+              />
+              <FieldError field="sandBoxChannelCount" />
+            </div>
+          </>
+        )}
+
+        {/* {isLightSelected && (
+          <>
+            {sandBoxOptions.length === 0 ? ( */}
+        {isLightSelected && (
+          <>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                label="Light ID*"
+                value={lightId}
+                onChange={(e: any) => {
+                  setLightId(e.target.value);
+                  clearFieldError("lightId");
+                }}
+                style={inputWithErrorStyle("lightId")}
+              />
+              <FieldError field="lightId" />
+            </div>
+
+            {sandBoxOptions.length === 0 ? (
+              <div
+                style={{
+                  gridColumn: "1 / -1",
+                  fontSize: "13px",
+                  color: theme.colors.danger,
+                  padding: "10px 12px",
+                  border: `1px solid ${theme.colors.danger}`,
+                  borderRadius: theme.radius.md,
+                }}
+              >
+                No Sand Box asset found. Please add at least one Sand Box asset before adding a Light.
+              </div>
+            ) : (
+              <div
+                style={{
+                  position: "relative",
+                  paddingTop: "14px",
+                  display: "flex",
+                  flexDirection: "column",
+                  width: "100%",
+                }}
+              >
+                <select
+                  value={lightSandboxId}
+                  onChange={(e) => {
+                    setLightSandboxId(e.target.value);
+                    clearFieldError("lightSandboxId");
+                  }}
+                  style={{ ...selectStyle, ...inputWithErrorStyle("lightSandboxId") }}
+                >
+                  <option value="">Select Sandbox</option>
+                  {sandBoxOptions.map((sb) => (
+                    <option key={sb.id} value={sb.id}>
+                      {sb.name}
+                    </option>
+                  ))}
+                </select>
+                <FieldError field="lightSandboxId" />
+              </div>
+            )}
           </>
         )}
       </div>

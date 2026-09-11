@@ -10,18 +10,33 @@ from __future__ import annotations
 
 import uuid
 
+# from sqlalchemy import (
+#     Boolean,
+#     Column,
+#     Float,
+#     Integer,
+#     String,
+#     TIMESTAMP,
+#     UniqueConstraint,
+#     Index,
+# )
+
 from sqlalchemy import (
     Boolean,
     Column,
     Float,
+    ForeignKey,
     Integer,
     String,
     TIMESTAMP,
     UniqueConstraint,
     Index,
 )
+
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import relationship
+# from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, backref
+
 from sqlalchemy.sql import func
 
 from app.database import Base
@@ -44,14 +59,27 @@ class FloodLightGateway(Base):
         Index("ix_fl_gateways_site_id", "site_id"),
     )
 
+    # id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+    # # MQTT topic identity
+    # site_id = Column(String(128), nullable=False)
+
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+    # Link to the Asset Management record (nullable — gateways can also
+    # auto-register from live MQTT traffic without an Asset Management entry)
+    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id", ondelete="CASCADE"), nullable=True, unique=True)
 
     # MQTT topic identity
     site_id = Column(String(128), nullable=False)
+
     gateway_id = Column(String(128), nullable=False)
 
     # Human-readable label (editable by operator)
     name = Column(String(255), nullable=False, default="")
+
+    # Max number of lights/channels this box supports (set by operator)
+    channel_count = Column(Integer, nullable=True)
 
     # Connectivity state: "online" | "offline" | "unknown"
     status = Column(String(16), nullable=False, default="unknown")
@@ -79,12 +107,22 @@ class FloodLightGateway(Base):
         onupdate=func.now(),
     )
 
+    # # Relationships
+    # lights = relationship(
+    #     "FloodLight",
+    #     back_populates="gateway",
+    #     cascade="all, delete-orphan",
+    # )
+
     # Relationships
+    asset = relationship("Asset", backref=backref("flood_light_gateway", passive_deletes=True))
+
     lights = relationship(
         "FloodLight",
         back_populates="gateway",
         cascade="all, delete-orphan",
     )
+
     groups = relationship(
         "FloodLightGroup",
         back_populates="gateway",
