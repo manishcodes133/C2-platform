@@ -2,9 +2,13 @@ name: C2 Platform CI/CD
 
 on:
   push:
-    branches: [main, develop, df27]
-    tags: ["v*.*.*"]
+    branches:
+      - df28
+    tags:
+      - "v*.*.*"
+
   pull_request:
+
   workflow_dispatch:
 
 permissions:
