@@ -1,27 +1,34 @@
 name: Runner Test
 
 on:
-  push:
-    branches:
-      - df27
   workflow_dispatch:
 
 jobs:
-  test:
-    runs-on: windows
+  test-runner:
+    name: Test Gitea Runner
+    runs-on: ubuntu-latest
 
     steps:
-      - name: Test runner
-        shell: powershell
+      - name: Runner information
         run: |
-          Write-Host "================================"
-          Write-Host "Gitea Runner is working"
-          Write-Host "================================"
-          Write-Host "Computer: $env:COMPUTERNAME"
-          Write-Host "User: $env:USERNAME"
+          echo "Runner OS: $RUNNER_OS"
+          echo "Runner name: $RUNNER_NAME"
+          echo "Runner architecture: $RUNNER_ARCH"
 
-      - name: Test Docker
-        shell: powershell
+      - name: Check Python
+        run: |
+          python --version
+
+      - name: Check Node
+        run: |
+          node --version
+          npm --version
+
+      - name: Check Docker
         run: |
           docker --version
-          docker info
+          docker compose version
+
+      - name: Check Git
+        run: |
+          git --version
