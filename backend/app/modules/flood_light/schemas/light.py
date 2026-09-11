@@ -75,12 +75,31 @@ class LightCommandRequest(BaseModel):
 
 
 # ── Light read schemas ───────────────────────────────────────────────────────
+class FloodLightCreate(BaseModel):
+    """Request body for manually registering a new light under a gateway."""
+    gateway_id: UUID
+    light_id: str = Field(..., min_length=1, max_length=64)
+    name: str = Field("", max_length=255)
+    asset_id: Optional[UUID] = None
 
+
+# class FloodLightRead(BaseModel):
+#     """Individual light state response."""
+#     model_config = ConfigDict(from_attributes=True)
+
+#     id: UUID
+#     asset_id: Optional[UUID] = None
+#     gateway_id: UUID
+#     light_id: str
+#     name: str
+
+    
 class FloodLightRead(BaseModel):
     """Individual light state response."""
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    asset_id: Optional[UUID] = None
     gateway_id: UUID
     light_id: str
     name: str

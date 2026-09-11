@@ -240,6 +240,7 @@ class Settings(BaseSettings):
     FL_MQTT_PASSWORD: str | None = None
     FL_MQTT_PUBLISH_QOS: int = 1
 
+
     # ── Validators ────────────────────────────────────────────────────────
 
     @model_validator(mode="after")

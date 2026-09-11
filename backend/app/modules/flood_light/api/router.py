@@ -35,11 +35,20 @@ from app.deps import get_current_user_claims
 from ..models.gateway import FloodLightGateway
 from ..models.group import FloodLightGroup
 from ..mqtt.service import FloodLightMQTTService, get_fl_mqtt_service
+# from ..schemas import (
+#     CommandIssued,
+#     CommandRead,
+#     FenceMappingCreate,
+#     FenceMappingRead,
+#     FloodLightListResponse,
+#     FloodLightRead,
+#     FloodLightUpdate,
 from ..schemas import (
     CommandIssued,
     CommandRead,
     FenceMappingCreate,
     FenceMappingRead,
+    FloodLightCreate,
     FloodLightListResponse,
     FloodLightRead,
     FloodLightUpdate,
@@ -128,6 +137,18 @@ async def get_gateway(
     response_model=GatewayRead,
     summary="Update gateway metadata",
 )
+# async def update_gateway(
+#     gateway_id: str,
+#     data: GatewayUpdate,
+#     db: AsyncSession = Depends(get_db),
+#     _claims=Depends(_WRITE),
+# ) -> GatewayRead:
+#     gw = await GatewayService(db).get(gateway_id)
+#     if gw is None:
+#         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Gateway not found")
+#     gw = await GatewayService(db).update(gw.id, data)
+#     return GatewayRead.model_validate(gw)
+
 async def update_gateway(
     gateway_id: str,
     data: GatewayUpdate,
@@ -137,7 +158,10 @@ async def update_gateway(
     gw = await GatewayService(db).get(gateway_id)
     if gw is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Gateway not found")
-    gw = await GatewayService(db).update(gw.id, data)
+    try:
+        gw = await GatewayService(db).update(gw.id, data)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     return GatewayRead.model_validate(gw)
 
 
@@ -251,6 +275,27 @@ async def mqtt_status(
 # Individual light endpoints
 # ═══════════════════════════════════════════════════════════════════════════════
 
+# @router.get("/lights", response_model=FloodLightListResponse, summary="List all lights")
+# async def list_lights(
+
+@router.post(
+    "/lights",
+    response_model=FloodLightRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Manually register a new light under a gateway",
+)
+async def create_light(
+    data: FloodLightCreate,
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_WRITE),
+) -> FloodLightRead:
+    try:
+        light = await LightService(db).create(data)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return FloodLightRead.model_validate(light)
+
+
 @router.get("/lights", response_model=FloodLightListResponse, summary="List all lights")
 async def list_lights(
     gateway_id: Optional[str] = Query(None, description="Filter by gateway"),
@@ -307,6 +352,21 @@ async def update_light(
     light = await LightService(db).update(light.id, data)
     return FloodLightRead.model_validate(light)
 
+@router.delete(
+    "/lights/{light_id}",
+    summary="Delete a light",
+)
+async def delete_light(
+    light_id: str,
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_WRITE),
+) -> Dict[str, bool]:
+    light = await LightService(db).get(light_id)
+    if light is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Light not found")
+    deleted = await LightService(db).delete(light.id)
+    return {"deleted": deleted}
+
 
 @router.post(
     "/lights/{light_id}/command",
@@ -314,6 +374,13 @@ async def update_light(
     status_code=status.HTTP_202_ACCEPTED,
     summary="Send a command to an individual light",
 )
+
+# @router.post(
+#     "/lights/{light_id}/command",
+#     response_model=CommandIssued,
+#     status_code=status.HTTP_202_ACCEPTED,
+#     summary="Send a command to an individual light",
+# )
 async def send_light_command(
     light_id: str,
     data: LightCommandRequest,

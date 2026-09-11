@@ -36,7 +36,9 @@ from sqlalchemy import (
     Index,
 )
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import relationship
+# from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, backref
+
 from sqlalchemy.sql import func
 
 from app.database import Base
@@ -57,7 +59,16 @@ class FloodLight(Base):
         Index("ix_flood_lights_fault", "fault"),
     )
 
+    # id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+    # # Parent gateway
+    # gateway_id = Column(
+
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+    # Link to the Asset Management record (nullable — lights can also
+    # auto-provision from live MQTT telemetry without an Asset Management entry)
+    asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id", ondelete="CASCADE"), nullable=True, unique=True)
 
     # Parent gateway
     gateway_id = Column(
@@ -114,8 +125,12 @@ class FloodLight(Base):
         onupdate=func.now(),
     )
 
+    # # Relationships
+    # gateway = relationship("FloodLightGateway", back_populates="lights")
+
     # Relationships
     gateway = relationship("FloodLightGateway", back_populates="lights")
+    asset = relationship("Asset", backref=backref("flood_light", passive_deletes=True))
 
     def __repr__(self) -> str:  # pragma: no cover
         return (

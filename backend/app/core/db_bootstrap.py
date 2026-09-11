@@ -92,6 +92,7 @@ SCHEMA_PATCH_STATEMENTS = [
     "ALTER TABLE vms_incidents ALTER COLUMN occurrence_count SET DEFAULT 1",
     "ALTER TABLE vms_incidents ALTER COLUMN occurrence_count SET NOT NULL",
     "ALTER TABLE receivers ADD COLUMN IF NOT EXISTS device_id INTEGER",
+    "ALTER TABLE flood_light_gateways ADD COLUMN IF NOT EXISTS channel_count INTEGER",
     "INSERT INTO permissions (resource, action, scope) VALUES ('electric_fence','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('electric_fence','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'ADMIN' AND (p.resource, p.action) IN (('electric_fence','read'),('electric_fence','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
@@ -146,7 +147,7 @@ SCHEMA_PATCH_STATEMENTS = [
 
 
 async def bootstrap_database(conn: AsyncConnection) -> None:
-    # await conn.run_sync(Base.metadata.create_all)
+    await conn.run_sync(Base.metadata.create_all)
     try:
         await _apply_schema_patches(conn)
     except Exception as exc:
@@ -163,7 +164,6 @@ async def bootstrap_database(conn: AsyncConnection) -> None:
         await _bootstrap_default_flood_lights(conn)
     except Exception as exc:
         print(f"[bootstrap] Floodlight bootstrap failed (non-fatal): {exc}")
-
 
 
 async def _apply_schema_patches(conn: AsyncConnection) -> None:

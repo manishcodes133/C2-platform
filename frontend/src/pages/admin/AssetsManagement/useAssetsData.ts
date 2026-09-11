@@ -27,6 +27,20 @@ import {
   type ElectricFenceProfileRecord,
 } from "../../../api/electricFences";
 
+
+import {
+  createGateway,
+  updateGateway,
+  deleteGateway,
+  getGateways,
+  createLight,
+  updateLight,
+  deleteLight,
+  getLights,
+  type FloodLightGatewayRecord,
+  type FloodLightRecord,
+} from "../../../api/floodlight";
+
 import { mapProfilesByAssetId, kmInputToMeters, type AssetTypeOption } from "../assetsManagementUtils";
 
 export function useAssetsData() {
@@ -40,6 +54,9 @@ export function useAssetsData() {
   const [jammerProfiles, setJammerProfiles] = useState<JammerProfileRecord[]>([]);
   const [electricFenceProfiles, setElectricFenceProfiles] = useState<ElectricFenceProfileRecord[]>([]);
   const [vehicleProfiles, setVehicleProfiles] = useState<VehicleListRecord[]>([]);
+
+  const [gateways, setGateways] = useState<FloodLightGatewayRecord[]>([]);
+  const [lights, setLights] = useState<FloodLightRecord[]>([]);
 
   // Computed lookups mappings
   const directionFinderProfileByAssetId = useMemo(
@@ -62,28 +79,138 @@ export function useAssetsData() {
     [electricFenceProfiles],
   );
 
+  //   const sandBoxOptions = useMemo(
+  //   () =>
+  //     assets
+  //       .filter((a) => a.type === "Sand_Box")
+  //       .map((a) => ({ id: a.id, name: a.name })),
+  //   [assets],
+  // );
+
+  // // TODO: replace with real profile fetch once /sand-boxes and /lights endpoints exist
+  // const sandBoxProfileByAssetId: Record<string, { ip_address?: string; port?: number; channel_count?: number }> = {};
+  // const lightProfileByAssetId: Record<string, { sandbox_asset_id?: string; sandbox_name?: string }> = {};
+
+  const sandBoxOptions = useMemo(
+    () =>
+      gateways
+        .filter((g) => !!g.asset_id)
+        .map((g) => ({ id: g.id, name: g.name || `${g.site_id}/${g.gateway_id}` })),
+    [gateways],
+  );
+
+  const sandBoxGatewayByAssetId = useMemo(() => {
+    const map: Record<string, FloodLightGatewayRecord> = {};
+    gateways.forEach((g) => {
+      if (g.asset_id) map[g.asset_id] = g;
+    });
+    return map;
+  }, [gateways]);
+
+  const lightByAssetId = useMemo(() => {
+    const map: Record<string, FloodLightRecord> = {};
+    lights.forEach((l) => {
+      if (l.asset_id) map[l.asset_id] = l;
+    });
+    return map;
+  }, [lights]);
+
+  const sandBoxProfileByAssetId = useMemo(() => {
+    const map: Record<string, { site_id?: string; gateway_id?: string; channel_count?: number }> = {};
+    gateways.forEach((g) => {
+      if (g.asset_id) map[g.asset_id] = { site_id: g.site_id, gateway_id: g.gateway_id, channel_count: g.channel_count };
+    });
+    return map;
+  }, [gateways]);
+
+  const lightProfileByAssetId = useMemo(() => {
+    const map: Record<string, { light_id?: string; sandbox_name?: string; sandbox_asset_id?: string }> = {};
+    lights.forEach((l) => {
+      if (l.asset_id) {
+        const gw = gateways.find((g) => g.id === l.gateway_id);
+        // map[l.asset_id] = { light_id: l.light_id, sandbox_name: gw?.name };
+        map[l.asset_id] = { light_id: l.light_id, sandbox_name: gw?.name, sandbox_asset_id: gw?.asset_id };
+      }
+    });
+    return map;
+  }, [lights, gateways]);
+
   const loadAssets = async () => {
     try {
       setLoading(true);
       setError(null);
+      // const [
+      //   assetsResponse,
+      //   directionFinderProfilesResponse,
+      //   jammerProfilesResponse,
+      //   electricFenceProfilesResponse,
+      //   vehiclesResponse,
+      // ] = await Promise.all([
+      //   getAssets(),
+      //   getDirectionFinderProfiles(),
+      //   getJammerProfiles(),
+      //   getElectricFenceProfiles(),
+      //   getVehicles(),
+      // ]);
+      // setAssets(assetsResponse.data);
+      // setDirectionFinderProfiles(directionFinderProfilesResponse.data);
+      // setJammerProfiles(jammerProfilesResponse.data);
+      // setElectricFenceProfiles(electricFenceProfilesResponse.data);
+      // setVehicleProfiles(vehiclesResponse.data);
+      // const [
+      //   assetsResponse,
+      //   directionFinderProfilesResponse,
+      //   jammerProfilesResponse,
+      //   electricFenceProfilesResponse,
+      //   vehiclesResponse,
+      //   gatewaysResponse,
+      //   lightsResponse,
+      // ] = await Promise.all([
+      //   getAssets(),
+      //   getDirectionFinderProfiles(),
+      //   getJammerProfiles(),
+      //   getElectricFenceProfiles(),
+      //   getVehicles(),
+      //   getGateways(),
+      //   getLights(),
+      // ]);
+      // setAssets(assetsResponse.data);
+      // setDirectionFinderProfiles(directionFinderProfilesResponse.data);
+      // setJammerProfiles(jammerProfilesResponse.data);
+      // setElectricFenceProfiles(electricFenceProfilesResponse.data);
+      // setVehicleProfiles(vehiclesResponse.data);
+      // setGateways(gatewaysResponse.data);
+      // setLights(lightsResponse);
       const [
-        assetsResponse,
-        directionFinderProfilesResponse,
-        jammerProfilesResponse,
-        electricFenceProfilesResponse,
-        vehiclesResponse,
-      ] = await Promise.all([
+        assetsResult,
+        directionFinderProfilesResult,
+        jammerProfilesResult,
+        electricFenceProfilesResult,
+        vehiclesResult,
+        gatewaysResult,
+        lightsResult,
+      ] = await Promise.allSettled([
         getAssets(),
         getDirectionFinderProfiles(),
         getJammerProfiles(),
         getElectricFenceProfiles(),
         getVehicles(),
+        getGateways(),
+        getLights(),
       ]);
-      setAssets(assetsResponse.data);
-      setDirectionFinderProfiles(directionFinderProfilesResponse.data);
-      setJammerProfiles(jammerProfilesResponse.data);
-      setElectricFenceProfiles(electricFenceProfilesResponse.data);
-      setVehicleProfiles(vehiclesResponse.data);
+      if (assetsResult.status === "fulfilled") setAssets(assetsResult.value.data);
+      if (directionFinderProfilesResult.status === "fulfilled") setDirectionFinderProfiles(directionFinderProfilesResult.value.data);
+      if (jammerProfilesResult.status === "fulfilled") setJammerProfiles(jammerProfilesResult.value.data);
+      if (electricFenceProfilesResult.status === "fulfilled") setElectricFenceProfiles(electricFenceProfilesResult.value.data);
+      if (vehiclesResult.status === "fulfilled") setVehicleProfiles(vehiclesResult.value.data);
+      if (gatewaysResult.status === "fulfilled") setGateways(gatewaysResult.value);
+      if (lightsResult.status === "fulfilled") setLights(lightsResult.value);
+
+      const failures = [assetsResult, directionFinderProfilesResult, jammerProfilesResult, electricFenceProfilesResult, vehiclesResult, gatewaysResult, lightsResult]
+        .filter((r) => r.status === "rejected");
+      if (failures.length > 0) {
+        console.warn("Some asset sources failed to load:", failures);
+      }
     } catch {
       setError("Failed to load assets.");
     } finally {
@@ -115,6 +242,8 @@ export function useAssetsData() {
     const isSignalAnalyzerSelected = assetType === "SIGNAL_ANALYZER";
     const isElectricFenceSelected = assetType === "ELECTRIC_FENCE";
     const isPidsSelected = assetType === "PIDS_NODE";
+    const isSandBoxSelected = assetType === "SAND_BOX";
+    const isLightSelected = assetType === "LIGHT";
 
     /* ============================================================
      // VEHICLE — Create Asset API Logic
@@ -282,6 +411,65 @@ export function useAssetsData() {
         throw new Error("Failed to add electric fence configuration.");
       }
     }
+
+    // /* ============================================================
+    //  // SAND BOX — Create Asset API Logic
+    //  // TODO: backend/API not ready yet — wire once /sand-boxes endpoint exists
+    //  // ============================================================ */
+    // else if (isSandBoxSelected) {
+    //   // await createSandBoxProfile({
+    //   //   asset_id: createdAsset.data.id,
+    //   //   ip_address: assetSpecificPayload.sandBoxIpAddress.trim(),
+    //   //   port: Number(assetSpecificPayload.sandBoxPort),
+    //   //   channel_count: Number(assetSpecificPayload.sandBoxChannelCount),
+    //   // });
+    // }
+
+    // /* ============================================================
+    //  // LIGHT — Create Asset API Logic
+    //  // TODO: backend/API not ready yet — wire once /lights endpoint exists
+    //  // ============================================================ */
+    // else if (isLightSelected) {
+    //   // await createLightProfile({
+    //   //   asset_id: createdAsset.data.id,
+    //   //   sandbox_asset_id: assetSpecificPayload.lightSandboxId,
+    //   // });
+    // }
+
+    /* ============================================================
+     // SAND BOX — Create Asset API Logic
+     // ============================================================ */
+    else if (isSandBoxSelected) {
+      try {
+        await createGateway({
+          site_id: assetSpecificPayload.sandBoxSiteId.trim(),
+          gateway_id: assetSpecificPayload.sandBoxGatewayId.trim(),
+          name: createdAsset.data.name,
+          asset_id: createdAsset.data.id,
+          channel_count: assetSpecificPayload.sandBoxChannelCount ? Number(assetSpecificPayload.sandBoxChannelCount) : undefined,
+        });
+      } catch (err) {
+        await deleteAsset(createdAsset.data.id);
+        throw new Error("Failed to add Sand Box configuration.");
+      }
+    }
+
+    /* ============================================================
+     // LIGHT — Create Asset API Logic
+     // ============================================================ */
+    else if (isLightSelected) {
+      try {
+        await createLight({
+          gateway_id: assetSpecificPayload.lightSandboxId,
+          light_id: assetSpecificPayload.lightId.trim(),
+          name: createdAsset.data.name,
+          asset_id: createdAsset.data.id,
+        });
+      } catch (err) {
+        await deleteAsset(createdAsset.data.id);
+        throw new Error("Failed to add Light configuration.");
+      }
+    }
   };
 
   // ============================================================
@@ -309,6 +497,8 @@ export function useAssetsData() {
     const isSignalAnalyzerSelected = assetType === "SIGNAL_ANALYZER";
     const isElectricFenceSelected = assetType === "ELECTRIC_FENCE";
     const isPidsSelected = assetType === "PIDS_NODE";
+    const isSandBoxSelected = assetType === "SAND_BOX";
+    const isLightSelected = assetType === "LIGHT";
 
     /* ============================================================
      // VEHICLE — Update Asset API Logic
@@ -469,6 +659,100 @@ export function useAssetsData() {
         });
       }
     }
+
+    // /* ============================================================
+    //  // SAND BOX — Update Asset API Logic
+    //  // TODO: backend/API not ready yet
+    //  // ============================================================ */
+    // else if (isSandBoxSelected) {
+    //   // wire once backend ready
+    // }
+
+    // /* ============================================================
+    //  // LIGHT — Update Asset API Logic
+    //  // TODO: backend/API not ready yet
+    //  // ============================================================ */
+    // else if (isLightSelected) {
+    //   // wire once backend ready
+    // }
+
+    /* ============================================================
+     // SAND BOX — Update Asset API Logic
+     // ============================================================ */
+    // else if (isSandBoxSelected) {
+    //   const existingGateway = sandBoxGatewayByAssetId[assetId];
+    //   if (existingGateway) {
+    //     await updateGateway(existingGateway.id, {
+    //       name: editingPayload.name,
+    //       site_id: editingPayload.sandBoxSiteId?.trim(),
+    //       gateway_id: editingPayload.sandBoxGatewayId?.trim(),
+    //     });
+    //   } else {
+    //     await createGateway({
+    //       site_id: editingPayload.sandBoxSiteId.trim(),
+    //       gateway_id: editingPayload.sandBoxGatewayId.trim(),
+    //       name: editingPayload.name,
+    //       asset_id: assetId,
+    //     });
+    //   }
+    // }
+
+    // /* ============================================================
+    //  // LIGHT — Update Asset API Logic
+    //  // ============================================================ */
+    // else if (isLightSelected) {
+    //   const existingLight = lightByAssetId[assetId];
+    //   if (existingLight) {
+    //     await updateLight(existingLight.id, {
+    //       name: editingPayload.name,
+    //     });
+    //   } else {
+    //     await createLight({
+    //       gateway_id: editingPayload.lightSandboxId,
+    //       light_id: editingPayload.lightId.trim(),
+    //       name: editingPayload.name,
+    //       asset_id: assetId,
+    //     });
+    //   }
+    // }
+    else if (isSandBoxSelected) {
+      const existingGateway = sandBoxGatewayByAssetId[assetId];
+      if (existingGateway) {
+        await updateGateway(existingGateway.id, {
+          name: commonFields.editingName.trim(),
+          site_id: assetSpecificPayload.editingSandBoxSiteId?.trim(),
+          gateway_id: assetSpecificPayload.editingSandBoxGatewayId?.trim(),
+          channel_count: assetSpecificPayload.editingSandBoxChannelCount ? Number(assetSpecificPayload.editingSandBoxChannelCount) : undefined,
+        });
+      } else {
+        await createGateway({
+          site_id: assetSpecificPayload.editingSandBoxSiteId.trim(),
+          gateway_id: assetSpecificPayload.editingSandBoxGatewayId.trim(),
+          name: commonFields.editingName.trim(),
+          asset_id: assetId,
+          channel_count: assetSpecificPayload.editingSandBoxChannelCount ? Number(assetSpecificPayload.editingSandBoxChannelCount) : undefined,
+        });
+      }
+    }
+
+    /* ============================================================
+     // LIGHT — Update Asset API Logic
+     // ============================================================ */
+    else if (isLightSelected) {
+      const existingLight = lightByAssetId[assetId];
+      if (existingLight) {
+        await updateLight(existingLight.id, {
+          name: commonFields.editingName.trim(),
+        });
+      } else {
+        await createLight({
+          gateway_id: assetSpecificPayload.editingLightSandboxId,
+          light_id: assetSpecificPayload.editingLightId.trim(),
+          name: commonFields.editingName.trim(),
+          asset_id: assetId,
+        });
+      }
+    }
   };
 
   // ============================================================
@@ -491,6 +775,15 @@ export function useAssetsData() {
     jammerProfileByAssetId,
     electricFenceProfileByAssetId,
     vehicleProfileByAssetId,
+    // sandBoxOptions,
+    // sandBoxProfileByAssetId,
+    // lightProfileByAssetId,
+    // loadAssets,
+    sandBoxOptions,
+    sandBoxProfileByAssetId,
+    lightProfileByAssetId,
+    sandBoxGatewayByAssetId,
+    lightByAssetId,
     loadAssets,
     executeCreateAsset,
     executeUpdateAsset,

@@ -196,7 +196,8 @@ async def delete_asset(asset_id: uuid.UUID, db: AsyncSession):
         )
     )
     await db.execute(delete(JammerProfile).where(JammerProfile.asset_id == asset_id))
-    await db.delete(asset)
+    # await db.delete(asset)
+    await db.execute(delete(Asset).where(Asset.id == asset_id))
     await db.commit()
 
     # Invalidate DF resolver cache for deleted asset

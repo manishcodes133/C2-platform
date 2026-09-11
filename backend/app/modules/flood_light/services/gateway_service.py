@@ -41,13 +41,24 @@ class GatewayService:
                 f"gateway_id={data.gateway_id!r}"
             )
 
+        # gw = FloodLightGateway(
+        #     site_id=data.site_id,
+        #     gateway_id=data.gateway_id,
+        #     name=data.name,
+        #     reporting_config=data.reporting_config.model_dump(exclude_none=True),
+        #     auto_registered=False,
+        # )
+
         gw = FloodLightGateway(
             site_id=data.site_id,
             gateway_id=data.gateway_id,
             name=data.name,
+            asset_id=data.asset_id,
+            channel_count=data.channel_count,
             reporting_config=data.reporting_config.model_dump(exclude_none=True),
             auto_registered=False,
         )
+
         self.db.add(gw)
         await self.db.commit()
         await self.db.refresh(gw)
@@ -83,6 +94,20 @@ class GatewayService:
             raise ValueError(f"Gateway not found: {gateway_db_id}")
         return gw
 
+    # async def update(
+    #     self, gateway_db_id: uuid.UUID, data: GatewayUpdate
+    # ) -> Optional[FloodLightGateway]:
+    #     gw = await self.get(gateway_db_id)
+    #     if gw is None:
+    #         return None
+    #     if data.name is not None:
+    #         gw.name = data.name
+    #     if data.reporting_config is not None:
+    #         gw.reporting_config = data.reporting_config.model_dump(exclude_none=True)
+    #     await self.db.commit()
+    #     await self.db.refresh(gw)
+    #     return gw
+
     async def update(
         self, gateway_db_id: uuid.UUID, data: GatewayUpdate
     ) -> Optional[FloodLightGateway]:
@@ -91,6 +116,19 @@ class GatewayService:
             return None
         if data.name is not None:
             gw.name = data.name
+        if data.channel_count is not None:
+            gw.channel_count = data.channel_count
+        if data.site_id is not None or data.gateway_id is not None:
+            new_site_id = data.site_id if data.site_id is not None else gw.site_id
+            new_gateway_id = data.gateway_id if data.gateway_id is not None else gw.gateway_id
+            existing = await self._get_by_site_gw(new_site_id, new_gateway_id)
+            if existing is not None and existing.id != gw.id:
+                raise ValueError(
+                    f"Gateway already registered: site_id={new_site_id!r} "
+                    f"gateway_id={new_gateway_id!r}"
+                )
+            gw.site_id = new_site_id
+            gw.gateway_id = new_gateway_id
         if data.reporting_config is not None:
             gw.reporting_config = data.reporting_config.model_dump(exclude_none=True)
         await self.db.commit()

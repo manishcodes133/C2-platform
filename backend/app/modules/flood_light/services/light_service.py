@@ -14,11 +14,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.flood_light.models.gateway import FloodLightGateway
 from app.modules.flood_light.models.light import FloodLight
 from app.modules.flood_light.mqtt.parser import ParsedLightState
+# from app.modules.flood_light.schemas.light import (
+#     FloodLightListResponse,
+#     FloodLightRead,
+#     FloodLightUpdate,
+# )
+
 from app.modules.flood_light.schemas.light import (
+    FloodLightCreate,
     FloodLightListResponse,
     FloodLightRead,
     FloodLightUpdate,
 )
+
 
 logger = logging.getLogger(__name__)
 
@@ -26,8 +34,50 @@ logger = logging.getLogger(__name__)
 class LightService:
     """Manages FloodLight records."""
 
+    # def __init__(self, db: AsyncSession) -> None:
+    #     self.db = db
+
+    # async def _resolve_gateway(
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
+
+    async def create(self, data: FloodLightCreate) -> FloodLight:
+        """Manually register a new light under an existing gateway."""
+        gw = await self.db.get(FloodLightGateway, data.gateway_id)
+        if gw is None:
+            raise ValueError(f"Gateway not found: {data.gateway_id}")
+
+        existing = await self.get_by_gateway_and_light_id(data.gateway_id, data.light_id)
+        if existing is not None:
+            raise ValueError(
+                f"Light already exists: gateway={data.gateway_id} light_id={data.light_id!r}"
+            )
+
+        light = FloodLight(
+            gateway_id=data.gateway_id,
+            light_id=data.light_id,
+            name=data.name,
+            asset_id=data.asset_id,
+        )
+        self.db.add(light)
+        await self.db.commit()
+        await self.db.refresh(light)
+        logger.info(
+            "FL light registered gateway=%s light_id=%s id=%s",
+            data.gateway_id,
+            data.light_id,
+            light.id,
+        )
+        return light
+
+    async def delete(self, light_db_id: uuid.UUID) -> bool:
+        """Delete a light record."""
+        light = await self.db.get(FloodLight, light_db_id)
+        if light is None:
+            return False
+        await self.db.delete(light)
+        await self.db.commit()
+        return True
 
     async def _resolve_gateway(
         self, site_id: str, gateway_id_str: str
