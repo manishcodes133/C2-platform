@@ -67,40 +67,47 @@ class MQTTSubscriber:
     async def _run_loop(self) -> None:
         """Connects client, loops over messages, parses them, and fires the callback."""
         topic = self.config.topic
-        try:
-            async for message in self.client.listen(topic):
+        while self._running:
+            try:
+                async for message in self.client.listen(topic):
+                    if not self._running:
+                        break
+
+                    try:
+                        payload_bytes = message.payload
+                        topic_name = str(message.topic)
+                        qos = getattr(message, "qos", 0)
+                        retain = getattr(message, "retain", False)
+
+                        # Parse safely preserving full payload
+                        parsed_alert = MQTTMessageParser.parse(
+                            topic=topic_name,
+                            payload=payload_bytes,
+                            qos=qos,
+                            retain=retain,
+                        )
+
+                        # Execute callback async
+                        await self.on_message_callback(parsed_alert)
+
+                    except Exception as exc:
+                        logger.error(
+                            f"Error handling message on topic '{message.topic}': {exc}",
+                            exc_info=True,
+                        )
+            except asyncio.CancelledError:
+                logger.info("MQTT subscriber main loop cancelled.")
+                break
+            except Exception as exc:
+                logger.warning(f"MQTT subscriber loop error: {exc}. Retrying in 5s...")
+                try:
+                    await asyncio.sleep(5)
+                except asyncio.CancelledError:
+                    break
+            finally:
                 if not self._running:
                     break
-
-                try:
-                    payload_bytes = message.payload
-                    topic_name = str(message.topic)
-                    qos = getattr(message, "qos", 0)
-                    retain = getattr(message, "retain", False)
-
-                    # Parse safely preserving full payload
-                    parsed_alert = MQTTMessageParser.parse(
-                        topic=topic_name,
-                        payload=payload_bytes,
-                        qos=qos,
-                        retain=retain,
-                    )
-
-                    # Execute callback async
-                    await self.on_message_callback(parsed_alert)
-
-                except Exception as exc:
-                    logger.error(
-                        f"Error handling message on topic '{message.topic}': {exc}",
-                        exc_info=True,
-                    )
-        except asyncio.CancelledError:
-            logger.info("MQTT subscriber main loop cancelled.")
-            raise
-        except Exception as exc:
-            logger.critical(f"Fatal error in MQTT subscriber loop: {exc}", exc_info=True)
-        finally:
-            self._running = False
+        self._running = False
 
     @staticmethod
     async def _default_on_message(payload: MQTTAlertPayload) -> None:

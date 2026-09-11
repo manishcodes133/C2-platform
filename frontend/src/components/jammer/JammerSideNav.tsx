@@ -1,13 +1,8 @@
 /**
  * JammerSideNav.tsx
- * Sidebar navigation — fully dual-theme.
+ * Horizontal top-bar navigation for the Jammer EW module.
  *
- * Dark:  tactical military HUD — deep navy, cyan accents, neon active state
- * Light: aerospace defense console — clean white, blue accents, left-border active
- *
- * Uses sideNav* tokens from JammerThemeContext.
- * Hover state managed via local React state (no CSS :hover needed).
- * NO hardcoded dark colors.
+ * Renders all Jammer internal navigation tabs horizontally matching the platform design system.
  */
 
 import React, { useState } from "react";
@@ -37,79 +32,43 @@ export default function JammerSideNav({
   const { t, mode } = useJammerTheme();
   const [hoveredId, setHoveredId] = useState<NavSection | null>(null);
 
-  // ── Sidebar surface ───────────────────────────────────────────────────────
-  const sideNavBg = mode === "light"
-    ? "linear-gradient(180deg, #ffffff 0%, #f3f8fc 100%)"
-    : "linear-gradient(180deg, #06111f 0%, #081a2f 100%)";
-
   return (
     <nav
       style={{
-        width:         160,
-        background:    sideNavBg,
-        borderRight:   `1px solid ${t.sideNavBorder}`,
         display:       "flex",
-        flexDirection: "column",
-        padding:       "8px 6px",
-        gap:           2,
-        flexShrink:    0,
-        transition:    "background 0.3s, border-color 0.3s",
+        flexDirection: "row",
+        alignItems:    "center",
+        gap:           4,
+        flex:          1,
+        minWidth:      0,
+        overflowX:     "auto",
+        scrollbarWidth: "none",
+        padding:       "0 4px",
       }}
     >
-      {/* Section label */}
-      <div style={{
-        fontSize:      8,
-        color:         t.sideNavMuted,
-        letterSpacing: "0.18em",
-        padding:       "3px 8px 6px",
-        textTransform: "uppercase",
-        fontWeight:    500,
-        transition:    "color 0.3s",
-      }}>
-        Navigation
-      </div>
-
       {NAV_ITEMS.map(({ id, label, icon }) => {
         const isActive  = active === id;
         const isHovered = hoveredId === id && !isActive;
 
-        // ── Per-item styling ────────────────────────────────────────────
-        let itemBg: string;
-        let itemBorder: string;
-        let itemColor: string;
-        let itemShadow: string;
-        let itemBorderLeft: string;
+        let itemBg = "transparent";
+        let itemBorder = `1px solid ${t.border}`;
+        let itemColor = t.muted;
+        let itemShadow = "none";
 
         if (isActive) {
-          if (mode === "light") {
-            itemBg         = "linear-gradient(90deg, rgba(0,157,255,0.12), rgba(0,157,255,0.04))";
-            itemBorder     = "1px solid transparent";
-            itemBorderLeft = `4px solid ${t.sideNavActiveBorder}`;
-            itemColor      = t.sideNavActiveText;
-            itemShadow     = "none";
-          } else {
-            // Dark: gradient fill + left accent border + subtle outer glow
-            itemBg         = t.sideNavActiveBg;
-            itemBorder     = "1px solid transparent";
-            itemBorderLeft = `3px solid ${t.sideNavActiveBorder}`;
-            itemColor      = t.sideNavActiveText;
-            itemShadow     = `0 0 12px rgba(0, 217, 255, 0.12)`;
-          }
+          itemBg = mode === "light"
+            ? "rgba(0,159,227,0.12)"
+            : "rgba(0,229,255,0.14)";
+          itemBorder = `1px solid ${t.sideNavActiveBorder}`;
+          itemColor = t.sideNavActiveText;
+          itemShadow = mode === "dark" ? `0 0 10px rgba(0, 229, 255, 0.2)` : "none";
         } else if (isHovered) {
-          itemBg         = t.sideNavHoverBg;
-          itemBorder     = "1px solid transparent";
-          itemBorderLeft = mode === "light" ? "4px solid transparent" : "3px solid transparent";
-          itemColor      = mode === "light" ? t.sideNavText : t.sideNavText;
-          itemShadow     = mode === "dark" ? "0 0 12px rgba(0, 217, 255, 0.08)" : "none";
-        } else {
-          itemBg         = "transparent";
-          itemBorder     = "1px solid transparent";
-          itemBorderLeft = mode === "light" ? "4px solid transparent" : "3px solid transparent";
-          itemColor      = t.sideNavMuted;
-          itemShadow     = "none";
+          itemBg = t.sideNavHoverBg;
+          itemBorder = `1px solid ${t.sideNavBorder}`;
+          itemColor = t.text;
         }
 
-        const iconColor = isActive ? t.sideNavIconActive : t.sideNavIconNormal;
+        const iconColor = isActive ? t.sideNavIconActive : isHovered ? t.text : t.sideNavIconNormal;
 
         return (
           <button
@@ -120,27 +79,22 @@ export default function JammerSideNav({
             style={{
               display:        "flex",
               alignItems:     "center",
-              gap:            8,
-              padding:        mode === "light"
-                ? "7px 10px 7px 6px"
-                : "7px 10px 7px 7px",
-              borderRadius:   5,
+              gap:            6,
+              padding:        "5px 10px",
+              borderRadius:   6,
               border:         itemBorder,
-              borderLeft:     itemBorderLeft,
               background:     itemBg,
               color:          itemColor,
               fontSize:       11,
-              fontWeight:     isActive ? 600 : 400,
+              fontWeight:     isActive ? 700 : 500,
               cursor:         "pointer",
-              textAlign:      "left",
-              transition:     "background 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease",
+              whiteSpace:     "nowrap",
+              transition:     "all 0.2s ease",
               boxShadow:      itemShadow,
-              width:          "100%",
-              boxSizing:      "border-box",
+              flexShrink:     0,
               letterSpacing:  "0.02em",
             }}
           >
-            {/* Icon — colored independently */}
             <span style={{
               color:      iconColor,
               opacity:    isActive ? 1 : (isHovered ? 1 : 0.75),

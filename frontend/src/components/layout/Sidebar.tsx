@@ -1,4 +1,4 @@
-﻿import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
 import { useAlertStore } from "../../features/alertPanel/store/alertStore";
@@ -18,6 +18,7 @@ import {
   Shield,
   ShieldAlert,
   Lightbulb,
+  Lock,
 } from "lucide-react";
 
 type SidebarProps = {
@@ -267,7 +268,7 @@ export default function Sidebar({
           </>
         )}
 
-        {user?.role === "OPERATOR" && (
+        {(user?.role === "OPERATOR" || user?.role === "OPERATOR2" || user?.role === "SUPERVISOR") && (
           <>
             {sectionTitle("OPERATOR")}
             {navItem(
@@ -294,9 +295,11 @@ export default function Sidebar({
             {navItem("/operator/df-intelligence", "DF Intelligence", Antenna)}
             {navItem("/operator/vehicle-tracking", "Vehicle Tracking", Truck)}
             {navItem("/operator/radar", "Radar", ScanLine)}
-            {navItem("/operator/jammer", "(i) Jammer", Crosshair)}
-            {navItem("/operator/floodlight", "Flood Light", Lightbulb)}
+            {navItem("/operator/jammer", "Jammer", Crosshair)} 
+            
         {navItem("/pids", "Perimeter Security", ShieldAlert)}
+        {navItem("/operator/floodlight", "Flood Light", Lightbulb)}
+        {navItem("/operator/access-control", "Access Control", Lock)}
 
           </>
         )}

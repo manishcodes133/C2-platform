@@ -1,5 +1,27 @@
-services:
+version: "3.9"
 
+<<<<<<< HEAD
+=======
+services:
+  postgres:
+    image: postgis/postgis:15-3.4
+    container_name: c2_postgres
+    restart: always
+    env_file:
+      - ./docker/.env
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U c2user -d c2db"]
+      interval: 5s
+      timeout: 5s
+      retries: 4
+
+>>>>>>> 1c513c0b (Add access control module implementation)
   redis:
     image: redis:7-alpine
     container_name: c2_redis
@@ -7,9 +29,31 @@ services:
     ports:
       - "6379:6379"
 
+<<<<<<< HEAD
   postgres:
     image: postgis/postgis:15-3.4
     container_name: c2_postgres
+=======
+  ollama:
+    image: ollama/ollama:latest
+    container_name: c2_ollama
+    restart: always
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    # Uncomment if you have GPU support
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+>>>>>>> 1c513c0b (Add access control module implementation)
     restart: always
 
     env_file:
@@ -169,4 +213,8 @@ services:
 
 volumes:
   postgres_data:
+<<<<<<< HEAD
   trackfit_pgdata:
+=======
+  ollama_data:
+>>>>>>> 1c513c0b (Add access control module implementation)

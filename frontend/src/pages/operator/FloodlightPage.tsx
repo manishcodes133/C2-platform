@@ -209,7 +209,7 @@ export default function FloodlightPage() {
   const totalPowerKw = (lightsOnCount * 0.89).toFixed(2);
   const healthyCount = lights.filter((l) => !l.fault).length;
   const healthyPercentage = totalLights > 0 ? ((healthyCount / totalLights) * 100).toFixed(1) : "91.7";
-  const activeAlarmsCount = lights.filter((l) => l.fault || l.fencing_triggered).length + (alerts.length > 0 ? alerts.length : 2);
+  const activeAlarmsCount = lights.filter((l) => l.fault || l.fencing_triggered).length;
   const totalZonesCount = new Set(lights.map((l) => l.zone || l.gateway_id)).size || DEFAULT_ZONES.length;
 
   // Selected Light Control States (Live Interactive)
@@ -806,6 +806,68 @@ export default function FloodlightPage() {
 
         {/* RIGHT: SELECTED FLOODLIGHT PANEL */}
         <div style={{ ...panelContainerStyle, display: "flex", flexDirection: "column", gap: "12px", overflowY: "auto", maxHeight: "580px" }}>
+
+          {/* Light Selector Dropdown */}
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <label
+              htmlFor="light-selector"
+              style={{
+                fontSize: "10px",
+                fontWeight: 700,
+                letterSpacing: "0.7px",
+                color: theme.colors.textMuted,
+                whiteSpace: "nowrap",
+                textTransform: "uppercase",
+              }}
+            >
+              Select Light
+            </label>
+            <div style={{ flex: 1, position: "relative" }}>
+              <select
+                id="light-selector"
+                value={selectedLightId}
+                onChange={(e) => setSelectedLightId(e.target.value)}
+                style={{
+                  width: "100%",
+                  appearance: "none",
+                  WebkitAppearance: "none",
+                  background: isDark ? "rgba(8, 24, 38, 0.7)" : "#ffffff",
+                  color: theme.colors.textPrimary,
+                  border: `1px solid ${theme.colors.primary}`,
+                  borderRadius: "6px",
+                  padding: "5px 28px 5px 10px",
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  outline: "none",
+                  boxShadow: `0 0 0 1px ${theme.colors.primary}22`,
+                  transition: "border-color 0.2s ease, box-shadow 0.2s ease",
+                }}
+              >
+                {lights.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name.replace(
+                      /North Perimeter Light |East Perimeter Light |South Perimeter Light |West Perimeter Light |Inner Light |Watch Tower Light /,
+                      "FL-00"
+                    )}{" "}
+                    — {l.zone}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                size={13}
+                style={{
+                  position: "absolute",
+                  right: "8px",
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  color: theme.colors.primary,
+                  pointerEvents: "none",
+                }}
+              />
+            </div>
+          </div>
+
           {/* Header Card */}
           <div
             style={{

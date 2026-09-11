@@ -11,6 +11,7 @@ export const ASSET_TYPE_OPTIONS = [
   { label: "Camera",           value: "CAMERA"           },
   { label: "Sand Box",         value: "SAND_BOX"         },
   { label: "Light",            value: "LIGHT"            },
+  { label: "Access Control",   value: "ACCESS_CONTROL"   },
 ] as const;
 
 export type AssetTypeOption = (typeof ASSET_TYPE_OPTIONS)[number]["value"];
@@ -52,6 +53,9 @@ export const normalizeAssetType = (value: string | null | undefined) => {
   }
   if (condensed === "LIGHT") {
     return "LIGHT";
+  }
+  if (condensed === "ACCESSCONTROL") {
+    return "ACCESS_CONTROL";
   }
   return normalized;
 };

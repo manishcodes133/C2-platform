@@ -16,50 +16,87 @@ from pydantic import BaseModel, Field
 from app.config import settings
 
 
+
 class FloodLightMQTTConfig(BaseModel):
     """
     Flood Light MQTT broker configuration.
-    Reads from FL_MQTT_* env vars; falls back to base MQTT_* vars.
+
+    Reads FL_MQTT_* env vars; falls back to base MQTT_* vars when
+    the Flood Light-specific setting is None.
     """
 
     enabled: bool = Field(
-        default_factory=lambda: getattr(settings, "FL_MQTT_ENABLED", settings.MQTT_ENABLED)
+        default_factory=lambda: (
+            settings.FL_MQTT_ENABLED
+            if settings.FL_MQTT_ENABLED is not None
+            else settings.MQTT_ENABLED
+        )
     )
+
     broker_host: str = Field(
-        default_factory=lambda: getattr(settings, "FL_MQTT_BROKER_HOST", settings.MQTT_BROKER_HOST)
+        default_factory=lambda: (
+            settings.FL_MQTT_BROKER_HOST
+            if settings.FL_MQTT_BROKER_HOST is not None
+            else settings.MQTT_BROKER_HOST
+        )
     )
+
     broker_port: int = Field(
-        default_factory=lambda: getattr(settings, "FL_MQTT_BROKER_PORT", settings.MQTT_BROKER_PORT)
+        default_factory=lambda: (
+            settings.FL_MQTT_BROKER_PORT
+            if settings.FL_MQTT_BROKER_PORT is not None
+            else settings.MQTT_BROKER_PORT
+        )
     )
+
     client_id: str = Field(
-        default_factory=lambda: getattr(settings, "FL_MQTT_CLIENT_ID", "c2_flood_light_mqtt_client")
+        default_factory=lambda: settings.FL_MQTT_CLIENT_ID
     )
+
     keepalive: int = Field(
-        default_factory=lambda: getattr(settings, "FL_MQTT_KEEPALIVE", settings.MQTT_KEEPALIVE)
+        default_factory=lambda: (
+            settings.FL_MQTT_KEEPALIVE
+            if settings.FL_MQTT_KEEPALIVE is not None
+            else settings.MQTT_KEEPALIVE
+        )
     )
+
     reconnect_interval: int = Field(
-        default_factory=lambda: getattr(
-            settings, "FL_MQTT_RECONNECT_INTERVAL", settings.MQTT_RECONNECT_INTERVAL
+        default_factory=lambda: (
+            settings.FL_MQTT_RECONNECT_INTERVAL
+            if settings.FL_MQTT_RECONNECT_INTERVAL is not None
+            else settings.MQTT_RECONNECT_INTERVAL
         )
     )
+
     max_reconnect_interval: int = Field(
-        default_factory=lambda: getattr(
-            settings, "FL_MQTT_MAX_RECONNECT_INTERVAL", settings.MQTT_MAX_RECONNECT_INTERVAL
+        default_factory=lambda: (
+            settings.FL_MQTT_MAX_RECONNECT_INTERVAL
+            if settings.FL_MQTT_MAX_RECONNECT_INTERVAL is not None
+            else settings.MQTT_MAX_RECONNECT_INTERVAL
         )
     )
+
     username: Optional[str] = Field(
-        default_factory=lambda: getattr(settings, "FL_MQTT_USERNAME", settings.MQTT_USERNAME)
+        default_factory=lambda: (
+            settings.FL_MQTT_USERNAME
+            if settings.FL_MQTT_USERNAME is not None
+            else settings.MQTT_USERNAME
+        )
     )
+
     password: Optional[str] = Field(
-        default_factory=lambda: getattr(settings, "FL_MQTT_PASSWORD", settings.MQTT_PASSWORD)
+        default_factory=lambda: (
+            settings.FL_MQTT_PASSWORD
+            if settings.FL_MQTT_PASSWORD is not None
+            else settings.MQTT_PASSWORD
+        )
     )
 
-    # Base topic prefix — topics are: {base_topic}/{site_id}/{gateway_id}/...
     base_topic: str = Field(
-        default_factory=lambda: getattr(settings, "FL_MQTT_BASE_TOPIC", "DYNASAS/lighting")
+        default_factory=lambda: settings.FL_MQTT_BASE_TOPIC
     )
 
-    # QoS level for published commands
     publish_qos: int = Field(
-        default_factory=lambda: getattr(settings, "FL_MQTT_PUBLISH_QOS", 1)
+        default_factory=lambda: settings.FL_MQTT_PUBLISH_QOS
     )
