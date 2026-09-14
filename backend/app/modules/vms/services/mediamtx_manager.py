@@ -446,8 +446,8 @@ class MediaMTXManager:
 
             # Inject RTSP credentials: the i2V RTSP proxy at port 554 requires
             # admin:admin for all cameras (confirmed by user via VLC testing).
-            # if "://" in stream_url and "@" not in stream_url:
-            #     stream_url = stream_url.replace("://", "://admin:admin@", 1)
+            if "://" in stream_url and "@" not in stream_url:
+                stream_url = stream_url.replace("://", "://admin:admin@", 1)
 
             path_name = f"camera_{camera_id}"
 

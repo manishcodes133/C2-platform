@@ -46,8 +46,7 @@ const MapScreen = lazy(() => import("./pages/operator/screens/MapScreen"));
 const EventsScreen = lazy(() => import("./pages/operator/screens/EventsScreen"));
 const ThreatScreen = lazy(() => import("./pages/operator/screens/ThreatScreen"));
 const ForbiddenPage = lazy(() => import("./pages/ForbiddenPage"));
-const VMSDashboardPage = lazy(() => import("./modules/vms/pages/VMSDashboardPage"));
-const VMSPlaybackPage = lazy(() => import("./modules/vms/pages/PlaybackPage"));
+const VMSWorkspaceLayout = lazy(() => import("./modules/vms/layouts/VMSWorkspaceLayout"));
 const VMSDiagnosticsPage = lazy(() => import("./modules/vms/pages/VMSDiagnosticsPage"));
 const PIDSWorkspacePage = lazy(() => import("./modules/pids/pages/PIDSWorkspacePage"));
 const FloodlightPage = lazy(() => import("./pages/operator/FloodlightPage"));
@@ -228,23 +227,19 @@ export default function App() {
                 }
               />
 
-              {/* VMS routes */}
+              {/* Unified Single-Page VMS Workspace */}
               <Route
-                path="/vms/dashboard"
+                path="/vms"
                 element={
                   <ProtectedRoute requiredRoles={["ADMIN", "OPERATOR"]}>
-                    <VMSDashboardPage />
+                    <VMSWorkspaceLayout />
                   </ProtectedRoute>
                 }
               />
-              <Route
-                path="/vms/playback"
-                element={
-                  <ProtectedRoute requiredRoles={["ADMIN", "OPERATOR"]}>
-                    <VMSPlaybackPage />
-                  </ProtectedRoute>
-                }
-              />
+              {/* Legacy VMS route redirects */}
+              <Route path="/vms/dashboard" element={<Navigate to="/vms" replace />} />
+              <Route path="/vms/playback" element={<Navigate to="/vms?mode=playback" replace />} />
+              <Route path="/vms/bookmarks" element={<Navigate to="/vms?mode=bookmarks" replace />} />
               <Route
                 path="/vms/diagnostics"
                 element={

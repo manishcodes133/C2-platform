@@ -20,6 +20,7 @@ import {
   Lightbulb,
   Lock,
   Bot,
+  Bookmark,
 } from "lucide-react";
 
 type SidebarProps = {
@@ -60,7 +61,10 @@ export default function Sidebar({
     badge?: number,
     showUnreadDot?: boolean
   ) => {
-    const active = location.pathname === to;
+    const active =
+      location.pathname === to ||
+      (to === "/vms" && location.pathname.startsWith("/vms")) ||
+      (to === "/vms/dashboard" && location.pathname.startsWith("/vms"));
     const SafeIcon = Icon ?? LayoutDashboard;
 
     return (
@@ -261,8 +265,8 @@ export default function Sidebar({
             {navItem("/admin/users", "Identity & Access", Users)}
             {navItem("/admin/assets", "Assets & Systems", Database)}
             {navItem("/admin/geofences", "Geofences", Map)}
-            
-              {/* {navItem("/admin/geospatial", "Geospatial", Map)}
+
+            {/* {navItem("/admin/geospatial", "Geospatial", Map)}
             {navItem("/admin/reporting", "Reporting ", BarChart3)}
            
             {navItem("/vms/dashboard", "Video Management", Radio)}  */}
@@ -280,32 +284,32 @@ export default function Sidebar({
             {navItem("/operator/dashboard", "Operator Dashboard", Radio)}
             {navItem("/operator/alerts", "Alerts", Bell, totalAlertsCount, hasUnreadAlerts)}
             {navItem("/operator/map", "Tactical Map", Map)}
-            {navItem("/operator/electric-fence", "Electric Fence", Shield)} 
+            {navItem("/operator/electric-fence", "Electric Fence", Shield)}
             {navItem("/operator/signal-analyzer", "Signal Analyzer", Signal)}
             {navItem("/operator/reporting", "Reporting Dashboard", BarChart3)}
             {/* ======================================================
             // TEMPORARILY DISABLED - SIGNAL VIEW FEATURE
             // Reason: Signal View is being disabled for testing.
             // ====================================================== */}
-             {/* {navItem("/operator/signal-view", "Signal View", Signal)} */}
+            {/* {navItem("/operator/signal-view", "Signal View", Signal)} */}
             {/* ======================================================
             // END TEMPORARY DISABLE
             // ====================================================== */}
-            {navItem("/vms/dashboard", "Video Management", Radio)}
-            {navItem("/cellular/interception", "Cellular Interception", Signal)} 
+            {navItem("/vms", "Video Management", Radio)}
+            {navItem("/cellular/interception", "Cellular Interception", Signal)}
             {navItem("/operator/df-intelligence", "DF Intelligence", Antenna)}
             {navItem("/operator/vehicle-tracking", "Vehicle Tracking", Truck)}
             {navItem("/operator/radar", "Radar", ScanLine)}
-            {navItem("/operator/jammer", "Jammer", Crosshair)} 
-            
-        {navItem("/pids", "Perimeter Security", ShieldAlert)}
-        {navItem("/operator/floodlight", "Flood Light", Lightbulb)}
-        {navItem("/operator/access-control", "Access Control", Lock)}
-        {navItem("/operator/intelli-search", "INTELL-I Search", Bot)}
+            {navItem("/operator/jammer", "Jammer", Crosshair)}
+
+            {navItem("/pids", "Perimeter Security", ShieldAlert)}
+            {navItem("/operator/floodlight", "Flood Light", Lightbulb)}
+            {navItem("/operator/access-control", "Access Control", Lock)}
+            {navItem("/operator/intelli-search", "INTELL-I Search", Bot)}
 
           </>
         )}
-      
+
 
         {/* {hasPermission("crfs:read") &&
           navItem("/cellular/interception", "Cellular Interception", Signal)}

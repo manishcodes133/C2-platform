@@ -31,6 +31,7 @@ import {
   WifiOff,
   Clock,
   X,
+  Bookmark,
 } from "lucide-react";
 import { useTheme } from "../../../context/ThemeContext";
 import type { VMSCamera } from "../api";
@@ -84,6 +85,7 @@ export default function CameraTile({
   onDoubleClick,
   onOpenPtz,
   onOpenPlayback,
+  onBookmark,
   onSnapshot,
   draggable,
   hasActiveIncident,
@@ -96,6 +98,7 @@ export default function CameraTile({
   onDoubleClick: () => void;
   onOpenPtz: () => void;
   onOpenPlayback: () => void;
+  onBookmark?: (camera: VMSCamera) => void;
   onSnapshot?: (cameraId: string, cameraName: string) => void;
   draggable?: boolean;
   hasActiveIncident?: boolean;
@@ -612,6 +615,15 @@ export default function CameraTile({
             title="Playback"
             onClick={onOpenPlayback}
           />
+          {(camera.provider || "milestone").toLowerCase() !== "i2v" && (
+            <ToolbarBtn
+              icon={<Bookmark size={12} />}
+              title="Create Bookmark"
+              onClick={() => {
+                onBookmark?.(camera);
+              }}
+            />
+          )}
           <ToolbarBtn
             icon={isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
             title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
