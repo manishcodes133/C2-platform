@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { HistoryRecord } from "../useAntiDroneData";
+import type { HistoryRecord } from "../../useAntiDroneData";
 
 const C = { bg: "var(--ad-panel)", border: "var(--ad-border)", muted: "var(--ad-text-muted)" };
 const TYPE_COLOR: Record<string, string> = { DRONE: "#ef4444", WIFI: "#4ade80", BLUETOOTH: "#60a5fa", UNKNOWN: "#8ba3c0" };

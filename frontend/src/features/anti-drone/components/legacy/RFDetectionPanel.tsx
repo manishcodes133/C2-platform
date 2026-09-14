@@ -4,7 +4,7 @@
  * Live: connects to /anti-drone/ws/rf for real SDR/RF sensor data
  */
 import React, { useEffect, useRef, useState } from "react";
-import type { DroneTarget, DataMode } from "../useAntiDroneData";
+import type { DroneTarget, DataMode } from "../../useAntiDroneData";
 import { rfFromDroneTarget, rfFromLiveMessage, type RFRecord } from "../rfModel";
 
 const C = { bg: "var(--ad-panel)", border: "var(--ad-border)", cyan: "var(--ad-accent)", muted: "var(--ad-text-muted)" };

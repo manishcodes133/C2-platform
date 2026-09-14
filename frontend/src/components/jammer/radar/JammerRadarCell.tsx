@@ -11,7 +11,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { JammerTelemetry } from "../../hooks/jammer/useJammerWebSocket";
+import type { JammerTelemetry } from "../../../hooks/jammer/useJammerWebSocket";
 import { useJammerTheme } from "../../../context/JammerThemeContext";
 
 interface JammerRadarCellProps {
