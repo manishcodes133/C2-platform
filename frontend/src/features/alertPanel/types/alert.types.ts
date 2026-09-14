@@ -21,4 +21,5 @@ export type Alert = {
   alertType?: string;
   cameraId?: string;
   providerCameraId?: string;
+  other?: Record<string, any>;
 };

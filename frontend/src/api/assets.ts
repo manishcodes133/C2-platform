@@ -67,7 +67,10 @@ export type JammerProfileRecord = JammerProfileBase & {
 export type JammerProfileCreate = JammerProfileBase;
 export type JammerProfileUpdate = Partial<Omit<JammerProfileBase, "asset_id">>;
 
-export const getAssets = () => api.get<AssetRecord[]>("/assets");
+export const getAssets = (options?: { excludeUnselectedCameras?: boolean }) =>
+  api.get<AssetRecord[]>("/assets", {
+    params: options?.excludeUnselectedCameras ? { exclude_unselected_cameras: true } : undefined,
+  });
 export const createAsset = (data: AssetUpsertRequest) => api.post<AssetRecord>("/assets", data);
 export const updateAsset = (assetId: string, data: AssetUpsertRequest) => api.put<AssetRecord>(`/assets/${assetId}`, data);
 export const deleteAsset = (assetId: string) => api.delete(`/assets/${assetId}`);

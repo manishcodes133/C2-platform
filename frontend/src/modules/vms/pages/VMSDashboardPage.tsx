@@ -1625,40 +1625,46 @@ const AlertCard = memo(function AlertCard({
       return false;
     };
 
+    const imageKeys = [
+      "snapshot",
+      "snapshoturl",
+      "snapshotapacheurl",
+      "plateimgpath",
+      "violationimgpath",
+      "driverimgpath",
+      "plateimg",
+      "violationimg",
+      "driverimg",
+      "image",
+      "img",
+    ];
+
+    const isImageEntry = (key: string, val: any): boolean => {
+      if (typeof val !== "string" || val.trim() === "") return false;
+      const kLower = key.toLowerCase();
+      if (kLower.includes("playback")) return false; // video link, not an image
+      const isImgKey = imageKeys.some((ik) => kLower.includes(ik));
+      return isImgKey || isBase64Image(val) || val.startsWith("http") || val.startsWith("/");
+    };
+
     const extractImages = (p: any, m: any): { label: string; url: string }[] => {
       const images: { label: string; url: string }[] = [];
+      const seenUrls = new Set<string>();
       const allData = { ...p, ...m };
-      const imageKeys = [
-        "snapshot",
-        "snapshoturl",
-        "snapshotapacheurl",
-        "plateimgpath",
-        "violationimgpath",
-        "driverimgpath",
-        "plateimg",
-        "violationimg",
-        "driverimg",
-        "image",
-        "img",
-      ];
 
       for (const [key, val] of Object.entries(allData)) {
-        if (typeof val === "string" && val.trim() !== "") {
-          const kLower = key.toLowerCase();
-          const isImgKey = imageKeys.some((ik) => kLower.includes(ik));
+        if (isImageEntry(key, val)) {
           const isBase64 = isBase64Image(val);
-          const isUrl = val.startsWith("http") || val.startsWith("/");
-
-          if (isImgKey || isBase64 || isUrl) {
-            const src =
-              isBase64 && !val.startsWith("data:")
-                ? `data:image/jpeg;base64,${val.trim()}`
-                : val.trim();
-            images.push({
-              label: formatLabel(key),
-              url: src,
-            });
-          }
+          const src =
+            isBase64 && !(val as string).startsWith("data:")
+              ? `data:image/jpeg;base64,${(val as string).trim()}`
+              : (val as string).trim();
+          if (seenUrls.has(src)) continue;
+          seenUrls.add(src);
+          images.push({
+            label: formatLabel(key),
+            url: src,
+          });
         }
       }
       return images;
@@ -1705,7 +1711,9 @@ const AlertCard = memo(function AlertCard({
     };
 
     for (const [key, val] of Object.entries(metadata)) {
-      if (isBase64Image(val)) continue;
+      if (isImageEntry(key, val)) continue;
+      const kLower = key.toLowerCase();
+      if (kLower === "plateid" || kLower === "plate_id") continue;
       if (
         val === null ||
         val === undefined ||
@@ -1724,7 +1732,12 @@ const AlertCard = memo(function AlertCard({
         activeConditions.push(formatLabel(key));
       } else {
         let renderedVal = "";
-        if (typeof val === "object") {
+        const numVal = Number(val);
+        if (kLower === "confidence" && !isNaN(numVal)) {
+          renderedVal = `${(numVal * 100).toFixed(1)}%`;
+        } else if (kLower === "frametimestamp" && !isNaN(numVal)) {
+          renderedVal = new Date(numVal).toLocaleTimeString();
+        } else if (typeof val === "object") {
           renderedVal = JSON.stringify(val);
         } else {
           renderedVal = String(val);
@@ -1916,7 +1929,6 @@ const AlertCard = memo(function AlertCard({
                 {details.detectionAttributes.map((attr, idx) => (
                   <MetaItem key={`${attr.label}-${idx}`} label={attr.label.toUpperCase()} value={attr.value} theme={theme} />
                 ))}
-                {renderEnvelopeItem("DEVICE IP", details.envelope.deviceIp)}
                 {renderEnvelopeItem("TASK", details.envelope.taskName)}
                 {renderEnvelopeItem("ZONE", details.envelope.zoneId)}
               </div>

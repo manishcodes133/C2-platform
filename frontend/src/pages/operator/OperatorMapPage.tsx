@@ -602,7 +602,7 @@ export default function OperatorMapPage() {
         tcpStatusRes,
         nodeHealthRes,
       ] = await Promise.all([
-        getAssets(),
+        getAssets({ excludeUnselectedCameras: true }),
         getJammerProfiles().catch((requestError) => {
           if ((requestError as any)?.response?.status === 401) {
             return Promise.reject(requestError);

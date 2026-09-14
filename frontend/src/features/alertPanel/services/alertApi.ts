@@ -73,6 +73,8 @@ const mapBackendAlert = (item: any): Alert => ({
 
   description:
     item.description || "",
+
+  other: item.other || {},
 });
 
 /* =========================================================

@@ -206,24 +206,32 @@ class CameraService:
                 if cfg:
                     prov_name = cfg.provider.lower()
 
-            db_filter = [VMSCamera.is_selected.is_(True)]
+            db_filter = []
             if prov_name:
                 db_filter.append(VMSCamera.provider == prov_name)
 
-            result = await self.db.execute(
-                select(VMSCamera).where(*db_filter)
-            )
+            query = select(VMSCamera).where(*db_filter) if db_filter else select(VMSCamera)
+            result = await self.db.execute(query)
+            # Not filtered by is_selected: a deselected camera can still carry an
+            # admin-saved location (via "Edit Location"), and the catalog needs
+            # both its selection state and its location regardless of that state.
             managed_map = {cam.provider_camera_id: cam for cam in result.scalars().all()}
         except Exception as exc:
             logger.warning("Failed to load managed cameras for catalog enrichment: %s", exc)
 
-        # Enrich ALL cameras in catalog with DB selection state and database UUID
+        # Enrich ALL cameras in catalog with DB selection state, database UUID,
+        # and — when the admin has saved one via "Edit Location" — the DB
+        # location, which overrides the (often unset/0,0) provider-reported one
+        # cached in Redis from the last "Sync Cameras".
         for cam in cameras:
             prov_cam_id = str(cam.get("provider_camera_id") or cam.get("id") or "")
             db_cam = managed_map.get(prov_cam_id)
             if db_cam:
-                cam["is_selected"] = True
+                cam["is_selected"] = db_cam.is_selected
                 cam["id"] = str(db_cam.id)  # Overwrite with DB UUID so deselect calls work
+                if db_cam.lat is not None and db_cam.lon is not None:
+                    cam["lat"] = db_cam.lat
+                    cam["lon"] = db_cam.lon
             else:
                 cam["is_selected"] = False
 

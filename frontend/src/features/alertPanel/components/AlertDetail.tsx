@@ -1,7 +1,7 @@
 import { useContext, useMemo, useState, CSSProperties, useEffect } from "react";
 import { ThemeContext } from "../../../context/ThemeContext";
 import { Alert } from "../types/alert.types";
-import { resolveCoordinates } from "../../../utils/resolveAlertCoordinates";
+import { formatLabel } from "../../../utils/alertTitle";
 import {
   acknowledgeAlert,
   progressAlert,
@@ -119,7 +119,7 @@ function formatDateIST(isoString?: string | null) {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
-    hour12: false,
+    hour12: true,
   });
 }
 
@@ -209,6 +209,7 @@ export default function AlertDetail({
   const [openNote, setOpenNote] = useState<string | null>(null);
   const [noteInput, setNoteInput] = useState<Record<string, string>>({});
   const [isActionLoading, setIsActionLoading] = useState(false);
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
 
   useEffect(() => {
     const loadSop = async () => {
@@ -284,6 +285,113 @@ export default function AlertDetail({
   }, [steps, sopLaunched]);
 
   const currentActiveStep = steps.find((s) => s.status === "active");
+
+  // Derives the camera/MQTT-sourced alert detail (event data + evidence images)
+  // from the raw `other` payload the backend preserves on module alerts.
+  const cameraDetails = useMemo(() => {
+    const other = (selectedAlert?.other || {}) as Record<string, any>;
+
+    const isBase64Image = (val: any): boolean => {
+      if (typeof val !== "string") return false;
+      if (val.startsWith("data:image/")) return true;
+      if (val.length > 500 && /^[A-Za-z0-9+/=]+$/.test(val.replace(/\s/g, ""))) {
+        const prefix = val.substring(0, 15);
+        if (prefix.includes("/9j/") || prefix.includes("iVBORw0KGgo") || prefix.includes("R0lGODlh")) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const imageKeys = [
+      "snapshot", "snapshoturl", "snapshotapacheurl",
+      "plateimgpath", "violationimgpath", "driverimgpath",
+      "plateimg", "violationimg", "driverimg", "image", "img",
+    ];
+
+    const isImageEntry = (key: string, val: any): boolean => {
+      if (typeof val !== "string" || val.trim() === "") return false;
+      const kLower = key.toLowerCase();
+      if (kLower.includes("playback")) return false; // video link, not an image
+      const isImgKey = imageKeys.some((ik) => kLower.includes(ik));
+      return isImgKey || isBase64Image(val) || val.startsWith("http") || val.startsWith("/");
+    };
+
+    const isRawJson = (val: any): boolean => {
+      if (typeof val !== "string") return false;
+      const trimmed = val.trim();
+      return (trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"));
+    };
+
+    const envelope = {
+      eventName: other.event_name || "—",
+      alertType: other.alert_type || "—",
+      cameraName: other.camera_name || "—",
+      cameraId: other.camera_id || "—",
+      alertTime: other.alert_time ? new Date(other.alert_time).toLocaleTimeString() : "—",
+      severity: other.severity || "—",
+      deviceIp: other.device_ip || "—",
+      taskName: other.task_name || "—",
+      zoneId: other.zone_id || "—",
+    };
+
+    const metadata = (other.metadata || {}) as Record<string, any>;
+    const detectionAttributes: { label: string; value: string }[] = [];
+    const images: { label: string; url: string }[] = [];
+    const seenUrls = new Set<string>();
+
+    for (const [key, val] of Object.entries({ ...other, ...metadata })) {
+      if (isImageEntry(key, val)) {
+        const isBase64 = isBase64Image(val);
+        const src =
+          isBase64 && !(val as string).startsWith("data:")
+            ? `data:image/jpeg;base64,${(val as string).trim()}`
+            : (val as string).trim();
+        if (seenUrls.has(src)) continue;
+        seenUrls.add(src);
+        images.push({ label: formatLabel(key), url: src });
+      }
+    }
+
+    for (const [key, val] of Object.entries(metadata)) {
+      if (isImageEntry(key, val)) continue;
+      const kLower = key.toLowerCase();
+      if (kLower === "plateid" || kLower === "plate_id") continue;
+      if (
+        val === null ||
+        val === undefined ||
+        val === "" ||
+        val === -1 ||
+        String(val).toLowerCase() === "unknown" ||
+        String(val) === "-1" ||
+        val === false ||
+        String(val).toLowerCase() === "false" ||
+        (key.toLowerCase() === "categorydataid" && String(val) === "0")
+      ) {
+        continue;
+      }
+      const numVal = Number(val);
+      let renderedVal: string;
+      if (kLower === "confidence" && !isNaN(numVal)) {
+        renderedVal = `${(numVal * 100).toFixed(1)}%`;
+      } else if (kLower === "frametimestamp" && !isNaN(numVal)) {
+        renderedVal = new Date(numVal).toLocaleTimeString();
+      } else {
+        renderedVal = String(val);
+      }
+      detectionAttributes.push({ label: formatLabel(key), value: renderedVal });
+    }
+
+    const rawMsg = other.message || "";
+    const isMessageValid =
+      rawMsg && !isRawJson(rawMsg) && String(rawMsg).toLowerCase() !== "unknown" && String(rawMsg) !== "—";
+
+    const hasData = Boolean(
+      other.event_name || other.camera_name || other.device_ip || other.task_name || detectionAttributes.length || images.length
+    );
+
+    return { hasData, envelope, detectionAttributes, images, rawMsg, isMessageValid };
+  }, [selectedAlert]);
 
   const handleAcknowledge = async () => {
     if (!selectedAlert) return;
@@ -464,6 +572,64 @@ export default function AlertDetail({
         </div>
       </div>
 
+      {cameraDetails.hasData && (
+        <div style={cameraSection(ui)}>
+          <div style={cameraSectionTitle(ui)}>ALERT DETAILS</div>
+          <div style={cameraGrid}>
+            <Meta ui={ui} label="EVENT" value={cameraDetails.envelope.eventName} />
+            <Meta ui={ui} label="ALERT TYPE" value={cameraDetails.envelope.alertType} />
+            <Meta ui={ui} label="CAMERA" value={cameraDetails.envelope.cameraName} />
+            <Meta ui={ui} label="CAMERA ID" value={cameraDetails.envelope.cameraId} />
+            <Meta ui={ui} label="TIME" value={cameraDetails.envelope.alertTime} />
+            <Meta ui={ui} label="SEVERITY" value={cameraDetails.envelope.severity} color={ui.danger} />
+          </div>
+
+          <div style={cameraSectionTitle(ui, true)}>EVENT DATA</div>
+          <div style={cameraGrid}>
+            {cameraDetails.detectionAttributes.map((attr, idx) => (
+              <Meta key={`${attr.label}-${idx}`} ui={ui} label={attr.label.toUpperCase()} value={attr.value} />
+            ))}
+            <Meta ui={ui} label="TASK" value={cameraDetails.envelope.taskName} />
+            <Meta ui={ui} label="ZONE" value={cameraDetails.envelope.zoneId} />
+          </div>
+
+          {cameraDetails.isMessageValid && (
+            <>
+              <div style={cameraSectionTitle(ui, true)}>MESSAGE</div>
+              <div style={{ color: ui.textSoft, fontSize: 11.5, lineHeight: 1.4 }}>
+                {cameraDetails.rawMsg}
+              </div>
+            </>
+          )}
+
+          {cameraDetails.images.length > 0 && (
+            <>
+              <div style={cameraSectionTitle(ui, true)}>EVIDENCE</div>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                {cameraDetails.images.map((img, idx) => (
+                  <div key={`${img.label}-${idx}`} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <span style={{ fontSize: 9, color: ui.muted }}>{img.label}</span>
+                    <img
+                      src={img.url}
+                      alt={img.label}
+                      style={{
+                        width: 110,
+                        height: 70,
+                        objectFit: "cover",
+                        borderRadius: 6,
+                        border: `1px solid ${ui.borderSoft}`,
+                        cursor: "pointer",
+                      }}
+                      onClick={() => setPreviewImage(img.url)}
+                    />
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
       <div style={summaryGrid(ui)}>
         <Meta ui={ui} label="STATUS" value={alertStatus.replace("_", " ")} color={ui.accent} />
         <Meta ui={ui} label="SOP STATUS" value={sopLaunched ? "LAUNCHED" : "NOT LAUNCHED"} color={ui.success} />
@@ -472,19 +638,8 @@ export default function AlertDetail({
         <Meta ui={ui} label="TYPE" value={selectedAlert.type?.toUpperCase() || "-"} />
         <Meta ui={ui} label="FIRST SEEN" value={formatDateIST(selectedAlert.created_at || selectedAlert.timestamp)} />
         <Meta ui={ui} label="LAST UPDATE" value={selectedAlert.updated_at ? formatDateIST(selectedAlert.updated_at) : "—"} />
-        <Meta ui={ui} label="SOURCE DEVICE" value={selectedAlert.sourceDevice || "-"} />
-        <Meta
-          ui={ui}
-          label="LOCATION"
-          value={
-            resolveCoordinates({
-              lat: selectedAlert.location?.lat,
-              lon: selectedAlert.location?.lon,
-              cameraId: selectedAlert.cameraId,
-              providerCameraId: selectedAlert.providerCameraId,
-            }).display
-          }
-        />
+        <Meta ui={ui} label="SOURCE DEVICE" value="" />
+        <Meta ui={ui} label="LOCATION" value="" />
         <Meta ui={ui} label="ASSIGNED TO" value={selectedAlert.assignedTo || "-"} />
       </div>
 
@@ -705,6 +860,35 @@ export default function AlertDetail({
           </>
         )}
       </div>
+
+      {previewImage && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 99999,
+            background: "rgba(0,0,0,0.85)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: "zoom-out",
+          }}
+          onClick={() => setPreviewImage(null)}
+        >
+          <img
+            src={previewImage}
+            alt="Evidence Zoomed"
+            style={{
+              maxHeight: "90%",
+              maxWidth: "90%",
+              objectFit: "contain",
+              borderRadius: 8,
+              boxShadow: "0 8px 32px rgba(0,0,0,0.8)",
+              border: `1px solid ${ui.borderSoft}`,
+            }}
+          />
+        </div>
+      )}
     </section>
   );
 }
@@ -734,7 +918,8 @@ const container = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   width: "100%",
   height: "100%",
   minHeight: 0,
-  overflow: "hidden",
+  overflowY: "auto",
+  overflowX: "hidden",
   display: "flex",
   flexDirection: "column",
   borderRadius: 12,
@@ -862,6 +1047,36 @@ const subText = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   lineHeight: 1.2,
 });
 
+const cameraSection = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  margin: "12px 20px 0",
+  padding: "12px 16px 14px",
+  borderRadius: 8,
+  background: ui.panel,
+  border: `1px solid ${ui.borderSoft}`,
+  flexShrink: 0,
+});
+
+const cameraSectionTitle = (
+  ui: ReturnType<typeof getUI>,
+  withDivider = false
+): CSSProperties => ({
+  fontSize: 10.5,
+  fontWeight: 900,
+  color: ui.accent,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
+  marginTop: withDivider ? 12 : 0,
+  marginBottom: 6,
+  paddingTop: withDivider ? 10 : 0,
+  borderTop: withDivider ? `1px solid ${ui.borderSoft}` : "none",
+});
+
+const cameraGrid: CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+  gap: "6px 12px",
+};
+
 const summaryGrid = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   display: "grid",
   gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
@@ -906,9 +1121,7 @@ const metaValue = (ui: ReturnType<typeof getUI>): CSSProperties => ({
 });
 
 const contentPanel: CSSProperties = {
-  flex: 1,
-  minHeight: 0,
-  overflow: "hidden",
+  flexShrink: 0,
   padding: "14px 20px",
   display: "flex",
   flexDirection: "column",
