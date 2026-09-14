@@ -66,12 +66,16 @@ class UserCreate(BaseModel):
     email: str
     password: str
     role_id: int | None = None
+    is_mobile_user: bool = False
+    imei_number: str | None = None
 
 
 class UserUpdate(BaseModel):
     username: str
     email: str
     role_id: int | None = None
+    is_mobile_user: bool = False
+    imei_number: str | None = None
 
 
 class UserRead(BaseModel):

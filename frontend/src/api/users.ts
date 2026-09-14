@@ -7,6 +7,8 @@ export type UserRecord = {
 	is_active: boolean;
 	role_id?: number | null;
 	created_at?: string | null;
+	is_mobile_user?: boolean | null;
+	imei_number?: string | null;
 };
 
 export type CreateUserRequest = {
@@ -14,12 +16,16 @@ export type CreateUserRequest = {
 	email: string;
 	password: string;
 	role_id?: number;
+	is_mobile_user?: boolean;
+	imei_number?: string | null;
 };
 
 export type UpdateUserRequest = {
 	username: string;
 	email: string;
 	role_id?: number | null;
+	is_mobile_user?: boolean;
+	imei_number?: string | null;
 };
 
 export const getUsers = () => api.get<UserRecord[]>("/users");
