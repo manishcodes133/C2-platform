@@ -1,7 +1,5 @@
 version: "3.9"
 
-<<<<<<< HEAD
-=======
 services:
   postgres:
     image: postgis/postgis:15-3.4
@@ -21,7 +19,6 @@ services:
       timeout: 5s
       retries: 4
 
->>>>>>> 1c513c0b (Add access control module implementation)
   redis:
     image: redis:7-alpine
     container_name: c2_redis
@@ -29,11 +26,7 @@ services:
     ports:
       - "6379:6379"
 
-<<<<<<< HEAD
-  postgres:
-    image: postgis/postgis:15-3.4
-    container_name: c2_postgres
-=======
+
   ollama:
     image: ollama/ollama:latest
     container_name: c2_ollama
@@ -53,7 +46,6 @@ services:
 
   zookeeper:
     image: confluentinc/cp-zookeeper:7.5.0
->>>>>>> 1c513c0b (Add access control module implementation)
     restart: always
 
     env_file:
@@ -136,13 +128,6 @@ services:
       - backend
 
 
-  zookeeper:
-    image: confluentinc/cp-zookeeper:7.5.0
-    container_name: c2_zookeeper
-    restart: always
-
-    environment:
-      ZOOKEEPER_CLIENT_PORT: 2181
 
 
   kafka:
@@ -213,8 +198,5 @@ services:
 
 volumes:
   postgres_data:
-<<<<<<< HEAD
   trackfit_pgdata:
-=======
   ollama_data:
->>>>>>> 1c513c0b (Add access control module implementation)
