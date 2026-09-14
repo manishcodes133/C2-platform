@@ -13,7 +13,6 @@
 
 import React, { useEffect, useState, useMemo, useCallback, memo } from "react";
 import { resolveAlertTitle, isTransportIdentifier, formatLabel, formatAlertTitle } from "../../../utils/alertTitle";
-import { useNavigate } from "react-router-dom";
 import {
   Grid2x2,
   Grid3x3,
@@ -77,6 +76,7 @@ import CameraTile from "../components/CameraTile";
 import CameraTree from "../components/CameraTree";
 import PTZPanel from "../components/PTZPanel";
 import SnapshotDialog from "../components/SnapshotDialog";
+import BookmarkModal from "../components/BookmarkModal";
 import { useSnapshot } from "../hooks/useSnapshot";
 import { useVMSWebSocket } from "../hooks/useVMSWebSocket";
 
@@ -106,7 +106,6 @@ function sevColor(s?: string) {
 
 export default function VMSDashboardPage() {
   const { theme } = useTheme();
-  const navigate = useNavigate();
 
   const [activeTab, setActiveTab] = useState<"live" | "playback">("live");
   const [rightPanel, setRightPanel] = useState<"alerts" | "ptz">("alerts");
@@ -128,6 +127,17 @@ export default function VMSDashboardPage() {
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<string | null>(null);
   const [cameraRefreshKey, setCameraRefreshKey] = useState(0);
+
+  // Bookmark modal state
+  const [bookmarkModalOpen, setBookmarkModalOpen] = useState(false);
+  const [bookmarkModalCamera, setBookmarkModalCamera] = useState<VMSCamera | null>(null);
+  const [bookmarkModalTrigger, setBookmarkModalTrigger] = useState<Date>(new Date());
+
+  const handleOpenLiveBookmark = useCallback((camera: VMSCamera) => {
+    setBookmarkModalCamera(camera);
+    setBookmarkModalTrigger(new Date());
+    setBookmarkModalOpen(true);
+  }, []);
 
   // Selection / Highlight state
   const [selectedGridCameraId, setSelectedGridCameraId] = useState<string | null>(null);
@@ -249,18 +259,24 @@ export default function VMSDashboardPage() {
         setGroups(groupsData);
         // Sanitize event titles – never expose transport identifiers to operators
         setEvents(
-          eventsData.map((ev: any, idx: number) => ({
-            ...ev,
-            id: String(
-              ev.id ||
-                ev.event_id ||
-                ev.alert_id ||
-                (ev.payload && (ev.payload.id || ev.payload.event_id)) ||
-                `evt_${ev.timestamp || Date.now()}_${idx}`
-            ),
-            title: formatAlertTitle(ev.title || ev.type || ev.event_name),
-            payload: ev.payload || {}
-          }))
+          eventsData.map((ev: any, idx: number) => {
+            const rawTitle =
+              ev.title && !ev.title.toLowerCase().includes("alarm definition")
+                ? ev.title
+                : (ev.payload?.message || ev.type || ev.event_name || "Security Alert");
+            return {
+              ...ev,
+              id: String(
+                ev.id ||
+                  ev.event_id ||
+                  ev.alert_id ||
+                  (ev.payload && (ev.payload.id || ev.payload.event_id)) ||
+                  `evt_${ev.timestamp || Date.now()}_${idx}`
+              ),
+              title: formatAlertTitle(rawTitle),
+              payload: ev.payload || {},
+            };
+          })
         );
         // Sanitize incident titles the same way
         setIncidents(
@@ -308,7 +324,9 @@ export default function VMSDashboardPage() {
   const handleOpenCameraForCam = useCallback(
     (cameraId?: string) => {
       if (!cameraId) return;
-      const cam = cameras.find((c) => c.id === cameraId);
+      const cam = cameras.find(
+        (c) => c.id === cameraId || (c.provider_camera_id && c.provider_camera_id === cameraId)
+      );
       if (cam) {
         setLayout("1x1");
         setCameraOrder([cam.id, ...cameraOrder.filter((id) => id !== cam.id)]);
@@ -320,20 +338,35 @@ export default function VMSDashboardPage() {
 
   const handleOpenPlaybackForCam = useCallback(
     (cameraId?: string) => {
-      if (cameraId) navigate(`/vms/playback?camera=${cameraId}`);
+      if (!cameraId) return;
+      const cam = cameras.find(
+        (c) => c.id === cameraId || (c.provider_camera_id && c.provider_camera_id === cameraId)
+      );
+      const targetId = cam ? cam.id : cameraId;
+      if (targetId) {
+        useVmsStore.getState().openPlayback(targetId);
+      }
     },
-    [navigate]
+    [cameras]
   );
 
-  const handleAlertClickForCam = useCallback((cameraId?: string) => {
-    if (cameraId) {
-      setSelectedGridCameraId(cameraId);
-      const el = document.getElementById(`cam-tile-${cameraId}`);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+  const handleAlertClickForCam = useCallback(
+    (cameraId?: string) => {
+      if (!cameraId) return;
+      const cam = cameras.find(
+        (c) => c.id === cameraId || (c.provider_camera_id && c.provider_camera_id === cameraId)
+      );
+      const targetId = cam ? cam.id : cameraId;
+      if (targetId) {
+        setSelectedGridCameraId(targetId);
+        const el = document.getElementById(`cam-tile-${targetId}`);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
       }
-    }
-  }, []);
+    },
+    [cameras]
+  );
 
 
   useEffect(() => {
@@ -483,11 +516,7 @@ export default function VMSDashboardPage() {
   };
 
   const handleTabChange = (tab: "live" | "playback") => {
-    if (tab === "playback") {
-      navigate("/vms/playback");
-    } else {
-      setActiveTab("live");
-    }
+    useVmsStore.getState().setActiveMode(tab);
   };
 
   const handleSync = async () => {
@@ -551,27 +580,19 @@ export default function VMSDashboardPage() {
 
   // ── Loading / Error states ────────────────────────────────────────────────
 
-  if (loading) {
-    return (
-      <PageContainer title="VMS">
-        <LoadingSkeleton theme={theme} />
-      </PageContainer>
-    );
+  if (loading && cameras.length === 0) {
+    return <LoadingSkeleton theme={theme} />;
   }
 
-  if (error) {
-    return (
-      <PageContainer title="VMS">
-        <ErrorDisplay error={error} onRetry={() => fetchData()} theme={theme} />
-      </PageContainer>
-    );
+  if (error && cameras.length === 0) {
+    return <ErrorDisplay error={error} onRetry={() => fetchData()} theme={theme} />;
   }
 
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <PageContainer title="Video Management System">
-        <div style={{ display: "flex", height: "calc(100vh - 120px)", gap: 0 }}>
+    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+        <div style={{ display: "flex", flex: 1, minHeight: 0, gap: 0 }}>
           {/* ── Left: Camera Tree ── */}
           <CameraTree
             cameras={cameras}
@@ -584,60 +605,25 @@ export default function VMSDashboardPage() {
               setLayout("1x1");
               setCameraOrder([cam.id, ...cameraOrder.filter((id) => id !== cam.id)]);
               setMaximizedCamera(cam.id);
+              useVmsStore.getState().setSelectedCameraId(cam.id);
+              useVmsStore.getState().openPlayback(cam.id);
             }}
           />
 
           {/* ── Main content ── */}
           <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
-            {/* Tabs */}
+            {/* Live View Sub-header / Status Strip */}
             <div
               style={{
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "space-between",
-                padding: "0 16px",
+                justifyContent: "flex-end",
+                padding: "8px 16px",
                 borderBottom: `1px solid ${theme.colors.border}`,
                 background: theme.colors.surface,
+                flexShrink: 0,
               }}
             >
-              <div style={{ display: "flex" }}>
-                <button
-                  onClick={() => handleTabChange("live")}
-                  style={{
-                    padding: "11px 22px",
-                    fontSize: 11,
-                    fontWeight: 700,
-                    letterSpacing: 1,
-                    cursor: "pointer",
-                    background: "transparent",
-                    border: "none",
-                    borderBottom:
-                      activeTab === "live" ? "2px solid #00E5FF" : "2px solid transparent",
-                    color: activeTab === "live" ? "#00E5FF" : theme.colors.textMuted,
-                    transition: "all 0.2s",
-                  }}
-                >
-                  LIVE VIEW
-                </button>
-                <button
-                  onClick={() => handleTabChange("playback")}
-                  style={{
-                    padding: "11px 22px",
-                    fontSize: 11,
-                    fontWeight: 700,
-                    letterSpacing: 1,
-                    cursor: "pointer",
-                    background: "transparent",
-                    border: "none",
-                    borderBottom: "2px solid transparent",
-                    color: theme.colors.textMuted,
-                    transition: "all 0.2s",
-                  }}
-                >
-                  PLAYBACK
-                </button>
-              </div>
-
               {/* ── Compact Status Strip ── */}
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <StatusPill
@@ -890,7 +876,8 @@ export default function VMSDashboardPage() {
                           openPtz(cam.id);
                           setRightPanel("ptz");
                         }}
-                        onOpenPlayback={() => navigate(`/vms/playback?camera=${cam.id}`)}
+                        onOpenPlayback={() => useVmsStore.getState().openPlayback(cam.id)}
+                        onBookmark={handleOpenLiveBookmark}
                         onSnapshot={handleSnapshot}
                         draggable={!maximizedCameraId}
                       />
@@ -1070,13 +1057,23 @@ export default function VMSDashboardPage() {
                             </div>
 
                             {filteredEvents.length === 0 ? (
-                              <EmptyState icon={<Bell size={20} />} label="No alerts match filters" theme={theme} />
+                              <EmptyState
+                                icon={<Bell size={20} />}
+                                label={events.length === 0 ? "No alerts" : "No alerts match filters"}
+                                theme={theme}
+                              />
                             ) : (
                               filteredEvents.map((evt) => (
                                 <AlertCard
                                   key={evt.id}
                                   event={evt}
-                                  camera={cameras.find((c) => c.id === evt.camera_id)}
+                                  camera={cameras.find(
+                                    (c) =>
+                                      c.id === evt.camera_id ||
+                                      (c.provider_camera_id &&
+                                        (c.provider_camera_id === evt.camera_id ||
+                                          c.provider_camera_id === (evt as any).provider_camera_id))
+                                  )}
                                   onOpenCamera={() => handleOpenCameraForCam(evt.camera_id)}
                                   onOpenPlayback={() => handleOpenPlaybackForCam(evt.camera_id)}
                                   onCreateIncident={() => handleCreateIncident(evt)}
@@ -1123,7 +1120,7 @@ export default function VMSDashboardPage() {
                                     }
                                   }}
                                   onOpenPlayback={() =>
-                                    navigate(`/vms/playback?camera=${inc.camera_id}`)
+                                    useVmsStore.getState().openPlayback(inc.camera_id)
                                   }
                                   theme={theme}
                                 />
@@ -1189,6 +1186,27 @@ export default function VMSDashboardPage() {
       {/* Snapshot dialog */}
       <SnapshotDialog snapshot={snapshot} onClose={resetSnapshot} />
 
+      {/* Bookmark Dialog */}
+      <BookmarkModal
+        isOpen={bookmarkModalOpen}
+        onClose={() => setBookmarkModalOpen(false)}
+        cameras={cameras}
+        initialData={
+          bookmarkModalCamera
+            ? {
+                camera_id: bookmarkModalCamera.id,
+                header: `Live Bookmark - ${bookmarkModalCamera.name}`,
+                time_triggered: bookmarkModalTrigger,
+                time_begin: new Date(bookmarkModalTrigger.getTime() - 15000),
+                time_end: new Date(bookmarkModalTrigger.getTime() + 15000),
+              }
+            : undefined
+        }
+        onSuccess={() => {
+          setBookmarkModalOpen(false);
+        }}
+      />
+
       {/* Incident Investigation Drawer */}
       <IncidentInvestigationDrawer
         incidentId={selectedIncidentId}
@@ -1208,7 +1226,7 @@ export default function VMSDashboardPage() {
             setMaximizedCamera(cam.id);
           }
         }}
-        onOpenPlayback={(camId) => navigate(`/vms/playback?camera=${camId}`)}
+        onOpenPlayback={(camId) => useVmsStore.getState().openPlayback(camId)}
         theme={theme}
       />
 
@@ -1269,11 +1287,35 @@ export default function VMSDashboardPage() {
         </div>
       )}
 
+      {/* Milestone Live Bookmark Modal */}
+      <BookmarkModal
+        isOpen={bookmarkModalOpen}
+        onClose={() => {
+          setBookmarkModalOpen(false);
+          setBookmarkModalCamera(null);
+        }}
+        cameras={cameras}
+        initialData={
+          bookmarkModalCamera
+            ? {
+                camera_id: bookmarkModalCamera.id,
+                time_triggered: bookmarkModalTrigger,
+                time_begin: new Date(bookmarkModalTrigger.getTime() - 15000),
+                time_end: new Date(bookmarkModalTrigger.getTime() + 15000),
+              }
+            : undefined
+        }
+        onSuccess={() => {
+          setBookmarkModalOpen(false);
+          setBookmarkModalCamera(null);
+        }}
+      />
+
       <style>{`
         @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
         @keyframes status-flash { 0%,100% { opacity:1 } 50% { opacity:0.3 } }
       `}</style>
-    </PageContainer>
+    </div>
   );
 }
 
@@ -1512,20 +1554,44 @@ const AlertCard = memo(function AlertCard({
 }) {
   const [expanded, setExpanded] = useState(false);
   const color = sevColor(event.severity);
-  const time = useMemo(
-    () =>
-      new Date(event.timestamp).toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      }),
-    [event.timestamp]
-  );
+
+  const formattedTime = useMemo(() => {
+    if (!event.timestamp) return "—";
+    const d = new Date(event.timestamp);
+    if (isNaN(d.getTime())) return "—";
+
+    const now = new Date();
+    const isToday =
+      d.getDate() === now.getDate() &&
+      d.getMonth() === now.getMonth() &&
+      d.getFullYear() === now.getFullYear();
+
+    const timeStr = d.toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+
+    if (isToday) {
+      return timeStr;
+    }
+
+    const dateStr = d.toLocaleDateString([], {
+      day: "numeric",
+      month: "short",
+    });
+    return `${dateStr} · ${timeStr}`;
+  }, [event.timestamp]);
+
+  const cameraDisplayName =
+    camera?.name ||
+    event.camera_name ||
+    (event.camera_id ? `Camera ${event.camera_id.slice(0, 8)}` : "Unknown Camera");
 
   const alertTypeIcon = () => {
-    const t = (event.type || "").toLowerCase();
-    if (t.includes("intrusion") || t.includes("motion")) return <Target size={11} color={color} />;
-    if (t.includes("camera") || t.includes("offline")) return <Camera size={11} color={color} />;
+    const t = ((event.title || "") + " " + (event.type || "")).toLowerCase();
+    if (t.includes("intrusion") || t.includes("motion") || t.includes("line")) return <Target size={11} color={color} />;
+    if (t.includes("camera") || t.includes("offline") || t.includes("device")) return <Camera size={11} color={color} />;
     return <Bell size={11} color={color} />;
   };
 
@@ -1608,11 +1674,22 @@ const AlertCard = memo(function AlertCard({
     const envelope = {
       eventName: payload.event_name || event.title || "—",
       alertType: payload.alert_type || event.type || "—",
-      cameraName: payload.camera_name || event.camera_name || "—",
-      cameraId: payload.camera_id || event.camera_id || "—",
-      alertTime: payload.alert_time
-        ? new Date(payload.alert_time).toLocaleTimeString()
-        : time,
+      cameraName: cameraDisplayName,
+      cameraId: camera?.id || payload.camera_id || event.camera_id || "—",
+      alertTime: (() => {
+        const rawT = payload.alert_time || event.timestamp;
+        if (!rawT) return "—";
+        const d = new Date(rawT);
+        if (isNaN(d.getTime())) return "—";
+        return d.toLocaleString([], {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        });
+      })(),
       severity: payload.severity || event.severity || "—",
       deviceIp: payload.device_ip || "—",
       taskName: payload.task_name || "—",
@@ -1698,7 +1775,7 @@ const AlertCard = memo(function AlertCard({
       rawMsg,
       images,
     };
-  }, [expanded, event, time]);
+  }, [expanded, event, formattedTime, cameraDisplayName]);
 
   const renderEnvelopeItem = (label: string, val: any) => {
     if (
@@ -1778,7 +1855,7 @@ const AlertCard = memo(function AlertCard({
           <div
             style={{ fontSize: 9, color: theme.colors.textMuted, marginTop: 2 }}
           >
-            {camera?.name || event.camera_name || "Unknown Camera"} · {time}
+            {cameraDisplayName} · {formattedTime}
           </div>
         </div>
 

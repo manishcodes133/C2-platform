@@ -55,8 +55,17 @@ from .ptz import (
     PTZPresetCreate,
     PTZStatus,
 )
+from .bookmark import (
+    BookmarkCreateRequest,
+    BookmarkUpdateRequest,
+    BookmarkResponse,
+)
 
 __all__ = [
+    # Bookmark
+    "BookmarkCreateRequest",
+    "BookmarkUpdateRequest",
+    "BookmarkResponse",
     # Camera
     "CameraCreate",
     "CameraUpdate",

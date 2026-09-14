@@ -47,6 +47,9 @@ from app.database import get_db
 from ..adapters import VMSProviderError
 from app.deps import get_current_user_claims
 from ..schemas import (
+    BookmarkCreateRequest,
+    BookmarkUpdateRequest,
+    BookmarkResponse,
     CameraCatalogCountsResponse,
     CameraCatalogResponse,
     CameraSelectionBulkRequest,
@@ -680,8 +683,11 @@ async def get_playback_url(
     and returns a backend proxy URL that authenticates on behalf of the browser.
     """
     try:
-        start_dt = datetime.fromisoformat(start)
-        end_dt = datetime.fromisoformat(end)
+        # ISO8601 parsing helper for 'Z'
+        start_clean = start.replace("Z", "+00:00") if start.endswith("Z") else start
+        end_clean = end.replace("Z", "+00:00") if end.endswith("Z") else end
+        start_dt = datetime.fromisoformat(start_clean)
+        end_dt = datetime.fromisoformat(end_clean)
         
         logger.info(
             "[PLAYBACK][Router] Incoming request: camera=%s, start=%s, end=%s",
@@ -692,7 +698,24 @@ async def get_playback_url(
         
         logger.info("[PLAYBACK][Router] Service returned result")
         
-        # result is a dict with playback_url and optional session metadata
+        # If the active provider returned a WebRTC session descriptor (Milestone),
+        # return the signalling parameters directly to the frontend.
+        if isinstance(result, dict) and (result.get("protocol") == "WebRTC" or result.get("offer_sdp")):
+            logger.info("[PLAYBACK][Router] Returning WebRTC playback session descriptor")
+            return {
+                "camera_id": camera_id,
+                "provider": result.get("provider", "milestone"),
+                "session_id": result.get("session_id"),
+                "offer_sdp": result.get("offer_sdp"),
+                "ice_servers": result.get("ice_servers", []),
+                "protocol": "WebRTC",
+                "playback_url": "",
+                "start": start,
+                "end": end,
+                "playback_time": result.get("playback_time") or start,
+            }
+
+        # result is a dict with playback_url and optional session metadata (i2V)
         playback_url = ""
         session_id = None
         seek_time_seconds = None
@@ -1018,6 +1041,104 @@ async def cancel_export(
     if not cancelled:
         raise HTTPException(status_code=501, detail="Export cancellation not supported")
     return {"id": export_id, "cancelled": True}
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Bookmarks (Milestone XProtect)
+# ═════════════════════════════════════════════════════════════════════════════
+
+
+@router.get("/bookmarks", response_model=list[BookmarkResponse])
+async def get_bookmarks(
+    hours: int = Query(default=24, ge=1, le=8760, description="Hours to look back"),
+    camera_id: Optional[str] = Query(default=None, description="Optional C2 camera UUID to filter by"),
+    service: VMSService = Depends(get_vms_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """List or search bookmarks within the specified time range."""
+    try:
+        return await service.get_bookmarks(hours=hours, camera_id=camera_id)
+    except NotImplementedError:
+        raise HTTPException(
+            status_code=501,
+            detail="Bookmarks are only supported on Milestone VMS.",
+        )
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
+
+
+@router.post("/bookmarks", response_model=BookmarkResponse)
+async def create_bookmark(
+    payload: BookmarkCreateRequest,
+    service: VMSService = Depends(get_vms_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """Create a new bookmark in Milestone XProtect."""
+    try:
+        username = claims.get("username") or claims.get("sub")
+        return await service.create_bookmark(
+            camera_id=payload.camera_id,
+            header=payload.header,
+            description=payload.description,
+            time_begin=payload.time_begin,
+            time_end=payload.time_end,
+            time_triggered=payload.time_triggered,
+            user=username,
+        )
+    except NotImplementedError:
+        raise HTTPException(
+            status_code=501,
+            detail="Bookmarks are only supported on Milestone VMS.",
+        )
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
+
+
+@router.put("/bookmarks/{bookmark_id}", response_model=BookmarkResponse)
+async def update_bookmark(
+    bookmark_id: str,
+    payload: BookmarkUpdateRequest,
+    service: VMSService = Depends(get_vms_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """Update an existing bookmark in Milestone XProtect."""
+    try:
+        return await service.update_bookmark(
+            bookmark_id=bookmark_id,
+            camera_id=payload.camera_id,
+            header=payload.header,
+            description=payload.description,
+            time_begin=payload.time_begin,
+            time_end=payload.time_end,
+            time_triggered=payload.time_triggered,
+        )
+    except NotImplementedError:
+        raise HTTPException(
+            status_code=501,
+            detail="Bookmarks are only supported on Milestone VMS.",
+        )
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
+
+
+@router.delete("/bookmarks/{bookmark_id}")
+async def delete_bookmark(
+    bookmark_id: str,
+    service: VMSService = Depends(get_vms_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """Delete a bookmark from Milestone XProtect."""
+    try:
+        await service.delete_bookmark(bookmark_id=bookmark_id)
+        return {"ok": True, "id": bookmark_id}
+    except NotImplementedError:
+        raise HTTPException(
+            status_code=501,
+            detail="Bookmarks are only supported on Milestone VMS.",
+        )
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
+
 
 
 # ═════════════════════════════════════════════════════════════════════════════

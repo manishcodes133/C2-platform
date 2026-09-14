@@ -34,13 +34,16 @@ class PlaybackRequest(BaseModel):
 
 
 class PlaybackResponse(BaseModel):
-    """Playback URL response."""
+    """Playback URL / WebRTC session response."""
     camera_id: str
-    playback_url: str
+    playback_url: Optional[str] = ""
     start: datetime
     end: datetime
     protocol: str = "HLS"  # HLS, RTSP, WebRTC
     expires_at: Optional[datetime] = None
+    session_id: Optional[str] = None
+    offer_sdp: Optional[str] = None
+    ice_servers: Optional[list[dict]] = None
 
 
 class ExportRequest(BaseModel):

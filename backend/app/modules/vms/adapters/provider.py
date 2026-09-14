@@ -357,3 +357,47 @@ class VMSProvider(ABC):
         Providers should override to expose actual remote version data.
         """
         return {"product_name": self.provider_name}
+
+    # ─── Bookmarks ────────────────────────────────────────────────────────────
+
+    async def search_bookmarks(
+        self,
+        hours: int = 24,
+        camera_id: Optional[str] = None,
+    ) -> list[dict]:
+        """
+        Search or list bookmarks within the given timeframe.
+        Default implementation returns empty list.
+        """
+        return []
+
+    async def create_bookmark(
+        self,
+        camera_id: str,
+        header: str,
+        description: str,
+        time_begin: datetime,
+        time_end: datetime,
+        time_triggered: datetime,
+        user: Optional[str] = None,
+    ) -> dict:
+        """Create a bookmark."""
+        raise NotImplementedError("Bookmarks not supported by this provider")
+
+    async def update_bookmark(
+        self,
+        bookmark_id: str,
+        camera_id: str,
+        header: str,
+        description: str,
+        time_begin: datetime,
+        time_end: datetime,
+        time_triggered: datetime,
+    ) -> dict:
+        """Update an existing bookmark."""
+        raise NotImplementedError("Bookmarks not supported by this provider")
+
+    async def delete_bookmark(self, bookmark_id: str) -> None:
+        """Delete a bookmark."""
+        raise NotImplementedError("Bookmarks not supported by this provider")
+

@@ -50,10 +50,30 @@ interface VMSState {
   openPtz: (id: string) => void;
   closePtz: () => void;
 
-  // Playback drawer
+  // Playback drawer & selection
   playbackCameraId: string | null;
   openPlayback: (id: string) => void;
   closePlayback: () => void;
+  selectedCameraId: string | null;
+  setSelectedCameraId: (id: string | null) => void;
+
+  // Active VMS mode (single-page workspace tab)
+  activeMode: "live" | "playback" | "bookmarks";
+  setActiveMode: (mode: "live" | "playback" | "bookmarks") => void;
+
+  // Bookmarks integration & cross-tab triggers
+  bookmarkRevision: number;
+  triggerBookmarkRefresh: () => void;
+  playbackTargetBookmark: {
+    cameraId: string;
+    time: string;
+    start?: string;
+    end?: string;
+    header?: string;
+  } | null;
+  setPlaybackTargetBookmark: (
+    bm: { cameraId: string; time: string; start?: string; end?: string; header?: string } | null
+  ) => void;
 
   // Stream quality per camera
   streamQuality: Record<string, StreamQuality>;
@@ -125,8 +145,20 @@ export const useVmsStore = create<VMSState>()(
       closePtz: () => set({ ptzCameraId: null }),
 
       playbackCameraId: null,
-      openPlayback: (id) => set({ playbackCameraId: id, ptzCameraId: null }),
+      openPlayback: (id) =>
+        set({ playbackCameraId: id, selectedCameraId: id, ptzCameraId: null, activeMode: "playback" }),
       closePlayback: () => set({ playbackCameraId: null }),
+      selectedCameraId: null,
+      setSelectedCameraId: (id) => set({ selectedCameraId: id }),
+
+      activeMode: "live",
+      setActiveMode: (mode) => set({ activeMode: mode }),
+
+      bookmarkRevision: 0,
+      triggerBookmarkRefresh: () =>
+        set((s) => ({ bookmarkRevision: s.bookmarkRevision + 1 })),
+      playbackTargetBookmark: null,
+      setPlaybackTargetBookmark: (bm) => set({ playbackTargetBookmark: bm }),
 
       streamQuality: {},
       setStreamQuality: (camId, q) =>

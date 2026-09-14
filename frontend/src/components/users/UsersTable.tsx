@@ -248,6 +248,8 @@ type UserRow = {
   username: string;
   email: string;
   role_id?: number | null;
+  is_mobile_user?: boolean | null;
+  imei_number?: string | null;
 };
 
 type UsersTableProps = {
@@ -266,6 +268,8 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
   const [editingUsername, setEditingUsername] = useState("");
   const [editingEmail, setEditingEmail] = useState("");
   const [editingRoleId, setEditingRoleId] = useState<number | "">("");
+  const [editingIsMobileUser, setEditingIsMobileUser] = useState(false);
+  const [editingImeiNumber, setEditingImeiNumber] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -318,6 +322,8 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
     setEditingUsername(u.username);
     setEditingEmail(u.email);
     setEditingRoleId(u.role_id ?? "");
+    setEditingIsMobileUser(Boolean(u.is_mobile_user));
+    setEditingImeiNumber(u.imei_number ?? "");
   };
 
   const cancelEdit = () => {
@@ -329,6 +335,8 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
       username: editingUsername,
       email: editingEmail,
       role_id: editingRoleId === "" ? null : Number(editingRoleId),
+      is_mobile_user: editingIsMobileUser,
+      imei_number: editingIsMobileUser ? editingImeiNumber.trim() || null : null,
     });
     setEditingUserId(null);
     load();
@@ -371,6 +379,8 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
               <th style={{ padding: 12, textAlign: "left" }}>Username</th>
               <th style={{ padding: 12, textAlign: "left" }}>Email</th>
               <th style={{ padding: 12, textAlign: "left" }}>Role</th>
+              <th style={{ padding: 12, textAlign: "left" }}>Mobile User</th>
+              <th style={{ padding: 12, textAlign: "left" }}>IMEI Number</th>
               <th style={{ padding: 12, textAlign: "center" }}>Actions</th>
             </tr>
           </thead>
@@ -438,6 +448,43 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
                   )}
                 </td>
 
+                {/* IS MOBILE USER */}
+                <td style={{ padding: 12 }}>
+                  {editingUserId === u.id ? (
+                    <input
+                      type="checkbox"
+                      checked={editingIsMobileUser}
+                      onChange={(e) => {
+                        setEditingIsMobileUser(e.target.checked);
+                        if (!e.target.checked) setEditingImeiNumber("");
+                      }}
+                    />
+                  ) : u.is_mobile_user ? (
+                    "Yes"
+                  ) : (
+                    "No"
+                  )}
+                </td>
+
+                {/* IMEI NUMBER — only shown/editable when Is Mobile User is set */}
+                <td style={{ padding: 12 }}>
+                  {editingUserId === u.id ? (
+                    editingIsMobileUser ? (
+                      <input
+                        value={editingImeiNumber}
+                        onChange={(e) => setEditingImeiNumber(e.target.value)}
+                        style={input}
+                      />
+                    ) : (
+                      "-"
+                    )
+                  ) : u.is_mobile_user && u.imei_number ? (
+                    u.imei_number
+                  ) : (
+                    "-"
+                  )}
+                </td>
+
                 {/* ACTIONS */}
                 <td style={{ padding: 12 }}>
                   <div
@@ -487,7 +534,7 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
 
             {users.length === 0 && (
               <tr>
-                <td colSpan={4} style={{ padding: 16, textAlign: "center" }}>
+                <td colSpan={6} style={{ padding: 16, textAlign: "center" }}>
                   No users found
                 </td>
               </tr>
