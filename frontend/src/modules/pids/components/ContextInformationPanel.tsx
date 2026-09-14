@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
-import type { PIDSAlarm, PIDSDevice } from "../../api";
-import type { FocusedPoint } from "../../store/pidsStore";
+import type { PIDSAlarm, PIDSDevice } from "../api";
+import type { FocusedPoint } from "../store/pidsStore";
 interface Props {
   alarm: PIDSAlarm | null;
   point: FocusedPoint | null;
