@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, null
+from sqlalchemy import select, func, null, or_
 from fastapi import HTTPException
 from datetime import datetime
 import random
@@ -7,7 +7,7 @@ import random
 from geoalchemy2 import Geometry
 from geoalchemy2.elements import WKTElement
 
-from app.models import Alert, User
+from app.models import Alert, User, VMSCamera
 from app.core.websocket_manager import manager
 
 from sqlalchemy import text
@@ -121,6 +121,11 @@ async def list_alerts(db: AsyncSession, status: str | None = None):
             Alert.other,
         )
         .outerjoin(User, User.id == Alert.acknowledged_by)
+        .outerjoin(VMSCamera, VMSCamera.asset_id == Alert.asset_id)
+        # A deselected camera is hidden from the operator (Live View only ever
+        # lists is_selected=True cameras) — its alerts must not surface here
+        # either. Alerts not tied to any VMS camera are unaffected.
+        .where(or_(VMSCamera.id.is_(None), VMSCamera.is_selected.is_(True)))
         .order_by(Alert.created_at.desc())
     )
 

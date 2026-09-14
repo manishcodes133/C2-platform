@@ -100,10 +100,11 @@ async def remove(
 @router.get("", response_model=list[AssetRead], include_in_schema=False)
 @router.get("/", response_model=list[AssetRead])
 async def list_all(
+    exclude_unselected_cameras: bool = False,
     db: AsyncSession = Depends(get_db),
     _claims: dict = Depends(require_permission("assets", "read")),
 ):
-    rows = await list_assets(db)
+    rows = await list_assets(db, exclude_unselected_cameras=exclude_unselected_cameras)
     return [_to_asset_read(row) for row in rows]
 
 @router.get("/count")

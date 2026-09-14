@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import select, func, and_
+from sqlalchemy import select, func, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -39,12 +39,20 @@ class EventService:
         """
         Get events with optional filtering.
         """
-        query = select(VMSCameraEvent).options(
+        query = select(VMSCameraEvent).outerjoin(
+            VMSCamera, VMSCameraEvent.camera_id == VMSCamera.id
+        ).options(
             selectinload(VMSCameraEvent.camera)
         )
-        
-        conditions = []
-        
+
+        # A deselected camera is hidden from the operator's Live View — its
+        # events must not surface in the alerts feed either. Events with no
+        # resolved camera (camera_id is NULL) are kept since selection state
+        # can't be determined for them.
+        conditions = [
+            or_(VMSCameraEvent.camera_id.is_(None), VMSCamera.is_selected.is_(True))
+        ]
+
         if filter:
             if filter.camera_id:
                 conditions.append(VMSCameraEvent.camera_id == filter.camera_id)

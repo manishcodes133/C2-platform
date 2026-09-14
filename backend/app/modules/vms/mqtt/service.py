@@ -8,6 +8,7 @@ import logging
 import uuid
 from datetime import datetime
 from typing import Dict, Any, Optional
+from urllib.parse import urlsplit
 
 from app.modules.vms.mqtt.schemas import MQTTConfig, MQTTAlertPayload
 from app.modules.vms.mqtt.subscriber import MQTTSubscriber
@@ -22,7 +23,7 @@ class MQTTService:
         self.config = config or MQTTConfig()
         self.subscriber = MQTTSubscriber(
             config=self.config,
-            # on_message_callback=self.handle_mqtt_event,
+            on_message_callback=self.handle_mqtt_event,
         )
 
     async def handle_mqtt_event(self, payload: MQTTAlertPayload) -> None:
@@ -104,6 +105,17 @@ class MQTTService:
                     # f"camera_name={camera_name}"
                 # )
 
+            # A deselected camera is intentionally hidden from the operator (Live
+            # View only ever lists is_selected=True cameras) — its alerts must not
+            # surface either, so drop the event here before it's persisted/broadcast.
+            if camera is not None and not camera.is_selected:
+                logger.info(
+                    f"[VMS EVENT] Skipped — camera is deselected\n"
+                    f"provider_camera_id={provider_camera_id}\n"
+                    f"camera_name=\"{camera_name}\""
+                )
+                return
+
             # 2. Parse timestamp with UTC fallback
             parsed_ts = None
             if payload.timestamp:
@@ -172,7 +184,32 @@ class MQTTService:
                 "event_value": payload.event_value,
                 "metadata": payload.i2v_metadata,
                 "raw_payload": payload.raw_payload_data,
+                # Primary evidence image i2v always sends as a full URL. Non-ANPR
+                # event types (Fire/Motion/Safety Gear, etc.) carry NO image path at
+                # all inside "properties" — this is their only evidence image.
+                "snapshot_url": payload.snapshot_url,
             }
+
+            # The i2v device's "properties" block (PlateImgPath, FullImgPath, etc.)
+            # carries evidence images as paths relative to the device, e.g.
+            # "/CSnap/4/.../PlateImgPath/14-09-09-552.jpg" — unusable as-is in the
+            # browser. Resolve them against the device host from snapshot_url
+            # (the one field i2v already sends as a full URL) so the frontend can
+            # load evidence thumbnails directly.
+            image_base_url = None
+            for candidate in (payload.snapshot_url, payload.playback_url):
+                if not candidate:
+                    continue
+                split = urlsplit(candidate)
+                if split.scheme and split.netloc:
+                    image_base_url = f"{split.scheme}://{split.netloc}"
+                    break
+
+            if image_base_url and isinstance(event_payload_dict.get("metadata"), dict):
+                event_payload_dict["metadata"] = {
+                    key: f"{image_base_url}{val}" if isinstance(val, str) and val.startswith("/") else val
+                    for key, val in event_payload_dict["metadata"].items()
+                }
 
             # Log VMS Event normalization
             logger.info(
