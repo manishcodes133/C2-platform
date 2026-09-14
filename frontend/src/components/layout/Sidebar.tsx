@@ -1,4 +1,4 @@
-﻿import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
 import { useAlertStore } from "../../features/alertPanel/store/alertStore";
@@ -17,6 +17,7 @@ import {
   BarChart3,
   Shield,
   ShieldAlert,
+  Bookmark,
 } from "lucide-react";
 
 type SidebarProps = {
@@ -57,7 +58,10 @@ export default function Sidebar({
     badge?: number,
     showUnreadDot?: boolean
   ) => {
-    const active = location.pathname === to;
+    const active =
+      location.pathname === to ||
+      (to === "/vms" && location.pathname.startsWith("/vms")) ||
+      (to === "/vms/dashboard" && location.pathname.startsWith("/vms"));
     const SafeIcon = Icon ?? LayoutDashboard;
 
     return (
@@ -288,7 +292,7 @@ export default function Sidebar({
             {/* ======================================================
             // END TEMPORARY DISABLE
             // ====================================================== */}
-            {navItem("/vms/dashboard", "Video Management", Radio)}
+            {navItem("/vms", "Video Management", Radio)}
             {navItem("/cellular/interception", "Cellular Interception", Signal)} 
             {navItem("/operator/df-intelligence", "DF Intelligence", Antenna)}
             {navItem("/operator/vehicle-tracking", "Vehicle Tracking", Truck)}

@@ -29,6 +29,9 @@ const TRANSPORT_TOKENS = new Set([
   "AMQP_ALERT",
   "UNKNOWN",
   "UNKNOWN_ALERT",
+  "ALARM_DEFINITION",
+  "ALARM",
+  "SYSTEM_ALARM",
 ]);
 
 /**
@@ -39,6 +42,7 @@ export function isTransportIdentifier(value: string | null | undefined): boolean
   if (!value) return true;
   const normalized = value.trim().toUpperCase().replace(/[\s\-]/g, "_");
   if (TRANSPORT_TOKENS.has(normalized)) return true;
+  if (normalized === "ALARM_DEFINITION") return true;
   // Detect compound transport titles like "MQTT Alert on client1/alerts"
   if (TRANSPORT_TITLE_PATTERN.test(value.trim())) return true;
   return false;
@@ -108,10 +112,15 @@ export function formatLabel(key: string): string {
  * E.g., ANPR -> ANPR Detected, DANGEROUS_DRIVING -> Dangerous Driving
  */
 export function formatAlertTitle(value: string | null | undefined): string {
-  if (!value) return "Camera Alert";
+  if (!value) return "Security Alert";
 
   if (isTransportIdentifier(value)) {
-    return "Camera Alert";
+    return "Security Alert";
+  }
+
+  const upper = value.trim().toUpperCase();
+  if (upper === "ALARM DEFINITION" || upper === "ALARM" || upper === "SYSTEM ALARM") {
+    return "Security Alert";
   }
 
   let cleanValue = value

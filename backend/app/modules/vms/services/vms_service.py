@@ -27,6 +27,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import HTTPException
 
 from ..adapters.factory import VMSProviderError, VMSProviderFactory
 from ..adapters.provider import VMSProvider
@@ -221,6 +222,13 @@ class VMSService:
         provider_camera_id = result.scalar_one_or_none()
 
         if provider_camera_id is None:
+            # Check if camera_id is already a provider_camera_id (e.g. Milestone camera GUID)
+            res_by_provider = await self.db.execute(
+                select(VMSCamera.provider_camera_id).where(VMSCamera.provider_camera_id == str(camera_id))
+            )
+            found_prov = res_by_provider.scalar_one_or_none()
+            if found_prov:
+                return found_prov
             raise HTTPException(status_code=404, detail="Camera not found")
 
         if not provider_camera_id.strip():
@@ -250,6 +258,7 @@ class VMSService:
         camera_id: str,
         start: datetime,
         end: datetime,
+        playback_time: Optional[datetime] = None,
     ) -> Optional[dict]:
         """Get playback URL using direct provider for Milestone or RecordingResolver for i2V.
         """
@@ -261,7 +270,8 @@ class VMSService:
                 "[PLAYBACK] Direct Milestone WebRTC playback session for camera UUID: %s (provider_id: %s)",
                 camera_id, provider_id
             )
-            return await provider.get_playback_url(provider_id, start, end)
+            start_time = playback_time or start
+            return await provider.get_playback_url(provider_id, start_time, end)
 
         from .recording_resolver import RecordingResolver
 
@@ -329,6 +339,144 @@ class VMSService:
             return False
         return await canceller(export_id)
 
+    # ─── Bookmarks ────────────────────────────────────────────────────────────
+
+    async def get_bookmarks(
+        self,
+        hours: int = 24,
+        camera_id: Optional[str] = None,
+    ) -> list[dict]:
+        """Search bookmarks from the active provider.
+
+        For Milestone:
+          1. Resolves camera_id (C2 UUID) -> Milestone GUID if provided.
+          2. Calls provider.search_bookmarks.
+          3. Maps Milestone GUID back to C2 camera UUID and populates camera_name.
+        For i2V / others:
+          Returns [] without error.
+        """
+        provider = await self.get_active_provider()
+        if getattr(provider, "provider_name", "") != "milestone":
+            logger.info(
+                "[BOOKMARKS] Provider '%s' does not support bookmarks. Returning empty list.",
+                getattr(provider, "provider_name", ""),
+            )
+            return []
+
+        provider_camera_id: Optional[str] = None
+        if camera_id:
+            try:
+                provider_camera_id = await self._resolve_provider_camera_id(camera_id)
+            except Exception as exc:
+                logger.warning("[BOOKMARKS] Failed to resolve camera_id %s: %s", camera_id, exc)
+                return []
+
+        bookmarks = await provider.search_bookmarks(hours=hours, camera_id=provider_camera_id)
+
+        # Reverse map Milestone camera GUID -> C2 camera UUID and attach camera_name
+        try:
+            cam_result = await self.db.execute(select(VMSCamera))
+            db_cameras = cam_result.scalars().all()
+            by_provider_id = {str(c.provider_camera_id): c for c in db_cameras if c.provider_camera_id}
+
+            for b in bookmarks:
+                cam_guid = str(b.get("camera_id") or "")
+                matched = by_provider_id.get(cam_guid)
+                if matched:
+                    b["camera_id"] = str(matched.id)
+                    if not b.get("camera_name") or b.get("camera_name") == "Camera":
+                        b["camera_name"] = matched.name
+        except Exception as exc:
+            logger.warning("[BOOKMARKS] Camera enrichment failed: %s", exc)
+
+        return bookmarks
+
+    async def create_bookmark(
+        self,
+        camera_id: str,
+        header: str,
+        description: str,
+        time_begin: datetime,
+        time_end: datetime,
+        time_triggered: datetime,
+        user: Optional[str] = None,
+    ) -> dict:
+        """Create a bookmark in the active Milestone provider."""
+        provider = await self.get_active_provider()
+        if getattr(provider, "provider_name", "") != "milestone":
+            raise HTTPException(
+                status_code=501,
+                detail="Bookmarks are only supported on Milestone VMS.",
+            )
+
+        provider_camera_id = await self._resolve_provider_camera_id(camera_id)
+        created = await provider.create_bookmark(
+            camera_id=provider_camera_id,
+            header=header,
+            description=description,
+            time_begin=time_begin,
+            time_end=time_end,
+            time_triggered=time_triggered,
+            user=user,
+        )
+        created["camera_id"] = camera_id
+
+        # Attach camera name
+        try:
+            cam_result = await self.db.execute(
+                select(VMSCamera.name).where(VMSCamera.provider_camera_id == provider_camera_id)
+            )
+            name = cam_result.scalar_one_or_none()
+            if name:
+                created["camera_name"] = name
+        except Exception:
+            pass
+
+        return created
+
+    async def update_bookmark(
+        self,
+        bookmark_id: str,
+        camera_id: str,
+        header: str,
+        description: str,
+        time_begin: datetime,
+        time_end: datetime,
+        time_triggered: datetime,
+    ) -> dict:
+        """Update an existing bookmark in the active Milestone provider."""
+        provider = await self.get_active_provider()
+        if getattr(provider, "provider_name", "") != "milestone":
+            raise HTTPException(
+                status_code=501,
+                detail="Bookmarks are only supported on Milestone VMS.",
+            )
+
+        provider_camera_id = await self._resolve_provider_camera_id(camera_id)
+        updated = await provider.update_bookmark(
+            bookmark_id=bookmark_id,
+            camera_id=provider_camera_id,
+            header=header,
+            description=description,
+            time_begin=time_begin,
+            time_end=time_end,
+            time_triggered=time_triggered,
+        )
+        updated["camera_id"] = camera_id
+        return updated
+
+    async def delete_bookmark(self, bookmark_id: str) -> None:
+        """Delete a bookmark from the active Milestone provider."""
+        provider = await self.get_active_provider()
+        if getattr(provider, "provider_name", "") != "milestone":
+            raise HTTPException(
+                status_code=501,
+                detail="Bookmarks are only supported on Milestone VMS.",
+            )
+
+        await provider.delete_bookmark(bookmark_id)
+
+
     # ─── Hierarchy ────────────────────────────────────────────────────────────
 
     async def get_management_servers(self) -> dict:
@@ -393,7 +541,39 @@ class VMSService:
             event_service = EventService(self.db)
             db_events = await event_service.get_events(EventFilter(limit=limit))
             return [EventLegacyResponse.from_event_response(e).model_dump() for e in db_events]
-        return await provider.get_events(limit=limit)
+
+        events = await provider.get_events(limit=limit)
+
+        # Enrich events with camera information from DB
+        try:
+            cam_result = await self.db.execute(select(VMSCamera))
+            db_cameras = cam_result.scalars().all()
+
+            by_provider_id = {str(c.provider_camera_id): c for c in db_cameras if c.provider_camera_id}
+            by_uuid = {str(c.id): c for c in db_cameras}
+            by_name = {c.name.strip().lower(): c for c in db_cameras if c.name}
+
+            for ev in events:
+                raw_id = str(ev.get("camera_id") or "")
+                raw_name = str(ev.get("camera_name") or "").strip()
+
+                matched = (
+                    by_provider_id.get(raw_id)
+                    or by_uuid.get(raw_id)
+                    or (by_name.get(raw_name.lower()) if raw_name else None)
+                )
+
+                if matched:
+                    ev["camera_id"] = str(matched.id)
+                    ev["provider_camera_id"] = matched.provider_camera_id
+                    if not ev.get("camera_name") or ev.get("camera_name") == "Unknown Camera":
+                        ev["camera_name"] = matched.name
+                    if not ev.get("location") and matched.location:
+                        ev["location"] = matched.location
+        except Exception as exc:
+            logger.warning("[VMSService] get_events: camera enrichment failed: %s", exc)
+
+        return events
 
     async def acknowledge_event(self, event_id: str, user_id: str) -> dict:
         provider = await self.get_active_provider()

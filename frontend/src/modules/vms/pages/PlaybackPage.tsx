@@ -17,7 +17,6 @@
  */
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { useNavigate } from "react-router-dom";
 import {
   Calendar,
   Clock,
@@ -54,10 +53,14 @@ import {
   type VMSCamera,
   type VMSRecording,
   type VMSPlaybackResponse,
+  type VMSBookmark,
 } from "../api";
 import PlaybackPlayer from "../components/PlaybackPlayer";
 import SnapshotDialog from "../components/SnapshotDialog";
+import BookmarkModal from "../components/BookmarkModal";
 import { useSnapshot } from "../hooks/useSnapshot";
+import { useVmsStore } from "../store/vmsStore";
+import toast from "react-hot-toast";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -1333,7 +1336,6 @@ function CollapseBtn({
 
 export default function PlaybackPage() {
   const { theme } = useTheme();
-  const navigate = useNavigate();
 
   // ── Existing state (preserved exactly) ──────────────────────────────────────
   const [cameras, setCameras] = useState<VMSCamera[]>([]);
@@ -1351,18 +1353,35 @@ export default function PlaybackPage() {
 
   // ── New UI state ─────────────────────────────────────────────────────────────
   const [showExportModal, setShowExportModal] = useState(false);
+  const [showBookmarkModal, setShowBookmarkModal] = useState(false);
+  const [bookmarkInitialTime, setBookmarkInitialTime] = useState<Date | undefined>(undefined);
+  const [currentPlayheadTime, setCurrentPlayheadTime] = useState<Date>(new Date());
   const { capture: captureSnapshot, snapshot, reset: resetSnapshot } = useSnapshot();
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
 
-  // ── Load cameras (preserved exactly) ────────────────────────────────────────
+  // ── Load cameras with store synchronization ────────────────────────────────────────
   useEffect(() => {
     const fetchCameras = async () => {
       try {
+        const storeCameras = useVmsStore.getState().cameras;
+        if (storeCameras.length > 0 && cameras.length === 0) {
+          setCameras(storeCameras);
+        }
         const { data } = await vmsCameras();
         setCameras(data);
-        if (data.length > 0) setSelectedCameraId(data[0].id);
+        useVmsStore.getState().setCameras(data);
+
+        const storeCam =
+          useVmsStore.getState().playbackCameraId ||
+          useVmsStore.getState().selectedCameraId;
+        const targetId = storeCam;
+        if (targetId && data.some((c) => c.id === targetId)) {
+          setSelectedCameraId(targetId);
+        } else if (data.length > 0 && !selectedCameraId) {
+          setSelectedCameraId(data[0].id);
+        }
       } catch (err) {
         console.error("Failed to load cameras:", err);
         setError("Failed to load cameras");
@@ -1374,17 +1393,18 @@ export default function PlaybackPage() {
   // ── Load playback URL (preserved exactly) ───────────────────────────────────
   const loadPlayback = useCallback(
     async (recording: RecordingWithPlayback, speed?: number) => {
-      if (!selectedCameraId) return;
+      const activeCamId = recording.camera_id || selectedCameraId;
+      if (!activeCamId) return;
       setSelectedRecording({ ...recording, loading: true, error: undefined });
       setPlaybackError(null);
 
       try {
         console.log("[PlaybackPage] Requesting playback:", {
-          cameraId: selectedCameraId,
+          cameraId: activeCamId,
           start: recording.start,
           end: recording.end,
         });
-        const { data } = await vmsPlaybackUrl(selectedCameraId, recording.start, recording.end);
+        const { data } = await vmsPlaybackUrl(activeCamId, recording.start, recording.end);
         console.log("[PlaybackPage] Playback response:", data);
 
         const recordingWithUrl: RecordingWithPlayback = {
@@ -1411,6 +1431,49 @@ export default function PlaybackPage() {
     },
     [selectedCameraId],
   );
+
+  // ── Consume Bookmark Playback target from store ──────────────────────────────
+  const playbackTargetBookmark = useVmsStore((s) => s.playbackTargetBookmark);
+
+  useEffect(() => {
+    if (!playbackTargetBookmark) return;
+    const { cameraId, time, start, end, header } = playbackTargetBookmark;
+    console.log("[PlaybackPage] Opening bookmark playback target:", playbackTargetBookmark);
+
+    // 1. Select camera
+    setSelectedCameraId(cameraId);
+    useVmsStore.getState().openPlayback(cameraId);
+
+    // 2. Set playhead and date/time range
+    const targetDt = new Date(time);
+    const startDt = start ? new Date(start) : new Date(targetDt.getTime() - 15000);
+    const endDt = end ? new Date(end) : new Date(targetDt.getTime() + 15000);
+
+    setCurrentPlayheadTime(targetDt);
+    setBookmarkInitialTime(targetDt);
+
+    // Set date and time inputs to cover the bookmark
+    setStartDate(startDt.toISOString().slice(0, 10));
+    setStartTime(startDt.toTimeString().slice(0, 5));
+    setEndDate(endDt.toISOString().slice(0, 10));
+    setEndTime(endDt.toTimeString().slice(0, 5));
+
+    // 3. Load playback for the bookmark
+    const bmRec: RecordingWithPlayback = {
+      id: `bookmark-${Date.now()}`,
+      camera_id: cameraId,
+      start: startDt.toISOString(),
+      end: endDt.toISOString(),
+    };
+    loadPlayback(bmRec);
+
+    if (header) {
+      toast.success(`Playing bookmark: ${header}`);
+    }
+
+    // 4. Clear target so it doesn't re-trigger
+    useVmsStore.getState().setPlaybackTargetBookmark(null);
+  }, [playbackTargetBookmark, loadPlayback]);
 
   // ── Fetch recordings ────────────────────────────────────
   const fetchRecordings = useCallback(async () => {
@@ -1481,8 +1544,34 @@ export default function PlaybackPage() {
   );
 
   const handleReturnToLive = useCallback(() => {
-    navigate("/vms/dashboard");
-  }, [navigate]);
+    useVmsStore.getState().setActiveMode("live");
+  }, []);
+
+  const handlePlayBookmark = useCallback(
+    (bookmark: VMSBookmark) => {
+      const targetCamId = bookmark.camera_id || selectedCameraId;
+      if (targetCamId && targetCamId !== selectedCameraId) {
+        setSelectedCameraId(targetCamId);
+      }
+      const triggerTime = bookmark.time_triggered || bookmark.time_begin;
+      const trigMs = new Date(triggerTime).getTime();
+      const endIso =
+        bookmark.time_end && new Date(bookmark.time_end).getTime() > trigMs
+          ? bookmark.time_end
+          : new Date(trigMs + 3600000).toISOString();
+
+      const bmRec: RecordingWithPlayback = {
+        id: `bookmark-${bookmark.id}`,
+        camera_id: targetCamId,
+        start: triggerTime,
+        end: endIso,
+      };
+      loadPlayback(bmRec);
+      setShowBookmarkModal(false);
+      toast.success(`Playing bookmark: ${bookmark.header}`);
+    },
+    [selectedCameraId, loadPlayback]
+  );
 
   // ── Derived state (preserved exactly) ───────────────────────────────────────
   const selectedCamera = useMemo(
@@ -1506,20 +1595,16 @@ export default function PlaybackPage() {
     return !isNaN(startMs) && !isNaN(endMs) && endMs > startMs;
   }, [startDate, startTime, endDate, endTime]);
 
-  // Timeline range: use the search range if recordings exist, else fallback
+  // Timeline range: based on selected Start Date/Time and End Date/Time
   const timelineStart = useMemo(() => {
-    if (recordings.length > 0)
-      return new Date(Math.min(...recordings.map((r) => new Date(r.start).getTime())));
     const sTime = startTime.length === 5 ? `${startTime}:00` : startTime;
     return new Date(`${startDate}T${sTime}`);
-  }, [recordings, startDate, startTime]);
+  }, [startDate, startTime]);
 
   const timelineEnd = useMemo(() => {
-    if (recordings.length > 0)
-      return new Date(Math.max(...recordings.map((r) => new Date(r.end).getTime())));
     const eTime = endTime.length === 5 ? `${endTime}:00` : endTime;
     return new Date(`${endDate}T${eTime}`);
-  }, [recordings, endDate, endTime]);
+  }, [endDate, endTime]);
 
   // ── Snapshot handler ─────────────────────────────────────────────────────────
   const handleSnapshot = useCallback(async () => {
@@ -1537,145 +1622,67 @@ export default function PlaybackPage() {
   // ─────────────────────────────────────────────────────────────────────────────
 
   return (
-    <AppLayout>
-      <PageContainer title="VMS Playback">
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            height: "calc(100vh - 100px)",
-            overflow: "hidden",
-          }}
-        >
-          {/* ── Tab Bar ──────────────────────────────────────────────────────── */}
+    <div
+      style={{
+        flex: 1,
+        minHeight: 0,
+        display: "flex",
+        flexDirection: "column",
+        overflow: "hidden",
+      }}
+    >
+      {/* ── Sub-bar with Camera active badge and expand button ──────────────── */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "flex-end",
+          padding: "4px 14px",
+          borderBottom: `1px solid ${theme.colors.border}`,
+          background: theme.colors.surface,
+          flexShrink: 0,
+          gap: 8,
+          minHeight: 32,
+        }}
+      >
+        {selectedRecording?.playbackUrl && selectedCamera && (
           <div
             style={{
               display: "flex",
               alignItems: "center",
-              padding: "0 14px",
-              borderBottom: `1px solid ${theme.colors.border}`,
-              background: theme.colors.surface,
-              flexShrink: 0,
-              gap: 2,
-              height: 42,
+              gap: 6,
+              padding: "2px 8px",
+              background: CYAN_DIM,
+              border: `1px solid ${CYAN_BORDER}`,
+              borderRadius: 4,
+              fontSize: 10,
+              color: CYAN,
             }}
           >
-            {/* VMS Brand mark */}
             <div
               style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 7,
-                paddingRight: 14,
-                borderRight: `1px solid ${theme.colors.border}`,
-                marginRight: 6,
+                width: 5,
+                height: 5,
+                borderRadius: "50%",
+                background: CYAN,
+                animation: "pulse 2s ease-in-out infinite",
               }}
-            >
-              <Video size={15} color={CYAN} />
-              <span
-                style={{
-                  fontSize: 10,
-                  fontWeight: 900,
-                  letterSpacing: "0.15em",
-                  color: CYAN,
-                  textTransform: "uppercase",
-                }}
-              >
-                VMS
-              </span>
-            </div>
-
-            {/* Live View */}
-            <button
-              id="vms-tab-live"
-              onClick={() => navigate("/vms/dashboard")}
-              style={{
-                padding: "0 16px",
-                height: 42,
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: "pointer",
-                background: "transparent",
-                border: "none",
-                borderBottom: "2px solid transparent",
-                color: theme.colors.textMuted,
-                transition: "all 0.2s",
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                fontFamily: "inherit",
-              }}
-            >
-              <Radio size={12} />
-              Live View
-            </button>
-
-            {/* Playback (active) */}
-            <button
-              id="vms-tab-playback"
-              style={{
-                padding: "0 16px",
-                height: 42,
-                fontSize: 12,
-                fontWeight: 700,
-                cursor: "default",
-                background: "transparent",
-                border: "none",
-                borderBottom: `2px solid ${CYAN}`,
-                color: CYAN,
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                fontFamily: "inherit",
-              }}
-            >
-              <Film size={12} />
-              Playback
-            </button>
-
-            <div style={{ flex: 1 }} />
-
-            {/* Camera info badge when active */}
-            {selectedRecording?.playbackUrl && selectedCamera && (
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  padding: "4px 10px",
-                  background: CYAN_DIM,
-                  border: `1px solid ${CYAN_BORDER}`,
-                  borderRadius: 6,
-                  fontSize: 11,
-                  color: CYAN,
-                  marginRight: 4,
-                }}
-              >
-                <div
-                  style={{
-                    width: 6,
-                    height: 6,
-                    borderRadius: "50%",
-                    background: CYAN,
-                    animation: "pulse 2s ease-in-out infinite",
-                  }}
-                />
-                <span style={{ fontWeight: 600 }}>{selectedCamera.name}</span>
-                <span style={{ opacity: 0.6 }}>· Playback Active</span>
-              </div>
-            )}
-
-            {/* Expand/collapse all button */}
-            <ToolBtn
-              icon={<Maximize2 size={13} />}
-              label="Expand video (collapse panels)"
-              onClick={() => {
-                setLeftCollapsed(true);
-                setRightCollapsed(true);
-              }}
-              size={28}
             />
+            <span style={{ fontWeight: 600 }}>{selectedCamera.name}</span>
+            <span style={{ opacity: 0.6 }}>· Playback Active</span>
           </div>
+        )}
+
+        <ToolBtn
+          icon={<Maximize2 size={12} />}
+          label="Expand video (collapse panels)"
+          onClick={() => {
+            setLeftCollapsed(true);
+            setRightCollapsed(true);
+          }}
+          size={26}
+        />
+      </div>
 
           {/* ── 3-Column Body ────────────────────────────────────────────────── */}
           <div
@@ -1753,6 +1760,8 @@ export default function PlaybackPage() {
                       value={selectedCameraId}
                       onChange={(e) => {
                         setSelectedCameraId(e.target.value);
+                        useVmsStore.getState().setSelectedCameraId(e.target.value);
+                        useVmsStore.getState().openPlayback(e.target.value);
                         setRecordings([]);
                         setSelectedRecording(null);
                         setError(null);
@@ -2093,11 +2102,20 @@ export default function PlaybackPage() {
                     active={snapshotLoading}
                   />
 
-                  {/* Bookmark (disabled) */}
+                  {/* Bookmark */}
                   <ToolBtn
                     icon={<Bookmark size={13} />}
-                    label="Bookmark (unavailable — backend not configured)"
-                    // disabled
+                    label={
+                      selectedCamera?.provider?.toLowerCase() === "i2v"
+                        ? "Bookmarks (Milestone only — unavailable for i2V)"
+                        : "Bookmark Current Moment"
+                    }
+                    onClick={() => {
+                      if (!selectedCameraId) return;
+                      setBookmarkInitialTime(currentPlayheadTime || new Date());
+                      setShowBookmarkModal(true);
+                    }}
+                    disabled={!selectedCameraId || selectedCamera?.provider?.toLowerCase() === "i2v"}
                   />
 
                   {/* Export Clip */}
@@ -2153,8 +2171,10 @@ export default function PlaybackPage() {
                     playbackUrl={selectedRecording.playbackUrl || ""}
                     playbackData={selectedRecording.playbackData}
                     cameraId={selectedCameraId}
-                    start={new Date(selectedRecording.start)}
-                    end={new Date(selectedRecording.end)}
+                    cameraName={selectedCamera?.name || "Camera"}
+                    recordings={recordings}
+                    start={timelineStart}
+                    end={timelineEnd}
                     autoPlay={true}
                     seekTimeSeconds={selectedRecording.metadata?.seekTimeSeconds ?? 0}
                     onSnapshot={handleSnapshot}
@@ -2162,6 +2182,7 @@ export default function PlaybackPage() {
                     onSeekRequested={handleSeekRequested}
                     onSpeedRequested={handleSpeedRequested}
                     onReturnToLive={handleReturnToLive}
+                    onTimeUpdate={(t) => setCurrentPlayheadTime(t)}
                     style={{ height: "100%" }}
                   />
                 ) : (
@@ -2230,18 +2251,6 @@ export default function PlaybackPage() {
                   </div>
                 )}
               </div>
-
-              {/* Interactive Timeline */}
-              {recordings.length > 0 && isValidDateRange && (
-                <Timeline
-                  recordings={recordings}
-                  selectedRecording={selectedRecording}
-                  onSelectRecording={loadPlayback}
-                  rangeStart={timelineStart}
-                  rangeEnd={timelineEnd}
-                  theme={theme}
-                />
-              )}
 
               {/* Playback error bar */}
               {playbackError && (
@@ -2480,7 +2489,6 @@ export default function PlaybackPage() {
               </div>
             </div>
           </div>
-        </div>
 
         {/* ── Export Modal ──────────────────────────────────────────────────── */}
         <ExportModal
@@ -2494,6 +2502,31 @@ export default function PlaybackPage() {
 
         {/* ── Snapshot Dialog ───────────────────────────────────────────────── */}
         <SnapshotDialog snapshot={snapshot} onClose={resetSnapshot} />
+
+        {/* ── Bookmark Dialog ───────────────────────────────── */}
+        <BookmarkModal
+          isOpen={showBookmarkModal}
+          onClose={() => setShowBookmarkModal(false)}
+          cameras={cameras}
+          initialData={
+            selectedCameraId
+              ? {
+                  camera_id: selectedCameraId,
+                  header: `Playback Bookmark - ${selectedCamera?.name ?? selectedCameraId}`,
+                  time_triggered: bookmarkInitialTime || currentPlayheadTime || new Date(),
+                  time_begin: new Date(
+                    (bookmarkInitialTime || currentPlayheadTime || new Date()).getTime() - 15000
+                  ),
+                  time_end: new Date(
+                    (bookmarkInitialTime || currentPlayheadTime || new Date()).getTime() + 15000
+                  ),
+                }
+              : undefined
+          }
+          onSuccess={() => {
+            setShowBookmarkModal(false);
+          }}
+        />
 
         {/* ── Global keyframes + CSS fixes ─────────────────────────────────── */}
         <style>{`
@@ -2536,12 +2569,6 @@ export default function PlaybackPage() {
           ::-webkit-scrollbar-thumb  { background: rgba(255,255,255,0.07); border-radius: 2px; }
           ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.14); }
         `}</style>
-
-        {/* TODO: For production, implement a backend proxy to avoid exposing credentials in playback URLs.
-            The i2V API returns URLs with embedded auth (http://admin:admin@host/...).
-            A proxy endpoint like /api/vms/playback-proxy/{session_id} should stream the content
-            without exposing credentials to the frontend. */}
-      </PageContainer>
-    </AppLayout>
+      </div>
   );
 }
