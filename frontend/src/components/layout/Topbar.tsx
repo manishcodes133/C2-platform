@@ -267,6 +267,8 @@ export default function Topbar({ }: TopbarProps) {
 
         {/* NOTIFICATIONS */}
         <div
+          onClick={() => navigate(user?.role === "ADMIN" ? "/admin/alerts" : "/operator/alerts")}
+          title="View Alerts & Notifications"
           style={{ ...glassItemStyle, position: "relative", cursor: "pointer" }}
         >
           <Bell size={16} color={ACCENT} />

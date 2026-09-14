@@ -4,60 +4,59 @@
    All components MUST use these variables — NO hardcoded colors allowed.
    ========================================================================== */
 
-/* ── DARK MODE (default) — Tactical Military HUD ─────────────────────── */
-:root,
-:root[data-theme="dark"] {
+/* ── APPLICATION THEME SYNC ─────────────────────── */
+:root {
   /* Backgrounds */
-  --j-bg-primary:        #06111f;
-  --j-bg-secondary:      #0b1728;
-  --j-panel-bg:          rgba(5, 13, 22, 0.97);
-  --j-panel-elevated:    rgba(13, 24, 37, 0.98);
-  --j-panel-secondary:   rgba(0, 0, 0, 0.30);
-  --j-overlay-light:     rgba(0, 213, 255, 0.06);
-  --j-overlay-dark:      rgba(0, 0, 0, 0.50);
+  --j-bg-primary:        var(--bg, #050B17);
+  --j-bg-secondary:      var(--surface-alt, #0B1E33);
+  --j-panel-bg:          var(--surface, #081426);
+  --j-panel-elevated:    var(--surface-alt, #0B1E33);
+  --j-panel-secondary:   var(--surface-alt, #0B1E33);
+  --j-overlay-light:     var(--accent-soft, rgba(0, 229, 255, 0.06));
+  --j-overlay-dark:      rgba(0, 0, 0, 0.40);
 
   /* Borders */
-  --j-border-primary:    rgba(0, 213, 255, 0.18);
-  --j-border-strong:     rgba(0, 213, 255, 0.28);
-  --j-border-subtle:     rgba(0, 213, 255, 0.10);
+  --j-border-primary:    var(--border, #16324F);
+  --j-border-strong:     var(--border, #16324F);
+  --j-border-subtle:     var(--border, #16324F);
 
   /* Text */
-  --j-text-primary:      #c8e6f5;
-  --j-text-secondary:    #8abcd4;
-  --j-text-muted:        #6a9ab8;
+  --j-text-primary:      var(--text-primary, #E6F1FF);
+  --j-text-secondary:    var(--text-secondary, #7FB3D5);
+  --j-text-muted:        var(--text-muted, #4F6B85);
 
   /* Accent colors */
-  --j-accent:            #00d5ff;
-  --j-accent-rgb:        0, 213, 255;
-  --j-accent-soft:       rgba(0, 213, 255, 0.12);
-  --j-accent-glow:       rgba(0, 213, 255, 0.35);
+  --j-accent:            var(--cyan, #00E5FF);
+  --j-accent-rgb:        0, 229, 255;
+  --j-accent-soft:       var(--accent-soft, rgba(0, 229, 255, 0.08));
+  --j-accent-glow:       var(--cyan-glow, rgba(0, 229, 255, 0.35));
 
-  --j-orange:            #ff8a00;
-  --j-orange-rgb:        255, 138, 0;
-  --j-orange-soft:       rgba(255, 138, 0, 0.12);
+  --j-orange:            var(--warning, #FFB020);
+  --j-orange-rgb:        255, 176, 32;
+  --j-orange-soft:       rgba(255, 176, 32, 0.12);
 
-  --j-green:             #00ff88;
-  --j-green-rgb:         0, 255, 136;
-  --j-green-soft:        rgba(0, 255, 136, 0.12);
+  --j-green:             var(--success, #00FF9C);
+  --j-green-rgb:         0, 255, 156;
+  --j-green-soft:        rgba(0, 255, 156, 0.12);
 
-  --j-red:               #ff3b3b;
+  --j-red:               var(--danger, #FF3B3B);
   --j-red-rgb:           255, 59, 59;
   --j-red-soft:          rgba(255, 59, 59, 0.12);
 
   /* Navigation / Header / Footer */
-  --j-nav-bg:            #040c16;
-  --j-header-bg:         #040c16;
-  --j-footer-bg:         #040c16;
+  --j-nav-bg:            var(--surface, #081426);
+  --j-header-bg:         var(--surface, #081426);
+  --j-footer-bg:         var(--surface, #081426);
 
   /* Header */
-  --j-header-border:        rgba(0, 213, 255, 0.18);
+  --j-header-border:        var(--border, #16324F);
   --j-header-shadow:        0 1px 0 rgba(255,255,255,0.04);
-  --j-header-logo-glow:     0 0 18px rgba(0, 213, 255, 0.35);
-  --j-header-logo-icon-bg:  rgba(0, 0, 0, 0.30);
-  --j-header-logo-border:   rgba(0, 213, 255, 0.22);
-  --j-header-brand-primary: #00d5ff;
-  --j-header-brand-secondary: #3a6080;
-  --j-header-divider:       rgba(0, 213, 255, 0.18);
+  --j-header-logo-glow:     0 0 14px var(--cyan-glow, rgba(0, 229, 255, 0.35));
+  --j-header-logo-icon-bg:  var(--surface-alt, #0B1E33);
+  --j-header-logo-border:   var(--border, #16324F);
+  --j-header-brand-primary: var(--text-primary, #E6F1FF);
+  --j-header-brand-secondary: var(--text-secondary, #7FB3D5);
+  --j-header-divider:       var(--border, #16324F);
 
   /* Status chips */
   --j-chip-bg:     rgba(0, 0, 0, 0.30);

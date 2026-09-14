@@ -86,7 +86,7 @@ class PasswordResetToken(Base):
 class Asset(Base):
     __tablename__ = "assets"
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    name = Column(String)
+    name = Column(String, index=True)
     type = Column(String)
     status = Column(String)
 
@@ -322,7 +322,7 @@ class DirectionFinderProfile(Base):
     altitude_reference = Column(String, default="MSL")
     survey_position_accuracy_m = Column(Float)
 
-    network_node_id = Column(String)
+    network_node_id = Column(String, index=True)
     primary_ipv4 = Column(String)
     port = Column(Integer)
     transport_protocols = Column(JSONB, default=list)

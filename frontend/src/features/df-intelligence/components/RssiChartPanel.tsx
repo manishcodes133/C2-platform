@@ -211,12 +211,12 @@ export default function RssiChartPanel() {
                     tickLine={{ stroke: theme.colors.border }}
                     width={48}
                   />
-                  <Tooltip
+                    <Tooltip
                     labelFormatter={(value) => formatTime(Number(value), { month: "short", day: "2-digit" })}
-                    formatter={(value: number | string | undefined, name: string) => [
+                    formatter={((value: any, name: any) => [
                       typeof value === "number" ? `${value.toFixed(1)} dBm` : "--",
                       name,
-                    ]}
+                    ]) as any}
                     contentStyle={{
                       background: theme.colors.surface,
                       border: `1px solid ${theme.colors.border}`,
@@ -226,7 +226,7 @@ export default function RssiChartPanel() {
                   />
                   {chartModel.series.length > 1 && <Legend wrapperStyle={{ paddingTop: 6, fontSize: 11 }} />}
                   <ReferenceLine y={-70} stroke={theme.colors.warning} strokeDasharray="4 4" ifOverflow="extendDomain" />
-                  <ReferenceLine y={-100} stroke={theme.colors.error} strokeDasharray="4 4" ifOverflow="extendDomain" />
+                  <ReferenceLine y={-100} stroke={(theme.colors as any).error || "#ef4444"} strokeDasharray="4 4" ifOverflow="extendDomain" />
                   {chartModel.series.map((entry) => (
                     <Line
                       key={entry.key}

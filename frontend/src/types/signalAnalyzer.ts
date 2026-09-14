@@ -41,7 +41,7 @@
 // export type RecentMessage = TcpClientStatus["recent_messages"][number];
 
 
-import type { TcpClientStatus } from "../../../api/tcpListener";
+import type { TcpClientStatus } from "../api/tcpListener";
 
 // -----------------------------------------------------------------------------
 // Stream types

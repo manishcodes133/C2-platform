@@ -49,6 +49,9 @@ const ForbiddenPage = lazy(() => import("./pages/ForbiddenPage"));
 const VMSWorkspaceLayout = lazy(() => import("./modules/vms/layouts/VMSWorkspaceLayout"));
 const VMSDiagnosticsPage = lazy(() => import("./modules/vms/pages/VMSDiagnosticsPage"));
 const PIDSWorkspacePage = lazy(() => import("./modules/pids/pages/PIDSWorkspacePage"));
+const FloodlightPage = lazy(() => import("./pages/operator/FloodlightPage"));
+const AccessControlPage = lazy(() => import("./pages/operator/AccessControlPage"));
+const IntelliSearchPage = lazy(() => import("./features/intelli-search/pages/IntelliSearchPage"));
 const AlertOverviewDashboard = lazy(
   () => import("./features/alertPanel/pages/AlertOverviewDashboard")
 );
@@ -139,14 +142,6 @@ export default function App() {
             <Route path="/screen/threat" element={<ThreatScreen />} />
 
             {/* ── Full-screen modules (no AppLayout — self-contained) ── */}
-            <Route
-              path="/operator/jammer"
-              element={
-                <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                  <JammerPage />
-                </ProtectedRoute>
-              }
-            />
 
             {/* ── Layout routes — AppLayout stays mounted, only content swaps ── */}
             <Route element={<AppLayoutRoute />}>
@@ -330,6 +325,34 @@ export default function App() {
                 }
               />
               <Route
+                path="/operator/floodlight"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN", "OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <FloodlightPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/floodlight"
+                element={<Navigate to="/operator/floodlight" replace />}
+              />
+              <Route
+                path="/operator/access-control"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN", "OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <AccessControlPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/intelli-search"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN", "OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <IntelliSearchPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
                 path="/operator/alerts"
                 element={
                   <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
@@ -461,6 +484,14 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                     <AntiDronePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/operator/jammer"
+                element={
+                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
+                    <JammerPage />
                   </ProtectedRoute>
                 }
               />

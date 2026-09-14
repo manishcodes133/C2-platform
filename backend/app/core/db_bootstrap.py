@@ -92,6 +92,7 @@ SCHEMA_PATCH_STATEMENTS = [
     "ALTER TABLE vms_incidents ALTER COLUMN occurrence_count SET DEFAULT 1",
     "ALTER TABLE vms_incidents ALTER COLUMN occurrence_count SET NOT NULL",
     "ALTER TABLE receivers ADD COLUMN IF NOT EXISTS device_id INTEGER",
+    "ALTER TABLE flood_light_gateways ADD COLUMN IF NOT EXISTS channel_count INTEGER",
     "INSERT INTO permissions (resource, action, scope) VALUES ('electric_fence','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('electric_fence','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'ADMIN' AND (p.resource, p.action) IN (('electric_fence','read'),('electric_fence','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
@@ -101,6 +102,18 @@ SCHEMA_PATCH_STATEMENTS = [
     "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'ADMIN' AND (p.resource, p.action) IN (('electric_fence_path','read'),('electric_fence_path','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
     "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'OPERATOR' AND (p.resource, p.action) IN (('electric_fence_path','read')) ON CONFLICT (role_id, permission_id) DO NOTHING",
     "ALTER TABLE pids_zone_upload_meta ADD COLUMN IF NOT EXISTS asset_id UUID REFERENCES assets(id) ON DELETE CASCADE",
+    "ALTER TABLE access_doors ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
+    "ALTER TABLE access_doors ADD COLUMN IF NOT EXISTS sync_status VARCHAR(64) DEFAULT 'synced'",
+    "ALTER TABLE access_doors ADD COLUMN IF NOT EXISTS synced_at TIMESTAMP WITH TIME ZONE",
+    "ALTER TABLE access_doors ADD COLUMN IF NOT EXISTS admin_asset_id UUID",
+    "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS is_orphaned BOOLEAN NOT NULL DEFAULT FALSE",
+    "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS capture_method VARCHAR(50)",
+    "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS device_picture_url TEXT",
+    "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS device_picture TEXT",
+    "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS device_picture_base64 TEXT",
+    "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS enrolled_picture_base64 TEXT",
+    "ALTER TABLE access_buildings ADD COLUMN IF NOT EXISTS coordinates JSONB",
+    "ALTER TABLE vms_cameras ADD COLUMN IF NOT EXISTS is_selected BOOLEAN NOT NULL DEFAULT FALSE",
     """
     DO $$
     DECLARE
@@ -134,7 +147,7 @@ SCHEMA_PATCH_STATEMENTS = [
 
 
 async def bootstrap_database(conn: AsyncConnection) -> None:
-    # await conn.run_sync(Base.metadata.create_all)
+    await conn.run_sync(Base.metadata.create_all)
     try:
         await _apply_schema_patches(conn)
     except Exception as exc:
@@ -146,8 +159,11 @@ async def bootstrap_database(conn: AsyncConnection) -> None:
     try:
         await _bootstrap_default_receivers(conn)
     except Exception as exc:
-        print(f"[bootstrap] ⚠️  Receiver bootstrap failed (non-fatal): {exc}")
-
+        print(f"[bootstrap] Receiver bootstrap failed (non-fatal): {exc}")
+    try:
+        await _bootstrap_default_flood_lights(conn)
+    except Exception as exc:
+        print(f"[bootstrap] Floodlight bootstrap failed (non-fatal): {exc}")
 
 
 async def _apply_schema_patches(conn: AsyncConnection) -> None:
@@ -408,4 +424,145 @@ async def _bootstrap_default_receivers(conn: AsyncConnection) -> None:
             rec
         )
         print(f"[bootstrap] Seeded default receiver location: {rec['name']}")
+
+
+async def _bootstrap_default_flood_lights(conn: AsyncConnection) -> None:
+    """
+    Seed default Flood Light Gateway, 24 perimeter lights, and 6 zones into the database.
+    """
+    try:
+        tbl_check = await conn.execute(
+            text("SELECT 1 FROM information_schema.tables WHERE table_name = 'flood_light_gateways'")
+        )
+        if tbl_check.fetchone() is None:
+            return
+    except Exception:
+        return
+
+    # 1. Gateway
+    gw_row = await conn.execute(
+        text("SELECT id FROM flood_light_gateways WHERE gateway_id = 'GW-01' LIMIT 1")
+    )
+    gw_id = gw_row.scalar_one_or_none()
+    if gw_id is None:
+        gw_id = uuid.uuid4()
+        await conn.execute(
+            text(
+                """
+                INSERT INTO flood_light_gateways (id, site_id, gateway_id, name, status, auto_registered, reporting_config, created_at, updated_at)
+                VALUES (:id, 'SITE-01', 'GW-01', 'ModEdge Gateway', 'ONLINE', TRUE, '{"fmt":0,"co":1,"chg_pct":5,"lp_ms":60000,"gw_ms":60000,"grp_ms":120000}', NOW(), NOW())
+                """
+            ),
+            {"id": gw_id},
+        )
+        print("[bootstrap] Seeded default Flood Light Gateway: GW-01")
+
+    # 2. 24 Perimeter Lights
+    lights_data = [
+        # Zone 1
+        ("1", "North Perimeter Light 01", True, 100, 0, True, False, False, False, False),
+        ("2", "North Perimeter Light 02", True, 90, 0, True, False, False, False, False),
+        ("3", "North Perimeter Light 03", True, 85, 0, True, False, False, False, False),
+        ("4", "North Perimeter Light 04", False, 0, 0, True, False, False, False, False),
+        # Zone 2
+        ("5", "East Perimeter Light 01", True, 80, 0, True, False, False, False, False),
+        ("6", "East Perimeter Light 02", True, 75, 0, True, False, False, False, False),
+        ("7", "East Perimeter Light 03", True, 90, 0, True, True, True, False, False),
+        ("8", "East Perimeter Light 04", True, 85, 0, True, False, False, False, False),
+        ("9", "East Perimeter Light 05", False, 0, 0, True, False, False, False, False),
+        ("10", "East Perimeter Light 06", False, 0, 0, True, False, False, False, False),
+        ("11", "East Perimeter Light 07", True, 80, 0, True, False, False, False, False),
+        # Zone 3
+        ("12", "South Perimeter Light 01", True, 100, 0, True, False, False, False, False),
+        ("13", "South Perimeter Light 02", True, 90, 0, True, False, False, False, False),
+        ("14", "South Perimeter Light 03", True, 80, 0, True, False, False, False, False),
+        ("15", "South Perimeter Light 04", True, 85, 0, True, False, False, False, False),
+        # Zone 4
+        ("16", "West Perimeter Light 01", True, 70, 0, True, False, False, False, False),
+        ("17", "West Perimeter Light 02", False, 0, 0, True, False, False, False, True),
+        ("18", "West Perimeter Light 03", True, 85, 0, True, False, False, False, False),
+        ("19", "West Perimeter Light 04", False, 0, 0, True, False, False, False, False),
+        # Zone 5
+        ("20", "Inner Area Light 01", True, 95, 0, True, False, False, False, False),
+        ("21", "Inner Area Light 02", True, 90, 0, True, False, False, False, False),
+        ("22", "Inner Area Light 03", True, 80, 0, True, False, False, False, False),
+        # Zone 6
+        ("23", "Watch Tower Light 01", True, 100, 0, True, False, False, False, False),
+        ("24", "Watch Tower Light 02", True, 100, 0, True, False, False, False, False),
+    ]
+
+    for lid, name, pwr, b_pct, mode_val, f_en, f_tr, m_det, occ, flt in lights_data:
+        exists_light = await conn.execute(
+            text("SELECT id FROM flood_lights WHERE gateway_id = :gw_id AND light_id = :lid LIMIT 1"),
+            {"gw_id": gw_id, "lid": lid},
+        )
+        if exists_light.fetchone() is None:
+            await conn.execute(
+                text(
+                    """
+                    INSERT INTO flood_lights (
+                        id, gateway_id, light_id, name, power, brightness_pct, mode,
+                        fencing_enabled, fencing_triggered, motion_detected, occupancy, fault,
+                        created_at, updated_at
+                    )
+                    VALUES (
+                        :id, :gw_id, :lid, :name, :pwr, :b_pct, :mode_val,
+                        :f_en, :f_tr, :m_det, :occ, :flt, NOW(), NOW()
+                    )
+                    """
+                ),
+                {
+                    "id": uuid.uuid4(),
+                    "gw_id": gw_id,
+                    "lid": lid,
+                    "name": name,
+                    "pwr": pwr,
+                    "b_pct": b_pct,
+                    "mode_val": mode_val,
+                    "f_en": f_en,
+                    "f_tr": f_tr,
+                    "m_det": m_det,
+                    "occ": occ,
+                    "flt": flt,
+                },
+            )
+
+    # 3. 6 Perimeter Zones / Groups
+    zones_data = [
+        ("zone-1", "North Perimeter", ["1", "2", "3", "4"]),
+        ("zone-2", "East Perimeter", ["5", "6", "7", "8", "9", "10", "11"]),
+        ("zone-3", "South Perimeter", ["12", "13", "14", "15"]),
+        ("zone-4", "West Perimeter", ["16", "17", "18", "19"]),
+        ("zone-5", "Inner Area", ["20", "21", "22"]),
+        ("zone-6", "Watch Tower", ["23", "24"]),
+    ]
+
+    import json
+    for gid, gname, members in zones_data:
+        exists_grp = await conn.execute(
+            text("SELECT id FROM flood_light_groups WHERE gateway_id = :gw_id AND group_id = :gid LIMIT 1"),
+            {"gw_id": gw_id, "gid": gid},
+        )
+        if exists_grp.fetchone() is None:
+            await conn.execute(
+                text(
+                    """
+                    INSERT INTO flood_light_groups (
+                        id, gateway_id, group_id, name, members, provisioning_status, created_at, updated_at
+                    )
+                    VALUES (
+                        :id, :gw_id, :gid, :gname, CAST(:members AS jsonb), 'provisioned', NOW(), NOW()
+                    )
+                    """
+                ),
+                {
+                    "id": uuid.uuid4(),
+                    "gw_id": gw_id,
+                    "gid": gid,
+                    "gname": gname,
+                    "members": json.dumps(members),
+                },
+            )
+
+    print("[bootstrap] Seeded default 24 Flood Lights and 6 Zones.")
 

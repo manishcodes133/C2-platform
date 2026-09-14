@@ -128,7 +128,8 @@ export default function FrequencyTable() {
     muted: isDark ? "#8ba3c0" : "#374151",
     headerBg: isDark ? "rgba(0,229,255,0.04)" : "#eef2ff",
     rowAlt: isDark ? "rgba(11,26,46,0.5)" : "#f3f4f6",
-  }), [isDark]);
+    primary: theme?.colors?.primary || (isDark ? "#00e5ff" : "#0284c7"),
+  }), [isDark, theme]);
 
   const rows = useMemo(
     () =>

@@ -67,9 +67,12 @@ export default function ReportingDashboard() {
       } as const,
      chartCard: {
   ...cardShell,
-  height: 390,
+  display: "flex",
+  flexDirection: "column",
+  height: "100%",
   minHeight: 390,
-  maxHeight: 390,
+  padding: 18,
+  boxSizing: "border-box",
   overflow: "hidden",
 } as const,
     };

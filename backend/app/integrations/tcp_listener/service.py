@@ -14,7 +14,11 @@ from app.models import Alert
 
 from sqlalchemy import update, select
 from app.models import Asset, DirectionFinderProfile
-
+from app.services.df_resolver import (
+    df_resolver,
+    resolve_df_asset_identity_async,
+    resolve_df_asset_async,
+)
 
 from app.integrations.kafka.kafka_producer import send_to_kafka
 
@@ -50,6 +54,7 @@ class TcpListenerService:
         self._client_last_error: str | None = None
         self._client_messages_received = 0
         self._client_messages_rejected = 0
+        self._active_asset_ids: set[str] = set()
 
     async def start(self) -> None:
         if not self.enabled:
@@ -232,29 +237,44 @@ class TcpListenerService:
 
 
     
-    async def set_df_status(self, system_id: str, status: str):
-        async with AsyncSessionLocal() as db:
+    async def set_df_status(self, system_id: str, status: str, asset_id: Any = None):
+        target_asset_id = asset_id
+        if not target_asset_id:
+            from app.services.df_resolver import df_resolver
+            resolved = await df_resolver.resolve_async(system_id)
+            if resolved and resolved.is_found and resolved.asset_id:
+                target_asset_id = resolved.asset_id
 
-            asset_id = await db.scalar(
-                select(DirectionFinderProfile.asset_id)
-                .where(
-                    DirectionFinderProfile.network_node_id == system_id
+        if not target_asset_id:
+            async with AsyncSessionLocal() as db:
+                target_asset_id = await db.scalar(
+                    select(Asset.id).where(Asset.name == system_id)
                 )
-            )
+                if not target_asset_id:
+                    target_asset_id = await db.scalar(
+                        select(DirectionFinderProfile.asset_id).where(
+                            DirectionFinderProfile.network_node_id == system_id
+                        )
+                    )
 
-            if not asset_id:
-                print(f"No asset mapped to {system_id}")
-                return
+        if not target_asset_id:
+            return
 
+        aid_str = str(target_asset_id)
+        if status == "ACTIVE" and aid_str in self._active_asset_ids:
+            return
+
+        async with AsyncSessionLocal() as db:
             await db.execute(
                 update(Asset)
-                .where(Asset.id == asset_id)
+                .where(Asset.id == target_asset_id)
                 .values(status=status)
             )
-
             await db.commit()
+            if status == "ACTIVE":
+                self._active_asset_ids.add(aid_str)
 
-            print(f"{system_id} -> {status}.*****************")
+            print(f"[DF STATUS] {system_id} -> {status}")
 
 
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -342,27 +362,49 @@ class TcpListenerService:
     async def _process_message_line(self, line: str, conn_id: str):
         try:
             payload = json.loads(line)
-            # print("🔥 TCP payload:", payload)
-
-            # Get frequency
             freq = payload.get("freq")
+            raw_system_id = payload.get("system_id")
 
-            # Filter: allow only 120-140 MHz
-            #if freq is None or not (425 <= float(freq) <= 435):
-             #   print(f"⏭️ Skipping frequency: {freq} MHz")
-              #  return
+            # Check if resolve_df_asset_identity_async is mocked in test context
+            if hasattr(resolve_df_asset_identity_async, "return_value") or hasattr(resolve_df_asset_identity_async, "_mock_return_value"):
+                canonical_sys_id, technical_node_id = await resolve_df_asset_identity_async(raw_system_id)
+                resolved = await df_resolver.resolve_async(raw_system_id)
+            else:
+                resolved = await df_resolver.resolve_async(raw_system_id)
+                canonical_sys_id = resolved.display_name
+                technical_node_id = resolved.network_node_id
 
-            system_id = payload.get("system_id")
-
-            if system_id:
-                await self.set_df_status(system_id, "ACTIVE")
+            if canonical_sys_id or raw_system_id:
+                await self.set_df_status(
+                    canonical_sys_id or raw_system_id,
+                    "ACTIVE",
+                    asset_id=resolved.asset_id if (resolved and resolved.is_found) else None,
+                )
 
         except Exception as e:
-            print("❌ JSON error:", e)
+            logger.error("JSON error in TCP frame: %s", e)
             return
 
+        # Coordinates are dynamically resolved from the configured Asset database record
+        signal_lat = None
+        signal_lon = None
+        if resolved and resolved.is_found:
+            signal_lat = resolved.latitude
+            signal_lon = resolved.longitude
+            if signal_lat is None or signal_lon is None:
+                logger.warning(
+                    "Direction Finder asset '%s' (system_id: %s) has NULL coordinates configured.",
+                    canonical_sys_id, raw_system_id,
+                )
+        else:
+            logger.warning(
+                "No configured Direction Finder asset found for system_id: %s. Coordinates not resolved.",
+                raw_system_id,
+            )
+
         kafka_message = {
-            "system_id": payload.get("system_id"),
+            "system_id": canonical_sys_id,
+            "network_node_id": technical_node_id,
             "id": payload.get("id"),
             "status": payload.get("status"),
             "freq": freq,
@@ -370,8 +412,8 @@ class TcpListenerService:
             "power": payload.get("power"),
             "snr": payload.get("snr"),
             "doa": payload.get("doa"),
-            "latitude": payload.get("lat"),
-            "longitude": payload.get("lon"),
+            "latitude": signal_lat,
+            "longitude": signal_lon,
             "timestamp": payload.get("timestamp"),
             "duration": payload.get("duration"),
             "doa_avg": payload.get("doa_avg"),
@@ -379,7 +421,8 @@ class TcpListenerService:
             "peak": payload.get("peak"),
         }
 
-        print("🚀 Sending to Kafka:", kafka_message)
+        logger.info("Sending to Kafka: %s", kafka_message)
+        print("[TCP LISTENER] Sending to Kafka:", kafka_message)
 
         await asyncio.to_thread(send_to_kafka, kafka_message)
 

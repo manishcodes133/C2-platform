@@ -1,5 +1,5 @@
 ﻿import React, { useState } from "react";
-import type { DroneTarget } from "../useAntiDroneData";
+import type { DroneTarget } from "../../useAntiDroneData";
 
 const TYPE_COLOR: Record<string, string> = {
   DRONE: "#ef4444", WIFI: "#4ade80", BLUETOOTH: "#60a5fa", UNKNOWN: "#8ba3c0",

@@ -2,6 +2,7 @@
  * Geodesic bearing-line triangulation utilities.
  * Uses spherical-earth intersection math (Vincenty-style) for accuracy.
  */
+import L from "leaflet";
 
 export interface Station {
   system_id: string;
@@ -553,3 +554,144 @@ export function systemColor(systemId: string, allIds: string[]): string {
   const idx = unknowns.indexOf(systemId);
   return PALETTE[idx % PALETTE.length] ?? "#94a3b8";
 }
+
+/**
+ * Exact geometric intersection resolver for DF bearing lines rendered on Leaflet maps.
+ */
+export function computeBearingLineIntersections(
+  stations: Station[],
+  lineLengthKm = 150,
+): {
+  intersections: LatLng[];
+  triangle: LatLng[];
+  centroid: LatLng | null;
+} {
+  const validStations = stations.filter(
+    (st) =>
+      Number.isFinite(st.lat) &&
+      Number.isFinite(st.lon) &&
+      typeof st.bearing === "number" &&
+      !isNaN(st.bearing) &&
+      Number.isFinite(st.bearing),
+  );
+
+  if (validStations.length < 2) {
+    return { intersections: [], triangle: [], centroid: null };
+  }
+
+  // 1. Compute exact geographic endpoints using the same function as the line renderer
+  const segments = validStations.map((st) => {
+    const coords = getBearingLine(st.lat, st.lon, st.bearing, lineLengthKm);
+    const startLatLng = L.latLng(coords[0][0], coords[0][1]);
+    const endLatLng = L.latLng(coords[1][0], coords[1][1]);
+    const startProj = L.CRS.EPSG3857.project(startLatLng);
+    const endProj = L.CRS.EPSG3857.project(endLatLng);
+    return {
+      station: st,
+      startProj,
+      endProj,
+      dx: endProj.x - startProj.x,
+      dy: endProj.y - startProj.y,
+    };
+  });
+
+  // Helper to intersect two projected segments: returns LatLng | null
+  const intersectSegments = (
+    segA: (typeof segments)[0],
+    segB: (typeof segments)[0],
+  ): LatLng | null => {
+    const det = segA.dx * segB.dy - segA.dy * segB.dx;
+    if (Math.abs(det) < 1e-6) return null; // parallel or near-parallel
+
+    const dx0 = segB.startProj.x - segA.startProj.x;
+    const dy0 = segB.startProj.y - segA.startProj.y;
+
+    const t = (dx0 * segB.dy - dy0 * segB.dx) / det;
+    const u = (dx0 * segA.dy - dy0 * segA.dx) / det;
+
+    // Constraint 2: Must be a forward intersection on the ACTUAL rendered segment [0, 1]
+    if (t < -0.001 || t > 1.001 || u < -0.001 || u > 1.001) {
+      return null;
+    }
+
+    const intX = segA.startProj.x + t * segA.dx;
+    const intY = segA.startProj.y + t * segA.dy;
+
+    const unprojected = L.CRS.EPSG3857.unproject(L.point(intX, intY));
+    if (
+      !Number.isFinite(unprojected.lat) ||
+      !Number.isFinite(unprojected.lng) ||
+      isNaN(unprojected.lat) ||
+      isNaN(unprojected.lng)
+    ) {
+      return null;
+    }
+
+    return { lat: unprojected.lat, lng: unprojected.lng };
+  };
+
+  // For 3 stations: produce the 3 pairwise intersections in stable cyclic order
+  if (segments.length === 3) {
+    const p01 = intersectSegments(segments[0], segments[1]); // on Line 0 & Line 1
+    const p12 = intersectSegments(segments[1], segments[2]); // on Line 1 & Line 2
+    const p20 = intersectSegments(segments[2], segments[0]); // on Line 2 & Line 0
+
+    const intersections: LatLng[] = [];
+    if (p01) intersections.push(p01);
+    if (p12) intersections.push(p12);
+    if (p20) intersections.push(p20);
+
+    let triangle: LatLng[] = [];
+    if (p01 && p12 && p20) {
+      // Cyclic order: p01 -> p12 -> p20
+      // p01 to p12 lies on Line 1
+      // p12 to p20 lies on Line 2
+      // p20 to p01 lies on Line 0
+      triangle = [p01, p12, p20];
+    }
+
+    const centroid =
+      intersections.length > 0
+        ? {
+          lat:
+            intersections.reduce((sum, p) => sum + p.lat, 0) /
+            intersections.length,
+          lng:
+            intersections.reduce((sum, p) => sum + p.lng, 0) /
+            intersections.length,
+        }
+        : null;
+
+    return { intersections, triangle, centroid };
+  }
+
+  // General case (2 stations or 4+ stations):
+  const pairwiseIntersections: LatLng[] = [];
+  for (let i = 0; i < segments.length; i++) {
+    for (let j = i + 1; j < segments.length; j++) {
+      const pt = intersectSegments(segments[i], segments[j]);
+      if (pt) {
+        pairwiseIntersections.push(pt);
+      }
+    }
+  }
+
+  const centroid =
+    pairwiseIntersections.length > 0
+      ? {
+        lat:
+          pairwiseIntersections.reduce((sum, p) => sum + p.lat, 0) /
+          pairwiseIntersections.length,
+        lng:
+          pairwiseIntersections.reduce((sum, p) => sum + p.lng, 0) /
+          pairwiseIntersections.length,
+      }
+      : null;
+
+  return {
+    intersections: pairwiseIntersections,
+    triangle: pairwiseIntersections.length === 3 ? pairwiseIntersections : [],
+    centroid,
+  };
+}
+

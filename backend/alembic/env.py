@@ -45,6 +45,9 @@ import app.models_jammer                          # noqa: E402, F401  — jammer
 import app.modules.vms.models                     # noqa: E402, F401  — VMS module
 import app.modules.pids.models                    # noqa: E402, F401  — PIDS module
 
+import app.modules.access_control.models          # noqa: E402, F401  — Access Control module
+import app.modules.flood_light.models             # noqa: E402, F401  — Flood Light module
+
 # ── Alembic config ─────────────────────────────────────────────────────────────
 config = context.config
 

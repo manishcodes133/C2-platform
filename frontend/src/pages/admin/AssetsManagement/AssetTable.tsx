@@ -17,6 +17,8 @@ interface AssetTableProps {
   jammerProfileByAssetId: Record<string, JammerProfileRecord>;
   vehicleProfileByAssetId: Record<string, VehicleListRecord>;
   electricFenceProfileByAssetId: Record<string, ElectricFenceProfileRecord>;
+  sandBoxProfileByAssetId: Record<string, { ip_address?: string; port?: number; channel_count?: number }>;
+  lightProfileByAssetId: Record<string, { sandbox_asset_id?: string; sandbox_name?: string }>;
   onStartEdit: (asset: AssetRecord) => void;
   onDeleteAsset: (assetId: string, assetName: string) => void;
   onSelectFenceAsset: (assetId: string) => void;
@@ -32,6 +34,8 @@ export default function AssetTable({
   jammerProfileByAssetId,
   vehicleProfileByAssetId,
   electricFenceProfileByAssetId,
+  sandBoxProfileByAssetId = {},
+  lightProfileByAssetId = {},
   onStartEdit,
   onDeleteAsset,
   onSelectFenceAsset,
@@ -46,6 +50,8 @@ export default function AssetTable({
   const isSignalAnalyzerSelected = assetType === "SIGNAL_ANALYZER";
   const isElectricFenceSelected = assetType === "ELECTRIC_FENCE";
   const isPidsSelected = assetType === "PIDS_NODE";
+  const isSandBoxSelected = assetType === "SAND_BOX";
+  const isLightSelected = assetType === "LIGHT";
 
   const thStyle = (themeArg: any): React.CSSProperties => ({
     padding: themeArg.spacing.sm,
@@ -76,7 +82,7 @@ export default function AssetTable({
               <th style={thStyle(theme)}>Name</th>
               <th style={thStyle(theme)}>Lat</th>
               <th style={thStyle(theme)}>Long</th>
-              {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && (
+              {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && (
                 <th style={thStyle(theme)}>Circle Range (km)</th>
               )}
               {isPidsSelected && (
@@ -137,7 +143,18 @@ export default function AssetTable({
                   <th style={thStyle(theme)}>IP Address</th>
                   <th style={thStyle(theme)}>Port</th>
                 </>
-              ) : !isPidsSelected && !isVehicleSelected && !isElectricFenceSelected ? (
+              ) : isSandBoxSelected ? (
+                <>
+                  <th style={thStyle(theme)}>Site ID</th>
+                  <th style={thStyle(theme)}>Gateway ID</th>
+                  <th style={thStyle(theme)}>Channel Count</th>
+                </>
+              ) : isLightSelected ? (
+                <>
+                  <th style={thStyle(theme)}>Light ID</th>
+                  <th style={thStyle(theme)}>Sandbox</th>
+                </>
+              ) : !isPidsSelected && !isVehicleSelected && !isElectricFenceSelected && !isSandBoxSelected && !isLightSelected ? (
                 <>
                   <th style={thStyle(theme)}>Status</th>
                   <th style={thStyle(theme)}>Height</th>
@@ -171,7 +188,7 @@ export default function AssetTable({
                 <td style={tdStyle(theme)}>{asset.name}</td>
                 <td style={tdStyle(theme)}>{asset.latitude}</td>
                 <td style={tdStyle(theme)}>{asset.longitude}</td>
-                {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && (
+                {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && (
                   <td style={tdStyle(theme)}>
                     {asset.range_m && asset.range_m > 0
                       ? (asset.range_m / 1000).toFixed(2)
@@ -308,6 +325,47 @@ export default function AssetTable({
                       {(asset as any).ip_address ?? "-"}
                     </td>
                     <td style={tdStyle(theme)}>{(asset as any).port ?? "-"}</td>
+                  </>
+                )}
+
+                {/* {isSandBoxSelected && (
+                  <>
+                    <td style={tdStyle(theme)}>
+                      {sandBoxProfileByAssetId[asset.id]?.ip_address ?? "-"}
+                    </td>
+                    <td style={tdStyle(theme)}>
+                      {sandBoxProfileByAssetId[asset.id]?.port ?? "-"}
+                    </td> */}
+                {isSandBoxSelected && (
+                  <>
+                    <td style={tdStyle(theme)}>
+                      {sandBoxProfileByAssetId[asset.id]?.site_id ?? "-"}
+                    </td>
+                    <td style={tdStyle(theme)}>
+                      {sandBoxProfileByAssetId[asset.id]?.gateway_id ?? "-"}
+                    </td>
+                    <td style={tdStyle(theme)}>
+                      {sandBoxProfileByAssetId[asset.id]?.channel_count ?? "-"}
+                    </td>
+                  </>
+                )}
+
+                {/* {isLightSelected && (
+                  <>
+                    <td style={tdStyle(theme)}>
+                      {lightProfileByAssetId[asset.id]?.sandbox_name ?? "-"}
+                    </td>
+                  </>
+                )} */}
+
+                {isLightSelected && (
+                  <>
+                    <td style={tdStyle(theme)}>
+                      {lightProfileByAssetId[asset.id]?.light_id ?? "-"}
+                    </td>
+                    <td style={tdStyle(theme)}>
+                      {lightProfileByAssetId[asset.id]?.sandbox_name ?? "-"}
+                    </td>
                   </>
                 )}
 

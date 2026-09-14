@@ -22,21 +22,21 @@ const resolveAssetsWsUrl = () => {
 function Dashboard() {
   const { filteredRecords, systemIds, selectedSystems, wsStatus, selectAll, clearSelection, latestBySystem } =
     useDFContext();
- 
+
   const { theme, mode } = useTheme();
   const colors = theme.colors;
- 
+
   const BG = colors.background;
   const CARD = colors.surface;
   const BORDER = colors.border;
   const CYAN = colors.primary;
   const MUTED = colors.textMuted;
- 
+
   // Map Assets State
   const [assets, setAssets] = useState<AssetRecord[]>([]);
   const [vehicleAssets, setVehicleAssets] = useState<AssetRecord[]>([]);
   const assetsWsRef = useRef<WebSocket | null>(null);
-  const assetsReconnectRef = useRef<NodeJS.Timeout | null>(null);
+  const assetsReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Helper ref to avoid stale closures in WS
   const loadRef = useRef<(() => void) | null>(null);
@@ -79,7 +79,7 @@ function Dashboard() {
 
   useEffect(() => {
     if (assetsWsRef.current?.readyState === WebSocket.OPEN) return;
-    
+
     const connectAssetsWebSocket = () => {
       const wsUrl = resolveAssetsWsUrl();
       const ws = new WebSocket(wsUrl);
@@ -95,21 +95,21 @@ function Dashboard() {
       ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);
-          
+
           if (msg.type === "asset_created") {
             loadRef.current?.();
             return;
           }
-          
+
           if (msg.type !== "asset_position_update") return;
           const updated = msg.data;
-          
+
           setAssets((prev) => {
             const map = new Map(prev.map((a) => [a.id, a]));
             map.set(updated.id, { ...(map.get(updated.id) ?? {}), ...updated });
             return Array.from(map.values());
           });
-        } catch {}
+        } catch { }
       };
 
       ws.onclose = () => {
@@ -139,25 +139,38 @@ function Dashboard() {
 
   const mapAssets = useMemo(() => {
     const map = new Map<string, AssetRecord>();
+    const hasFilter = selectedSystems.length > 0 && !selectedSystems.includes("NONE");
     assets.forEach((a) => {
       if ((a.type ?? "UNKNOWN").toUpperCase() === "DIRECTION_FINDER") {
-        const canonicalKey = a.signal_source || a.id || a.name;
-        const isLive = Boolean(latestBySystem[canonicalKey]);
-        map.set(a.id, { ...a, status: isLive ? "ACTIVE" : "INACTIVE" });
+        if (hasFilter) {
+          const matches =
+            selectedSystems.includes(a.name) ||
+            (a.signal_source && selectedSystems.includes(a.signal_source)) ||
+            selectedSystems.includes(a.id);
+          if (!matches) return;
+        }
+        const isLive = Boolean(
+          (a.name && latestBySystem[a.name]) ||
+          (a.signal_source && latestBySystem[a.signal_source]) ||
+          latestBySystem[a.id]
+        );
+        map.set(a.id, { ...a, status: isLive ? "ACTIVE" : "DEACTIVE" });
       } else {
-        map.set(a.id, a);
+        if (!hasFilter) map.set(a.id, a);
       }
     });
-    vehicleAssets.forEach((a) => map.set(a.id, a));
+    if (!hasFilter) {
+      vehicleAssets.forEach((a) => map.set(a.id, a));
+    }
     return Array.from(map.values());
-  }, [assets, vehicleAssets, latestBySystem]);
+  }, [assets, vehicleAssets, latestBySystem, selectedSystems]);
 
- 
+
   useEffect(() => {
     const handleClick = () => {
       window.focus();
     };
- 
+
     document.addEventListener("click", handleClick);
     return () => document.removeEventListener("click", handleClick);
   }, []);
@@ -172,17 +185,17 @@ function Dashboard() {
 
 
 
- 
+
   const activeIds =
     selectedSystems.length > 0 ? selectedSystems : systemIds;
- 
+
   const wsColor =
     wsStatus === "live"
       ? "#4ade80"
       : wsStatus === "connecting"
-      ? "#fbbf24"
-      : "#f87171";
- 
+        ? "#fbbf24"
+        : "#f87171";
+
   return (
     <div
       style={{
@@ -196,7 +209,7 @@ function Dashboard() {
       }}
     >
       {/* ================= HEADER ================= */}
-        {/* <div
+      {/* <div
           style={{
             display: "flex",
             alignItems: "center",
@@ -278,16 +291,16 @@ function Dashboard() {
             WS: {wsStatus.toUpperCase()}
           </div>
         </div> */}
- 
-        {/* ================= MAIN GRID ================= */}
-        <div
-          // style={{
-          //   flex: 1,
-          //   display: "grid",
-          //   gridTemplateColumns: "220px 1fr 300px",
-          //   gap: 12,
-          // }}
-          style={{
+
+      {/* ================= MAIN GRID ================= */}
+      <div
+        // style={{
+        //   flex: 1,
+        //   display: "grid",
+        //   gridTemplateColumns: "220px 1fr 300px",
+        //   gap: 12,
+        // }}
+        style={{
           flex: 1,
           display: "grid",
           gridTemplateColumns: "220px minmax(0,1fr)",
@@ -295,38 +308,38 @@ function Dashboard() {
           minHeight: 0,
           overflow: "hidden",
         }}
-        >
-          {/* LEFT PANEL */}
-          <DFDevicePanel />
- 
-          {/* CENTER */}
-          <div
-            style={{
-              background: CARD,
-              border: `1px solid ${BORDER}`,
-              borderRadius: 10,
-              overflow: "hidden",
-              display: "flex",
-              minHeight: 0,
-            }}
-          >
-            <MapView mapHeight="100%" isDfIntelligence={true} showOnlyDirectionFinders={true} assets={mapAssets} />
-          </div>
+      >
+        {/* LEFT PANEL */}
+        <DFDevicePanel />
 
- 
-          {/* RIGHT PANEL */}
-          <div style={{ display: "none", flexDirection: "column", gap: 12 }}>
-            <SpectrumChart />
-            <WaterfallChart />
-          </div>
+        {/* CENTER */}
+        <div
+          style={{
+            background: CARD,
+            border: `1px solid ${BORDER}`,
+            borderRadius: 10,
+            overflow: "hidden",
+            display: "flex",
+            minHeight: 0,
+          }}
+        >
+          <MapView mapHeight="100%" isDfIntelligence={true} showOnlyDirectionFinders={true} assets={mapAssets} />
         </div>
- 
-        {/* BOTTOM */}
-        <FrequencyTable />
+
+
+        {/* RIGHT PANEL */}
+        <div style={{ display: "none", flexDirection: "column", gap: 12 }}>
+          <SpectrumChart />
+          <WaterfallChart />
+        </div>
+      </div>
+
+      {/* BOTTOM */}
+      <FrequencyTable />
     </div>
   );
 }
- 
+
 export default function DFIntelligencePage() {
   return (
     <DFProvider>
