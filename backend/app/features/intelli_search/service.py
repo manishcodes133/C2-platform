@@ -226,17 +226,17 @@ class IntelliSearchService:
                         f"{runner_up}.\n\n"
                         f"Would you like a breakdown of the alert types for this camera, or to see the full ranking?"
                     )
-                return "No camera-attributed alerts were found in the C2 platform database for this period."
+                return "No camera-attributed alerts were found for this period."
             if is_camera_query and (total_cameras > 0 or len(assets_models) > 0):
                 cnt = len(assets_models) if len(assets_models) > 0 else total_cameras
                 return (
-                    f"Found {cnt} camera(s) in the C2 platform database. Showing camera records below.\n\n"
+                    f"Found {cnt} camera(s) matching your query.\n\n"
                     f"What would you like to inspect next?"
                 )
             elif is_asset_query and (total_assets > 0 or len(assets_models) > 0):
                 cnt = len(assets_models) if len(assets_models) > 0 else total_assets
                 return (
-                    f"Found {cnt} matching asset(s) in PostgreSQL database. Showing database records below.\n\n"
+                    f"Found {cnt} matching asset(s).\n\n"
                     f"What would you like to inspect next?"
                 )
             elif total_alerts > 0 or len(alerts_models) > 0:
@@ -244,12 +244,12 @@ class IntelliSearchService:
                 crit_cnt = sev_bk.get("CRITICAL", 0)
                 unres_cnt = alerts_summary.get("status_breakdown", {}).get("NEW", 0) + alerts_summary.get("status_breakdown", {}).get("ACTIVE", 0)
                 return (
-                    f"Found {total_alerts} matching alert(s) in PostgreSQL database "
-                    f"({crit_cnt} CRITICAL, {unres_cnt} UNRESOLVED). Showing database records below.\n\n"
+                    f"Found {total_alerts} matching alert(s) "
+                    f"({crit_cnt} CRITICAL, {unres_cnt} UNRESOLVED).\n\n"
                     f"Would you like me to show individual alert details, analyze them by source/camera, or focus on a specific alert?"
                 )
             else:
-                return "I couldn't find matching data for that request in the C2 platform database."
+                return "I couldn't find matching data for that request."
 
         offset = alerts_summary.get("offset", 0)
 
@@ -356,7 +356,7 @@ class IntelliSearchService:
             if not ollama_result["success"]:
                 fallback_msg = _build_fallback_message()
                 if offset >= total_alerts and total_alerts > 0:
-                    fallback_msg = f"Showing alerts {total_alerts} of {total_alerts}. There are no more matching alerts in the database for this query."
+                    fallback_msg = f"Showing alerts {total_alerts} of {total_alerts}. There are no more matching alerts for this query."
                 return ChatResponse(
                     answer=fallback_msg,
                     sources=sources_models,
@@ -376,11 +376,11 @@ class IntelliSearchService:
 
             final_answer = ollama_result["answer"]
             if offset >= total_alerts and total_alerts > 0:
-                final_answer = f"Showing alerts {total_alerts} of {total_alerts}. There are no more matching alerts in the database for this query."
+                final_answer = f"Showing alerts {total_alerts} of {total_alerts}. There are no more matching alerts for this query."
             elif _looks_like_data_dump(final_answer):
                 logger.warning("[INTELL-I] Ollama answer looked like a raw data dump; using deterministic summary instead")
                 final_answer = _build_fallback_message()
-            elif not final_answer or not final_answer.strip() or final_answer.strip() == "I couldn't find matching data for that request in the C2 platform database.":
+            elif not final_answer or not final_answer.strip() or final_answer.strip() == "I couldn't find matching data for that request.":
                 if (assets_models and len(assets_models) > 0) or (alerts_models and len(alerts_models) > 0):
                     final_answer = _build_fallback_message()
 
@@ -404,7 +404,7 @@ class IntelliSearchService:
             logger.exception("[INTELL-I] Error invoking Ollama client: %s", exc)
             fallback_msg = _build_fallback_message()
             if offset >= total_alerts and total_alerts > 0:
-                fallback_msg = f"Showing alerts {total_alerts} of {total_alerts}. There are no more matching alerts in the database for this query."
+                fallback_msg = f"Showing alerts {total_alerts} of {total_alerts}. There are no more matching alerts for this query."
 
             return ChatResponse(
                 answer=fallback_msg,
