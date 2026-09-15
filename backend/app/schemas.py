@@ -74,6 +74,7 @@ class UserUpdate(BaseModel):
     username: str
     email: str
     role_id: int | None = None
+    is_active: bool = True
     is_mobile_user: bool = False
     imei_number: str | None = None
 

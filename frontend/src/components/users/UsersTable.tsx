@@ -248,6 +248,7 @@ type UserRow = {
   username: string;
   email: string;
   role_id?: number | null;
+  is_active?: boolean | null;
   is_mobile_user?: boolean | null;
   imei_number?: string | null;
 };
@@ -268,6 +269,7 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
   const [editingUsername, setEditingUsername] = useState("");
   const [editingEmail, setEditingEmail] = useState("");
   const [editingRoleId, setEditingRoleId] = useState<number | "">("");
+  const [editingIsActive, setEditingIsActive] = useState(true);
   const [editingIsMobileUser, setEditingIsMobileUser] = useState(false);
   const [editingImeiNumber, setEditingImeiNumber] = useState("");
 
@@ -322,6 +324,7 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
     setEditingUsername(u.username);
     setEditingEmail(u.email);
     setEditingRoleId(u.role_id ?? "");
+    setEditingIsActive(u.is_active ?? true);
     setEditingIsMobileUser(Boolean(u.is_mobile_user));
     setEditingImeiNumber(u.imei_number ?? "");
   };
@@ -335,6 +338,7 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
       username: editingUsername,
       email: editingEmail,
       role_id: editingRoleId === "" ? null : Number(editingRoleId),
+      is_active: editingIsActive,
       is_mobile_user: editingIsMobileUser,
       imei_number: editingIsMobileUser ? editingImeiNumber.trim() || null : null,
     });
@@ -379,6 +383,7 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
               <th style={{ padding: 12, textAlign: "left" }}>Username</th>
               <th style={{ padding: 12, textAlign: "left" }}>Email</th>
               <th style={{ padding: 12, textAlign: "left" }}>Role</th>
+              <th style={{ padding: 12, textAlign: "left" }}>Status</th>
               <th style={{ padding: 12, textAlign: "left" }}>Mobile User</th>
               <th style={{ padding: 12, textAlign: "left" }}>IMEI Number</th>
               <th style={{ padding: 12, textAlign: "center" }}>Actions</th>
@@ -445,6 +450,41 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
                     rolesById[u.role_id]
                   ) : (
                     "-"
+                  )}
+                </td>
+
+                {/* STATUS (ACTIVE / INACTIVE) */}
+                <td style={{ padding: 12 }}>
+                  {editingUserId === u.id ? (
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                        cursor: "pointer",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={editingIsActive}
+                        onChange={(e) => setEditingIsActive(e.target.checked)}
+                      />
+                      Active
+                    </label>
+                  ) : (
+                    <span
+                      style={{
+                        padding: "3px 8px",
+                        borderRadius: 999,
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: "#fff",
+                        background: u.is_active === false ? theme.colors.danger : theme.colors.success,
+                      }}
+                    >
+                      {u.is_active === false ? "Inactive" : "Active"}
+                    </span>
                   )}
                 </td>
 
@@ -534,7 +574,7 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
 
             {users.length === 0 && (
               <tr>
-                <td colSpan={6} style={{ padding: 16, textAlign: "center" }}>
+                <td colSpan={7} style={{ padding: 16, textAlign: "center" }}>
                   No users found
                 </td>
               </tr>
