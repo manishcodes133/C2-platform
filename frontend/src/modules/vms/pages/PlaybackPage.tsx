@@ -1356,6 +1356,7 @@ export default function PlaybackPage() {
   const [showBookmarkModal, setShowBookmarkModal] = useState(false);
   const [bookmarkInitialTime, setBookmarkInitialTime] = useState<Date | undefined>(undefined);
   const [currentPlayheadTime, setCurrentPlayheadTime] = useState<Date>(new Date());
+  const currentSpeedRef = useRef<number>(1);
   const { capture: captureSnapshot, snapshot, reset: resetSnapshot } = useSnapshot();
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
@@ -1399,12 +1400,14 @@ export default function PlaybackPage() {
       setPlaybackError(null);
 
       try {
+        const activeSpeed = speed ?? currentSpeedRef.current;
         console.log("[PlaybackPage] Requesting playback:", {
           cameraId: activeCamId,
           start: recording.start,
           end: recording.end,
+          speed: activeSpeed,
         });
-        const { data } = await vmsPlaybackUrl(activeCamId, recording.start, recording.end);
+        const { data } = await vmsPlaybackUrl(activeCamId, recording.start, recording.end, activeSpeed);
         console.log("[PlaybackPage] Playback response:", data);
 
         const recordingWithUrl: RecordingWithPlayback = {
@@ -1530,7 +1533,7 @@ export default function PlaybackPage() {
       loadPlayback({
         ...selectedRecording,
         start: newTime.toISOString(),
-      });
+      }, currentSpeedRef.current);
     },
     [selectedRecording, loadPlayback]
   );
@@ -1538,6 +1541,7 @@ export default function PlaybackPage() {
   const handleSpeedRequested = useCallback(
     (speed: number) => {
       if (!selectedRecording) return;
+      currentSpeedRef.current = speed;
       loadPlayback(selectedRecording, speed);
     },
     [selectedRecording, loadPlayback]
@@ -2060,28 +2064,67 @@ export default function PlaybackPage() {
                     {selectedCamera ? selectedCamera.name : "Playback"}
                   </span>
                   {selectedRecording?.playbackUrl && (
-                    <span
+                    <div
                       style={{
-                        fontSize: 11,
-                        color: theme.colors.textMuted,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
                         paddingLeft: 8,
                         borderLeft: `1px solid ${theme.colors.border}`,
                         marginLeft: 2,
-                        fontFamily: "monospace",
                       }}
                     >
-                      {new Date(selectedRecording.start).toLocaleString([], {
-                        month: "short",
-                        day: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}{" "}
-                      →{" "}
-                      {new Date(selectedRecording.end).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </span>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          color: theme.colors.textMuted,
+                          fontFamily: "monospace",
+                        }}
+                      >
+                        {new Date(selectedRecording.start).toLocaleString([], {
+                          month: "short",
+                          day: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}{" "}
+                        →{" "}
+                        {new Date(selectedRecording.end).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+
+                      {/* Live Playhead Timestamp Badge */}
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          fontSize: 11,
+                          fontWeight: 700,
+                          fontFamily: "monospace",
+                          color: CYAN,
+                          background: CYAN_DIM,
+                          border: `1px solid ${CYAN_BORDER}`,
+                          borderRadius: 4,
+                          padding: "1px 6px",
+                        }}
+                        title="Milestone Recorded Playback Position"
+                      >
+                        <Clock size={11} color={CYAN} />
+                        {currentPlayheadTime.toLocaleDateString([], {
+                          year: "numeric",
+                          month: "2-digit",
+                          day: "2-digit",
+                        })}{" "}
+                        {currentPlayheadTime.toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                          second: "2-digit",
+                          hour12: false,
+                        })}
+                      </span>
+                    </div>
                   )}
                 </div>
 

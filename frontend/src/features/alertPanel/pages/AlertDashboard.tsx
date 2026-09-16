@@ -12,7 +12,6 @@ import RightPanel from "../components/RightPanel";
 import MetricsBar from "../components/MetricsBar";
 import { Alert } from "../types/alert.types";
 import SOCMapView from "../components/SOCMapView";
-import AlertOverviewDashboard from "../pages/AlertOverviewDashboard";
 import DfIntersectionNotificationPopup from "../components/DfIntersectionNotificationPopup";
 
 /* ================= UI THEME ================= */
@@ -306,9 +305,7 @@ export default function AlertDashboard() {
         {/* CONTENT */}
         <div style={{ flex: 1, overflow: "hidden", minHeight: 0, minWidth: 0 }}>
           <DfIntersectionNotificationPopup />
-         
-            <AlertOverviewDashboard />
-          activeTab === "sop" ? (
+          {activeTab === "sop" ? (
             <div
               style={{
                 height: "100%",
@@ -334,8 +331,7 @@ export default function AlertDashboard() {
             </div>
           ) : (
             <SOCMapView alerts={alerts} />
-          )
-          
+          )}
         </div>
       </main>
     </div>

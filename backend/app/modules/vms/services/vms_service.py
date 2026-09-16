@@ -259,6 +259,7 @@ class VMSService:
         start: datetime,
         end: datetime,
         playback_time: Optional[datetime] = None,
+        speed: float = 1.0,
     ) -> Optional[dict]:
         """Get playback URL using direct provider for Milestone or RecordingResolver for i2V.
         """
@@ -267,11 +268,11 @@ class VMSService:
 
         if getattr(provider, "provider_name", "") == "milestone":
             logger.info(
-                "[PLAYBACK] Direct Milestone WebRTC playback session for camera UUID: %s (provider_id: %s)",
-                camera_id, provider_id
+                "[PLAYBACK] Direct Milestone WebRTC playback session for camera UUID: %s (provider_id: %s, speed: %s)",
+                camera_id, provider_id, speed,
             )
             start_time = playback_time or start
-            return await provider.get_playback_url(provider_id, start_time, end)
+            return await provider.get_playback_url(provider_id, start_time, end, speed=speed)
 
         from .recording_resolver import RecordingResolver
 

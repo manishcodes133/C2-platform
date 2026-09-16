@@ -12,7 +12,7 @@
  * - Milestone XProtect as single source of truth (via C2 backend)
  */
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Bookmark,
   X,
@@ -93,38 +93,59 @@ export default function BookmarkModal({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Populate or reset form whenever modal opens or initialData changes
+  const prevIsOpenRef = useRef(false);
+  const prevInitialIdRef = useRef<string | undefined>(undefined);
+
+  // Populate form only when modal opens or when editing a different bookmark
   useEffect(() => {
     if (!isOpen) {
+      prevIsOpenRef.current = false;
+      prevInitialIdRef.current = undefined;
       setError(null);
       setSubmitting(false);
       return;
     }
 
-    const defaultCamId =
-      initialData?.camera_id ||
-      (milestoneCameras.length > 0 ? milestoneCameras[0].id : "");
-    setFormCameraId(defaultCamId);
-    setFormHeader(initialData?.header || "");
-    setFormDescription(initialData?.description || "");
+    const isFirstOpen = !prevIsOpenRef.current;
+    const isDifferentBookmark =
+      Boolean(initialData?.id) && initialData?.id !== prevInitialIdRef.current;
 
-    const trig = initialData?.time_triggered
-      ? new Date(initialData.time_triggered)
-      : new Date();
-    const trigMs = isNaN(trig.getTime()) ? Date.now() : trig.getTime();
+    if (isFirstOpen || isDifferentBookmark) {
+      prevIsOpenRef.current = true;
+      prevInitialIdRef.current = initialData?.id;
 
-    const start = initialData?.time_begin
-      ? new Date(initialData.time_begin)
-      : new Date(trigMs - 15000);
-    const end = initialData?.time_end
-      ? new Date(initialData.time_end)
-      : new Date(trigMs + 15000);
+      const defaultCamId =
+        initialData?.camera_id ||
+        (milestoneCameras.length > 0 ? milestoneCameras[0].id : "");
+      setFormCameraId(defaultCamId);
+      setFormHeader(initialData?.header || "");
+      setFormDescription(initialData?.description || "");
 
-    setFormTriggered(toLocalInput(trig));
-    setFormStart(toLocalInput(start));
-    setFormEnd(toLocalInput(end));
-    setError(null);
-  }, [isOpen, initialData, milestoneCameras]);
+      const trig = initialData?.time_triggered
+        ? new Date(initialData.time_triggered)
+        : new Date();
+      const trigMs = isNaN(trig.getTime()) ? Date.now() : trig.getTime();
+
+      const start = initialData?.time_begin
+        ? new Date(initialData.time_begin)
+        : new Date(trigMs - 15000);
+      const end = initialData?.time_end
+        ? new Date(initialData.time_end)
+        : new Date(trigMs + 15000);
+
+      setFormTriggered(toLocalInput(trig));
+      setFormStart(toLocalInput(start));
+      setFormEnd(toLocalInput(end));
+      setError(null);
+    }
+  }, [isOpen, initialData?.id]);
+
+  // If camera was empty when opening and milestoneCameras load later, set fallback camera without touching title/desc
+  useEffect(() => {
+    if (isOpen && !formCameraId && milestoneCameras.length > 0 && !initialData?.camera_id) {
+      setFormCameraId(milestoneCameras[0].id);
+    }
+  }, [isOpen, formCameraId, milestoneCameras, initialData?.camera_id]);
 
   if (!isOpen) return null;
 

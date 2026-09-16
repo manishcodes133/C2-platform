@@ -84,6 +84,7 @@ export default function CameraTile({
   camera,
   onDoubleClick,
   onOpenPtz,
+  onClosePtz,
   onOpenPlayback,
   onBookmark,
   onSnapshot,
@@ -97,6 +98,7 @@ export default function CameraTile({
   camera: VMSCamera;
   onDoubleClick: () => void;
   onOpenPtz: () => void;
+  onClosePtz?: () => void;
   onOpenPlayback: () => void;
   onBookmark?: (camera: VMSCamera) => void;
   onSnapshot?: (cameraId: string, cameraName: string) => void;
@@ -108,6 +110,18 @@ export default function CameraTile({
   isSelected?: boolean;
 }) {
   const { theme } = useTheme();
+  const favoriteIds = useVmsStore((s) => s.favoriteIds);
+  const toggleFavorite = useVmsStore((s) => s.toggleFavorite);
+  const priorityIds = useVmsStore((s) => s.priorityIds);
+  const manualRecording = useVmsStore((s) => s.manualRecording);
+  const toggleManualRecording = useVmsStore((s) => s.toggleManualRecording);
+  const mutedCameras = useVmsStore((s) => s.mutedCameras);
+  const toggleMute = useVmsStore((s) => s.toggleMute);
+  const streamQuality = useVmsStore((s) => s.streamQuality);
+  const setStreamQuality = useVmsStore((s) => s.setStreamQuality);
+  const ptzCameraId = useVmsStore((s) => s.ptzCameraId);
+  const closePtz = useVmsStore((s) => s.closePtz);
+
   const [hover, setHover] = useState(false);
   const [showQuality, setShowQuality] = useState(false);
   const [streamStatus, setStreamStatus] = useState<WebRTCStatus>("idle");
@@ -122,12 +136,16 @@ export default function CameraTile({
     const handleFullscreenChange = () => {
       const isCurrentlyFullscreen = document.fullscreenElement === tileRef.current;
       setIsFullscreen(isCurrentlyFullscreen);
+      if (!isCurrentlyFullscreen && ptzCameraId === camera.id) {
+        closePtz();
+        onClosePtz?.();
+      }
     };
     document.addEventListener("fullscreenchange", handleFullscreenChange);
     return () => {
       document.removeEventListener("fullscreenchange", handleFullscreenChange);
     };
-  }, []);
+  }, [camera.id, ptzCameraId, closePtz, onClosePtz]);
 
   useEffect(() => {
     if (isSelected && tileRef.current) {
@@ -147,18 +165,6 @@ export default function CameraTile({
       });
     }
   }, []);
-
-  const favoriteIds = useVmsStore((s) => s.favoriteIds);
-  const toggleFavorite = useVmsStore((s) => s.toggleFavorite);
-  const priorityIds = useVmsStore((s) => s.priorityIds);
-  const manualRecording = useVmsStore((s) => s.manualRecording);
-  const toggleManualRecording = useVmsStore((s) => s.toggleManualRecording);
-  const mutedCameras = useVmsStore((s) => s.mutedCameras);
-  const toggleMute = useVmsStore((s) => s.toggleMute);
-  const streamQuality = useVmsStore((s) => s.streamQuality);
-  const setStreamQuality = useVmsStore((s) => s.setStreamQuality);
-  const ptzCameraId = useVmsStore((s) => s.ptzCameraId);
-  const closePtz = useVmsStore((s) => s.closePtz);
 
   const isFavorite = favoriteIds.includes(camera.id);
   const isPriority = priorityIds.includes(camera.id);
@@ -223,7 +229,11 @@ export default function CameraTile({
           ? "1px solid #FFB020"
           : `1px solid ${theme.colors.border}`,
         position: "relative",
-        aspectRatio: isFullscreen ? undefined : "16/9",
+        width: "100%",
+        height: "100%",
+        minHeight: 0,
+        minWidth: 0,
+        boxSizing: "border-box",
         cursor: "pointer",
         boxShadow: isSelected
           ? "0 0 16px rgba(0, 229, 255, 0.6)"
@@ -726,6 +736,7 @@ export default function CameraTile({
               onClick={(e) => {
                 e.stopPropagation();
                 closePtz();
+                onClosePtz?.();
               }}
               style={{
                 background: "transparent",
@@ -740,7 +751,10 @@ export default function CameraTile({
           <div className="vms-scroll" style={{ flex: 1, overflowY: "auto", padding: 12 }}>
             <PTZPanel
               camera={camera}
-              onClose={closePtz}
+              onClose={() => {
+                closePtz();
+                onClosePtz?.();
+              }}
             />
           </div>
         </div>

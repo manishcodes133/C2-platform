@@ -673,6 +673,7 @@ async def get_playback_url(
     camera_id: str,
     start: str = Query(..., description="ISO 8601 start time"),
     end: str = Query(..., description="ISO 8601 end time"),
+    speed: Optional[float] = Query(1.0, description="Playback speed multiplier"),
     service: VMSService = Depends(get_vms_service_dep),
 ):
     """Playback URL for a time range.
@@ -690,11 +691,11 @@ async def get_playback_url(
         end_dt = datetime.fromisoformat(end_clean)
         
         logger.info(
-            "[PLAYBACK][Router] Incoming request: camera=%s, start=%s, end=%s",
-            camera_id, start, end,
+            "[PLAYBACK][Router] Incoming request: camera=%s, start=%s, end=%s, speed=%s",
+            camera_id, start, end, speed,
         )
         
-        result = await service.get_playback_url(camera_id, start_dt, end_dt)
+        result = await service.get_playback_url(camera_id, start_dt, end_dt, speed=speed or 1.0)
         
         logger.info("[PLAYBACK][Router] Service returned result")
         
