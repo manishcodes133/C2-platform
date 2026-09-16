@@ -147,6 +147,8 @@ class DfIntersectionCreateRequest(BaseModel):
     df2: str | None = None
     confidence: float | None = 1.0
     description: str | None = None
+    dfDistances: list[dict] | None = None
+    other: dict | None = None
 
 
 class DecodioConfigUpdate(BaseModel):
