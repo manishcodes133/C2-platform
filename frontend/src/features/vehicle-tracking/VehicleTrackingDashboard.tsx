@@ -10,12 +10,26 @@ import VehicleBottomPanel from "./VehicleBottomPanel";
 import { mapVehicleToAsset, type FilterType } from "./utils";
 import type { AssetRecord } from "../../api/assets";
 
+import {
+  useUserLiveLocations,
+  type LiveUserLocation,
+} from "../../hooks/useUserLiveLocations";
+
 // Refresh the history trail every 5 seconds so new positions appear
 const TRAIL_REFRESH_MS = 5000;
 
 export default function VehicleTrackingDashboard() {
   const { theme } = useTheme();
   const { vehicles, loading, error, lastRefresh } = useVehicleLiveData();
+
+  const {
+    locations,
+    connected,
+  } = useUserLiveLocations();
+
+  console.log("WS CONNECTED:@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@", connected, locations);
+  console.log("USER LOCATIONS:", locations);
+
 
   const [selectedId, setSelectedId]     = useState<string | null>(null);
   const [search, setSearch]             = useState("");
@@ -68,6 +82,32 @@ export default function VehicleTrackingDashboard() {
     () => vehicles.map(mapVehicleToAsset),
     [vehicles],
   );
+
+  const userAssets: AssetRecord[] = useMemo(
+    () =>
+      (Object.values(locations) as LiveUserLocation[]).map((user) => ({
+        id: user.userId,
+        name: `User ${user.userId.slice(0, 8)}`,
+        type: "USER",
+        status:
+          user.trackingStatus === "active"
+            ? "online"
+            : "offline",
+        latitude: user.latitude,
+        longitude: user.longitude,
+        location: {
+          latitude: user.latitude,
+          longitude: user.longitude,
+        },
+        bearing_deg: user.bearing,
+      })),
+    [locations],
+  );
+
+  useEffect(() => {
+  console.log("USER ASSETS FOR MAP!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!:", userAssets);
+}, [userAssets]);
+  
 
   // Debug: verify mapped assets have correct lat/lon
   useEffect(() => {
@@ -128,15 +168,21 @@ export default function VehicleTrackingDashboard() {
           <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
             <div style={{ position: "absolute", inset: 0 }}>
               <MapView
-                assets={vehicleAssets}
+                assets={userAssets}
                 mapHeight="100%"
                 dfBearingLines={historyBearingLines}
                 initialShowAlerts={false}
                 initialShowSignals={false}
               />
               {/* Non-blocking overlay when no vehicles are available */}
-              {vehicles.length === 0 && !loading && (
+              {/* {vehicles.length === 0 && !loading && (
                 <VehicleEmptyOverlay message={error || undefined} theme={theme} />
+              )} */}
+              {Object.keys(locations).length === 0 && !loading && (
+                <VehicleEmptyOverlay
+                  message={error || undefined}
+                  theme={theme}
+                />
               )}
             </div>
           </div>

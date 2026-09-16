@@ -1,5 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from microservices.trackfit.websocket.manager import manager
 from microservices.trackfit.models.location import Location
 from microservices.trackfit.schemas.location import LocationCreate
 
@@ -27,5 +28,19 @@ async def save_location(
 
     await db.commit()
     await db.refresh(location)
+
+    await manager.broadcast({
+        "userId": user_id,
+        "latitude": location.latitude,
+        "longitude": location.longitude,
+        "speed": location.speed,
+        "bearing": location.bearing,
+        "altitude": location.altitude,
+        "batteryLevel": location.battery_level,
+        "isCharging": location.is_charging,
+        "timestamp": location.timestamp.isoformat(),
+        "trackingStatus": location.tracking_status,
+    })
+#    rint(f"Broadcasted location for user {user_id}: {location.latitude}, {location.longitude}")
 
     return location
