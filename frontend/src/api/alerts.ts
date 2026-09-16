@@ -1,6 +1,6 @@
 import api from "./axios";
 
-export default type AlertRecord = {
+export type AlertRecord = {
   timestamp: string | null | undefined;
   id: string;
   asset_id?: string | null;
@@ -18,7 +18,9 @@ export default type AlertRecord = {
 };
 
 export const getAlerts = (status?: string) =>
-  api.get<AlertRecord[]>("/alerts", { params: status ? { status } : undefined });
+  api.get<AlertRecord[]>("/alerts", {
+    params: status ? { status } : undefined,
+  });
 
 export const acknowledgeAlert = (alertId: string, userId: string) =>
   api.post(`/alerts/${alertId}/ack`, { user_id: userId });
