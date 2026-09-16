@@ -99,7 +99,7 @@ export default function DeviceControlCard({
               backgroundColor: "transparent",
               color: theme.colors.textPrimary,
               border: "none",
-              borderRadius: theme.radius.xs,
+              borderRadius: theme.radius.sm,
               cursor: "pointer",
               fontSize: "0.9em",
               textAlign: "left",

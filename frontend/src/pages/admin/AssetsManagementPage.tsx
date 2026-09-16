@@ -1566,8 +1566,9 @@ const handleFlyToLocation = (
     );
 
     setEditVehicleNumber(vehicleProfile?.vehicle_number ?? "");
-    setEditVehicleSubType(vehicleProfile?.vehicle_type ?? asset.type ?? "VEHICLE_PATROL");
-    setEditVehicleManufacturer(vehicleProfile?.manufacturer ?? "");
+setEditVehicleSubType(
+  vehicleProfile?.vehicle_sub_type ?? asset.type ?? "VEHICLE_PATROL"
+);    setEditVehicleManufacturer(vehicleProfile?.manufacturer ?? "");
     setEditVehicleModel(vehicleProfile?.model ?? "");
     setEditVehicleFuelType(vehicleProfile?.fuel_type ?? "");
     setEditVehicleCrew(
@@ -3413,7 +3414,7 @@ const handleFlyToLocation = (
                     )}
                               </div>
 
-                              {assetType !== "CAMERA" && (
+                              { (
                                 <div className="asset-management-modal-location">
                                   {/* <div className="asset-management-modal-location-title">
                                 

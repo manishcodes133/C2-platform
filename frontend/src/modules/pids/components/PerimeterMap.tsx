@@ -196,16 +196,31 @@ export default function PerimeterMap({
     showLabels: true,
   });
 
+  
   // Compute GIS match when an alarm is selected
-  const gisMatch = useMemo(() => {
-    if (focusedAlarm && config?.meta?.is_active) {
-      const device = devices.find(d => d.id === focusedAlarm.device_id);
-      const match = matchAlarmToTopology(focusedAlarm, config, device?.asset_id);
-      console.log(`[ALARM MATCH] Alarm: ${focusedAlarm.id} | Match: ${match.status} | Reason: ${match.message || "Valid Match"}`);
-      return match;
-    }
-    return null;
-  }, [focusedAlarm, config]);
+const gisMatch = useMemo(() => {
+  if (focusedAlarm && config?.meta?.is_active) {
+    const device = devices.find(
+      (d) => d.id === focusedAlarm.device_id
+    );
+
+    const match = matchAlarmToTopology(
+      focusedAlarm,
+      config,
+      device?.asset_id
+    );
+
+    console.log(
+      `[ALARM MATCH] Alarm: ${focusedAlarm.id} | Match: ${match.status} | Reason: ${
+        match.message || "Valid Match"
+      }`
+    );
+
+    return match;
+  }
+
+  return null;
+}, [focusedAlarm, config, devices]);
 
   const highlightedPathId = gisMatch?.path?.id || null;
 
@@ -232,12 +247,12 @@ export default function PerimeterMap({
           <FitToDevices devices={devices} />
         )}
         
-        <FocusOn 
-          device={focusedDevice} 
-          alarm={focusedAlarm} 
-          point={alarmUI.focusedPoint} 
-          config={config}
-        />
+      <FocusOn
+  device={focusedDevice}
+  alarm={focusedAlarm}
+  point={alarmUI.focusedPoint}
+  config={config}
+/>
 
         {/* GIS Base Rendering for PIDS Perimeter */}
         {config && config.meta && config.meta.is_active && (
@@ -247,26 +262,31 @@ export default function PerimeterMap({
               debugOptions={debugOptions} 
               highlightedPathId={highlightedPathId}
             />
-            <PointRenderer 
-              config={config} 
-              debugOptions={debugOptions} 
-              onPointSelect={(point) => {
-                if (alarmUI.focusedPoint?.id === point.id) {
-                  setAlarmUI({ focusedPoint: null });
-                } else {
-                  const plainPoint = {
-                    id: point.id,
-                    latitude: point.latitude,
-                    longitude: point.longitude,
-                    altitude: point.altitude,
-                    pointNumbers: Array.from(point.pointNumbers),
-                    zones: Array.from(point.zones),
-                    pathNames: Array.from(point.pathNames),
-                  };
-                  setAlarmUI({ focusedPoint: plainPoint, focusedAlarmId: null });
-                }
-              }} 
-            />
+           <PointRenderer
+  config={config}
+  debugOptions={debugOptions}
+  onPointSelect={(point) => {
+    if (alarmUI.focusedPoint?.id === point.id) {
+      setAlarmUI({ focusedPoint: null });
+    } else {
+    const plainPoint = {
+  id: point.id,
+  latitude: point.latitude,
+  longitude: point.longitude,
+  altitude: point.altitude,
+  pointNumbers: new Set(point.pointNumbers),
+  zones: Array.from(point.zones),
+  pathNames: Array.from(point.pathNames),
+  connectedPathCount: point.connectedPathCount,
+};
+
+      setAlarmUI({
+        focusedPoint: plainPoint,
+        focusedAlarmId: null,
+      });
+    }
+  }}
+/>
             <ZoneLabelRenderer config={config} debugOptions={debugOptions} />
           </>
         )}

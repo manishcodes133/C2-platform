@@ -37,8 +37,11 @@ export default function CameraListPanel({
     const q = search.toLowerCase().trim();
     return cameras.filter((c) => {
       if (groupFilter !== "all" && c.group_id !== groupFilter) return false;
-      if (q && !c.name.toLowerCase().includes(q) && !c.location.toLowerCase().includes(q))
-        return false;
+if (
+  q &&
+  !c.name.toLowerCase().includes(q) &&
+  !(c.location ?? "").toLowerCase().includes(q)
+)        return false;
       return true;
     });
   }, [cameras, search, groupFilter]);

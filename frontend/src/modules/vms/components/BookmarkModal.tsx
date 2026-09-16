@@ -382,11 +382,11 @@ export default function BookmarkModal({
                 {milestoneCameras.length === 0 && (
                   <option value="">No Milestone cameras available</option>
                 )}
-                {milestoneCameras.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} {c.group ? `(${c.group})` : ""}
-                  </option>
-                ))}
+              {milestoneCameras.map((c) => (
+  <option key={c.id} value={c.id}>
+    {c.name}
+  </option>
+))}
               </select>
               <Camera
                 size={14}

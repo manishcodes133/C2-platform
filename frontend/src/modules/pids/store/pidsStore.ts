@@ -17,14 +17,15 @@ import type {
   PIDSRecentHistoryEvent,
 } from "../api";
 
-export interface FocusedPoint {
+interface FocusedPoint {
   id: string;
   latitude: number;
   longitude: number;
   altitude: number;
-  pointNumbers: number[];
+  pointNumbers: Set<number>;
   zones: number[];
   pathNames: string[];
+  connectedPathCount: number;
 }
 
 export interface AlarmUIState {
@@ -37,6 +38,7 @@ export interface PIDSState {
   // Selection
   selectedDeviceId: string | null;
   setSelectedDeviceId: (id: string | null) => void;
+
   selectedPidsAssetIds: string[];
   setSelectedPidsAssetIds: (ids: string[]) => void;
 
@@ -52,6 +54,7 @@ export interface PIDSState {
   liveAlarms: PIDSAlarm[];
   setLiveAlarms: (alarms: PIDSAlarm[]) => void;
   pushLiveAlarm: (alarm: PIDSAlarm) => void;
+  markAlarmAcknowledged: (alarmId: string) => void;
   markAlarmCleared: (alarmId: string) => void;
 
   // Timeline
@@ -83,64 +86,173 @@ const DEFAULT_FILTERS: PIDSAlarmFilters = {
 export const usePIDSStore = create<PIDSState>()(
   persist(
     (set) => ({
+      // ---------------------------------------------------------
+      // Selection
+      // ---------------------------------------------------------
       selectedDeviceId: null,
-      setSelectedDeviceId: (id) => set({ selectedDeviceId: id }),
-      selectedPidsAssetIds: [],
-      setSelectedPidsAssetIds: (ids) => set({ selectedPidsAssetIds: ids }),
 
+      setSelectedDeviceId: (id) =>
+        set({
+          selectedDeviceId: id,
+        }),
+
+      selectedPidsAssetIds: [],
+
+      setSelectedPidsAssetIds: (ids) =>
+        set({
+          selectedPidsAssetIds: ids,
+        }),
+
+      // ---------------------------------------------------------
+      // Alarm UI State
+      // ---------------------------------------------------------
       alarmUI: {
         focusedAlarmId: null,
         focusedPoint: null,
         showAllAlarms: false,
       },
+
       setAlarmUI: (patch) =>
-        set((s) => ({ alarmUI: { ...s.alarmUI, ...patch } })),
+        set((s) => ({
+          alarmUI: {
+            ...s.alarmUI,
+            ...patch,
+          },
+        })),
 
+      // ---------------------------------------------------------
+      // Map Controls
+      // ---------------------------------------------------------
       mapResetTrigger: 0,
-      triggerMapReset: () => set((s) => ({ mapResetTrigger: s.mapResetTrigger + 1 })),
 
+      triggerMapReset: () =>
+        set((s) => ({
+          mapResetTrigger: s.mapResetTrigger + 1,
+        })),
+
+      // ---------------------------------------------------------
+      // Live Feed
+      // ---------------------------------------------------------
       liveAlarms: [],
-      setLiveAlarms: (alarms) => set({ liveAlarms: alarms }),
+
+      setLiveAlarms: (alarms) =>
+        set({
+          liveAlarms: alarms,
+        }),
+
       pushLiveAlarm: (alarm) =>
         set((s) => {
-          const others = s.liveAlarms.filter((a) => a.id !== alarm.id);
-          return { liveAlarms: [alarm, ...others].slice(0, 200) };
+          const others = s.liveAlarms.filter(
+            (a) => a.id !== alarm.id,
+          );
+
+          return {
+            liveAlarms: [alarm, ...others].slice(0, 200),
+          };
         }),
-      markAlarmCleared: (alarmId) =>
+
+      markAlarmAcknowledged: (alarmId) =>
         set((s) => ({
           liveAlarms: s.liveAlarms.map((a) =>
             a.id === alarmId
-              ? { ...a, status: "CLEARED", cleared_at: new Date().toISOString() }
+              ? {
+                  ...a,
+                  status: "ACKNOWLEDGED",
+                }
               : a,
           ),
         })),
 
+      markAlarmCleared: (alarmId) =>
+        set((s) => ({
+          liveAlarms: s.liveAlarms.map((a) =>
+            a.id === alarmId
+              ? {
+                  ...a,
+                  status: "CLEARED",
+                  cleared_at: new Date().toISOString(),
+                }
+              : a,
+          ),
+        })),
+
+      // ---------------------------------------------------------
+      // Timeline
+      // ---------------------------------------------------------
       timelineEvents: [],
-      setTimelineEvents: (events) => set({ timelineEvents: events }),
+
+      setTimelineEvents: (events) =>
+        set({
+          timelineEvents: events,
+        }),
+
       pushTimelineEvent: (event) =>
         set((s) => {
           // Deduplicate by ID
-          if (s.timelineEvents.some((e) => e.id === event.id)) return s;
+          if (
+            s.timelineEvents.some(
+              (e) => e.id === event.id,
+            )
+          ) {
+            return s;
+          }
+
           const next = [event, ...s.timelineEvents].sort(
-            (a, b) => new Date(b.at).getTime() - new Date(a.at).getTime()
+            (a, b) =>
+              new Date(b.at).getTime() -
+              new Date(a.at).getTime(),
           );
-          return { timelineEvents: next.slice(0, 100) };
+
+          return {
+            timelineEvents: next.slice(0, 100),
+          };
         }),
 
+      // ---------------------------------------------------------
+      // Alarm Filters
+      // ---------------------------------------------------------
       alarmFilters: DEFAULT_FILTERS,
-      setAlarmFilters: (patch) =>
-        set((s) => ({ alarmFilters: { ...s.alarmFilters, ...patch } })),
-      resetAlarmFilters: () => set({ alarmFilters: DEFAULT_FILTERS }),
 
+      setAlarmFilters: (patch) =>
+        set((s) => ({
+          alarmFilters: {
+            ...s.alarmFilters,
+            ...patch,
+          },
+        })),
+
+      resetAlarmFilters: () =>
+        set({
+          alarmFilters: DEFAULT_FILTERS,
+        }),
+
+      // ---------------------------------------------------------
+      // Device Page Filters
+      // ---------------------------------------------------------
       deviceSearch: "",
+
       deviceFamily: null,
+
       deviceStatus: null,
-      setDeviceSearch: (v) => set({ deviceSearch: v }),
-      setDeviceFamily: (v) => set({ deviceFamily: v }),
-      setDeviceStatus: (v) => set({ deviceStatus: v }),
+
+      setDeviceSearch: (v) =>
+        set({
+          deviceSearch: v,
+        }),
+
+      setDeviceFamily: (v) =>
+        set({
+          deviceFamily: v,
+        }),
+
+      setDeviceStatus: (v) =>
+        set({
+          deviceStatus: v,
+        }),
     }),
     {
       name: "pids-store",
+
       partialize: (state) => ({
         alarmFilters: state.alarmFilters,
         deviceSearch: state.deviceSearch,

@@ -8,6 +8,17 @@ import axios from "../../api/axios";
 
 // ─── Domain types ────────────────────────────────────────────────────────────
 
+export interface PIDSAlarmFilters {
+  severity?: string;
+  status?: string;
+  category?: string;
+  search?: string;
+  asset_id?: string;
+  zone_id?: string;
+  start_time?: string;
+  end_time?: string;
+}
+
 export type PIDSHealthStatus =
   | "healthy"
   | "warning"
@@ -36,6 +47,8 @@ export interface PIDSDevice {
   diag_alarm_count: number;
   sensor_alarm_count: number;
   control_point_count: number;
+
+  asset_id?: string;
 }
 
 export interface PIDSDeviceDetail extends PIDSDevice {
@@ -342,6 +355,7 @@ export interface PIDSMapPathRead {
 
 export interface PIDSMapZoneRead {
   id: string;
+  asset_id?: string;
   zone_number: number;
   name: string;
   total_length_m: number;
@@ -369,6 +383,7 @@ export interface PIDSZoneUploadMetaListRead {
   filename: string | null;
   status: string;
   is_active: boolean;
+  parse_logs?: string[];
 }
 
 export interface MapConfigSummary {
