@@ -278,11 +278,15 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
           let parsed: any;
           try { parsed = JSON.parse(line); } catch { return; }
 
-          // Support wrapped format: { data: {...} } or flat format
+          // Support wrapped format: { type: "df_reading", data: {...} } or flat format
           const det = parsed.data ?? parsed;
 
-          // Skip non-RF messages (e.g. tcp_alert type)
-          if (det.type && det.type !== "rf" && !det.system_id && !det.source_node) return;
+          // Skip keepalive / heartbeat frames
+          if (parsed.type === "ping" || parsed.type === "pong" || parsed.type === "connected") return;
+          // Skip anti-drone demo rf_update frames (they carry signals[], not DF data)
+          if (parsed.type === "rf_update") return;
+          // Skip any message with no identifiable DF source
+          if (!det.system_id && !det.source_node && !det.network_node_id) return;
 
           // ── Safe extraction with canonical asset name mapping ──────────
           const rawSid = String(det.system_id ?? det.source_node ?? "UNKNOWN");
@@ -302,8 +306,12 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
             systemNameMapRef.current[sid] = sid;
           }
 
-          const freq = Number(det.freq ?? det.frequency_hz ?? NaN);
-          const power = Number(det.power ?? det.power_dbm ?? NaN);
+          // freq: GNU Radio sends Hz (e.g. 136000000.0), convert to MHz if > 100000
+          const rawFreq = Number(det.freq ?? det.frequency_hz ?? NaN);
+          const freq = !isNaN(rawFreq) && rawFreq > 100000 ? rawFreq / 1e6 : rawFreq;
+          // power: GNU Radio often sends null — treat null/missing as 0 (not required)
+          const powerRaw = det.power ?? det.power_dbm;
+          const power = (powerRaw !== null && powerRaw !== undefined) ? Number(powerRaw) : 0;
           const snr = Number(det.snr ?? 0);
           const lat = Number(det.lat ?? det.latitude ?? 0);
           const lon = Number(det.lon ?? det.longitude ?? 0);
@@ -311,14 +319,16 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
           const doaRaw = det.DOA ?? det.doa ?? det.doa_azimuth_deg ?? det.doa_deg;
           const doa = (doaRaw !== undefined && doaRaw !== null) ? Number(doaRaw) : NaN;
 
-          const bw = det.bw !== undefined ? Number(det.bw) : undefined;
+          // bw: also convert Hz → MHz if > 100000
+          const rawBw = det.bw !== undefined ? Number(det.bw) : undefined;
+          const bw = rawBw !== undefined ? (!isNaN(rawBw) && rawBw > 100000 ? rawBw / 1e6 : rawBw) : undefined;
           const duration = det.duration !== undefined ? Number(det.duration) : undefined;
           const doa_avg = det.doa_avg !== undefined ? Number(det.doa_avg) : undefined;
           const doa_std = det.doa_std !== undefined ? Number(det.doa_std) : undefined;
           const peak = det.peak !== undefined ? Number(det.peak) : undefined;
 
-          // ── Validation — skip records missing signal data ──────────
-          if (isNaN(freq) || isNaN(power)) {
+          // ── Validation — only require a valid frequency ────────────
+          if (isNaN(freq)) {
             return;
           }
 

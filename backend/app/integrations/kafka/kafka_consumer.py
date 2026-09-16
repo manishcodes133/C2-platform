@@ -227,20 +227,45 @@ async def kafka_listener():
                     "type": "df_reading",
                     "data": result
                 })
-
-            # print("reeee", result)
-
-            update_station(result)
-            triangulation_result = triangulate()
-            print("TRIANGULATION RESULT:", triangulation_result)
-
-            if triangulation_result:
+            else:
+                # No matching DF profile found — broadcast raw data as fallback
+                # so the frontend can still display live DoA readings.
+                fallback = {
+                    "id": data.get("id", ""),
+                    "system_id": data.get("system_id") or data.get("network_node_id", "UNKNOWN"),
+                    "network_node_id": data.get("network_node_id"),
+                    "lat": data.get("latitude"),
+                    "lon": data.get("longitude"),
+                    "DOA": data.get("doa"),
+                    "power": data.get("power"),
+                    "timestamp": data.get("timestamp", ""),
+                    "freq": data.get("freq"),
+                    "snr": data.get("snr"),
+                    "status": data.get("status"),
+                    "bw": data.get("bw"),
+                    "duration": data.get("duration"),
+                    "doa_avg": data.get("doa_avg"),
+                    "doa_std": data.get("doa_std"),
+                    "peak": data.get("peak"),
+                }
                 await manager.broadcast({
-                    "type": "triangulation",
-                    "data": triangulation_result
+                    "type": "df_reading",
+                    "data": fallback
                 })
-                print("[DF KAFKA] Triangulation sent:", triangulation_result)
-                create_triangulation_alert(triangulation_result)
+                print("[DF KAFKA] No profile found — broadcasting raw fallback for system:", fallback["system_id"])
+
+            if result:
+                update_station(result)
+                triangulation_result = triangulate()
+                print("TRIANGULATION RESULT:", triangulation_result)
+
+                if triangulation_result:
+                    await manager.broadcast({
+                        "type": "triangulation",
+                        "data": triangulation_result
+                    })
+                    print("[DF KAFKA] Triangulation sent:", triangulation_result)
+                    create_triangulation_alert(triangulation_result)
 
     except Exception as e:
         print(f"[KAFKA] Consumer error: {e}")
