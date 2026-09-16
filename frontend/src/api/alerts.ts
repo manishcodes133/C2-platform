@@ -1,6 +1,7 @@
 import api from "./axios";
 
-export type AlertRecord = {
+export default type AlertRecord = {
+  timestamp: string | null | undefined;
   id: string;
   asset_id?: string | null;
   alert_name?: string | null;

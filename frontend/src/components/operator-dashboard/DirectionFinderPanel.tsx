@@ -14,7 +14,6 @@ import type { AssetRecord } from "../../api/assets";
 import type { TriangulationResult } from "../../api/rf";
 import type { SmsDetectionRecord } from "../../api/operatorDashboard";
 
-import { useDFContext } from "../context/DFContext";
 
 type DirectionFinderPanelProps = {
   directionFinderAssets: AssetRecord[];
