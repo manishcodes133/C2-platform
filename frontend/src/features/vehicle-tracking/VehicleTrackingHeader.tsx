@@ -49,7 +49,7 @@ export default memo(function VehicleTrackingHeader({ vehicles, lastRefresh, load
         </div>
         <div>
           <div style={{ fontSize: 14, fontWeight: 700, color: theme.colors.textPrimary, letterSpacing: 0.5 }}>
-            VEHICLE TRACKING COMMAND
+            TRACKING CONTROL
           </div>
           <div style={{ fontSize: 10, color: theme.colors.textMuted }}>
             Live Tactical Fleet Monitor

@@ -298,7 +298,7 @@ export default function Sidebar({
             {navItem("/vms", "Video Management", Radio)}
             {navItem("/cellular/interception", "Cellular Interception", Signal)}
             {navItem("/operator/df-intelligence", "DF Intelligence", Antenna)}
-            {navItem("/operator/vehicle-tracking", "Vehicle Tracking", Truck)}
+            {navItem("/operator/vehicle-tracking", "Tracking Control", Truck)}
             {navItem("/operator/radar", "Radar", ScanLine)}
             {navItem("/operator/jammer", "Jammer", Crosshair)}
 
