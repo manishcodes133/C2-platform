@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useCallback } from "react";
 import {
   MapContainer,
-  TileLayer,
   Polygon,
   Tooltip,
   useMap,
@@ -13,8 +12,6 @@ import {
   Building2,
   RefreshCw,
   Layers,
-  Map as MapIcon,
-  Maximize2,
   Cpu,
   CheckCircle2,
   AlertCircle,
@@ -25,6 +22,9 @@ import {
   MapBuildingItem,
 } from "../../api/accessControl";
 import BuildingFloorsModal from "./BuildingFloorsModal";
+import { BaseMapLayer } from "../BaseMapLayer";
+import { BaseMapSelector } from "../BaseMapSelector";
+import { useTheme } from "../../context/ThemeContext";
 
 // Helper component to adjust map bounds when buildings load
 function FitBounds({ buildings }: { buildings: MapBuildingItem[] }) {
@@ -54,11 +54,13 @@ function FitBounds({ buildings }: { buildings: MapBuildingItem[] }) {
 }
 
 export const MapView: React.FC = () => {
+  const { mode } = useTheme();
+  const isDark = mode === "dark";
   const [buildings, setBuildings] = useState<MapBuildingItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedBuilding, setSelectedBuilding] = useState<MapBuildingItem | null>(null);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
-  const [mapType, setMapType] = useState<"osm" | "satellite">("satellite");
+  const [baseMapId, setBaseMapId] = useState<string>("google-sat");
 
   const loadData = useCallback(async (isSilent = false) => {
     try {
@@ -135,7 +137,7 @@ export const MapView: React.FC = () => {
         minHeight: "600px",
         borderRadius: "12px",
         overflow: "hidden",
-        backgroundColor: "#111827",
+        backgroundColor: isDark ? "#111827" : "#f1f5f9",
         display: "flex",
         flexDirection: "column",
       }}
@@ -161,22 +163,22 @@ export const MapView: React.FC = () => {
             display: "flex",
             alignItems: "center",
             gap: "12px",
-            backgroundColor: "rgba(17, 24, 39, 0.88)",
+            backgroundColor: isDark ? "rgba(17, 24, 39, 0.88)" : "rgba(255, 255, 255, 0.92)",
             backdropFilter: "blur(8px)",
-            border: "1px solid rgba(55, 65, 81, 0.8)",
+            border: isDark ? "1px solid rgba(55, 65, 81, 0.8)" : "1px solid rgba(203, 213, 225, 0.9)",
             padding: "8px 16px",
             borderRadius: "10px",
-            boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.4)",
+            boxShadow: isDark ? "0 10px 25px -5px rgba(0, 0, 0, 0.4)" : "0 10px 25px -5px rgba(15, 23, 42, 0.15)",
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <Building2 size={18} color="#60a5fa" />
-            <span style={{ fontWeight: 600, fontSize: "14px", color: "#f9fafb" }}>
+            <span style={{ fontWeight: 600, fontSize: "14px", color: isDark ? "#f9fafb" : "#0f172a" }}>
               Building Boundaries & Floors
             </span>
           </div>
-          <span style={{ color: "#4b5563" }}>|</span>
-          <span style={{ fontSize: "12px", color: "#9ca3af" }}>
+          <span style={{ color: isDark ? "#4b5563" : "#cbd5e1" }}>|</span>
+          <span style={{ fontSize: "12px", color: isDark ? "#9ca3af" : "#64748b" }}>
             {buildings.length} {buildings.length === 1 ? "Building" : "Buildings"}
           </span>
         </div>
@@ -190,70 +192,19 @@ export const MapView: React.FC = () => {
             gap: "8px",
           }}
         >
-          {/* Map Layer Toggle */}
-          <div
-            style={{
-              display: "flex",
-              backgroundColor: "rgba(17, 24, 39, 0.88)",
-              backdropFilter: "blur(8px)",
-              border: "1px solid rgba(55, 65, 81, 0.8)",
-              borderRadius: "8px",
-              padding: "2px",
-              boxShadow: "0 4px 12px rgba(0, 0, 0, 0.3)",
-            }}
-          >
-            <button
-              onClick={() => setMapType("satellite")}
-              style={{
-                padding: "6px 12px",
-                border: "none",
-                borderRadius: "6px",
-                backgroundColor: mapType === "satellite" ? "#2563eb" : "transparent",
-                color: mapType === "satellite" ? "#ffffff" : "#9ca3af",
-                fontSize: "12px",
-                fontWeight: 500,
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                gap: "5px",
-                transition: "all 0.15s ease",
-              }}
-              title="Satellite imagery"
-            >
-              <Maximize2 size={13} /> Satellite
-            </button>
-            <button
-              onClick={() => setMapType("osm")}
-              style={{
-                padding: "6px 12px",
-                border: "none",
-                borderRadius: "6px",
-                backgroundColor: mapType === "osm" ? "#2563eb" : "transparent",
-                color: mapType === "osm" ? "#ffffff" : "#9ca3af",
-                fontSize: "12px",
-                fontWeight: 500,
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                gap: "5px",
-                transition: "all 0.15s ease",
-              }}
-              title="Street map"
-            >
-              <MapIcon size={13} /> Streets
-            </button>
-          </div>
+          {/* Base Map Selector — same tile-source catalog as the Operator Map */}
+          <BaseMapSelector baseMapId={baseMapId} onChange={setBaseMapId} isDark={isDark} />
 
           {/* Refresh Button */}
           <button
             onClick={() => loadData()}
             disabled={loading}
             style={{
-              backgroundColor: "rgba(17, 24, 39, 0.88)",
+              backgroundColor: isDark ? "rgba(17, 24, 39, 0.88)" : "rgba(255, 255, 255, 0.92)",
               backdropFilter: "blur(8px)",
-              border: "1px solid rgba(55, 65, 81, 0.8)",
+              border: isDark ? "1px solid rgba(55, 65, 81, 0.8)" : "1px solid rgba(203, 213, 225, 0.9)",
               borderRadius: "8px",
-              color: "#f3f4f6",
+              color: isDark ? "#f3f4f6" : "#1e293b",
               padding: "7px 12px",
               fontSize: "12px",
               fontWeight: 500,
@@ -261,7 +212,7 @@ export const MapView: React.FC = () => {
               alignItems: "center",
               gap: "6px",
               cursor: loading ? "not-allowed" : "pointer",
-              boxShadow: "0 4px 12px rgba(0, 0, 0, 0.3)",
+              boxShadow: isDark ? "0 4px 12px rgba(0, 0, 0, 0.3)" : "0 4px 12px rgba(15, 23, 42, 0.12)",
             }}
             title="Refresh buildings"
           >
@@ -278,20 +229,20 @@ export const MapView: React.FC = () => {
           bottom: "20px",
           left: "20px",
           zIndex: 1000,
-          backgroundColor: "rgba(17, 24, 39, 0.9)",
+          backgroundColor: isDark ? "rgba(17, 24, 39, 0.9)" : "rgba(255, 255, 255, 0.94)",
           backdropFilter: "blur(8px)",
-          border: "1px solid rgba(55, 65, 81, 0.8)",
+          border: isDark ? "1px solid rgba(55, 65, 81, 0.8)" : "1px solid rgba(203, 213, 225, 0.9)",
           padding: "10px 14px",
           borderRadius: "10px",
-          boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.5)",
+          boxShadow: isDark ? "0 10px 25px -5px rgba(0, 0, 0, 0.5)" : "0 10px 25px -5px rgba(15, 23, 42, 0.15)",
           display: "flex",
           flexDirection: "column",
           gap: "6px",
           fontSize: "12px",
-          color: "#e5e7eb",
+          color: isDark ? "#e5e7eb" : "#1e293b",
         }}
       >
-        <div style={{ fontWeight: 600, fontSize: "11px", color: "#9ca3af", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "2px" }}>
+        <div style={{ fontWeight: 600, fontSize: "11px", color: isDark ? "#9ca3af" : "#64748b", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "2px" }}>
           Building Status
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -313,21 +264,9 @@ export const MapView: React.FC = () => {
         <MapContainer
           center={defaultCenter}
           zoom={16}
-          style={{ width: "100%", height: "100%", background: "#0b0f19" }}
+          style={{ width: "100%", height: "100%", background: isDark ? "#0b0f19" : "#e2e8f0" }}
         >
-          {mapType === "satellite" ? (
-            <TileLayer
-              attribution='&copy; <a href="https://www.esri.com/">Esri</a>'
-              url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-              maxZoom={19}
-            />
-          ) : (
-            <TileLayer
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              maxZoom={19}
-            />
-          )}
+          <BaseMapLayer baseMapId={baseMapId} mode={isDark ? "dark" : "light"} />
 
           {/* Fit map bounds to loaded buildings */}
           <FitBounds buildings={buildings} />
@@ -386,19 +325,19 @@ export const MapView: React.FC = () => {
                   <div
                     style={{
                       padding: "8px 10px",
-                      backgroundColor: "#111827",
+                      backgroundColor: isDark ? "#111827" : "#ffffff",
                       borderRadius: "8px",
                       border: `1px solid ${colorMeta.stroke}`,
-                      color: "#f3f4f6",
+                      color: isDark ? "#f3f4f6" : "#1e293b",
                       minWidth: "160px",
-                      boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.5)",
+                      boxShadow: isDark ? "0 10px 15px -3px rgba(0, 0, 0, 0.5)" : "0 10px 15px -3px rgba(15, 23, 42, 0.2)",
                     }}
                   >
                     <div
                       style={{
                         fontWeight: 600,
                         fontSize: "13px",
-                        color: "#ffffff",
+                        color: isDark ? "#ffffff" : "#0f172a",
                         marginBottom: "4px",
                       }}
                     >
@@ -410,7 +349,7 @@ export const MapView: React.FC = () => {
                         alignItems: "center",
                         gap: "6px",
                         fontSize: "11px",
-                        color: "#9ca3af",
+                        color: isDark ? "#9ca3af" : "#64748b",
                         marginBottom: "4px",
                       }}
                     >

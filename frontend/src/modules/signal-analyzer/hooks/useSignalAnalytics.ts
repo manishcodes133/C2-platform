@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { DetectedSignal } from "../types/signalAnalyzer.types";
+import type { DetectedSignal, DecodioCarrier } from "../types/signalAnalyzer.types";
 
 // ---------------------------------------------------------------------------
 // Return types
@@ -13,7 +13,7 @@ export interface BandUtilizationItem {
 export interface TopFrequencyItem {
   frequency: string;
   band: string;
-  usage: string;
+  usage?: string;
   detections: number;
   lastSeen: string;
 }
@@ -23,6 +23,7 @@ export interface ClassificationItem {
   count: number;
   pct: number;
   color: string;
+  carriers?: DecodioCarrier[];
 }
 
 export interface IncidentItem {

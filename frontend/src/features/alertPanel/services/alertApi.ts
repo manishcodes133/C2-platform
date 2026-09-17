@@ -403,6 +403,7 @@ export type DfIntersectionPayload = {
   df2?: string;
   confidence?: number;
   description?: string;
+  dfDistances?: { name: string; distanceKm: number }[];
 };
 
 export const postDfIntersectionAlert = async (payload: DfIntersectionPayload): Promise<any> => {

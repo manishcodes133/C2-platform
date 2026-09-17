@@ -74,6 +74,7 @@ class UserUpdate(BaseModel):
     username: str
     email: str
     role_id: int | None = None
+    is_active: bool = True
     is_mobile_user: bool = False
     imei_number: str | None = None
 
@@ -146,6 +147,8 @@ class DfIntersectionCreateRequest(BaseModel):
     df2: str | None = None
     confidence: float | None = 1.0
     description: str | None = None
+    dfDistances: list[dict] | None = None
+    other: dict | None = None
 
 
 class DecodioConfigUpdate(BaseModel):

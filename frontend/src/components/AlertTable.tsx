@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { acknowledgeAlert, clearAlert, getAlerts, type AlertRecord } from "../api/alerts";
+import { acknowledgeAlert, clearAlert, getAlerts, progressAlert, type AlertRecord } from "../api/alerts";
 import { getAssets } from "../api/assets";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
