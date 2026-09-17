@@ -26,17 +26,6 @@ export default function BandUtilizationPanel({ data }: Props) {
         >
           Band Utilization
         </span>
-        <span
-          style={{
-            fontSize: "11px",
-            color: theme.colors.textSecondary,
-            marginLeft: 6,
-            fontWeight: 500,
-            fontFamily: theme.typography.fontFamily,
-          }}
-        >
-          (Last 24 Hours)
-        </span>
       </div>
 
       {/* Bars */}

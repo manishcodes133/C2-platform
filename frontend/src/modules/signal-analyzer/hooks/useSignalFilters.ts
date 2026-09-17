@@ -59,7 +59,7 @@ const createDefaultFilters = (): SignalFilters => {
     protocols: [...DEFAULT_PROTOCOLS],
     startTime: getDateTimeLocalString(oneHourAgo),
     endTime: getDateTimeLocalString(now),
-    signalStrength: -60,
+    signalStrength: -120,
     modulation: "All",
     location: LOCATION_OPTIONS[0],
   };
@@ -134,7 +134,6 @@ export default function useSignalFilters() {
         minFrequencyMhz: min,
         maxFrequencyMhz: max,
       };
-      setTimeout(() => setAppliedFilters(next), 0);
       return next;
     });
   }, []);
