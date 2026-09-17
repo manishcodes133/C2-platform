@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID
 
@@ -275,25 +275,38 @@ class RecordingResolver:
         """Parse raw provider chunks and filter for those overlapping the range."""
         chunks: list[RecordingChunk] = []
 
+        def _to_utc(dt: datetime) -> datetime:
+            if dt.tzinfo is None:
+                return dt.replace(tzinfo=timezone.utc)
+            return dt.astimezone(timezone.utc)
+
+        norm_start = _to_utc(start) if isinstance(start, datetime) else start
+        norm_end = _to_utc(end) if isinstance(end, datetime) else end
+
         for raw in raw_chunks:
             try:
-                chunk_start_str = raw.get("start", "")
-                chunk_end_str = raw.get("end", "")
+                chunk_start_val = raw.get("start", "")
+                chunk_end_val = raw.get("end", "")
 
                 # Parse dates
-                if isinstance(chunk_start_str, datetime):
-                    chunk_start = chunk_start_str
+                if isinstance(chunk_start_val, datetime):
+                    chunk_start = chunk_start_val
                 else:
-                    chunk_start = datetime.fromisoformat(str(chunk_start_str))
+                    s_clean = str(chunk_start_val).replace("Z", "+00:00")
+                    chunk_start = datetime.fromisoformat(s_clean)
 
-                if isinstance(chunk_end_str, datetime):
-                    chunk_end = chunk_end_str
+                if isinstance(chunk_end_val, datetime):
+                    chunk_end = chunk_end_val
                 else:
-                    chunk_end = datetime.fromisoformat(str(chunk_end_str))
+                    e_clean = str(chunk_end_val).replace("Z", "+00:00")
+                    chunk_end = datetime.fromisoformat(e_clean)
+
+                chunk_start_utc = _to_utc(chunk_start)
+                chunk_end_utc = _to_utc(chunk_end)
 
                 # Check overlap: chunk overlaps [start, end] if
-                # chunk_start < end AND chunk_end > start
-                if chunk_start < end and chunk_end > start:
+                # chunk_start <= end AND chunk_end >= start
+                if chunk_start_utc <= norm_end and chunk_end_utc >= norm_start:
                     chunks.append(RecordingChunk(
                         id=raw.get("id", f"{camera_id}_{chunk_start.timestamp()}"),
                         camera_id=camera_id,
@@ -309,5 +322,16 @@ class RecordingResolver:
                     "[RecordingResolver] Skipping unparseable chunk: %r (%s)",
                     raw, e,
                 )
+
+        # Fallback for providers (like i2V) that return synthetic range chunk or when raw_chunks were returned
+        if not chunks and raw_chunks:
+            logger.info("[RecordingResolver] Using fallback synthetic chunk for camera=%s", camera_id)
+            chunks.append(RecordingChunk(
+                id=f"{camera_id}_{start.timestamp()}_{end.timestamp()}",
+                camera_id=camera_id,
+                start=start,
+                end=end,
+                has_motion=True,
+            ))
 
         return chunks
