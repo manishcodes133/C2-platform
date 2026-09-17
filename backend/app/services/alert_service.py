@@ -506,7 +506,17 @@ async def create_crfs_event_alert(db: AsyncSession, event):
         ),
     )
 
-
+async def create_electric_fence_alert(db: AsyncSession, asset_id, asset_name: str, latitude: float | None, longitude: float | None):
+    return await create_module_alert(
+        db=db,
+        alert_name="Electric Fence Intrusion",
+        alert_type="ELECTRIC_FENCE",
+        severity="CRITICAL",
+        description=f"Intrusion detected on fence line | device={asset_name}",
+        latitude=latitude,
+        longitude=longitude,
+        asset_id=asset_id,
+    )
 
 async def simulate_alerts_batch(db: AsyncSession, count: int = 50):
     bounded_count = max(1, min(count, 200))

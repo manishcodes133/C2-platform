@@ -775,7 +775,7 @@ class ElectricFenceProfileBase(BaseModel):
     asset_id: uuid.UUID
     ip_address: str
     port: int = Field(ge=1, le=65535)
-    firmware_version: Literal["old", "new"] = "new"
+    firmware_version: Literal["old", "new"]
 
 
 class ElectricFenceProfileCreate(ElectricFenceProfileBase):
