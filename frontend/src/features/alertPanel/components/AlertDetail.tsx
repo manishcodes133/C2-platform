@@ -886,8 +886,17 @@ export default function AlertDetail({
         <Meta ui={ui} label="TYPE" value={selectedAlert.type?.toUpperCase() || "-"} />
         <Meta ui={ui} label="FIRST SEEN" value={formatDateIST(selectedAlert.created_at || selectedAlert.timestamp)} />
         <Meta ui={ui} label="LAST UPDATE" value={selectedAlert.updated_at ? formatDateIST(selectedAlert.updated_at) : "—"} />
-        <Meta ui={ui} label="SOURCE DEVICE" value="" />
-        <Meta ui={ui} label="LOCATION" value="" />
+        <Meta ui={ui} label="SOURCE DEVICE" value={selectedAlert.sourceDevice || "—"} />
+        <Meta
+          ui={ui}
+          label="LOCATION"
+          value={
+            typeof selectedAlert.location?.lat === "number" &&
+            typeof selectedAlert.location?.lon === "number"
+              ? `Lat: ${selectedAlert.location.lat.toFixed(4)}, Lon: ${selectedAlert.location.lon.toFixed(4)}`
+              : "—"
+          }
+        />
         <Meta ui={ui} label="ASSIGNED TO" value={selectedAlert.assignedTo || "-"} />
       </div>
 
