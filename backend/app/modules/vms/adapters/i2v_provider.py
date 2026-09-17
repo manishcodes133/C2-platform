@@ -36,23 +36,10 @@ logger = logging.getLogger(__name__)
 
 
 def _fix_recording_port(url: str) -> str:
-    """Correct the i2V recording server port.
+    """Return the i2V recording server URL as-is.
 
-    i2V's API returns recording/playback URLs on port 8732, but the actual
-    recording HTTP server is on port 8734. This helper rewrites the port
-    using proper URL parsing to avoid unintended string replacements.
+    The i2V recording server runs directly on port 8732.
     """
-    if not url:
-        return url
-    from urllib.parse import urlparse, urlunparse
-
-    parsed = urlparse(url)
-    if parsed.port == 8732:
-        # Replace port in netloc (handles user:pass@host:port)
-        netloc = parsed.netloc.replace(":8732", ":8734")
-        corrected = urlunparse(parsed._replace(netloc=netloc))
-        logger.info("[i2V] Port corrected: %s → %s", url, corrected)
-        return corrected
     return url
 
 
@@ -611,9 +598,27 @@ class I2VProvider(VMSProvider):
             export_id = data.get("ExportId", data.get("JobId", f"export_{camera_id}_{start_epoch}"))
             export_url = data.get("ExportedVideoUrl") or data.get("Url") or ""
             if export_url:
+                from urllib.parse import urlparse, urlunparse
+                parsed = urlparse(export_url)
+                if parsed.hostname in ("127.0.0.1", "localhost", "0.0.0.0") and self.config.host:
+                    port_str = f":{parsed.port}" if parsed.port else ":8732"
+                    export_url = urlunparse(parsed._replace(netloc=f"{self.config.host}{port_str}"))
                 export_url = _fix_recording_port(export_url)
 
             is_success = data.get("IsSuccess", False)
+            error_msg = data.get("ErrorMessage") or ""
+
+            if not is_success or error_msg:
+                logger.warning("[EXPORT] i2V rejected export: %s", error_msg)
+                return {
+                    "id": str(export_id),
+                    "camera_id": camera_id,
+                    "start": start.isoformat(),
+                    "end": end.isoformat(),
+                    "format": format,
+                    "status": "failed",
+                    "error": error_msg or "Export failed on i2V server",
+                }
 
             result = {
                 "id": str(export_id),

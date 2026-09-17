@@ -59,7 +59,17 @@ export default function SnapshotDialog({ snapshot, onClose }: SnapshotDialogProp
 
   const handleOpenInTab = useCallback(() => {
     if (!snapshot) return;
-    window.open(snapshot.url, '_blank', 'noopener,noreferrer');
+    if (snapshot.url.startsWith('data:')) {
+      const newTab = window.open();
+      if (newTab) {
+        newTab.document.write(
+          `<!DOCTYPE html><html><head><title>${snapshot.cameraName || 'Snapshot'}</title><style>body{margin:0;background:#0e1414;display:flex;align-items:center;justify-content:center;height:100vh;}img{max-width:100%;max-height:100%;object-fit:contain;}</style></head><body><img src="${snapshot.url}" /></body></html>`
+        );
+        newTab.document.close();
+      }
+    } else {
+      window.open(snapshot.url, '_blank', 'noopener,noreferrer');
+    }
   }, [snapshot]);
 
   // Don't render if no snapshot

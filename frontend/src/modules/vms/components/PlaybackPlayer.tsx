@@ -42,6 +42,7 @@ import type { Player as MpegtsPlayer } from 'mpegts.js';
 import { useTheme } from '../../../context/ThemeContext';
 import type { VMSPlaybackResponse, VMSRecording } from '../api';
 import { useMilestonePlaybackWebRTC } from '../hooks/useMilestonePlaybackWebRTC';
+import { captureFrameFromVideo, type SnapshotResult } from '../hooks/useSnapshot';
 
 interface PlaybackPlayerProps {
   playbackUrl?: string;
@@ -53,7 +54,7 @@ interface PlaybackPlayerProps {
   end: Date;
   autoPlay?: boolean;
   seekTimeSeconds?: number;
-  onSnapshot?: () => void;
+  onSnapshot?: (snapshot?: SnapshotResult) => void;
   onError?: (error: string) => void;
   onStatusChange?: (status: 'idle' | 'loading' | 'playing' | 'paused' | 'error') => void;
   onSeekRequested?: (newTime: Date) => void;
@@ -137,7 +138,7 @@ function detectMediaType(url: string): 'mpegts' | 'hls' | 'native' {
 
   if (path.endsWith('.ts')) return 'mpegts';
   if (path.endsWith('.m3u8')) return 'hls';
-  if (lower.includes('playback-stream') && lower.includes('.ts')) return 'mpegts';
+  if (lower.includes('playback-stream') || lower.includes('.ts')) return 'mpegts';
   return 'native';
 }
 
@@ -169,6 +170,18 @@ export default function PlaybackPlayer({
 
   const isWebRTC = playbackData?.protocol === 'WebRTC' || Boolean(playbackData?.offer_sdp);
   const activeCameraId = cameraId || playbackData?.camera_id || '';
+
+  // ── Stable callback refs ──────────────────────────────────────────────────────
+  // Callbacks from parent (onError, onStatusChange, etc.) may be recreated each
+  // render if the parent doesn't memoize them. Storing them in refs means our
+  // heavy useCallbacks (initMpegtsPlayer, destroyMpegtsPlayer) don't need to
+  // list them as dependencies, preventing infinite re-initialization loops.
+  const onErrorRef = useRef(onError);
+  const onStatusChangeRef = useRef(onStatusChange);
+  const onTimeUpdateRef = useRef(onTimeUpdate);
+  useEffect(() => { onErrorRef.current = onError; }, [onError]);
+  useEffect(() => { onStatusChangeRef.current = onStatusChange; }, [onStatusChange]);
+  useEffect(() => { onTimeUpdateRef.current = onTimeUpdate; }, [onTimeUpdate]);
 
   const {
     stream: webrtcStream,
@@ -211,9 +224,11 @@ export default function PlaybackPlayer({
   // Notify parent component of playhead position
   useEffect(() => {
     if (currentPlaybackMs) {
-      onTimeUpdate?.(new Date(currentPlaybackMs));
+      onTimeUpdateRef.current?.(new Date(currentPlaybackMs));
     }
-  }, [currentPlaybackMs, onTimeUpdate]);
+  // onTimeUpdate accessed via ref — not a dep
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentPlaybackMs]);
 
   // Compute ticks
   const { ticks } = useMemo(
@@ -223,8 +238,10 @@ export default function PlaybackPlayer({
 
   const updateStatus = useCallback((newStatus: PlaybackStatus) => {
     setStatus(newStatus);
-    onStatusChange?.(newStatus);
-  }, [onStatusChange]);
+    onStatusChangeRef.current?.(newStatus);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // stable — reads latest onStatusChange via ref
+
 
   // Handle WebRTC stream attachment
   useEffect(() => {
@@ -287,9 +304,11 @@ export default function PlaybackPlayer({
       console.error('[PlaybackPlayer]', msg);
       setError(msg);
       updateStatus('error');
-      onError?.(msg);
+      onErrorRef.current?.(msg);
       return;
     }
+
+    updateStatus('loading');
 
     const player = mpegts.createPlayer({
       type: 'mpegts',
@@ -297,8 +316,11 @@ export default function PlaybackPlayer({
       isLive: false,
     }, {
       enableWorker: true,
+      lazyLoad: false,
       lazyLoadMaxDuration: 3 * 60,
       seekType: 'range',
+      reuseRedirectedURL: true,
+      autoCleanupSourceBuffer: true,
     });
 
     player.attachMediaElement(video);
@@ -310,17 +332,29 @@ export default function PlaybackPlayer({
       setError(msg);
       setIsPlaying(false);
       updateStatus('error');
-      onError?.(msg);
+      onErrorRef.current?.(msg);
+    });
+
+    // mpegts.js fires MEDIA_INFO once metadata is parsed and buffering begins.
+    // At that point the video is ready to play — transition status to 'paused' so
+    // the play button becomes active even if canplay hasn't fired yet.
+    player.on(mpegts.Events.MEDIA_INFO, () => {
+      console.log('[PlaybackPlayer] mpegts MEDIA_INFO received — stream ready');
+      if (!video.paused) return; // already playing
+      updateStatus('paused');
     });
 
     mpegtsPlayerRef.current = player;
 
+    // mpegts.Player.play() returns a Promise<void> — safe to .catch().
+    // Only auto-start if explicitly requested; otherwise wait for user to press play.
     if (autoPlay) {
-      video.play().catch((err) => {
-        console.warn('[PlaybackPlayer] Autoplay failed:', err.message);
+      player.play().catch((err: Error) => {
+        console.warn('[PlaybackPlayer] mpegts autoplay blocked:', err.message);
       });
     }
-  }, [autoPlay, onError, updateStatus]);
+  }, [autoPlay, updateStatus]); // onError accessed via ref — not a dep
+
 
   /**
    * Initialize native HTML5 playback (MP4, WebM, etc.).
@@ -383,7 +417,7 @@ export default function PlaybackPlayer({
       setError(errorMsg);
       setIsPlaying(false);
       updateStatus('error');
-      onError?.(errorMsg);
+      onErrorRef.current?.(errorMsg);
     };
 
     video.addEventListener('play', handlePlay);
@@ -401,7 +435,8 @@ export default function PlaybackPlayer({
       video.removeEventListener('canplay', handleCanPlay);
       video.removeEventListener('error', handleError);
     };
-  }, [isWebRTC, onError, sessionBaseMs, isScrubbing, updateStatus]);
+  }, [isWebRTC, sessionBaseMs, isScrubbing, updateStatus]); // onError accessed via ref
+
 
   // Load media when playbackUrl changes (for non-WebRTC)
   useEffect(() => {
@@ -460,11 +495,29 @@ export default function PlaybackPlayer({
   };
 
   const handlePlayPause = () => {
-    if (videoRef.current) {
-      if (videoRef.current.paused) {
-        videoRef.current.play();
+    const video = videoRef.current;
+    if (!video) return;
+
+    const mpegtsPlayer = mpegtsPlayerRef.current;
+
+    if (video.paused) {
+      if (mpegtsPlayer) {
+        // mpegts.js manages the video element internally — calling mpegtsPlayer.play()
+        // is sufficient; do NOT also call video.play() as it causes a race condition.
+        mpegtsPlayer.play().catch((err: Error) => {
+          console.warn('[PlaybackPlayer] mpegts play() failed:', err.message);
+        });
       } else {
-        videoRef.current.pause();
+        // Native HTML5 player (MP4, WebM, etc.)
+        video.play().catch((err: Error) => {
+          console.warn('[PlaybackPlayer] play() failed:', err.message);
+        });
+      }
+    } else {
+      if (mpegtsPlayer) {
+        mpegtsPlayer.pause();
+      } else {
+        video.pause();
       }
     }
   };
@@ -475,6 +528,22 @@ export default function PlaybackPlayer({
       setIsMuted(!isMuted);
     }
   };
+
+  const handleSnapshotClick = useCallback(() => {
+    if (videoRef.current) {
+      const snap = captureFrameFromVideo(
+        videoRef.current,
+        cameraName,
+        activeCameraId,
+        currentPlaybackMs ? new Date(currentPlaybackMs) : undefined
+      );
+      if (snap) {
+        onSnapshot?.(snap);
+        return;
+      }
+    }
+    onSnapshot?.();
+  }, [cameraName, activeCameraId, currentPlaybackMs, onSnapshot]);
 
   const handleSpeedChange = (speed: number) => {
     setPlaybackSpeed(speed);
@@ -594,6 +663,9 @@ export default function PlaybackPlayer({
       >
         <video
           ref={videoRef}
+          playsInline
+          muted={isMuted}
+          crossOrigin="anonymous"
           style={{
             width: '100%',
             height: '100%',
@@ -1074,7 +1146,7 @@ export default function PlaybackPlayer({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {onSnapshot && (
               <button
-                onClick={onSnapshot}
+                onClick={handleSnapshotClick}
                 title="Capture Snapshot"
                 style={{
                   width: 32,
