@@ -17,30 +17,67 @@ export const CANONICAL_PROTOCOLS = [
 
 export type CanonicalProtocol = (typeof CANONICAL_PROTOCOLS)[number];
 
-function matchProtocolString(str: string): CanonicalProtocol | null {
-  if (!str) return null;
+function matchProtocolString(str?: string | null): CanonicalProtocol | null {
+  if (!str || typeof str !== "string") return null;
   const s = str.trim().toUpperCase();
-  if (!s || s === "—" || s === "NULL" || s === "UNDEFINED" || s === "UNKNOWN" || s === "UNSPECIFIED") {
+  if (
+    !s ||
+    s === "-" ||
+    s === "--" ||
+    s === "---" ||
+    s === "—" ||
+    s === "–" ||
+    s === "NULL" ||
+    s === "UNDEFINED" ||
+    s === "UNKNOWN" ||
+    s === "UNSPECIFIED" ||
+    s === "N/A" ||
+    s === "NA" ||
+    s === "NONE" ||
+    /^[-\s—–./\\]+$/.test(s)
+  ) {
     return null;
   }
 
   // AM
-  if (s === "AM" || s.startsWith("AM ") || s.endsWith(" AM") || s.includes("AM PROTOCOL") || s.includes("AM MOD")) {
+  if (
+    s === "AM" ||
+    s.startsWith("AM ") ||
+    s.endsWith(" AM") ||
+    s.includes("AM PROTOCOL") ||
+    s.includes("AM MOD") ||
+    s.includes("AMPLITUDE MODULATION") ||
+    s.includes("DSB-AM") ||
+    s.includes("DSB AM") ||
+    /\bAM\b/.test(s)
+  ) {
     return "AM";
   }
 
   // FM
-  if (s === "FM" || s.startsWith("FM ") || s.endsWith(" FM") || s.includes("FM PROTOCOL") || s.includes("FM MOD")) {
+  if (
+    s === "FM" ||
+    s.startsWith("FM ") ||
+    s.endsWith(" FM") ||
+    s.includes("FM PROTOCOL") ||
+    s.includes("FM MOD") ||
+    s.includes("FREQUENCY MODULATION") ||
+    s.includes("NBFM") ||
+    s.includes("WBFM") ||
+    s.includes("NB-FM") ||
+    s.includes("WB-FM") ||
+    /\bFM\b/.test(s)
+  ) {
     return "FM";
   }
 
   // TETRA
-  if (s.includes("TETRA")) {
+  if (s.includes("TETRA") || s.includes("TETRAPOL")) {
     return "TETRA";
   }
 
-  // DMR
-  if (s.includes("DMR")) {
+  // DMR / DPMR / MOTOTRBO
+  if (s.includes("DMR") || s.includes("MOTOTRBO") || s.includes("DPMR") || s.includes("D-PMR")) {
     return "DMR";
   }
 
@@ -52,7 +89,9 @@ function matchProtocolString(str: string): CanonicalProtocol | null {
     s.includes("5G") ||
     s.includes("4G") ||
     s.includes("3G") ||
-    s.includes("CDMA")
+    s.includes("CDMA") ||
+    s.includes("UMTS") ||
+    s.includes("WCDMA")
   ) {
     return "Cellular";
   }
@@ -62,54 +101,79 @@ function matchProtocolString(str: string): CanonicalProtocol | null {
     return "LoRa";
   }
 
-  // Aeronautical (Specific aeronautical indicators: AERONAUTICAL, ADS-B, ADSB, ACARS)
+  // Aeronautical (Specific aeronautical indicators: AERONAUTICAL, AERO, ADS-B, ADSB, ACARS, VDL)
   if (
     s.includes("AERONAUTICAL") ||
+    s.includes("AERO") ||
     s.includes("ADS-B") ||
     s.includes("ADSB") ||
-    s.includes("ACARS")
+    s.includes("ACARS") ||
+    s.includes("VDL")
   ) {
     return "Aeronautical";
   }
 
-  // Digital (DIGITAL, P25, NXDN, DSTAR, D-STAR)
+  // Digital (DIGITAL, P25, APCO, NXDN, DSTAR, D-STAR, C4FM, DPSK, QPSK)
   if (
     s.includes("DIGITAL") ||
     s.includes("P25") ||
+    s.includes("APCO") ||
     s.includes("NXDN") ||
     s.includes("DSTAR") ||
-    s.includes("D-STAR")
+    s.includes("D-STAR") ||
+    s.includes("C4FM") ||
+    s.includes("DPSK") ||
+    s.includes("QPSK")
   ) {
     return "Digital";
   }
-
-  // Word boundary regex fallback for AM / FM
-  if (/\bAM\b/.test(s)) return "AM";
-  if (/\bFM\b/.test(s)) return "FM";
 
   return null;
 }
 
 export function normalizeProtocol(
-  protocolInput?: string | null,
+  protocolInput?: string | null | Record<string, any>,
   labelInput?: string | null,
-  notesInput?: string | null
+  notesInput?: string | null,
+  additionalCarrierInput?: Record<string, any> | null
 ): CanonicalProtocol {
+  let pIn: string | null = null;
+  let lIn: string | null = null;
+  let nIn: string | null = null;
+
+  if (protocolInput && typeof protocolInput === "object") {
+    const c = protocolInput;
+    pIn = typeof c.Protocol === "string" ? c.Protocol : (typeof c.protocol === "string" ? c.protocol : (typeof c.type === "string" ? c.type : null));
+    lIn = typeof c.Label === "string" ? c.Label : (typeof c.label === "string" ? c.label : (typeof c.identification === "string" ? c.identification : null));
+    nIn = typeof c.Notes === "string" ? c.Notes : (typeof c.notes === "string" ? c.notes : (typeof c.band === "string" ? c.band : null));
+  } else {
+    pIn = typeof protocolInput === "string" ? protocolInput : null;
+    lIn = typeof labelInput === "string" ? labelInput : null;
+    nIn = typeof notesInput === "string" ? notesInput : null;
+
+    if (additionalCarrierInput && typeof additionalCarrierInput === "object") {
+      const c = additionalCarrierInput;
+      if (!pIn && typeof c.Protocol === "string") pIn = c.Protocol;
+      if (!lIn && typeof c.Label === "string") lIn = c.Label;
+      if (!nIn && typeof c.Notes === "string") nIn = c.Notes;
+    }
+  }
+
   // Step 1: Check actual Protocol field FIRST (Priority 1)
-  if (protocolInput) {
-    const pMatch = matchProtocolString(protocolInput);
+  if (pIn) {
+    const pMatch = matchProtocolString(pIn);
     if (pMatch) return pMatch;
   }
 
   // Step 2: Fallback to Label field
-  if (labelInput) {
-    const lMatch = matchProtocolString(labelInput);
+  if (lIn) {
+    const lMatch = matchProtocolString(lIn);
     if (lMatch) return lMatch;
   }
 
   // Step 3: Fallback to Notes field
-  if (notesInput) {
-    const nMatch = matchProtocolString(notesInput);
+  if (nIn) {
+    const nMatch = matchProtocolString(nIn);
     if (nMatch) return nMatch;
   }
 
@@ -213,8 +277,8 @@ export default function SignalSummaryCards({
     const list = (carriers && carriers.length > 0)
       ? carriers
       : (signals && signals.length > 0)
-      ? signals
-      : [];
+        ? signals
+        : [];
 
     const counts: Record<string, number> = {
       "Total Detections": list.length,

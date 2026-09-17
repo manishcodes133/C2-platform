@@ -68,7 +68,6 @@ export default function TopActiveFrequenciesPanel({ data }: Props) {
             <tr>
               <th style={thStyle}>Frequency</th>
               <th style={thStyle}>Band</th>
-              <th style={thStyle}>Usage</th>
               <th style={{ ...thStyle, textAlign: "right" }}>Detections</th>
               <th style={{ ...thStyle, textAlign: "right" }}>Last Seen</th>
             </tr>
@@ -104,9 +103,6 @@ export default function TopActiveFrequenciesPanel({ data }: Props) {
                   >
                     {row.band}
                   </span>
-                </td>
-                <td style={{ ...tdStyle, color: theme.colors.textSecondary, fontSize: "11px" }}>
-                  {row.usage}
                 </td>
                 <td style={{ ...tdStyle, textAlign: "right", fontWeight: 700, fontFamily: "monospace", fontSize: "11px" }}>
                   {row.detections}
