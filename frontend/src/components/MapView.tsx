@@ -505,7 +505,7 @@ function AttributionPrefixController() {
   return null;
 }
 
-function BingTileLayer({
+export function BingTileLayer({
   option,
   url,
   className,
