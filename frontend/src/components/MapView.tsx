@@ -130,6 +130,7 @@ import {
 } from "../features/df-intelligence/utils/triangulation";
 
 import type { DroneTarget } from "../features/anti-drone/useAntiDroneData";
+import { processActiveIntersections } from "../features/df-intelligence/services/dfIntersectionLifecycle";
 // // ...
 // type Props = {
 //   // ... existing props ...
@@ -3603,7 +3604,7 @@ export default function MapView({
   }, [showTriangulationOverlay, directionFinderAssets, visibleStations, visibleDfBearingLines, showSignals, visibleTriangulation, getCleanDfName]);
 
   const panelIntersections = useMemo(() => {
-    const list: { id: string; lat: number; lon: number; df1: string; df2: string }[] = [];
+    const list: { id: string; lat: number; lon: number; df1: string; df2: string; dfDistances?: { name: string; distanceKm: number }[] }[] = [];
 
     lobIntersections.forEach((pt) => {
       let df1 = pt.df1 ? getCleanDfName(pt.df1, 0) : (directionFinderAssets[0]?.name || "DF 1");
@@ -3618,6 +3619,7 @@ export default function MapView({
         lon: pt.lon,
         df1,
         df2,
+        dfDistances: pt.dfDistances,
       });
     });
 
@@ -3637,18 +3639,42 @@ export default function MapView({
           df1 = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
           df2 = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
         }
+
+        const intDistances: { name: string; distanceKm: number }[] = [];
+        [df1, df2].forEach((name) => {
+          const asset = directionFinderAssets.find((a) => {
+            const aName = (a.name || a.id || "").trim().toLowerCase();
+            const target = name.trim().toLowerCase();
+            return aName === target || aName.includes(target) || target.includes(aName);
+          });
+          const aLat = asset?.latitude ?? (asset as any)?.lat;
+          const aLon = asset?.longitude ?? (asset as any)?.lon;
+          if (Number.isFinite(aLat) && Number.isFinite(aLon)) {
+            const dKm = L.latLng(aLat, aLon).distanceTo(L.latLng(lat, lon)) / 1000;
+            if (!intDistances.some((d) => d.name === (asset?.name || name))) {
+              intDistances.push({ name: asset?.name || name, distanceKm: dKm });
+            }
+          }
+        });
+
         list.push({
           id: `backend-int-${idx}`,
           lat,
           lon,
           df1,
           df2,
+          dfDistances: intDistances.length > 0 ? intDistances : undefined,
         });
       }
     });
 
     return list;
   }, [lobIntersections, triangulationIntersections, directionFinderAssets, getCleanDfName]);
+
+  useEffect(() => {
+    if (!showTriangulationOverlay) return;
+    processActiveIntersections(panelIntersections);
+  }, [showTriangulationOverlay, panelIntersections]);
 
   const backendTriangulationInfo = useMemo(() => {
     if (!showTriangulationOverlay) {
