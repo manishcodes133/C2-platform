@@ -17,14 +17,14 @@ import type {
   PIDSRecentHistoryEvent,
 } from "../api";
 
-interface FocusedPoint {
+export interface FocusedPoint {
   id: string;
   latitude: number;
   longitude: number;
   altitude: number;
   pointNumbers: Set<number>;
-  zones: number[];
-  pathNames: string[];
+  zones: Set<number>;
+  pathNames: Set<string>;
   connectedPathCount: number;
 }
 

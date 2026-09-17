@@ -274,9 +274,13 @@ const gisMatch = useMemo(() => {
   latitude: point.latitude,
   longitude: point.longitude,
   altitude: point.altitude,
+
   pointNumbers: new Set(point.pointNumbers),
-  zones: Array.from(point.zones),
-  pathNames: Array.from(point.pathNames),
+
+  zones: new Set(point.zones),
+
+  pathNames: new Set(point.pathNames),
+
   connectedPathCount: point.connectedPathCount,
 };
 

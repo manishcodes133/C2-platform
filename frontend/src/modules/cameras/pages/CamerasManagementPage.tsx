@@ -1791,7 +1791,7 @@ export default function CamerasManagementPage() {
           display: "grid",
           gap: 14,
           background:
-            theme.colors.card,
+            theme.colors.surface,
           border:
             `1px solid ${theme.colors.border}`,
           borderRadius: 10,
@@ -2910,7 +2910,7 @@ export default function CamerasManagementPage() {
                 height:
                   "min(760px, 92vh)",
                 background:
-                  theme.colors.card,
+                 theme.colors.surface,
                 border:
                   `1px solid ${theme.colors.border}`,
                 borderRadius: 12,
@@ -3340,7 +3340,7 @@ export default function CamerasManagementPage() {
                         border:
                           `1px solid ${theme.colors.border}`,
                         background:
-                          theme.colors.card,
+                        theme.colors.surface,
                         color:
                           theme.colors.textPrimary,
                         padding:
@@ -3375,7 +3375,7 @@ export default function CamerasManagementPage() {
                         border:
                           `1px solid ${theme.colors.border}`,
                         background:
-                          theme.colors.card,
+                          theme.colors.surface,
                         color:
                           theme.colors.textPrimary,
                         padding:
