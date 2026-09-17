@@ -294,12 +294,13 @@ class SyncService:
 
     # ─── Camera Sync ──────────────────────────────────────────────────────────
 
-    async def sync_cameras(self) -> dict:
+    async def sync_cameras(self, config_id: Optional[UUID] = None) -> dict:
         """Fetch provider catalog, store in Redis, update selected cameras in DB."""
         camera_service = CameraService(self.db)
 
         stats: dict = {
             "synced_at": datetime.now(timezone.utc).isoformat(),
+            "configs_synced": 0,
             "catalog": {"count": 0, "redis_stored": False},
             "managed": {"updated": 0, "inactive": 0},
             "streams": {
@@ -311,53 +312,68 @@ class SyncService:
             },
         }
 
+        logger.info("SyncService: beginning camera sync (scope: %s)", config_id or "all_enabled_configurations")
+
         try:
-            config = await self.vms.get_active_configuration()
-            if config is None:
+            if config_id is not None:
+                config = await self.vms._load_config(config_id)
+                configs = [config] if config and config.is_enabled else []
+            else:
+                configs = await self.vms.get_all_enabled_configurations()
+
+            logger.info(
+                "SyncService: found %d enabled configurations to sync: %s",
+                len(configs),
+                [{"id": str(c.id), "name": c.name, "provider": c.provider} for c in configs],
+            )
+
+            if not configs:
                 stats["status"] = "no_configuration"
                 return stats
-            provider_name = config.provider
-            stats["provider"] = provider_name
-            stats["config_id"] = str(config.id)
 
-            cameras = await self.vms.list_cameras_with_details()
-            if not cameras:
-                logger.info("Sync: provider returned no cameras")
-                return stats
+            total_catalog = 0
+            total_updated = 0
+            total_inactive = 0
 
-            logger.info("Sync: %d cameras from %s", len(cameras), provider_name)
-            sync_stats = await camera_service.sync_from_provider(
-                provider_name=provider_name,
-                provider_cameras=cameras,
-                config_id=config.id,
-            )
+            for cfg in configs:
+                try:
+                    logger.info("SyncService: syncing config '%s' (id=%s, provider=%s)", cfg.name, cfg.id, cfg.provider)
+                    cameras = await self.vms.list_cameras_with_details(config_id=cfg.id)
+                    logger.info("Sync: %d cameras fetched from %s (config=%s)", len(cameras), cfg.provider, cfg.id)
+                    sync_stats = await camera_service.sync_from_provider(
+                        provider_name=cfg.provider,
+                        provider_cameras=cameras,
+                        config_id=cfg.id,
+                    )
+                    total_catalog += sync_stats.get("catalog_count", 0)
+                    total_updated += sync_stats.get("updated", 0)
+                    total_inactive += sync_stats.get("inactive", 0)
+                    stats["configs_synced"] += 1
+                    await self.vms.record_successful_sync(camera_count=len(cameras), config_id=cfg.id)
+                except Exception as exc:
+                    logger.exception("SyncService: failed to sync config %s (%s): %s", cfg.name, cfg.id, exc)
+
             stats["catalog"] = {
-                "count": sync_stats.get("catalog_count", 0),
-                "redis_stored": sync_stats.get("redis_stored", False),
+                "count": total_catalog,
+                "redis_stored": True,
             }
             stats["managed"] = {
-                "updated": sync_stats.get("updated", 0),
-                "inactive": sync_stats.get("inactive", 0),
+                "updated": total_updated,
+                "inactive": total_inactive,
             }
-            stats["streams"] = await camera_service.reconcile_mediamtx()
-
-            await self.vms.record_successful_sync(camera_count=len(cameras))
+            stats["streams"] = await camera_service.reconcile_mediamtx(config_id=config_id)
+            stats["status"] = "success"
             return stats
 
-        except VMSProviderError as exc:
-            logger.warning("Sync skipped: %s", exc)
-            stats["status"] = "no_provider"
-            stats["error"] = str(exc)
-            return stats
         except Exception as exc:  # noqa: BLE001 - reported in stats
-            logger.error("Camera sync failed: %s", exc)
+            logger.exception("Camera sync failed with error: %s", exc)
             stats["error"] = str(exc)
             return stats
 
-    async def sync_camera_hierarchy(self) -> dict:
+    async def sync_camera_hierarchy(self, config_id: Optional[UUID] = None) -> dict:
         """Pull hierarchy from the provider, if it exposes one."""
         try:
-            hierarchy = await self.vms.get_management_servers()
+            hierarchy = await self.vms.get_management_servers(config_id=config_id)
         except VMSProviderError as exc:
             return {"status": "no_provider", "error": str(exc)}
         if not hierarchy:
@@ -367,35 +383,44 @@ class SyncService:
     # ─── Status Updates ───────────────────────────────────────────────────────
 
     async def update_statuses(self) -> dict:
-        """Refresh per-camera connection / recording status from the provider."""
+        """Refresh per-camera connection / recording status across all enabled providers."""
         camera_service = CameraService(self.db)
         stats = {"updated": 0, "unchanged": 0, "errors": 0}
 
         try:
-            provider = await self.vms.get_active_provider()
-        except VMSProviderError as exc:
+            configs = await self.vms.get_all_enabled_configurations()
+        except Exception as exc:
             stats["error"] = str(exc)
             return stats
 
+        for cfg in configs:
+            try:
+                provider = await self.vms.get_provider_for(cfg.id)
+                statuses = await provider.get_all_status()
+                for status in statuses:
+                    camera_id = status.get("camera_id")
+                    new_status = status.get("status", "unknown")
+                    is_recording = status.get("is_recording", False)
+                    camera = await camera_service.get_camera_by_provider_id(
+                        provider=cfg.provider,
+                        provider_camera_id=camera_id,
+                        config_id=cfg.id,
+                    )
+                    if camera and camera.status != new_status:
+                        await camera_service.update_camera_status(camera.id, new_status, is_recording)
+                        stats["updated"] += 1
+                    else:
+                        stats["unchanged"] += 1
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Status update failed for config %s: %s", cfg.name, exc)
+                stats["errors"] += 1
+
+        # Also pull fresh events from enabled providers during background status refresh
         try:
-            statuses = await provider.get_all_status()
-        except Exception as exc:  # noqa: BLE001 - reported in stats
-            logger.error("get_all_status failed: %s", exc)
-            stats["error"] = str(exc)
-            return stats
+            await self.vms.sync_events_from_provider()
+        except Exception as exc:
+            logger.warning("Background sync_events_from_provider error (non-fatal): %s", exc)
 
-        for status in statuses:
-            camera_id = status.get("camera_id")
-            new_status = status.get("status", "unknown")
-            is_recording = status.get("is_recording", False)
-            camera = await camera_service.get_camera_by_provider_id(
-                provider.provider_name, camera_id
-            )
-            if camera and camera.status != new_status:
-                await camera_service.update_camera_status(camera.id, new_status, is_recording)
-                stats["updated"] += 1
-            else:
-                stats["unchanged"] += 1
         return stats
 
     # ─── Background tasks ─────────────────────────────────────────────────────

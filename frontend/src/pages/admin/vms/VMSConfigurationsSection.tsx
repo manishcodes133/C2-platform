@@ -20,7 +20,6 @@ import {
   deleteVMSConfiguration,
   listVMSConfigurations,
   listVMSProviders,
-  setDefaultVMSConfiguration,
   testVMSConnection,
   updateVMSConfiguration,
   type ProtocolType,
@@ -193,7 +192,6 @@ interface FormState {
   retry_delay: string;
   ssl_verify: boolean;
   is_enabled: boolean;
-  is_default: boolean;
 }
 
 const emptyForm = (provider: VMSProviderType = "i2v"): FormState => ({
@@ -218,7 +216,6 @@ const emptyForm = (provider: VMSProviderType = "i2v"): FormState => ({
   retry_delay: "1",
   ssl_verify: true,
   is_enabled: true,
-  is_default: false,
 });
 
 const numOrUndefined = (raw: string): number | undefined => {
@@ -243,7 +240,6 @@ export default function VMSConfigurationsSection() {
 
   const [providers, setProviders] = useState<VMSProviderInfo[]>([]);
   const [configurations, setConfigurations] = useState<VMSConfiguration[]>([]);
-  const [defaultId, setDefaultId] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
 
   const [form, setForm] = useState<FormState>(emptyForm());
@@ -273,7 +269,6 @@ export default function VMSConfigurationsSection() {
         listVMSProviders(),
       ]);
       setConfigurations(list.configurations);
-      setDefaultId(list.default_id);
       setProviders(providerList);
     } catch (err: any) {
       setError(err?.response?.data?.detail ?? err?.message ?? "Failed to load VMS configurations");
@@ -336,7 +331,6 @@ export default function VMSConfigurationsSection() {
     retry_delay: requiredNum(form.retry_delay, "Retry Delay"),
     ssl_verify: form.ssl_verify,
     is_enabled: form.is_enabled,
-    is_default: form.is_default,
   });
 
   const buildUpdatePayload = (): VMSConfigurationUpdate => {
@@ -377,7 +371,6 @@ export default function VMSConfigurationsSection() {
 
     if (!form.name.trim() || !form.host.trim()) {
       setError("Name and Host are required.");
-      return;
     }
 
     try {
@@ -432,7 +425,6 @@ export default function VMSConfigurationsSection() {
       retry_delay: String(config.retry_delay),
       ssl_verify: config.ssl_verify,
       is_enabled: config.is_enabled,
-      is_default: config.is_default,
     });
   };
 
@@ -448,19 +440,6 @@ export default function VMSConfigurationsSection() {
       await reload();
     } catch (err: any) {
       setError(err?.response?.data?.detail ?? err?.message ?? "Failed to delete configuration");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSetDefault = async (config: VMSConfiguration) => {
-    try {
-      setBusy(true);
-      await setDefaultVMSConfiguration(config.id);
-      setSuccess(`Set "${config.name}" as default.`);
-      await reload();
-    } catch (err: any) {
-      setError(err?.response?.data?.detail ?? err?.message ?? "Failed to set default");
     } finally {
       setBusy(false);
     }
@@ -869,16 +848,6 @@ const tdStyle = (t: ThemeAny): React.CSSProperties => ({
               />
               Enabled
             </label>
-            {!editingId && (
-              <label style={{ ...checkboxRowStyle, height: "auto" }}>
-                <input
-                  type="checkbox"
-                  checked={form.is_default}
-                  onChange={(e) => setForm({ ...form, is_default: e.target.checked })}
-                />
-                Set as Default
-              </label>
-            )}
           </div>
 
           <div style={{ display: "flex", gap: theme.spacing.sm, flexWrap: "wrap" }}>
@@ -989,7 +958,7 @@ const tdStyle = (t: ThemeAny): React.CSSProperties => ({
         >
           {cardHeader(
             "Existing Configurations",
-            "Manage saved VMS configurations. One configuration can be marked as default."
+            "Manage saved VMS configurations."
           )}
           <span
             style={{
@@ -1015,15 +984,14 @@ const tdStyle = (t: ThemeAny): React.CSSProperties => ({
             }}
           >
             <colgroup>
+              <col style={{ width: "22%" }} />
+              <col style={{ width: "11%" }} />
               <col style={{ width: "20%" }} />
-              <col style={{ width: "10%" }} />
-              <col style={{ width: "18%" }} />
+              <col style={{ width: "9%" }} />
               <col style={{ width: "8%" }} />
-              <col style={{ width: "7%" }} />
-              <col style={{ width: "7%" }} />
-              <col style={{ width: "7%" }} />
-              <col style={{ width: "12%" }} />
-              <col style={{ width: "12%" }} />
+              <col style={{ width: "8%" }} />
+              <col style={{ width: "11%" }} />
+              <col style={{ width: "11%" }} />
               <col style={{ width: "1%" }} />
             </colgroup>
             <thead style={{ background: theme.colors.surface }}>
@@ -1032,7 +1000,6 @@ const tdStyle = (t: ThemeAny): React.CSSProperties => ({
                 <th style={thStyle(theme)}>Provider</th>
                 <th style={thStyle(theme)}>Host</th>
                 <th style={thStyle(theme)}>API Port</th>
-                <th style={thStyle(theme)}>Default</th>
                 <th style={thStyle(theme)}>Enabled</th>
                 <th style={thStyle(theme)}>Cameras</th>
                 <th style={thStyle(theme)}>Last Test</th>
@@ -1042,7 +1009,6 @@ const tdStyle = (t: ThemeAny): React.CSSProperties => ({
             </thead>
             <tbody>
               {configurations.map((config) => {
-                const isDefault = config.id === defaultId;
                 return (
                   <tr
                     key={config.id}
@@ -1067,7 +1033,6 @@ const tdStyle = (t: ThemeAny): React.CSSProperties => ({
                       {config.protocol}://{config.host}
                     </td>
                     <td style={tdStyle(theme)}>{config.api_port}</td>
-                    <td style={tdStyle(theme)}>{isDefault ? "Yes" : "—"}</td>
                     <td style={tdStyle(theme)}>{config.is_enabled ? "Yes" : "No"}</td>
                     <td style={tdStyle(theme)}>{config.camera_count ?? "—"}</td>
                     <td style={tdStyle(theme)}>
@@ -1097,16 +1062,6 @@ const tdStyle = (t: ThemeAny): React.CSSProperties => ({
                         >
                           Test
                         </button>
-                        {!isDefault && (
-                          <button
-                            onClick={() => handleSetDefault(config)}
-                            style={iconBtn(theme.colors.success)}
-                            disabled={busy}
-                            title="Set as default"
-                          >
-                            ★
-                          </button>
-                        )}
                        <button
   onClick={() => startEdit(config)}
   disabled={busy}

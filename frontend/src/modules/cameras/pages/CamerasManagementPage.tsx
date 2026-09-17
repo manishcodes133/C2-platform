@@ -857,16 +857,12 @@ export default function CamerasManagementPage() {
 
         setConfigs(list);
 
-        const defaultCfg =
-          list.find(
-            (c) =>
-              c.is_default &&
-              c.is_enabled
-          );
+        const enabledCfg =
+          list.find((c) => c.is_enabled);
 
-        if (defaultCfg) {
+        if (enabledCfg) {
           setProviderFilter(
-            defaultCfg.provider
+            enabledCfg.provider
           );
         } else if (list.length > 0) {
           setProviderFilter(

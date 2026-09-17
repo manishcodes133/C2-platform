@@ -43,17 +43,10 @@ class VMSConfigurationService:
         )
         configs = result.scalars().all()
         
-        # Find default
-        default_id = None
-        for config in configs:
-            if config.is_default:
-                default_id = config.id
-                break
-        
         return VMSConfigurationListResponse(
             configurations=[self._to_response(c) for c in configs],
             total=len(configs),
-            default_id=default_id,
+            default_id=None,
         )
     
     async def get_configuration(self, config_id: UUID) -> Optional[VMSConfigurationResponse]:
@@ -69,14 +62,13 @@ class VMSConfigurationService:
         return self._to_response(config)
     
     async def get_default_configuration(self) -> Optional[VMSConfiguration]:
-        """Get the default configuration (raw model for internal use)."""
+        """Get the default/active configuration (raw model for internal use)."""
         result = await self.db.execute(
             select(VMSConfiguration).where(
-                VMSConfiguration.is_default == True,
                 VMSConfiguration.is_enabled == True,
-            )
+            ).order_by(VMSConfiguration.created_at)
         )
-        return result.scalar_one_or_none()
+        return result.scalars().first()
     
     async def get_configuration_by_name(self, name: str) -> Optional[VMSConfiguration]:
         """Get configuration by name."""
@@ -91,10 +83,6 @@ class VMSConfigurationService:
         existing = await self.get_configuration_by_name(data.name)
         if existing:
             raise ValueError(f"Configuration with name '{data.name}' already exists")
-        
-        # If this is the first config or marked as default, handle default logic
-        if data.is_default:
-            await self._clear_default()
         
         # Create configuration
         config = VMSConfiguration(
@@ -120,7 +108,7 @@ class VMSConfigurationService:
             retry_delay=data.retry_delay,
             ssl_verify=data.ssl_verify,
             is_enabled=data.is_enabled,
-            is_default=data.is_default,
+            is_default=getattr(data, "is_default", False),
         )
         
         self.db.add(config)
@@ -153,6 +141,11 @@ class VMSConfigurationService:
             if existing:
                 raise ValueError(f"Configuration with name '{update_data['name']}' already exists")
         
+        # Check if configuration is being disabled
+        being_disabled = False
+        if "is_enabled" in update_data and update_data["is_enabled"] is False and config.is_enabled:
+            being_disabled = True
+
         # Handle password separately
         if "password" in update_data:
             password = update_data.pop("password")
@@ -166,13 +159,17 @@ class VMSConfigurationService:
         
         await self.db.commit()
         await self.db.refresh(config)
+
+        # If configuration was disabled, clean up its MediaMTX streaming paths and invalidate adapter cache
+        if being_disabled:
+            await self._cleanup_config_media(config_id)
         
         logger.info(f"Updated VMS configuration: {config.name}")
         
         return self._to_response(config)
     
     async def delete_configuration(self, config_id: UUID) -> bool:
-        """Delete a configuration."""
+        """Delete a configuration and clean up its MediaMTX streams."""
         result = await self.db.execute(
             select(VMSConfiguration).where(VMSConfiguration.id == config_id)
         )
@@ -182,40 +179,16 @@ class VMSConfigurationService:
             return False
         
         name = config.name
-        was_default = config.is_default
+
+        # Clean up MediaMTX paths and invalidate adapter cache before deletion
+        await self._cleanup_config_media(config_id)
         
         await self.db.delete(config)
         await self.db.commit()
         
-        # If deleted config was default, set another as default
-        if was_default:
-            await self._set_first_as_default()
-        
         logger.info(f"Deleted VMS configuration: {name}")
         
         return True
-    
-    async def set_default(self, config_id: UUID) -> Optional[VMSConfigurationResponse]:
-        """Set a configuration as the default."""
-        result = await self.db.execute(
-            select(VMSConfiguration).where(VMSConfiguration.id == config_id)
-        )
-        config = result.scalar_one_or_none()
-        
-        if not config:
-            return None
-        
-        # Clear other defaults
-        await self._clear_default()
-        
-        # Set this as default
-        config.is_default = True
-        await self.db.commit()
-        await self.db.refresh(config)
-        
-        logger.info(f"Set default VMS configuration: {config.name}")
-        
-        return self._to_response(config)
     
     # ─── Connection Testing ───────────────────────────────────────────────────
     
@@ -298,26 +271,28 @@ class VMSConfigurationService:
     
     # ─── Helper Methods ───────────────────────────────────────────────────────
     
-    async def _clear_default(self) -> None:
-        """Clear the is_default flag from all configurations."""
-        await self.db.execute(
-            update(VMSConfiguration).values(is_default=False)
-        )
-    
-    async def _set_first_as_default(self) -> None:
-        """Set the first enabled configuration as default."""
-        result = await self.db.execute(
-            select(VMSConfiguration)
-            .where(VMSConfiguration.is_enabled == True)
-            .order_by(VMSConfiguration.created_at)
-            .limit(1)
-        )
-        config = result.scalar_one_or_none()
-        
-        if config:
-            config.is_default = True
-            await self.db.commit()
-    
+    async def _cleanup_config_media(self, config_id: UUID) -> None:
+        """Clean up MediaMTX streaming paths and invalidate adapter cache for a configuration."""
+        try:
+            from .mediamtx_manager import get_mediamtx_manager
+            from ..adapters.factory import VMSProviderFactory
+            from app.models import VMSCamera
+
+            # Invalidate provider cache for this configuration
+            VMSProviderFactory.reset(str(config_id))
+
+            # Find cameras associated with this config
+            cam_result = await self.db.execute(
+                select(VMSCamera.id).where(VMSCamera.vms_config_id == config_id)
+            )
+            camera_ids = [str(row[0]) for row in cam_result.all()]
+            if camera_ids:
+                mediamtx = get_mediamtx_manager()
+                await mediamtx.unregister_cameras(camera_ids)
+                logger.info("Removed MediaMTX paths for %d cameras of config %s", len(camera_ids), config_id)
+        except Exception as exc:
+            logger.warning("Error during media cleanup for config %s: %s", config_id, exc)
+
     def _to_response(self, config: VMSConfiguration) -> VMSConfigurationResponse:
         """Convert model to response schema (without password)."""
         return VMSConfigurationResponse(
