@@ -140,16 +140,25 @@ jobs:
       - name: Build and start CI stack
         run: docker compose -f docker-compose.ci.yml up -d --build
 
-      - name: Wait for backend health
+      - name: Wait for backend
         run: |
           for attempt in $(seq 1 90); do
-            if curl --fail --silent http://localhost:8000/health >/dev/null; then
+            if curl --fail --silent http://localhost:8000/openapi.json >/dev/null; then
               echo "Backend is ready"
               exit 0
             fi
+
+            echo "Backend not ready - attempt $attempt"
             sleep 2
           done
+
+          echo "Backend failed to start"
+
           docker compose -f docker-compose.ci.yml ps
+
+          echo "===== BACKEND LOGS ====="
+          docker compose -f docker-compose.ci.yml logs --no-color --tail=300 backend
+
           exit 1
 
       - name: Run integration smoke tests
