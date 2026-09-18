@@ -188,6 +188,7 @@ jobs:
 
       - name: Run Alembic migrations
         run: |
+          docker compose -f docker-compose.ci.yml build --no-cache backend
           docker compose -f docker-compose.ci.yml run --rm --no-deps backend \
             alembic -c /app/alembic.ini upgrade head
 
