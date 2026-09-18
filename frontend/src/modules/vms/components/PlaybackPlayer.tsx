@@ -36,6 +36,8 @@ import {
   Radio,
   ChevronLeft,
   ChevronRight,
+  Calendar,
+  Clock,
 } from 'lucide-react';
 import mpegts from 'mpegts.js';
 import type { Player as MpegtsPlayer } from 'mpegts.js';
@@ -66,6 +68,29 @@ interface PlaybackPlayerProps {
 }
 
 type PlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
+
+/**
+ * Format playback date and time for Milestone-style readout:
+ * - dateStr: "YYYY-MM-DD"
+ * - timeStr: "HH:MM:SS"
+ */
+function formatPlaybackTimestamp(d: Date | number): { dateStr: string; timeStr: string; fullStr: string } {
+  const date = typeof d === 'number' ? new Date(d) : d;
+  if (isNaN(date.getTime())) {
+    return { dateStr: '--', timeStr: '--:--:--', fullStr: '--' };
+  }
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const ss = String(date.getSeconds()).padStart(2, '0');
+
+  const dateStr = `${year}-${month}-${day}`;
+  const timeStr = `${hh}:${mm}:${ss}`;
+  const fullStr = `${dateStr}  ${timeStr}`;
+  return { dateStr, timeStr, fullStr };
+}
 
 /**
  * Format date for playhead tooltip: e.g. "11 Sep 2026, 15:20:03"
@@ -216,18 +241,73 @@ export default function PlaybackPlayer({
   const [hoverMs, setHoverMs] = useState<number | null>(null);
   const [isScrubbing, setIsScrubbing] = useState(false);
 
+  // High-precision synchronization refs for continuous playback
+  const isSeekingRef = useRef(false);
+  const anchorPlaybackMsRef = useRef<number>(sessionBaseMs);
+  const anchorVideoTimeRef = useRef<number>(0);
+  const anchorWallTimeRef = useRef<number>(performance.now());
+  const playbackSpeedRef = useRef<number>(playbackSpeed);
+  playbackSpeedRef.current = playbackSpeed;
+
   // Sync sessionBaseMs to currentPlaybackMs when new playback session is initialized
   useEffect(() => {
     setCurrentPlaybackMs(sessionBaseMs);
+    anchorPlaybackMsRef.current = sessionBaseMs;
+    anchorVideoTimeRef.current = videoRef.current?.currentTime || 0;
+    anchorWallTimeRef.current = performance.now();
+    isSeekingRef.current = false;
   }, [sessionBaseMs]);
+
+  // Continuous high-frequency playback timer ticker (runs smoothly while playing)
+  useEffect(() => {
+    if (!isPlaying) return;
+
+    anchorVideoTimeRef.current = videoRef.current?.currentTime || 0;
+    anchorWallTimeRef.current = performance.now();
+
+    const interval = window.setInterval(() => {
+      if (isScrubbing || isSeekingRef.current) return;
+
+      const video = videoRef.current;
+      const speed = playbackSpeedRef.current;
+      const now = performance.now();
+
+      let nextMs = anchorPlaybackMsRef.current;
+
+      if (video && !video.paused) {
+        const currentVideoSec = video.currentTime;
+        const deltaSec = currentVideoSec - anchorVideoTimeRef.current;
+
+        if (deltaSec > 0.005) {
+          nextMs = Math.round(anchorPlaybackMsRef.current + (deltaSec * 1000 * speed));
+        } else {
+          const wallElapsedSec = (now - anchorWallTimeRef.current) / 1000;
+          nextMs = Math.round(anchorPlaybackMsRef.current + (wallElapsedSec * 1000 * speed));
+        }
+      }
+
+      const clampedMs = Math.max(rangeStartMs, Math.min(rangeEndMs, nextMs));
+      setCurrentPlaybackMs(clampedMs);
+    }, 100);
+
+    return () => {
+      clearInterval(interval);
+    };
+  }, [isPlaying, isScrubbing, rangeStartMs, rangeEndMs]);
+
+  // Computed formatted timestamp object for display
+  const playbackTimestamp = useMemo(
+    () => formatPlaybackTimestamp(currentPlaybackMs),
+    [currentPlaybackMs]
+  );
 
   // Notify parent component of playhead position
   useEffect(() => {
     if (currentPlaybackMs) {
       onTimeUpdateRef.current?.(new Date(currentPlaybackMs));
     }
-  // onTimeUpdate accessed via ref — not a dep
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // onTimeUpdate accessed via ref — not a dep
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentPlaybackMs]);
 
   // Compute ticks
@@ -239,7 +319,7 @@ export default function PlaybackPlayer({
   const updateStatus = useCallback((newStatus: PlaybackStatus) => {
     setStatus(newStatus);
     onStatusChangeRef.current?.(newStatus);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // stable — reads latest onStatusChange via ref
 
 
@@ -381,18 +461,30 @@ export default function PlaybackPlayer({
     const handlePlay = () => {
       setIsPlaying(true);
       updateStatus('playing');
+      anchorVideoTimeRef.current = video.currentTime;
+      anchorWallTimeRef.current = performance.now();
     };
 
     const handlePause = () => {
       setIsPlaying(false);
       updateStatus('paused');
+      anchorPlaybackMsRef.current = currentPlaybackMs;
+      anchorVideoTimeRef.current = video.currentTime;
+      anchorWallTimeRef.current = performance.now();
     };
 
     const handleTimeUpdate = () => {
-      if (!isScrubbing) {
-        // Advance current playback time based on session base + elapsed video seconds
-        const elapsedMs = Math.round(video.currentTime * 1000);
-        setCurrentPlaybackMs(sessionBaseMs + elapsedMs);
+      if (!isScrubbing && !isSeekingRef.current) {
+        const speed = playbackSpeedRef.current;
+        const elapsedSec = video.currentTime;
+        if (elapsedSec > 0) {
+          const computedMs = Math.round(sessionBaseMs + (elapsedSec * 1000 * speed));
+          const clampedMs = Math.max(rangeStartMs, Math.min(rangeEndMs, computedMs));
+          setCurrentPlaybackMs(clampedMs);
+          anchorPlaybackMsRef.current = clampedMs;
+          anchorVideoTimeRef.current = elapsedSec;
+          anchorWallTimeRef.current = performance.now();
+        }
       }
     };
 
@@ -467,7 +559,13 @@ export default function PlaybackPlayer({
   const seekToMs = useCallback((targetMs: number) => {
     const clampedMs = Math.max(rangeStartMs, Math.min(rangeEndMs, targetMs));
     setCurrentPlaybackMs(clampedMs);
+    isSeekingRef.current = true;
+    anchorPlaybackMsRef.current = clampedMs;
+    anchorVideoTimeRef.current = videoRef.current ? videoRef.current.currentTime : 0;
+    anchorWallTimeRef.current = performance.now();
+
     const targetDate = new Date(clampedMs);
+    onTimeUpdate?.(targetDate);
 
     if (isWebRTC && onSeekRequested) {
       onSeekRequested(targetDate);
@@ -475,8 +573,9 @@ export default function PlaybackPlayer({
       // For static video, map to HTML video duration
       const offsetSeconds = Math.max(0, (clampedMs - rangeStartMs) / 1000);
       videoRef.current.currentTime = offsetSeconds;
+      isSeekingRef.current = false;
     }
-  }, [rangeStartMs, rangeEndMs, isWebRTC, onSeekRequested]);
+  }, [rangeStartMs, rangeEndMs, isWebRTC, onSeekRequested, onTimeUpdate]);
 
   const handleTimelineClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!timelineTrackRef.current) return;
@@ -547,11 +646,23 @@ export default function PlaybackPlayer({
 
   const handleSpeedChange = (speed: number) => {
     setPlaybackSpeed(speed);
+    playbackSpeedRef.current = speed;
+
+    if (videoRef.current) {
+      try {
+        videoRef.current.playbackRate = speed;
+      } catch (err) {
+        console.warn('[PlaybackPlayer] playbackRate error:', err);
+      }
+    }
+
     if (isWebRTC && onSpeedRequested) {
       onSpeedRequested(speed);
-    } else if (videoRef.current) {
-      videoRef.current.playbackRate = speed;
     }
+
+    anchorPlaybackMsRef.current = currentPlaybackMs;
+    anchorVideoTimeRef.current = videoRef.current ? videoRef.current.currentTime : 0;
+    anchorWallTimeRef.current = performance.now();
   };
 
   const handleToggleFullscreen = async () => {
@@ -1140,6 +1251,89 @@ export default function PlaybackPlayer({
               <option value="8">8x</option>
               <option value="16">16x</option>
             </select>
+          </div>
+
+          {/* ─── MILESTONE-STYLE PLAYBACK TIMESTAMP READOUT ─────────────────── */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              background: '#0d1515',
+              border: '1px solid #1f2f2f',
+              borderRadius: 6,
+              padding: '4px 12px',
+              boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.5)',
+            }}
+            title="Milestone Recorded Playback Timestamp"
+          >
+            {/* Live / Paused playback state indicator */}
+            <div
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: '50%',
+                background: isPlaying ? '#00FF9C' : '#FFB020',
+                boxShadow: isPlaying ? '0 0 6px #00FF9C' : '0 0 4px #FFB020',
+                flexShrink: 0,
+              }}
+              title={isPlaying ? 'Playback Playing' : 'Playback Paused'}
+            />
+
+            {/* Date Display: YYYY-MM-DD */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <Calendar size={13} color="#00E5FF" style={{ opacity: 0.85, flexShrink: 0 }} />
+              <span
+                style={{
+                  fontFamily: 'monospace, "Courier New", Courier',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  color: '#b0c4c4',
+                  letterSpacing: '0.04em',
+                }}
+              >
+                {playbackTimestamp.dateStr}
+              </span>
+            </div>
+
+            {/* Divider */}
+            <div style={{ width: 1, height: 14, background: '#253636', flexShrink: 0 }} />
+
+            {/* Time Display: HH:MM:SS */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <Clock size={13} color="#00E5FF" style={{ opacity: 0.85, flexShrink: 0 }} />
+              <span
+                style={{
+                  fontFamily: 'monospace, "Courier New", Courier',
+                  fontSize: 13,
+                  fontWeight: 800,
+                  color: '#00E5FF',
+                  letterSpacing: '0.06em',
+                  textShadow: '0 0 8px rgba(0, 229, 255, 0.35)',
+                }}
+              >
+                {playbackTimestamp.timeStr}
+              </span>
+            </div>
+
+            {/* Playback speed indicator if not 1x */}
+            {playbackSpeed !== 1 && (
+              <span
+                style={{
+                  fontSize: 10,
+                  fontWeight: 800,
+                  color: '#FFB020',
+                  background: 'rgba(255,176,32,0.12)',
+                  border: '1px solid rgba(255,176,32,0.3)',
+                  borderRadius: 3,
+                  padding: '1px 4px',
+                  fontFamily: 'monospace',
+                  letterSpacing: '0.02em',
+                }}
+              >
+                {playbackSpeed}x
+              </span>
+            )}
           </div>
 
           {/* Right Controls: Snapshot, Volume, Live View, Fullscreen */}

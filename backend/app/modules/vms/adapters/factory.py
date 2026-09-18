@@ -93,6 +93,11 @@ class VMSProviderFactory:
             logger.info("Reset all VMS provider caches")
 
     @classmethod
+    def invalidate(cls, config_id: Optional[str] = None) -> None:
+        """Alias for reset."""
+        cls.reset(config_id)
+
+    @classmethod
     def get_cached_provider_ids(cls) -> list[str]:
         """Return the list of cached provider keys (configuration UUIDs)."""
         return list(cls._instances.keys())

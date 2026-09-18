@@ -13,10 +13,10 @@
 
 import React, { useEffect } from "react";
 import { Video, Radio, Film, Bookmark } from "lucide-react";
-import PageContainer from "../../../components/layout/PageContainer";
 import { useTheme } from "../../../context/ThemeContext";
 import { useVmsStore } from "../store/vmsStore";
 import { vmsCameras } from "../api";
+import PageContainer from "../../../components/layout/PageContainer";
 import VMSDashboardPage from "../pages/VMSDashboardPage";
 import PlaybackPage from "../pages/PlaybackPage";
 import BookmarksPage from "../pages/BookmarksPage";
@@ -77,8 +77,8 @@ export default function VMSWorkspaceLayout() {
   };
 
   return (
-<PageContainer title="VMS">
-        <div
+    <PageContainer title="VMS">
+      <div
         style={{
           display: "flex",
           flexDirection: "column",
@@ -276,3 +276,4 @@ export default function VMSWorkspaceLayout() {
     </PageContainer>
   );
 }
+

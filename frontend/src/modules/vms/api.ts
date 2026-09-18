@@ -256,9 +256,9 @@ export type VMSPlaybackResponse = {
   playback_time?: string;
 };
 
-export const vmsPlaybackUrl = (cameraId: string, start: string, end: string) =>
+export const vmsPlaybackUrl = (cameraId: string, start: string, end: string, speed?: number) =>
   axios.post<VMSPlaybackResponse>(`/api/vms/cameras/${cameraId}/playback`, null, {
-    params: { start, end },
+    params: { start, end, ...(speed != null ? { speed } : {}) },
   });
 
 // ─── Bookmarks ───────────────────────────────────────────────────────────────

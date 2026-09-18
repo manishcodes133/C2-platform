@@ -75,6 +75,7 @@ class ResolvedRecording:
     start: datetime
     end: datetime
     chunks: list[RecordingChunk]
+    provider: Optional[VMSProvider] = None
 
     @property
     def total_duration_seconds(self) -> float:
@@ -107,17 +108,13 @@ class RecordingResolver:
         """Resolve recording chunks for the given camera and time range.
 
         Steps:
-            1. Resolve camera UUID → provider camera ID
+            1. Resolve camera UUID → provider camera ID and specific VMSProvider
             2. Get recording chunks from provider
             3. Filter for overlapping chunks
             4. Order chronologically
             5. Return ResolvedRecording
-
-        This is the exact same resolution used by playback. Export reuses it
-        to guarantee the same recording data.
         """
-        provider_id = await self._resolve_provider_camera_id(camera_id)
-        provider = await self._get_active_provider()
+        provider, provider_id = await self._resolve_provider_and_camera(camera_id)
 
         logger.info(
             "[RecordingResolver] Resolving recordings | camera=%s, provider_id=%s, "
@@ -145,6 +142,7 @@ class RecordingResolver:
             start=start,
             end=end,
             chunks=chunks,
+            provider=provider,
         )
 
     async def get_playback_url(
@@ -163,7 +161,7 @@ class RecordingResolver:
             )
             return None
 
-        provider = await self._get_active_provider()
+        provider = resolved.provider or await self._get_active_provider()
         result = await provider.get_playback_url(
             resolved.provider_camera_id,
             resolved.start,
@@ -202,7 +200,7 @@ class RecordingResolver:
                 "error": "No recording exists for the selected time range",
             }
 
-        provider = await self._get_active_provider()
+        provider = resolved.provider or await self._get_active_provider()
         result = await provider.export_recording(
             resolved.provider_camera_id,
             resolved.start,
@@ -214,56 +212,78 @@ class RecordingResolver:
 
     # ─── Private helpers ──────────────────────────────────────────────────────
 
+    async def _resolve_provider_and_camera(
+        self, camera_id: str
+    ) -> tuple[VMSProvider, str]:
+        """Resolve specific VMSProvider and provider_camera_id for a camera."""
+        from fastapi import HTTPException
+        from app.models import VMSCamera, VMSConfiguration
+
+        camera: Optional[VMSCamera] = None
+        provider_camera_id = camera_id
+
+        try:
+            camera_uuid = UUID(camera_id)
+            cam_res = await self.db.execute(
+                select(VMSCamera).where(VMSCamera.id == camera_uuid)
+            )
+            camera = cam_res.scalar_one_or_none()
+        except (ValueError, TypeError):
+            cam_res = await self.db.execute(
+                select(VMSCamera).where(VMSCamera.provider_camera_id == str(camera_id))
+            )
+            camera = cam_res.scalars().first()
+
+        if not camera:
+            raise HTTPException(status_code=404, detail=f"Camera '{camera_id}' not found")
+
+        provider_camera_id = camera.provider_camera_id
+        if not provider_camera_id or not provider_camera_id.strip():
+            raise HTTPException(status_code=400, detail="Provider camera identifier not configured")
+
+        if not camera.vms_config_id:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Camera '{camera.name or camera_id}' has no assigned VMS configuration",
+            )
+
+        cfg_res = await self.db.execute(
+            select(VMSConfiguration).where(VMSConfiguration.id == camera.vms_config_id)
+        )
+        cfg = cfg_res.scalar_one_or_none()
+        if not cfg:
+            raise HTTPException(
+                status_code=404,
+                detail=f"VMS configuration for camera '{camera_id}' not found",
+            )
+        if not cfg.is_enabled:
+            raise HTTPException(
+                status_code=400,
+                detail=f"VMS configuration '{cfg.name}' is disabled",
+            )
+
+        return VMSProviderFactory.get_or_create(cfg), provider_camera_id
+
     async def _get_active_provider(self) -> VMSProvider:
-        """Load the active VMS provider."""
+        """Load an active enabled VMS provider."""
         from app.models import VMSConfiguration
 
         result = await self.db.execute(
             select(VMSConfiguration).where(
-                VMSConfiguration.is_enabled == True,
-                VMSConfiguration.is_default == True,
-            )
+                VMSConfiguration.is_enabled.is_(True),
+            ).order_by(VMSConfiguration.created_at.asc())
         )
-        config = result.scalar_one_or_none()
+        config = result.scalars().first()
         if config is None:
             raise VMSProviderError(
-                "No default VMS configuration is enabled."
+                "No enabled VMS configuration found."
             )
         return VMSProviderFactory.get_or_create(config)
 
     async def _resolve_provider_camera_id(self, camera_id: str) -> str:
-        """Resolve a C2 camera UUID to the provider-specific identifier.
-
-        Same logic as VMSService._resolve_provider_camera_id — ensures
-        playback and export use identical camera resolution.
-        """
-        from fastapi import HTTPException
-        from app.models import VMSCamera
-
-        try:
-            camera_uuid = UUID(camera_id)
-        except (ValueError, TypeError):
-            return camera_id
-
-        result = await self.db.execute(
-            select(VMSCamera.provider_camera_id).where(VMSCamera.id == camera_uuid)
-        )
-        provider_camera_id = result.scalar_one_or_none()
-
-        if provider_camera_id is None:
-            raise HTTPException(status_code=404, detail="Camera not found")
-
-        if not provider_camera_id.strip():
-            raise HTTPException(
-                status_code=400,
-                detail="Provider camera identifier not configured",
-            )
-
-        logger.info(
-            "[RecordingResolver] Resolved UUID %s → provider_camera_id %s",
-            camera_id, provider_camera_id,
-        )
-        return provider_camera_id
+        """Resolve a C2 camera UUID to the provider-specific identifier."""
+        _, provider_id = await self._resolve_provider_and_camera(camera_id)
+        return provider_id
 
     def _parse_and_filter_chunks(
         self,

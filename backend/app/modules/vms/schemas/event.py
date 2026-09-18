@@ -13,6 +13,8 @@ from pydantic import BaseModel, Field
 class EventCreate(BaseModel):
     """Schema for creating an event."""
     camera_id: Optional[UUID] = None
+    vms_config_id: Optional[UUID] = None
+    source_provider: Optional[str] = None
     event_type: str = Field(..., max_length=50)
     severity: str = Field(..., max_length=20)  # critical, high, medium, low, info
     title: str = Field(..., max_length=255)
@@ -26,6 +28,8 @@ class EventResponse(BaseModel):
     """Schema for event response."""
     id: UUID
     camera_id: Optional[UUID] = None
+    vms_config_id: Optional[UUID] = None
+    source_provider: Optional[str] = None
     event_type: str
     severity: str
     title: str
@@ -54,11 +58,14 @@ class EventAcknowledge(BaseModel):
 class EventFilter(BaseModel):
     """Schema for filtering events."""
     camera_id: Optional[UUID] = None
+    vms_config_id: Optional[UUID] = None
+    source_provider: Optional[str] = None
     event_type: Optional[str] = None
     severity: Optional[str] = None
     acknowledged: Optional[bool] = None
     since: Optional[datetime] = None
     until: Optional[datetime] = None
+    include_deselected: bool = False
     limit: int = Field(default=50, le=500)
     offset: int = Field(default=0, ge=0)
 

@@ -48,6 +48,15 @@ class VMSCameraEvent(Base):
         nullable=True,
         index=True
     )
+
+    # VMS configuration and provider origin
+    vms_config_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("vms_configurations.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True
+    )
+    source_provider = Column(String(50), nullable=True, index=True)
     
     # Event classification
     event_type = Column(String(50), nullable=False)
@@ -69,7 +78,7 @@ class VMSCameraEvent(Base):
     )
     acknowledged_at = Column(TIMESTAMP(timezone=True), nullable=True)
     
-    # Provider event ID (for correlation with external VMS)
+    # Provider event ID (for correlation and deduplication with external VMS)
     provider_event_id = Column(String(255), nullable=True)
     
     # Additional data (thumbnail URL, coordinates, analytics data, etc.)
@@ -80,7 +89,8 @@ class VMSCameraEvent(Base):
     
     # Relationships
     camera = relationship("VMSCamera", back_populates="events")
+    vms_config = relationship("VMSConfiguration")
     acknowledger = relationship("User", foreign_keys=[acknowledged_by])
     
     def __repr__(self):
-        return f"<VMSCameraEvent(id={self.id}, type={self.event_type}, severity={self.severity})>"
+        return f"<VMSCameraEvent(id={self.id}, type={self.event_type}, severity={self.severity}, provider={self.source_provider})>"
