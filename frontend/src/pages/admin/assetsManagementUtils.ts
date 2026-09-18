@@ -12,7 +12,6 @@ export const ASSET_TYPE_OPTIONS = [
   { label: "Sand Box",         value: "SAND_BOX"         },
   { label: "Light",            value: "LIGHT"            },
   { label: "Access Control",   value: "ACCESS_CONTROL"   },
-  { label: "Camera",           value: "CAMERA"           },
 ] as const;
 
 export type AssetTypeOption = (typeof ASSET_TYPE_OPTIONS)[number]["value"];

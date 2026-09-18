@@ -3334,7 +3334,7 @@ const handleFlyToLocation = (
                     
                               </div>
 
-                              {assetType !== "CAMERA" && (
+                              { (
                                 <div className="asset-management-modal-location">
                                   {/* <div className="asset-management-modal-location-title">
                                 
