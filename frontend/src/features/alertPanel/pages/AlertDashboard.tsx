@@ -306,9 +306,9 @@ export default function AlertDashboard() {
         {/* CONTENT */}
         <div style={{ flex: 1, overflow: "hidden", minHeight: 0, minWidth: 0 }}>
           <DfIntersectionNotificationPopup />
-         
+         {activeTab === "dashboard" ? (
             <AlertOverviewDashboard />
-          activeTab === "sop" ? (
+          ) : activeTab === "sop" ? (
             <div
               style={{
                 height: "100%",
@@ -334,7 +334,7 @@ export default function AlertDashboard() {
             </div>
           ) : (
             <SOCMapView alerts={alerts} />
-          )
+          )}
           
         </div>
       </main>
