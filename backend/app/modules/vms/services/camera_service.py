@@ -170,28 +170,24 @@ class CameraService:
                 result = await self.db.execute(
                     select(VMSConfiguration).where(
                         VMSConfiguration.provider == provider.lower(),
-                        VMSConfiguration.is_enabled.is_(True),
                     ).order_by(VMSConfiguration.created_at.asc())
                 )
                 configs = result.scalars().all()
                 if configs:
                     scope_keys = [str(c.id) for c in configs]
-                else:
-                    scope_keys = [provider.lower()]
+                scope_keys.append(provider.lower())
             except Exception as exc:
                 logger.warning("Failed to resolve provider to config_ids: %s", exc)
                 scope_keys = [provider.lower()]
         else:
             try:
                 result = await self.db.execute(
-                    select(VMSConfiguration).where(
-                        VMSConfiguration.is_enabled.is_(True),
-                    ).order_by(VMSConfiguration.created_at.asc())
+                    select(VMSConfiguration).order_by(VMSConfiguration.created_at.asc())
                 )
                 configs = result.scalars().all()
                 scope_keys = [str(c.id) for c in configs]
             except Exception as exc:
-                logger.warning("Failed to query enabled configs: %s", exc)
+                logger.warning("Failed to query configs: %s", exc)
 
         all_cameras = []
         for sk in scope_keys:
@@ -356,7 +352,6 @@ class CameraService:
                 result = await self.db.execute(
                     select(VMSConfiguration).where(
                         VMSConfiguration.provider == provider.lower(),
-                        VMSConfiguration.is_enabled.is_(True),
                     ).order_by(VMSConfiguration.created_at.asc())
                 )
                 configs = result.scalars().all()
@@ -365,10 +360,9 @@ class CameraService:
                         cat = await self._get_catalog_from_redis(str(cfg.id))
                         if cat is not None:
                             provider_cameras += len(cat)
-                else:
-                    cat = await self._get_catalog_from_redis(provider.lower())
-                    if cat is not None:
-                        provider_cameras += len(cat)
+                cat = await self._get_catalog_from_redis(provider.lower())
+                if cat is not None and not configs:
+                    provider_cameras += len(cat)
             except Exception:
                 cat = await self._get_catalog_from_redis(provider.lower())
                 if cat is not None:
@@ -376,7 +370,7 @@ class CameraService:
         else:
             try:
                 result = await self.db.execute(
-                    select(VMSConfiguration).where(VMSConfiguration.is_enabled.is_(True))
+                    select(VMSConfiguration).order_by(VMSConfiguration.created_at.asc())
                 )
                 configs = result.scalars().all()
                 for cfg in configs:

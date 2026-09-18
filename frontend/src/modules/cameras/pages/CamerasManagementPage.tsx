@@ -755,10 +755,17 @@ export default function CamerasManagementPage() {
       return null;
     }
 
-    return configs.find(
-      (c) =>
-        c.provider === providerFilter &&
-        c.is_enabled
+    return (
+      configs.find(
+        (c) =>
+          c.provider === providerFilter &&
+          c.is_enabled
+      ) ||
+      configs.find(
+        (c) =>
+          c.provider === providerFilter
+      ) ||
+      null
     );
   }, [configs, providerFilter]);
 
@@ -995,6 +1002,11 @@ export default function CamerasManagementPage() {
                   c.provider ===
                     camProvider &&
                   c.is_enabled
+              ) ||
+              configs.find(
+                (c) =>
+                  c.provider ===
+                    camProvider
               );
 
             if (!cfg) {
@@ -1053,24 +1065,23 @@ export default function CamerasManagementPage() {
 
   const handleSelectAllVisible =
     useCallback(async () => {
-      const candidates =
-        items.filter(
-          (cam) =>
-            !cam.is_selected
-        );
+      const candidates = items.filter(
+        (cam) => !cam.is_selected
+      );
 
-      if (!candidates.length) {
+      if (candidates.length === 0) {
         return;
       }
 
+      const ids = candidates.map(
+        (c) =>
+          c.provider_camera_id || c.id
+      );
+
+      setLoading(true);
+      setError(null);
+
       try {
-        setError(null);
-
-        const ids =
-          candidates.map(
-            (c) => c.id
-          );
-
         setUpdatingIds(
           new Set(ids)
         );
@@ -1088,6 +1099,11 @@ export default function CamerasManagementPage() {
                     c.provider ===
                       camProvider &&
                     c.is_enabled
+                ) ||
+                configs.find(
+                  (c) =>
+                    c.provider ===
+                      camProvider
                 );
 
               if (!cfg) {

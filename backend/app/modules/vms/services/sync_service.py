@@ -240,6 +240,10 @@
 
 
 
+
+
+
+
 """
 Camera Sync Service
 ===================
@@ -255,9 +259,12 @@ import logging
 import os
 from datetime import datetime, timezone
 from typing import Optional
+from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models import VMSConfiguration
 from ..adapters import VMSProviderError
 from .camera_service import CameraService
 from .vms_service import VMSService
@@ -312,17 +319,22 @@ class SyncService:
             },
         }
 
-        logger.info("SyncService: beginning camera sync (scope: %s)", config_id or "all_enabled_configurations")
+        logger.info("SyncService: beginning camera sync (scope: %s)", config_id or "all_configurations")
 
         try:
             if config_id is not None:
                 config = await self.vms._load_config(config_id)
-                configs = [config] if config and config.is_enabled else []
+                configs = [config] if config else []
             else:
                 configs = await self.vms.get_all_enabled_configurations()
+                if not configs:
+                    res = await self.db.execute(
+                        select(VMSConfiguration).order_by(VMSConfiguration.created_at.asc())
+                    )
+                    configs = list(res.scalars().all())
 
             logger.info(
-                "SyncService: found %d enabled configurations to sync: %s",
+                "SyncService: found %d configurations to sync: %s",
                 len(configs),
                 [{"id": str(c.id), "name": c.name, "provider": c.provider} for c in configs],
             )
@@ -389,6 +401,11 @@ class SyncService:
 
         try:
             configs = await self.vms.get_all_enabled_configurations()
+            if not configs:
+                res = await self.db.execute(
+                    select(VMSConfiguration).order_by(VMSConfiguration.created_at.asc())
+                )
+                configs = list(res.scalars().all())
         except Exception as exc:
             stats["error"] = str(exc)
             return stats
