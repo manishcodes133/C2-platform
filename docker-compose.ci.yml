@@ -9,8 +9,8 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: c2db
 
-    ports:
-      - "5433:5432"
+    # ports:
+    #   - "5433:5432"
 
     volumes:
       - ci_postgres_data:/var/lib/postgresql/data
