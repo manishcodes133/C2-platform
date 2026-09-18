@@ -3707,12 +3707,20 @@ if (
       );
       if (!isDup) {
         const sources = pt.sourceSystemIds || pt.sourceSensorIds || [];
-        let df1 = sources[0] ? getCleanDfName(sources[0], 0) : (directionFinderAssets[0]?.name || "DF 1");
-        let df2 = sources[1] ? getCleanDfName(sources[1], 1) : (directionFinderAssets[1]?.name || "DF 2");
-        if (df1 === df2 && directionFinderAssets.length >= 2) {
-          df1 = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
-          df2 = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
-        }
+        // let df1 = sources[0] ? getCleanDfName(sources[0], 0) : (directionFinderAssets[0]?.name || "DF 1");
+        // let df2 = sources[1] ? getCleanDfName(sources[1], 1) : (directionFinderAssets[1]?.name || "DF 2");
+
+        let df1 = sources[0]
+          ? (getCleanDfName(sources[0], 0) || "DF 1")
+          : (directionFinderAssets[0]?.name || "DF 1");
+
+        let df2 = sources[1]
+          ? (getCleanDfName(sources[1], 1) || "DF 2")
+          : (directionFinderAssets[1]?.name || "DF 2");
+                if (df1 === df2 && directionFinderAssets.length >= 2) {
+                  df1 = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
+                  df2 = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
+                }
 
         const intDistances: { name: string; distanceKm: number }[] = [];
         [df1, df2].forEach((name) => {
