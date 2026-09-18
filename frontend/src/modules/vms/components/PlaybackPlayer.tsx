@@ -319,7 +319,7 @@ export default function PlaybackPlayer({
       lazyLoad: false,
       lazyLoadMaxDuration: 3 * 60,
       seekType: 'range',
-      reuseRedirectedURL: true,
+      // reuseRedirectedURL: true,
       autoCleanupSourceBuffer: true,
     });
 

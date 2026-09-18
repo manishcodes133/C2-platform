@@ -36,7 +36,7 @@ const GeofenceManagementPage = lazy(() => import("./pages/admin/GeofenceManageme
 const ElectricFencePage = lazy(() => import("./pages/operator/ElectricFencePage"));
 const TelecomIntelligencePage = lazy(() => import("./pages/TelecomIntelligencePage"));
 const DFIntelligencePage = lazy(() => import("./pages/operator/DFIntelligencePage"));
-const DeviceSelectorPage = lazy(() => import("./pages/operator/DeviceSelectorPage"));
+// const DeviceSelectorPage = lazy(() => import("./pages/operator/DeviceSelectorPage"));
 const VehicleTrackingPage = lazy(() => import("./pages/operator/VehicleTrackingPage"));
 const AntiDronePage = lazy(() => import("./pages/operator/AntiDronePage"));
 const TacticalRadarPage = lazy(() => import("./pages/operator/TacticalRadarPage"));
@@ -463,14 +463,14 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
-              <Route
+              {/* <Route
                 path="/operator/decodio/device-selector"
                 element={
                   <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
                     <DeviceSelectorPage />
                   </ProtectedRoute>
                 }
-              />
+              /> */}
               <Route
                 path="/operator/vehicle-tracking"
                 element={

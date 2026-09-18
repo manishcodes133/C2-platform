@@ -20,7 +20,7 @@ interface AssetTableProps {
 
   selectedPidsAssetId: string | null;
 
-  onSelectPidsAsset: (id: string) => void;
+  // onSelectPidsAsset: (id: string) => void;
 
   // selectedPidsAssetId: string | null;
   directionFinderProfileByAssetId: Record<
