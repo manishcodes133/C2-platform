@@ -173,7 +173,7 @@ jobs:
 
       - name: Wait for PostgreSQL
         run: |
-          for attempt in $(seq 1 30); do
+          for attempt in $(seq 1 10); do
             if docker compose -f docker-compose.ci.yml exec -T postgres \
               pg_isready -U c2user -d c2db; then
               echo "PostgreSQL is ready"
@@ -188,8 +188,7 @@ jobs:
 
       - name: Run Alembic migrations
         run: |
-          docker compose -f docker-compose.ci.yml build --no-cache backend
-          docker compose -f docker-compose.ci.yml run --rm --no-deps backend \
+          docker compose -f docker-compose.ci.yml run --rm --no-deps --build backend \
             alembic -c /app/alembic.ini upgrade head
 
       - name: Start backend and frontend
