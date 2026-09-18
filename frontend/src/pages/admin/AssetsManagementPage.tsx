@@ -215,6 +215,7 @@ export default function AssetsManagementPage() {
   const isPidsSelected = assetType === "PIDS_NODE";
   const isSandBoxSelected = assetType === "SAND_BOX";
   const isLightSelected = assetType === "LIGHT";
+  const isCameraSelected = assetType === "CAMERA";
 
   // Signal Analyzer specific fields
   const [signalSource, setSignalSource] = useState("Streamer");
