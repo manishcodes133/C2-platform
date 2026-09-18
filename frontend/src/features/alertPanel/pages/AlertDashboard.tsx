@@ -44,7 +44,7 @@ export default function AlertDashboard() {
   const ui = getUI(isDark);
 
   const alerts = useAlertStore((s) => s.alerts) || [];
-  const [activeTab, setActiveTab] = useState<"sop" | "map">(
+  const [activeTab, setActiveTab] = useState< "dashboard" | "sop" | "map">(
     "sop",
   );
 
