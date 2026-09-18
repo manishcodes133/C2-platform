@@ -1,4 +1,4 @@
-import React from "react";
+// import React from "react";
 
 // ======================================================
 // TEMPORARILY DISABLED - SIGNAL VIEW FEATURE
@@ -138,10 +138,10 @@ import React from "react";
 // END TEMPORARY DISABLE
 // ======================================================
 
-export default function OperatorSignalView() {
-  return (
-    <div style={{ padding: 40 }}>
-      <h2>Signal View is temporarily disabled.</h2>
-    </div>
-  );
-}
+// export default function OperatorSignalView() {
+//   return (
+//     <div style={{ padding: 40 }}>
+//       <h2>Signal View is temporarily disabled.</h2>
+//     </div>
+//   );
+// }

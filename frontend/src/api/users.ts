@@ -24,6 +24,7 @@ export type UpdateUserRequest = {
 	username: string;
 	email: string;
 	role_id?: number | null;
+	is_active?: boolean;
 	is_mobile_user?: boolean;
 	imei_number?: string | null;
 };

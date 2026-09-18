@@ -240,7 +240,8 @@ export default function AssetsManagementPage() {
   const [electricFenceLongitude, setElectricFenceLongitude] = useState("");
   const [electricFenceIpAddress, setElectricFenceIpAddress] = useState("");
   const [electricFencePort, setElectricFencePort] = useState("");
-  const [electricFenceFirmware, setElectricFenceFirmware] = useState("new");
+  // const [electricFenceFirmware, setElectricFenceFirmware] = useState("new");
+  const [electricFenceFirmware, setElectricFenceFirmware] = useState("");
 
   // Direction Finder fields
   const [dfManufacturer, setDfManufacturer] = useState("");
@@ -936,7 +937,8 @@ const handleFlyToLocation = (
     // setElectricFenceRangeM("");
     setElectricFenceIpAddress("");
     setElectricFencePort("");
-    setElectricFenceFirmware("new");
+    // setElectricFenceFirmware("new");
+    setElectricFenceFirmware("");
 
     setDfManufacturer("");
     setdfNetworkNodeId("");
@@ -1182,7 +1184,16 @@ const handleFlyToLocation = (
         "IP Address is required.",
       );
 
-      required("electricFencePort", electricFencePort, "Port is required.");
+      required(
+        "electricFencePort", 
+        electricFencePort, 
+        "Port is required.");
+
+      required(
+        "electricFenceFirmware",
+        electricFenceFirmware,
+        "Please select a Firmware version.",
+      );
 
       if (electricFencePort !== null && electricFencePort !== undefined && String(electricFencePort).trim() !== "") {
         const parsedPort = Number(electricFencePort);
@@ -1561,14 +1572,16 @@ const handleFlyToLocation = (
         ? String(electricFenceProfile.port)
         : "",
     );
+    // setEditingElectricFenceFirmware(
+    //   electricFenceProfile?.firmware_version ?? "new",
+    // );
     setEditingElectricFenceFirmware(
-      electricFenceProfile?.firmware_version ?? "new",
+      electricFenceProfile?.firmware_version ?? "",
     );
 
     setEditVehicleNumber(vehicleProfile?.vehicle_number ?? "");
-setEditVehicleSubType(
-  vehicleProfile?.vehicle_sub_type ?? asset.type ?? "VEHICLE_PATROL"
-);    setEditVehicleManufacturer(vehicleProfile?.manufacturer ?? "");
+    setEditVehicleSubType(vehicleProfile?.vehicle_type ?? asset.type ?? "VEHICLE_PATROL");
+    setEditVehicleManufacturer(vehicleProfile?.manufacturer ?? "");
     setEditVehicleModel(vehicleProfile?.model ?? "");
     setEditVehicleFuelType(vehicleProfile?.fuel_type ?? "");
     setEditVehicleCrew(
@@ -2004,6 +2017,12 @@ setEditVehicleSubType(
         "electricFencePort",
         editingElectricFencePort,
         "Port is required.",
+      );
+
+      required(
+        "electricFenceFirmware",
+        editingElectricFenceFirmware,
+        "Please select a Firmware version.",
       );
 
       if (editingElectricFencePort !== null && editingElectricFencePort !== undefined && String(editingElectricFencePort).trim() !== "") {
@@ -2533,7 +2552,17 @@ setEditVehicleSubType(
         "IP Address is required.",
       );
 
-      required("electricFencePort", electricFencePort, "Port is required.");
+      required(
+        "electricFencePort",
+        electricFencePort,
+        "Port is required."
+      );
+
+      required(
+        "electricFenceFirmware",
+        electricFenceFirmware,
+        "Please select a Firmware version."
+      );
 
       if (electricFencePort !== null && electricFencePort !== undefined && String(electricFencePort).trim() !== "") {
         const parsedPort = Number(electricFencePort);
@@ -3301,6 +3330,49 @@ setEditVehicleSubType(
                       onCreate={handleCreateAsset}
                     />
 
+                    
+                              </div>
+
+                              {assetType !== "CAMERA" && (
+                                <div className="asset-management-modal-location">
+                                  {/* <div className="asset-management-modal-location-title">
+                                
+                                  </div> */}
+                                  <LocationPicker
+                                    latitude={latitude === "" ? null : Number(latitude)}
+                                    longitude={longitude === "" ? null : Number(longitude)}
+                                    theme={theme}
+                                    onLocationChange={(lat, lng) => {
+                                      if (lat !== null && lat !== undefined) {
+                                        setLatitude(lat.toString());
+                                      }
+                                      if (lng !== null && lng !== undefined) {
+                                        setLongitude(lng.toString());
+                                      }
+                                    }}
+                                  />
+                                  <div className="asset-management-modal-coordinates">
+                                    <div className="asset-management-modal-coordinate">
+                                      <span className="asset-management-modal-coordinate-label">Latitude</span>
+                                      <span className="asset-management-modal-coordinate-value">
+                                        {latitude || "Not selected"}
+                                      </span>
+                                    </div>
+                                    <div className="asset-management-modal-coordinate">
+                                      <span className="asset-management-modal-coordinate-label">Longitude</span>
+                                      <span className="asset-management-modal-coordinate-value">
+                                        {longitude || "Not selected"}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
                     {isElectricFenceSelected && (
                       <div className="asset-management-config-actions">
                         <div>
@@ -3331,6 +3403,13 @@ setEditVehicleSubType(
                             className="asset-management-config-action-button"
                             onClick={() => openPathModal("view")}
                             disabled={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId]}
+                            title={
+                              !selectedFenceAssetId
+                                ? "Select a fence device from the table first"
+                                : !fencePathsByAssetId[selectedFenceAssetId]
+                                  ? "This device has no fence path yet"
+                                  : "View fence path points"
+                            }
                           >
                             <Eye size={14} /> View Path
                           </button>
@@ -3339,6 +3418,13 @@ setEditVehicleSubType(
                             className="asset-management-config-action-button primary"
                             onClick={() => openPathModal("edit")}
                             disabled={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId]}
+                            title={
+                              !selectedFenceAssetId
+                                ? "Select a fence device from the table first"
+                                : !fencePathsByAssetId[selectedFenceAssetId]
+                                  ? "This device has no fence path yet"
+                                  : "Edit fence path points"
+                            }
                           >
                             <Pencil size={14} /> Edit Path
                           </button>
@@ -3347,6 +3433,13 @@ setEditVehicleSubType(
                             className="asset-management-config-action-button"
                             onClick={openCreatePathModal}
                             disabled={!selectedFenceAssetId || !!fencePathsByAssetId[selectedFenceAssetId]}
+                            title={
+                              !selectedFenceAssetId
+                                ? "Select a fence device from the table first"
+                                : fencePathsByAssetId[selectedFenceAssetId]
+                                  ? "This device already has a fence path"
+                                  : "Create a new fence path"
+                            }
                           >
                             <Plus size={14} /> Create Path
                           </button>
@@ -3387,6 +3480,13 @@ setEditVehicleSubType(
                             className="asset-management-config-action-button"
                             onClick={() => openZoneModal("view")}
                             disabled={!selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0}
+                            title={
+                              !selectedPidsAssetId
+                                ? "Select a PIDS device from the table first"
+                                : (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0
+                                  ? "This device has no PIDS zones yet"
+                                  : "View zone points"
+                            }
                           >
                             <Eye size={14} /> View Zones
                           </button>
@@ -3395,6 +3495,13 @@ setEditVehicleSubType(
                             className="asset-management-config-action-button primary"
                             onClick={() => openZoneModal("edit")}
                             disabled={!selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0}
+                            title={
+                              !selectedPidsAssetId
+                                ? "Select a PIDS device from the table first"
+                                : (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0
+                                  ? "This device has no PIDS zones yet"
+                                  : "Edit zone points"
+                            }
                           >
                             <Pencil size={14} /> Edit Zones
                           </button>
@@ -3403,6 +3510,11 @@ setEditVehicleSubType(
                             className="asset-management-config-action-button"
                             onClick={() => setCreateZoneModalOpen(true)}
                             disabled={!selectedPidsAssetId}
+                            title={
+                              !selectedPidsAssetId
+                                ? "Select a PIDS device from the table first"
+                                : "Create a new PIDS zone"
+                            }
                           >
                             <Plus size={14} /> Create Zone
                           </button>
@@ -3410,47 +3522,6 @@ setEditVehicleSubType(
                         {pidsZonesUploadMessage && (
                           <div className="asset-management-config-actions-subtitle">{pidsZonesUploadMessage}</div>
                         )}
-                      </div>
-                    )}
-                              </div>
-
-                              { (
-                                <div className="asset-management-modal-location">
-                                  {/* <div className="asset-management-modal-location-title">
-                                
-                                  </div> */}
-                                  <LocationPicker
-                                    latitude={latitude === "" ? null : Number(latitude)}
-                                    longitude={longitude === "" ? null : Number(longitude)}
-                                    theme={theme}
-                                    onLocationChange={(lat, lng) => {
-                                      if (lat !== null && lat !== undefined) {
-                                        setLatitude(lat.toString());
-                                      }
-                                      if (lng !== null && lng !== undefined) {
-                                        setLongitude(lng.toString());
-                                      }
-                                    }}
-                                  />
-                                  <div className="asset-management-modal-coordinates">
-                                    <div className="asset-management-modal-coordinate">
-                                      <span className="asset-management-modal-coordinate-label">Latitude</span>
-                                      <span className="asset-management-modal-coordinate-value">
-                                        {latitude || "Not selected"}
-                                      </span>
-                                    </div>
-                                    <div className="asset-management-modal-coordinate">
-                                      <span className="asset-management-modal-coordinate-label">Longitude</span>
-                                      <span className="asset-management-modal-coordinate-value">
-                                        {longitude || "Not selected"}
-                                      </span>
-                                    </div>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
                       </div>
                     )}
 
@@ -3503,8 +3574,8 @@ setEditVehicleSubType(
                       onStartEdit={startEdit}
                       onDeleteAsset={handleDeleteAsset}
                       onSelectFenceAsset={(id) => setSelectedFenceAssetId(id)}
-                      onFlyToLocation={handleFlyToLocation}
                       onSelectPidsAsset={(id) => setSelectedPidsAssetId(id)}
+                      onFlyToLocation={handleFlyToLocation}
                       />
                     </div>
 

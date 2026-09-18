@@ -58,7 +58,7 @@ import {
 import PlaybackPlayer from "../components/PlaybackPlayer";
 import SnapshotDialog from "../components/SnapshotDialog";
 import BookmarkModal from "../components/BookmarkModal";
-import { useSnapshot } from "../hooks/useSnapshot";
+import { useSnapshot, captureFrameFromVideo, type SnapshotResult } from "../hooks/useSnapshot";
 import { useVmsStore } from "../store/vmsStore";
 import toast from "react-hot-toast";
 
@@ -786,6 +786,18 @@ function RecordingCard({
 
 // ─── Export Clip Modal (redesigned with step flow) ────────────────────────────
 
+function resolveApiUrl(path: string): string {
+  if (!path) return path;
+  if (path.startsWith("http://") || path.startsWith("https://")) return path;
+
+  const configuredBase = (import.meta as any).env?.VITE_API_BASE_URL as string | undefined;
+  const base = configuredBase && configuredBase.trim().length > 0
+    ? configuredBase
+    : `${window.location.protocol}//${window.location.hostname}:8000`;
+
+  return `${base}${path.startsWith("/") ? "" : "/"}${path}`;
+}
+
 function ExportModal({
   open,
   onClose,
@@ -806,6 +818,7 @@ function ExportModal({
   const [error, setError] = useState<string | null>(null);
   const [exportUrl, setExportUrl] = useState<string | null>(null);
   const [downloadStarted, setDownloadStarted] = useState(false);
+  const [downloadingFile, setDownloadingFile] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -813,13 +826,52 @@ function ExportModal({
       setError(null);
       setExportUrl(null);
       setDownloadStarted(false);
+      setDownloadingFile(false);
     }
   }, [open]);
 
   if (!open || !recording) return null;
 
   const startEpoch = new Date(recording.start).getTime();
-  const endEpoch = new Date(recording.end).getTime();
+  const rawEndEpoch = new Date(recording.end).getTime();
+  // i2V enforces a maximum of 30 minutes (1800 seconds) per export clip
+  const isOverMaxDuration = (rawEndEpoch - startEpoch) > 30 * 60 * 1000;
+  const endEpoch = isOverMaxDuration ? startEpoch + 30 * 60 * 1000 : rawEndEpoch;
+  const actualEndDate = new Date(endEpoch);
+
+  const triggerDownload = async (url: string) => {
+    setDownloadingFile(true);
+    try {
+      const fullUrl = resolveApiUrl(url);
+      console.log("[ExportModal] Starting download from:", fullUrl);
+
+      const response = await fetch(fullUrl, { credentials: "include" });
+      if (!response.ok) {
+        throw new Error(`Download failed: HTTP ${response.status}`);
+      }
+
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const safeName = cameraName.replace(/[^a-zA-Z0-9_\-]/g, "_");
+      const filename = `export_${safeName}_${new Date().toISOString().slice(0, 10)}.mp4`;
+
+      const a = document.createElement("a");
+      a.href = objectUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+      setDownloadStarted(true);
+    } catch (err: any) {
+      console.error("[ExportModal] Blob download failed, attempting window open:", err);
+      const fullUrl = resolveApiUrl(url);
+      window.open(fullUrl, "_blank");
+    } finally {
+      setDownloadingFile(false);
+    }
+  };
 
   const handleExport = async () => {
     setStatus("loading");
@@ -833,25 +885,21 @@ function ExportModal({
         return;
       }
 
-      if (data?.status === "completed" && data?.export_url) {
-        // Export is immediately ready — trigger browser download directly.
-        // The i2V export URL is a direct HTTP link without credentials,
-        // so we download it directly (no proxy needed).
-        setExportUrl(data.export_url);
-        setDownloadStarted(true);
+      const returnedUrl = data?.export_url || (data as any)?.ExportedVideoUrl || (data as any)?.url;
+
+      if (returnedUrl) {
+        setExportUrl(returnedUrl);
         setStatus("success");
-        // Open the export URL in a new window to initiate download.
-        // The server responds with the video file (Content-Type: video/mp4)
-        // which the browser will download automatically.
-        window.open(data.export_url, "_blank");
+        await triggerDownload(returnedUrl);
         return;
       }
 
-      // Export is processing/queued — show progress UI
-      if (data?.export_url) {
-        setExportUrl(data.export_url);
+      if (data?.status === "completed") {
+        setStatus("success");
+        setDownloadStarted(true);
+      } else {
+        setStatus("success");
       }
-      setStatus("success");
     } catch (err: any) {
       const msg =
         err?.response?.data?.detail ||
@@ -862,6 +910,9 @@ function ExportModal({
   };
 
   const { dateStr, startStr, endStr, duration } = formatRecording(recording);
+  const displayEndStr = isOverMaxDuration
+    ? actualEndDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true })
+    : endStr;
 
   const formatMeta: Record<string, { label: string; desc: string }> = {
     mp4: { label: "MP4", desc: "H.264/AAC · Best compatibility" },
@@ -975,18 +1026,16 @@ function ExportModal({
                     fontSize: 9,
                     fontWeight: 800,
                     color: i === stepIndex ? "#000" : i < stepIndex ? CYAN : theme.colors.textMuted,
-                    transition: "all 0.3s",
                   }}
                 >
-                  {i < stepIndex ? <CheckCircle2 size={10} /> : i + 1}
+                  {i < stepIndex ? "✓" : i + 1}
                 </div>
                 {i < steps.length - 1 && (
                   <div
                     style={{
-                      width: 18,
+                      width: 14,
                       height: 1,
-                      background: i < stepIndex ? CYAN_BORDER : theme.colors.border,
-                      transition: "all 0.3s",
+                      background: i < stepIndex ? CYAN : theme.colors.border,
                     }}
                   />
                 )}
@@ -1041,10 +1090,10 @@ function ExportModal({
                   fontFamily: "monospace",
                 }}
               >
-                {startStr} → {endStr}
+                {startStr} → {displayEndStr}
               </div>
-              <div style={{ fontSize: 10, color: theme.colors.textMuted, marginTop: 2 }}>
-                {dateStr} · {duration} · {cameraName}
+              <div style={{ fontSize: 10, color: isOverMaxDuration ? "#FFB020" : theme.colors.textMuted, marginTop: 2 }}>
+                {dateStr} · {isOverMaxDuration ? "30m 0s (Max 30m clip limit)" : duration} · {cameraName}
               </div>
             </div>
             <Badge color={CYAN} bg={CYAN_DIM} border={CYAN_BORDER}>
@@ -1159,29 +1208,37 @@ function ExportModal({
                   : "Your clip is being processed. It will appear in your exports once ready."}
               </div>
               {exportUrl && (
-                <a
-                  href={exportUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    window.open(exportUrl, "_blank");
-                  }}
+                <button
+                  onClick={() => triggerDownload(exportUrl)}
+                  disabled={downloadingFile}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
-                    gap: 6,
-                    color: CYAN,
+                    gap: 7,
+                    color: "#051111",
+                    background: CYAN,
                     fontSize: 12,
-                    fontWeight: 600,
-                    textDecoration: "none",
-                    marginTop: 2,
-                    cursor: "pointer",
+                    fontWeight: 700,
+                    border: "none",
+                    borderRadius: 6,
+                    padding: "8px 14px",
+                    marginTop: 4,
+                    cursor: downloadingFile ? "wait" : "pointer",
+                    width: "fit-content",
                   }}
                 >
-                  <Download size={13} />
-                  {downloadStarted ? "Download again" : "Download now"}
-                </a>
+                  {downloadingFile ? (
+                    <>
+                      <Loader2 size={14} style={{ animation: "spin 1s linear infinite" }} />
+                      Downloading MP4 File…
+                    </>
+                  ) : (
+                    <>
+                      <Download size={14} />
+                      Download MP4 File
+                    </>
+                  )}
+                </button>
               )}
             </div>
           )}
@@ -1239,7 +1296,40 @@ function ExportModal({
             {status === "success" ? "Close" : "Cancel"}
           </button>
 
-          {status !== "success" && (
+          {status === "success" && exportUrl ? (
+            <button
+              onClick={() => triggerDownload(exportUrl)}
+              disabled={downloadingFile}
+              style={{
+                flex: 2,
+                padding: "9px 0",
+                borderRadius: 7,
+                background: CYAN_DIM,
+                border: `1px solid ${CYAN_BORDER}`,
+                color: CYAN,
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: downloadingFile ? "wait" : "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 7,
+                fontFamily: "inherit",
+              }}
+            >
+              {downloadingFile ? (
+                <>
+                  <Loader2 size={14} style={{ animation: "spin 1s linear infinite" }} />
+                  Downloading…
+                </>
+              ) : (
+                <>
+                  <Download size={14} />
+                  Download MP4
+                </>
+              )}
+            </button>
+          ) : status !== "success" ? (
             <button
               onClick={status === "loading" ? undefined : handleExport}
               style={{
@@ -1273,7 +1363,7 @@ function ExportModal({
                 </>
               )}
             </button>
-          )}
+          ) : null}
         </div>
       </div>
     </>
@@ -1356,7 +1446,7 @@ export default function PlaybackPage() {
   const [showBookmarkModal, setShowBookmarkModal] = useState(false);
   const [bookmarkInitialTime, setBookmarkInitialTime] = useState<Date | undefined>(undefined);
   const [currentPlayheadTime, setCurrentPlayheadTime] = useState<Date>(new Date());
-  const { capture: captureSnapshot, snapshot, reset: resetSnapshot } = useSnapshot();
+  const { capture: captureSnapshot, setDirectSnapshot, snapshot, reset: resetSnapshot } = useSnapshot();
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
@@ -1547,6 +1637,18 @@ export default function PlaybackPage() {
     useVmsStore.getState().setActiveMode("live");
   }, []);
 
+  // IMPORTANT: These must be stable useCallback refs - NOT inline arrows at the JSX call site.
+  // Inline arrows create new function references on every render, which causes the PlaybackPlayer
+  // useEffect([..., initMpegtsPlayer]) to fire on every timeupdate event, re-initializing the
+  // mpegts player in a tight loop and producing the "constant refresh / black screen" symptom.
+  const handlePlaybackError = useCallback((err: string) => {
+    setPlaybackError(err);
+  }, []);
+
+  const handleTimeUpdate = useCallback((t: Date) => {
+    setCurrentPlayheadTime(t);
+  }, []);
+
   const handlePlayBookmark = useCallback(
     (bookmark: VMSBookmark) => {
       const targetCamId = bookmark.camera_id || selectedCameraId;
@@ -1607,15 +1709,33 @@ export default function PlaybackPage() {
   }, [endDate, endTime]);
 
   // ── Snapshot handler ─────────────────────────────────────────────────────────
-  const handleSnapshot = useCallback(async () => {
+  const handleSnapshot = useCallback(async (directSnap?: SnapshotResult) => {
+    if (directSnap && directSnap.url) {
+      setDirectSnapshot(directSnap);
+      return;
+    }
     if (!selectedCameraId || snapshotLoading) return;
     setSnapshotLoading(true);
     try {
+      // First try to grab frame from any active video element on page
+      const videoEl = document.querySelector('video') as HTMLVideoElement | null;
+      if (videoEl && videoEl.readyState >= 2) {
+        const snap = captureFrameFromVideo(
+          videoEl,
+          selectedCamera?.name,
+          selectedCameraId,
+          currentPlayheadTime
+        );
+        if (snap) {
+          setDirectSnapshot(snap);
+          return;
+        }
+      }
       await captureSnapshot(selectedCameraId, selectedCamera?.name);
     } finally {
       setSnapshotLoading(false);
     }
-  }, [selectedCameraId, selectedCamera, captureSnapshot, snapshotLoading]);
+  }, [selectedCameraId, selectedCamera, captureSnapshot, setDirectSnapshot, currentPlayheadTime, snapshotLoading]);
 
   // ─────────────────────────────────────────────────────────────────────────────
   // RENDER
@@ -2178,11 +2298,11 @@ export default function PlaybackPage() {
                     autoPlay={true}
                     seekTimeSeconds={selectedRecording.metadata?.seekTimeSeconds ?? 0}
                     onSnapshot={handleSnapshot}
-                    onError={(err) => setPlaybackError(err)}
+                    onError={handlePlaybackError}
                     onSeekRequested={handleSeekRequested}
                     onSpeedRequested={handleSpeedRequested}
                     onReturnToLive={handleReturnToLive}
-                    onTimeUpdate={(t) => setCurrentPlayheadTime(t)}
+                    onTimeUpdate={handleTimeUpdate}
                     style={{ height: "100%" }}
                   />
                 ) : (

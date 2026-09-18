@@ -22,6 +22,7 @@ interface AssetTableProps {
 
   onSelectPidsAsset: (id: string) => void;
 
+  // selectedPidsAssetId: string | null;
   directionFinderProfileByAssetId: Record<
     string,
     DirectionFinderProfileRecord
@@ -60,6 +61,7 @@ lightProfileByAssetId: Record<
   onDeleteAsset: (assetId: string, assetName: string) => void;
 
   onSelectFenceAsset: (assetId: string) => void;
+  onSelectPidsAsset: (assetId: string) => void;
 
   // ADD THIS
 onFlyToLocation: (
@@ -75,17 +77,19 @@ export default function AssetTable({
   loading,
   deletingAssetId,
   selectedFenceAssetId,
+  selectedPidsAssetId,
   directionFinderProfileByAssetId,
   jammerProfileByAssetId,
   vehicleProfileByAssetId,
   electricFenceProfileByAssetId,
   sandBoxProfileByAssetId = {},
   lightProfileByAssetId = {},
-  selectedPidsAssetId,
+  // selectedPidsAssetId,
   onSelectPidsAsset,
   onStartEdit,
   onDeleteAsset,
   onSelectFenceAsset,
+  // onSelectPidsAsset,
 }: AssetTableProps) {
   const { theme } = useTheme();
 
@@ -218,18 +222,19 @@ export default function AssetTable({
             {filteredAssets.map((asset) => (
               <tr
                 key={asset.id}
-               onClick={
-  isElectricFenceSelected
-    ? () => onSelectFenceAsset(asset.id)
-    : isPidsSelected
-      ? () => onSelectPidsAsset(asset.id)
-      : undefined
-}
+                onClick={
+                  isElectricFenceSelected
+                    ? () => onSelectFenceAsset(asset.id)
+                    : isPidsSelected
+                      ? () => onSelectPidsAsset(asset.id)
+                      : undefined
+                }
                 style={{
                   borderTop: `1px solid ${theme.colors.border}`,
                   cursor: isElectricFenceSelected ? "pointer" : "default",
                   background:
-                    isElectricFenceSelected && selectedFenceAssetId === asset.id
+                    (isElectricFenceSelected && selectedFenceAssetId === asset.id) ||
+                    (isPidsSelected && selectedPidsAssetId === asset.id)
                       ? "rgba(17,193,202,0.10)"
                       : "transparent",
                 }}

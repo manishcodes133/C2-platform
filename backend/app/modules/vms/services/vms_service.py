@@ -280,8 +280,21 @@ class VMSService:
         resolved = await resolver.resolve(camera_id, start, end)
 
         if not resolved.has_coverage:
-            logger.warning("[PLAYBACK] No recording coverage for requested range")
-            return {"playback_url": ""}
+            logger.info("[PLAYBACK] No pre-fetched chunks, attempting direct provider playback for range")
+            provider_id = await self._resolve_provider_camera_id(camera_id)
+            from .recording_resolver import RecordingChunk, ResolvedRecording
+            resolved = ResolvedRecording(
+                camera_id=camera_id,
+                provider_camera_id=provider_id,
+                start=start,
+                end=end,
+                chunks=[RecordingChunk(
+                    id=f"{provider_id}_{start.timestamp()}_{end.timestamp()}",
+                    camera_id=camera_id,
+                    start=start,
+                    end=end,
+                )],
+            )
 
         result = await resolver.get_playback_url(resolved)
         if result and isinstance(result, dict) and (result.get("playback_url") or result.get("session_id") or result.get("offer_sdp")):
@@ -313,13 +326,21 @@ class VMSService:
         resolved = await resolver.resolve(camera_id, start, end)
 
         if not resolved.has_coverage:
-            logger.warning("[EXPORT][Service] No recording coverage for requested range")
-            return {
-                "id": f"export_{camera_id}",
-                "camera_id": camera_id,
-                "status": "failed",
-                "error": "No recording exists for the selected time range",
-            }
+            logger.info("[EXPORT][Service] No pre-fetched chunks, attempting direct provider export for range")
+            provider_id = await self._resolve_provider_camera_id(camera_id)
+            from .recording_resolver import RecordingChunk, ResolvedRecording
+            resolved = ResolvedRecording(
+                camera_id=camera_id,
+                provider_camera_id=provider_id,
+                start=start,
+                end=end,
+                chunks=[RecordingChunk(
+                    id=f"{provider_id}_{start.timestamp()}_{end.timestamp()}",
+                    camera_id=camera_id,
+                    start=start,
+                    end=end,
+                )],
+            )
 
         result = await resolver.get_export_url(resolved, format)
         logger.info("[EXPORT][Service] Provider response: %r", result)

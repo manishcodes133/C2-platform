@@ -111,20 +111,14 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message }) => {
     }
   }
 
-  /*
-   * Fallback intro text if empty or conflicting with retrieved cards.
-   */
-  if (
-    !introText ||
-    !introText.trim() ||
-    (hasCards && introText.includes("couldn't find matching data"))
-  ) {
-    if (isCameraList && assets.length > 0) {
-      introText = `Found ${assets.length} camera(s) in the C2 platform database. Showing camera records below.`;
-    } else if (assets.length > 0) {
-      introText = `Found ${assets.length} matching asset(s) in the C2 platform database. Showing database records below.`;
-    } else if (alerts.length > 0) {
-      introText = `Found ${alerts.length} matching alert(s) in the C2 platform database. Showing database records below.`;
+  // Fallback intro text if empty or conflicting with retrieved cards
+  if (!introText || !introText.trim() || (hasCards && introText.includes("couldn't find matching data"))) {
+    if (isCameraList && message.assets) {
+      introText = `Found ${message.assets.length} camera(s) matching your query.`;
+    } else if (message.assets && message.assets.length > 0) {
+      introText = `Found ${message.assets.length} matching asset(s).`;
+    } else if (message.alerts && message.alerts.length > 0) {
+      introText = `Found ${message.alerts.length} matching alert(s).`;
     } else {
       introText = message.text || "No records found matching your query.";
     }

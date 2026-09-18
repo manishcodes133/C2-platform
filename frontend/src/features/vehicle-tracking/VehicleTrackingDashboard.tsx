@@ -10,12 +10,26 @@ import VehicleBottomPanel from "./VehicleBottomPanel";
 import { mapVehicleToAsset, type FilterType } from "./utils";
 import type { AssetRecord } from "../../api/assets";
 
+import {
+  useUserLiveLocations,
+  type LiveUserLocation,
+} from "../../hooks/useUserLiveLocations";
+
 // Refresh the history trail every 5 seconds so new positions appear
 const TRAIL_REFRESH_MS = 5000;
 
 export default function VehicleTrackingDashboard() {
   const { theme } = useTheme();
   const { vehicles, loading, error, lastRefresh } = useVehicleLiveData();
+
+  const {
+    locations,
+    connected,
+  } = useUserLiveLocations();
+
+  console.log("WS CONNECTED:@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@", connected, locations);
+  console.log("USER LOCATIONS:", locations);
+
 
   const [selectedId, setSelectedId]     = useState<string | null>(null);
   const [search, setSearch]             = useState("");
@@ -69,6 +83,83 @@ export default function VehicleTrackingDashboard() {
     [vehicles],
   );
 
+  const userAssets: AssetRecord[] = useMemo(
+    () =>
+      (Object.values(locations) as LiveUserLocation[]).map((user) => ({
+        id: user.userId,
+        name: `User ${user.userId.slice(0, 8)}`,
+        type: "USER",
+        status:
+          user.trackingStatus === "Active"
+            ? "Active"
+            : "offline",
+        latitude: user.latitude,
+        longitude: user.longitude,
+        location: {
+          latitude: user.latitude,
+          longitude: user.longitude,
+        },
+        bearing_deg: user.bearing,
+      })),
+    [locations],
+  );
+
+  useEffect(() => {
+  console.log("USER ASSETS FOR MAP!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!:", userAssets);
+}, [userAssets]);
+
+
+useEffect(() => {
+  const updateUserStatusStyle = () => {
+    const map = document.querySelector(".vehicle-tracking-map");
+
+    if (!map) return;
+
+    const spans = map.querySelectorAll("span");
+
+    spans.forEach((span) => {
+      const text = span.textContent?.trim().toLowerCase();
+
+      if (text === "active") {
+        span.style.setProperty("color", "#22C55E", "important");
+        span.style.setProperty(
+          "background",
+          "rgba(34, 197, 94, 0.15)",
+          "important"
+        );
+      }
+      else if (text === "offline") {
+        span.style.setProperty("color", "#FF4D4F", "important");
+        span.style.setProperty(
+          "background",
+          "rgba(34, 197, 94, 0.15)",
+          "important"
+        );
+      }
+    });
+  };
+
+  updateUserStatusStyle();
+
+  const observer = new MutationObserver(() => {
+    updateUserStatusStyle();
+  });
+
+  const map = document.querySelector(".vehicle-tracking-map");
+
+  if (map) {
+    observer.observe(map, {
+      childList: true,
+      subtree: true,
+    });
+  }
+
+  return () => {
+    observer.disconnect();
+  };
+}, [locations]);
+  
+
   // Debug: verify mapped assets have correct lat/lon
   useEffect(() => {
     if (vehicleAssets.length > 0) {
@@ -99,6 +190,11 @@ export default function VehicleTrackingDashboard() {
     setHistoryTrail([]);
   }, []);
 
+    const mapAssets: AssetRecord[] = useMemo(
+    () => [...vehicleAssets, ...userAssets],
+    [vehicleAssets, userAssets],
+  );
+
   return (
     <div style={{
       display: "flex", flexDirection: "column",
@@ -126,17 +222,24 @@ export default function VehicleTrackingDashboard() {
         <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
           {/* Map container — position:absolute fill so MapView height resolves correctly */}
           <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
-            <div style={{ position: "absolute", inset: 0 }}>
+            <div className="vehicle-tracking-map" style={{ position: "absolute", inset: 0 }}>
               <MapView
-                assets={vehicleAssets}
+                // assets={userAssets}
+                assets={mapAssets}
                 mapHeight="100%"
                 dfBearingLines={historyBearingLines}
                 initialShowAlerts={false}
                 initialShowSignals={false}
               />
               {/* Non-blocking overlay when no vehicles are available */}
-              {vehicles.length === 0 && !loading && (
+              {/* {vehicles.length === 0 && !loading && (
                 <VehicleEmptyOverlay message={error || undefined} theme={theme} />
+              )} */}
+              {Object.keys(locations).length === 0 && !loading && (
+                <VehicleEmptyOverlay
+                  message={error || undefined}
+                  theme={theme}
+                />
               )}
             </div>
           </div>

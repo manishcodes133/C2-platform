@@ -753,12 +753,17 @@ export default function AddAsset({
             >
               <select
                 value={electricFenceFirmware}
-                onChange={(e) => setElectricFenceFirmware(e.target.value)}
+                onChange={(e) => {
+                  setElectricFenceFirmware(e.target.value);
+                  clearFieldError("electricFenceFirmware");
+                }}
                 style={selectStyle}
               >
+                <option value="">Select Firmware</option>
                 <option value="new">New Firmware</option>
                 <option value="old">Old Firmware</option>
               </select>
+              <FieldError field="electricFenceFirmware" />
             </div>
           </>
         )}

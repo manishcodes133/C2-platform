@@ -315,7 +315,7 @@ export default function AlertDashboard() {
                 minHeight: 0,
                 padding: "0 16px 16px 16px",
                 display: "grid",
-                gridTemplateColumns: "360px minmax(0, 1fr) 340px",
+                gridTemplateColumns: "450px minmax(0, 1fr) 340px",
                 gap: 16,
                 background: "transparent",
                 boxSizing: "border-box",

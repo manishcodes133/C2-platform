@@ -227,11 +227,11 @@ function DeviceOverviewPanel({ device }: { device: FenceDevice }) {
         {/* Return & Output Voltages */}
         <div style={gridItemStyle}>
           <span style={labelStyle}>Output Volt</span>
-          <span style={valStyle}>{(device.raw.VOut / 1000).toFixed(2)} kV</span>
+          <span style={valStyle}>{(device.raw.VOut / 10).toFixed(2)} kV</span>
         </div>
         <div style={gridItemStyle}>
           <span style={labelStyle}>Return Volt</span>
-          <span style={valStyle}>{(device.raw.VRet / 1000).toFixed(2)} kV</span>
+          <span style={valStyle}>{(device.raw.VRet / 10).toFixed(2)} kV</span>
         </div>
         <div style={gridItemStyle}>
           <span style={labelStyle}>Aux Relays</span>
