@@ -43,7 +43,7 @@ export default function AlertDashboard() {
   const ui = getUI(isDark);
 
   const alerts = useAlertStore((s) => s.alerts) || [];
-  const [activeTab, setActiveTab] = useState<"sop" | "map">(
+  const [activeTab, setActiveTab] = useState<"dashboard" | "sop" | "map">(
     "sop",
   );
 
@@ -305,14 +305,16 @@ export default function AlertDashboard() {
         {/* CONTENT */}
         <div style={{ flex: 1, overflow: "hidden", minHeight: 0, minWidth: 0 }}>
           <DfIntersectionNotificationPopup />
-          {activeTab === "sop" ? (
+          {activeTab === "dashboard" ? (
+            <AlertOverviewDashboard />
+          ) : activeTab === "sop" ? (
             <div
               style={{
                 height: "100%",
                 minHeight: 0,
                 padding: "0 16px 16px 16px",
                 display: "grid",
-                gridTemplateColumns: "360px minmax(0, 1fr) 340px",
+                gridTemplateColumns: "450px minmax(0, 1fr) 340px",
                 gap: 16,
                 background: "transparent",
                 boxSizing: "border-box",
@@ -332,6 +334,7 @@ export default function AlertDashboard() {
           ) : (
             <SOCMapView alerts={alerts} />
           )}
+
         </div>
       </main>
     </div>

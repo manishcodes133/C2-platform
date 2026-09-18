@@ -58,7 +58,7 @@ import {
 import PlaybackPlayer from "../components/PlaybackPlayer";
 import SnapshotDialog from "../components/SnapshotDialog";
 import BookmarkModal from "../components/BookmarkModal";
-import { useSnapshot } from "../hooks/useSnapshot";
+import { useSnapshot, captureFrameFromVideo, type SnapshotResult } from "../hooks/useSnapshot";
 import { useVmsStore } from "../store/vmsStore";
 import toast from "react-hot-toast";
 
@@ -266,26 +266,26 @@ function ToolLabelBtn({
         ? "rgba(0,229,255,0.2)"
         : CYAN_DIM
       : variant === "danger"
-      ? "rgba(255,59,59,0.1)"
-      : hov && !disabled
-      ? "rgba(255,255,255,0.04)"
-      : "transparent";
+        ? "rgba(255,59,59,0.1)"
+        : hov && !disabled
+          ? "rgba(255,255,255,0.04)"
+          : "transparent";
   const border =
     variant === "primary"
       ? CYAN_BORDER
       : variant === "danger"
-      ? "rgba(255,59,59,0.3)"
-      : "var(--border)";
+        ? "rgba(255,59,59,0.3)"
+        : "var(--border)";
   const color =
     disabled
       ? "var(--text-muted)"
       : variant === "primary"
-      ? CYAN
-      : variant === "danger"
-      ? RED
-      : hov
-      ? "var(--text-primary)"
-      : "var(--text-secondary)";
+        ? CYAN
+        : variant === "danger"
+          ? RED
+          : hov
+            ? "var(--text-primary)"
+            : "var(--text-secondary)";
 
   return (
     <button
@@ -444,8 +444,8 @@ function Timeline({
                   idx === 0
                     ? "translateX(0)"
                     : idx === 4
-                    ? "translateX(-100%)"
-                    : "translateX(-50%)",
+                      ? "translateX(-100%)"
+                      : "translateX(-50%)",
                 fontSize: 9,
                 color: theme.colors.textMuted,
                 whiteSpace: "nowrap",
@@ -503,8 +503,8 @@ function Timeline({
                   background: isSel
                     ? CYAN
                     : rec.has_motion
-                    ? "rgba(255,176,32,0.7)"
-                    : "rgba(0,229,255,0.35)",
+                      ? "rgba(255,176,32,0.7)"
+                      : "rgba(0,229,255,0.35)",
                   border: isSel ? `1px solid ${CYAN}` : "none",
                   boxShadow: isSel ? `0 0 6px ${CYAN}` : "none",
                   cursor: "pointer",
@@ -630,11 +630,10 @@ function RecordingCard({
         background: isSelected
           ? CYAN_DIM
           : hov
-          ? "rgba(255,255,255,0.025)"
-          : "transparent",
-        border: `1px solid ${
-          isSelected ? CYAN_BORDER : hov ? "rgba(255,255,255,0.08)" : theme.colors.border
-        }`,
+            ? "rgba(255,255,255,0.025)"
+            : "transparent",
+        border: `1px solid ${isSelected ? CYAN_BORDER : hov ? "rgba(255,255,255,0.08)" : theme.colors.border
+          }`,
         cursor: "pointer",
         textAlign: "left",
         display: "flex",
@@ -786,6 +785,18 @@ function RecordingCard({
 
 // ─── Export Clip Modal (redesigned with step flow) ────────────────────────────
 
+function resolveApiUrl(path: string): string {
+  if (!path) return path;
+  if (path.startsWith("http://") || path.startsWith("https://")) return path;
+
+  const configuredBase = (import.meta as any).env?.VITE_API_BASE_URL as string | undefined;
+  const base = configuredBase && configuredBase.trim().length > 0
+    ? configuredBase
+    : `${window.location.protocol}//${window.location.hostname}:8000`;
+
+  return `${base}${path.startsWith("/") ? "" : "/"}${path}`;
+}
+
 function ExportModal({
   open,
   onClose,
@@ -806,6 +817,7 @@ function ExportModal({
   const [error, setError] = useState<string | null>(null);
   const [exportUrl, setExportUrl] = useState<string | null>(null);
   const [downloadStarted, setDownloadStarted] = useState(false);
+  const [downloadingFile, setDownloadingFile] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -813,13 +825,52 @@ function ExportModal({
       setError(null);
       setExportUrl(null);
       setDownloadStarted(false);
+      setDownloadingFile(false);
     }
   }, [open]);
 
   if (!open || !recording) return null;
 
   const startEpoch = new Date(recording.start).getTime();
-  const endEpoch = new Date(recording.end).getTime();
+  const rawEndEpoch = new Date(recording.end).getTime();
+  // i2V enforces a maximum of 30 minutes (1800 seconds) per export clip
+  const isOverMaxDuration = (rawEndEpoch - startEpoch) > 30 * 60 * 1000;
+  const endEpoch = isOverMaxDuration ? startEpoch + 30 * 60 * 1000 : rawEndEpoch;
+  const actualEndDate = new Date(endEpoch);
+
+  const triggerDownload = async (url: string) => {
+    setDownloadingFile(true);
+    try {
+      const fullUrl = resolveApiUrl(url);
+      console.log("[ExportModal] Starting download from:", fullUrl);
+
+      const response = await fetch(fullUrl, { credentials: "include" });
+      if (!response.ok) {
+        throw new Error(`Download failed: HTTP ${response.status}`);
+      }
+
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const safeName = cameraName.replace(/[^a-zA-Z0-9_\-]/g, "_");
+      const filename = `export_${safeName}_${new Date().toISOString().slice(0, 10)}.mp4`;
+
+      const a = document.createElement("a");
+      a.href = objectUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+      setDownloadStarted(true);
+    } catch (err: any) {
+      console.error("[ExportModal] Blob download failed, attempting window open:", err);
+      const fullUrl = resolveApiUrl(url);
+      window.open(fullUrl, "_blank");
+    } finally {
+      setDownloadingFile(false);
+    }
+  };
 
   const handleExport = async () => {
     setStatus("loading");
@@ -833,25 +884,21 @@ function ExportModal({
         return;
       }
 
-      if (data?.status === "completed" && data?.export_url) {
-        // Export is immediately ready — trigger browser download directly.
-        // The i2V export URL is a direct HTTP link without credentials,
-        // so we download it directly (no proxy needed).
-        setExportUrl(data.export_url);
-        setDownloadStarted(true);
+      const returnedUrl = data?.export_url || (data as any)?.ExportedVideoUrl || (data as any)?.url;
+
+      if (returnedUrl) {
+        setExportUrl(returnedUrl);
         setStatus("success");
-        // Open the export URL in a new window to initiate download.
-        // The server responds with the video file (Content-Type: video/mp4)
-        // which the browser will download automatically.
-        window.open(data.export_url, "_blank");
+        await triggerDownload(returnedUrl);
         return;
       }
 
-      // Export is processing/queued — show progress UI
-      if (data?.export_url) {
-        setExportUrl(data.export_url);
+      if (data?.status === "completed") {
+        setStatus("success");
+        setDownloadStarted(true);
+      } else {
+        setStatus("success");
       }
-      setStatus("success");
     } catch (err: any) {
       const msg =
         err?.response?.data?.detail ||
@@ -862,6 +909,9 @@ function ExportModal({
   };
 
   const { dateStr, startStr, endStr, duration } = formatRecording(recording);
+  const displayEndStr = isOverMaxDuration
+    ? actualEndDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true })
+    : endStr;
 
   const formatMeta: Record<string, { label: string; desc: string }> = {
     mp4: { label: "MP4", desc: "H.264/AAC · Best compatibility" },
@@ -964,29 +1014,26 @@ function ExportModal({
                       i < stepIndex
                         ? CYAN_DIM
                         : i === stepIndex
-                        ? CYAN
-                        : "transparent",
-                    border: `1px solid ${
-                      i <= stepIndex ? CYAN_BORDER : theme.colors.border
-                    }`,
+                          ? CYAN
+                          : "transparent",
+                    border: `1px solid ${i <= stepIndex ? CYAN_BORDER : theme.colors.border
+                      }`,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                     fontSize: 9,
                     fontWeight: 800,
                     color: i === stepIndex ? "#000" : i < stepIndex ? CYAN : theme.colors.textMuted,
-                    transition: "all 0.3s",
                   }}
                 >
-                  {i < stepIndex ? <CheckCircle2 size={10} /> : i + 1}
+                  {i < stepIndex ? "✓" : i + 1}
                 </div>
                 {i < steps.length - 1 && (
                   <div
                     style={{
-                      width: 18,
+                      width: 14,
                       height: 1,
-                      background: i < stepIndex ? CYAN_BORDER : theme.colors.border,
-                      transition: "all 0.3s",
+                      background: i < stepIndex ? CYAN : theme.colors.border,
                     }}
                   />
                 )}
@@ -1041,10 +1088,10 @@ function ExportModal({
                   fontFamily: "monospace",
                 }}
               >
-                {startStr} → {endStr}
+                {startStr} → {displayEndStr}
               </div>
-              <div style={{ fontSize: 10, color: theme.colors.textMuted, marginTop: 2 }}>
-                {dateStr} · {duration} · {cameraName}
+              <div style={{ fontSize: 10, color: isOverMaxDuration ? "#FFB020" : theme.colors.textMuted, marginTop: 2 }}>
+                {dateStr} · {isOverMaxDuration ? "30m 0s (Max 30m clip limit)" : duration} · {cameraName}
               </div>
             </div>
             <Badge color={CYAN} bg={CYAN_DIM} border={CYAN_BORDER}>
@@ -1159,29 +1206,37 @@ function ExportModal({
                   : "Your clip is being processed. It will appear in your exports once ready."}
               </div>
               {exportUrl && (
-                <a
-                  href={exportUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    window.open(exportUrl, "_blank");
-                  }}
+                <button
+                  onClick={() => triggerDownload(exportUrl)}
+                  disabled={downloadingFile}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
-                    gap: 6,
-                    color: CYAN,
+                    gap: 7,
+                    color: "#051111",
+                    background: CYAN,
                     fontSize: 12,
-                    fontWeight: 600,
-                    textDecoration: "none",
-                    marginTop: 2,
-                    cursor: "pointer",
+                    fontWeight: 700,
+                    border: "none",
+                    borderRadius: 6,
+                    padding: "8px 14px",
+                    marginTop: 4,
+                    cursor: downloadingFile ? "wait" : "pointer",
+                    width: "fit-content",
                   }}
                 >
-                  <Download size={13} />
-                  {downloadStarted ? "Download again" : "Download now"}
-                </a>
+                  {downloadingFile ? (
+                    <>
+                      <Loader2 size={14} style={{ animation: "spin 1s linear infinite" }} />
+                      Downloading MP4 File…
+                    </>
+                  ) : (
+                    <>
+                      <Download size={14} />
+                      Download MP4 File
+                    </>
+                  )}
+                </button>
               )}
             </div>
           )}
@@ -1239,7 +1294,40 @@ function ExportModal({
             {status === "success" ? "Close" : "Cancel"}
           </button>
 
-          {status !== "success" && (
+          {status === "success" && exportUrl ? (
+            <button
+              onClick={() => triggerDownload(exportUrl)}
+              disabled={downloadingFile}
+              style={{
+                flex: 2,
+                padding: "9px 0",
+                borderRadius: 7,
+                background: CYAN_DIM,
+                border: `1px solid ${CYAN_BORDER}`,
+                color: CYAN,
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: downloadingFile ? "wait" : "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 7,
+                fontFamily: "inherit",
+              }}
+            >
+              {downloadingFile ? (
+                <>
+                  <Loader2 size={14} style={{ animation: "spin 1s linear infinite" }} />
+                  Downloading…
+                </>
+              ) : (
+                <>
+                  <Download size={14} />
+                  Download MP4
+                </>
+              )}
+            </button>
+          ) : status !== "success" ? (
             <button
               onClick={status === "loading" ? undefined : handleExport}
               style={{
@@ -1273,7 +1361,7 @@ function ExportModal({
                 </>
               )}
             </button>
-          )}
+          ) : null}
         </div>
       </div>
     </>
@@ -1300,8 +1388,8 @@ function CollapseBtn({
         ? <ChevronRight size={12} />
         : <ChevronLeft size={12} />
       : collapsed
-      ? <ChevronLeft size={12} />
-      : <ChevronRight size={12} />;
+        ? <ChevronLeft size={12} />
+        : <ChevronRight size={12} />;
 
   return (
     <button
@@ -1356,11 +1444,11 @@ export default function PlaybackPage() {
   const [showBookmarkModal, setShowBookmarkModal] = useState(false);
   const [bookmarkInitialTime, setBookmarkInitialTime] = useState<Date | undefined>(undefined);
   const [currentPlayheadTime, setCurrentPlayheadTime] = useState<Date>(new Date());
-  const currentSpeedRef = useRef<number>(1);
-  const { capture: captureSnapshot, snapshot, reset: resetSnapshot } = useSnapshot();
+  const { capture: captureSnapshot, setDirectSnapshot, snapshot, reset: resetSnapshot } = useSnapshot();
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
+  const currentSpeedRef = useRef<number>(1);
 
   // ── Load cameras with store synchronization ────────────────────────────────────────
   useEffect(() => {
@@ -1551,6 +1639,18 @@ export default function PlaybackPage() {
     useVmsStore.getState().setActiveMode("live");
   }, []);
 
+  // IMPORTANT: These must be stable useCallback refs - NOT inline arrows at the JSX call site.
+  // Inline arrows create new function references on every render, which causes the PlaybackPlayer
+  // useEffect([..., initMpegtsPlayer]) to fire on every timeupdate event, re-initializing the
+  // mpegts player in a tight loop and producing the "constant refresh / black screen" symptom.
+  const handlePlaybackError = useCallback((err: string) => {
+    setPlaybackError(err);
+  }, []);
+
+  const handleTimeUpdate = useCallback((t: Date) => {
+    setCurrentPlayheadTime(t);
+  }, []);
+
   const handlePlayBookmark = useCallback(
     (bookmark: VMSBookmark) => {
       const targetCamId = bookmark.camera_id || selectedCameraId;
@@ -1611,15 +1711,33 @@ export default function PlaybackPage() {
   }, [endDate, endTime]);
 
   // ── Snapshot handler ─────────────────────────────────────────────────────────
-  const handleSnapshot = useCallback(async () => {
+  const handleSnapshot = useCallback(async (directSnap?: SnapshotResult) => {
+    if (directSnap && directSnap.url) {
+      setDirectSnapshot(directSnap);
+      return;
+    }
     if (!selectedCameraId || snapshotLoading) return;
     setSnapshotLoading(true);
     try {
+      // First try to grab frame from any active video element on page
+      const videoEl = document.querySelector('video') as HTMLVideoElement | null;
+      if (videoEl && videoEl.readyState >= 2) {
+        const snap = captureFrameFromVideo(
+          videoEl,
+          selectedCamera?.name,
+          selectedCameraId,
+          currentPlayheadTime
+        );
+        if (snap) {
+          setDirectSnapshot(snap);
+          return;
+        }
+      }
       await captureSnapshot(selectedCameraId, selectedCamera?.name);
     } finally {
       setSnapshotLoading(false);
     }
-  }, [selectedCameraId, selectedCamera, captureSnapshot, snapshotLoading]);
+  }, [selectedCameraId, selectedCamera, captureSnapshot, setDirectSnapshot, currentPlayheadTime, snapshotLoading]);
 
   // ─────────────────────────────────────────────────────────────────────────────
   // RENDER
@@ -1688,49 +1806,49 @@ export default function PlaybackPage() {
         />
       </div>
 
-          {/* ── 3-Column Body ────────────────────────────────────────────────── */}
+      {/* ── 3-Column Body ────────────────────────────────────────────────── */}
+      <div
+        style={{
+          flex: 1,
+          display: "flex",
+          minHeight: 0,
+          gap: 0,
+        }}
+      >
+        {/* ─ LEFT PANEL ─────────────────────────────────────────────────── */}
+        <div
+          style={{
+            display: "flex",
+            flexShrink: 0,
+            transition: "width 0.25s cubic-bezier(0.4, 0, 0.2, 1)",
+            width: leftCollapsed ? 0 : 262,
+            overflow: "hidden",
+          }}
+        >
           <div
             style={{
-              flex: 1,
+              width: 262,
+              minWidth: 262,
               display: "flex",
-              minHeight: 0,
-              gap: 0,
+              flexDirection: "column",
+              borderRight: `1px solid ${theme.colors.border}`,
+              background: theme.colors.surface,
+              overflow: "hidden",
             }}
           >
-            {/* ─ LEFT PANEL ─────────────────────────────────────────────────── */}
+            {/* Panel header */}
             <div
               style={{
+                padding: "9px 12px",
+                borderBottom: `1px solid ${theme.colors.border}`,
+                background: theme.colors.surfaceAlt,
                 display: "flex",
+                alignItems: "center",
+                gap: 7,
                 flexShrink: 0,
-                transition: "width 0.25s cubic-bezier(0.4, 0, 0.2, 1)",
-                width: leftCollapsed ? 0 : 262,
-                overflow: "hidden",
               }}
             >
-              <div
-                style={{
-                  width: 262,
-                  minWidth: 262,
-                  display: "flex",
-                  flexDirection: "column",
-                  borderRight: `1px solid ${theme.colors.border}`,
-                  background: theme.colors.surface,
-                  overflow: "hidden",
-                }}
-              >
-                {/* Panel header */}
-                <div
-                  style={{
-                    padding: "9px 12px",
-                    borderBottom: `1px solid ${theme.colors.border}`,
-                    background: theme.colors.surfaceAlt,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 7,
-                    flexShrink: 0,
-                  }}
-                >
-                  {/* <Search size={12} color={CYAN} />
+              {/* <Search size={12} color={CYAN} />
                   <span
                     style={{
                       fontSize: 10,
@@ -1743,836 +1861,835 @@ export default function PlaybackPage() {
                   >
                     Search
                   </span> */}
-                </div>
-
-                {/* Scrollable body */}
-                <div
-                  style={{
-                    flex: 1,
-                    overflowY: "auto",
-                    padding: "12px",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 13,
-                  }}
-                >
-                  {/* Camera selector */}
-                  <div>
-                    <SectionLabel>Camera</SectionLabel>
-                    <select
-                      id="playback-camera-select"
-                      value={selectedCameraId}
-                      onChange={(e) => {
-                        setSelectedCameraId(e.target.value);
-                        useVmsStore.getState().setSelectedCameraId(e.target.value);
-                        useVmsStore.getState().openPlayback(e.target.value);
-                        setRecordings([]);
-                        setSelectedRecording(null);
-                        setError(null);
-                      }}
-                      style={{ ...inputStyle(theme), cursor: "pointer" }}
-                    >
-                      <option value="">Select camera…</option>
-                      {cameras.map((cam) => (
-                        <option key={cam.id} value={cam.id}>
-                          {cam.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Divider */}
-                  <div style={{ height: 1, background: theme.colors.border, margin: "0 -2px" }} />
-
-                  {/* Date & Time range */}
-                  <div>
-                    <SectionLabel>Date &amp; Time Range</SectionLabel>
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      {/* Start */}
-                      <div>
-                        <div
-                          style={{
-                            fontSize: 9,
-                            color: theme.colors.textMuted,
-                            marginBottom: 4,
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 3,
-                            letterSpacing: "0.05em",
-                            textTransform: "uppercase",
-                          }}
-                        >
-                          <Calendar size={9} />
-                          Start
-                        </div>
-                        <div style={{ display: "flex", gap: 5 }}>
-                          <input
-                            id="playback-start-date"
-                            type="date"
-                            value={startDate}
-                            onChange={(e) => setStartDate(e.target.value)}
-                            onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
-                            style={{ ...inputStyle(theme), flex: 1 }}
-                          />
-                          <input
-                            id="playback-start-time"
-                            type="time"
-                            value={startTime}
-                            step="1"
-                            onChange={(e) => setStartTime(e.target.value)}
-                            onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
-                            style={{ ...inputStyle(theme), flex: 1 }}
-                          />
-                        </div>
-                      </div>
-                      {/* End */}
-                      <div>
-                        <div
-                          style={{
-                            fontSize: 9,
-                            color: theme.colors.textMuted,
-                            marginBottom: 4,
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 3,
-                            letterSpacing: "0.05em",
-                            textTransform: "uppercase",
-                          }}
-                        >
-                          <Clock size={9} />
-                          End
-                        </div>
-                        <div style={{ display: "flex", gap: 5 }}>
-                          <input
-                            id="playback-end-date"
-                            type="date"
-                            value={endDate}
-                            onChange={(e) => setEndDate(e.target.value)}
-                            onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
-                            style={{ ...inputStyle(theme), flex: 1 }}
-                          />
-                          <input
-                            id="playback-end-time"
-                            type="time"
-                            value={endTime}
-                            step="1"
-                            onChange={(e) => setEndTime(e.target.value)}
-                            onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
-                            style={{ ...inputStyle(theme), flex: 1 }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Validation error */}
-                    {!isValidDateRange && (
-                      <div
-                        style={{
-                          marginTop: 8,
-                          padding: "7px 10px",
-                          background: "rgba(255,59,59,0.07)",
-                          border: "1px solid rgba(255,59,59,0.22)",
-                          borderRadius: 6,
-                          fontSize: 11,
-                          color: "#FF6B6B",
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 7,
-                        }}
-                      >
-                        <AlertCircle size={11} />
-                        End time must be after start time
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Fetch Button */}
-                  <button
-                    id="playback-fetch-btn"
-                    onClick={fetchRecordings}
-                    disabled={!selectedCameraId || !isValidDateRange || loading}
-                    style={{
-                      padding: "9px 14px",
-                      borderRadius: 7,
-                      background:
-                        isValidDateRange && selectedCameraId ? CYAN_DIM : "rgba(100,100,100,0.05)",
-                      border: `1px solid ${
-                        isValidDateRange && selectedCameraId ? CYAN_BORDER : theme.colors.border
-                      }`,
-                      color:
-                        isValidDateRange && selectedCameraId ? CYAN : theme.colors.textMuted,
-                      fontSize: 12,
-                      fontWeight: 700,
-                      cursor:
-                        isValidDateRange && selectedCameraId && !loading ? "pointer" : "not-allowed",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 7,
-                      transition: "all 0.2s",
-                      letterSpacing: "0.04em",
-                      fontFamily: "inherit",
-                    }}
-                  >
-                    {loading ? (
-                      <RefreshCw size={12} style={{ animation: "spin 1s linear infinite" }} />
-                    ) : (
-                      <Search size={12} />
-                    )}
-                    {loading ? "Searching…" : "Fetch Recordings"}
-                  </button>
-
-                  {/* Camera info card */}
-                  {selectedCamera && (
-                    <div
-                      style={{
-                        padding: "9px 11px",
-                        background: theme.colors.surfaceAlt,
-                        borderRadius: 7,
-                        border: `1px solid ${theme.colors.border}`,
-                      }}
-                    >
-                      <SectionLabel>Camera Info</SectionLabel>
-                      <div
-                        style={{
-                          fontSize: 12,
-                          fontWeight: 700,
-                          color: theme.colors.textPrimary,
-                          marginBottom: 5,
-                        }}
-                      >
-                        {selectedCamera.name}
-                      </div>
-                      {selectedCamera.location && (
-                        <div
-                          style={{ fontSize: 10, color: theme.colors.textMuted, marginBottom: 6 }}
-                        >
-                          {selectedCamera.location}
-                        </div>
-                      )}
-                      <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                        <Badge
-                          color={selectedCamera.status === "online" ? GREEN : "#FF6B6B"}
-                          bg={
-                            selectedCamera.status === "online"
-                              ? "rgba(0,255,156,0.08)"
-                              : "rgba(255,59,59,0.08)"
-                          }
-                          border={
-                            selectedCamera.status === "online"
-                              ? "rgba(0,255,156,0.25)"
-                              : "rgba(255,59,59,0.25)"
-                          }
-                        >
-                          {selectedCamera.status}
-                        </Badge>
-                        {selectedCamera.recording && (
-                          <Badge color="#FF6B6B" bg="rgba(255,59,59,0.08)" border="rgba(255,59,59,0.25)">
-                            ● REC
-                          </Badge>
-                        )}
-                        {selectedCamera.is_ptz && (
-                          <Badge color="#38BDF8" bg="rgba(56,189,248,0.08)" border="rgba(56,189,248,0.22)">
-                            PTZ
-                          </Badge>
-                        )}
-                        {selectedCamera.codec && (
-                          <Badge
-                            color={theme.colors.textMuted}
-                            bg="transparent"
-                            border={theme.colors.border}
-                          >
-                            {selectedCamera.codec}
-                          </Badge>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Empty state nudge */}
-                  {!loading && recordings.length === 0 && selectedCameraId && !error && (
-                    <div
-                      style={{
-                        padding: "10px 8px",
-                        textAlign: "center",
-                        color: theme.colors.textMuted,
-                        fontSize: 11,
-                        lineHeight: 1.5,
-                      }}
-                    >
-                      Set a date range and click{" "}
-                      <strong style={{ color: theme.colors.textSecondary }}>
-                        Fetch Recordings
-                      </strong>
-                    </div>
-                  )}
-                  {!selectedCameraId && (
-                    <div
-                      style={{
-                        padding: "10px 8px",
-                        textAlign: "center",
-                        color: theme.colors.textMuted,
-                        fontSize: 11,
-                      }}
-                    >
-                      Select a camera to begin
-                    </div>
-                  )}
-                </div>
-              </div>
             </div>
 
-            {/* Left collapse tab */}
-            <CollapseBtn
-              collapsed={leftCollapsed}
-              onToggle={() => setLeftCollapsed((v) => !v)}
-              direction="left"
-              theme={theme}
-            />
-
-            {/* ─ CENTER AREA ────────────────────────────────────────────────── */}
+            {/* Scrollable body */}
             <div
               style={{
                 flex: 1,
+                overflowY: "auto",
+                padding: "12px",
                 display: "flex",
                 flexDirection: "column",
-                minWidth: 0,
-                overflow: "hidden",
-                padding: "10px 10px",
-                gap: 8,
+                gap: 13,
               }}
             >
-              {/* Camera title + quick actions row */}
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  flexShrink: 0,
-                  minHeight: 30,
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <Film size={14} color={CYAN} />
-                  <span
-                    style={{
-                      fontSize: 13,
-                      fontWeight: 700,
-                      color: theme.colors.textPrimary,
-                    }}
-                  >
-                    {selectedCamera ? selectedCamera.name : "Playback"}
-                  </span>
-                  {selectedRecording?.playbackUrl && (
+              {/* Camera selector */}
+              <div>
+                <SectionLabel>Camera</SectionLabel>
+                <select
+                  id="playback-camera-select"
+                  value={selectedCameraId}
+                  onChange={(e) => {
+                    setSelectedCameraId(e.target.value);
+                    useVmsStore.getState().setSelectedCameraId(e.target.value);
+                    useVmsStore.getState().openPlayback(e.target.value);
+                    setRecordings([]);
+                    setSelectedRecording(null);
+                    setError(null);
+                  }}
+                  style={{ ...inputStyle(theme), cursor: "pointer" }}
+                >
+                  <option value="">Select camera…</option>
+                  {cameras.map((cam) => (
+                    <option key={cam.id} value={cam.id}>
+                      {cam.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Divider */}
+              <div style={{ height: 1, background: theme.colors.border, margin: "0 -2px" }} />
+
+              {/* Date & Time range */}
+              <div>
+                <SectionLabel>Date &amp; Time Range</SectionLabel>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {/* Start */}
+                  <div>
                     <div
                       style={{
+                        fontSize: 9,
+                        color: theme.colors.textMuted,
+                        marginBottom: 4,
                         display: "flex",
                         alignItems: "center",
-                        gap: 8,
-                        paddingLeft: 8,
-                        borderLeft: `1px solid ${theme.colors.border}`,
-                        marginLeft: 2,
+                        gap: 3,
+                        letterSpacing: "0.05em",
+                        textTransform: "uppercase",
                       }}
                     >
-                      <span
-                        style={{
-                          fontSize: 11,
-                          color: theme.colors.textMuted,
-                          fontFamily: "monospace",
-                        }}
-                      >
-                        {new Date(selectedRecording.start).toLocaleString([], {
-                          month: "short",
-                          day: "numeric",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}{" "}
-                        →{" "}
-                        {new Date(selectedRecording.end).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
-
-                      {/* Live Playhead Timestamp Badge */}
-                      <span
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          fontSize: 11,
-                          fontWeight: 700,
-                          fontFamily: "monospace",
-                          color: CYAN,
-                          background: CYAN_DIM,
-                          border: `1px solid ${CYAN_BORDER}`,
-                          borderRadius: 4,
-                          padding: "1px 6px",
-                        }}
-                        title="Milestone Recorded Playback Position"
-                      >
-                        <Clock size={11} color={CYAN} />
-                        {currentPlayheadTime.toLocaleDateString([], {
-                          year: "numeric",
-                          month: "2-digit",
-                          day: "2-digit",
-                        })}{" "}
-                        {currentPlayheadTime.toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                          second: "2-digit",
-                          hour12: false,
-                        })}
-                      </span>
+                      <Calendar size={9} />
+                      Start
                     </div>
-                  )}
-                </div>
-
-                {/* Top-right action cluster */}
-                <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                  {/* Snapshot */}
-                  <ToolBtn
-                    icon={
-                      snapshotLoading ? (
-                        <Loader2 size={13} style={{ animation: "spin 1s linear infinite" }} />
-                      ) : (
-                        <Camera size={13} />
-                      )
-                    }
-                    label="Capture Snapshot"
-                    onClick={handleSnapshot}
-                    disabled={!selectedCameraId || snapshotLoading}
-                    active={snapshotLoading}
-                  />
-
-                  {/* Bookmark */}
-                  <ToolBtn
-                    icon={<Bookmark size={13} />}
-                    label={
-                      selectedCamera?.provider?.toLowerCase() === "i2v"
-                        ? "Bookmarks (Milestone only — unavailable for i2V)"
-                        : "Bookmark Current Moment"
-                    }
-                    onClick={() => {
-                      if (!selectedCameraId) return;
-                      setBookmarkInitialTime(currentPlayheadTime || new Date());
-                      setShowBookmarkModal(true);
-                    }}
-                    disabled={!selectedCameraId || selectedCamera?.provider?.toLowerCase() === "i2v"}
-                  />
-
-                  {/* Export Clip */}
-                  <ToolLabelBtn
-                    icon={<Download size={12} />}
-                    label="Export Clip"
-                    onClick={() => setShowExportModal(true)}
-                    disabled={!selectedRecording?.playbackUrl}
-                    variant="primary"
-                  />
-                </div>
-              </div>
-
-              {/* Video Player */}
-              <div
-                style={{
-                  flex: 1,
-                  background: "#000",
-                  borderRadius: 10,
-                  border: `1px solid ${theme.colors.border}`,
-                  overflow: "hidden",
-                  minHeight: 0,
-                  position: "relative",
-                }}
-              >
-                {selectedRecording?.loading && (
-                  <div
-                    style={{
-                      position: "absolute",
-                      inset: 0,
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      background: "rgba(0,0,0,0.75)",
-                      zIndex: 10,
-                      gap: 12,
-                    }}
-                  >
-                    <Loader2
-                      size={36}
-                      color={CYAN}
-                      style={{ animation: "spin 1s linear infinite" }}
-                    />
-                    <span style={{ fontSize: 12, color: theme.colors.textMuted, letterSpacing: "0.06em" }}>
-                      Loading playback…
-                    </span>
-                  </div>
-                )}
-
-                {selectedRecording?.playbackUrl || selectedRecording?.playbackData?.offer_sdp ? (
-                  <PlaybackPlayer
-                    playbackUrl={selectedRecording.playbackUrl || ""}
-                    playbackData={selectedRecording.playbackData}
-                    cameraId={selectedCameraId}
-                    cameraName={selectedCamera?.name || "Camera"}
-                    recordings={recordings}
-                    start={timelineStart}
-                    end={timelineEnd}
-                    autoPlay={true}
-                    seekTimeSeconds={selectedRecording.metadata?.seekTimeSeconds ?? 0}
-                    onSnapshot={handleSnapshot}
-                    onError={(err) => setPlaybackError(err)}
-                    onSeekRequested={handleSeekRequested}
-                    onSpeedRequested={handleSpeedRequested}
-                    onReturnToLive={handleReturnToLive}
-                    onTimeUpdate={(t) => setCurrentPlayheadTime(t)}
-                    style={{ height: "100%" }}
-                  />
-                ) : (
-                  <div
-                    style={{
-                      height: "100%",
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      background:
-                        "radial-gradient(ellipse at center, #0B1E33 0%, #050B17 100%)",
-                      gap: 16,
-                    }}
-                  >
-                    {/* Animated ring */}
-                    <div style={{ position: "relative", width: 80, height: 80 }}>
-                      <div
-                        style={{
-                          position: "absolute",
-                          inset: 0,
-                          borderRadius: "50%",
-                          border: `1px solid ${CYAN_BORDER}`,
-                          animation: "ringPulse 2.5s ease-in-out infinite",
-                        }}
+                    <div style={{ display: "flex", gap: 5 }}>
+                      <input
+                        id="playback-start-date"
+                        type="date"
+                        value={startDate}
+                        onChange={(e) => setStartDate(e.target.value)}
+                        onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
+                        style={{ ...inputStyle(theme), flex: 1 }}
                       />
-                      <div
-                        style={{
-                          position: "absolute",
-                          inset: 10,
-                          borderRadius: "50%",
-                          background: CYAN_DIM,
-                          border: `1px solid ${CYAN_BORDER}`,
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                        }}
-                      >
-                        <Play size={28} color="rgba(0,229,255,0.5)" />
-                      </div>
-                    </div>
-                    <div style={{ textAlign: "center" }}>
-                      <div
-                        style={{
-                          fontWeight: 700,
-                          fontSize: 14,
-                          color: theme.colors.textSecondary,
-                          marginBottom: 6,
-                        }}
-                      >
-                        No Recording Selected
-                      </div>
-                      <div
-                        style={{
-                          fontSize: 12,
-                          color: theme.colors.textMuted,
-                          maxWidth: 260,
-                          lineHeight: 1.6,
-                        }}
-                      >
-                        {recordings.length > 0
-                          ? "Select a recording from the list to begin playback."
-                          : "Choose a camera, set a date range, and fetch recordings."}
-                      </div>
+                      <input
+                        id="playback-start-time"
+                        type="time"
+                        value={startTime}
+                        step="1"
+                        onChange={(e) => setStartTime(e.target.value)}
+                        onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
+                        style={{ ...inputStyle(theme), flex: 1 }}
+                      />
                     </div>
                   </div>
-                )}
-              </div>
+                  {/* End */}
+                  <div>
+                    <div
+                      style={{
+                        fontSize: 9,
+                        color: theme.colors.textMuted,
+                        marginBottom: 4,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 3,
+                        letterSpacing: "0.05em",
+                        textTransform: "uppercase",
+                      }}
+                    >
+                      <Clock size={9} />
+                      End
+                    </div>
+                    <div style={{ display: "flex", gap: 5 }}>
+                      <input
+                        id="playback-end-date"
+                        type="date"
+                        value={endDate}
+                        onChange={(e) => setEndDate(e.target.value)}
+                        onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
+                        style={{ ...inputStyle(theme), flex: 1 }}
+                      />
+                      <input
+                        id="playback-end-time"
+                        type="time"
+                        value={endTime}
+                        step="1"
+                        onChange={(e) => setEndTime(e.target.value)}
+                        onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
+                        style={{ ...inputStyle(theme), flex: 1 }}
+                      />
+                    </div>
+                  </div>
+                </div>
 
-              {/* Playback error bar */}
-              {playbackError && (
-                <div
-                  style={{
-                    padding: "9px 13px",
-                    background: "rgba(255,59,59,0.07)",
-                    border: "1px solid rgba(255,59,59,0.22)",
-                    borderRadius: 7,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 9,
-                    fontSize: 12,
-                    color: "#FF6B6B",
-                    flexShrink: 0,
-                  }}
-                >
-                  <AlertCircle size={13} style={{ flexShrink: 0 }} />
-                  <span style={{ flex: 1 }}>{playbackError}</span>
-                  <button
-                    onClick={() => setPlaybackError(null)}
+                {/* Validation error */}
+                {!isValidDateRange && (
+                  <div
                     style={{
-                      background: "transparent",
-                      border: "none",
-                      cursor: "pointer",
+                      marginTop: 8,
+                      padding: "7px 10px",
+                      background: "rgba(255,59,59,0.07)",
+                      border: "1px solid rgba(255,59,59,0.22)",
+                      borderRadius: 6,
+                      fontSize: 11,
                       color: "#FF6B6B",
                       display: "flex",
-                      padding: 0,
+                      alignItems: "center",
+                      gap: 7,
                     }}
                   >
-                    <X size={13} />
-                  </button>
+                    <AlertCircle size={11} />
+                    End time must be after start time
+                  </div>
+                )}
+              </div>
+
+              {/* Fetch Button */}
+              <button
+                id="playback-fetch-btn"
+                onClick={fetchRecordings}
+                disabled={!selectedCameraId || !isValidDateRange || loading}
+                style={{
+                  padding: "9px 14px",
+                  borderRadius: 7,
+                  background:
+                    isValidDateRange && selectedCameraId ? CYAN_DIM : "rgba(100,100,100,0.05)",
+                  border: `1px solid ${isValidDateRange && selectedCameraId ? CYAN_BORDER : theme.colors.border
+                    }`,
+                  color:
+                    isValidDateRange && selectedCameraId ? CYAN : theme.colors.textMuted,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor:
+                    isValidDateRange && selectedCameraId && !loading ? "pointer" : "not-allowed",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 7,
+                  transition: "all 0.2s",
+                  letterSpacing: "0.04em",
+                  fontFamily: "inherit",
+                }}
+              >
+                {loading ? (
+                  <RefreshCw size={12} style={{ animation: "spin 1s linear infinite" }} />
+                ) : (
+                  <Search size={12} />
+                )}
+                {loading ? "Searching…" : "Fetch Recordings"}
+              </button>
+
+              {/* Camera info card */}
+              {selectedCamera && (
+                <div
+                  style={{
+                    padding: "9px 11px",
+                    background: theme.colors.surfaceAlt,
+                    borderRadius: 7,
+                    border: `1px solid ${theme.colors.border}`,
+                  }}
+                >
+                  <SectionLabel>Camera Info</SectionLabel>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color: theme.colors.textPrimary,
+                      marginBottom: 5,
+                    }}
+                  >
+                    {selectedCamera.name}
+                  </div>
+                  {selectedCamera.location && (
+                    <div
+                      style={{ fontSize: 10, color: theme.colors.textMuted, marginBottom: 6 }}
+                    >
+                      {selectedCamera.location}
+                    </div>
+                  )}
+                  <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                    <Badge
+                      color={selectedCamera.status === "online" ? GREEN : "#FF6B6B"}
+                      bg={
+                        selectedCamera.status === "online"
+                          ? "rgba(0,255,156,0.08)"
+                          : "rgba(255,59,59,0.08)"
+                      }
+                      border={
+                        selectedCamera.status === "online"
+                          ? "rgba(0,255,156,0.25)"
+                          : "rgba(255,59,59,0.25)"
+                      }
+                    >
+                      {selectedCamera.status}
+                    </Badge>
+                    {selectedCamera.recording && (
+                      <Badge color="#FF6B6B" bg="rgba(255,59,59,0.08)" border="rgba(255,59,59,0.25)">
+                        ● REC
+                      </Badge>
+                    )}
+                    {selectedCamera.is_ptz && (
+                      <Badge color="#38BDF8" bg="rgba(56,189,248,0.08)" border="rgba(56,189,248,0.22)">
+                        PTZ
+                      </Badge>
+                    )}
+                    {selectedCamera.codec && (
+                      <Badge
+                        color={theme.colors.textMuted}
+                        bg="transparent"
+                        border={theme.colors.border}
+                      >
+                        {selectedCamera.codec}
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Empty state nudge */}
+              {!loading && recordings.length === 0 && selectedCameraId && !error && (
+                <div
+                  style={{
+                    padding: "10px 8px",
+                    textAlign: "center",
+                    color: theme.colors.textMuted,
+                    fontSize: 11,
+                    lineHeight: 1.5,
+                  }}
+                >
+                  Set a date range and click{" "}
+                  <strong style={{ color: theme.colors.textSecondary }}>
+                    Fetch Recordings
+                  </strong>
+                </div>
+              )}
+              {!selectedCameraId && (
+                <div
+                  style={{
+                    padding: "10px 8px",
+                    textAlign: "center",
+                    color: theme.colors.textMuted,
+                    fontSize: 11,
+                  }}
+                >
+                  Select a camera to begin
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Left collapse tab */}
+        <CollapseBtn
+          collapsed={leftCollapsed}
+          onToggle={() => setLeftCollapsed((v) => !v)}
+          direction="left"
+          theme={theme}
+        />
+
+        {/* ─ CENTER AREA ────────────────────────────────────────────────── */}
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            minWidth: 0,
+            overflow: "hidden",
+            padding: "10px 10px",
+            gap: 8,
+          }}
+        >
+          {/* Camera title + quick actions row */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexShrink: 0,
+              minHeight: 30,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Film size={14} color={CYAN} />
+              <span
+                style={{
+                  fontSize: 13,
+                  fontWeight: 700,
+                  color: theme.colors.textPrimary,
+                }}
+              >
+                {selectedCamera ? selectedCamera.name : "Playback"}
+              </span>
+              {selectedRecording?.playbackUrl && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    paddingLeft: 8,
+                    borderLeft: `1px solid ${theme.colors.border}`,
+                    marginLeft: 2,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: 11,
+                      color: theme.colors.textMuted,
+                      fontFamily: "monospace",
+                    }}
+                  >
+                    {new Date(selectedRecording.start).toLocaleString([], {
+                      month: "short",
+                      day: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}{" "}
+                    →{" "}
+                    {new Date(selectedRecording.end).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+
+                  {/* Live Playhead Timestamp Badge */}
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      fontFamily: "monospace",
+                      color: CYAN,
+                      background: CYAN_DIM,
+                      border: `1px solid ${CYAN_BORDER}`,
+                      borderRadius: 4,
+                      padding: "1px 6px",
+                    }}
+                    title="Milestone Recorded Playback Position"
+                  >
+                    <Clock size={11} color={CYAN} />
+                    {currentPlayheadTime.toLocaleDateString([], {
+                      year: "numeric",
+                      month: "2-digit",
+                      day: "2-digit",
+                    })}{" "}
+                    {currentPlayheadTime.toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      second: "2-digit",
+                      hour12: false,
+                    })}
+                  </span>
                 </div>
               )}
             </div>
 
-            {/* Right collapse tab */}
-            <CollapseBtn
-              collapsed={rightCollapsed}
-              onToggle={() => setRightCollapsed((v) => !v)}
-              direction="right"
-              theme={theme}
-            />
+            {/* Top-right action cluster */}
+            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+              {/* Snapshot */}
+              <ToolBtn
+                icon={
+                  snapshotLoading ? (
+                    <Loader2 size={13} style={{ animation: "spin 1s linear infinite" }} />
+                  ) : (
+                    <Camera size={13} />
+                  )
+                }
+                label="Capture Snapshot"
+                onClick={handleSnapshot}
+                disabled={!selectedCameraId || snapshotLoading}
+                active={snapshotLoading}
+              />
 
-            {/* ─ RIGHT PANEL: Recordings + Session ─────────────────────────── */}
-            <div
-              style={{
-                display: "flex",
-                flexShrink: 0,
-                transition: "width 0.25s cubic-bezier(0.4, 0, 0.2, 1)",
-                width: rightCollapsed ? 0 : 282,
-                overflow: "hidden",
-              }}
-            >
-              <div
-                style={{
-                  width: 282,
-                  minWidth: 282,
-                  display: "flex",
-                  flexDirection: "column",
-                  borderLeft: `1px solid ${theme.colors.border}`,
-                  background: theme.colors.surface,
-                  overflow: "hidden",
+              {/* Bookmark */}
+              <ToolBtn
+                icon={<Bookmark size={13} />}
+                label={
+                  selectedCamera?.provider?.toLowerCase() === "i2v"
+                    ? "Bookmarks (Milestone only — unavailable for i2V)"
+                    : "Bookmark Current Moment"
+                }
+                onClick={() => {
+                  if (!selectedCameraId) return;
+                  setBookmarkInitialTime(currentPlayheadTime || new Date());
+                  setShowBookmarkModal(true);
                 }}
-              >
-                {/* Panel header */}
-                <div
-                  style={{
-                    padding: "9px 12px",
-                    borderBottom: `1px solid ${theme.colors.border}`,
-                    background: theme.colors.surfaceAlt,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 7,
-                    flexShrink: 0,
-                  }}
-                >
-                  <Film size={12} color={CYAN} />
-                  <span
-                    style={{
-                      fontSize: 10,
-                      fontWeight: 700,
-                      letterSpacing: "0.09em",
-                      color: theme.colors.textMuted,
-                      textTransform: "uppercase",
-                      flex: 1,
-                    }}
-                  >
-                    Recordings
-                  </span>
-                  {recordings.length > 0 && (
-                    <span
-                      style={{
-                        padding: "2px 7px",
-                        borderRadius: 10,
-                        background: CYAN_DIM,
-                        border: `1px solid ${CYAN_BORDER}`,
-                        fontSize: 10,
-                        fontWeight: 700,
-                        color: CYAN,
-                      }}
-                    >
-                      {recordings.length}
-                    </span>
-                  )}
-                </div>
+                disabled={!selectedCameraId || selectedCamera?.provider?.toLowerCase() === "i2v"}
+              />
 
-                {/* Recording list */}
-                <div
-                  style={{
-                    flex: 1,
-                    overflowY: "auto",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 4,
-                    padding: "7px",
-                    minHeight: 0,
-                  }}
-                >
-                  {loading && (
-                    <div
-                      style={{
-                        flex: 1,
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 10,
-                        color: theme.colors.textMuted,
-                      }}
-                    >
-                      <RefreshCw size={20} style={{ animation: "spin 1s linear infinite" }} />
-                      <span style={{ fontSize: 11 }}>Fetching recordings…</span>
-                    </div>
-                  )}
-
-                  {!loading && error && recordings.length === 0 && (
-                    <div
-                      style={{
-                        flex: 1,
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 10,
-                        padding: 16,
-                        textAlign: "center",
-                      }}
-                    >
-                      <AlertCircle size={26} color={RED} />
-                      <span style={{ fontSize: 11, color: theme.colors.textMuted }}>{error}</span>
-                    </div>
-                  )}
-
-                  {!loading && recordings.length === 0 && !error && (
-                    <div
-                      style={{
-                        flex: 1,
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 8,
-                        color: theme.colors.textMuted,
-                        fontSize: 11,
-                        textAlign: "center",
-                        padding: 16,
-                      }}
-                    >
-                      <Film size={22} color={theme.colors.border} />
-                      No recordings yet
-                    </div>
-                  )}
-
-                  {recordings.map((rec, i) => (
-                    <RecordingCard
-                      key={rec.id || i}
-                      rec={rec}
-                      index={i}
-                      isSelected={selectedRecording?.id === rec.id}
-                      onClick={() => loadPlayback(rec)}
-                      theme={theme}
-                    />
-                  ))}
-                </div>
-
-                {/* Session metadata */}
-                {selectedRecording?.metadata && selectedRecording?.playbackUrl && (
-                  <div
-                    style={{
-                      borderTop: `1px solid ${theme.colors.border}`,
-                      padding: "10px 12px",
-                      background: theme.colors.surfaceAlt,
-                      flexShrink: 0,
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 5,
-                        marginBottom: 8,
-                      }}
-                    >
-                      <Info size={10} color={CYAN} />
-                      <SectionLabel>Session Info</SectionLabel>
-                    </div>
-                    <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-                      {selectedRecording.metadata.sessionId != null && (
-                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
-                          <span style={{ color: theme.colors.textMuted }}>Session ID</span>
-                          <span style={{ color: theme.colors.textSecondary, fontFamily: "monospace" }}>
-                            {selectedRecording.metadata.sessionId}
-                          </span>
-                        </div>
-                      )}
-                      {selectedRecording.metadata.durationMinutes != null && (
-                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
-                          <span style={{ color: theme.colors.textMuted }}>Duration</span>
-                          <span style={{ color: theme.colors.textSecondary }}>
-                            {selectedRecording.metadata.durationMinutes.toFixed(1)} min
-                          </span>
-                        </div>
-                      )}
-                      {selectedRecording.metadata.seekTimeSeconds != null && (
-                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
-                          <span style={{ color: theme.colors.textMuted }}>Seek offset</span>
-                          <span style={{ color: theme.colors.textSecondary, fontFamily: "monospace" }}>
-                            {selectedRecording.metadata.seekTimeSeconds}s
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
+              {/* Export Clip */}
+              <ToolLabelBtn
+                icon={<Download size={12} />}
+                label="Export Clip"
+                onClick={() => setShowExportModal(true)}
+                disabled={!selectedRecording?.playbackUrl}
+                variant="primary"
+              />
             </div>
           </div>
 
-        {/* ── Export Modal ──────────────────────────────────────────────────── */}
-        <ExportModal
-          open={showExportModal}
-          onClose={() => setShowExportModal(false)}
-          recording={selectedRecording}
-          cameraId={selectedCameraId}
-          cameraName={selectedCamera?.name ?? "Camera"}
+          {/* Video Player */}
+          <div
+            style={{
+              flex: 1,
+              background: "#000",
+              borderRadius: 10,
+              border: `1px solid ${theme.colors.border}`,
+              overflow: "hidden",
+              minHeight: 0,
+              position: "relative",
+            }}
+          >
+            {selectedRecording?.loading && (
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  background: "rgba(0,0,0,0.75)",
+                  zIndex: 10,
+                  gap: 12,
+                }}
+              >
+                <Loader2
+                  size={36}
+                  color={CYAN}
+                  style={{ animation: "spin 1s linear infinite" }}
+                />
+                <span style={{ fontSize: 12, color: theme.colors.textMuted, letterSpacing: "0.06em" }}>
+                  Loading playback…
+                </span>
+              </div>
+            )}
+
+            {selectedRecording?.playbackUrl || selectedRecording?.playbackData?.offer_sdp ? (
+              <PlaybackPlayer
+                playbackUrl={selectedRecording.playbackUrl || ""}
+                playbackData={selectedRecording.playbackData}
+                cameraId={selectedCameraId}
+                cameraName={selectedCamera?.name || "Camera"}
+                recordings={recordings}
+                start={timelineStart}
+                end={timelineEnd}
+                autoPlay={true}
+                seekTimeSeconds={selectedRecording.metadata?.seekTimeSeconds ?? 0}
+                onSnapshot={handleSnapshot}
+                onError={handlePlaybackError}
+                onSeekRequested={handleSeekRequested}
+                onSpeedRequested={handleSpeedRequested}
+                onReturnToLive={handleReturnToLive}
+                onTimeUpdate={handleTimeUpdate}
+                style={{ height: "100%" }}
+              />
+            ) : (
+              <div
+                style={{
+                  height: "100%",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  background:
+                    "radial-gradient(ellipse at center, #0B1E33 0%, #050B17 100%)",
+                  gap: 16,
+                }}
+              >
+                {/* Animated ring */}
+                <div style={{ position: "relative", width: 80, height: 80 }}>
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      borderRadius: "50%",
+                      border: `1px solid ${CYAN_BORDER}`,
+                      animation: "ringPulse 2.5s ease-in-out infinite",
+                    }}
+                  />
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 10,
+                      borderRadius: "50%",
+                      background: CYAN_DIM,
+                      border: `1px solid ${CYAN_BORDER}`,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Play size={28} color="rgba(0,229,255,0.5)" />
+                  </div>
+                </div>
+                <div style={{ textAlign: "center" }}>
+                  <div
+                    style={{
+                      fontWeight: 700,
+                      fontSize: 14,
+                      color: theme.colors.textSecondary,
+                      marginBottom: 6,
+                    }}
+                  >
+                    No Recording Selected
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: theme.colors.textMuted,
+                      maxWidth: 260,
+                      lineHeight: 1.6,
+                    }}
+                  >
+                    {recordings.length > 0
+                      ? "Select a recording from the list to begin playback."
+                      : "Choose a camera, set a date range, and fetch recordings."}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Playback error bar */}
+          {playbackError && (
+            <div
+              style={{
+                padding: "9px 13px",
+                background: "rgba(255,59,59,0.07)",
+                border: "1px solid rgba(255,59,59,0.22)",
+                borderRadius: 7,
+                display: "flex",
+                alignItems: "center",
+                gap: 9,
+                fontSize: 12,
+                color: "#FF6B6B",
+                flexShrink: 0,
+              }}
+            >
+              <AlertCircle size={13} style={{ flexShrink: 0 }} />
+              <span style={{ flex: 1 }}>{playbackError}</span>
+              <button
+                onClick={() => setPlaybackError(null)}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  cursor: "pointer",
+                  color: "#FF6B6B",
+                  display: "flex",
+                  padding: 0,
+                }}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Right collapse tab */}
+        <CollapseBtn
+          collapsed={rightCollapsed}
+          onToggle={() => setRightCollapsed((v) => !v)}
+          direction="right"
           theme={theme}
         />
 
-        {/* ── Snapshot Dialog ───────────────────────────────────────────────── */}
-        <SnapshotDialog snapshot={snapshot} onClose={resetSnapshot} />
-
-        {/* ── Bookmark Dialog ───────────────────────────────── */}
-        <BookmarkModal
-          isOpen={showBookmarkModal}
-          onClose={() => setShowBookmarkModal(false)}
-          cameras={cameras}
-          initialData={
-            selectedCameraId
-              ? {
-                  camera_id: selectedCameraId,
-                  header: `Playback Bookmark - ${selectedCamera?.name ?? selectedCameraId}`,
-                  time_triggered: bookmarkInitialTime || currentPlayheadTime || new Date(),
-                  time_begin: new Date(
-                    (bookmarkInitialTime || currentPlayheadTime || new Date()).getTime() - 15000
-                  ),
-                  time_end: new Date(
-                    (bookmarkInitialTime || currentPlayheadTime || new Date()).getTime() + 15000
-                  ),
-                }
-              : undefined
-          }
-          onSuccess={() => {
-            setShowBookmarkModal(false);
+        {/* ─ RIGHT PANEL: Recordings + Session ─────────────────────────── */}
+        <div
+          style={{
+            display: "flex",
+            flexShrink: 0,
+            transition: "width 0.25s cubic-bezier(0.4, 0, 0.2, 1)",
+            width: rightCollapsed ? 0 : 282,
+            overflow: "hidden",
           }}
-        />
+        >
+          <div
+            style={{
+              width: 282,
+              minWidth: 282,
+              display: "flex",
+              flexDirection: "column",
+              borderLeft: `1px solid ${theme.colors.border}`,
+              background: theme.colors.surface,
+              overflow: "hidden",
+            }}
+          >
+            {/* Panel header */}
+            <div
+              style={{
+                padding: "9px 12px",
+                borderBottom: `1px solid ${theme.colors.border}`,
+                background: theme.colors.surfaceAlt,
+                display: "flex",
+                alignItems: "center",
+                gap: 7,
+                flexShrink: 0,
+              }}
+            >
+              <Film size={12} color={CYAN} />
+              <span
+                style={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  letterSpacing: "0.09em",
+                  color: theme.colors.textMuted,
+                  textTransform: "uppercase",
+                  flex: 1,
+                }}
+              >
+                Recordings
+              </span>
+              {recordings.length > 0 && (
+                <span
+                  style={{
+                    padding: "2px 7px",
+                    borderRadius: 10,
+                    background: CYAN_DIM,
+                    border: `1px solid ${CYAN_BORDER}`,
+                    fontSize: 10,
+                    fontWeight: 700,
+                    color: CYAN,
+                  }}
+                >
+                  {recordings.length}
+                </span>
+              )}
+            </div>
 
-        {/* ── Global keyframes + CSS fixes ─────────────────────────────────── */}
-        <style>{`
+            {/* Recording list */}
+            <div
+              style={{
+                flex: 1,
+                overflowY: "auto",
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+                padding: "7px",
+                minHeight: 0,
+              }}
+            >
+              {loading && (
+                <div
+                  style={{
+                    flex: 1,
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 10,
+                    color: theme.colors.textMuted,
+                  }}
+                >
+                  <RefreshCw size={20} style={{ animation: "spin 1s linear infinite" }} />
+                  <span style={{ fontSize: 11 }}>Fetching recordings…</span>
+                </div>
+              )}
+
+              {!loading && error && recordings.length === 0 && (
+                <div
+                  style={{
+                    flex: 1,
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 10,
+                    padding: 16,
+                    textAlign: "center",
+                  }}
+                >
+                  <AlertCircle size={26} color={RED} />
+                  <span style={{ fontSize: 11, color: theme.colors.textMuted }}>{error}</span>
+                </div>
+              )}
+
+              {!loading && recordings.length === 0 && !error && (
+                <div
+                  style={{
+                    flex: 1,
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 8,
+                    color: theme.colors.textMuted,
+                    fontSize: 11,
+                    textAlign: "center",
+                    padding: 16,
+                  }}
+                >
+                  <Film size={22} color={theme.colors.border} />
+                  No recordings yet
+                </div>
+              )}
+
+              {recordings.map((rec, i) => (
+                <RecordingCard
+                  key={rec.id || i}
+                  rec={rec}
+                  index={i}
+                  isSelected={selectedRecording?.id === rec.id}
+                  onClick={() => loadPlayback(rec)}
+                  theme={theme}
+                />
+              ))}
+            </div>
+
+            {/* Session metadata */}
+            {selectedRecording?.metadata && selectedRecording?.playbackUrl && (
+              <div
+                style={{
+                  borderTop: `1px solid ${theme.colors.border}`,
+                  padding: "10px 12px",
+                  background: theme.colors.surfaceAlt,
+                  flexShrink: 0,
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 5,
+                    marginBottom: 8,
+                  }}
+                >
+                  <Info size={10} color={CYAN} />
+                  <SectionLabel>Session Info</SectionLabel>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                  {selectedRecording.metadata.sessionId != null && (
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
+                      <span style={{ color: theme.colors.textMuted }}>Session ID</span>
+                      <span style={{ color: theme.colors.textSecondary, fontFamily: "monospace" }}>
+                        {selectedRecording.metadata.sessionId}
+                      </span>
+                    </div>
+                  )}
+                  {selectedRecording.metadata.durationMinutes != null && (
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
+                      <span style={{ color: theme.colors.textMuted }}>Duration</span>
+                      <span style={{ color: theme.colors.textSecondary }}>
+                        {selectedRecording.metadata.durationMinutes.toFixed(1)} min
+                      </span>
+                    </div>
+                  )}
+                  {selectedRecording.metadata.seekTimeSeconds != null && (
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
+                      <span style={{ color: theme.colors.textMuted }}>Seek offset</span>
+                      <span style={{ color: theme.colors.textSecondary, fontFamily: "monospace" }}>
+                        {selectedRecording.metadata.seekTimeSeconds}s
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* ── Export Modal ──────────────────────────────────────────────────── */}
+      <ExportModal
+        open={showExportModal}
+        onClose={() => setShowExportModal(false)}
+        recording={selectedRecording}
+        cameraId={selectedCameraId}
+        cameraName={selectedCamera?.name ?? "Camera"}
+        theme={theme}
+      />
+
+      {/* ── Snapshot Dialog ───────────────────────────────────────────────── */}
+      <SnapshotDialog snapshot={snapshot} onClose={resetSnapshot} />
+
+      {/* ── Bookmark Dialog ───────────────────────────────── */}
+      <BookmarkModal
+        isOpen={showBookmarkModal}
+        onClose={() => setShowBookmarkModal(false)}
+        cameras={cameras}
+        initialData={
+          selectedCameraId
+            ? {
+              camera_id: selectedCameraId,
+              header: `Playback Bookmark - ${selectedCamera?.name ?? selectedCameraId}`,
+              time_triggered: bookmarkInitialTime || currentPlayheadTime || new Date(),
+              time_begin: new Date(
+                (bookmarkInitialTime || currentPlayheadTime || new Date()).getTime() - 15000
+              ),
+              time_end: new Date(
+                (bookmarkInitialTime || currentPlayheadTime || new Date()).getTime() + 15000
+              ),
+            }
+            : undefined
+        }
+        onSuccess={() => {
+          setShowBookmarkModal(false);
+        }}
+      />
+
+      {/* ── Global keyframes + CSS fixes ─────────────────────────────────── */}
+      <style>{`
           @keyframes spin {
             from { transform: rotate(0deg); }
             to   { transform: rotate(360deg); }
@@ -2612,6 +2729,6 @@ export default function PlaybackPage() {
           ::-webkit-scrollbar-thumb  { background: rgba(255,255,255,0.07); border-radius: 2px; }
           ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.14); }
         `}</style>
-      </div>
+    </div>
   );
 }

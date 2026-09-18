@@ -557,6 +557,14 @@ class DoorService:
             EVENT_ACCESS_EVENT, event_to_read(event).model_dump(by_alias=True)
         )
 
+        try:
+            from .alert_bridge import push_access_event_alert
+            await push_access_event_alert(self.session, event)
+        except Exception:                                   # noqa: BLE001
+            logger.exception(
+                "access_control.door.alert_push_failed door=%s", door.code
+            )
+
         self._schedule_relock(str(door.id), door.code, hold)
 
         return DoorCommandResult(

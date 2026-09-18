@@ -18,7 +18,9 @@ export type AlertRecord = {
 };
 
 export const getAlerts = (status?: string) =>
-  api.get<AlertRecord[]>("/alerts", { params: status ? { status } : undefined });
+  api.get<AlertRecord[]>("/alerts", {
+    params: status ? { status } : undefined,
+  });
 
 export const acknowledgeAlert = (alertId: string, userId: string) =>
   api.post(`/alerts/${alertId}/ack`, { user_id: userId });

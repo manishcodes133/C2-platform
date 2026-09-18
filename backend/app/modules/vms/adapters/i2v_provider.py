@@ -36,23 +36,10 @@ logger = logging.getLogger(__name__)
 
 
 def _fix_recording_port(url: str) -> str:
-    """Correct the i2V recording server port.
+    """Return the i2V recording server URL as-is.
 
-    i2V's API returns recording/playback URLs on port 8732, but the actual
-    recording HTTP server is on port 8734. This helper rewrites the port
-    using proper URL parsing to avoid unintended string replacements.
+    The i2V recording server runs directly on port 8732.
     """
-    if not url:
-        return url
-    from urllib.parse import urlparse, urlunparse
-
-    parsed = urlparse(url)
-    if parsed.port == 8732:
-        # Replace port in netloc (handles user:pass@host:port)
-        netloc = parsed.netloc.replace(":8732", ":8734")
-        corrected = urlunparse(parsed._replace(netloc=netloc))
-        logger.info("[i2V] Port corrected: %s → %s", url, corrected)
-        return corrected
     return url
 
 
@@ -370,27 +357,37 @@ class I2VProvider(VMSProvider):
         """
         Capture current frame as JPEG bytes.
 
-        i2V's GetSnapshot returns a URL (often an internal camera address),
-        so we use GetSnapshotbase64format instead which returns the actual
-        image data as a base64 string — more reliable for external access.
-
         Calls: GET /RestService/server/GetSnapshotbase64format?cameraId={id}
+        Fallback: GET /RestService/server/GetSnapshot?cameraId={id}
         """
         try:
             params = {"cameraId": camera_id}
-            data = await self.client.get(f"{self.API_BASE}/GetSnapshotbase64format", params=params)
-
-            # Response is a base64-encoded JPEG string (may be JSON-wrapped)
             b64_str = ""
-            if isinstance(data, str):
-                b64_str = data
-            elif isinstance(data, dict):
-                b64_str = data.get("Base64", data.get("Image", ""))
+            try:
+                data = await self.client.get(f"{self.API_BASE}/GetSnapshotbase64format", params=params)
+                if isinstance(data, str):
+                    b64_str = data
+                elif isinstance(data, dict):
+                    b64_str = data.get("Base64") or data.get("Image") or data.get("snapshot") or data.get("data") or ""
+            except Exception as e:
+                logger.warning("GetSnapshotbase64format failed for camera %s, attempting fallback: %s", camera_id, e)
 
-            if not b64_str:
-                raise I2VClientError("Empty snapshot response from i2V")
+            if b64_str:
+                if "," in b64_str:
+                    b64_str = b64_str.split(",", 1)[1]
+                return base64.b64decode(b64_str.strip())
 
-            return base64.b64decode(b64_str)
+            # Fallback to GetSnapshot if available
+            try:
+                snap_res = await self.client.get(f"{self.API_BASE}/GetSnapshot", params=params)
+                if isinstance(snap_res, str) and snap_res.startswith("http"):
+                    return await self.client.get_raw(snap_res)
+                elif isinstance(snap_res, dict) and snap_res.get("Url"):
+                    return await self.client.get_raw(snap_res["Url"])
+            except Exception as e:
+                logger.warning("GetSnapshot fallback failed for camera %s: %s", camera_id, e)
+
+            raise I2VClientError("Empty snapshot response from i2V")
 
         except I2VClientError:
             raise
@@ -408,9 +405,19 @@ class I2VProvider(VMSProvider):
             params = {"cameraId": camera_id}
             data = await self.client.get(f"{self.API_BASE}/GetSnapshotbase64format", params=params)
 
+            b64_str = ""
             if isinstance(data, str):
-                return data
-            return data.get("Base64", data.get("Image", ""))
+                b64_str = data
+            elif isinstance(data, dict):
+                b64_str = data.get("Base64") or data.get("Image") or data.get("snapshot") or data.get("data") or ""
+
+            if b64_str:
+                if "," in b64_str:
+                    b64_str = b64_str.split(",", 1)[1]
+                return b64_str.strip()
+
+            raw_bytes = await self.get_snapshot(camera_id)
+            return base64.b64encode(raw_bytes).decode("ascii")
 
         except I2VClientError as e:
             logger.error("Failed to get base64 snapshot for camera %s: %s", camera_id, e)
@@ -611,9 +618,27 @@ class I2VProvider(VMSProvider):
             export_id = data.get("ExportId", data.get("JobId", f"export_{camera_id}_{start_epoch}"))
             export_url = data.get("ExportedVideoUrl") or data.get("Url") or ""
             if export_url:
+                from urllib.parse import urlparse, urlunparse
+                parsed = urlparse(export_url)
+                if parsed.hostname in ("127.0.0.1", "localhost", "0.0.0.0") and self.config.host:
+                    port_str = f":{parsed.port}" if parsed.port else ":8732"
+                    export_url = urlunparse(parsed._replace(netloc=f"{self.config.host}{port_str}"))
                 export_url = _fix_recording_port(export_url)
 
             is_success = data.get("IsSuccess", False)
+            error_msg = data.get("ErrorMessage") or ""
+
+            if not is_success or error_msg:
+                logger.warning("[EXPORT] i2V rejected export: %s", error_msg)
+                return {
+                    "id": str(export_id),
+                    "camera_id": camera_id,
+                    "start": start.isoformat(),
+                    "end": end.isoformat(),
+                    "format": format,
+                    "status": "failed",
+                    "error": error_msg or "Export failed on i2V server",
+                }
 
             result = {
                 "id": str(export_id),

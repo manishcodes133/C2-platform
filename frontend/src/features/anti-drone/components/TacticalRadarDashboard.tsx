@@ -327,6 +327,8 @@ function ControlPanel() {
   );
 }
 
+
+
 // ── 3. CENTRAL RADAR SCOPE ────────────────────────────────────────────────────
 function RadarScopePanel({ targets, lockedTarget, onLock }: {
   targets: DroneTarget[]; lockedTarget: string | null; onLock: (id: string) => void;
@@ -337,8 +339,17 @@ function RadarScopePanel({ targets, lockedTarget, onLock }: {
   const sweepRef = useRef(0);
   const lastTsRef = useRef<number | null>(null);
   const targetsRef = useRef<ScopeTarget[]>([]);
-  const cfgRef = useRef({ maxRangeKm: 15, rings: [5, 10, 15], sweepDeg: 0, isDark: true, lockedId: lockedTarget });
-  const [size, setSize] = useState(400);
+const cfgRef = useRef({
+  maxRangeKm: 15,
+  rings: [5, 10, 15],
+  sweepDeg: 0,
+  isDark: true,
+  lockedId: lockedTarget,
+  showGrid: true,
+  showRings: true,
+  showTracks: true,
+  showWeather: false,
+});  const [size, setSize] = useState(400);
   const [maxRange, setMaxRange] = useState(15);
   const [hoverId, setHoverId] = useState<string | null>(null);
 
@@ -346,9 +357,19 @@ function RadarScopePanel({ targets, lockedTarget, onLock }: {
     targetsRef.current = targets.map((t) => toScope(t, maxRange));
   }, [targets, maxRange]);
 
-  useEffect(() => {
-    cfgRef.current = { maxRangeKm: maxRange, rings: [5, 10, 15].filter((r) => r <= maxRange), sweepDeg: sweepRef.current, isDark: true, lockedId: hoverId ?? lockedTarget };
-  }, [maxRange, hoverId, lockedTarget]);
+ useEffect(() => {
+  cfgRef.current = {
+    maxRangeKm: maxRange,
+    rings: [5, 10, 15].filter((r) => r <= maxRange),
+    sweepDeg: sweepRef.current,
+    isDark: true,
+    lockedId: hoverId ?? lockedTarget,
+    showGrid: true,
+    showRings: true,
+    showTracks: true,
+    showWeather: false,
+  };
+}, [maxRange, hoverId, lockedTarget]);
 
   useEffect(() => {
     const wrap = wrapRef.current; if (!wrap) return;

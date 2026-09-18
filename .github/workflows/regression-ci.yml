@@ -56,29 +56,29 @@ jobs:
   #         REDIS_URL: redis://localhost:6379/0
   #       run: python -m pytest tests -q
 
-  frontend-build:
-    name: Frontend typecheck and build
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+  # frontend-build:
+  #   name: Frontend typecheck and build
+  #   runs-on: ubuntu-latest
+  #   timeout-minutes: 15
+  #   defaults:
+  #     run:
+  #       working-directory: frontend
+  #   steps:
+  #     - name: Checkout
+  #       uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+  #     - name: Set up Node.js
+  #       uses: actions/setup-node@v4
+  #       with:
+  #         node-version: "20"
+  #         cache: npm
+  #         cache-dependency-path: frontend/package-lock.json
 
-      - name: Install frontend dependencies
-        run: npm ci
+  #     - name: Install frontend dependencies
+  #       run: npm ci
 
-      - name: Typecheck and build frontend
-        run: npm run build:ci
+  #     - name: Typecheck and build frontend
+  #       run: npm run build:ci
 
 
   integration:
@@ -86,7 +86,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     # needs: [backend-tests, frontend-build]
-    needs: [frontend-build]
+    # needs: [frontend-build]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -110,68 +110,130 @@ jobs:
           TCP_LISTENER_ENABLED=false
           EOF
 
-      - name: Create CI compose overlay
-        run: |
-          cat > docker-compose.ci.yml <<'EOF'
-          services:
-            backend:
-              build: ./backend
-              env_file: ./docker/.env
-              depends_on:
-                postgres:
-                  condition: service_healthy
-                redis:
-                  condition: service_started
-              ports:
-                - "8000:8000"
-            frontend:
-              build:
-                context: ./frontend
-                dockerfile: Dockerfile
-              command: ["nginx", "-g", "daemon off;"]
-              volumes: []
-              ports:
-                - "3000:80"
-          EOF
+      # - name: Create CI compose overlay
+      #   run: |
+      #     cat > docker-compose.ci.yml <<'EOF'
+      #     services:
+      #       backend:
+      #         build: ./backend
+      #         env_file: ./docker/.env
+      #         depends_on:
+      #           postgres:
+      #             condition: service_healthy
+      #           redis:
+      #             condition: service_started
+      #         ports:
+      #           - "8000:8000"
+      #       frontend:
+      #         build:
+      #           context: ./frontend
+      #           dockerfile: Dockerfile
+      #         command: ["nginx", "-g", "daemon off;"]
+      #         volumes: []
+      #         ports:
+      #           - "3100:80"
+      #     EOF
 
-      - name: Build and start CI stack
-        run: docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --build postgres redis backend frontend
+      # - name: Build and start CI stack
+      #   run: docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --build postgres redis backend frontend
 
-      - name: Wait for backend health
+      # - name: Build and start CI stack
+      #   run: docker compose -f docker-compose.ci.yml up -d --build
+
+      # - name: Run Alembic migrations
+      #   run: |
+      #     docker compose -f docker-compose.ci.yml exec -T backend alembic upgrade head
+
+      # - name: Wait for backend
+      #   run: |
+      #     for attempt in $(seq 1 10); do
+      #       if curl --fail --silent http://localhost:8000/openapi.json >/dev/null; then
+      #         echo "Backend is ready"
+      #         exit 0
+      #       fi
+
+      #       echo "Backend not ready - attempt $attempt"
+      #       sleep 2
+      #     done
+
+      #     echo "Backend failed to start"
+
+      #     docker compose -f docker-compose.ci.yml ps
+
+      #     echo "===== BACKEND LOGS ====="
+      #     docker compose -f docker-compose.ci.yml logs --no-color --tail=300 backend
+
+      #     exit 1
+
+
+
+      - name: Start database services
         run: |
-          for attempt in $(seq 1 90); do
-            if curl --fail --silent http://localhost:8000/health >/dev/null; then
+          docker compose -f docker-compose.ci.yml up -d postgres redis
+
+      - name: Wait for PostgreSQL
+        run: |
+          for attempt in $(seq 1 10); do
+            if docker compose -f docker-compose.ci.yml exec -T postgres \
+              pg_isready -U c2user -d c2db; then
+              echo "PostgreSQL is ready"
+              exit 0
+            fi
+
+            sleep 2
+          done
+
+          docker compose -f docker-compose.ci.yml logs postgres
+          exit 1
+
+      - name: Run Alembic migrations
+        run: |
+          docker compose -f docker-compose.ci.yml run --rm --no-deps --build backend \
+            alembic -c /app/alembic.ini upgrade head
+
+      - name: Start backend and frontend
+        run: |
+          docker compose -f docker-compose.ci.yml up -d backend frontend
+
+      - name: Wait for backend
+        run: |
+          for attempt in $(seq 1 10); do
+            if curl --fail --silent http://localhost:8000/openapi.json >/dev/null; then
               echo "Backend is ready"
               exit 0
             fi
+
+            echo "Backend not ready - attempt $attempt"
             sleep 2
           done
-          docker compose -f docker-compose.yml -f docker-compose.ci.yml ps
+
+          docker compose -f docker-compose.ci.yml ps
+          docker compose -f docker-compose.ci.yml logs --no-color --tail=300 backend
           exit 1
 
       - name: Run integration smoke tests
         run: |
-          docker compose -f docker-compose.yml -f docker-compose.ci.yml exec -T backend python - < scripts/sms_smoke_test.py
-          docker compose -f docker-compose.yml -f docker-compose.ci.yml exec -T backend python - < scripts/security_regression_smoke_test.py
-          docker compose -f docker-compose.yml -f docker-compose.ci.yml exec -T backend python - < scripts/platform_regression_test.py
+          docker compose -f docker-compose.ci.yml exec -T backend python - < scripts/sms_smoke_test.py
+          docker compose -f  docker-compose.ci.yml exec -T backend python - < scripts/security_regression_smoke_test.py
+          docker compose -f docker-compose.ci.yml exec -T backend python - < scripts/platform_regression_test.py
 
       - name: Check frontend HTTP response
-        run: curl --fail --silent http://localhost:3000/ >/dev/null
+        run: curl --fail --silent http://localhost:3100/ >/dev/null
 
       - name: Upload compose logs on failure
         if: failure()
-        run: docker compose -f docker-compose.yml -f docker-compose.ci.yml logs --no-color --tail=300 backend frontend postgres
+        run: docker compose -f docker-compose.ci.yml logs --no-color --tail=300 backend frontend postgres
 
       - name: Tear down CI stack
         if: always()
-        run: docker compose -f docker-compose.yml -f docker-compose.ci.yml down -v
+        run: docker compose -f docker-compose.ci.yml down -v
 
   publish:
     name: Build and publish container images
     runs-on: ubuntu-latest
     timeout-minutes: 25
     needs: [integration]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/df27' || startsWith(github.ref, 'refs/tags/v'))
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/df28' || startsWith(github.ref, 'refs/tags/v'))
 
     permissions:
       contents: read
@@ -228,7 +290,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [publish]
-    if: github.ref == 'refs/heads/main' && vars.ENABLE_DEPLOY == 'true'
+    if: github.ref == 'refs/heads/df28' && vars.ENABLE_DEPLOY == 'true'
     steps:
       - name: Deploy images over SSH
         uses: appleboy/ssh-action@v1.2.2

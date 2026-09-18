@@ -1,10 +1,12 @@
-import React, { useEffect } from "react";
-import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from "react-leaflet";
+import React, { useEffect, useState } from "react";
+import { MapContainer, CircleMarker, Popup, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { AlertDetail } from "../services/intelliSearchApi";
 import { useTheme } from "../../../context/ThemeContext";
 import { MapPin } from "lucide-react";
+import { BaseMapLayer } from "../../../components/BaseMapLayer";
+import { BaseMapSelector } from "../../../components/BaseMapSelector";
 
 interface IntelliAlertMapProps {
   alerts: AlertDetail[];
@@ -32,6 +34,7 @@ const MapBoundsFitter: React.FC<{ coords: [number, number][] }> = ({ coords }) =
 export const IntelliAlertMap: React.FC<IntelliAlertMapProps> = ({ alerts, totalInDb }) => {
   const { mode } = useTheme();
   const isDark = mode === "dark";
+  const [baseMapId, setBaseMapId] = useState<string>(isDark ? "carto" : "osm");
 
   // Filter alerts that have valid latitude and longitude
   const mappedAlerts = alerts.filter(
@@ -56,14 +59,6 @@ export const IntelliAlertMap: React.FC<IntelliAlertMapProps> = ({ alerts, totalI
     if (s === "MEDIUM") return "#11c1ca";
     return "#10b981";
   };
-
-  const tileUrl = isDark
-    ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-    : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
-
-  const tileAttribution = isDark
-    ? '&copy; <a href="https://carto.com/">CARTO</a>'
-    : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 
   return (
     <div
@@ -104,13 +99,16 @@ export const IntelliAlertMap: React.FC<IntelliAlertMapProps> = ({ alerts, totalI
 
       {/* Map Leaflet Container */}
       <div style={{ height: 320, width: "100%", position: "relative" }}>
+        <div style={{ position: "absolute", top: 8, right: 8, zIndex: 500 }}>
+          <BaseMapSelector baseMapId={baseMapId} onChange={setBaseMapId} />
+        </div>
         <MapContainer
           center={defaultCenter}
           zoom={11}
           style={{ height: "100%", width: "100%", zIndex: 1 }}
           zoomControl={true}
         >
-          <TileLayer url={tileUrl} attribution={tileAttribution} />
+          <BaseMapLayer baseMapId={baseMapId} mode={isDark ? "dark" : "light"} />
 
           {markerCoords.length > 0 && <MapBoundsFitter coords={markerCoords} />}
 

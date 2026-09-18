@@ -16,6 +16,7 @@ import { Video, Radio, Film, Bookmark } from "lucide-react";
 import { useTheme } from "../../../context/ThemeContext";
 import { useVmsStore } from "../store/vmsStore";
 import { vmsCameras } from "../api";
+import PageContainer from "../../../components/layout/PageContainer";
 import VMSDashboardPage from "../pages/VMSDashboardPage";
 import PlaybackPage from "../pages/PlaybackPage";
 import BookmarksPage from "../pages/BookmarksPage";
@@ -76,33 +77,17 @@ export default function VMSWorkspaceLayout() {
   };
 
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        flex: 1,
-        height: "100%",
-        minHeight: 0,
-        background: theme.colors.background || "#050B14",
-        color: theme.colors.text || "#e2e8f0",
-        overflow: "hidden",
-      }}
-    >
-      <h1
+    <PageContainer title="VMS">
+      <div
         style={{
-          position: "absolute",
-          width: 1,
-          height: 1,
-          padding: 0,
-          margin: -1,
+          display: "flex",
+          flexDirection: "column",
+          height: "calc(100vh - 48px)",
+          background: theme.colors.background || "#050B14",
+          color: theme.colors.textPrimary || "#e2e8f0",
           overflow: "hidden",
-          clip: "rect(0, 0, 0, 0)",
-          whiteSpace: "nowrap",
-          border: 0,
         }}
       >
-        Video Management System
-      </h1>
         {/* ── UNIFIED VMS TOP NAVIGATION BAR ─────────────────────────────────── */}
         <div
           id="vms-workspace-top-bar"
@@ -288,5 +273,7 @@ export default function VMSWorkspaceLayout() {
           {activeTab === "bookmarks" && <BookmarksPage />}
         </div>
       </div>
+    </PageContainer>
   );
 }
+

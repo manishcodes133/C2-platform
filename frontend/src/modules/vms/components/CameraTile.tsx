@@ -38,6 +38,7 @@ import type { VMSCamera } from "../api";
 import { useVmsStore, StreamQuality } from "../store/vmsStore";
 import VideoPlayer from "./VideoPlayer";
 import { vmsSnapshot } from "../api";
+import { captureFrameFromVideo, type SnapshotResult } from "../hooks/useSnapshot";
 import type { WebRTCStatus } from "../hooks/useWebRTC";
 import PTZPanel from "./PTZPanel";
 
@@ -101,7 +102,7 @@ export default function CameraTile({
   onClosePtz?: () => void;
   onOpenPlayback: () => void;
   onBookmark?: (camera: VMSCamera) => void;
-  onSnapshot?: (cameraId: string, cameraName: string) => void;
+  onSnapshot?: (cameraId: string, cameraName: string, directSnap?: SnapshotResult) => void;
   draggable?: boolean;
   hasActiveIncident?: boolean;
   alertCount?: number;
@@ -138,14 +139,11 @@ export default function CameraTile({
       setIsFullscreen(isCurrentlyFullscreen);
       if (!isCurrentlyFullscreen && ptzCameraId === camera.id) {
         closePtz();
-        onClosePtz?.();
       }
     };
     document.addEventListener("fullscreenchange", handleFullscreenChange);
-    return () => {
-      document.removeEventListener("fullscreenchange", handleFullscreenChange);
-    };
-  }, [camera.id, ptzCameraId, closePtz, onClosePtz]);
+    return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, [camera.id, ptzCameraId, closePtz]);
 
   useEffect(() => {
     if (isSelected && tileRef.current) {
@@ -187,14 +185,28 @@ export default function CameraTile({
   });
 
   const handleSnapshot = useCallback(async () => {
+    // 1. If video is currently playing in the tile, capture frame directly from canvas
+    const videoEl = tileRef.current?.querySelector("video");
+    if (videoEl && videoEl.readyState >= 2) {
+      const direct = captureFrameFromVideo(videoEl, camera.name, camera.id);
+      if (direct && onSnapshot) {
+        onSnapshot(camera.id, camera.name, direct);
+        return;
+      }
+    }
+
+    // 2. Otherwise trigger provider API capture
     if (onSnapshot) {
       onSnapshot(camera.id, camera.name);
       return;
     }
     try {
-      const response = await vmsSnapshot(camera.id, "url");
-      const url = response.data?.snapshot_url;
-      if (url) window.open(url, "_blank");
+      const response = await vmsSnapshot(camera.id, "base64");
+      const b64 = response.data?.base64;
+      if (b64) {
+        const url = b64.startsWith("data:") ? b64 : `data:image/jpeg;base64,${b64}`;
+        window.open(url, "_blank");
+      }
     } catch (err) {
       console.error(`Snapshot failed for ${camera.id}:`, err);
     }

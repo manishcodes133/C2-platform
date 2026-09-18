@@ -1,33 +1,56 @@
 import api from "./axios";
 
+/* =========================================================
+   Asset Types
+   ========================================================= */
+
+export type AssetLocation = {
+  latitude: number;
+  longitude: number;
+};
+
 export type AssetRecord = {
-  location: any;
   id: string;
   name: string;
   type?: string | null;
   status: string;
+
+  // Location object required by AssetRecord consumers
+  location: AssetLocation;
+
+  // Keep flat coordinates because existing components use them
   latitude: number;
   longitude: number;
+
   height_m?: number | null;
   range_m?: number | null;
   bearing_deg?: number | null;
   fov_deg?: number | null;
   df_radius_m?: number | null;
+
+  // Signal Analyzer specific fields
   signal_source?: string | null;
   frequency?: number | null;
   ip_address?: string | null;
   port?: number | null;
   operator_id?: number | null;
+
   created_at?: string | null;
 };
 
+
+/* =========================================================
+   Asset Create / Update Request
+   ========================================================= */
 
 export type AssetUpsertRequest = {
   name: string;
   type: string;
   status: string;
+
   latitude: number;
   longitude: number;
+
   height_m?: number;
   range_m?: number;
   bearing_deg?: number;
@@ -41,6 +64,10 @@ export type AssetUpsertRequest = {
   operator_id?: number | null;
 };
 
+
+/* =========================================================
+   Jammer Profile
+   ========================================================= */
 
 export type JammerProfileBase = {
   asset_id: string;
@@ -65,23 +92,82 @@ export type JammerProfileRecord = JammerProfileBase & {
 };
 
 export type JammerProfileCreate = JammerProfileBase;
-export type JammerProfileUpdate = Partial<Omit<JammerProfileBase, "asset_id">>;
 
-export const getAssets = (options?: { excludeUnselectedCameras?: boolean }) =>
+export type JammerProfileUpdate = Partial<
+  Omit<JammerProfileBase, "asset_id">
+>;
+
+
+/* =========================================================
+   Asset API
+   ========================================================= */
+
+export const getAssets = (
+  options?: {
+    excludeUnselectedCameras?: boolean;
+  }
+) =>
   api.get<AssetRecord[]>("/assets", {
-    params: options?.excludeUnselectedCameras ? { exclude_unselected_cameras: true } : undefined,
+    params: options?.excludeUnselectedCameras
+      ? {
+          exclude_unselected_cameras: true,
+        }
+      : undefined,
   });
-export const createAsset = (data: AssetUpsertRequest) => api.post<AssetRecord>("/assets", data);
-export const updateAsset = (assetId: string, data: AssetUpsertRequest) => api.put<AssetRecord>(`/assets/${assetId}`, data);
-export const deleteAsset = (assetId: string) => api.delete(`/assets/${assetId}`);
 
-export const getJammerProfiles = () => api.get<JammerProfileRecord[]>("/jammers");
 
-export const createJammerProfile = (payload: JammerProfileCreate) =>
-  api.post<JammerProfileRecord>("/jammers", payload);
+export const createAsset = (
+  data: AssetUpsertRequest
+) =>
+  api.post<AssetRecord>("/assets", data);
 
-export const updateJammerProfile = (profileId: string, payload: JammerProfileUpdate) =>
-  api.patch<JammerProfileRecord>(`/jammers/${profileId}`, payload);
+
+export const updateAsset = (
+  assetId: string,
+  data: AssetUpsertRequest
+) =>
+  api.put<AssetRecord>(
+    `/assets/${assetId}`,
+    data
+  );
+
+
+export const deleteAsset = (
+  assetId: string
+) =>
+  api.delete(`/assets/${assetId}`);
+
+
+/* =========================================================
+   Jammer Profile API
+   ========================================================= */
+
+export const getJammerProfiles = () =>
+  api.get<JammerProfileRecord[]>("/jammers");
+
+
+export const createJammerProfile = (
+  payload: JammerProfileCreate
+) =>
+  api.post<JammerProfileRecord>(
+    "/jammers",
+    payload
+  );
+
+
+export const updateJammerProfile = (
+  profileId: string,
+  payload: JammerProfileUpdate
+) =>
+  api.patch<JammerProfileRecord>(
+    `/jammers/${profileId}`,
+    payload
+  );
+
+
+/* =========================================================
+   SMS Node Health
+   ========================================================= */
 
 export type NodeHealthRecord = {
   id: string;
@@ -91,6 +177,7 @@ export type NodeHealthRecord = {
   metrics: Record<string, any>;
   updated_at?: string | null;
 };
+
 
 export const getSmsNodeHealth = () =>
   api.get<NodeHealthRecord[]>("/sms/nodes");

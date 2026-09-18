@@ -31,6 +31,7 @@ from fastapi import (
     Depends,
     HTTPException,
     Query,
+    Request,
     Response,
     WebSocket,
     WebSocketDisconnect,
@@ -639,7 +640,7 @@ async def get_snapshot(
         return Response(
             content=image_bytes,
             media_type="image/jpeg",
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            headers={"Content-Disposition": f'inline; filename="{filename}"'},
         )
 
     return {
@@ -780,6 +781,7 @@ async def get_playback_url(
 
 @router.get("/playback-stream")
 async def playback_stream_proxy(
+    request: Request,
     url: str = Query(..., description="Original i2V recording URL (may contain credentials)"),
 ):
     """Proxy for i2V recording playback streams.
@@ -797,10 +799,12 @@ async def playback_stream_proxy(
     logger.info("[PLAYBACK-PROXY] Streaming: %s", url.split("@")[-1] if "@" in url else url)
 
     try:
-        # Use streaming to avoid buffering large .ts files in memory.
-        # httpx handles basic auth from credentials embedded in the URL.
+        req_headers = {}
+        if "range" in request.headers:
+            req_headers["Range"] = request.headers["range"]
+
         client = httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=10.0), follow_redirects=True)
-        req = client.build_request("GET", url)
+        req = client.build_request("GET", url, headers=req_headers)
         response = await client.send(req, stream=True)
 
         if response.status_code not in (200, 206):
@@ -921,6 +925,11 @@ async def create_export(
     try:
         result = await service.export_recording(cameraId, start_dt, end_dt, fileFormat)
         logger.info("[EXPORT][Router] Export completed | Result: %r", result)
+        if isinstance(result, dict) and result.get("export_url"):
+            raw_url = result["export_url"]
+            from urllib.parse import quote
+            result["export_url"] = f"/api/vms/download?url={quote(raw_url, safe='')}"
+            result["raw_export_url"] = raw_url
         return result
     except VMSProviderError as exc:
         logger.error("[EXPORT][Router] Provider error: %s", exc)

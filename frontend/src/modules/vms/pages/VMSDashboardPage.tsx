@@ -77,7 +77,7 @@ import CameraTree from "../components/CameraTree";
 import PTZPanel from "../components/PTZPanel";
 import SnapshotDialog from "../components/SnapshotDialog";
 import BookmarkModal from "../components/BookmarkModal";
-import { useSnapshot } from "../hooks/useSnapshot";
+import { useSnapshot, type SnapshotResult } from "../hooks/useSnapshot";
 import { useVMSWebSocket } from "../hooks/useVMSWebSocket";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -173,12 +173,16 @@ export default function VMSDashboardPage() {
   const setStoreCameras = useVmsStore((s) => s.setCameras);
 
   // Snapshot
-  const { capture: captureSnapshot, snapshot, reset: resetSnapshot } = useSnapshot();
+  const { capture: captureSnapshot, setDirectSnapshot, snapshot, reset: resetSnapshot } = useSnapshot();
   const handleSnapshot = useCallback(
-    (cameraId: string, cameraName: string) => {
-      captureSnapshot(cameraId, cameraName);
+    (cameraId: string, cameraName: string, directSnap?: SnapshotResult) => {
+      if (directSnap) {
+        setDirectSnapshot(directSnap);
+      } else {
+        captureSnapshot(cameraId, cameraName);
+      }
     },
-    [captureSnapshot]
+    [captureSnapshot, setDirectSnapshot]
   );
 
   // ── Derived metrics ───────────────────────────────────────────────────────

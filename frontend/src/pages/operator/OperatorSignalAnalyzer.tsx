@@ -68,6 +68,18 @@ const DEFAULT_BAND_UTILIZATION: BandUtilizationItem[] = [
   { band: "HF", pct: 0, color: "#ef4444" },
 ];
 
+const PROTOCOL_COLORS: Record<string, string> = {
+  AM: "#f59e0b",
+  FM: "#22c55e",
+  TETRA: "#3b82f6",
+  DMR: "#06b6d4",
+  Cellular: "#eab308",
+  LoRa: "#a855f7",
+  Aeronautical: "#ec4899",
+  Digital: "#6366f1",
+  Unknown: "#94a3b8",
+};
+
 const DEFAULT_INCIDENTS: IncidentItem[] = [
   { label: "Drone Intrusions", count: 0, icon: "🚁", color: "#a855f7" },
   { label: "PMR Radio Usage", count: 0, icon: "📻", color: "#f43f5e" },
@@ -306,24 +318,77 @@ export default function OperatorSignalAnalyzerPage() {
   const [summary, setSummary] = useState<SignalSummary>(DEFAULT_SUMMARY);
   const [signals, setSignals] = useState<DetectedSignal[]>([]);
   const [carriers, setCarriers] = useState<DecodioCarrier[]>([]);
+  const [deletedStreamIds, setDeletedStreamIds] = useState<Set<string>>(new Set());
+
+  const handleDeleteStream = useCallback((streamId: string | number) => {
+    setDeletedStreamIds((prev) => {
+      const next = new Set(prev);
+      next.add(String(streamId));
+      return next;
+    });
+  }, []);
+
+  const activeCarriers = useMemo(() => {
+    if (!carriers || carriers.length === 0) return [];
+    if (deletedStreamIds.size === 0) return carriers;
+    return carriers.filter((c) => {
+      const id = c.StreamId ?? c.streamId ?? c.id;
+      return id !== undefined && !deletedStreamIds.has(String(id));
+    });
+  }, [carriers, deletedStreamIds]);
+
+  function getCarrierFrequencyMhz(c: DecodioCarrier): number | null {
+    const rawFreq = typeof c.Frequency === "number" ? c.Frequency : parseFloat(String(c.Frequency || ""));
+    if (isNaN(rawFreq) || rawFreq <= 0) return null;
+    // Decodio raw frequency is in Hz if > 100000 (e.g. 136000000 Hz = 136 MHz)
+    return rawFreq > 100000 ? rawFreq / 1e6 : rawFreq;
+  }
+
+  function isFrequencyInSelectedBands(freqMhz: number, selectedBands: string[]): boolean {
+    if (!selectedBands || selectedBands.length === 0) {
+      return false;
+    }
+    for (const band of selectedBands) {
+      if (band === "HF" && freqMhz >= 3 && freqMhz < 30) {
+        return true;
+      }
+      if (band === "VHF" && freqMhz >= 30 && freqMhz < 300) {
+        return true;
+      }
+      if (band === "UHF" && freqMhz >= 300 && freqMhz <= 3000) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   const filteredCarriers = useMemo(() => {
-    if (!carriers || carriers.length === 0) return [];
+    if (!activeCarriers || activeCarriers.length === 0) return [];
 
-    return carriers.filter((c) => {
-      // Filter by frequency range if specified
-      const freqMhz = c.Frequency ? c.Frequency / 1e6 : (c.frequencyHz ? c.frequencyHz / 1e6 : 0);
-      if (freqMhz > 0) {
-        if (appliedFilters.minFrequencyMhz && freqMhz < appliedFilters.minFrequencyMhz) return false;
-        if (appliedFilters.maxFrequencyMhz && freqMhz > appliedFilters.maxFrequencyMhz) return false;
-      }
-
+    return activeCarriers.filter((c) => {
       // Filter by Protocol Type
       const selectedTypes = appliedFilters.protocols || appliedFilters.signalTypes;
-      if (selectedTypes && selectedTypes.length > 0 && selectedTypes.length < 9) {
-        const proto = normalizeProtocol(c.Protocol, c.Label, c.Notes);
-        const matches = selectedTypes.includes(proto);
-        if (!matches) return false;
+      if (selectedTypes) {
+        if (selectedTypes.length === 0) {
+          return false;
+        }
+        if (selectedTypes.length < 9) {
+          const proto = normalizeProtocol(c.Protocol, c.Label, c.Notes);
+          if (!selectedTypes.includes(proto)) return false;
+        }
+      }
+
+      // Filter by Band Select
+      const selectedBands = appliedFilters.bands;
+      if (selectedBands) {
+        if (selectedBands.length === 0) {
+          return false;
+        }
+        if (selectedBands.length < 3) {
+          const freqMhz = getCarrierFrequencyMhz(c);
+          if (freqMhz === null) return false;
+          if (!isFrequencyInSelectedBands(freqMhz, selectedBands)) return false;
+        }
       }
 
       // Filter by modulation dropdown if selected
@@ -332,15 +397,267 @@ export default function OperatorSignalAnalyzerPage() {
         if (!mod.includes(appliedFilters.modulation.toUpperCase())) return false;
       }
 
-      // Filter by Signal Strength threshold
-      if (appliedFilters.signalStrength != null) {
+      // Filter by Signal Strength threshold (only if > -120 dBm threshold set)
+      if (appliedFilters.signalStrength != null && appliedFilters.signalStrength > -120) {
         const dbm = typeof c.Power === "number" ? c.Power : parseFloat(String(c.Power || "-120"));
         if (!isNaN(dbm) && dbm < appliedFilters.signalStrength) return false;
       }
 
       return true;
     });
-  }, [carriers, appliedFilters]);
+  }, [activeCarriers, appliedFilters]);
+
+  const bandUtilization = useMemo<BandUtilizationItem[]>(() => {
+    if (!filteredCarriers || filteredCarriers.length === 0) {
+      return [
+        { band: "VHF", pct: 0, color: "#22c55e" },
+        { band: "UHF", pct: 0, color: "#3b82f6" },
+        { band: "HF", pct: 0, color: "#ef4444" },
+      ];
+    }
+
+    let hfCount = 0;
+    let vhfCount = 0;
+    let uhfCount = 0;
+
+    for (const c of filteredCarriers) {
+      const freqMhz = getCarrierFrequencyMhz(c);
+      if (freqMhz === null) continue;
+      if (freqMhz >= 3 && freqMhz < 30) {
+        hfCount++;
+      } else if (freqMhz >= 30 && freqMhz < 300) {
+        vhfCount++;
+      } else if (freqMhz >= 300 && freqMhz <= 3000) {
+        uhfCount++;
+      }
+    }
+
+    const total = filteredCarriers.length;
+    if (total === 0) {
+      return [
+        { band: "VHF", pct: 0, color: "#22c55e" },
+        { band: "UHF", pct: 0, color: "#3b82f6" },
+        { band: "HF", pct: 0, color: "#ef4444" },
+      ];
+    }
+
+    const vhfPct = Math.round((vhfCount / total) * 100);
+    const uhfPct = Math.round((uhfCount / total) * 100);
+    const hfPct = Math.round((hfCount / total) * 100);
+
+    return [
+      { band: "VHF", pct: vhfPct, color: "#22c55e" },
+      { band: "UHF", pct: uhfPct, color: "#3b82f6" },
+      { band: "HF", pct: hfPct, color: "#ef4444" },
+    ];
+  }, [filteredCarriers]);
+
+  const topFrequencies = useMemo<TopFrequencyItem[]>(() => {
+    if (!filteredCarriers || filteredCarriers.length === 0) {
+      return [];
+    }
+
+    const freqMap = new Map<
+      string,
+      {
+        freqMhz: number;
+        frequencyStr: string;
+        band: string;
+        detections: number;
+        lastSeen: string;
+        lastSeenTs: number;
+      }
+    >();
+
+    for (const c of filteredCarriers) {
+      const freqMhz = getCarrierFrequencyMhz(c);
+      if (freqMhz === null) continue;
+
+      const frequencyStr = `${freqMhz.toFixed(3)} MHz`;
+
+      // Determine Band
+      let band = "UHF";
+      if (freqMhz >= 3 && freqMhz < 30) {
+        band = "HF";
+      } else if (freqMhz >= 30 && freqMhz < 300) {
+        band = "VHF";
+      } else if (freqMhz >= 300 && freqMhz <= 3000) {
+        band = "UHF";
+      }
+
+      // Timestamp parsing for Last Seen
+      let tsMs = 0;
+      let timeStr = "—";
+      const rawTime = c.TimeStamp || c.Time;
+      if (rawTime) {
+        const d = new Date(rawTime);
+        if (!isNaN(d.getTime())) {
+          tsMs = d.getTime();
+          timeStr = d.toLocaleTimeString();
+        } else {
+          timeStr = String(rawTime);
+        }
+      }
+
+      const existing = freqMap.get(frequencyStr);
+      if (!existing) {
+        freqMap.set(frequencyStr, {
+          freqMhz,
+          frequencyStr,
+          band,
+          detections: 1,
+          lastSeen: timeStr,
+          lastSeenTs: tsMs,
+        });
+      } else {
+        existing.detections += 1;
+        if (tsMs >= existing.lastSeenTs) {
+          existing.lastSeenTs = tsMs;
+          if (timeStr !== "—") existing.lastSeen = timeStr;
+        }
+      }
+    }
+
+    return Array.from(freqMap.values())
+      .sort((a, b) => {
+        if (b.detections !== a.detections) {
+          return b.detections - a.detections;
+        }
+        return b.lastSeenTs - a.lastSeenTs;
+      })
+      .map(({ frequencyStr, band, detections, lastSeen }) => ({
+        frequency: frequencyStr,
+        band,
+        detections,
+        lastSeen,
+      }))
+      .slice(0, 5);
+  }, [filteredCarriers]);
+
+  const classification = useMemo<ClassificationItem[]>(() => {
+    if (!filteredCarriers || filteredCarriers.length === 0) {
+      return [];
+    }
+
+    const grouped: Record<string, DecodioCarrier[]> = {};
+    for (const c of filteredCarriers) {
+      const proto = normalizeProtocol(c.Protocol, c.Label, c.Notes);
+      if (!grouped[proto]) {
+        grouped[proto] = [];
+      }
+      grouped[proto].push(c);
+    }
+
+    const total = filteredCarriers.length;
+    if (total === 0) return [];
+
+    return Object.entries(grouped)
+      .filter(([_, list]) => list.length > 0)
+      .map(([label, list]) => ({
+        label,
+        count: list.length,
+        pct: Math.round((list.length / total) * 100),
+        color: PROTOCOL_COLORS[label] || "#94a3b8",
+        carriers: list,
+      }))
+      .sort((a, b) => b.count - a.count);
+  }, [filteredCarriers]);
+
+  const incidents = useMemo<IncidentItem[]>(() => {
+    let drones = 0;
+    let pmr = 0;
+    let tetra = 0;
+    let hf = 0;
+
+    if (filteredCarriers && filteredCarriers.length > 0) {
+      for (const c of filteredCarriers) {
+        const proto = normalizeProtocol(c.Protocol, c.Label, c.Notes);
+        const freqMhz = getCarrierFrequencyMhz(c);
+        const text = (String(c.Protocol || "") + " " + String(c.Label || "") + " " + String(c.Notes || "")).toUpperCase();
+
+        if (text.includes("DRONE") || text.includes("UAV") || text.includes("OCUSYNC")) {
+          drones++;
+        }
+        if (text.includes("PMR") || text.includes("DMR") || text.includes("P25") || text.includes("DDPMR") || proto === "DMR" || (proto as string) === "PMR") {
+          pmr++;
+        }
+        if (text.includes("TETRA") || proto === "TETRA") {
+          tetra++;
+        }
+        if ((freqMhz !== null && freqMhz >= 3 && freqMhz < 30) || text.includes("HF")) {
+          hf++;
+        }
+      }
+    }
+
+    return [
+      { label: "Drone Intrusions", count: drones, icon: "🚁", color: "#a855f7" },
+      { label: "PMR Radio Usage", count: pmr, icon: "📻", color: "#f43f5e" },
+      { label: "TETRA Activity", count: tetra, icon: "📡", color: "#22c55e" },
+      { label: "HF Communications", count: hf, icon: "📶", color: "#facc15" },
+    ];
+  }, [filteredCarriers]);
+
+  const stats = useMemo<SignalStats>(() => {
+    if (!filteredCarriers || filteredCarriers.length === 0) {
+      return {
+        totalDetections: 0,
+        totalUniqueSignals: 0,
+        activeSignals: 0,
+        avgStrengthDbm: 0,
+        strongestDbm: 0,
+        weakestDbm: 0,
+      };
+    }
+
+    const totalDetections = filteredCarriers.length;
+    const uniqueProtoSet = new Set<string>();
+    let activeCount = 0;
+    const powerValues: number[] = [];
+
+    for (const c of filteredCarriers) {
+      const proto = normalizeProtocol(c.Protocol, c.Label, c.Notes);
+      if (proto) {
+        uniqueProtoSet.add(proto);
+      }
+
+      const isDisabled = c.Disabled === true || c.Disabled === "true" || (c.Disabled as any) === 1;
+      const isStopped = c.Running === false || c.Running === "false" || (c.Running as any) === 0;
+      const isInactiveStatus = c.ChannelStatus && (c.ChannelStatus.toUpperCase() === "DISABLED" || c.ChannelStatus.toUpperCase() === "INACTIVE");
+      if (!isDisabled && !isStopped && !isInactiveStatus) {
+        activeCount++;
+      }
+
+      if (c.Power !== undefined && c.Power !== null) {
+        const p = typeof c.Power === "number" ? c.Power : parseFloat(String(c.Power));
+        if (!isNaN(p)) {
+          powerValues.push(p);
+        }
+      }
+    }
+
+    const totalUniqueSignals = uniqueProtoSet.size;
+    const activeSignals = activeCount;
+
+    let avgStrengthDbm = 0;
+    let strongestDbm = 0;
+    let weakestDbm = 0;
+
+    if (powerValues.length > 0) {
+      avgStrengthDbm = powerValues.reduce((acc, v) => acc + v, 0) / powerValues.length;
+      strongestDbm = Math.max(...powerValues);
+      weakestDbm = Math.min(...powerValues);
+    }
+
+    return {
+      totalDetections,
+      totalUniqueSignals,
+      activeSignals,
+      avgStrengthDbm,
+      strongestDbm,
+      weakestDbm,
+    };
+  }, [filteredCarriers]);
 
   useEffect(() => {
     signalsRef.current = signals;
@@ -447,9 +764,12 @@ export default function OperatorSignalAnalyzerPage() {
       ws.onclose = () => {
         if (!mountedRef.current) return;
         console.log("[SignalAnalyzer] Live WebSocket closed. Reconnecting in 3s...");
-        setWsStatus("disconnected");
-        setLiveMetadata((prev) => prev ? { ...prev, wsStatus: "disconnected" } : null);
-        wsRef.current = null;
+        if (wsRef.current === ws || wsRef.current === null) {
+          setWsStatus("disconnected");
+          setCarriers([]);
+          setLiveMetadata((prev) => prev ? { ...prev, wsStatus: "disconnected" } : null);
+          wsRef.current = null;
+        }
         reconnectTimeoutId = window.setTimeout(() => {
           connectWebSocket();
         }, 3000);
@@ -502,11 +822,11 @@ export default function OperatorSignalAnalyzerPage() {
       }
     };
   }, [paused]);
-  const [bandUtilization, setBandUtilization] = useState<BandUtilizationItem[]>(DEFAULT_BAND_UTILIZATION);
-  const [topFrequencies, setTopFrequencies] = useState<TopFrequencyItem[]>([]);
-  const [classification, setClassification] = useState<ClassificationItem[]>([]);
-  const [incidents, setIncidents] = useState<IncidentItem[]>(DEFAULT_INCIDENTS);
-  const [stats, setStats] = useState<SignalStats>(DEFAULT_STATS);
+
+
+
+
+
 
   // powerRange — shared by FrequencyPowerCard + WaterfallCard (fixed scale)
   const powerRange = useMemo(() => {
@@ -655,11 +975,6 @@ export default function OperatorSignalAnalyzerPage() {
       if (mountedRef.current) {
         setSummary(DEFAULT_SUMMARY);
         setSignals([]);
-        setBandUtilization([]);
-        setTopFrequencies([]);
-        setClassification([]);
-        setIncidents([]);
-        setStats(DEFAULT_STATS);
       }
       return;
     }
@@ -747,13 +1062,11 @@ export default function OperatorSignalAnalyzerPage() {
         const mapped = signalsRes.data.map(mapBackendSignalToFrontend);
         setSignals(mapped);
       }
-      if (bandRes.data) setBandUtilization(bandRes.data);
-      if (freqRes.data) setTopFrequencies(freqRes.data);
-      if (classRes.data) setClassification(classRes.data);
-      if (incidentRes.data) {
-        setIncidents(mapBackendIncidentsToFrontend(incidentRes.data));
-      }
-      if (statsRes.data) setStats(statsRes.data);
+
+
+
+
+
 
       try {
         const carriersRes = await api.get<DecodioCarrier[]>("/api/signal-analyzer/carriers");
@@ -762,6 +1075,9 @@ export default function OperatorSignalAnalyzerPage() {
         }
       } catch (cErr) {
         console.debug("[SignalAnalyzer] Failed to fetch Decodio carriers", cErr);
+        if (mountedRef.current && wsRef.current === null) {
+          setCarriers([]);
+        }
       }
     } catch (err) {
       console.error("[SignalAnalyzer] Failed to fetch dashboard API data", err);
@@ -1101,7 +1417,7 @@ export default function OperatorSignalAnalyzerPage() {
   }
   .osa-row-2-grid {
     display: grid;
-    grid-template-columns: 50% 1fr;
+    grid-template-columns: 3fr 1fr 1fr;
     gap: ${theme.spacing.lg};
     width: 100%;
     align-items: stretch;
@@ -1117,12 +1433,14 @@ export default function OperatorSignalAnalyzerPage() {
     height: 100%;
   }
   .osa-left-col {
+    grid-column: 1;
     display: flex;
     flex-direction: column;
     gap: ${theme.spacing.lg};
     min-height: 0;
   }
   .osa-col.right-panel {
+    grid-column: 2 / span 2;
     display: grid;
     grid-template-columns: 1fr 220px;
     gap: ${theme.spacing.lg};
@@ -1158,7 +1476,8 @@ export default function OperatorSignalAnalyzerPage() {
       grid-row: auto;
     }
     .osa-row-2-grid { grid-template-columns: 1fr; }
-    .osa-col.right-panel { grid-template-columns: 1fr 200px; }
+    .osa-left-col { grid-column: auto; }
+    .osa-col.right-panel { grid-column: auto; grid-template-columns: 1fr 200px; }
     .osa-signals-row {
       grid-template-columns: 1fr 1fr;
       height: auto;
@@ -1173,6 +1492,7 @@ export default function OperatorSignalAnalyzerPage() {
   }
   @media (max-width: 600px) {
     .osa-row-2-grid { grid-template-columns: 1fr; }
+    .osa-left-col { grid-column: auto; }
     .osa-col.right-panel { grid-template-columns: 1fr; }
     .osa-signals-row {
       grid-template-columns: 1fr;
@@ -1199,7 +1519,7 @@ export default function OperatorSignalAnalyzerPage() {
 
           {/* Row 1 Content Area: Summary Cards */}
           <div className="osa-summary-section">
-            <SignalSummaryCards summary={summary} carriers={carriers} signals={signals} />
+            <SignalSummaryCards summary={summary} carriers={filteredCarriers} signals={signals} />
           </div>
 
           {/* Row 2 Content Area: Real-Time Spectrum + Receiver Locations Map */}
@@ -1221,7 +1541,7 @@ export default function OperatorSignalAnalyzerPage() {
                 onFrequencyChange={handleFrequencyChange}
                 liveMetadata={liveMetadata}
                 signals={signals}
-                carriers={carriers}
+                carriers={filteredCarriers}
                 selectedStreamId={selectedCarrier?.StreamId ?? null}
                 onSelectCarrier={handleSelectCarrier}
               />
@@ -1243,8 +1563,10 @@ export default function OperatorSignalAnalyzerPage() {
           <div className="osa-signals-table-section osa-signals-row">
             <DetectedSignalsTable
               onSelectCarrier={handleSelectCarrier}
+              onDeleteStream={handleDeleteStream}
               selectedStreamId={selectedCarrier?.StreamId ?? null}
-              carriers={carriers}
+              carriers={filteredCarriers}
+              wsStatus={wsStatus}
             />
             <SignalDetailsPanel carrier={selectedCarrier} signal={selectedSignal} />
             <SignalWaveformPanel signal={selectedSignal} />

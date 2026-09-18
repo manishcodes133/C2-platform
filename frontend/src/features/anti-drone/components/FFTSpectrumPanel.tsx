@@ -227,8 +227,14 @@ export default function FFTSpectrumPanel({ targets, active, jammerActive = false
       ctx.fillStyle = pc; ctx.font = "bold 8px monospace"; ctx.textAlign = "center";
       ctx.fillText(t.id + "  " + t.frequency, lx + lw / 2, ly + 9);
       ctx.fillStyle = pc + "cc"; ctx.font = "8px monospace";
-      ctx.fillText(sigType + "  " + (t.classification?.confidence * 100 ?? 0).toFixed(0) + "%", lx + lw / 2, ly + 19);
-    });
+ctx.fillText(
+  sigType +
+    "  " +
+    ((t.classification?.confidence ?? 0) * 100).toFixed(0) +
+    "%",
+  lx + lw / 2,
+  ly + 19,
+);    });
 
     // Jammer band overlay
     if (jammerActive) {

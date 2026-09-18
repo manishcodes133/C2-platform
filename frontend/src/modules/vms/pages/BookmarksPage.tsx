@@ -276,21 +276,23 @@ export default function BookmarksPage() {
   );
 
   // Handle Play Bookmark: routes directly into the main Playback workspace
-  const handlePlayBookmarkInWorkspace = useCallback(
-    (bm: VMSBookmark) => {
-      if (!bm) return;
-      useVmsStore.getState().setPlaybackTargetBookmark({
-        cameraId: bm.camera_id,
-        time: bm.time_triggered || bm.time_begin,
-        start: bm.time_begin,
-        end: bm.time_end,
-        header: bm.header,
-      });
-      useVmsStore.getState().openPlayback(bm.camera_id);
-      useVmsStore.getState().setActiveMode("playback");
-    },
-    []
-  );
+ const handlePlayBookmarkInWorkspace = useCallback(
+  (bm: VMSBookmark) => {
+    if (!bm || !bm.camera_id) return;
+
+    useVmsStore.getState().setPlaybackTargetBookmark({
+      cameraId: bm.camera_id,
+      time: bm.time_triggered || bm.time_begin,
+      start: bm.time_begin,
+      end: bm.time_end,
+      header: bm.header,
+    });
+
+    useVmsStore.getState().openPlayback(bm.camera_id);
+    useVmsStore.getState().setActiveMode("playback");
+  },
+  []
+);
 
   // Handle delete action
   const handleDeleteConfirm = async () => {

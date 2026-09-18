@@ -42,9 +42,12 @@ function getUI(isDark: boolean) {
   return {
     bg: isDark ? "#070B14" : "#f4f7fb",
     panel: isDark ? "rgba(255,255,255,0.04)" : "#ffffff",
-    panelBorder: isDark ? "rgba(0,229,255,0.15)" : "rgba(15,23,42,0.12)",
+    panelBorder: isDark
+      ? "rgba(0,229,255,0.15)"
+      : "rgba(15,23,42,0.12)",
+    surface: isDark ? "#111827" : "#f8fafc",
     text: isDark ? "#e5eefc" : "#0f172a",
-    muted: isDark ? "#94a3b8" : "#475569",
+    textMuted: isDark ? "#94a3b8" : "#475569",
     accent: "#00e5ff",
   };
 }
@@ -89,6 +92,11 @@ function StatusCard({
     </div>
   );
 }
+
+type AssetChartItem = {
+  name: string;
+  value: number;
+};
 
 /* ================= COMPONENT ================= */
 
@@ -193,22 +201,22 @@ export default function AlertOverviewDashboard() {
     loadDashboard();
   }, []);
 
-  const assetChartData = Object.values(
-    assets.reduce((acc: any, asset: any) => {
-      const type = asset.type || "UNKNOWN";
+  const assetChartData: AssetChartItem[] = Object.values(
+  assets.reduce<Record<string, AssetChartItem>>((acc, asset) => {
+    const type = asset.type || "UNKNOWN";
 
-      if (!acc[type]) {
-        acc[type] = {
-          name: type.replaceAll("_", " "),
-          value: 0,
-        };
-      }
+    if (!acc[type]) {
+      acc[type] = {
+        name: type.replaceAll("_", " "),
+        value: 0,
+      };
+    }
 
-      acc[type].value++;
+    acc[type].value += 1;
 
-      return acc;
-    }, {}),
-  );
+    return acc;
+  }, {}),
+);
 
   const assetTypeData = assets.reduce((acc: any[], asset) => {
     const existing = acc.find((x) => x.name === asset.type);
@@ -251,12 +259,15 @@ export default function AlertOverviewDashboard() {
   ];
 const totalAssets = assetChartData.reduce(
   (sum, item) => sum + item.value,
-  0
+  0,
 );
 
-const assetChartDataWithPercent = assetChartData.map(item => ({
+const assetChartDataWithPercent = assetChartData.map((item) => ({
   ...item,
-  percentage: ((item.value / totalAssets) * 100).toFixed(1),
+  percentage:
+    totalAssets > 0
+      ? ((item.value / totalAssets) * 100).toFixed(1)
+      : "0.0",
 }));
 
 

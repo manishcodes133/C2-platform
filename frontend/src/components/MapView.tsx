@@ -130,6 +130,7 @@ import {
 } from "../features/df-intelligence/utils/triangulation";
 
 import type { DroneTarget } from "../features/anti-drone/useAntiDroneData";
+import { processActiveIntersections } from "../features/df-intelligence/services/dfIntersectionLifecycle";
 // // ...
 // type Props = {
 //   // ... existing props ...
@@ -512,7 +513,7 @@ function AttributionPrefixController() {
   return null;
 }
 
-function BingTileLayer({
+export function BingTileLayer({
   option,
   url,
   className,
@@ -3661,56 +3662,30 @@ if (
     return results;
   }, [showTriangulationOverlay, directionFinderAssets, visibleStations, visibleDfBearingLines, showSignals, visibleTriangulation, getCleanDfName]);
 
+  const panelIntersections = useMemo(() => {
+    const list: { id: string; lat: number; lon: number; df1: string; df2: string; dfDistances?: { name: string; distanceKm: number }[] }[] = [];
 
+    lobIntersections.forEach((pt) => {
+      let df1 = pt.df1
+        ? (getCleanDfName(pt.df1, 0) || "DF 1")
+        : (directionFinderAssets[0]?.name || "DF 1");
 
-  
-
-
- 
-const panelIntersections = useMemo(() => {
-  const list: {
-    id: string;
-    lat: number;
-    lon: number;
-    df1: string;
-    df2: string;
-  }[] = [];
-
-  lobIntersections.forEach((pt) => {
-    let df1 =
-      pt.df1
-        ? (getCleanDfName(pt.df1, 0) ?? "DF 1")
-        : (directionFinderAssets[0]?.name ??
-          directionFinderAssets[0]?.id ??
-          "DF 1");
-
-    let df2 =
-      pt.df2
-        ? (getCleanDfName(pt.df2, 1) ?? "DF 2")
-        : (directionFinderAssets[1]?.name ??
-          directionFinderAssets[1]?.id ??
-          "DF 2");
-
-    if (df1 === df2 && directionFinderAssets.length >= 2) {
-      df1 =
-        directionFinderAssets[0]?.name ??
-        directionFinderAssets[0]?.id ??
-        "DF 1";
-
-      df2 =
-        directionFinderAssets[1]?.name ??
-        directionFinderAssets[1]?.id ??
-        "DF 2";
-    }
-
-    list.push({
-      id: pt.id,
-      lat: pt.lat,
-      lon: pt.lon,
-      df1,
-      df2,
+      let df2 = pt.df2
+        ? (getCleanDfName(pt.df2, 1) || "DF 2")
+        : (directionFinderAssets[1]?.name || "DF 2");
+      if (df1 === df2 && directionFinderAssets.length >= 2) {
+        df1 = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
+        df2 = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
+      }
+      list.push({
+        id: pt.id,
+        lat: pt.lat,
+        lon: pt.lon,
+        df1,
+        df2,
+        dfDistances: pt.dfDistances,
+      });
     });
-  });
 
   triangulationIntersections.forEach((pt: any, idx: number) => {
     const lat =
@@ -3727,63 +3702,69 @@ const panelIntersections = useMemo(() => {
       return;
     }
 
-    const isDup = list.some(
-      (ex) =>
-        Math.abs(ex.lat - lat) < 1e-6 &&
-        Math.abs(ex.lon - lon) < 1e-6
-    );
+      const isDup = list.some(
+        (ex) => Math.abs(ex.lat - lat) < 1e-6 && Math.abs(ex.lon - lon) < 1e-6
+      );
+      if (!isDup) {
+        const sources = pt.sourceSystemIds || pt.sourceSensorIds || [];
+        // let df1 = sources[0] ? getCleanDfName(sources[0], 0) : (directionFinderAssets[0]?.name || "DF 1");
+        // let df2 = sources[1] ? getCleanDfName(sources[1], 1) : (directionFinderAssets[1]?.name || "DF 2");
 
-    if (!isDup) {
-      const sources =
-        pt.sourceSystemIds ||
-        pt.sourceSensorIds ||
-        [];
+        let df1 = sources[0]
+          ? (getCleanDfName(sources[0], 0) || "DF 1")
+          : (directionFinderAssets[0]?.name || "DF 1");
 
-      let df1 =
-        sources[0]
-          ? (getCleanDfName(sources[0], 0) ?? "DF 1")
-          : (directionFinderAssets[0]?.name ??
-            directionFinderAssets[0]?.id ??
-            "DF 1");
+        let df2 = sources[1]
+          ? (getCleanDfName(sources[1], 1) || "DF 2")
+          : (directionFinderAssets[1]?.name || "DF 2");
+                if (df1 === df2 && directionFinderAssets.length >= 2) {
+                  df1 = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
+                  df2 = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
+                }
 
-      let df2 =
-        sources[1]
-          ? (getCleanDfName(sources[1], 1) ?? "DF 2")
-          : (directionFinderAssets[1]?.name ??
-            directionFinderAssets[1]?.id ??
-            "DF 2");
+        const intDistances: { name: string; distanceKm: number }[] = [];
+        [df1, df2].forEach((name) => {
+          const asset = directionFinderAssets.find((a) => {
+            const aName = (a.name || a.id || "").trim().toLowerCase();
+            const target = (name || "").trim().toLowerCase();
+            return aName === target || aName.includes(target) || target.includes(aName);
+          });
+          const aLat = asset?.latitude ?? (asset as any)?.lat;
+          const aLon = asset?.longitude ?? (asset as any)?.lon;
+          if (Number.isFinite(aLat) && Number.isFinite(aLon)) {
+            const dKm = L.latLng(aLat, aLon).distanceTo(L.latLng(lat, lon)) / 1000;
+            if (!intDistances.some((d) => d.name === (asset?.name || name))) {
+              // intDistances.push({ name: asset?.name || name, distanceKm: dKm });
+              const distanceName = asset?.name || name;
 
-      if (df1 === df2 && directionFinderAssets.length >= 2) {
-        df1 =
-          directionFinderAssets[0]?.name ??
-          directionFinderAssets[0]?.id ??
-          "DF 1";
+              if (distanceName) {
+                intDistances.push({
+                  name: distanceName,
+                  distanceKm: dKm,
+                });
+              }
+            }
+          }
+        });
 
-        df2 =
-          directionFinderAssets[1]?.name ??
-          directionFinderAssets[1]?.id ??
-          "DF 2";
+        list.push({
+          id: `backend-int-${idx}`,
+          lat,
+          lon,
+          df1,
+          df2,
+          dfDistances: intDistances.length > 0 ? intDistances : undefined,
+        });
       }
+    });
 
-      list.push({
-        id: `backend-int-${idx}`,
-        lat,
-        lon,
-        df1,
-        df2,
-      });
-    }
-  });
+    return list;
+  }, [lobIntersections, triangulationIntersections, directionFinderAssets, getCleanDfName]);
 
-  return list;
-}, [
-  lobIntersections,
-  triangulationIntersections,
-  directionFinderAssets,
-  getCleanDfName,
-]);
-
-
+  useEffect(() => {
+    if (!showTriangulationOverlay) return;
+    processActiveIntersections(panelIntersections);
+  }, [showTriangulationOverlay, panelIntersections]);
 
   const backendTriangulationInfo = useMemo(() => {
     if (!showTriangulationOverlay) {
