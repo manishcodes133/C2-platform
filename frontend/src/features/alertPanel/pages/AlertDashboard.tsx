@@ -13,6 +13,7 @@ import MetricsBar from "../components/MetricsBar";
 import { Alert } from "../types/alert.types";
 import SOCMapView from "../components/SOCMapView";
 import DfIntersectionNotificationPopup from "../components/DfIntersectionNotificationPopup";
+import AlertOverviewDashboard from "./AlertOverviewDashboard";
 
 /* ================= UI THEME ================= */
 
