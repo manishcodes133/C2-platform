@@ -156,7 +156,7 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.ci.yml exec -T backend python - < scripts/platform_regression_test.py
 
       - name: Check frontend HTTP response
-        run: curl --fail --silent http://localhost:3000/ >/dev/null
+        run: curl --fail --silent http://localhost:3100/ >/dev/null
 
       - name: Upload compose logs on failure
         if: failure()
@@ -171,7 +171,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     needs: [integration]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/df27' || startsWith(github.ref, 'refs/tags/v'))
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/df28' || startsWith(github.ref, 'refs/tags/v'))
 
     permissions:
       contents: read
@@ -228,7 +228,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [publish]
-    if: github.ref == 'refs/heads/main' && vars.ENABLE_DEPLOY == 'true'
+    if: github.ref == 'refs/heads/df28' && vars.ENABLE_DEPLOY == 'true'
     steps:
       - name: Deploy images over SSH
         uses: appleboy/ssh-action@v1.2.2
