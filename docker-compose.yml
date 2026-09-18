@@ -26,34 +26,38 @@ services:
       timeout: 5s
       retries: 4
 
-  # backend:
-  #   build: ./backend
-  #   container_name: c2_backend
-  #   restart: always
-  #   extra_hosts:
-  #     - "host.docker.internal:host-gateway" # Linux: maps host.docker.internal → host IP
-  #   env_file:
-  #     - ./docker/.env
-  #   environment:
-  #     REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-  #     RADAR_SIM_ENABLED: ${RADAR_SIM_ENABLED:-false}
-  #     RADAR_SIM_HOST: ${RADAR_SIM_HOST:-host.docker.internal}
-  #     RADAR_SIM_PORT: ${RADAR_SIM_PORT:-9100}
-  #   ports:
-  #     - "8000:8000"
-  #     - "9300:9300"
-  #     - "5000:5000"
-  #     - "5100:5100" # Radar TCP ingestion
-  #     - "9999:9999"
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
-  #     redis:
-  #       condition: service_started
-  #   volumes:
-  #     - ./backend/app:/app/app
-  #   command: >
-  #     uvicorn app.main:app --host 0.0.0.0 --port 8000
+  backend:
+    build: ./backend
+    container_name: c2_backend
+    restart: always
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # Linux: maps host.docker.internal → host IP
+    env_file:
+      - ./docker/.env
+    environment:
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      RADAR_SIM_ENABLED: ${RADAR_SIM_ENABLED:-false}
+      RADAR_SIM_HOST: ${RADAR_SIM_HOST:-host.docker.internal}
+      RADAR_SIM_PORT: ${RADAR_SIM_PORT:-9100}
+    ports:
+      - "8000:8000"
+      - "9300:9300"
+      - "5000:5000"
+      - "5100:5100" # Radar TCP ingestion
+      - "9999:9999"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      - ./backend/app:/app/app
+    command: >
+      uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+    # command: >
+    #   sh -c "alembic -c /app/alembic.ini upgrade head &&
+    #         uvicorn app.main:app --host 0.0.0.0 --port 8000"
 
   trackfit:
     build:

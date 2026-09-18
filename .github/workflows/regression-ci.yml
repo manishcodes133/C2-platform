@@ -226,7 +226,7 @@ jobs:
 
       - name: Tear down CI stack
         if: always()
-        run: docker compose -f docker-compose.ci.yml down -v
+        run: docker compose -f docker-compose.ci.yml down
 
   publish:
     name: Build and publish container images
