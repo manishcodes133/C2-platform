@@ -3666,8 +3666,13 @@ if (
     const list: { id: string; lat: number; lon: number; df1: string; df2: string; dfDistances?: { name: string; distanceKm: number }[] }[] = [];
 
     lobIntersections.forEach((pt) => {
-      let df1 = pt.df1 ? getCleanDfName(pt.df1, 0) : (directionFinderAssets[0]?.name || "DF 1");
-      let df2 = pt.df2 ? getCleanDfName(pt.df2, 1) : (directionFinderAssets[1]?.name || "DF 2");
+      let df1 = pt.df1
+        ? (getCleanDfName(pt.df1, 0) || "DF 1")
+        : (directionFinderAssets[0]?.name || "DF 1");
+
+      let df2 = pt.df2
+        ? (getCleanDfName(pt.df2, 1) || "DF 2")
+        : (directionFinderAssets[1]?.name || "DF 2");
       if (df1 === df2 && directionFinderAssets.length >= 2) {
         df1 = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
         df2 = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
@@ -3713,7 +3718,7 @@ if (
         [df1, df2].forEach((name) => {
           const asset = directionFinderAssets.find((a) => {
             const aName = (a.name || a.id || "").trim().toLowerCase();
-            const target = name.trim().toLowerCase();
+            const target = (name || "").trim().toLowerCase();
             return aName === target || aName.includes(target) || target.includes(aName);
           });
           const aLat = asset?.latitude ?? (asset as any)?.lat;
@@ -3721,7 +3726,15 @@ if (
           if (Number.isFinite(aLat) && Number.isFinite(aLon)) {
             const dKm = L.latLng(aLat, aLon).distanceTo(L.latLng(lat, lon)) / 1000;
             if (!intDistances.some((d) => d.name === (asset?.name || name))) {
-              intDistances.push({ name: asset?.name || name, distanceKm: dKm });
+              // intDistances.push({ name: asset?.name || name, distanceKm: dKm });
+              const distanceName = asset?.name || name;
+
+              if (distanceName) {
+                intDistances.push({
+                  name: distanceName,
+                  distanceKm: dKm,
+                });
+              }
             }
           }
         });
