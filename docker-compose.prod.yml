@@ -7,8 +7,8 @@ services:
     restart: always
     env_file:
       - ./docker/.env
-    ports:
-      - "5433:5432"
+    # ports:
+    #   - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql
@@ -183,8 +183,8 @@ services:
       POSTGRES_PASSWORD: trackfit123
       POSTGRES_DB: trackfit
 
-    ports:
-      - "5433:5432"
+    # ports:
+    #   - "5434:5432"
 
     volumes:
       - trackfit_pgdata:/var/lib/postgresql/data
