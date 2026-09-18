@@ -1580,7 +1580,7 @@ const handleFlyToLocation = (
     );
 
     setEditVehicleNumber(vehicleProfile?.vehicle_number ?? "");
-    setEditVehicleSubType(vehicleProfile?.vehicle_sub_type ?? asset.type ?? "VEHICLE_PATROL");
+    setEditVehicleSubType(vehicleProfile?.vehicle_type ?? asset.type ?? "VEHICLE_PATROL");
     setEditVehicleManufacturer(vehicleProfile?.manufacturer ?? "");
     setEditVehicleModel(vehicleProfile?.model ?? "");
     setEditVehicleFuelType(vehicleProfile?.fuel_type ?? "");
@@ -3333,6 +3333,40 @@ const handleFlyToLocation = (
                     
                               </div>
 
+                              {assetType !== "CAMERA" && (
+                                <div className="asset-management-modal-location">
+                                  {/* <div className="asset-management-modal-location-title">
+                                
+                                  </div> */}
+                                  <LocationPicker
+                                    latitude={latitude === "" ? null : Number(latitude)}
+                                    longitude={longitude === "" ? null : Number(longitude)}
+                                    theme={theme}
+                                    onLocationChange={(lat, lng) => {
+                                      if (lat !== null && lat !== undefined) {
+                                        setLatitude(lat.toString());
+                                      }
+                                      if (lng !== null && lng !== undefined) {
+                                        setLongitude(lng.toString());
+                                      }
+                                    }}
+                                  />
+                                  <div className="asset-management-modal-coordinates">
+                                    <div className="asset-management-modal-coordinate">
+                                      <span className="asset-management-modal-coordinate-label">Latitude</span>
+                                      <span className="asset-management-modal-coordinate-value">
+                                        {latitude || "Not selected"}
+                                      </span>
+                                    </div>
+                                    <div className="asset-management-modal-coordinate">
+                                      <span className="asset-management-modal-coordinate-label">Longitude</span>
+                                      <span className="asset-management-modal-coordinate-value">
+                                        {longitude || "Not selected"}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           </div>
                         </div>

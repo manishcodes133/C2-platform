@@ -1,30 +1,53 @@
+version: "3.9"
+
 services:
 
   postgres:
     image: postgis/postgis:15-3.4
-    container_name: c2_ci_postgres
+    restart: "no"
 
     environment:
       POSTGRES_USER: c2user
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: c2db
 
-    # ports:
-    #   - "5433:5432"
+    ports:
+      - "15433:5432"
 
     volumes:
       - ci_postgres_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
 
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U c2user -d c2db"]
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U c2user -d c2db"
+        ]
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 10s
 
 
   redis:
     image: redis:7-alpine
-    container_name: c2_ci_redis
+    restart: "no"
+
+    ports:
+      - "16379:6379"
+
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "redis-cli",
+          "ping"
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
 
   backend:
@@ -32,28 +55,56 @@ services:
       context: ./backend
       dockerfile: Dockerfile
 
-    container_name: c2_ci_backend
+    restart: "no"
 
     env_file:
       - ./docker/.env
 
     environment:
+      APP_NAME: "C2 Platform"
+      ENVIRONMENT: development
+      DEBUG: "false"
+      SECRET_KEY: ci-only-secret-key
+
       DATABASE_URL: postgresql+asyncpg://c2user:postgres@postgres:5432/c2db
       SYNC_DATABASE_URL: postgresql+psycopg2://c2user:postgres@postgres:5432/c2db
+
       REDIS_URL: redis://redis:6379/0
 
+      POSTGRES_USER: c2user
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: c2db
+
+      MQTT_ENABLED: "false"
+      CRFS_ENABLED: "false"
+      TCP_LISTENER_ENABLED: "false"
+
+      RADAR_SIM_ENABLED: "false"
+      RADAR_SIM_HOST: host.docker.internal
+      RADAR_SIM_PORT: "9100"
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
     ports:
-      - "8000:8000"
+      - "18000:8000"
 
     depends_on:
       postgres:
         condition: service_healthy
 
       redis:
-        condition: service_started
+        condition: service_healthy
 
-    command: >
-      uvicorn app.main:app --host 0.0.0.0 --port 8000
+    command:
+      [
+        "uvicorn",
+        "app.main:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000"
+      ]
 
 
   frontend:
@@ -61,16 +112,25 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
 
-    container_name: c2_ci_frontend
+    restart: "no"
 
-    command: ["nginx", "-g", "daemon off;"]
+    command:
+      [
+        "nginx",
+        "-g",
+        "daemon off;"
+      ]
+
+    volumes: []
 
     ports:
-      - "3100:80"
+      - "13100:80"
 
     depends_on:
       - backend
 
 
 volumes:
+
   ci_postgres_data:
+    name: c2_ci_postgres_data
