@@ -1,5 +1,5 @@
 ﻿import React, { useState, useMemo } from "react";
-import type { EventLog as EventLogEntry } from "../useAntiDroneData";
+import type { EventLog as EventLogEntry } from "../../useAntiDroneData";
 
 const C = { bg: "var(--ad-panel)", border: "var(--ad-border)", muted: "var(--ad-text-muted)" };
 

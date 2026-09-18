@@ -1,90 +1,90 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-} from "react";
+// import {
+//   createContext,
+//   useContext,
+//   useEffect,
+//   useState,
+// } from "react";
 
-import { fetchAlerts } from "../api/alerts";
+// // import { fetchAlerts } from "../api/alerts";
 
-export type Alert = {
-  id: string;
-  title?: string;
-  severity?: string;
-  status?: string;
-};
+// export type Alert = {
+//   id: string;
+//   title?: string;
+//   severity?: string;
+//   status?: string;
+// };
 
-type AlertsContextType = {
-  alerts: Alert[];
-  loading: boolean;
-};
+// type AlertsContextType = {
+//   alerts: Alert[];
+//   loading: boolean;
+// };
 
-const AlertsContext =
-  createContext<AlertsContextType>({
-    alerts: [],
-    loading: true,
-  });
+// const AlertsContext =
+//   createContext<AlertsContextType>({
+//     alerts: [],
+//     loading: true,
+//   });
 
-export function AlertsProvider({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+// export function AlertsProvider({
+//   children,
+// }: {
+//   children: React.ReactNode;
+// }) {
 
-  const [alerts, setAlerts] = useState<Alert[]>([]);
-  const [loading, setLoading] = useState(true);
+//   const [alerts, setAlerts] = useState<Alert[]>([]);
+//   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+//   useEffect(() => {
 
-    let mounted = true;
+//     let mounted = true;
 
-    const loadAlerts = async () => {
+//     const loadAlerts = async () => {
 
-      try {
+//       try {
 
-        const data = await fetchAlerts();
+//         const data = await fetchAlerts();
 
-        if (mounted) {
-          setAlerts(data);
-          setLoading(false);
-        }
+//         if (mounted) {
+//           setAlerts(data);
+//           setLoading(false);
+//         }
 
-      } catch (err) {
+//       } catch (err) {
 
-        console.error(
-          "Alerts polling failed",
-          err,
-        );
-      }
-    };
+//         console.error(
+//           "Alerts polling failed",
+//           err,
+//         );
+//       }
+//     };
 
-    // Initial fetch
-    loadAlerts();
+//     // Initial fetch
+//     loadAlerts();
 
-    // Poll every second
-    const interval = setInterval(() => {
-      loadAlerts();
-    }, 50);
+//     // Poll every second
+//     const interval = setInterval(() => {
+//       loadAlerts();
+//     }, 50);
 
-    return () => {
-      mounted = false;
-      clearInterval(interval);
-    };
+//     return () => {
+//       mounted = false;
+//       clearInterval(interval);
+//     };
 
-  }, []);
+//   }, []);
 
-  return (
-    <AlertsContext.Provider
-      value={{
-        alerts,
-        loading,
-      }}
-    >
-      {children}
-    </AlertsContext.Provider>
-  );
-}
+//   return (
+//     <AlertsContext.Provider
+//       value={{
+//         alerts,
+//         loading,
+//       }}
+//     >
+//       {children}
+//     </AlertsContext.Provider>
+//   );
+// }
 
-export function useAlerts() {
-  return useContext(AlertsContext);
-}
+// export function useAlerts() {
+//   return useContext(AlertsContext);
+// }

@@ -65,7 +65,7 @@ import {
   type SavedMapView,
   JAMMING_CODE_OPTIONS,
   DELHI_CENTER,
-  // TRIANGULATION_RAY_COLORS,
+  TRIANGULATION_RAY_COLORS,
 } from "./mapViewConfig";
 import {
   buildAssetIcon,
@@ -230,6 +230,12 @@ type BackendTriangulation = {
     lon: number;
   }[];
 
+  rays?: {
+    source_id: string;
+    source_latitude: number;
+    source_longitude: number;
+  }[];
+
   ellipse: {
     major_axis_m: number;
     minor_axis_m: number;
@@ -361,6 +367,8 @@ function AutoPositionActiveAssets({
 interface MapFlyToAssetProps {
   asset: any | null;
 }
+
+
 
 function MapFlyToAsset({ asset }: MapFlyToAssetProps) {
   const map = useMap();
@@ -3337,12 +3345,17 @@ export default function MapView({
   const getCleanDfName = useCallback((rawId: string, defaultIdx: number = 0) => {
     if (!rawId) return directionFinderAssets[defaultIdx]?.name || `DF ${defaultIdx + 1}`;
 
-    const allCandidates: { id?: string; name?: string; system_id?: string; signal_source?: string }[] = [
-      ...directionFinderAssets,
-      ...(assets ?? []),
-      ...(stations ?? []),
-      ...(dfSensorMarkers ?? []),
-    ];
+   const allCandidates: {
+  id?: string;
+  name?: string;
+  system_id?: string;
+  signal_source?: string;
+}[] = [
+  ...assets.map((asset) => ({
+    ...asset,
+    signal_source: asset.signal_source ?? undefined,
+  })),
+];
 
     const matched = allCandidates.find(
       (a) => {
@@ -3547,30 +3560,76 @@ export default function MapView({
               }
             }
 
-            if (Number.isFinite(originLat) && Number.isFinite(originLon)) {
-              const dKm = L.latLng(originLat, originLon).distanceTo(L.latLng(lat_int, lon_int)) / 1000;
-              if (!matchingDfDistances.some((d) => d.name === dfName)) {
-                matchingDfDistances.push({ name: dfName, distanceKm: dKm });
-              }
-            }
-          }
-        });
+if (
+  Number.isFinite(originLat) &&
+  Number.isFinite(originLon) &&
+  typeof dfName === "string" &&
+  dfName.trim() !== ""
+) {
+  const dKm =
+    L.latLng(originLat, originLon).distanceTo(
+      L.latLng(lat_int, lon_int)
+    ) / 1000;
 
-        // Ensure at least the generating segments s1 and s2 are included
-        let df1Label = getCleanDfName(s1.id, 0);
-        let df2Label = getCleanDfName(s2.id, 1);
-        if (df1Label === df2Label && directionFinderAssets.length >= 2) {
-          df1Label = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
-          df2Label = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
-        }
-        if (Number.isFinite(s1.p1[0]) && Number.isFinite(s1.p1[1]) && !matchingDfDistances.some((d) => d.name === df1Label)) {
-          const dKm = L.latLng(s1.p1[0], s1.p1[1]).distanceTo(L.latLng(lat_int, lon_int)) / 1000;
-          matchingDfDistances.push({ name: df1Label, distanceKm: dKm });
-        }
-        if (Number.isFinite(s2.p1[0]) && Number.isFinite(s2.p1[1]) && !matchingDfDistances.some((d) => d.name === df2Label)) {
-          const dKm = L.latLng(s2.p1[0], s2.p1[1]).distanceTo(L.latLng(lat_int, lon_int)) / 1000;
-          matchingDfDistances.push({ name: df2Label, distanceKm: dKm });
-        }
+  if (!matchingDfDistances.some((d) => d.name === dfName)) {
+    matchingDfDistances.push({
+      name: dfName,
+      distanceKm: dKm,
+    });
+  }
+}
+}
+});
+
+// Ensure at least the generating segments s1 and s2 are included
+let df1Label = getCleanDfName(s1.id, 0) || "DF 1";
+let df2Label = getCleanDfName(s2.id, 1) || "DF 2";
+
+if (df1Label === df2Label && directionFinderAssets.length >= 2) {
+  df1Label =
+    directionFinderAssets[0].name ||
+    directionFinderAssets[0].id ||
+    "DF 1";
+
+  df2Label =
+    directionFinderAssets[1].name ||
+    directionFinderAssets[1].id ||
+    "DF 2";
+}
+
+if (
+  Number.isFinite(s1.p1[0]) &&
+  Number.isFinite(s1.p1[1]) &&
+  !matchingDfDistances.some((d) => d.name === df1Label)
+) {
+  const dKm =
+    L.latLng(s1.p1[0], s1.p1[1]).distanceTo(
+      L.latLng(lat_int, lon_int)
+    ) / 1000;
+
+  matchingDfDistances.push({
+    name: df1Label,
+    distanceKm: dKm,
+  });
+}
+
+if (
+  Number.isFinite(s2.p1[0]) &&
+  Number.isFinite(s2.p1[1]) &&
+  !matchingDfDistances.some((d) => d.name === df2Label)
+) {
+  const dKm =
+    L.latLng(s2.p1[0], s2.p1[1]).distanceTo(
+      L.latLng(lat_int, lon_int)
+    ) / 1000;
+
+  matchingDfDistances.push({
+    name: df2Label,
+    distanceKm: dKm,
+  });
+}
+
+
 
         if (existing) {
           if (existing.dfDistances) {
@@ -3623,10 +3682,20 @@ export default function MapView({
       });
     });
 
-    triangulationIntersections.forEach((pt: any, idx: number) => {
-      const lat = typeof pt.latitude === "number" ? pt.latitude : pt.lat;
-      const lon = typeof pt.longitude === "number" ? pt.longitude : pt.lon;
-      if (typeof lat !== "number" || typeof lon !== "number") return;
+  triangulationIntersections.forEach((pt: any, idx: number) => {
+    const lat =
+      typeof pt.latitude === "number"
+        ? pt.latitude
+        : pt.lat;
+
+    const lon =
+      typeof pt.longitude === "number"
+        ? pt.longitude
+        : pt.lon;
+
+    if (typeof lat !== "number" || typeof lon !== "number") {
+      return;
+    }
 
       const isDup = list.some(
         (ex) => Math.abs(ex.lat - lat) < 1e-6 && Math.abs(ex.lon - lon) < 1e-6
@@ -3709,16 +3778,7 @@ export default function MapView({
     }
 
     let stationNames: string[] = [];
-    const rawStations = (triangulationData as any)?.stations;
-    if (Array.isArray(rawStations) && rawStations.length >= 2) {
-      stationNames = rawStations
-        .map((st: any, idx: number) => getCleanDfName(st.system_id || st.id, idx))
-        .filter(Boolean);
-    } else if (panelIntersections && panelIntersections.length > 0) {
-      stationNames = Array.from(
-        new Set(panelIntersections.flatMap((item) => [item.df1, ...(item.df2 ? item.df2.split(" ↔ ") : [])]))
-      );
-    }
+   const rawStations = (triangulationData as any)?.stations; if (Array.isArray(rawStations) && rawStations.length >= 2) { stationNames = rawStations .map((st: any, idx: number) => getCleanDfName(st.system_id || st.id, idx) ) .filter( (name): name is string => typeof name === "string" && name.trim().length > 0 ); } else if ( panelIntersections && panelIntersections.length > 0 ) { stationNames = Array.from( new Set( panelIntersections.flatMap((item) => [ item.df1, ...(item.df2 ? item.df2.split(" ↔ ") : []), ]) ) ); } else { stationNames = []; }
 
     const stationChain = stationNames.length >= 2 ? stationNames.join(" ↔ ") : "";
 
@@ -5442,35 +5502,9 @@ export default function MapView({
                 )}
 
                 {/* ── VISUAL COMPASS MARKINGS (DEGREE LABELS & CARDINALS) ── */}
-                {compassGeom &&
-                  compassGeom.degreeLabels.map((item) => (
-                    <Marker
-                      key={`compass-deg-${asset.id}-${item.heading}`}
-                      position={item.pos}
-                      icon={L.divIcon({
-                        className: "",
-                        html: `<div style="color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center;">${item.label}</div>`,
-                        iconSize: [30, 18],
-                        iconAnchor: [15, 9],
-                      })}
-                      interactive={false}
-                    />
-                  ))}
+               {compassGeom && compassGeom.degreeLabels.map( ( item: { heading: number; pos: [number, number]; label: string; } ) => ( <Marker key={`compass-deg-${asset.id}-${item.heading}`} position={item.pos} icon={L.divIcon({ className: "", html: ` <div style=" color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center; " > ${item.label} </div> `, iconSize: [30, 18], iconAnchor: [15, 9], })} interactive={false} /> ) )}
 
-                {compassGeom &&
-                  compassGeom.cardinalLabels.map((item) => (
-                    <Marker
-                      key={`compass-cardinal-${asset.id}-${item.heading}`}
-                      position={item.pos}
-                      icon={L.divIcon({
-                        className: "",
-                        html: `<div style="color: #FF3B30; font-weight: 900; font-size: 18px; white-space: nowrap; text-align: center; font-family: monospace, sans-serif; letter-spacing: 1px;">${item.label}</div>`,
-                        iconSize: [26, 26],
-                        iconAnchor: [13, 13],
-                      })}
-                      interactive={false}
-                    />
-                  ))}
+              {compassGeom && compassGeom.cardinalLabels.map( ( item: { heading: number; pos: [number, number]; label: string; } ) => ( <Marker key={`compass-cardinal-${asset.id}-${item.heading}`} position={item.pos} icon={L.divIcon({ className: "", html: ` <div style=" color: #FF3B30; font-weight: 900; font-size: 18px; white-space: nowrap; text-align: center; font-family: monospace, sans-serif; letter-spacing: 1px; " > ${item.label} </div> `, iconSize: [26, 26], iconAnchor: [13, 13], })} interactive={false} /> ) )}
               </Fragment>
             );
           })}

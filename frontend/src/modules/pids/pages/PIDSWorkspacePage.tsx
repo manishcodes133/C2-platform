@@ -144,7 +144,7 @@ export default function PIDSWorkspacePage() {
                         borderRadius: 6,
                         background: theme.colors.surface,
                         border: `1px solid ${theme.colors.border}`,
-                        color: theme.colors.text,
+                        color: theme.colors.textPrimary,
                         cursor: "pointer",
                         display: "flex",
                         alignItems: "center",

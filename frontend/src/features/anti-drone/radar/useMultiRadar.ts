@@ -209,7 +209,10 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
             const rtNow = Date.now();
             const rtLast = rtHistory[rtHistory.length - 1];
             if (!rtLast || rtLast[0] !== normalizedRt.lat || rtLast[1] !== normalizedRt.lon) {
-              const rtUpdated: [number, number, number][] = [...rtHistory, [normalizedRt.lat, normalizedRt.lon, rtNow]].slice(-600);
+             const rtUpdated: [number, number, number][] = [
+  ...rtHistory,
+  [normalizedRt.lat, normalizedRt.lon, rtNow] as [number, number, number],
+].slice(-600);
               pathHistoryRef.current[rawTrackId] = rtUpdated;
             }
             normalizedRt.path = pathHistoryRef.current[rawTrackId] as any;
@@ -250,7 +253,10 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
               const now = Date.now();
               const last = history[history.length - 1];
               if (!last || last[0] !== normalized.lat || last[1] !== normalized.lon) {
-                const updated: [number, number, number][] = [...history, [normalized.lat, normalized.lon, now]].slice(-600);
+               const updated: [number, number, number][] = [
+  ...history,
+  [normalized.lat, normalized.lon, now] as [number, number, number],
+].slice(-600);
                 pathHistoryRef.current[normalized.id] = updated;
               }
               normalized.path = pathHistoryRef.current[normalized.id] as any;

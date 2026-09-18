@@ -43,7 +43,7 @@ export default function RadarPanel({ radar, targets, lockedTarget }: Props) {
 
     // Sweep gradient
     const sweepRad = (radar.sweepAngle * Math.PI) / 180;
-    const grad = ctx.createConicalGradient ? undefined : null;
+// const grad = ctx.createConicalGradient ? undefined : null;
     // Fallback: draw sweep as a filled arc sector
     ctx.save();
     ctx.translate(cx, cy);

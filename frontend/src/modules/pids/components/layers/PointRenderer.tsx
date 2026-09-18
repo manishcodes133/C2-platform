@@ -44,7 +44,11 @@ function createPointIcon(lowestPointNumber: number, showNumber: boolean) {
   });
 }
 
-export default function PointRenderer({ config, debugOptions }: Props) {
+export default function PointRenderer({
+  config,
+  debugOptions,
+  onPointSelect,
+}: Props) {
   const pointsMap = useMemo(() => {
     const map = new Map<string, MergedPointData>();
 

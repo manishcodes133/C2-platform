@@ -9,21 +9,66 @@ import { type AssetTypeOption } from "../assetsManagementUtils";
 
 interface AssetTableProps {
   filteredAssets: AssetRecord[];
+
   assetType: AssetTypeOption;
+
   loading: boolean;
+
   deletingAssetId: string | null;
+
   selectedFenceAssetId: string | null;
+
   selectedPidsAssetId: string | null;
-  directionFinderProfileByAssetId: Record<string, DirectionFinderProfileRecord>;
+
+  onSelectPidsAsset: (id: string) => void;
+
+  // selectedPidsAssetId: string | null;
+  directionFinderProfileByAssetId: Record<
+    string,
+    DirectionFinderProfileRecord
+  >;
+
   jammerProfileByAssetId: Record<string, JammerProfileRecord>;
+
   vehicleProfileByAssetId: Record<string, VehicleListRecord>;
-  electricFenceProfileByAssetId: Record<string, ElectricFenceProfileRecord>;
-  sandBoxProfileByAssetId: Record<string, { ip_address?: string; port?: number; channel_count?: number }>;
-  lightProfileByAssetId: Record<string, { sandbox_asset_id?: string; sandbox_name?: string }>;
+
+  electricFenceProfileByAssetId: Record<
+    string,
+    ElectricFenceProfileRecord
+  >;
+
+sandBoxProfileByAssetId: Record<
+  string,
+  {
+    ip_address?: string;
+    port?: number;
+    channel_count?: number;
+    site_id?: string;
+    gateway_id?: string;
+  }
+>;
+lightProfileByAssetId: Record<
+  string,
+  {
+    light_id?: string;
+    sandbox_asset_id?: string;
+    sandbox_name?: string;
+  }
+>;
+
   onStartEdit: (asset: AssetRecord) => void;
+
   onDeleteAsset: (assetId: string, assetName: string) => void;
+
   onSelectFenceAsset: (assetId: string) => void;
   onSelectPidsAsset: (assetId: string) => void;
+
+  // ADD THIS
+onFlyToLocation: (
+  latitude: number,
+  longitude: number,
+  assetName: string
+) => void;
 }
 
 export default function AssetTable({
@@ -39,10 +84,12 @@ export default function AssetTable({
   electricFenceProfileByAssetId,
   sandBoxProfileByAssetId = {},
   lightProfileByAssetId = {},
+  // selectedPidsAssetId,
+  onSelectPidsAsset,
   onStartEdit,
   onDeleteAsset,
   onSelectFenceAsset,
-  onSelectPidsAsset,
+  // onSelectPidsAsset,
 }: AssetTableProps) {
   const { theme } = useTheme();
 
@@ -283,8 +330,8 @@ export default function AssetTable({
                       {vehicleProfileByAssetId[asset.id]?.vehicle_number ?? "-"}
                     </td>
                     <td style={tdStyle(theme)}>
-                      {vehicleProfileByAssetId[asset.id]?.vehicle_type ?? "-"}
-                    </td>
+{vehicleProfileByAssetId[asset.id]?.vehicle_sub_type ?? "-"}          
+          </td>
                     <td style={tdStyle(theme)}>
                       {vehicleProfileByAssetId[asset.id]?.manufacturer ?? "-"}
                     </td>
@@ -343,19 +390,21 @@ export default function AssetTable({
                     <td style={tdStyle(theme)}>
                       {sandBoxProfileByAssetId[asset.id]?.port ?? "-"}
                     </td> */}
-                {isSandBoxSelected && (
-                  <>
-                    <td style={tdStyle(theme)}>
-                      {sandBoxProfileByAssetId[asset.id]?.site_id ?? "-"}
-                    </td>
-                    <td style={tdStyle(theme)}>
-                      {sandBoxProfileByAssetId[asset.id]?.gateway_id ?? "-"}
-                    </td>
-                    <td style={tdStyle(theme)}>
-                      {sandBoxProfileByAssetId[asset.id]?.channel_count ?? "-"}
-                    </td>
-                  </>
-                )}
+               {isSandBoxSelected && (
+  <>
+    <td style={tdStyle(theme)}>
+      {sandBoxProfileByAssetId[asset.id]?.site_id ?? "-"}
+    </td>
+
+    <td style={tdStyle(theme)}>
+      {sandBoxProfileByAssetId[asset.id]?.gateway_id ?? "-"}
+    </td>
+
+    <td style={tdStyle(theme)}>
+      {sandBoxProfileByAssetId[asset.id]?.channel_count ?? "-"}
+    </td>
+  </>
+)}
 
                 {/* {isLightSelected && (
                   <>

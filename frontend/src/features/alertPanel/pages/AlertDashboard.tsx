@@ -1,230 +1,3 @@
-// import { useContext, useState } from "react";
-// import Sidebar from "../../../components/layout/Sidebar";
-// import Topbar from "../../../components/layout/Topbar";
-
-// import { ThemeContext } from "../../../context/ThemeContext";
-// import { useAlerts } from "../hooks/useAlerts";
-// import { useAlertSocket } from "../hooks/useAlertSocket";
-// import { useAlertStore } from "../store/alertStore";
-
-// import AlertList from "../components/AlertList";
-// import AlertDetail from "../components/AlertDetail";
-// import RightPanel from "../components/RightPanel";
-// import MetricsBar from "../components/MetricsBar";
-// import { Alert } from "../types/alert.types";
-
-// function getUI(isDark: boolean) {
-//   return {
-//     bg: isDark ? "#0B1220" : "#f8fafc",
-//     sidebarBg: isDark ? "#020617" : "#ffffff",
-//     border: isDark ? "rgba(17,193,202,0.18)" : "rgba(15,23,42,0.12)",
-//     text: isDark ? "#e5eefc" : "#0f172a",
-//     panelBg: isDark ? "rgba(2,6,23,0.35)" : "#f1f5f9",
-//   };
-// }
-
-// export default function AlertDashboard() {
-//   useAlerts();
-//   useAlertSocket();
-
-//   const theme = useContext(ThemeContext);
-//   const isDark = theme?.mode !== "light";
-//   const ui = getUI(isDark);
-
-//   const alerts = useAlertStore((s) => s.alerts);
-//   const [activeTab, setActiveTab] = useState<"alerts" | "map">("alerts");
-//   const [isSidebarExpanded, setSidebarExpanded] = useState(false);
-//   const [selectedAlert, setSelectedAlert] = useState<Alert | null>(null);
-
-//   function TabButton({
-//     active,
-//     label,
-//     onClick,
-//   }: {
-//     active: boolean;
-//     label: string;
-//     onClick: () => void;
-//   }) {
-//     return (
-//       <button
-//         onClick={onClick}
-//         style={{
-//           padding: "8px 14px",
-//           borderRadius: 8,
-//           border: "1px solid var(--border)",
-//           background: active ? "var(--cyan)" : "transparent",
-//           color: active ? "#000" : "var(--text-primary)",
-//           cursor: "pointer",
-//           fontWeight: 600,
-//         }}
-//       >
-//         {label}
-//       </button>
-//     );
-//   }
-
-//   function MapView({ alerts }: { alerts: any[] }) {
-//     return (
-//       <div style={{ height: "100%", position: "relative" }}>
-//         {/* MAP CONTAINER */}
-//         <div
-//           style={{
-//             height: "100%",
-//             width: "100%",
-//             background: "#0b1220",
-//             borderRadius: 12,
-//             border: "1px solid var(--border)",
-//           }}
-//         >
-//           <div
-//             style={{
-//               height: "100%",
-//               display: "flex",
-//               alignItems: "center",
-//               justifyContent: "center",
-//               color: "var(--text-muted)",
-//             }}
-//           >
-//             🗺️ Map will go here (Leaflet / Mapbox / Google Maps)
-//           </div>
-//         </div>
-
-//         {/* ALERT OVERLAY PANEL */}
-//         <div
-//           style={{
-//             position: "absolute",
-//             top: 16,
-//             right: 16,
-//             width: 320,
-//             background: "var(--surface)",
-//             border: "1px solid var(--border)",
-//             borderRadius: 12,
-//             padding: 12,
-//           }}
-//         >
-//           <div style={{ fontWeight: 700, marginBottom: 8 }}>
-//             Live Alert Feed
-//           </div>
-
-//           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-//             {alerts.slice(0, 5).map((a) => (
-//               <div
-//                 key={a.id}
-//                 style={{
-//                   padding: 8,
-//                   background: "var(--surface-alt)",
-//                   borderRadius: 8,
-//                   fontSize: 12,
-//                 }}
-//               >
-//                 <div style={{ fontWeight: 600 }}>{a.type}</div>
-//                 <div style={{ color: "var(--text-muted)" }}>{a.location}</div>
-//               </div>
-//             ))}
-//           </div>
-//         </div>
-//       </div>
-//     );
-//   }
-//   return (
-//     <div
-//       style={{
-//         display: "flex",
-//         height: "100vh",
-//         width: "100vw",
-//         background: ui.bg,
-//         color: ui.text,
-//         overflow: "hidden",
-//         transition: "background 0.25s ease, color 0.25s ease",
-//       }}
-//     >
-//       <aside
-//         onMouseEnter={() => setSidebarExpanded(true)}
-//         onMouseLeave={() => setSidebarExpanded(false)}
-//         style={{
-//           width: isSidebarExpanded ? 260 : 68,
-//           minWidth: isSidebarExpanded ? 260 : 68,
-//           height: "100vh",
-//           overflow: "hidden",
-//           transition: "width 0.25s ease, min-width 0.25s ease",
-//           background: ui.sidebarBg,
-//           borderRight: `1px solid ${ui.border}`,
-//           flexShrink: 0,
-//           zIndex: 20,
-//         }}
-//       >
-//         <Sidebar isExpanded={isSidebarExpanded} />
-//       </aside>
-
-//       <main
-//         style={{
-//           flex: 1,
-//           minWidth: 0,
-//           height: "100vh",
-//           display: "flex",
-//           flexDirection: "column",
-//           overflow: "hidden",
-//           background: ui.bg,
-//         }}
-//       >
-//         <Topbar
-//           isSidebarVisible={isSidebarExpanded}
-//           onToggleSidebar={() => setSidebarExpanded((prev) => !prev)}
-//         />
-
-//         <div
-//           style={{
-//             padding: "10px 16px",
-//             flexShrink: 0,
-//             background: ui.bg,
-//           }}
-//         >
-//           <div style={{ display: "flex", gap: 10, padding: "0 16px" }}>
-//             <TabButton
-//               active={activeTab === "alerts"}
-//               label="Alerts View"
-//               onClick={() => setActiveTab("alerts")}
-//             />
-//             <TabButton
-//               active={activeTab === "map"}
-//               label="Map View"
-//               onClick={() => setActiveTab("map")}
-//             />
-//           </div>
-//           <MetricsBar />
-//         </div>
-
-//         <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-//           {activeTab === "alerts" ? (
-//             <div
-//               style={{
-//                 height: "100%",
-//                 padding: 16,
-//                 display: "grid",
-//                 gridTemplateColumns: "340px minmax(0, 1fr) 320px",
-//                 gap: 16,
-//                 background: ui.panelBg,
-//               }}
-//             >
-//               <AlertList
-//                 alerts={alerts}
-//                 selectedAlertId={selectedAlert?.id}
-//                 onSelectAlert={setSelectedAlert}
-//               />
-
-//               <AlertDetail selectedAlert={selectedAlert} />
-
-//               <RightPanel selectedAlert={selectedAlert} />
-//             </div>
-//           ) : (
-//             <MapView alerts={alerts} />
-//           )}
-//         </div>
-//       </main>
-//     </div>
-//   );
-// }
-
 import { useContext, useState, useEffect } from "react";
 import Sidebar from "../../../components/layout/Sidebar";
 import Topbar from "../../../components/layout/Topbar";
@@ -271,7 +44,7 @@ export default function AlertDashboard() {
   const ui = getUI(isDark);
 
   const alerts = useAlertStore((s) => s.alerts) || [];
-  const [activeTab, setActiveTab] = useState<"sop" | "map">(
+  const [activeTab, setActiveTab] = useState< "dashboard" | "sop" | "map">(
     "sop",
   );
 
@@ -533,7 +306,7 @@ export default function AlertDashboard() {
         {/* CONTENT */}
         <div style={{ flex: 1, overflow: "hidden", minHeight: 0, minWidth: 0 }}>
           <DfIntersectionNotificationPopup />
-          {activeTab === "dashboard" ? (
+         {activeTab === "dashboard" ? (
             <AlertOverviewDashboard />
           ) : activeTab === "sop" ? (
             <div
@@ -562,6 +335,7 @@ export default function AlertDashboard() {
           ) : (
             <SOCMapView alerts={alerts} />
           )}
+          
         </div>
       </main>
     </div>

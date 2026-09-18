@@ -46,14 +46,13 @@ export default function AlertTimeHeatmap() {
       {}
     );
 
-  const [yearData, setYearData] =
-    useState<
-      {
-        month: string;
-        count: number;
-      }[]
-    >([]);
-
+  const [yearData, setYearData] = useState<
+  {
+    month: string;
+    monthNo: number;
+    count: number;
+  }[]
+>([]);
   useEffect(() => {
     void fetchCalendarData();
   }, [

@@ -77,14 +77,14 @@ export default function VMSWorkspaceLayout() {
   };
 
   return (
-    <PageContainer>
-      <div
+<PageContainer title="VMS">
+        <div
         style={{
           display: "flex",
           flexDirection: "column",
           height: "calc(100vh - 48px)",
           background: theme.colors.background || "#050B14",
-          color: theme.colors.text || "#e2e8f0",
+          color: theme.colors.textPrimary || "#e2e8f0",
           overflow: "hidden",
         }}
       >

@@ -371,7 +371,7 @@ export default function AddAsset({
 
   const selectStyle = {
     width: "100%",
-    padding: "8px 12px",
+    padding: "8px 11px",
     fontSize: "13px",
     background: theme.colors.surface,
     color: theme.colors.textPrimary,

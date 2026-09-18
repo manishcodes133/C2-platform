@@ -45,11 +45,13 @@ const FloatingInput = ({
   value,
   onChange,
   type = "text",
+  placeholder,
 }: {
   label: string;
   value: any;
   onChange: (e: any) => void;
   type?: string;
+  placeholder?: string;
 }) => {
   const { theme } = useTheme();
 

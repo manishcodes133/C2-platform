@@ -11,12 +11,7 @@ import {
 } from "../../api/tcpListener";
 import { useTheme } from "../../context/ThemeContext";
 
-// Signal Analyzer Cards
-//import OperationModeCard from "../../components/signal-analyzer/OperationModeCard";
-//import LicenseOptionsCard from "../../components/signal-analyzer/LicenseOptionsCard";
-//import DeviceControlCard from "../../components/signal-analyzer/DeviceControlCard";
-// import ProtocolStatsCard from "../../components/signal-analyzer/ProtocolStatsCard";
-// import RecentMessagesCard from "../../components/signal-analyzer/RecentMessagesCard";
+
 import StreamerCard from "../../components/signal-analyzer/StreamerCard";
 import Card from "../../components/ui/Card";
 import SignalFiltersPanel from "../../modules/signal-analyzer/components/SignalFiltersPanel";
