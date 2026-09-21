@@ -53,20 +53,42 @@ class FloodLightMQTTSubscriber:
     def is_running(self) -> bool:
         return self._running and self.client.is_connected
 
+    # async def start(self) -> None:
+    #     """Start the subscriber background task."""
+    #     if self._running:
+    #         logger.warning("FloodLightMQTTSubscriber already running")
+    #         return
+
+    #     if not self.config.enabled:
+    #         logger.info("FL MQTT disabled in config — not starting subscriber")
+    #         return
+
+    #     self._running = True
+    #     self._task = asyncio.create_task(
+    #         self._run_loop(), name="flood_light_mqtt_subscriber"
+    #     )
+    #     logger.info("FL MQTT subscriber started")
+
     async def start(self) -> None:
-        """Start the subscriber background task."""
         if self._running:
-            logger.warning("FloodLightMQTTSubscriber already running")
+            logger.warning(
+                "FloodLightMQTTSubscriber already running"
+            )
             return
 
         if not self.config.enabled:
-            logger.info("FL MQTT disabled in config — not starting subscriber")
+            logger.info(
+                "FL MQTT disabled in config — not starting subscriber"
+            )
             return
 
         self._running = True
+
         self._task = asyncio.create_task(
-            self._run_loop(), name="flood_light_mqtt_subscriber"
+            self._run_loop(),
+            name="flood_light_mqtt_subscriber",
         )
+
         logger.info("FL MQTT subscriber started")
 
     async def stop(self) -> None:
@@ -85,35 +107,143 @@ class FloodLightMQTTSubscriber:
         self._task = None
         logger.info("FL MQTT subscriber stopped")
 
+    # async def _run_loop(self) -> None:
+    #     """Main listen-and-dispatch loop."""
+    #     parser = FloodLightMQTTParser()
+
+    #     try:
+    #         async for message in self.client.listen():
+    #             if not self._running:
+    #                 break
+
+    #             topic_str = str(message.topic)
+    #             raw_bytes = message.payload if isinstance(message.payload, bytes) else str(message.payload).encode()
+
+    #             try:
+    #                 await self._dispatch(topic_str, raw_bytes, parser)
+    #             except Exception as exc:
+    #                 logger.error(
+    #                     "FL MQTT dispatch error topic=%s: %s",
+    #                     topic_str,
+    #                     exc,
+    #                     exc_info=True,
+    #                 )
+
+    #     except asyncio.CancelledError:
+    #         logger.info("FL MQTT subscriber loop cancelled")
+    #         raise
+    #     except Exception as exc:
+    #         logger.critical("FL MQTT subscriber fatal error: %s", exc, exc_info=True)
+    #     finally:
+    #         self._running = False
+
     async def _run_loop(self) -> None:
-        """Main listen-and-dispatch loop."""
+        """
+        Main MQTT listen-and-dispatch loop.
+
+        The MQTT integration must never be allowed to terminate
+        the FastAPI application. If the MQTT listener unexpectedly
+        exits, restart it after a short delay.
+        """
+
         parser = FloodLightMQTTParser()
 
-        try:
-            async for message in self.client.listen():
-                if not self._running:
-                    break
+        restart_delay = 5
+        max_restart_delay = 60
 
-                topic_str = str(message.topic)
-                raw_bytes = message.payload if isinstance(message.payload, bytes) else str(message.payload).encode()
+        while self._running:
 
-                try:
-                    await self._dispatch(topic_str, raw_bytes, parser)
-                except Exception as exc:
-                    logger.error(
-                        "FL MQTT dispatch error topic=%s: %s",
-                        topic_str,
-                        exc,
-                        exc_info=True,
+            try:
+                logger.info("FL MQTT listener starting...")
+
+                async for message in self.client.listen():
+
+                    if not self._running:
+                        break
+
+                    try:
+                        topic_str = str(message.topic)
+
+                        raw_bytes = (
+                            message.payload
+                            if isinstance(message.payload, bytes)
+                            else str(message.payload).encode()
+                        )
+
+                        await self._dispatch(
+                            topic_str,
+                            raw_bytes,
+                            parser,
+                        )
+
+                    except asyncio.CancelledError:
+                        raise
+
+                    except Exception:
+                        logger.exception(
+                            "FL MQTT dispatch error"
+                        )
+
+                # If listen() exits without cancellation,
+                # restart it while the subscriber is still enabled.
+                if self._running:
+                    logger.warning(
+                        "FL MQTT listener exited unexpectedly. "
+                        "Restarting in %ds...",
+                        restart_delay,
                     )
 
-        except asyncio.CancelledError:
-            logger.info("FL MQTT subscriber loop cancelled")
-            raise
-        except Exception as exc:
-            logger.critical("FL MQTT subscriber fatal error: %s", exc, exc_info=True)
-        finally:
-            self._running = False
+            except asyncio.CancelledError:
+
+                logger.info(
+                    "FL MQTT subscriber loop cancelled"
+                )
+
+                raise
+
+            except (
+                ConnectionError,
+                OSError,
+                TimeoutError,
+            ) as exc:
+
+                logger.warning(
+                    "FL MQTT listener connection error: %s. "
+                    "Restarting in %ds...",
+                    exc,
+                    restart_delay,
+                )
+
+            except Exception:
+
+                logger.exception(
+                    "FL MQTT subscriber unexpected error. "
+                    "Restarting in %ds...",
+                    restart_delay,
+                )
+
+            if not self._running:
+                break
+
+            try:
+                await asyncio.sleep(restart_delay)
+
+            except asyncio.CancelledError:
+                logger.info(
+                    "FL MQTT subscriber restart wait cancelled"
+                )
+                raise
+
+            restart_delay = min(
+                restart_delay * 2,
+                max_restart_delay,
+            )
+
+        self._running = False
+
+        logger.info(
+            "FL MQTT subscriber loop exited"
+        )
 
     async def _dispatch(
         self,
