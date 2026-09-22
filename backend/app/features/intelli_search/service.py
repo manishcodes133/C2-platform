@@ -426,9 +426,15 @@ class IntelliSearchService:
     async def get_asset_count(self) -> int:
         from sqlalchemy import select, func
         from app.models import Asset
+        from app.modules.access_control.models import AccessDoor
         try:
             stmt = select(func.count(Asset.id))
-            return (await self.session.execute(stmt)).scalar() or 0
+            asset_count = (await self.session.execute(stmt)).scalar() or 0
+
+            door_stmt = select(func.count(AccessDoor.id)).where(AccessDoor.is_active.is_(True))
+            door_count = (await self.session.execute(door_stmt)).scalar() or 0
+
+            return asset_count + door_count
         except Exception as exc:
             logger.exception("[INTELL-I] Failed to query total asset count: %s", exc)
             return 0
