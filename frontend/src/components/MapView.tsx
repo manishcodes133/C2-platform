@@ -210,6 +210,8 @@ type Props = {
   hideToolbar?: boolean;
   isDfIntelligence?: boolean;
   isFullscreen?: boolean;
+  disableSavedView?: boolean;
+  disableAutoCenter?: boolean;
 };
 
 export type JammerControlConfig = {
@@ -1589,6 +1591,8 @@ export default function MapView({
   selectedAssetId,
   blinkingAssetId = null,
   isFullscreen = false,
+  disableSavedView = false,
+  disableAutoCenter = false,
 }: Props) {
 
   const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
@@ -3068,7 +3072,7 @@ export default function MapView({
       defaultCenter,
     ],
   );
-  const hasSavedView = savedView !== null;
+  const hasSavedView = !disableSavedView && savedView !== null;
   const safeInitialCenter: [number, number] = (() => {
     const candidate = hasSavedView ? savedView?.center : mapCenter;
 
@@ -3984,7 +3988,7 @@ if (
           filterProps={filterProps}
         />
 
-        <AutoPositionActiveAssets assets={visibleAssets} disabled={hasSavedView} />
+        <AutoPositionActiveAssets assets={visibleAssets} disabled={hasSavedView || disableAutoCenter} />
         <MapFlyTo location={focusLocation} />
 
         <RFHeatmap
@@ -3993,14 +3997,14 @@ if (
         <MapCenterController
           center={mapCenter}
           onZoomChange={setMapZoom}
-          shouldFollowCenter={!hasSavedView}
+          shouldFollowCenter={!hasSavedView && !disableAutoCenter}
           focusLocation={focusLocation}
           resetCounter={resetCounter}
         />
         <MapResetController
           center={mapCenter}
           fitPoints={resetFitPoints}
-          savedView={savedView}
+          savedView={disableSavedView ? null : savedView}
           resetCounter={resetCounter}
         />
         <MapResizeController />
@@ -5755,6 +5759,8 @@ if (
               );
             });
         })()}
+
+        {children}
       </MapContainer>
 
       {/* {activeLocationKey && alertPopupScreenPos && (() => {
