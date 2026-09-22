@@ -10,6 +10,19 @@ export interface Station {
   lon: number;
   bearing: number; // degrees from north, clockwise
   power?: number;
+  // Calibration fields
+  raw_bearing?: number;
+  calibrated_bearing?: number;
+  calibration_applied?: boolean;
+  calibration_version?: string;
+  calibration_status?: string;
+  // Quality fields
+  quality_score?: number;
+  measurement_quality?: string;
+  quality_reasons?: string[];
+  snr?: number;
+  status?: string;
+  doa_std?: number;
 }
 
 export interface LatLng { lat: number; lng: number }
@@ -695,3 +708,361 @@ export function computeBearingLineIntersections(
   };
 }
 
+// ── Baseline Pair Diagnostics ─────────────────────────────────────────────────
+
+export interface DiagnosticPairResult {
+  pair_id: string;
+  sensor_a: string;
+  sensor_b: string;
+  bearing_a: number;
+  bearing_b: number;
+  raw_bearing_a?: number;
+  raw_bearing_b?: number;
+  lat: number | null;
+  lng: number | null;
+  valid: boolean;
+  is_outlier: boolean;
+  status: string;
+  pair_quality: string;
+  reason?: string;
+  distance_a_m?: number;
+  distance_b_m?: number;
+  quality_a?: string;
+  quality_b?: string;
+  intersection_east_m?: number;
+  intersection_north_m?: number;
+}
+
+export interface ConsistencyResult {
+  status: "GOOD" | "MODERATE" | "POOR" | "INSUFFICIENT";
+  spread_m: number | null;
+  valid_count: number;
+  total_count: number;
+  reference_origin: { latitude: number; longitude: number } | null;
+}
+
+/**
+ * Calculate all pairwise bearing-line intersections between stations
+ * and assess spatial consistency.
+ */
+export function calculateBaselinePairs(
+  stations: Station[],
+): { pairs: DiagnosticPairResult[]; consistency: ConsistencyResult } {
+  if (stations.length < 2) {
+    return {
+      pairs: [],
+      consistency: {
+        status: "INSUFFICIENT",
+        spread_m: null,
+        valid_count: 0,
+        total_count: 0,
+        reference_origin: null,
+      },
+    };
+  }
+
+  const pairs: DiagnosticPairResult[] = [];
+  const validIntersections: LatLng[] = [];
+
+  for (let i = 0; i < stations.length; i++) {
+    for (let j = i + 1; j < stations.length; j++) {
+      const a = stations[i];
+      const b = stations[j];
+      const pairId = `${a.system_id}-${b.system_id}`;
+
+      const intersection = getIntersection(
+        { lat: a.lat, lon: a.lon }, a.bearing,
+        { lat: b.lat, lon: b.lon }, b.bearing,
+      );
+
+      if (intersection) {
+        const distA = haversineDistanceM(a.lat, a.lon, intersection.lat, intersection.lng);
+        const distB = haversineDistanceM(b.lat, b.lon, intersection.lat, intersection.lng);
+        const maxDist = 100_000; // 100km
+        const isValid = distA < maxDist && distB < maxDist;
+
+        const pair: DiagnosticPairResult = {
+          pair_id: pairId,
+          sensor_a: a.system_id,
+          sensor_b: b.system_id,
+          bearing_a: a.bearing,
+          bearing_b: b.bearing,
+          raw_bearing_a: a.raw_bearing,
+          raw_bearing_b: b.raw_bearing,
+          lat: intersection.lat,
+          lng: intersection.lng,
+          valid: isValid,
+          is_outlier: false,
+          status: isValid ? "VALID" : "OUT_OF_RANGE",
+          pair_quality: isValid ? "GOOD" : "POOR",
+          distance_a_m: Math.round(distA),
+          distance_b_m: Math.round(distB),
+          quality_a: a.measurement_quality,
+          quality_b: b.measurement_quality,
+        };
+
+        if (isValid) validIntersections.push(intersection);
+        pairs.push(pair);
+      } else {
+        pairs.push({
+          pair_id: pairId,
+          sensor_a: a.system_id,
+          sensor_b: b.system_id,
+          bearing_a: a.bearing,
+          bearing_b: b.bearing,
+          raw_bearing_a: a.raw_bearing,
+          raw_bearing_b: b.raw_bearing,
+          lat: null,
+          lng: null,
+          valid: false,
+          is_outlier: false,
+          status: "NO_INTERSECTION",
+          pair_quality: "POOR",
+          reason: "Parallel or ambiguous bearing geometry",
+        });
+      }
+    }
+  }
+
+  // Outlier detection: flag intersections far from centroid
+  if (validIntersections.length >= 2) {
+    const centLat = validIntersections.reduce((s, p) => s + p.lat, 0) / validIntersections.length;
+    const centLng = validIntersections.reduce((s, p) => s + p.lng, 0) / validIntersections.length;
+
+    const distances = validIntersections.map((p) =>
+      haversineDistanceM(p.lat, p.lng, centLat, centLng)
+    );
+    const medianDist = distances.slice().sort((a, b) => a - b)[Math.floor(distances.length / 2)];
+    const threshold = Math.max(medianDist * 3, 500);
+
+    let outlierIdx = 0;
+    for (const pair of pairs) {
+      if (pair.valid && pair.lat != null && pair.lng != null) {
+        const d = haversineDistanceM(pair.lat, pair.lng, centLat, centLng);
+        if (d > threshold) {
+          pair.is_outlier = true;
+          pair.status = "OUTLIER";
+          pair.pair_quality = "DEGRADED";
+        }
+        outlierIdx++;
+      }
+    }
+  }
+
+  // Spatial spread
+  let spreadM: number | null = null;
+  if (validIntersections.length >= 2) {
+    let maxD = 0;
+    for (let i = 0; i < validIntersections.length; i++) {
+      for (let j = i + 1; j < validIntersections.length; j++) {
+        const d = haversineDistanceM(
+          validIntersections[i].lat, validIntersections[i].lng,
+          validIntersections[j].lat, validIntersections[j].lng,
+        );
+        if (d > maxD) maxD = d;
+      }
+    }
+    spreadM = Math.round(maxD);
+  }
+
+  const validCount = pairs.filter((p) => p.valid).length;
+  const outlierCount = pairs.filter((p) => p.is_outlier).length;
+  const totalCount = pairs.length;
+
+  let consistencyStatus: ConsistencyResult["status"] = "INSUFFICIENT";
+  if (totalCount > 0) {
+    if (validCount === totalCount && outlierCount === 0 && spreadM != null && spreadM < 2000) {
+      consistencyStatus = "GOOD";
+    } else if (validCount > 0 && outlierCount <= 1) {
+      consistencyStatus = "MODERATE";
+    } else {
+      consistencyStatus = "POOR";
+    }
+  }
+
+  const refOrigin = stations.length > 0
+    ? {
+        latitude: stations.reduce((s, st) => s + st.lat, 0) / stations.length,
+        longitude: stations.reduce((s, st) => s + st.lon, 0) / stations.length,
+      }
+    : null;
+
+  return {
+    pairs,
+    consistency: {
+      status: consistencyStatus,
+      spread_m: spreadM,
+      valid_count: validCount,
+      total_count: totalCount,
+      reference_origin: refOrigin,
+    },
+  };
+}
+
+// ── Weighted AOA Solver ───────────────────────────────────────────────────────
+
+export interface WeightedAOAResult {
+  status: "VALID" | "INSUFFICIENT" | "FAILED";
+  status_reason?: string;
+  latitude?: number;
+  longitude?: number;
+  estimated_lat?: number;
+  estimated_lon?: number;
+  estimated_east_m?: number;
+  estimated_north_m?: number;
+  quality?: string;
+  quality_score?: number;
+  sensor_count: number;
+  used_sensor_count?: number;
+  down_weighted_sensor_count?: number;
+  rejected_sensor_count?: number;
+  residual_rms_deg?: number;
+  initial_residual_rms_deg?: number;
+  initial_cost?: number;
+  final_cost?: number;
+  cost?: number;
+  condition_number?: number;
+  gdop_m?: number;
+  measurement_quality?: string;
+  geometry_quality?: string;
+  geometry?: {
+    quality?: string;
+    score?: number;
+    condition_number?: number;
+  };
+  coordinate_reference?: string;
+  coordinate_version?: string;
+  uncertainty_major_m?: number;
+  uncertainty_minor_m?: number;
+  uncertainty_orientation_deg?: number;
+  uncertainty?: {
+    major_m?: number;
+    minor_m?: number;
+    semi_major_m?: number;
+    semi_minor_m?: number;
+    orientation_deg?: number;
+    angle_deg?: number;
+    cep50_m?: number;
+    gdop?: number;
+    condition_number?: number;
+  };
+  [key: string]: unknown;
+}
+
+/**
+ * Solve a weighted AOA (Angle of Arrival) position estimate from multiple DF stations.
+ * Uses the existing solveDfTriangulation engine and wraps the result in a diagnostic structure.
+ */
+export function solveWeightedAOA(stations: Station[]): WeightedAOAResult {
+  if (stations.length < 2) {
+    return {
+      status: "INSUFFICIENT",
+      status_reason: "At least 2 sensors with valid DOA required",
+      sensor_count: stations.length,
+      used_sensor_count: 0,
+    };
+  }
+
+  const measurements: DfMeasurement[] = stations.map((st) => ({
+    systemId: st.system_id,
+    lat: st.lat,
+    lon: st.lon,
+    bearing: st.bearing,
+    power: st.power,
+    confidence: measurementConfidenceFromSignal(st.power, st.snr),
+  }));
+
+  const estimate = solveDfTriangulation(measurements);
+
+  if (!estimate.centroid) {
+    return {
+      status: "FAILED",
+      status_reason: estimate.warning || "Could not compute intersection",
+      sensor_count: stations.length,
+      used_sensor_count: stations.length,
+    };
+  }
+
+  // Compute residual RMS
+  const residuals = stations.map((st) => {
+    const expected = bearingFromTo(
+      { lat: st.lat, lng: st.lon },
+      estimate.centroid!,
+    );
+    return normalizeAngleDelta(expected - st.bearing);
+  });
+
+  const rms = Math.sqrt(
+    residuals.reduce((sum, r) => sum + r * r, 0) / residuals.length,
+  );
+
+  const qualityScore = Math.max(0, Math.min(100, 100 - rms * 5));
+  const quality = qualityScore >= 70 ? "HIGH" : qualityScore >= 40 ? "MODERATE" : "LOW";
+
+  // Simple geometry quality from condition number proxy
+  const angularSpread = getAngularSpread(stations);
+  const geometryQuality =
+    angularSpread > 60 ? "GOOD" : angularSpread > 20 ? "MODERATE" : "POOR";
+
+  const ellipse = estimate.ellipse;
+
+  return {
+    status: "VALID",
+    latitude: estimate.centroid.lat,
+    longitude: estimate.centroid.lng,
+    estimated_lat: estimate.centroid.lat,
+    estimated_lon: estimate.centroid.lng,
+    quality,
+    quality_score: Math.round(qualityScore),
+    sensor_count: stations.length,
+    used_sensor_count: stations.length,
+    down_weighted_sensor_count: 0,
+    rejected_sensor_count: 0,
+    residual_rms_deg: Number(rms.toFixed(2)),
+    initial_residual_rms_deg: Number(rms.toFixed(2)),
+    geometry_quality: geometryQuality,
+    geometry: {
+      quality: geometryQuality,
+      score: angularSpread,
+    },
+    coordinate_reference: "LOCAL_ENU",
+    coordinate_version: "ENU-WGS84-v1",
+    uncertainty: ellipse
+      ? {
+          major_m: ellipse.semiMajorAxisM,
+          minor_m: ellipse.semiMinorAxisM,
+          semi_major_m: ellipse.semiMajorAxisM,
+          semi_minor_m: ellipse.semiMinorAxisM,
+          orientation_deg: ellipse.rotationDeg,
+          angle_deg: ellipse.rotationDeg,
+          cep50_m: Math.sqrt(ellipse.semiMajorAxisM * ellipse.semiMinorAxisM) * 0.675,
+        }
+      : undefined,
+    uncertainty_major_m: ellipse?.semiMajorAxisM,
+    uncertainty_minor_m: ellipse?.semiMinorAxisM,
+    uncertainty_orientation_deg: ellipse?.rotationDeg,
+  };
+}
+
+/** Simple haversine distance in meters */
+function haversineDistanceM(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const dLat = toRadians(lat2 - lat1);
+  const dLon = toRadians(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) * Math.sin(dLon / 2) ** 2;
+  return EARTH_RADIUS_M * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+/** Angular spread of bearings from stations (max pairwise angle delta) */
+function getAngularSpread(stations: Station[]): number {
+  if (stations.length < 2) return 0;
+  let maxDelta = 0;
+  for (let i = 0; i < stations.length; i++) {
+    for (let j = i + 1; j < stations.length; j++) {
+      const delta = Math.abs(normalizeAngleDelta(stations[i].bearing - stations[j].bearing));
+      if (delta > maxDelta) maxDelta = delta;
+    }
+  }
+  return maxDelta;
+}
