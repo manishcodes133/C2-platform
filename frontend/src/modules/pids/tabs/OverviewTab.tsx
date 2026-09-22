@@ -83,12 +83,13 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
   const selectedPidsAssetIds = usePIDSStore((s) => s.selectedPidsAssetIds);
 
   const load = useCallback(async () => {
-    if (selectedPidsAssetIds.length === 0) return;
+    const targetAssetIds = selectedPidsAssetIds.length > 0 ? selectedPidsAssetIds : pidsAssets.map(a => a.id);
+    if (targetAssetIds.length === 0) return;
     const [d, a, dev, evts, ...hRes] = await Promise.all([
-      pidsDashboard(selectedPidsAssetIds[0]),
-      pidsAlarms({ limit: 30, status: "ACTIVE", asset_ids: selectedPidsAssetIds }),
-      pidsDevices({ limit: 500, asset_ids: selectedPidsAssetIds }),
-      pidsEvents({ limit: 20, asset_ids: selectedPidsAssetIds }),
+      pidsDashboard(targetAssetIds[0]),
+      pidsAlarms({ limit: 30, status: "ACTIVE", asset_ids: targetAssetIds }),
+      pidsDevices({ limit: 500, asset_ids: targetAssetIds }),
+      pidsEvents({ limit: 20, asset_ids: targetAssetIds }),
       ...allPidsAssets.map(asset => pidsHealth([asset.id])),
     ]);
     setSummary(d.data);
@@ -96,7 +97,7 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
     setDevices(dev.data.items);
     setEvents(evts.data.items);
     setHealths(hRes.map(res => res.data));
-  }, [selectedPidsAssetIds, allPidsAssets]);
+  }, [selectedPidsAssetIds, pidsAssets, allPidsAssets]);
 
   const loadTimeline = useCallback(async () => {
     if (selectedPidsAssetIds.length === 0) {
@@ -411,10 +412,11 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
         >
           <PerimeterMap
              devices={devices}
-  alarms={feed}
-  alarmedDeviceIds={alarmedDeviceIds}
-  focusedDevice={focusedDevice}
-  onSelectDevice={onOpenDevice}
+             pidsAssets={pidsAssets}
+             alarms={feed}
+             alarmedDeviceIds={alarmedDeviceIds}
+             focusedDevice={focusedDevice}
+             onSelectDevice={onOpenDevice}
           />
         </Panel>
       </div>

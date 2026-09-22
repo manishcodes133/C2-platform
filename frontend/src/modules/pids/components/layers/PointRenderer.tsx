@@ -103,7 +103,7 @@ export default function PointRenderer({
 
         return (
           <Marker
-            key={data.id}
+            key={`${data.id}-${debugOptions.showPoints ? 'num' : 'dot'}`}
             position={[data.latitude, data.longitude]}
             icon={createPointIcon(lowestPointNumber, debugOptions.showPoints)}
             zIndexOffset={500}

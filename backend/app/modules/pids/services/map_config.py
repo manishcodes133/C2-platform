@@ -106,43 +106,144 @@ class MapConfigService:
             zones=list(zones),
         )
 
+    async def _update_meta_stats(self, meta_id: uuid.UUID) -> None:
+        """Recalculates total_zones, total_paths, total_points from DB for a given meta_id."""
+        from sqlalchemy import func
+        meta = await self.db.get(PIDSZoneUploadMeta, meta_id)
+        if meta is None:
+            return
+
+        await self.db.flush()
+
+        zones_res = await self.db.execute(
+            select(PIDSMapZone).where(PIDSMapZone.meta_id == meta_id)
+        )
+        zones = zones_res.scalars().all()
+        meta.total_zones = len(zones)
+
+        if not zones:
+            meta.total_paths = 0
+            meta.total_points = 0
+        else:
+            zone_ids = [z.id for z in zones]
+            paths_cnt = (
+                await self.db.execute(
+                    select(func.count(PIDSMapPath.id)).where(PIDSMapPath.zone_id.in_(zone_ids))
+                )
+            ).scalar_one() or 0
+
+            points_cnt = (
+                await self.db.execute(
+                    select(func.count(PIDSMapPoint.id)).where(PIDSMapPoint.zone_id.in_(zone_ids))
+                )
+            ).scalar_one() or 0
+
+            meta.total_paths = paths_cnt
+            meta.total_points = points_cnt
+
+        await self.db.flush()
+
     async def get_combined_map_config(self, asset_ids: list[uuid.UUID] | None = None) -> MapConfigSummary:
         """Returns a combined map config containing zones from all requested active map configs."""
-        query = select(PIDSZoneUploadMeta).where(PIDSZoneUploadMeta.is_active == True)
-        if asset_ids:
-            query = query.where(PIDSZoneUploadMeta.asset_id.in_(asset_ids))
-            
-        result = await self.db.execute(query)
-        metas = result.scalars().all()
+        from sqlalchemy import func
 
-        zones = []
-        if not metas:
+        if asset_ids:
+            assets_res = await self.db.execute(select(Asset).where(Asset.id.in_(asset_ids)))
+            for asset in assets_res.scalars().all():
+                await self.try_link_pending_zones(asset)
+        else:
+            assets_res = await self.db.execute(select(Asset).where(Asset.type == "PIDS_NODE", Asset.status == "ACTIVE"))
+            for asset in assets_res.scalars().all():
+                await self.try_link_pending_zones(asset)
+
+        # Determine target asset IDs
+        target_asset_ids: list[uuid.UUID] = []
+        if asset_ids:
+            target_asset_ids = list(asset_ids)
+        else:
+            active_assets_res = await self.db.execute(
+                select(Asset.id).where(Asset.type == "PIDS_NODE", Asset.status == "ACTIVE")
+            )
+            target_asset_ids = list(active_assets_res.scalars().all())
+
+        # Query active metas
+        active_metas_res = await self.db.execute(
+            select(PIDSZoneUploadMeta).where(PIDSZoneUploadMeta.is_active == True)  # noqa: E712
+        )
+        active_metas = active_metas_res.scalars().all()
+
+        asset_meta_map: dict[uuid.UUID, PIDSZoneUploadMeta] = {}
+        null_meta: PIDSZoneUploadMeta | None = None
+
+        for meta in active_metas:
+            # Check actual zone count in DB
+            zone_count = (
+                await self.db.execute(
+                    select(func.count(PIDSMapZone.id)).where(PIDSMapZone.meta_id == meta.id)
+                )
+            ).scalar_one() or 0
+
+            # Keep total_zones in sync
+            if meta.total_zones != zone_count:
+                meta.total_zones = zone_count
+                await self.db.flush()
+
+            if zone_count > 0:
+                if meta.asset_id is not None:
+                    asset_meta_map[meta.asset_id] = meta
+                elif null_meta is None:
+                    null_meta = meta
+
+        selected_metas: list[PIDSZoneUploadMeta] = []
+        meta_to_asset_id: dict[uuid.UUID, uuid.UUID] = {}
+
+        if target_asset_ids:
+            for aid in target_asset_ids:
+                if aid in asset_meta_map:
+                    m = asset_meta_map[aid]
+                    if m not in selected_metas:
+                        selected_metas.append(m)
+                    meta_to_asset_id[m.id] = aid
+                elif null_meta is not None:
+                    if null_meta not in selected_metas:
+                        selected_metas.append(null_meta)
+                    meta_to_asset_id[null_meta.id] = aid
+        else:
+            if null_meta is not None:
+                selected_metas.append(null_meta)
+
+        if not selected_metas:
             return MapConfigSummary(meta=None, zones=[])
 
-        meta_ids = [m.id for m in metas]
+        selected_meta_ids = [m.id for m in selected_metas]
         zones_result = await self.db.execute(
             select(PIDSMapZone)
-            .where(PIDSMapZone.meta_id.in_(meta_ids))
+            .where(PIDSMapZone.meta_id.in_(selected_meta_ids))
             .options(
                 selectinload(PIDSMapZone.paths).selectinload(PIDSMapPath.start_point),
                 selectinload(PIDSMapZone.paths).selectinload(PIDSMapPath.end_point),
             )
+            .order_by(PIDSMapZone.zone_number)
         )
-        zones = zones_result.scalars().all()
+        all_fetched_zones = zones_result.scalars().all()
 
-        meta_asset_map = {m.id: m.asset_id for m in metas}
-        for z in zones:
-            # We must explicitly set this attribute so Pydantic serialization picks it up
-            setattr(z, 'asset_id', meta_asset_map.get(z.meta_id))
+        final_zones: list[PIDSMapZone] = []
+        for z in all_fetched_zones:
+            assigned_asset = meta_to_asset_id.get(z.meta_id, getattr(z, "asset_id", None))
+            for m in selected_metas:
+                if m.id == z.meta_id and m.asset_id is not None:
+                    assigned_asset = m.asset_id
+                    break
+            setattr(z, "asset_id", assigned_asset)
+            final_zones.append(z)
 
-        # Create a dummy meta that aggregates stats
         from datetime import datetime, timezone
         combined_meta = PIDSZoneUploadMeta(
             id=uuid.uuid4(),
             uploaded_at=datetime.now(timezone.utc),
-            total_zones=len(zones),
-            total_paths=sum(len(z.paths) for z in zones),
-            total_points=sum(len(z.paths) * 2 for z in zones),
+            total_zones=len(final_zones),
+            total_paths=sum(len(z.paths) for z in final_zones),
+            total_points=sum(len(z.paths) * 2 for z in final_zones),
             filename=None,
             status="SUCCESS",
             is_active=True,
@@ -150,7 +251,7 @@ class MapConfigService:
 
         return MapConfigSummary(
             meta=combined_meta,
-            zones=list(zones),
+            zones=final_zones,
         )
 
     async def delete_config(self) -> None:
@@ -571,7 +672,7 @@ class MapConfigService:
         await self.db.flush()
 
         self._build_zone_geometry(zone, (start_lat, start_lon), (end_lat, end_lon), mid_points)
-
+        await self._update_meta_stats(meta.id)
         await self.db.commit()
         # await self.db.refresh(zone)
         # return zone
@@ -659,7 +760,9 @@ class MapConfigService:
 
 
     async def update_zone_point(self, point_id: uuid.UUID, lat: float, lon: float) -> PIDSMapZone:
-        point = await self.db.get(PIDSMapPoint, point_id)
+        point = (
+            await self.db.execute(select(PIDSMapPoint).where(PIDSMapPoint.id == point_id))
+        ).scalar_one_or_none()
         if point is None:
             raise ValueError("Point not found.")
         zone = (
@@ -682,7 +785,9 @@ class MapConfigService:
         return await self._get_zone_full(zone.id)
 
     async def delete_zone_point(self, point_id: uuid.UUID) -> PIDSMapZone:
-        point = await self.db.get(PIDSMapPoint, point_id)
+        point = (
+            await self.db.execute(select(PIDSMapPoint).where(PIDSMapPoint.id == point_id))
+        ).scalar_one_or_none()
         if point is None:
             raise ValueError("Point not found.")
         zone = (
@@ -714,12 +819,17 @@ class MapConfigService:
         start, end = coords[0], coords[-1]
         mids = coords[1:-1]
         self._build_zone_geometry(zone, start, end, mids)
+        self.db.expire(zone, ["points", "paths"])
+        await self._update_meta_stats(zone.meta_id)
 
     async def delete_zone(self, zone_id: uuid.UUID) -> bool:
         zone = await self.db.get(PIDSMapZone, zone_id)
         if zone is None:
             return False
+        meta_id = zone.meta_id
         await self.db.delete(zone)
+        await self.db.flush()
+        await self._update_meta_stats(meta_id)
         await self.db.commit()
         return True
 
@@ -802,9 +912,12 @@ class MapConfigService:
         return PIDSZoneSyncResult(matched=matched, unmatched=unmatched)
 
     async def try_link_pending_zones(self, asset: Asset) -> None:
+        from sqlalchemy import func
         pending_rows = (
             await self.db.execute(
-                select(PIDSPendingZoneUpload).where(PIDSPendingZoneUpload.device_name == asset.name)
+                select(PIDSPendingZoneUpload).where(
+                    func.lower(PIDSPendingZoneUpload.device_name) == func.lower(asset.name)
+                )
             )
         ).scalars().all()
 
