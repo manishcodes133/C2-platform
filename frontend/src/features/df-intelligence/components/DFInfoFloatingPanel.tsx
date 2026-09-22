@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import type { DFTargetSummaryResponse } from "../services/dfIntelligenceApi";
 import type { Station } from "../utils/triangulation";
-import { useDFContextSafe } from "../context/DFContext";
+import { useDFContextSafe, type SensorAssetInfo } from "../context/DFContext";
 
 const MAP_DF_INFO_PINNED_KEY = "ui.operator.map.dfInfoPinned";
 
@@ -90,7 +90,7 @@ export const DFInfoFloatingPanel: React.FC<DFInfoFloatingPanelProps> = ({
 
     // 3. Sensor asset/configuration from backend sensors list
     const sensorConfig = sensors.find(
-      (s) => s.id === highlightedSensorId || s.name === highlightedSensorId
+      (s: SensorAssetInfo) => s.id === highlightedSensorId || s.name === highlightedSensorId
     );
 
     // 4. Live RF telemetry packet from WebSocket buffer

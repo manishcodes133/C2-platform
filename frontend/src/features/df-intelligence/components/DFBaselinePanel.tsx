@@ -79,16 +79,16 @@ export default function DFBaselinePanel({
 
   const filteredPairs = useMemo(() => {
     if (filterMode === "VALID") {
-      return pairs.filter((p) => p.valid && !p.is_outlier);
+      return pairs.filter((p: DiagnosticPairResult) => p.valid && !p.is_outlier);
     }
     if (filterMode === "OUTLIERS") {
-      return pairs.filter((p) => p.is_outlier);
+      return pairs.filter((p: DiagnosticPairResult) => p.is_outlier);
     }
     return pairs;
   }, [pairs, filterMode]);
 
-  const validCount = pairs.filter((p) => p.valid).length;
-  const outlierCount = pairs.filter((p) => p.is_outlier).length;
+  const validCount = pairs.filter((p: DiagnosticPairResult) => p.valid).length;
+  const outlierCount = pairs.filter((p: DiagnosticPairResult) => p.is_outlier).length;
 
   const consistencyColor =
     consistency.status === "GOOD"
@@ -622,7 +622,7 @@ export default function DFBaselinePanel({
               No pairs available for selected filter
             </div>
           ) : (
-            filteredPairs.map((pair) => {
+            filteredPairs.map((pair: DiagnosticPairResult) => {
               const isSelected = selectedPairId === pair.pair_id;
               const qualityBg =
                 pair.pair_quality === "GOOD"
@@ -741,13 +741,13 @@ export default function DFBaselinePanel({
         <DFResidualsModal
           isOpen={showResidualsModal}
           onClose={() => setShowResidualsModal(false)}
-          aoaResult={aoaResult}
+          aoaResult={aoaResult as any}
         />
 
         <DFGeometryModal
           isOpen={showGeometryModal}
           onClose={() => setShowGeometryModal(false)}
-          geometry={aoaResult.geometry}
+          geometry={aoaResult.geometry as any}
           sensorCount={aoaResult.sensor_count}
         />
       </div>

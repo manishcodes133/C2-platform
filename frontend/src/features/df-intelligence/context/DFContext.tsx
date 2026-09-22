@@ -26,9 +26,37 @@ export interface RFRecord {
   peak?: number;
   isStale?: boolean;
   timestamp?: string;
+  // Calibration fields
+  raw_doa?: number;
+  calibrated_doa?: number;
+  calibration_applied?: boolean;
+  calibration_version?: string;
+  calibration_status?: string;
+  // Quality fields
+  quality_score?: number;
+  measurement_quality?: string;
+  quality_reasons?: string[];
+  quality_version?: string;
+  quality_factors?: Record<string, string>;
+  quality?: {
+    level?: string;
+    score?: number;
+    version?: string;
+    reasons?: string[];
+    factors?: Record<string, string>;
+  };
 }
 
 export type WsStatus = "connecting" | "live" | "offline";
+
+export interface SensorAssetInfo {
+  id: string;
+  name: string;
+  status?: string;
+  latitude?: number;
+  longitude?: number;
+  altitude?: number;
+}
 
 interface DFState {
   // Raw data grouped by system_id, capped at 200 per system
@@ -38,6 +66,8 @@ interface DFState {
   // Which systems are selected (empty = show all)
   selectedSystems: string[];
   wsStatus: WsStatus;
+  // Sensor asset info from backend
+  sensors: SensorAssetInfo[];
   // Actions
   toggleSystem: (id: string) => void;
   selectSystem: (id: string | null) => void;
@@ -72,6 +102,7 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
   const [systemIds, setSystemIds] = useState<string[]>([]);
   const [selectedSystems, setSelectedSystems] = useState<string[]>([]);
   const [wsStatus, setWsStatus] = useState<WsStatus>("connecting");
+  const [sensors, setSensors] = useState<SensorAssetInfo[]>([]);
   const [frequencyFilter, setFrequencyFilter] = useState<[number, number]>([10, 60000]);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -109,6 +140,7 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
 
         const newMap: Record<string, string> = {};
         const canonicalNames: string[] = [];
+        const sensorInfos: SensorAssetInfo[] = [];
 
         dfAssets.forEach((asset) => {
           const canonical = asset.name || asset.signal_source || asset.id;
@@ -118,6 +150,15 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
           if (asset.id) newMap[asset.id] = canonical;
           if (asset.name) newMap[asset.name] = canonical;
           if (asset.signal_source) newMap[asset.signal_source] = canonical;
+
+          sensorInfos.push({
+            id: asset.id,
+            name: canonical,
+            status: (asset as Record<string, any>).status,
+            latitude: (asset as Record<string, any>).latitude,
+            longitude: (asset as Record<string, any>).longitude,
+            altitude: (asset as Record<string, any>).altitude,
+          });
 
           const prof = profileByAssetId.get(asset.id);
           if (prof?.network_node_id) {
@@ -139,6 +180,7 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
         });
 
         systemNameMapRef.current = { ...systemNameMapRef.current, ...newMap };
+        setSensors(sensorInfos);
 
         if (canonicalNames.length > 0) {
           setSystemIds((prev) => {
@@ -475,7 +517,7 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
   }, [latestBySystem, frequencyFilter]);
 
   const value: DFState = {
-    rfData, systemIds, selectedSystems, wsStatus,
+    rfData, systemIds, selectedSystems, wsStatus, sensors,
     toggleSystem, selectSystem, selectAll, clearSelection,
     filteredRecords, latestBySystem, allLatestBySystem,
     frequencyFilter, setFrequencyFilter,
@@ -499,6 +541,7 @@ export function useDFContextSafe(): DFState {
       systemIds: [],
       selectedSystems: [],
       wsStatus: "offline",
+      sensors: [],
       toggleSystem: () => { },
       selectSystem: () => { },
       selectAll: () => { },

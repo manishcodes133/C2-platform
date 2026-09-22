@@ -367,7 +367,7 @@ export default function DFQualityDetailsModal({ measurement, isOpen, onClose }: 
                 </div>
               ) : (
                 <ul style={{ margin: 0, paddingLeft: 18, fontSize: 11, color: isDark ? "#cbd5e1" : "#334155" }}>
-                  {reasons.map((r, idx) => (
+                  {reasons.map((r: string, idx: number) => (
                     <li key={idx} style={{ marginBottom: 2 }}>
                       {r}
                     </li>
