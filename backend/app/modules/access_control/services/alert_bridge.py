@@ -40,6 +40,36 @@ async def push_access_event_alert(db: AsyncSession, event: AccessEvent):
     where = event.door_name or event.device_name or "Unknown door"
     latitude, longitude = await _door_coordinates(db, event.door_id)
 
+    # The device punch photo is what the operator needs to see in the alert
+    # evidence panel — never fall back to the enrolled/reference photo here,
+    # it must be the live capture from the machine.
+    device_picture = (
+        event.device_picture_base64 or event.device_picture or event.device_picture_url
+    )
+
+    other = {
+        "access_event_id": str(event.id),
+        "result": event.result,
+        "door_id": str(event.door_id) if event.door_id else None,
+        "employee_name": event.employee_name,
+        "employee_code": event.employee_code,
+        "door_name": event.door_name,
+        "zone_name": event.zone_name,
+        "device_name": event.device_name,
+        "method": event.method,
+        "attendance_type": event.attendance_type,
+        "occurred_at": event.occurred_at.isoformat() if event.occurred_at else None,
+        "office_name": event.office_name,
+        "department_name": event.department_name,
+        "shift_name": event.shift_name,
+        "temperature": event.temperature,
+    }
+
+    if device_picture:
+        other["device_punch_photo"] = device_picture
+    if event.enrolled_picture_base64:
+        other["enrolled_photo"] = event.enrolled_picture_base64
+
     return await create_module_alert(
         db=db,
         alert_name="Access Control Alert",
@@ -51,9 +81,5 @@ async def push_access_event_alert(db: AsyncSession, event: AccessEvent):
         ),
         latitude=latitude,
         longitude=longitude,
-        other={
-            "access_event_id": str(event.id),
-            "result": event.result,
-            "door_id": str(event.door_id) if event.door_id else None,
-        },
+        other=other,
     )
