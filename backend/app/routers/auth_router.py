@@ -171,7 +171,6 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
     )
     user = result.scalar_one_or_none()
 
-    print("data!!!!!!!!!!!!!!!!!", data)
 
     if not user.is_active:
         _record_login_failure(data.username)
