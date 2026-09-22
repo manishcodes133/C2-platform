@@ -18,8 +18,7 @@ function StatBox({ label, value, color }: { label: string; value: string; color?
 
 function SectionLabel({ children }: { children: string }) {
   return (
-    <div style={{ fontSize: 9, fontWeight: 700, color: "var(--ad-text-muted)", letterSpacing: "0.8px", marginBottom: 5, paddingLeft: 2, borderLeft: "2px solid var(--ad-accent)", paddingLeft: 6 }}>
-      {children}
+<div style={{ fontSize: 9, fontWeight: 700, color: "var(--ad-text-muted)", letterSpacing: "0.8px", marginBottom: 5, paddingLeft: 6, borderLeft: "2px solid var(--ad-accent)" }}>      {children}
     </div>
   );
 }

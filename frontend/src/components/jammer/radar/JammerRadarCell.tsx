@@ -359,7 +359,7 @@ function drawRadarScope(
     const distance = threat.distance * r;
     const bx = cx + Math.cos(angle) * distance;
     const by = cy + Math.sin(angle) * distance;
-    const col = threatColors[threat.threat_level] ?? ORANGE;
+    const col = threatColors[threat.threat_level] ?? Range;
     const pulseRing =
       threat.threat_level === "LOW"
         ? t.threatPulseLow

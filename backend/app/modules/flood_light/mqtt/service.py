@@ -33,6 +33,7 @@ from app.modules.flood_light.mqtt.parser import (
 )
 from app.modules.flood_light.mqtt.publisher import FloodLightPublisher
 from app.modules.flood_light.mqtt.subscriber import FloodLightMQTTSubscriber
+import asyncio
 
 logger = logging.getLogger(__name__)
 
@@ -64,13 +65,106 @@ class FloodLightMQTTService:
 
     # ── Lifecycle ─────────────────────────────────────────────────────────────
 
+    # async def start(self) -> None:
+    #     logger.info("Starting FloodLight MQTT Service...")
+    #     await self.subscriber.start()
+
+    # async def start(self) -> None:
+    #     """Start the subscriber background task."""
+
+    #     if self._running:
+    #         logger.warning(
+    #             "FloodLightMQTTSubscriber already running"
+    #         )
+    #         return
+
+    #     if not self.config.enabled:
+    #         logger.info(
+    #             "FL MQTT disabled in config — "
+    #             "not starting subscriber"
+    #         )
+    #         return
+
+    #     self._running = True
+
+    #     self._task = asyncio.create_task(
+    #         self._run_loop(),
+    #         name="flood_light_mqtt_subscriber",
+    #     )
+
+    #     logger.info(
+    #         "FL MQTT subscriber started"
+    #     )
+
+    # # async def stop(self) -> None:
+    # #     logger.info("Stopping FloodLight MQTT Service...")
+    # #     await self.subscriber.stop()
+
+    # async def stop(self) -> None:
+    #     """Cancel the background task and wait for clean shutdown."""
+
+    #     if not self._running and (
+    #         self._task is None or self._task.done()
+    #     ):
+    #         return
+
+    #     logger.info(
+    #         "Stopping FL MQTT subscriber..."
+    #     )
+
+    #     self._running = False
+
+    #     task = self._task
+    #     self._task = None
+
+    #     if task is not None and not task.done():
+
+    #         task.cancel()
+
+    #         try:
+    #             await task
+
+    #         except asyncio.CancelledError:
+    #             pass
+
+    #         except Exception:
+    #             logger.exception(
+    #                 "Unexpected error while stopping "
+    #                 "FL MQTT subscriber"
+    #             )
+
+    #     logger.info(
+    #         "FL MQTT subscriber stopped"
+    #     )
+
+
     async def start(self) -> None:
         logger.info("Starting FloodLight MQTT Service...")
-        await self.subscriber.start()
+
+        try:
+            await self.subscriber.start()
+
+        except asyncio.CancelledError:
+            raise
+
+        except Exception:
+            logger.exception(
+                "FloodLight MQTT service failed to start"
+            )
 
     async def stop(self) -> None:
         logger.info("Stopping FloodLight MQTT Service...")
-        await self.subscriber.stop()
+
+        try:
+            await self.subscriber.stop()
+
+        except asyncio.CancelledError:
+            raise
+
+        except Exception:
+            logger.exception(
+                "Error while stopping FloodLight MQTT service"
+            )
 
     def get_status(self) -> Dict[str, Any]:
         return {

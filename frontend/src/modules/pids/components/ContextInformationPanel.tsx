@@ -71,12 +71,12 @@ export default function ContextInformationPanel({ alarm, point, devices }: Props
           </div>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, lineHeight: 1.6 }}>
             <tbody>
-              <tr><td style={{ color: "#a0aec0", paddingBottom: 6 }}>Point Numbers</td><td style={{ textAlign: "right", fontWeight: 600 }}>{point.pointNumbers.join(", ")}</td></tr>
+              <tr><td style={{ color: "#a0aec0", paddingBottom: 6 }}>Point Numbers</td><td style={{ textAlign: "right", fontWeight: 600 }}>{Array.from(point.pointNumbers).join(", ")}</td></tr>
               <tr><td style={{ color: "#a0aec0", paddingBottom: 6 }}>Latitude</td><td style={{ textAlign: "right", fontWeight: 500, fontFamily: "monospace" }}>{point.latitude.toFixed(6)}</td></tr>
               <tr><td style={{ color: "#a0aec0", paddingBottom: 6 }}>Longitude</td><td style={{ textAlign: "right", fontWeight: 500, fontFamily: "monospace" }}>{point.longitude.toFixed(6)}</td></tr>
               <tr><td style={{ color: "#a0aec0", paddingBottom: 6 }}>Altitude</td><td style={{ textAlign: "right", fontWeight: 500 }}>{point.altitude != null ? `${point.altitude.toFixed(1)} m` : "—"}</td></tr>
-              <tr><td style={{ color: "#a0aec0", paddingBottom: 6 }}>Connected Zones</td><td style={{ textAlign: "right", fontWeight: 600 }}>{point.zones.join(", ")}</td></tr>
-              <tr><td style={{ color: "#a0aec0", paddingBottom: 6 }}>Connected Paths</td><td style={{ textAlign: "right", fontWeight: 600 }}>{point.pathNames.join(", ")}</td></tr>
+              <tr><td style={{ color: "#a0aec0", paddingBottom: 6 }}>Connected Zones</td><td style={{ textAlign: "right", fontWeight: 600 }}>{Array.from(point.pointNumbers).join(", ")}</td></tr>
+              <tr><td style={{ color: "#a0aec0", paddingBottom: 6 }}>Connected Paths</td><td style={{ textAlign: "right", fontWeight: 600 }}>{Array.from(point.pathNames).join(", ")}</td></tr>
             </tbody>
           </table>
         </div>

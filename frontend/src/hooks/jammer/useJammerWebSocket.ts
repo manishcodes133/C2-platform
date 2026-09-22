@@ -14,7 +14,7 @@ export interface ThreatBlip {
   id: string;
   angle: number;
   distance: number;
-  threat_level: "LOW" | "MEDIUM" | "HIGH";
+  threat_level: "LOW" | "MEDIUM" | "HIGH"| "CRITICAL"
 }
 
 export interface LiveMetrics {

@@ -4,7 +4,8 @@ import xml.etree.ElementTree as ET
 import httpx
 from sqlalchemy import select
 from app.database import AsyncSessionLocal
-from app.models import ElectricFenceProfile, ElectricFenceStatus
+from app.models import Asset, ElectricFenceProfile, ElectricFenceStatus
+from .alert_service import create_electric_fence_alert
 
 POLL_INTERVAL_SECONDS = 5
 
@@ -127,12 +128,27 @@ async def poll_all_fences_once() -> None:
                 continue
 
             existing = await db.get(ElectricFenceStatus, profile.asset_id)
+            prev_intr = getattr(existing, "intr", None) if existing is not None else None
             if existing is None:
                 existing = ElectricFenceStatus(asset_id=profile.asset_id)
                 db.add(existing)
             for key, val in values.items():
                 setattr(existing, key, val)
             existing.raw_payload = values
+
+            new_intr = values.get("intr")
+            if new_intr == 1 and prev_intr != 1:
+                asset = await db.get(Asset, profile.asset_id)
+                asset_name = asset.name if asset is not None else "Unknown Fence"
+                await create_electric_fence_alert(
+                    db,
+                    profile.asset_id,
+                    asset_name,
+                    # asset.latitude if asset is not None else None,
+                    # asset.longitude if asset is not None else None,
+                    None,  # Latitude and Longitude are not available in this context
+                    None,  # Latitude and Longitude are not available in this context
+                )
 
         await db.commit()
 

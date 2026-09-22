@@ -61,14 +61,23 @@ export default function AlarmsTab({ onOpenDevice }: Props) {
     async (nextOffset: number) => {
       setLoading(true);
       try {
-        const { data } = await pidsAlarms({
-          limit: PAGE_SIZE,
-          offset: nextOffset,
-          status: filters.status === "ALL" ? undefined : filters.status,
-          severity: filters.severity === "ALL" ? undefined : filters.severity,
-          category: filters.category === "ALL" ? undefined : filters.category,
-          search: filters.search.trim() || undefined,
-        });
+      const { data } = await pidsAlarms({
+  limit: PAGE_SIZE,
+  offset: nextOffset,
+  status:
+    filters.status && filters.status !== "ALL"
+      ? (filters.status as PIDSAlarmStatus)
+      : undefined,
+  severity:
+    filters.severity && filters.severity !== "ALL"
+      ? (filters.severity as PIDSAlarmSeverity)
+      : undefined,
+  category:
+    filters.category && filters.category !== "ALL"
+      ? (filters.category as PIDSAlarmCategory)
+      : undefined,
+  search: filters.search?.trim() || undefined,
+});
         setRows(data.items);
         setTotal(data.meta.total);
         setOffset(data.meta.offset);
@@ -90,12 +99,21 @@ export default function AlarmsTab({ onOpenDevice }: Props) {
       if (activeFilters.status !== "ALL" && a.status !== activeFilters.status) return false;
       if (activeFilters.severity !== "ALL" && a.severity !== activeFilters.severity) return false;
       if (activeFilters.category !== "ALL" && a.category !== activeFilters.category) return false;
-      if (activeFilters.search.trim()) {
-        const q = activeFilters.search.trim().toLowerCase();
-        const matchType = a.alarm_type.toLowerCase().includes(q);
-        const matchDevice = a.device_name?.toLowerCase().includes(q);
-        if (!matchType && !matchDevice) return false;
-      }
+    if (activeFilters.category !== "ALL" && a.category !== activeFilters.category) {
+  return false;
+}
+
+const search = activeFilters.search?.trim() ?? "";
+
+if (search) {
+  const q = search.toLowerCase();
+  const matchType = a.alarm_type.toLowerCase().includes(q);
+  const matchDevice = a.device_name?.toLowerCase().includes(q);
+
+  if (!matchType && !matchDevice) return false;
+}
+
+return true;
       return true;
     });
 
@@ -205,24 +223,24 @@ export default function AlarmsTab({ onOpenDevice }: Props) {
           />
         </div>
 
-        <ChipGroup
-          label="Status"
-          options={STATUSES}
-          value={filters.status}
-          onChange={(v) => setFilters({ status: v as any })}
-        />
-        <ChipGroup
-          label="Severity"
-          options={SEVERITIES}
-          value={filters.severity}
-          onChange={(v) => setFilters({ severity: v as any })}
-        />
-        <ChipGroup
-          label="Category"
-          options={CATEGORIES}
-          value={filters.category}
-          onChange={(v) => setFilters({ category: v as any })}
-        />
+      <ChipGroup
+  label="Status"
+  options={STATUSES}
+  value={filters.status ?? "ALL"}
+  onChange={(v) => setFilters({ status: v as PIDSAlarmStatus | "ALL" })}
+/>
+      <ChipGroup
+  label="Severity"
+  options={SEVERITIES}
+  value={filters.severity ?? "ALL"}
+  onChange={(v) => setFilters({ severity: v as PIDSAlarmSeverity | "ALL" })}
+/>
+       <ChipGroup
+  label="Category"
+  options={CATEGORIES}
+  value={filters.category ?? "ALL"}
+  onChange={(v) => setFilters({ category: v as PIDSAlarmCategory | "ALL" })}
+/>
       </div>
 
       <div style={{ flex: 1, overflow: "auto", padding: 12 }}>

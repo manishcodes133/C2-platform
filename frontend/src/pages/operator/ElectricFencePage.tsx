@@ -227,11 +227,11 @@ function DeviceOverviewPanel({ device }: { device: FenceDevice }) {
         {/* Return & Output Voltages */}
         <div style={gridItemStyle}>
           <span style={labelStyle}>Output Volt</span>
-          <span style={valStyle}>{(device.raw.VOut / 1000).toFixed(2)} kV</span>
+          <span style={valStyle}>{(device.raw.VOut / 10).toFixed(2)} kV</span>
         </div>
         <div style={gridItemStyle}>
           <span style={labelStyle}>Return Volt</span>
-          <span style={valStyle}>{(device.raw.VRet / 1000).toFixed(2)} kV</span>
+          <span style={valStyle}>{(device.raw.VRet / 10).toFixed(2)} kV</span>
         </div>
         <div style={gridItemStyle}>
           <span style={labelStyle}>Aux Relays</span>
@@ -671,8 +671,22 @@ export default function ElectricFencePage() {
     }
   };
 
-  const fenceAssets = useMemo(() => devices.map((d) => ({ id: d.id, name: d.name, type: "FENCE", status: d.online ? "online" : "offline", latitude: d.lat, longitude: d.lon })), [devices]);
-
+const fenceAssets = useMemo(
+  () =>
+    devices.map((d) => ({
+      id: d.id,
+      name: d.name,
+      type: "FENCE",
+      status: d.online ? "online" : "offline",
+      latitude: d.lat,
+      longitude: d.lon,
+      location: {
+        latitude: d.lat,
+        longitude: d.lon,
+      },
+    })),
+  [devices]
+);
   const fenceMapPaths = useMemo(() => {
     return devices
       .map((d) => {

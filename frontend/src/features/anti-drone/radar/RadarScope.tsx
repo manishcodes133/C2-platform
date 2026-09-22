@@ -78,28 +78,36 @@ export default function RadarScope({ radar, targets, lockedTarget, onLock, isDar
   const sweepRef = useRef(0);
   const lastTsRef = useRef<number | null>(null);
   const targetsRef = useRef<ScopeTarget[]>([]);
-  const cfgRef = useRef<ScopeConfig>({
-    maxRangeKm: 15,
-    rings: [2, 5, 10, 15],
-    sweepDeg: 0,
-    isDark,
-    lockedId: lockedTarget,
-  });
+ const cfgRef = useRef<ScopeConfig>({
+  maxRangeKm: 15,
+  rings: [2, 5, 10, 15],
+  sweepDeg: 0,
+  isDark,
+  lockedId: lockedTarget,
+  showGrid: true,
+  showRings: true,
+  showTracks: true,
+  showWeather: false,
+});
 
   const [maxRange, setMaxRange] = useState(15);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [canvasSize, setCanvasSize] = useState({ w: 300, h: 300 });
 
   // ── Sync refs with latest props/state ────────────────────────────────────
-  useEffect(() => {
-    cfgRef.current = {
-      maxRangeKm: maxRange,
-      rings: RANGE_OPTIONS.filter((r) => r <= maxRange),
-      sweepDeg: sweepRef.current,
-      isDark,
-      lockedId: selectedId ?? lockedTarget,
-    };
-  }, [maxRange, isDark, selectedId, lockedTarget]);
+ useEffect(() => {
+  cfgRef.current = {
+    maxRangeKm: maxRange,
+    rings: RANGE_OPTIONS.filter((r) => r <= maxRange),
+    sweepDeg: sweepRef.current,
+    isDark,
+    lockedId: selectedId ?? lockedTarget,
+    showGrid: true,
+    showRings: true,
+    showTracks: true,
+    showWeather: false,
+  };
+}, [maxRange, isDark, selectedId, lockedTarget]);
 
   useEffect(() => {
     targetsRef.current = targets.map((t) => toScopeTarget(t, maxRange));

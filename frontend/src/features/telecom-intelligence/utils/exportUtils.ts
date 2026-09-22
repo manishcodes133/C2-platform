@@ -416,8 +416,12 @@ export async function exportAnalyticsPDF(
     autoTable(doc, {
       startY: curY,
       head: [["Date", "Calls", "SMS", "Total", "Duration (s)"]],
-      body: payload.dailyVolume.map((d) => [d.date, d.calls, d.sms, d.total, d.duration]),
-      styles: { fontSize: 8, cellPadding: 2 },
+body: payload.dailyVolume.map((d) => [
+  d.date,
+  d.calls,
+  d.sms,
+  d.total,
+]),      styles: { fontSize: 8, cellPadding: 2 },
       headStyles: { fillColor: [59, 130, 246], textColor: [255, 255, 255], fontStyle: "bold" },
       alternateRowStyles: { fillColor: [245, 248, 255] },
       margin: { left: 14, right: 14 },

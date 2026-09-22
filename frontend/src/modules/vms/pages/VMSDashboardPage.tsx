@@ -77,7 +77,7 @@ import CameraTree from "../components/CameraTree";
 import PTZPanel from "../components/PTZPanel";
 import SnapshotDialog from "../components/SnapshotDialog";
 import BookmarkModal from "../components/BookmarkModal";
-import { useSnapshot } from "../hooks/useSnapshot";
+import { useSnapshot, type SnapshotResult } from "../hooks/useSnapshot";
 import { useVMSWebSocket } from "../hooks/useVMSWebSocket";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -173,12 +173,16 @@ export default function VMSDashboardPage() {
   const setStoreCameras = useVmsStore((s) => s.setCameras);
 
   // Snapshot
-  const { capture: captureSnapshot, snapshot, reset: resetSnapshot } = useSnapshot();
+  const { capture: captureSnapshot, setDirectSnapshot, snapshot, reset: resetSnapshot } = useSnapshot();
   const handleSnapshot = useCallback(
-    (cameraId: string, cameraName: string) => {
-      captureSnapshot(cameraId, cameraName);
+    (cameraId: string, cameraName: string, directSnap?: SnapshotResult) => {
+      if (directSnap) {
+        setDirectSnapshot(directSnap);
+      } else {
+        captureSnapshot(cameraId, cameraName);
+      }
     },
-    [captureSnapshot]
+    [captureSnapshot, setDirectSnapshot]
   );
 
   // ── Derived metrics ───────────────────────────────────────────────────────
@@ -378,6 +382,27 @@ export default function VMSDashboardPage() {
     return () => clearInterval(interval);
   }, [fetchData]);
 
+  // ── Restore normal VMS layout & clean up PTZ when exiting fullscreen ────────
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement) {
+        closePtz();
+        setRightPanel("alerts");
+      }
+    };
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+    };
+  }, [closePtz]);
+
+  // ── Keep rightPanel in sync with PTZ state ─────────────────────────────────
+  useEffect(() => {
+    if (!ptzCameraId && rightPanel === "ptz") {
+      setRightPanel("alerts");
+    }
+  }, [ptzCameraId, rightPanel]);
+
   // ── WebSocket event handling ──────────────────────────────────────────────
 
   useEffect(() => {
@@ -501,6 +526,7 @@ export default function VMSDashboardPage() {
 
   const layoutConfig = LAYOUTS.find((l) => l.value === layout) || LAYOUTS[3];
   const gridCols = maximizedCameraId ? 1 : layoutConfig.cols;
+  const gridRows = maximizedCameraId ? 1 : layoutConfig.cols;
   const maxTiles = gridCols * gridCols;
   const displayCameras = maximizedCameraId
     ? sortedCameras.filter((c) => c.id === maximizedCameraId)
@@ -611,7 +637,7 @@ export default function VMSDashboardPage() {
           />
 
           {/* ── Main content ── */}
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, overflow: "hidden" }}>
             {/* Live View Sub-header / Status Strip */}
             <div
               style={{
@@ -691,6 +717,7 @@ export default function VMSDashboardPage() {
                 gap: 10,
                 padding: "10px 14px 14px",
                 minHeight: 0,
+                overflow: "hidden",
               }}
             >
               {/* ── Camera Grid Panel ── */}
@@ -701,6 +728,7 @@ export default function VMSDashboardPage() {
                   borderRadius: 10,
                   display: "flex",
                   flexDirection: "column",
+                  minHeight: 0,
                   overflow: "hidden",
                 }}
               >
@@ -713,6 +741,7 @@ export default function VMSDashboardPage() {
                     justifyContent: "space-between",
                     alignItems: "center",
                     background: "rgba(0,0,0,0.12)",
+                    flexShrink: 0,
                   }}
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -843,13 +872,27 @@ export default function VMSDashboardPage() {
                 </div>
 
                 {/* Camera grid */}
-                <div className="vms-scroll" style={{ flex: 1, padding: 8, overflow: "auto" }}>
+                <div
+                  className="vms-scroll"
+                  style={{
+                    flex: 1,
+                    minHeight: 0,
+                    padding: 10,
+                    overflow: "hidden",
+                    display: "flex",
+                    flexDirection: "column",
+                  }}
+                >
                   <div
                     style={{
                       display: "grid",
-                      gridTemplateColumns: `repeat(${gridCols}, 1fr)`,
-                      gap: 6,
-                      height: maximizedCameraId ? "100%" : undefined,
+                      gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
+                      gridTemplateRows: `repeat(${gridRows}, minmax(0, 1fr))`,
+                      gap: 10,
+                      height: "100%",
+                      width: "100%",
+                      minHeight: 0,
+                      flex: 1,
                     }}
                   >
                     {displayCameras.map((cam) => (
@@ -876,6 +919,10 @@ export default function VMSDashboardPage() {
                           openPtz(cam.id);
                           setRightPanel("ptz");
                         }}
+                        onClosePtz={() => {
+                          closePtz();
+                          setRightPanel("alerts");
+                        }}
                         onOpenPlayback={() => useVmsStore.getState().openPlayback(cam.id)}
                         onBookmark={handleOpenLiveBookmark}
                         onSnapshot={handleSnapshot}
@@ -889,7 +936,7 @@ export default function VMSDashboardPage() {
               {/* ── Right Sidebar ── */}
               <div style={{ display: "flex", flexDirection: "column", gap: 8, minHeight: 0 }}>
                 {/* PTZ Panel */}
-                {rightPanel === "ptz" && ptzCamera && (
+                {rightPanel === "ptz" && ptzCamera ? (
                   <div
                     style={{
                       background: theme.colors.surface,
@@ -949,10 +996,7 @@ export default function VMSDashboardPage() {
                       />
                     </div>
                   </div>
-                )}
-
-                {/* Operator Intelligence Panel */}
-                {rightPanel === "alerts" && (
+                ) : (
                   <>
                     <div
                       style={{
@@ -1189,7 +1233,10 @@ export default function VMSDashboardPage() {
       {/* Bookmark Dialog */}
       <BookmarkModal
         isOpen={bookmarkModalOpen}
-        onClose={() => setBookmarkModalOpen(false)}
+        onClose={() => {
+          setBookmarkModalOpen(false);
+          setBookmarkModalCamera(null);
+        }}
         cameras={cameras}
         initialData={
           bookmarkModalCamera
@@ -1204,6 +1251,7 @@ export default function VMSDashboardPage() {
         }
         onSuccess={() => {
           setBookmarkModalOpen(false);
+          setBookmarkModalCamera(null);
         }}
       />
 
@@ -1287,29 +1335,6 @@ export default function VMSDashboardPage() {
         </div>
       )}
 
-      {/* Milestone Live Bookmark Modal */}
-      <BookmarkModal
-        isOpen={bookmarkModalOpen}
-        onClose={() => {
-          setBookmarkModalOpen(false);
-          setBookmarkModalCamera(null);
-        }}
-        cameras={cameras}
-        initialData={
-          bookmarkModalCamera
-            ? {
-                camera_id: bookmarkModalCamera.id,
-                time_triggered: bookmarkModalTrigger,
-                time_begin: new Date(bookmarkModalTrigger.getTime() - 15000),
-                time_end: new Date(bookmarkModalTrigger.getTime() + 15000),
-              }
-            : undefined
-        }
-        onSuccess={() => {
-          setBookmarkModalOpen(false);
-          setBookmarkModalCamera(null);
-        }}
-      />
 
       <style>{`
         @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }

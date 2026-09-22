@@ -232,8 +232,9 @@ function AccessEventDetailModal({
   if (!isOpen || !event) return null;
 
   const isGranted = event.result === "GRANTED";
-  const isDenied = event.result === "DENIED" || event.result === "REJECTED";
-  const isUnregistered = event.result === "UNREGISTERED";
+const isDenied = event.result === "DENIED";
+
+const isUnregistered = false;
   const statusColor = isGranted ? "#10b981" : isDenied ? "#ef4444" : "#94a3b8";
 
   // NOTE: deliberately does NOT fall back to event.profilePictureUrl — the backend

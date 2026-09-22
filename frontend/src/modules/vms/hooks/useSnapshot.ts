@@ -31,6 +31,8 @@ export interface SnapshotResult {
 export interface UseSnapshotReturn {
   /** Trigger a snapshot capture */
   capture: (cameraId: string, cameraName?: string) => Promise<void>;
+  /** Set a direct snapshot result (e.g. captured from video canvas) */
+  setDirectSnapshot: (snapshot: SnapshotResult) => void;
   /** The captured snapshot result (null until captured) */
   snapshot: SnapshotResult | null;
   /** Whether a capture is in progress */
@@ -47,7 +49,7 @@ export interface UseSnapshotReturn {
  */
 function resolveApiUrl(path: string): string {
   if (!path) return path;
-  if (path.startsWith('http://') || path.startsWith('https://')) return path;
+  if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('data:')) return path;
 
   const configuredBase = (import.meta as any).env?.VITE_API_BASE_URL as string | undefined;
   const base = configuredBase && configuredBase.trim().length > 0
@@ -57,11 +59,50 @@ function resolveApiUrl(path: string): string {
   return `${base}${path.startsWith('/') ? '' : '/'}${path}`;
 }
 
+/**
+ * Capture frame from an active HTML5 video element via HTML Canvas.
+ * Returns a high-res JPEG data URL or null if video is not ready.
+ */
+export function captureFrameFromVideo(
+  video: HTMLVideoElement,
+  cameraName?: string,
+  cameraId?: string,
+  timestamp?: Date,
+): SnapshotResult | null {
+  if (!video || video.readyState < 2) return null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth || video.clientWidth || 1280;
+    canvas.height = video.videoHeight || video.clientHeight || 720;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
+    return {
+      url: dataUrl,
+      cameraId: cameraId || '',
+      cameraName: cameraName || 'Camera',
+      capturedAt: (timestamp || new Date()).toISOString(),
+      format: 'jpeg',
+    };
+  } catch (err) {
+    console.warn('[Snapshot] Canvas capture failed:', err);
+    return null;
+  }
+}
+
 export function useSnapshot(): UseSnapshotReturn {
   const [snapshot, setSnapshot] = useState<SnapshotResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef(false);
+
+  const setDirectSnapshot = useCallback((result: SnapshotResult) => {
+    abortRef.current = false;
+    setError(null);
+    setLoading(false);
+    setSnapshot(result);
+  }, []);
 
   const capture = useCallback(async (cameraId: string, cameraName?: string) => {
     if (loading) return; // Prevent duplicate requests
@@ -72,24 +113,37 @@ export function useSnapshot(): UseSnapshotReturn {
     abortRef.current = false;
 
     try {
-      const { data } = await vmsSnapshot(cameraId, 'url');
+      let data: any = null;
+      try {
+        const res = await vmsSnapshot(cameraId, 'base64');
+        data = res.data;
+      } catch {
+        const res = await vmsSnapshot(cameraId, 'url');
+        data = res.data;
+      }
 
       if (abortRef.current) return;
 
-      const snapshotUrl = data.snapshot_url;
+      let snapshotUrl = '';
+      if (data?.base64) {
+        const format = data.format || 'jpeg';
+        snapshotUrl = data.base64.startsWith('data:')
+          ? data.base64
+          : `data:image/${format};base64,${data.base64}`;
+      } else if (data?.snapshot_url) {
+        snapshotUrl = resolveApiUrl(data.snapshot_url);
+      }
+
       if (!snapshotUrl) {
         throw new Error('No snapshot URL returned from server');
       }
 
-      // Resolve relative URL to absolute
-      const absoluteUrl = resolveApiUrl(snapshotUrl);
-
       setSnapshot({
-        url: absoluteUrl,
+        url: snapshotUrl,
         cameraId,
         cameraName,
-        capturedAt: data.captured_at,
-        format: data.format || 'jpeg',
+        capturedAt: data?.captured_at || new Date().toISOString(),
+        format: data?.format || 'jpeg',
       });
     } catch (err: unknown) {
       if (abortRef.current) return;
@@ -121,7 +175,7 @@ export function useSnapshot(): UseSnapshotReturn {
     setLoading(false);
   }, []);
 
-  return { capture, snapshot, loading, error, reset };
+  return { capture, setDirectSnapshot, snapshot, loading, error, reset };
 }
 
 /**
@@ -152,6 +206,16 @@ export function generateSnapshotFilename(
  * Trigger a file download from a URL.
  */
 export async function downloadSnapshot(url: string, filename: string): Promise<void> {
+  if (url.startsWith('data:')) {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    return;
+  }
+
   const response = await fetch(url, { credentials: 'include' });
   if (!response.ok) throw new Error(`Download failed: ${response.status}`);
 

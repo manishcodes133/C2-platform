@@ -80,8 +80,8 @@ interface MapClickHandlerProps {
 //=======================================================
  
 interface MapUpdaterProps {
-  latitude: string | null;
-  longitude: string | null;
+ latitude: string | number | null;
+  longitude: string | number | null;
 }
  
 //=======================================================
@@ -89,12 +89,12 @@ interface MapUpdaterProps {
 //=======================================================
  
 interface LocationPickerProps {
-  latitude: string | null;
- 
-  longitude: string | null;
- 
+  latitude: string | number | null;
+
+  longitude: string | number | null;
+
   theme: any;
- 
+
   onLocationChange: (
     lat: number | null,
     lng: number | null
