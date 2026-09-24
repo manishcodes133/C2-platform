@@ -6,7 +6,7 @@ from sqlalchemy import select
 from app.database import AsyncSessionLocal
 from app.models import ElectricFenceProfile, ElectricFenceStatus
 
-POLL_INTERVAL_SECONDS = 5
+POLL_INTERVAL_SECONDS = 1
 
 FIELD_MAP = {
     "VRet": "vret", "VOut": "vout", "SV": "sv", "BTV": "btv",
@@ -29,7 +29,7 @@ async def _poll_one(profile: ElectricFenceProfile, db) -> dict | None:
     if not is_mock:
         url = f"http://{profile.ip_address}/ftstatus.xml"
         try:
-            async with httpx.AsyncClient(timeout=3.0) as client:
+            async with httpx.AsyncClient(timeout=0.5) as client:
                 response = await client.get(url)
                 response.raise_for_status()
                 root = ET.fromstring(response.text)
@@ -116,6 +116,20 @@ async def _poll_one(profile: ElectricFenceProfile, db) -> dict | None:
         "vout": vout_val,
         "vret": vret_val,
     }
+
+
+async def poll_single_fence_now(profile: ElectricFenceProfile, db) -> dict | None:
+    values = await _poll_one(profile, db)
+    if values is not None:
+        existing = await db.get(ElectricFenceStatus, profile.asset_id)
+        if existing is None:
+            existing = ElectricFenceStatus(asset_id=profile.asset_id)
+            db.add(existing)
+        for key, val in values.items():
+            setattr(existing, key, val)
+        existing.raw_payload = values
+        await db.commit()
+    return values
 
 
 async def poll_all_fences_once() -> None:
