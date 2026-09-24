@@ -98,6 +98,9 @@ export default function ZoneRenderer({ config, debugOptions, highlightedPathId }
             <Polyline
               key={path.id}
               positions={positions}
+              color={baseColor}
+              weight={weight}
+              opacity={opacity}
               pathOptions={{
                 color: baseColor,
                 weight,
