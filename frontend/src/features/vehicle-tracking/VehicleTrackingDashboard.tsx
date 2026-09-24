@@ -267,7 +267,7 @@ function VehicleEmptyOverlay({ message, theme }: { message?: string; theme: any 
       zIndex: 1000,
       pointerEvents: "none",
     }}>
-      <div style={{
+      {/* <div style={{
         background: `${theme.colors.surface}E6`,
         border: `1px solid ${theme.colors.border}`,
         borderRadius: theme.radius.md,
@@ -285,7 +285,7 @@ function VehicleEmptyOverlay({ message, theme }: { message?: string; theme: any 
         <span style={{ fontSize: 11, color: theme.colors.textMuted }}>
           Vehicle locations will appear here once they become available
         </span>
-      </div>
+      </div> */}
     </div>
   );
 }

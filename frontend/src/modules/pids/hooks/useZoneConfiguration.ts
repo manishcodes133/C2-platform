@@ -11,17 +11,14 @@ export function useZoneConfiguration(assetIds: string[]) {
 
   const fetchConfig = useCallback(async () => {
     const ids: string[] = JSON.parse(assetKey);
-    if (ids.length === 0) {
-        setConfig(null);
-        setIsLoading(false);
-        return;
-    }
+    const idsToFetch = ids.length > 0 ? ids : null;
     
     setIsLoading(true);
     try {
-      const response = await pidsMapConfig(ids);
+      const response = await pidsMapConfig(idsToFetch);
       setConfig(response.data);
       setError(null);
+
     } catch (err: any) {
       setError(err);
       setConfig(null);

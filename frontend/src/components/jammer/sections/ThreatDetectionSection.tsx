@@ -10,14 +10,52 @@ interface TrackedThreat extends ThreatBlip {
   type: string; speed: number; heading: number; distance: number; locked: boolean;
 }
 
+
 function genThreats(tick: number): TrackedThreat[] {
   return [
-    { id: "TGT-001", angle: (tick * 12 + 30)  % 360, distance: 0.45, threat_level: "CRITICAL", type: "FPV DRONE",    speed: 85,  heading: 220, locked: true  },
-    { id: "TGT-002", angle: (tick * 8  + 120) % 360, distance: 0.65, threat_level: "HIGH",     type: "QUAD DRONE",   speed: 42,  heading: 135, locked: false },
-    { id: "TGT-003", angle: (tick * 5  + 200) % 360, distance: 0.78, threat_level: "MEDIUM",   type: "FIXED WING",   speed: 120, heading: 310, locked: false },
-    { id: "TGT-004", angle: (tick * 3  + 280) % 360, distance: 0.88, threat_level: "LOW",      type: "RF EMITTER",   speed: 0,   heading: 0,   locked: false },
+    {
+      id: "TGT-001",
+      angle: (tick * 12 + 30) % 360,
+      distance: 0.45,
+      threat_level: "CRITICAL",
+      type: "FPV DRONE",
+      speed: 85,
+      heading: 220,
+      locked: true,
+    },
+    {
+      id: "TGT-002",
+      angle: (tick * 8 + 120) % 360,
+      distance: 0.65,
+      threat_level: "HIGH",
+      type: "QUAD DRONE",
+      speed: 42,
+      heading: 135,
+      locked: false,
+    },
+    {
+      id: "TGT-003",
+      angle: (tick * 5 + 200) % 360,
+      distance: 0.78,
+      threat_level: "MEDIUM",
+      type: "FIXED WING",
+      speed: 120,
+      heading: 310,
+      locked: false,
+    },
+    {
+      id: "TGT-004",
+      angle: (tick * 3 + 280) % 360,
+      distance: 0.88,
+      threat_level: "LOW",
+      type: "RF EMITTER",
+      speed: 0,
+      heading: 0,
+      locked: false,
+    },
   ];
 }
+
 
 function Panel({ children, title, accent, style }: {
   children: React.ReactNode; title: string; accent?: string; style?: React.CSSProperties;
@@ -166,9 +204,33 @@ export default function ThreatDetectionSection({ telemetry }: { telemetry: Jamme
     return () => clearInterval(id);
   }, [telemetry, locked]);
 
-  const THREAT_C: Record<string, string> = { LOW: t.green, MEDIUM: t.orange, HIGH: t.red, CRITICAL: "#ff00ff" };
-  const critCount = threats.filter(th => th.threat_level === "CRITICAL").length;
-  const highCount = threats.filter(th => th.threat_level === "HIGH").length;
+ const THREAT_C: Record<string, string> = {
+  LOW: t.green,
+  MEDIUM: t.orange,
+  HIGH: t.red,
+  CRITICAL: "#ff00ff",
+};
+
+const critCount = threats.filter(
+  (th) => th.threat_level === "CRITICAL"
+).length;
+
+const highCount = threats.filter(
+  (th) => th.threat_level === "HIGH"
+).length;
+
+
+
+type TrackedThreat = {
+  id: string;
+  angle: number;
+  distance: number;
+  threat_level: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  type: string;
+  speed: number;
+  heading: number;
+  locked: boolean;
+};
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8, height: "100%", overflowY: "auto" }}>

@@ -113,24 +113,37 @@ export function useSnapshot(): UseSnapshotReturn {
     abortRef.current = false;
 
     try {
-      const { data } = await vmsSnapshot(cameraId, 'url');
+      let data: any = null;
+      try {
+        const res = await vmsSnapshot(cameraId, 'base64');
+        data = res.data;
+      } catch {
+        const res = await vmsSnapshot(cameraId, 'url');
+        data = res.data;
+      }
 
       if (abortRef.current) return;
 
-      const snapshotUrl = data.snapshot_url;
+      let snapshotUrl = '';
+      if (data?.base64) {
+        const format = data.format || 'jpeg';
+        snapshotUrl = data.base64.startsWith('data:')
+          ? data.base64
+          : `data:image/${format};base64,${data.base64}`;
+      } else if (data?.snapshot_url) {
+        snapshotUrl = resolveApiUrl(data.snapshot_url);
+      }
+
       if (!snapshotUrl) {
         throw new Error('No snapshot URL returned from server');
       }
 
-      // Resolve relative URL to absolute
-      const absoluteUrl = resolveApiUrl(snapshotUrl);
-
       setSnapshot({
-        url: absoluteUrl,
+        url: snapshotUrl,
         cameraId,
         cameraName,
-        capturedAt: data.captured_at,
-        format: data.format || 'jpeg',
+        capturedAt: data?.captured_at || new Date().toISOString(),
+        format: data?.format || 'jpeg',
       });
     } catch (err: unknown) {
       if (abortRef.current) return;

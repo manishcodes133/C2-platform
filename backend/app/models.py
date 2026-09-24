@@ -1154,7 +1154,8 @@ class VMSCamera(Base):
     """
     __tablename__ = "vms_cameras"
     __table_args__ = (
-        UniqueConstraint("provider", "provider_camera_id", name="uq_vms_camera_provider_id"),
+        UniqueConstraint("vms_config_id", "provider_camera_id", name="uq_vms_camera_config_provider_id"),
+        Index("ix_vms_cameras_vms_config_id", "vms_config_id"),
         Index("ix_vms_cameras_provider", "provider"),
         Index("ix_vms_cameras_status", "status"),
         Index("ix_vms_cameras_is_selected", "is_selected"),
@@ -1162,6 +1163,12 @@ class VMSCamera(Base):
     )
     
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+    vms_config_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("vms_configurations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
     asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id",ondelete="CASCADE"), nullable=False, unique=True)
 
@@ -1214,6 +1221,7 @@ class VMSCamera(Base):
     is_connected = Column(Boolean, default=False)
     
     # Relationships
+    vms_config = relationship("VMSConfiguration", back_populates="cameras")
     group = relationship("VMSCameraGroup", back_populates="cameras")
     events = relationship("VMSCameraEvent", back_populates="camera", cascade="all, delete-orphan")
     snapshots = relationship("VMSSnapshot", back_populates="camera", cascade="all, delete-orphan")
@@ -1330,6 +1338,9 @@ class VMSConfiguration(Base):
     # Cached provider metadata
     camera_count = Column(Integer, nullable=True)
     server_version = Column(String(100), nullable=True)
+    
+    # Relationships
+    cameras = relationship("VMSCamera", back_populates="vms_config")
     
     def __repr__(self):
         return f"<VMSConfiguration(id={self.id}, name={self.name}, provider={self.provider}, is_default={self.is_default})>"

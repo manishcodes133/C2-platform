@@ -7,6 +7,7 @@ Bridges providers with database persistence.
 
 import json
 import logging
+import uuid
 from datetime import datetime, timezone
 from sqlite3 import IntegrityError
 from typing import Optional
@@ -94,6 +95,7 @@ class CameraService:
         group_id: Optional[UUID] = None,
         status: Optional[str] = None,
         provider: Optional[str] = None,
+        config_id: Optional[UUID] = None,
         is_selected: Optional[bool] = None,
     ) -> list[CameraWithGroup]:
         """
@@ -106,7 +108,9 @@ class CameraService:
             query = query.where(VMSCamera.group_id == group_id)
         if status:
             query = query.where(VMSCamera.status == status)
-        if provider:
+        if config_id:
+            query = query.where(VMSCamera.vms_config_id == config_id)
+        elif provider:
             query = query.where(VMSCamera.provider == provider)
         if is_selected is not None:
             query = query.where(VMSCamera.is_selected.is_(is_selected))
@@ -157,37 +161,50 @@ class CameraService:
         page_size = max(1, min(page_size, 500))
         offset = (page - 1) * page_size
 
-        # Determine scope_key for Redis lookup
-        scope_key = str(config_id) if config_id else None
-        
-        # If no config_id but provider is provided, look up the default config for that provider
-        if not scope_key and provider:
+        # Determine scope keys for Redis lookup
+        scope_keys = []
+        if config_id:
+            scope_keys = [str(config_id)]
+        elif provider:
             try:
                 result = await self.db.execute(
                     select(VMSConfiguration).where(
                         VMSConfiguration.provider == provider.lower(),
-                        VMSConfiguration.is_default.is_(True),
-                        VMSConfiguration.is_enabled.is_(True),
-                    )
+                    ).order_by(VMSConfiguration.created_at.asc())
                 )
-                config = result.scalar_one_or_none()
-                if config:
-                    scope_key = str(config.id)
-                    logger.debug("Resolved provider '%s' to config_id: %s", provider, scope_key)
-                else:
-                    logger.debug("No default config found for provider: %s", provider)
-                    scope_key = provider  # Fallback to provider name
+                configs = result.scalars().all()
+                if configs:
+                    scope_keys = [str(c.id) for c in configs]
+                scope_keys.append(provider.lower())
             except Exception as exc:
-                logger.warning("Failed to resolve provider to config_id: %s", exc)
-                scope_key = provider  # Fallback to provider name
-        
-        # Final fallback
-        if not scope_key:
-            scope_key = "default"
-        cameras = await self._get_catalog_from_redis(scope_key)
+                logger.warning("Failed to resolve provider to config_ids: %s", exc)
+                scope_keys = [provider.lower()]
+        else:
+            try:
+                result = await self.db.execute(
+                    select(VMSConfiguration).order_by(VMSConfiguration.created_at.asc())
+                )
+                configs = result.scalars().all()
+                scope_keys = [str(c.id) for c in configs]
+            except Exception as exc:
+                logger.warning("Failed to query configs: %s", exc)
 
-        if cameras is None:
-            # Redis unavailable, return empty
+        all_cameras = []
+        for sk in scope_keys:
+            cat = await self._get_catalog_from_redis(sk)
+            if cat:
+                all_cameras.extend(cat)
+
+        if not all_cameras and not scope_keys:
+            # Fallback
+            cat = await self._get_catalog_from_redis("default")
+            if cat:
+                all_cameras.extend(cat)
+
+        cameras = all_cameras
+
+        if not cameras:
+            # Redis unavailable or empty, return empty
             return {
                 "items": [],
                 "total": 0,
@@ -199,36 +216,43 @@ class CameraService:
         # Build map of selected provider_camera_id -> VMSCamera DB record
         managed_map = {}
         try:
-            prov_name = provider.lower() if provider else (cameras[0].get("provider", "").lower() if cameras else "")
-            if not prov_name and config_id:
-                cfg_result = await self.db.execute(select(VMSConfiguration).where(VMSConfiguration.id == config_id))
-                cfg = cfg_result.scalar_one_or_none()
-                if cfg:
-                    prov_name = cfg.provider.lower()
-
+            prov_name = provider.lower() if provider else ""
             db_filter = []
-            if prov_name:
+            if config_id:
+                db_filter.append(
+                    or_(
+                        VMSCamera.vms_config_id == config_id,
+                        (VMSCamera.vms_config_id.is_(None) & (VMSCamera.provider == prov_name)) if prov_name else VMSCamera.vms_config_id == config_id,
+                    )
+                )
+            elif prov_name:
                 db_filter.append(VMSCamera.provider == prov_name)
 
             query = select(VMSCamera).where(*db_filter) if db_filter else select(VMSCamera)
             result = await self.db.execute(query)
-            # Not filtered by is_selected: a deselected camera can still carry an
-            # admin-saved location (via "Edit Location"), and the catalog needs
-            # both its selection state and its location regardless of that state.
-            managed_map = {cam.provider_camera_id: cam for cam in result.scalars().all()}
+            for cam in result.scalars().all():
+                if cam.vms_config_id:
+                    managed_map[(str(cam.vms_config_id), str(cam.provider_camera_id))] = cam
+                managed_map[str(cam.provider_camera_id)] = cam
         except Exception as exc:
             logger.warning("Failed to load managed cameras for catalog enrichment: %s", exc)
 
-        # Enrich ALL cameras in catalog with DB selection state, database UUID,
-        # and — when the admin has saved one via "Edit Location" — the DB
-        # location, which overrides the (often unset/0,0) provider-reported one
-        # cached in Redis from the last "Sync Cameras".
+        # Enrich ALL cameras in catalog with DB selection state, database UUID, and location
         for cam in cameras:
+            cam_cfg_id = str(cam.get("vms_config_id") or cam.get("config_id") or "")
             prov_cam_id = str(cam.get("provider_camera_id") or cam.get("id") or "")
-            db_cam = managed_map.get(prov_cam_id)
+            db_cam = None
+            if cam_cfg_id:
+                db_cam = managed_map.get((cam_cfg_id, prov_cam_id))
+            else:
+                db_cam = managed_map.get(prov_cam_id)
+
             if db_cam:
                 cam["is_selected"] = db_cam.is_selected
                 cam["id"] = str(db_cam.id)  # Overwrite with DB UUID so deselect calls work
+                if db_cam.vms_config_id:
+                    cam["vms_config_id"] = str(db_cam.vms_config_id)
+                    cam["config_id"] = str(db_cam.vms_config_id)
                 if db_cam.lat is not None and db_cam.lon is not None:
                     cam["lat"] = db_cam.lat
                     cam["lon"] = db_cam.lon
@@ -303,58 +327,63 @@ class CameraService:
 
     async def get_catalog_counts(self, provider: Optional[str] = None, config_id: Optional[UUID] = None) -> dict:
         # 1. Get managed counts from DB
-        provider_filter = [VMSCamera.provider == provider] if provider else []
+        db_filter = []
+        if config_id:
+            db_filter.append(VMSCamera.vms_config_id == config_id)
+        elif provider:
+            db_filter.append(VMSCamera.provider == provider.lower())
+
         managed_count_result = await self.db.execute(
             select(func.count(VMSCamera.id)).where(
-                *provider_filter,
+                *db_filter,
                 VMSCamera.is_selected.is_(True),
             )
         )
         managed_cameras = int(managed_count_result.scalar() or 0)
 
-        # 2. Get provider cameras count
+        # 2. Get provider cameras count from Redis
         provider_cameras = 0
-        scope_key = None
-
         if config_id:
-            scope_key = str(config_id)
+            catalog = await self._get_catalog_from_redis(str(config_id))
+            if catalog is not None:
+                provider_cameras = len(catalog)
         elif provider:
             try:
                 result = await self.db.execute(
                     select(VMSConfiguration).where(
                         VMSConfiguration.provider == provider.lower(),
-                        VMSConfiguration.is_enabled.is_(True),
-                    ).order_by(VMSConfiguration.is_default.desc())
+                    ).order_by(VMSConfiguration.created_at.asc())
                 )
-                config = result.scalars().first()
-                if config:
-                    scope_key = str(config.id)
-                else:
-                    scope_key = provider
+                configs = result.scalars().all()
+                if configs:
+                    for cfg in configs:
+                        cat = await self._get_catalog_from_redis(str(cfg.id))
+                        if cat is not None:
+                            provider_cameras += len(cat)
+                cat = await self._get_catalog_from_redis(provider.lower())
+                if cat is not None and not configs:
+                    provider_cameras += len(cat)
             except Exception:
-                scope_key = provider
-
-        if scope_key:
-            catalog = await self._get_catalog_from_redis(scope_key)
-            if catalog is not None:
-                provider_cameras = len(catalog)
-        elif not provider:
+                cat = await self._get_catalog_from_redis(provider.lower())
+                if cat is not None:
+                    provider_cameras += len(cat)
+        else:
             try:
                 result = await self.db.execute(
-                    select(VMSConfiguration).where(VMSConfiguration.is_enabled.is_(True))
+                    select(VMSConfiguration).order_by(VMSConfiguration.created_at.asc())
                 )
                 configs = result.scalars().all()
                 for cfg in configs:
-                    catalog = await self._get_catalog_from_redis(str(cfg.id))
-                    if catalog is not None:
-                        provider_cameras += len(catalog)
+                    cat = await self._get_catalog_from_redis(str(cfg.id))
+                    if cat is not None:
+                        provider_cameras += len(cat)
             except Exception:
                 pass
         
         # Fallback to DB total if catalog is empty / Redis unavailable
         if provider_cameras == 0:
             provider_count_result = await self.db.execute(
-                select(func.count(VMSCamera.id)).where(*provider_filter)
+                select(func.count(VMSCamera.id)).where(*db_filter)
             )
             provider_cameras = int(provider_count_result.scalar() or 0)
 
@@ -537,6 +566,13 @@ class CameraService:
         """
         Select a camera from Redis catalog and create managed DB row.
 
+        Guarantees:
+        1. Camera is linked to exact VMS configuration via vms_config_id.
+        2. Corresponding Asset record is created/linked.
+        3. Selecting an already-selected camera is idempotent and does NOT duplicate records.
+        4. Multiple configurations of the same provider type with identical provider_camera_id
+           do not collide.
+
         Args:
             config_id: VMS Configuration ID (scopes catalog lookup)
             provider_camera_id: Camera ID from provider
@@ -546,9 +582,8 @@ class CameraService:
             CameraWithGroup if created/already selected, None if validation fails
 
         Raises:
-            ValueError: If config not found or provider mismatch
+            ValueError: If config not found or camera not found in catalog
         """
-
         try:
             # =========================================================
             # 1. Validate configuration exists and get provider
@@ -558,45 +593,47 @@ class CameraService:
                     VMSConfiguration.id == config_id
                 )
             )
-
             config = config_result.scalar_one_or_none()
-
             if not config:
-                raise ValueError(
-                    f"Configuration not found: {config_id}"
-                )
+                raise ValueError(f"Configuration not found: {config_id}")
 
             provider_name = config.provider
 
             # =========================================================
-            # 2. Check if camera already exists in DB
+            # 2. Check if camera already exists in DB for this config
             # =========================================================
-            existing = await self.get_camera_by_provider_id(
-                provider_name,
-                provider_camera_id,
+            existing = await self.get_camera_by_config_and_provider_id(
+                config_id=config_id,
+                provider_camera_id=provider_camera_id,
             )
+
+            # Fallback for legacy unlinked records (vms_config_id is NULL)
+            if not existing:
+                res_legacy = await self.db.execute(
+                    select(VMSCamera).where(
+                        VMSCamera.provider == provider_name,
+                        VMSCamera.provider_camera_id == provider_camera_id,
+                        VMSCamera.vms_config_id.is_(None),
+                    )
+                )
+                legacy_check = res_legacy.scalars().first()
+                if legacy_check:
+                    existing = legacy_check
+                    existing.vms_config_id = config.id
 
             if existing:
                 # -----------------------------------------------------
-                # Existing camera does not have an Asset
-                # Create one and link it
+                # Ensure Asset is created and linked
                 # -----------------------------------------------------
                 if existing.asset_id is None:
-
                     asset = Asset(
-                        name=existing.name
-                        or f"Camera {provider_camera_id}",
+                        name=existing.name or f"Camera {provider_camera_id}",
                         type="CAMERA",
                         status="ACTIVE",
                     )
-
                     self.db.add(asset)
-
-                    # Generate asset.id
                     await self.db.flush()
-
                     existing.asset_id = asset.id
-
                     logger.info(
                         "Created Asset %s for existing camera %s/%s",
                         asset.id,
@@ -610,24 +647,24 @@ class CameraService:
                 if not existing.is_selected:
                     existing.is_selected = True
 
-                existing.updated_at = datetime.now(timezone.utc)
+                if existing.vms_config_id is None:
+                    existing.vms_config_id = config.id
 
+                existing.updated_at = datetime.now(timezone.utc)
                 await self.db.commit()
                 await self.db.refresh(existing)
 
                 logger.info(
-                    "Camera marked selected: %s/%s",
+                    "Camera marked selected: %s/%s (config=%s)",
                     provider_name,
                     provider_camera_id,
+                    config_id,
                 )
 
                 # -----------------------------------------------------
                 # Register/reconcile MediaMTX
                 # -----------------------------------------------------
-                await self._reconcile_selected_camera(
-                    existing.id
-                )
-
+                await self._reconcile_selected_camera(existing.id)
                 return await self.get_camera(existing.id)
 
             # =========================================================
@@ -635,18 +672,10 @@ class CameraService:
             #    Fetch from Redis catalog scoped by config_id
             # =========================================================
             if camera_data is None:
-
                 scope_key = str(config_id)
-
-                catalog = await self._get_catalog_from_redis(
-                    scope_key
-                )
-
+                catalog = await self._get_catalog_from_redis(scope_key)
                 if not catalog:
-                    logger.warning(
-                        "Catalog not found in Redis: %s",
-                        scope_key,
-                    )
+                    logger.warning("Catalog not found in Redis: %s", scope_key)
                     return None
 
                 # Find camera in catalog
@@ -654,33 +683,24 @@ class CameraService:
                     (
                         c
                         for c in catalog
-                        if str(
-                            c.get("id")
-                            or c.get("provider_camera_id")
-                        ) == provider_camera_id
+                        if str(c.get("id") or c.get("provider_camera_id")) == provider_camera_id
                     ),
                     None,
                 )
 
                 if not camera_data:
-                    raise ValueError(
-                        f"Camera not found in catalog: "
-                        f"{provider_camera_id}"
-                    )
+                    raise ValueError(f"Camera not found in catalog: {provider_camera_id}")
 
             # =========================================================
             # 4. Create / get camera group
             # =========================================================
             group_id = None
-
             group_name = camera_data.get("group_name")
-
             if group_name:
                 group = await self.get_or_create_group(
                     name=group_name,
                     location=camera_data.get("location"),
                 )
-
                 group_id = group.id
 
             # =========================================================
@@ -696,103 +716,47 @@ class CameraService:
                 type="CAMERA",
                 status="ACTIVE",
             )
-
             self.db.add(asset)
-
-            # IMPORTANT:
-            # This causes SQLAlchemy to INSERT the Asset and generate
-            # asset.id before we create VMSCamera.
             await self.db.flush()
 
             # =========================================================
-            # 6. Create VMSCamera linked to Asset
+            # 6. Create VMSCamera linked to Asset and VMSConfiguration
             # =========================================================
             new_camera = VMSCamera(
+                id=uuid.uuid4(),
                 asset_id=asset.id,
-
+                vms_config_id=config.id,
                 provider=provider_name,
                 provider_camera_id=provider_camera_id,
-
                 name=camera_name,
-
                 group_id=group_id,
-
                 location=camera_data.get("location"),
-
-                is_ptz=camera_data.get(
-                    "ptz_capable",
-                    False,
-                ),
-
-                is_recording=camera_data.get(
-                    "recording",
-                    False,
-                ),
-
-                has_audio=camera_data.get(
-                    "has_audio",
-                    False,
-                ),
-
-                status=camera_data.get(
-                    "status",
-                    "unknown",
-                ),
-
+                is_ptz=camera_data.get("ptz_capable", False),
+                is_recording=camera_data.get("recording", False),
+                has_audio=camera_data.get("has_audio", False),
+                status=camera_data.get("status", "unknown"),
                 is_selected=True,
-
-                stream_url=camera_data.get(
-                    "stream_url"
-                ),
-
-                stream_url_secondary=camera_data.get(
-                    "stream_url_secondary"
-                ),
-
-                resolution=camera_data.get(
-                    "resolution"
-                ),
-
-                codec=camera_data.get(
-                    "codec"
-                ),
-
-                fps=camera_data.get(
-                    "fps"
-                ),
-
-                lat=camera_data.get(
-                    "lat"
-                ),
-
-                lon=camera_data.get(
-                    "lon"
-                ),
-
-                is_connected=camera_data.get(
-                    "is_connected",
-                    False,
-                ),
-
+                stream_url=camera_data.get("stream_url"),
+                stream_url_secondary=camera_data.get("stream_url_secondary"),
+                resolution=camera_data.get("resolution"),
+                codec=camera_data.get("codec"),
+                fps=camera_data.get("fps"),
+                lat=camera_data.get("lat"),
+                lon=camera_data.get("lon"),
+                is_connected=camera_data.get("is_connected", False),
                 extra_data=camera_data,
-
-                last_seen=datetime.now(
-                    timezone.utc
-                ),
+                last_seen=datetime.now(timezone.utc),
             )
-
             self.db.add(new_camera)
 
             # =========================================================
             # 7. Commit Asset + VMSCamera together
             # =========================================================
             await self.db.commit()
-
             await self.db.refresh(new_camera)
 
             logger.info(
-                "Camera created from catalog: "
-                "%s/%s (config=%s, asset=%s)",
+                "Camera created from catalog: %s/%s (config=%s, asset=%s)",
                 provider_name,
                 provider_camera_id,
                 config_id,
@@ -802,68 +766,153 @@ class CameraService:
             # =========================================================
             # 8. Register with MediaMTX
             # =========================================================
-            await self._reconcile_selected_camera(
-                new_camera.id
-            )
+            await self._reconcile_selected_camera(new_camera.id)
 
             # =========================================================
             # 9. Return complete camera
             # =========================================================
-            return await self.get_camera(
-                new_camera.id
-            )
+            return await self.get_camera(new_camera.id)
 
         except IntegrityError:
             await self.db.rollback()
-
             logger.exception(
-                "Database integrity error while selecting "
-                "camera %s/%s",
+                "Database integrity error while selecting camera %s/%s",
                 provider_name if "provider_name" in locals() else "unknown",
                 provider_camera_id,
             )
-
             raise
 
         except Exception:
             await self.db.rollback()
-
-            logger.exception(
-                "Failed to select camera %s",
-                provider_camera_id,
-            )
-
+            logger.exception("Failed to select camera %s", provider_camera_id)
             raise
 
-    async def reconcile_mediamtx(self, provider: Optional[str] = None) -> dict:
+    async def reconcile_mediamtx(
+        self,
+        config_id: Optional[UUID] = None,
+        provider: Optional[str] = None,
+    ) -> dict:
         """Converge MediaMTX paths to the current DB managed-camera state."""
-        provider_filter = [VMSCamera.provider == provider] if provider else []
+        from .mediamtx_manager import sanitize_stream_url
+
+        filters = []
+        if config_id is not None:
+            filters.append(VMSCamera.vms_config_id == config_id)
+        elif provider is not None:
+            filters.append(VMSCamera.provider == provider)
 
         selected_result = await self.db.execute(
-            select(VMSCamera).where(
-                *provider_filter,
+            select(VMSCamera)
+            .options(selectinload(VMSCamera.vms_config))
+            .where(
+                *filters,
                 VMSCamera.is_selected.is_(True),
-                VMSCamera.status != "inactive",
-                VMSCamera.stream_url.isnot(None),
             )
         )
         selected_cameras = selected_result.scalars().all()
 
-        register_payload = [
-            {"id": str(cam.id), "stream_url": cam.stream_url}
-            for cam in selected_cameras
-            if cam.stream_url
-        ]
+        logger.info(
+            "reconcile_mediamtx: found %d selected cameras (config_id=%s, provider=%s): %s",
+            len(selected_cameras),
+            config_id,
+            provider,
+            [
+                {
+                    "id": str(cam.id),
+                    "name": cam.name,
+                    "provider": cam.provider,
+                    "provider_camera_id": cam.provider_camera_id,
+                    "vms_config_id": str(cam.vms_config_id) if cam.vms_config_id else None,
+                    "status": cam.status,
+                    "has_stream_url": bool(cam.stream_url),
+                }
+                for cam in selected_cameras
+            ],
+        )
+
+        register_payload = []
+        db_dirty = False
+        for cam in selected_cameras:
+            stream_url = cam.stream_url
+            cfg = cam.vms_config
+            if not cfg and cam.vms_config_id:
+                cfg_res = await self.db.execute(select(VMSConfiguration).where(VMSConfiguration.id == cam.vms_config_id))
+                cfg = cfg_res.scalar_one_or_none()
+            if not cfg and cam.provider:
+                cfg_res = await self.db.execute(
+                    select(VMSConfiguration).where(
+                        VMSConfiguration.provider == cam.provider.lower(),
+                        VMSConfiguration.is_enabled.is_(True),
+                    ).order_by(VMSConfiguration.created_at.asc())
+                )
+                cfg = cfg_res.scalars().first()
+
+            if not stream_url and cam.provider == "i2v" and cfg:
+                rtsp_port = getattr(cfg, "rtsp_port", None) or 8801
+                rtsp_host = getattr(cfg, "rtsp_host", None) or cfg.host
+                stream_url = f"rtsp://{rtsp_host}:{rtsp_port}/{cam.provider_camera_id}"
+                cam.stream_url = stream_url
+                db_dirty = True
+
+            logger.info(
+                "reconcile_mediamtx: camera stream resolved: id=%s name=%s provider=%s/%s stream_url=%s",
+                cam.id,
+                cam.name,
+                cam.provider,
+                cam.provider_camera_id,
+                sanitize_stream_url(stream_url),
+            )
+
+            if not stream_url:
+                logger.warning(
+                    "reconcile_mediamtx: skipping camera %s (%s) - no stream URL available",
+                    cam.id,
+                    cam.name,
+                )
+                continue
+
+            item = {
+                "id": str(cam.id),
+                "provider": cam.provider,
+                "provider_camera_id": cam.provider_camera_id,
+                "stream_url": stream_url,
+            }
+            if cfg:
+                if cfg.username:
+                    item["username"] = cfg.username
+                if cfg.encrypted_password:
+                    try:
+                        from app.core.encryption import decrypt_password
+                        item["password"] = decrypt_password(cfg.encrypted_password)
+                    except Exception as exc:
+                        logger.warning("Failed to decrypt password for config %s: %s", cfg.id, exc)
+            if cam.extra_data:
+                if "resource_username" in cam.extra_data and "username" not in item:
+                    item["username"] = cam.extra_data["resource_username"]
+                if "resource_password" in cam.extra_data and "password" not in item:
+                    item["password"] = cam.extra_data["resource_password"]
+            register_payload.append(item)
+
+        if db_dirty:
+            try:
+                await self.db.commit()
+            except Exception as exc:
+                logger.warning("Failed to commit resolved stream_urls: %s", exc)
 
         mediamtx = get_mediamtx_manager()
         register_stats = await mediamtx.register_cameras(register_payload)
 
-        all_ids_result = await self.db.execute(
-            select(VMSCamera.id).where(*provider_filter)
-        )
-        scoped_ids = {str(row[0]) for row in all_ids_result.all()}
+        # Track valid active keys
         selected_ids = {str(cam.id) for cam in selected_cameras}
-        stale_ids = scoped_ids - selected_ids
+        selected_provider_ids = {str(cam.provider_camera_id) for cam in selected_cameras if cam.provider_camera_id}
+        valid_camera_keys = selected_ids | selected_provider_ids
+
+        all_ids_result = await self.db.execute(
+            select(VMSCamera.id, VMSCamera.provider_camera_id).where(*filters)
+        )
+        scoped_rows = all_ids_result.all()
+        scoped_keys = {str(r[0]) for r in scoped_rows} | {str(r[1]) for r in scoped_rows if r[1]}
+        stale_keys = scoped_keys - valid_camera_keys
 
         existing_paths = await mediamtx.list_paths()
         stale_paths = []
@@ -871,8 +920,12 @@ class CameraService:
             if not path.name.startswith("camera_"):
                 continue
             path_camera_id = path.name.replace("camera_", "", 1)
-            if path_camera_id in stale_ids:
-                stale_paths.append(path.name)
+            if filters:
+                if path_camera_id in stale_keys:
+                    stale_paths.append(path.name)
+            else:
+                if path_camera_id not in valid_camera_keys:
+                    stale_paths.append(path.name)
 
         removed = 0
         for path_name in stale_paths:
@@ -894,19 +947,84 @@ class CameraService:
         if not camera_ids:
             return
 
+        from .mediamtx_manager import sanitize_stream_url
+
         result = await self.db.execute(
-            select(VMSCamera).where(
+            select(VMSCamera)
+            .options(selectinload(VMSCamera.vms_config))
+            .where(
                 VMSCamera.id.in_(camera_ids),
                 VMSCamera.is_selected.is_(True),
-                VMSCamera.status != "inactive",
-                VMSCamera.stream_url.isnot(None),
             )
         )
         cameras = result.scalars().all()
         if not cameras:
             return
 
-        payload = [{"id": str(cam.id), "stream_url": cam.stream_url} for cam in cameras if cam.stream_url]
+        payload = []
+        db_dirty = False
+        for cam in cameras:
+            stream_url = cam.stream_url
+            cfg = cam.vms_config
+            if not cfg and cam.vms_config_id:
+                cfg_res = await self.db.execute(select(VMSConfiguration).where(VMSConfiguration.id == cam.vms_config_id))
+                cfg = cfg_res.scalar_one_or_none()
+            if not cfg and cam.provider:
+                cfg_res = await self.db.execute(
+                    select(VMSConfiguration).where(
+                        VMSConfiguration.provider == cam.provider.lower(),
+                        VMSConfiguration.is_enabled.is_(True),
+                    ).order_by(VMSConfiguration.created_at.asc())
+                )
+                cfg = cfg_res.scalars().first()
+
+            if not stream_url and cam.provider == "i2v" and cfg:
+                rtsp_port = getattr(cfg, "rtsp_port", None) or 8801
+                rtsp_host = getattr(cfg, "rtsp_host", None) or cfg.host
+                stream_url = f"rtsp://{rtsp_host}:{rtsp_port}/{cam.provider_camera_id}"
+                cam.stream_url = stream_url
+                db_dirty = True
+
+            logger.info(
+                "_reconcile_selected_cameras: camera stream resolved: id=%s name=%s provider=%s/%s stream_url=%s",
+                cam.id,
+                cam.name,
+                cam.provider,
+                cam.provider_camera_id,
+                sanitize_stream_url(stream_url),
+            )
+
+            if not stream_url:
+                continue
+
+            item = {
+                "id": str(cam.id),
+                "provider": cam.provider,
+                "provider_camera_id": cam.provider_camera_id,
+                "stream_url": stream_url,
+            }
+            if cfg:
+                if cfg.username:
+                    item["username"] = cfg.username
+                if cfg.encrypted_password:
+                    try:
+                        from app.core.encryption import decrypt_password
+                        item["password"] = decrypt_password(cfg.encrypted_password)
+                    except Exception as exc:
+                        logger.warning("Failed to decrypt password for config %s: %s", cfg.id, exc)
+            if cam.extra_data:
+                if "resource_username" in cam.extra_data and "username" not in item:
+                    item["username"] = cam.extra_data["resource_username"]
+                if "resource_password" in cam.extra_data and "password" not in item:
+                    item["password"] = cam.extra_data["resource_password"]
+            payload.append(item)
+
+        if db_dirty:
+            try:
+                await self.db.commit()
+            except Exception as exc:
+                logger.warning("Failed to commit resolved stream_urls: %s", exc)
+
         if not payload:
             return
         await get_mediamtx_manager().register_cameras(payload)
@@ -922,13 +1040,28 @@ class CameraService:
     async def get_camera_by_provider_id(
         self, 
         provider: str, 
-        provider_camera_id: str
+        provider_camera_id: str,
+        config_id: Optional[UUID] = None,
     ) -> Optional[VMSCamera]:
-        """Get camera by provider and provider's camera ID."""
+        """Get camera by provider and provider's camera ID, optionally scoped by config_id."""
+        filters = [VMSCamera.provider_camera_id == provider_camera_id]
+        if config_id is not None:
+            filters.append(VMSCamera.vms_config_id == config_id)
+        else:
+            filters.append(VMSCamera.provider == provider)
+        result = await self.db.execute(select(VMSCamera).where(*filters))
+        return result.scalars().first()
+
+    async def get_camera_by_config_and_provider_id(
+        self,
+        config_id: UUID,
+        provider_camera_id: str,
+    ) -> Optional[VMSCamera]:
+        """Look up camera by exact VMS configuration UUID and provider camera ID."""
         result = await self.db.execute(
             select(VMSCamera).where(
-                VMSCamera.provider == provider,
-                VMSCamera.provider_camera_id == provider_camera_id
+                VMSCamera.vms_config_id == config_id,
+                VMSCamera.provider_camera_id == provider_camera_id,
             )
         )
         return result.scalar_one_or_none()
@@ -984,7 +1117,7 @@ class CameraService:
         return True
     
     async def delete_camera(self, camera_id: UUID) -> bool:
-        """Delete a camera."""
+        """Delete a camera and unregister MediaMTX path."""
         result = await self.db.execute(
             select(VMSCamera).where(VMSCamera.id == camera_id)
         )
@@ -992,6 +1125,9 @@ class CameraService:
         
         if not camera:
             return False
+
+        # Clean up MediaMTX path before deleting DB record
+        await self._remove_camera_path(camera.id)
         
         await self.db.delete(camera)
         await self.db.commit()
@@ -1020,25 +1156,44 @@ class CameraService:
             "redis_stored": False,
         }
 
+        # Ensure every camera item in provider_cameras is well-formed with provider_camera_id and vms_config_id
+        for cam in provider_cameras:
+            if config_id:
+                cam["vms_config_id"] = str(config_id)
+                cam["config_id"] = str(config_id)
+            if "provider" not in cam or not cam["provider"]:
+                cam["provider"] = provider_name
+            if "provider_camera_id" not in cam and "id" in cam:
+                cam["provider_camera_id"] = str(cam["id"])
+            elif "id" not in cam and "provider_camera_id" in cam:
+                cam["id"] = str(cam["provider_camera_id"])
+
         # Store catalog in Redis (scoped by config_id)
-        await self._store_catalog_in_redis(config_id or provider_name, provider_cameras)
+        scope_key = str(config_id) if config_id else provider_name
+        await self._store_catalog_in_redis(scope_key, provider_cameras)
         stats["redis_stored"] = True
 
         # Build set of provider IDs for deactivation check
         provider_ids: set[str] = {
-            str(cam.get("id") or cam.get("provider_camera_id") or "")
+            str(cam.get("provider_camera_id") or cam.get("id") or "")
             for cam in provider_cameras
         }
         provider_ids.discard("")
 
         # Update existing selected cameras and mark removed as inactive
         try:
-            result = await self.db.execute(
-                select(VMSCamera).where(
-                    VMSCamera.provider == provider_name,
-                    VMSCamera.is_selected.is_(True),
+            db_filter = [VMSCamera.is_selected.is_(True)]
+            if config_id:
+                db_filter.append(
+                    or_(
+                        VMSCamera.vms_config_id == config_id,
+                        (VMSCamera.vms_config_id.is_(None) & (VMSCamera.provider == provider_name)),
+                    )
                 )
-            )
+            else:
+                db_filter.append(VMSCamera.provider == provider_name)
+
+            result = await self.db.execute(select(VMSCamera).where(*db_filter))
             selected_cameras = result.scalars().all()
 
             for cam in selected_cameras:
@@ -1049,6 +1204,8 @@ class CameraService:
                         None
                     )
                     if cam_data:
+                        if config_id and cam.vms_config_id is None:
+                            cam.vms_config_id = config_id
                         cam.status = cam_data.get("status", cam.status)
                         cam.is_recording = cam_data.get("recording", cam.is_recording)
                         cam.is_connected = cam_data.get("is_connected", cam.is_connected)
@@ -1066,8 +1223,8 @@ class CameraService:
             logger.error("Failed to update selected cameras: %s", exc)
 
         logger.info(
-            "Sync complete: provider=%s catalog_count=%d updated=%d inactive=%d redis_stored=%s",
-            provider_name, stats["catalog_count"], stats["updated"], stats["inactive"], stats["redis_stored"],
+            "Sync complete: provider=%s config=%s catalog_count=%d updated=%d inactive=%d redis_stored=%s",
+            provider_name, config_id, stats["catalog_count"], stats["updated"], stats["inactive"], stats["redis_stored"],
         )
         return stats
 

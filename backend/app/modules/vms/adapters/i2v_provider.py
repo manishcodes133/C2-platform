@@ -357,27 +357,37 @@ class I2VProvider(VMSProvider):
         """
         Capture current frame as JPEG bytes.
 
-        i2V's GetSnapshot returns a URL (often an internal camera address),
-        so we use GetSnapshotbase64format instead which returns the actual
-        image data as a base64 string — more reliable for external access.
-
         Calls: GET /RestService/server/GetSnapshotbase64format?cameraId={id}
+        Fallback: GET /RestService/server/GetSnapshot?cameraId={id}
         """
         try:
             params = {"cameraId": camera_id}
-            data = await self.client.get(f"{self.API_BASE}/GetSnapshotbase64format", params=params)
-
-            # Response is a base64-encoded JPEG string (may be JSON-wrapped)
             b64_str = ""
-            if isinstance(data, str):
-                b64_str = data
-            elif isinstance(data, dict):
-                b64_str = data.get("Base64", data.get("Image", ""))
+            try:
+                data = await self.client.get(f"{self.API_BASE}/GetSnapshotbase64format", params=params)
+                if isinstance(data, str):
+                    b64_str = data
+                elif isinstance(data, dict):
+                    b64_str = data.get("Base64") or data.get("Image") or data.get("snapshot") or data.get("data") or ""
+            except Exception as e:
+                logger.warning("GetSnapshotbase64format failed for camera %s, attempting fallback: %s", camera_id, e)
 
-            if not b64_str:
-                raise I2VClientError("Empty snapshot response from i2V")
+            if b64_str:
+                if "," in b64_str:
+                    b64_str = b64_str.split(",", 1)[1]
+                return base64.b64decode(b64_str.strip())
 
-            return base64.b64decode(b64_str)
+            # Fallback to GetSnapshot if available
+            try:
+                snap_res = await self.client.get(f"{self.API_BASE}/GetSnapshot", params=params)
+                if isinstance(snap_res, str) and snap_res.startswith("http"):
+                    return await self.client.get_raw(snap_res)
+                elif isinstance(snap_res, dict) and snap_res.get("Url"):
+                    return await self.client.get_raw(snap_res["Url"])
+            except Exception as e:
+                logger.warning("GetSnapshot fallback failed for camera %s: %s", camera_id, e)
+
+            raise I2VClientError("Empty snapshot response from i2V")
 
         except I2VClientError:
             raise
@@ -395,9 +405,19 @@ class I2VProvider(VMSProvider):
             params = {"cameraId": camera_id}
             data = await self.client.get(f"{self.API_BASE}/GetSnapshotbase64format", params=params)
 
+            b64_str = ""
             if isinstance(data, str):
-                return data
-            return data.get("Base64", data.get("Image", ""))
+                b64_str = data
+            elif isinstance(data, dict):
+                b64_str = data.get("Base64") or data.get("Image") or data.get("snapshot") or data.get("data") or ""
+
+            if b64_str:
+                if "," in b64_str:
+                    b64_str = b64_str.split(",", 1)[1]
+                return b64_str.strip()
+
+            raw_bytes = await self.get_snapshot(camera_id)
+            return base64.b64encode(raw_bytes).decode("ascii")
 
         except I2VClientError as e:
             logger.error("Failed to get base64 snapshot for camera %s: %s", camera_id, e)

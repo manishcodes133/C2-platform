@@ -104,10 +104,10 @@ function DeviceListPanel({
           const dotColor = !device.online
             ? "#334155"
             : device.raw.Intr === 1
-            ? theme.colors.danger
-            : device.raw.Fence === 1
-            ? theme.colors.success
-            : "#64748b";
+              ? theme.colors.danger
+              : device.raw.Fence === 1
+                ? theme.colors.success
+                : "#64748b";
           return (
             <button
               key={device.id}
@@ -258,11 +258,11 @@ function DeviceOverviewPanel({ device }: { device: FenceDevice }) {
         {/* Return & Output Voltages */}
         <div style={gridItemStyle}>
           <span style={labelStyle}>Output Volt</span>
-          <span style={valStyle}>{(device.raw.VOut / 1000).toFixed(2)} kV</span>
+          <span style={valStyle}>{(device.raw.VOut / 10).toFixed(2)} kV</span>
         </div>
         <div style={gridItemStyle}>
           <span style={labelStyle}>Return Volt</span>
-          <span style={valStyle}>{(device.raw.VRet / 1000).toFixed(2)} kV</span>
+          <span style={valStyle}>{(device.raw.VRet / 10).toFixed(2)} kV</span>
         </div>
         <div style={gridItemStyle}>
           <span style={labelStyle}>Aux Relays</span>
@@ -750,10 +750,10 @@ export default function ElectricFencePage() {
         const state: "armed" | "disarmed" | "alarm" | "offline" = !d.online
           ? "offline"
           : d.raw.Intr === 1
-          ? "alarm"
-          : d.raw.Fence === 1
-          ? "armed"
-          : "disarmed";
+            ? "alarm"
+            : d.raw.Fence === 1
+              ? "armed"
+              : "disarmed";
 
         return {
           assetId: d.id,
@@ -850,7 +850,7 @@ export default function ElectricFencePage() {
               </div>
             </div>
           )}
-          
+
           {notification && (
             <div
               style={{

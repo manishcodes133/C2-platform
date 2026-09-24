@@ -119,6 +119,7 @@ function demoLogToUnified(log: DemoLog): UnifiedEvent {
 // ── RF signal → UnifiedEvent ──────────────────────────────────────────────────
 function rfSignalToUnified(sig: Record<string, unknown>): UnifiedEvent {
   const ts = Date.now();
+
   return {
     id: `rf_${sig.id ?? ts}_${Math.random().toString(36).slice(2, 5)}`,
     time: new Date(ts).toLocaleTimeString(),
@@ -126,8 +127,8 @@ function rfSignalToUnified(sig: Record<string, unknown>): UnifiedEvent {
     event_type: "RF_DETECTION",
     track_id: (sig.id as string) ?? "RF_UNK",
     severity: (sig.signal_type as string) === "DRONE" ? "HIGH" : "LOW",
-    description: `RF ${sig.signal_type ?? "SIGNAL"} @ ${sig.frequency ?? "?"} — ${(sig.confidence as number * 100 ?? 0).toFixed(0)}% conf`,
     source: "RF",
+    description: `RF ${sig.signal_type ?? "SIGNAL"} @ ${sig.frequency ?? "?"} — ${((sig.confidence ?? 0) as number * 100).toFixed(0)}% conf`,
     isNew: true,
   };
 }

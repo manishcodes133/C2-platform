@@ -253,7 +253,7 @@ function ZoneConfigPanel() {
               padding: "8px 14px",
               background: theme.colors.surface,
               border: `1px solid ${theme.colors.border}`,
-              color: theme.colors.text,
+              color: theme.colors.textPrimary,
               borderRadius: 6,
               fontSize: 12,
               outline: "none",

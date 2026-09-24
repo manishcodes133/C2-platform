@@ -375,7 +375,7 @@ export default function AccessControlManagementPage() {
 
     availableDoors.forEach((d) => {
       const devName = (d as any).facechk_device_name || (d as any).facechkDeviceName || d.name;
-      const nameStr = String(devName || d.name || d.code);
+const nameStr = String(devName || d.name || d.id || "");
       if (!seen.has(nameStr)) {
         seen.add(nameStr);
         list.push({ id: nameStr, name: nameStr });
@@ -393,48 +393,69 @@ export default function AccessControlManagementPage() {
     return list;
   }, [availableDoors, devices]);
 
-  useEffect(() => {
-    Promise.all([
-      fetchBuildings().catch(() => []),
-      fetchBuildingsWithDevices().catch(() => ({ buildings: [] })),
-    ]).then(([rawBlds, withDevsRes]) => {
+ useEffect(() => {
+  Promise.all([
+    fetchBuildings().catch(() => []),
+    fetchBuildingsWithDevices().catch(() => ({ buildings: [] })),
+  ])
+    .then(([rawBlds, withDevsRes]) => {
       const devMap = new Map<string, any>();
-      (withDevsRes?.buildings || []).forEach((b) => {
-        devMap.set(b.id, b);
-        devMap.set(b.name, b);
+
+      (withDevsRes?.buildings || []).forEach((b: any) => {
+        if (b.id) devMap.set(b.id, b);
+        if (b.name) devMap.set(b.name, b);
       });
 
       if (rawBlds && rawBlds.length > 0) {
         setBuildings(
-          rawBlds.map((b, idx) => {
+          rawBlds.map((b: any, idx: number) => {
             const withDev = devMap.get(b.id) || devMap.get(b.name);
+
             const floors =
               withDev?.floors && withDev.floors.length > 0
                 ? withDev.floors.map((wf: any, fIdx: number) => ({
                     id: wf.id || `floor-${fIdx}`,
-                    floorName: wf.floor_name || wf.floorName || `Floor ${fIdx + 1}`,
-                    floorNumber: Number(wf.floor_number ?? wf.position ?? fIdx),
+                    floorName:
+                      wf.floor_name ||
+                      wf.floorName ||
+                      `Floor ${fIdx + 1}`,
+                    floorNumber: Number(
+                      wf.floor_number ?? wf.position ?? fIdx
+                    ),
                     devices: (wf.devices || []).map((d: any) => ({
                       deviceId: d.name || d.id,
                       name: d.name || d.id,
                     })),
                   }))
-                : b.floors && b.floors.length > 0
-                ? b.floors.map((f, fIdx) => ({
+                : Array.isArray(b.floors) && b.floors.length > 0
+                ? b.floors.map((f: any, fIdx: number) => ({
                     id: f.id || `floor-${fIdx}`,
-                    floorName: (f as any).floor_name || f.label || `Floor ${fIdx + 1}`,
-                    floorNumber: Number((f as any).floor_number ?? (f as any).position ?? fIdx),
-                    devices: Array.isArray((f as any).doors)
-                      ? (f as any).doors.map((d: any) => {
-                          const code = typeof d === "string" ? d : d.id || d.code || d.name;
-                          const match = availableDoors.find(
-                            (door) => door.code === code || door.id === code
-                          );
-                          const devName =
-                            match?.facechk_device_name ||
-                            (match as any)?.facechkDeviceName ||
-                            match?.name ||
-                            code;
+                    floorName:
+                      f.floor_name ||
+                      f.floorName ||
+                      f.label ||
+                      `Floor ${fIdx + 1}`,
+                    floorNumber: Number(
+                      f.floor_number ?? f.position ?? fIdx
+                    ),
+                    devices: Array.isArray(f.doors)
+                      ? f.doors.map((d: any) => {
+                          const code =
+                            typeof d === "string"
+                              ? d
+                              : d.id || d.code || d.name;
+
+                        const match = availableDoors.find((door: any) => {
+  const doorCode = String(door.code ?? "");
+  const doorId = String(door.id ?? "");
+
+  return doorCode === code || doorId === code;
+});
+
+const devName =
+  match?.facechkDeviceName ||
+  match?.name ||
+  code;
                           return {
                             deviceId: devName,
                             name: devName,
@@ -442,25 +463,42 @@ export default function AccessControlManagementPage() {
                         })
                       : [],
                   }))
-                : [{ id: uid(), floorName: "Floor 1", floorNumber: 0, devices: [] }];
+                : [
+                    {
+                      id: uid(),
+                      floorName: "Floor 1",
+                      floorNumber: 0,
+                      devices: [],
+                    },
+                  ];
 
             return {
               id: b.id || `bld-${idx}`,
-              code: b.id,
+              code: b.id || `bld-${idx}`,
               buildingName: b.name || `Building ${idx + 1}`,
-              address: (b as any).site_code || (b as any).address || "",
-              latitude: b.lat !== undefined && b.lat !== null ? String(b.lat) : "",
-              longitude: b.lng !== undefined && b.lng !== null ? String(b.lng) : "",
+              address:
+                b.site_code ||
+                b.address ||
+                "",
+              latitude:
+                b.lat !== undefined && b.lat !== null
+                  ? String(b.lat)
+                  : "",
+              longitude:
+                b.lng !== undefined && b.lng !== null
+                  ? String(b.lng)
+                  : "",
               floors,
               expanded: idx === 0,
             };
           })
         );
       }
-    }).catch((err) => {
+    })
+    .catch((err) => {
       console.warn("Could not load initial buildings:", err);
     });
-  }, [availableDoors]);
+}, [availableDoors]);
 
   const addBuilding = () =>
     setBuildings((prev) => [
@@ -1251,9 +1289,13 @@ export default function AccessControlManagementPage() {
                       const updatedBuildings = [];
                       for (let bIdx = 0; bIdx < snapshot.length; bIdx++) {
                         const bld = snapshot[bIdx];
-                        const code = bld.code || (bld.id.startsWith("bld-") ? bld.id : undefined);
-                        const payload: BuildingCreatePayload = {
-                          code,
+                       const code =
+  bld.code ||
+  (bld.id.startsWith("bld-") ? bld.id : `bld-${bld.id}`);
+
+const payload: BuildingCreatePayload = {
+  code,
+                       
                           name: bld.buildingName.trim(),
                           site_code: bld.address?.trim() || undefined,
                           latitude: parseFloat(bld.latitude),

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Alert, Asset, VMSCamera, SignalIncident, RadarTrack
 from app.modules.vms.models.event import VMSCameraEvent
 from app.modules.vms.models.incident import VMSIncident
+from app.modules.access_control.models import AccessDoor
 
 logger = logging.getLogger(__name__)
 
@@ -286,6 +287,8 @@ class ContextBuilder:
                 stmt = stmt.where(or_(func.lower(Alert.alert_type).like("%optical%"), func.lower(Alert.alert_name).like("%optical%")))
             elif "signal" in q_lower:
                 stmt = stmt.where(or_(func.lower(Alert.alert_type).like("%signal%"), func.lower(Alert.alert_name).like("%signal%")))
+            elif "access control" in q_lower or "access_control" in q_lower or "access" in q_lower or "door" in q_lower:
+                stmt = stmt.where(or_(func.lower(Alert.alert_type).like("%access_control%"), func.lower(Alert.alert_name).like("%access control%")))
             return stmt
 
         # 1. Total count with initial cutoff filter
@@ -511,81 +514,144 @@ class ContextBuilder:
     async def _get_assets_context(self, q_lower: str) -> Tuple[Dict[str, Any], int]:
         data: Dict[str, Any] = {}
 
+        # Access-control doors are added through the admin portal into their
+        # own table (AccessDoor), not the generic `assets` table, so they are
+        # queried separately here and merged in as ACCESS_CONTROL-type assets.
+        wants_other_type = any(
+            kw in q_lower for kw in ["motion", "direction", "df", "jammer", "radar", "signal", "camera"]
+        )
+        wants_access_only = "access" in q_lower or "door" in q_lower
+
         # 1. Total assets count
         stmt_total = select(func.count(Asset.id))
         total_assets = (await self.session.execute(stmt_total)).scalar() or 0
+
+        stmt_door_total = select(func.count(AccessDoor.id)).where(AccessDoor.is_active.is_(True))
+        total_doors = (await self.session.execute(stmt_door_total)).scalar() or 0
+        total_assets += total_doors
 
         # 2. Asset Type breakdown via SQL GROUP BY
         stmt_type = select(Asset.type, func.count(Asset.id)).group_by(Asset.type)
         type_res = (await self.session.execute(stmt_type)).all()
         type_breakdown = {str(t).upper(): cnt for t, cnt in type_res if t}
+        if total_doors:
+            type_breakdown["ACCESS_CONTROL"] = total_doors
 
         # 3. Asset Status breakdown via SQL GROUP BY
         stmt_stat = select(Asset.status, func.count(Asset.id)).group_by(Asset.status)
         stat_res = (await self.session.execute(stmt_stat)).all()
         status_breakdown = {str(st).upper(): cnt for st, cnt in stat_res if st}
 
+        stmt_door_stat = (
+            select(AccessDoor.online, func.count(AccessDoor.id))
+            .where(AccessDoor.is_active.is_(True))
+            .group_by(AccessDoor.online)
+        )
+        door_stat_res = (await self.session.execute(stmt_door_stat)).all()
+        for online, cnt in door_stat_res:
+            key = "ONLINE" if online else "OFFLINE"
+            status_breakdown[key] = status_breakdown.get(key, 0) + cnt
+
         limit_n = parse_limit_from_query(q_lower, default_limit=10)
         ordinal_idx = parse_ordinal_from_query(q_lower)
 
-        # 4. Target Asset Type filtering & Query
-        query_assets = select(
-            Asset.id, Asset.name, Asset.type, Asset.status, Asset.signal_source, Asset.frequency,
-            Asset.ip_address, Asset.device_code, Asset.height_m, Asset.range_m, Asset.bearing_deg, Asset.fov_deg, Asset.created_at
-        )
-
-        if "motion" in q_lower:
-            query_assets = query_assets.where(func.upper(Asset.type).like("%MOTION%"))
-        elif "direction" in q_lower or "df" in q_lower:
-            query_assets = query_assets.where(or_(func.upper(Asset.type).like("%DIRECTION%"), func.upper(Asset.type).like("%DF%")))
-        elif "jammer" in q_lower:
-            query_assets = query_assets.where(func.upper(Asset.type).like("%JAMMER%"))
-        elif "radar" in q_lower:
-            query_assets = query_assets.where(func.upper(Asset.type).like("%RADAR%"))
-        elif "signal" in q_lower:
-            query_assets = query_assets.where(func.upper(Asset.type).like("%SIGNAL%"))
-        elif "camera" in q_lower:
-            query_assets = query_assets.where(func.upper(Asset.type).like("%CAMERA%"))
-
-        if "active" in q_lower or "online" in q_lower:
-            query_assets = query_assets.where(func.upper(Asset.status).in_(["ACTIVE", "ONLINE"]))
-        elif "inactive" in q_lower or "offline" in q_lower or "degraded" in q_lower:
-            query_assets = query_assets.where(func.upper(Asset.status).in_(["INACTIVE", "OFFLINE", "DEGRADED"]))
-
-        query_assets = query_assets.order_by(Asset.name)
-        asset_rows = (await self.session.execute(query_assets)).all()
-        matching_count = len(asset_rows)
-
-        if ordinal_idx is not None and 0 <= ordinal_idx < len(asset_rows):
-            selected_rows = [asset_rows[ordinal_idx]]
-        elif limit_n is not None:
-            selected_rows = asset_rows[:limit_n]
-        else:
-            selected_rows = asset_rows
-
         formatted_assets = []
-        for aid, name, atype, astat, sig, freq, ip, dcode, h_m, r_m, b_deg, fov, created_at in selected_rows:
-            formatted_assets.append({
-                "id": str(aid) if aid else None,
-                "name": name or "Unnamed Asset",
-                "type": atype or "UNKNOWN",
-                "status": astat or "UNKNOWN",
-                "signal_source": sig,
-                "frequency": freq,
-                "ip_address": ip,
-                "device_code": dcode,
-                "height_m": h_m,
-                "range_m": r_m,
-                "bearing_deg": b_deg,
-                "fov_deg": fov,
-                "created_at": created_at.strftime("%Y-%m-%d %H:%M:%S UTC") if created_at else None,
-            })
+
+        # 4. Target Asset Type filtering & Query (skipped entirely when the
+        # query is scoped to access control / doors — those live below).
+        if not wants_access_only:
+            query_assets = select(
+                Asset.id, Asset.name, Asset.type, Asset.status, Asset.signal_source, Asset.frequency,
+                Asset.ip_address, Asset.device_code, Asset.height_m, Asset.range_m, Asset.bearing_deg, Asset.fov_deg, Asset.created_at
+            )
+
+            if "motion" in q_lower:
+                query_assets = query_assets.where(func.upper(Asset.type).like("%MOTION%"))
+            elif "direction" in q_lower or "df" in q_lower:
+                query_assets = query_assets.where(or_(func.upper(Asset.type).like("%DIRECTION%"), func.upper(Asset.type).like("%DF%")))
+            elif "jammer" in q_lower:
+                query_assets = query_assets.where(func.upper(Asset.type).like("%JAMMER%"))
+            elif "radar" in q_lower:
+                query_assets = query_assets.where(func.upper(Asset.type).like("%RADAR%"))
+            elif "signal" in q_lower:
+                query_assets = query_assets.where(func.upper(Asset.type).like("%SIGNAL%"))
+            elif "camera" in q_lower:
+                query_assets = query_assets.where(func.upper(Asset.type).like("%CAMERA%"))
+
+            if "active" in q_lower or "online" in q_lower:
+                query_assets = query_assets.where(func.upper(Asset.status).in_(["ACTIVE", "ONLINE"]))
+            elif "inactive" in q_lower or "offline" in q_lower or "degraded" in q_lower:
+                query_assets = query_assets.where(func.upper(Asset.status).in_(["INACTIVE", "OFFLINE", "DEGRADED"]))
+
+            query_assets = query_assets.order_by(Asset.name)
+            asset_rows = (await self.session.execute(query_assets)).all()
+
+            for aid, name, atype, astat, sig, freq, ip, dcode, h_m, r_m, b_deg, fov, created_at in asset_rows:
+                formatted_assets.append({
+                    "id": str(aid) if aid else None,
+                    "name": name or "Unnamed Asset",
+                    "type": atype or "UNKNOWN",
+                    "status": astat or "UNKNOWN",
+                    "signal_source": sig,
+                    "frequency": freq,
+                    "ip_address": ip,
+                    "device_code": dcode,
+                    "height_m": h_m,
+                    "range_m": r_m,
+                    "bearing_deg": b_deg,
+                    "fov_deg": fov,
+                    "created_at": created_at.strftime("%Y-%m-%d %H:%M:%S UTC") if created_at else None,
+                })
+
+        # 5. Access-control doors, included whenever the query isn't scoped to
+        # another specific asset type (motion/DF/jammer/radar/signal/camera),
+        # or explicitly asks for access control / doors.
+        if wants_access_only or not wants_other_type:
+            query_doors = select(
+                AccessDoor.id, AccessDoor.name, AccessDoor.code, AccessDoor.online,
+                AccessDoor.ip_address, AccessDoor.model, AccessDoor.created_at,
+            ).where(AccessDoor.is_active.is_(True))
+
+            if "active" in q_lower or "online" in q_lower:
+                query_doors = query_doors.where(AccessDoor.online.is_(True))
+            elif "inactive" in q_lower or "offline" in q_lower or "degraded" in q_lower:
+                query_doors = query_doors.where(AccessDoor.online.is_(False))
+
+            query_doors = query_doors.order_by(AccessDoor.name)
+            door_rows = (await self.session.execute(query_doors)).all()
+
+            for did, dname, dcode, donline, dip, dmodel, dcreated in door_rows:
+                formatted_assets.append({
+                    "id": str(did) if did else None,
+                    "name": dname or "Unnamed Door",
+                    "type": "ACCESS_CONTROL",
+                    "status": "ONLINE" if donline else "OFFLINE",
+                    "signal_source": None,
+                    "frequency": None,
+                    "ip_address": dip,
+                    "device_code": dcode,
+                    "height_m": None,
+                    "range_m": None,
+                    "bearing_deg": None,
+                    "fov_deg": None,
+                    "created_at": dcreated.strftime("%Y-%m-%d %H:%M:%S UTC") if dcreated else None,
+                })
+
+        formatted_assets.sort(key=lambda a: (a["name"] or "").lower())
+        matching_count = len(formatted_assets)
+
+        if ordinal_idx is not None and 0 <= ordinal_idx < len(formatted_assets):
+            selected = [formatted_assets[ordinal_idx]]
+        elif limit_n is not None:
+            selected = formatted_assets[:limit_n]
+        else:
+            selected = formatted_assets
 
         data["total_assets"] = total_assets
         data["matching_count"] = matching_count
         data["asset_type_breakdown"] = type_breakdown
         data["asset_status_breakdown"] = status_breakdown
-        data["asset_samples"] = formatted_assets
+        data["asset_samples"] = selected
 
-        return data, len(formatted_assets) if formatted_assets else (matching_count if matching_count > 0 else total_assets)
+        return data, len(selected) if selected else (matching_count if matching_count > 0 else total_assets)
 

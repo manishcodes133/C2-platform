@@ -12,42 +12,55 @@ interface Props {
 export default function ZoneLabelRenderer({ config, debugOptions }: Props) {
   if (!debugOptions.showLabels) return null;
 
-  const zoneCenters = useMemo(() => {
-    return config.zones.map((zone) => {
-      let minLat = Infinity, maxLat = -Infinity;
-      let minLon = Infinity, maxLon = -Infinity;
+ const zoneCenters = useMemo(() => {
+  return config.zones
+    .map((zone) => {
+      let minLat = Infinity;
+      let maxLat = -Infinity;
+      let minLon = Infinity;
+      let maxLon = -Infinity;
       let count = 0;
-      
-      zone.paths.forEach(path => {
+
+      zone.paths.forEach((path) => {
         if (!path.is_enabled) return;
-        [path.start_point, path.end_point].forEach(pt => {
+
+        [path.start_point, path.end_point].forEach((pt) => {
           if (pt.latitude < minLat) minLat = pt.latitude;
           if (pt.latitude > maxLat) maxLat = pt.latitude;
           if (pt.longitude < minLon) minLon = pt.longitude;
           if (pt.longitude > maxLon) maxLon = pt.longitude;
         });
+
         count += 2;
       });
-      
-      if (count === 0) return { valid: false };
+
+      if (count === 0) return null;
 
       const centerLat = (minLat + maxLat) / 2;
       const centerLon = (minLon + maxLon) / 2;
       const latSpan = maxLat - minLat;
-      
-      // Offset slightly to the 'inside' or downwards so it doesn't overlap the perimeter line itself
-      // Using a small latitudinal offset depending on the span
-      const offsetLat = centerLat - (latSpan * 0.1);
-      
+
+      // Offset slightly downward so the label doesn't overlap the perimeter line
+      const offsetLat = centerLat - latSpan * 0.1;
+
       return {
         zoneNumber: zone.zone_number,
         name: zone.name,
         lat: offsetLat,
         lon: centerLon,
-        valid: true
       };
-    }).filter(z => z.valid);
-  }, [config]);
+    })
+    .filter(
+      (
+        zone
+      ): zone is {
+        zoneNumber: number;
+        name: string;
+        lat: number;
+        lon: number;
+      } => zone !== null
+    );
+}, [config]);
 
   return (
     <>

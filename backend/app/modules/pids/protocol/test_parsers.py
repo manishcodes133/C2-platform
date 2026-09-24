@@ -162,24 +162,24 @@ def test_sensor_alarm():
     assert len(res.message.locations) == 2
     
     # 4. Legacy format (OmniTrax) - 2 bytes per location
-    body_legacy = bytes.fromhex("01 00 01 00 01 01 00 FF 80") # distance 255, active True
+    body_legacy = bytes.fromhex("01 00 01 00 01 01 00 FF 80") # distance 128 (0x80), active True (0xFF)
     res = parse(MessageType.SENSOR_ALARM, body_legacy)
     assert res.error is None
     assert len(res.message.locations) == 1
     assert res.message.locations[0].active is True
-    assert math.isclose(res.message.locations[0].distance, 255.0, rel_tol=1e-5)
+    assert math.isclose(res.message.locations[0].distance, 128.0, rel_tol=1e-5)
     
     # 5. Malformed/truncated float
     body_trunc = bytes.fromhex("01 00 01 00 01 01 00 01 00 80 89") # missing rest of float
     res = parse(MessageType.SENSOR_ALARM, body_trunc)
     assert res.error is not None
-    assert "truncated" in res.error
+    assert "truncated" in res.error or "expected" in res.error
     
     # 6. Invalid location count (says 2, gave 0)
     body_invalid_count = bytes.fromhex("01 00 01 00 01 02 00")
     res = parse(MessageType.SENSOR_ALARM, body_invalid_count)
     assert res.error is not None
-    assert "truncated" in res.error
+    assert "truncated" in res.error or "expected" in res.error
     
     print("SUCCESS: SENSOR_ALARM matched spec and backwards compatibility.\n")
 

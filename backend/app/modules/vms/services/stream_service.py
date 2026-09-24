@@ -73,21 +73,14 @@ class StreamService:
         return True
 
     async def sync_cameras(self, db: AsyncSession) -> dict:
-        """Register every active-provider camera with MediaMTX."""
-        # Local import keeps this module free of circular dependencies at load.
-        from .vms_service import VMSService
+        """Reconcile and register only currently selected C2-managed cameras with MediaMTX."""
+        from .camera_service import CameraService
 
         try:
-            cameras = await VMSService(db).list_cameras_with_details()
+            return await CameraService(db).reconcile_mediamtx()
         except Exception as exc:  # noqa: BLE001 - returned to caller
             logger.error("StreamService.sync_cameras failed: %s", exc)
             return {"error": str(exc)}
-
-        stats = await self.mediamtx.register_cameras(cameras)
-        for camera in cameras:
-            if camera.get("stream_url") or camera.get("server_stream_1"):
-                self._registered_cameras.add(str(camera.get("id")))
-        return stats
 
     # ─── Stream Access ────────────────────────────────────────────────────────
 
@@ -161,31 +154,59 @@ class StreamService:
         return f"camera_{safe_id}"
 
     async def _auto_register_camera(self, camera_id: str, db: AsyncSession) -> bool:
-        from .vms_service import VMSService
+        import uuid
+        from sqlalchemy import or_, select
+        from sqlalchemy.orm import selectinload
+        from app.models import VMSCamera
 
         try:
-            cameras = await VMSService(db).list_cameras_with_details()
+            query = select(VMSCamera).options(selectinload(VMSCamera.vms_config))
+            try:
+                cam_uuid = uuid.UUID(str(camera_id))
+                query = query.where(or_(VMSCamera.id == cam_uuid, VMSCamera.provider_camera_id == str(camera_id)))
+            except (ValueError, TypeError):
+                query = query.where(VMSCamera.provider_camera_id == str(camera_id))
+
+            result = await db.execute(query)
+            cam = result.scalars().first()
+            if not cam or not cam.is_selected or cam.status == "inactive":
+                logger.warning("Camera %s is not currently selected/managed in C2", camera_id)
+                return False
+
+            if not cam.stream_url:
+                logger.warning("No stream URL for camera %s", camera_id)
+                return False
+
+            payload = [{
+                "id": str(cam.id),
+                "provider_camera_id": cam.provider_camera_id,
+                "stream_url": cam.stream_url,
+            }]
+            if cam.vms_config:
+                if cam.vms_config.username:
+                    payload[0]["username"] = cam.vms_config.username
+                if cam.vms_config.encrypted_password:
+                    try:
+                        from app.core.encryption import decrypt_password
+                        payload[0]["password"] = decrypt_password(cam.vms_config.encrypted_password)
+                    except Exception:
+                        pass
+            if cam.extra_data:
+                if "resource_username" in cam.extra_data and "username" not in payload[0]:
+                    payload[0]["username"] = cam.extra_data["resource_username"]
+                if "resource_password" in cam.extra_data and "password" not in payload[0]:
+                    payload[0]["password"] = cam.extra_data["resource_password"]
+
+            stats = await self.mediamtx.register_cameras(payload)
+            if stats.get("registered", 0) > 0:
+                self._registered_cameras.add(str(cam.id))
+                if cam.provider_camera_id:
+                    self._registered_cameras.add(str(cam.provider_camera_id))
+                return True
+            return False
         except Exception as exc:  # noqa: BLE001
             logger.error("Auto-register lookup failed for %s: %s", camera_id, exc)
             return False
-
-        camera = next(
-            (c for c in cameras if str(c.get("id")) == str(camera_id)),
-            None,
-        )
-        if not camera:
-            logger.warning("Camera %s not found in active provider", camera_id)
-            return False
-
-        stream_url = (
-            camera.get("server_stream_1")
-            or camera.get("stream_url")
-            or camera.get("camera_stream_1")
-        )
-        if not stream_url:
-            logger.warning("No stream URL for camera %s", camera_id)
-            return False
-        return await self.register_camera(camera_id, stream_url)
 
     def _get_ice_servers(self) -> list[dict]:
         return [

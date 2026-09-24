@@ -339,17 +339,31 @@ export default function AlertDetail({
       return (trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"));
     };
 
-    const envelope = {
-      eventName: other.event_name || "—",
-      alertType: other.alert_type || "—",
-      cameraName: other.camera_name || "—",
-      cameraId: other.camera_id || "—",
-      alertTime: other.alert_time ? new Date(other.alert_time).toLocaleTimeString() : "—",
-      severity: other.severity || "—",
-      deviceIp: other.device_ip || "—",
-      taskName: other.task_name || "—",
-      zoneId: other.zone_id || "—",
-    };
+    const isAccessControl = (selectedAlert?.type || "").toUpperCase() === "ACCESS_CONTROL";
+
+    const envelope = isAccessControl
+      ? {
+          eventName: other.result ? formatLabel(String(other.result)) : "—",
+          alertType: "ACCESS CONTROL",
+          cameraName: other.door_name || "—",
+          cameraId: other.employee_name || other.employee_code || "—",
+          alertTime: other.occurred_at ? new Date(other.occurred_at).toLocaleTimeString() : "—",
+          severity: other.result && other.result !== "GRANTED" ? "HIGH" : "LOW",
+          deviceIp: other.device_name || "—",
+          taskName: other.method || "—",
+          zoneId: other.zone_name || "—",
+        }
+      : {
+          eventName: other.event_name || "—",
+          alertType: other.alert_type || "—",
+          cameraName: other.camera_name || "—",
+          cameraId: other.camera_id || "—",
+          alertTime: other.alert_time ? new Date(other.alert_time).toLocaleTimeString() : "—",
+          severity: other.severity || "—",
+          deviceIp: other.device_ip || "—",
+          taskName: other.task_name || "—",
+          zoneId: other.zone_id || "—",
+        };
 
     const metadata = (other.metadata || {}) as Record<string, any>;
     const detectionAttributes: { label: string; value: string }[] = [];
@@ -369,33 +383,56 @@ export default function AlertDetail({
       }
     }
 
-    for (const [key, val] of Object.entries(metadata)) {
-      if (isImageEntry(key, val)) continue;
-      const kLower = key.toLowerCase();
-      if (kLower === "plateid" || kLower === "plate_id") continue;
-      if (
-        val === null ||
-        val === undefined ||
-        val === "" ||
-        val === -1 ||
-        String(val).toLowerCase() === "unknown" ||
-        String(val) === "-1" ||
-        val === false ||
-        String(val).toLowerCase() === "false" ||
-        (key.toLowerCase() === "categorydataid" && String(val) === "0")
-      ) {
-        continue;
+    if (isAccessControl) {
+      const accessAttrKeys = [
+        "attendance_type",
+        "office_name",
+        "department_name",
+        "shift_name",
+        "temperature",
+      ];
+      for (const key of accessAttrKeys) {
+        const val = other[key];
+        if (
+          val === null ||
+          val === undefined ||
+          val === "" ||
+          String(val).toLowerCase() === "unknown"
+        ) {
+          continue;
+        }
+        const renderedVal = key === "temperature" ? `${val}°` : String(val);
+        detectionAttributes.push({ label: formatLabel(key), value: renderedVal });
       }
-      const numVal = Number(val);
-      let renderedVal: string;
-      if (kLower === "confidence" && !isNaN(numVal)) {
-        renderedVal = `${(numVal * 100).toFixed(1)}%`;
-      } else if (kLower === "frametimestamp" && !isNaN(numVal)) {
-        renderedVal = new Date(numVal).toLocaleTimeString();
-      } else {
-        renderedVal = String(val);
+    } else {
+      for (const [key, val] of Object.entries(metadata)) {
+        if (isImageEntry(key, val)) continue;
+        const kLower = key.toLowerCase();
+        if (kLower === "plateid" || kLower === "plate_id") continue;
+        if (
+          val === null ||
+          val === undefined ||
+          val === "" ||
+          val === -1 ||
+          String(val).toLowerCase() === "unknown" ||
+          String(val) === "-1" ||
+          val === false ||
+          String(val).toLowerCase() === "false" ||
+          (key.toLowerCase() === "categorydataid" && String(val) === "0")
+        ) {
+          continue;
+        }
+        const numVal = Number(val);
+        let renderedVal: string;
+        if (kLower === "confidence" && !isNaN(numVal)) {
+          renderedVal = `${(numVal * 100).toFixed(1)}%`;
+        } else if (kLower === "frametimestamp" && !isNaN(numVal)) {
+          renderedVal = new Date(numVal).toLocaleTimeString();
+        } else {
+          renderedVal = String(val);
+        }
+        detectionAttributes.push({ label: formatLabel(key), value: renderedVal });
       }
-      detectionAttributes.push({ label: formatLabel(key), value: renderedVal });
     }
 
     const rawMsg = other.message || "";
@@ -403,10 +440,16 @@ export default function AlertDetail({
       rawMsg && !isRawJson(rawMsg) && String(rawMsg).toLowerCase() !== "unknown" && String(rawMsg) !== "—";
 
     const hasData = Boolean(
-      other.event_name || other.camera_name || other.device_ip || other.task_name || detectionAttributes.length || images.length
+      other.event_name ||
+        other.camera_name ||
+        other.device_ip ||
+        other.task_name ||
+        (isAccessControl && (other.employee_name || other.door_name)) ||
+        detectionAttributes.length ||
+        images.length
     );
 
-    return { hasData, envelope, detectionAttributes, images, rawMsg, isMessageValid };
+    return { hasData, isAccessControl, envelope, detectionAttributes, images, rawMsg, isMessageValid };
   }, [selectedAlert]);
 
   const dfAlertDetails = useMemo(() => {
@@ -768,10 +811,10 @@ export default function AlertDetail({
         <div style={cameraSection(ui)}>
           <div style={cameraSectionTitle(ui)}>ALERT DETAILS</div>
           <div style={cameraGrid}>
-            <Meta ui={ui} label="EVENT" value={cameraDetails.envelope.eventName} />
+            <Meta ui={ui} label={cameraDetails.isAccessControl ? "RESULT" : "EVENT"} value={cameraDetails.envelope.eventName} />
             <Meta ui={ui} label="ALERT TYPE" value={cameraDetails.envelope.alertType} />
-            <Meta ui={ui} label="CAMERA" value={cameraDetails.envelope.cameraName} />
-            <Meta ui={ui} label="CAMERA ID" value={cameraDetails.envelope.cameraId} />
+            <Meta ui={ui} label={cameraDetails.isAccessControl ? "DOOR" : "CAMERA"} value={cameraDetails.envelope.cameraName} />
+            <Meta ui={ui} label={cameraDetails.isAccessControl ? "EMPLOYEE" : "CAMERA ID"} value={cameraDetails.envelope.cameraId} />
             <Meta ui={ui} label="TIME" value={cameraDetails.envelope.alertTime} />
             <Meta ui={ui} label="SEVERITY" value={cameraDetails.envelope.severity} color={ui.danger} />
           </div>
@@ -781,7 +824,7 @@ export default function AlertDetail({
             {cameraDetails.detectionAttributes.map((attr, idx) => (
               <Meta key={`${attr.label}-${idx}`} ui={ui} label={attr.label.toUpperCase()} value={attr.value} />
             ))}
-            <Meta ui={ui} label="TASK" value={cameraDetails.envelope.taskName} />
+            <Meta ui={ui} label={cameraDetails.isAccessControl ? "METHOD" : "TASK"} value={cameraDetails.envelope.taskName} />
             <Meta ui={ui} label="ZONE" value={cameraDetails.envelope.zoneId} />
           </div>
 
@@ -886,8 +929,17 @@ export default function AlertDetail({
         <Meta ui={ui} label="TYPE" value={selectedAlert.type?.toUpperCase() || "-"} />
         <Meta ui={ui} label="FIRST SEEN" value={formatDateIST(selectedAlert.created_at || selectedAlert.timestamp)} />
         <Meta ui={ui} label="LAST UPDATE" value={selectedAlert.updated_at ? formatDateIST(selectedAlert.updated_at) : "—"} />
-        <Meta ui={ui} label="SOURCE DEVICE" value="" />
-        <Meta ui={ui} label="LOCATION" value="" />
+        <Meta ui={ui} label="SOURCE DEVICE" value={selectedAlert.sourceDevice || "—"} />
+        <Meta
+          ui={ui}
+          label="LOCATION"
+          value={
+            typeof selectedAlert.location?.lat === "number" &&
+            typeof selectedAlert.location?.lon === "number"
+              ? `Lat: ${selectedAlert.location.lat.toFixed(4)}, Lon: ${selectedAlert.location.lon.toFixed(4)}`
+              : "—"
+          }
+        />
         <Meta ui={ui} label="ASSIGNED TO" value={selectedAlert.assignedTo || "-"} />
       </div>
 

@@ -83,12 +83,13 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
   const selectedPidsAssetIds = usePIDSStore((s) => s.selectedPidsAssetIds);
 
   const load = useCallback(async () => {
-    if (selectedPidsAssetIds.length === 0) return;
+    const targetAssetIds = selectedPidsAssetIds.length > 0 ? selectedPidsAssetIds : pidsAssets.map(a => a.id);
+    if (targetAssetIds.length === 0) return;
     const [d, a, dev, evts, ...hRes] = await Promise.all([
-      pidsDashboard(selectedPidsAssetIds),
-      pidsAlarms({ limit: 30, status: "ACTIVE", asset_ids: selectedPidsAssetIds }),
-      pidsDevices({ limit: 500, asset_ids: selectedPidsAssetIds }),
-      pidsEvents({ limit: 20, asset_ids: selectedPidsAssetIds }),
+      pidsDashboard(targetAssetIds[0]),
+      pidsAlarms({ limit: 30, status: "ACTIVE", asset_ids: targetAssetIds }),
+      pidsDevices({ limit: 500, asset_ids: targetAssetIds }),
+      pidsEvents({ limit: 20, asset_ids: targetAssetIds }),
       ...allPidsAssets.map(asset => pidsHealth([asset.id])),
     ]);
     setSummary(d.data);
@@ -96,7 +97,7 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
     setDevices(dev.data.items);
     setEvents(evts.data.items);
     setHealths(hRes.map(res => res.data));
-  }, [selectedPidsAssetIds, allPidsAssets]);
+  }, [selectedPidsAssetIds, pidsAssets, allPidsAssets]);
 
   const loadTimeline = useCallback(async () => {
     if (selectedPidsAssetIds.length === 0) {
@@ -168,13 +169,24 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
   );
 
   const focusedAlarm = useMemo(() => {
-    if (!alarmUI.focusedAlarmId) return null;
-    let found = feed.find((a) => a.id === alarmUI.focusedAlarmId);
-    if (!found) {
-      found = displayTimelineAlarms.find((a) => a.id === alarmUI.focusedAlarmId);
-    }
-    return found ?? null;
-  }, [alarmUI.focusedAlarmId, feed, displayTimelineAlarms]);
+  if (!alarmUI.focusedAlarmId) return null;
+
+  let found = feed.find(
+    (a) => a.id === alarmUI.focusedAlarmId
+  );
+
+  if (!found) {
+    found = displayTimelineAlarms.find(
+      (a) => a.id === alarmUI.focusedAlarmId
+    );
+  }
+
+  return found ?? null;
+}, [
+  alarmUI.focusedAlarmId,
+  feed,
+  displayTimelineAlarms,
+]);
 
   const topKpis = useMemo<
     { label: string; value: string | number; tone: "healthy" | "warning" | "critical" | "neutral", tooltip?: string, onClick?: () => void }[]
@@ -399,12 +411,12 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
           bodyStyle={{ padding: 0 }}
         >
           <PerimeterMap
-            devices={devices}
-            alarms={feed}
-            alarmedDeviceIds={alarmedDeviceIds}
-            focusedDevice={focusedDevice}
-            focusedAlarm={focusedAlarm}
-            onSelectDevice={onOpenDevice}
+             devices={devices}
+             pidsAssets={pidsAssets}
+             alarms={feed}
+             alarmedDeviceIds={alarmedDeviceIds}
+             focusedDevice={focusedDevice}
+             onSelectDevice={onOpenDevice}
           />
         </Panel>
       </div>
@@ -731,7 +743,7 @@ function AlarmTimeline({
                 }} />
                 <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "flex", flexDirection: "column", gap: 2 }}>
                   <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-                    <span style={{ fontWeight: 600, color: theme.colors.text }}>{a.alarm_type}</span>
+                    <span style={{ fontWeight: 600, color: theme.colors.textPrimary }}>{a.alarm_type}</span>
                     <span style={{ opacity: 0.7, fontSize: 11, color: theme.colors.textSecondary }}>{a.device_name}</span>
                   </div>
                   <div style={{ fontSize: 11, color: theme.colors.textSecondary }}>
@@ -777,7 +789,7 @@ function AlarmTimeline({
         <button 
           disabled={page === 0} 
           onClick={() => setPage(page - 1)}
-          style={{ padding: "4px 8px", background: theme.colors.surface, border: `1px solid ${theme.colors.border}`, borderRadius: 4, cursor: page === 0 ? "not-allowed" : "pointer", opacity: page === 0 ? 0.5 : 1, color: theme.colors.text }}
+          style={{ padding: "4px 8px", background: theme.colors.surface, border: `1px solid ${theme.colors.border}`, borderRadius: 4, cursor: page === 0 ? "not-allowed" : "pointer", opacity: page === 0 ? 0.5 : 1, color: theme.colors.textPrimary }}
         >
           Previous
         </button>
@@ -787,7 +799,7 @@ function AlarmTimeline({
         <button 
           disabled={page >= totalPages - 1} 
           onClick={() => setPage(page + 1)}
-          style={{ padding: "4px 8px", background: theme.colors.surface, border: `1px solid ${theme.colors.border}`, borderRadius: 4, cursor: page >= totalPages - 1 ? "not-allowed" : "pointer", opacity: page >= totalPages - 1 ? 0.5 : 1, color: theme.colors.text }}
+          style={{ padding: "4px 8px", background: theme.colors.surface, border: `1px solid ${theme.colors.border}`, borderRadius: 4, cursor: page >= totalPages - 1 ? "not-allowed" : "pointer", opacity: page >= totalPages - 1 ? 0.5 : 1, color: theme.colors.textPrimary }}
         >
           Next
         </button>

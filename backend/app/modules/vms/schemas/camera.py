@@ -35,6 +35,7 @@ class CameraCreate(BaseModel):
     """Schema for creating a camera (from provider sync)."""
     provider: str = Field(..., max_length=50)
     provider_camera_id: str = Field(..., max_length=255)
+    vms_config_id: Optional[UUID] = None
     name: str = Field(..., max_length=255)
     group_id: Optional[UUID] = None
     location: Optional[str] = None
@@ -54,6 +55,7 @@ class CameraCreate(BaseModel):
 
 class CameraUpdate(BaseModel):
     """Schema for updating a camera."""
+    vms_config_id: Optional[UUID] = None
     name: Optional[str] = None
     group_id: Optional[UUID] = None
     location: Optional[str] = None
@@ -76,6 +78,7 @@ class CameraResponse(BaseModel):
     id: UUID
     provider: str
     provider_camera_id: str
+    vms_config_id: Optional[UUID] = None
     name: str
     group_id: Optional[UUID] = None
     location: Optional[str] = None
@@ -111,6 +114,7 @@ class CatalogCameraItem(BaseModel):
     id: Optional[str] = None
     name: str
     provider_camera_id: str
+    vms_config_id: Optional[UUID] = None
     status: str = "unknown"
     location: Optional[str] = None
     is_ptz: Optional[bool] = False
