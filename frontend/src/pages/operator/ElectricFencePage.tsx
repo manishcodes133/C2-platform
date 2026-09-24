@@ -736,6 +736,7 @@ export default function ElectricFencePage() {
           status: d.online ? "online" : "offline",
           latitude: d.lat,
           longitude: d.lon,
+          location: null,
         })),
     [devices]
   );
