@@ -180,7 +180,7 @@ export interface PIDSEventListResponse {
 }
 
 export interface PIDSConnectionHealth {
-  state: "connected" | "reconnecting" | "disconnected" | "disabled";
+  state: "connected" | "reconnecting" | "connecting" | "disconnected" | "disabled";
   host: string;
   port: number;
   unit_id: number;

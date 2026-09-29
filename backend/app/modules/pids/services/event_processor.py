@@ -1368,6 +1368,8 @@ class EventProcessor:
             "altitude": alt,
             "raised_at": alarm.raised_at,
             "cleared_at": alarm.cleared_at,
+            "acknowledged_at": alarm.acknowledged_at,
+            "acknowledged_by": str(alarm.acknowledged_by) if alarm.acknowledged_by else None,
             "payload": alarm.payload,
         }
 
