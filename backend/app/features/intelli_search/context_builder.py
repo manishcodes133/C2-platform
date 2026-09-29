@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Alert, Asset, VMSCamera, SignalIncident, RadarTrack
 from app.modules.vms.models.event import VMSCameraEvent
 from app.modules.vms.models.incident import VMSIncident
-from app.modules.access_control.models import AccessDoor
+from app.modules.access_control.models import AccessDoor, AccessBuilding
 
 logger = logging.getLogger(__name__)
 
@@ -287,6 +287,8 @@ class ContextBuilder:
                 stmt = stmt.where(or_(func.lower(Alert.alert_type).like("%optical%"), func.lower(Alert.alert_name).like("%optical%")))
             elif "signal" in q_lower:
                 stmt = stmt.where(or_(func.lower(Alert.alert_type).like("%signal%"), func.lower(Alert.alert_name).like("%signal%")))
+            elif "camera" in q_lower or "cameras" in q_lower or "vms" in q_lower:
+                stmt = stmt.where(or_(func.lower(Alert.alert_type).like("%camera%"), func.lower(Alert.alert_name).like("%camera%")))
             elif "access control" in q_lower or "access_control" in q_lower or "access" in q_lower or "door" in q_lower:
                 stmt = stmt.where(or_(func.lower(Alert.alert_type).like("%access_control%"), func.lower(Alert.alert_name).like("%access control%")))
             return stmt
@@ -377,11 +379,45 @@ class ContextBuilder:
         except Exception:
             time_series_formatted = []
 
+        # 8. Occurrence-count spread per severity — feeds the range/dumbbell/
+        # bullet/box-ish chart families with a real min/avg/max instead of a
+        # single flat count.
+        stmt_occ = _apply_filters(
+            select(
+                Alert.severity,
+                func.min(Alert.occurrence_count),
+                func.avg(Alert.occurrence_count),
+                func.max(Alert.occurrence_count),
+            )
+        ).group_by(Alert.severity)
+        occ_res = (await self.session.execute(stmt_occ)).all()
+        occurrence_stats_by_severity = {
+            str(sev).upper(): {
+                "min": float(mn) if mn is not None else 0.0,
+                "avg": float(av) if av is not None else 0.0,
+                "max": float(mx) if mx is not None else 0.0,
+            }
+            for sev, mn, av, mx in occ_res if sev
+        }
+
+        # 9. Severity x Status matrix — feeds heatmap/matrix/treemap/sankey/
+        # network/chord/venn families with a real 2-dimensional breakdown.
+        stmt_matrix = _apply_filters(
+            select(Alert.severity, Alert.status, func.count(Alert.id))
+        ).group_by(Alert.severity, Alert.status)
+        matrix_res = (await self.session.execute(stmt_matrix)).all()
+        severity_status_matrix = [
+            {"severity": str(sev).upper(), "status": str(stat).upper(), "count": cnt}
+            for sev, stat, cnt in matrix_res if sev and stat
+        ]
+
         data["total_in_period"] = total_alerts
         data["severity_breakdown"] = severity_breakdown
         data["status_breakdown"] = status_breakdown
         data["most_frequent_alert_types"] = most_frequent_types
         data["time_series_buckets"] = time_series_formatted
+        data["occurrence_stats_by_severity"] = occurrence_stats_by_severity
+        data["severity_status_matrix"] = severity_status_matrix
         data["offset"] = offset_n
         data["limit"] = limit_n
         if top_cameras_list:
@@ -562,7 +598,9 @@ class ContextBuilder:
         if not wants_access_only:
             query_assets = select(
                 Asset.id, Asset.name, Asset.type, Asset.status, Asset.signal_source, Asset.frequency,
-                Asset.ip_address, Asset.device_code, Asset.height_m, Asset.range_m, Asset.bearing_deg, Asset.fov_deg, Asset.created_at
+                Asset.ip_address, Asset.device_code, Asset.height_m, Asset.range_m, Asset.bearing_deg, Asset.fov_deg, Asset.created_at,
+                func.ST_Y(func.ST_GeomFromWKB(Asset.location)).label("lat"),
+                func.ST_X(func.ST_GeomFromWKB(Asset.location)).label("lon"),
             )
 
             if "motion" in q_lower:
@@ -578,15 +616,15 @@ class ContextBuilder:
             elif "camera" in q_lower:
                 query_assets = query_assets.where(func.upper(Asset.type).like("%CAMERA%"))
 
-            if "active" in q_lower or "online" in q_lower:
-                query_assets = query_assets.where(func.upper(Asset.status).in_(["ACTIVE", "ONLINE"]))
-            elif "inactive" in q_lower or "offline" in q_lower or "degraded" in q_lower:
+            if "inactive" in q_lower or "offline" in q_lower or "degraded" in q_lower:
                 query_assets = query_assets.where(func.upper(Asset.status).in_(["INACTIVE", "OFFLINE", "DEGRADED"]))
+            elif "active" in q_lower or "online" in q_lower:
+                query_assets = query_assets.where(func.upper(Asset.status).in_(["ACTIVE", "ONLINE"]))
 
             query_assets = query_assets.order_by(Asset.name)
             asset_rows = (await self.session.execute(query_assets)).all()
 
-            for aid, name, atype, astat, sig, freq, ip, dcode, h_m, r_m, b_deg, fov, created_at in asset_rows:
+            for aid, name, atype, astat, sig, freq, ip, dcode, h_m, r_m, b_deg, fov, created_at, lat, lon in asset_rows:
                 formatted_assets.append({
                     "id": str(aid) if aid else None,
                     "name": name or "Unnamed Asset",
@@ -601,6 +639,8 @@ class ContextBuilder:
                     "bearing_deg": b_deg,
                     "fov_deg": fov,
                     "created_at": created_at.strftime("%Y-%m-%d %H:%M:%S UTC") if created_at else None,
+                    "latitude": float(lat) if lat is not None else None,
+                    "longitude": float(lon) if lon is not None else None,
                 })
 
         # 5. Access-control doors, included whenever the query isn't scoped to
@@ -610,17 +650,18 @@ class ContextBuilder:
             query_doors = select(
                 AccessDoor.id, AccessDoor.name, AccessDoor.code, AccessDoor.online,
                 AccessDoor.ip_address, AccessDoor.model, AccessDoor.created_at,
-            ).where(AccessDoor.is_active.is_(True))
+                AccessBuilding.latitude, AccessBuilding.longitude,
+            ).outerjoin(AccessBuilding, AccessDoor.building_id == AccessBuilding.id).where(AccessDoor.is_active.is_(True))
 
-            if "active" in q_lower or "online" in q_lower:
-                query_doors = query_doors.where(AccessDoor.online.is_(True))
-            elif "inactive" in q_lower or "offline" in q_lower or "degraded" in q_lower:
+            if "inactive" in q_lower or "offline" in q_lower or "degraded" in q_lower:
                 query_doors = query_doors.where(AccessDoor.online.is_(False))
+            elif "active" in q_lower or "online" in q_lower:
+                query_doors = query_doors.where(AccessDoor.online.is_(True))
 
             query_doors = query_doors.order_by(AccessDoor.name)
             door_rows = (await self.session.execute(query_doors)).all()
 
-            for did, dname, dcode, donline, dip, dmodel, dcreated in door_rows:
+            for did, dname, dcode, donline, dip, dmodel, dcreated, dlat, dlon in door_rows:
                 formatted_assets.append({
                     "id": str(did) if did else None,
                     "name": dname or "Unnamed Door",
@@ -635,6 +676,8 @@ class ContextBuilder:
                     "bearing_deg": None,
                     "fov_deg": None,
                     "created_at": dcreated.strftime("%Y-%m-%d %H:%M:%S UTC") if dcreated else None,
+                    "latitude": float(dlat) if dlat is not None else None,
+                    "longitude": float(dlon) if dlon is not None else None,
                 })
 
         formatted_assets.sort(key=lambda a: (a["name"] or "").lower())
