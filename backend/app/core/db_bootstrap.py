@@ -117,6 +117,10 @@ SCHEMA_PATCH_STATEMENTS = [
     "DROP INDEX IF EXISTS uq_vms_camera_provider_id_null_config",
     "ALTER TABLE vms_camera_events ADD COLUMN IF NOT EXISTS source_provider VARCHAR(50)",
     "ALTER TABLE vms_camera_events ADD COLUMN IF NOT EXISTS vms_config_id UUID REFERENCES vms_configurations(id) ON DELETE SET NULL",
+    "INSERT INTO permissions (resource, action, scope) VALUES ('alert_management','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
+    "INSERT INTO permissions (resource, action, scope) VALUES ('alert_management','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
+    "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'ADMIN' AND (p.resource, p.action) IN (('alert_management','read'),('alert_management','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
+    "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'OPERATOR' AND (p.resource, p.action) IN (('alert_management','read')) ON CONFLICT (role_id, permission_id) DO NOTHING",
     """
     DO $$
     DECLARE
@@ -167,6 +171,10 @@ async def bootstrap_database(conn: AsyncConnection) -> None:
         await _bootstrap_default_flood_lights(conn)
     except Exception as exc:
         print(f"[bootstrap] Floodlight bootstrap failed (non-fatal): {exc}")
+    try:
+        await _bootstrap_default_alert_severities(conn)
+    except Exception as exc:
+        print(f"[bootstrap] Alert severities bootstrap failed (non-fatal): {exc}")
 
 
 async def _apply_schema_patches(conn: AsyncConnection) -> None:
@@ -568,4 +576,50 @@ async def _bootstrap_default_flood_lights(conn: AsyncConnection) -> None:
             )
 
     print("[bootstrap] Seeded default 24 Flood Lights and 6 Zones.")
+
+
+async def _bootstrap_default_alert_severities(conn: AsyncConnection) -> None:
+    """
+    Seed default alert severities (Critical, High, Medium, Low) into the database if not present.
+    """
+    try:
+        tbl_check = await conn.execute(
+            text("SELECT 1 FROM information_schema.tables WHERE table_name = 'alert_severities'")
+        )
+        if tbl_check.fetchone() is None:
+            return
+    except Exception:
+        return
+
+    defaults = [
+        ("Critical", "CRITICAL", 1, "#EF4444", "Critical level alerts requiring immediate operational intervention"),
+        ("High", "HIGH", 2, "#F97316", "High priority alerts indicating serious events or anomalies"),
+        ("Medium", "MEDIUM", 3, "#EAB308", "Medium priority alerts indicating events of operational interest"),
+        ("Low", "LOW", 4, "#3B82F6", "Low priority informational or routine notifications"),
+    ]
+
+    for name, code, priority, color, desc in defaults:
+        exists = await conn.execute(
+            text("SELECT id FROM alert_severities WHERE code = :code OR name = :name LIMIT 1"),
+            {"code": code, "name": name}
+        )
+        if exists.fetchone() is None:
+            await conn.execute(
+                text(
+                    """
+                    INSERT INTO alert_severities (id, name, code, priority, color, description, is_active, created_at, updated_at)
+                    VALUES (:id, :name, :code, :priority, :color, :description, TRUE, NOW(), NOW())
+                    ON CONFLICT (code) DO NOTHING
+                    """
+                ),
+                {
+                    "id": uuid.uuid4(),
+                    "name": name,
+                    "code": code,
+                    "priority": priority,
+                    "color": color,
+                    "description": desc,
+                }
+            )
+            print(f"[bootstrap] Seeded default alert severity: {name} ({code}, priority={priority})")
 
