@@ -409,7 +409,7 @@ async def get_live_stream(
     try:
         return await service.get_live_stream(camera_id)
     except VMSProviderError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
+        _raise_provider_unavailable(exc)
 
 
 @router.get("/cameras/{camera_id}/stream")
