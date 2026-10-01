@@ -48,6 +48,9 @@ async function getStreamInfo(cameraId: string): Promise<{
     `${API}/api/vms/cameras/${cameraId}/stream/webrtc`,
     {
       method: "POST",
+      // The endpoint requires the auth cookie; in dev the API is on another
+      // origin (localhost:8000), where fetch omits cookies by default.
+      credentials: "include",
       headers: {
         "Content-Type": "application/json",
       },

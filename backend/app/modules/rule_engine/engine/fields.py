@@ -72,16 +72,28 @@ LIVE_EVENT_TYPES: frozenset[str] = frozenset(
 # Human-readable notes surfaced on GET /api/rules/schema per event type —
 # additive UI help, not a security control. alert.created's note lists which
 # alert types are excluded (see engine.normalizers.normalize_alert_created_event)
-# so an admin isn't surprised an access-control or VMS alert never reaches it.
+# so an admin isn't surprised an access-control or MQTT VMS alert never reaches it.
 EVENT_TYPE_DESCRIPTIONS: dict[str, str] = {
+    "access.granted": "Fires when a door grants access to a person (face or card match).",
+    "access.denied": "Fires when a door denies access, e.g. an unauthorized or out-of-schedule attempt.",
+    "access.forced": "Fires when a door is forced open without a valid access grant.",
+    "access.tailgate": "Fires when a tailgating event is detected at a door (more people pass than were granted).",
+    "face.intruder_detected": (
+        "Fires when a camera sees a face that is not registered, or that "
+        "matches an intruder watchlist entry."
+    ),
+    "device.offline": (
+        "Fires once when an access control door goes from online to offline "
+        "(stale heartbeat). It does not repeat while the door stays offline."
+    ),
     "alert.created": (
         "Fires once for every alert created through the platform's shared "
-        "alert pipeline (PIDS, flood light, electric fence, and others), "
-        "except access control alerts and VMS camera alerts — those already "
-        "have their own dedicated triggers (access.*, face.intruder_detected, "
-        "vms.*) and would otherwise fire twice for the same occurrence. "
-        "Alerts created by a rule's own \"Create Alert\" action never "
-        "retrigger this event."
+        "alert pipeline (PIDS, flood light, electric fence, VMS alerts "
+        "ingested over REST, and others). Excluded: access control alerts "
+        "(use access.* / face.intruder_detected) and VMS alerts received "
+        "over MQTT (use vms.*) — they already have their own triggers and "
+        "would fire twice. Alerts created by a rule's own \"Create Alert\" "
+        "action never retrigger this event."
     ),
 }
 

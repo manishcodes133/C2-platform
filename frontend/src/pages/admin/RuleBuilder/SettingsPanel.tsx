@@ -115,6 +115,8 @@ function TriggerSettings({
   schema: RuleSchemaResponse;
   onChange: (data: TriggerNodeData) => void;
 }) {
+  const selectedEvent = schema.event_types.find((et) => et.type === data.event);
+
   return (
     <div style={fieldGroupStyle(theme)}>
       <label style={labelStyle(theme)}>Event</label>
@@ -127,6 +129,9 @@ function TriggerSettings({
           </option>
         ))}
       </select>
+      {selectedEvent?.description && (
+        <p style={{ fontSize: 11, color: theme.colors.textMuted, marginTop: 6 }}>{selectedEvent.description}</p>
+      )}
       <p style={{ fontSize: 11, color: theme.colors.textMuted, marginTop: 6 }}>
         Events marked "not active yet" have no live source wired to them, so a rule using one will never fire.
       </p>

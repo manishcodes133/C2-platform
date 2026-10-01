@@ -25,7 +25,6 @@ export default function ConditionNodeView({ data, selected }: NodeProps<Conditio
         minWidth: 220,
         borderRadius: theme.radius.md,
         background: theme.colors.surface,
-        overflow: "hidden",
         transition: "opacity 0.15s ease",
         ...visual,
       }}
@@ -38,6 +37,8 @@ export default function ConditionNodeView({ data, selected }: NodeProps<Conditio
           gap: 6,
           padding: "6px 10px",
           background: "rgba(255,176,32,0.1)",
+          borderTopLeftRadius: theme.radius.md,
+          borderTopRightRadius: theme.radius.md,
           borderBottom: `1px solid ${theme.colors.border}`,
           fontSize: 11,
           fontWeight: 700,
@@ -61,44 +62,39 @@ export default function ConditionNodeView({ data, selected }: NodeProps<Conditio
         )}
       </div>
 
-      <div style={{ position: "relative", height: 24 }}>
-        <span
+      {/* One row per output so each label sits level with its own handle,
+          inside the node box (no negative offsets to clip or overlap). */}
+      {(
+        [
+          { id: "true", label: "TRUE", color: theme.colors.success },
+          { id: "false", label: "FALSE", color: theme.colors.danger },
+        ] as const
+      ).map((out) => (
+        <div
+          key={out.id}
           style={{
-            position: "absolute",
-            top: -18,
-            left: 8,
+            position: "relative",
+            height: 22,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            padding: "0 14px 0 12px",
+            borderTop: `1px solid ${theme.colors.border}`,
             fontSize: 10,
-            color: theme.colors.success,
             fontWeight: 700,
+            letterSpacing: "0.4px",
+            color: out.color,
           }}
         >
-          TRUE
-        </span>
-        <Handle
-          type="source"
-          position={Position.Right}
-          id="true"
-          style={{ top: 6, background: theme.colors.success }}
-        />
-        <span
-          style={{
-            position: "absolute",
-            bottom: -18,
-            left: 8,
-            fontSize: 10,
-            color: theme.colors.danger,
-            fontWeight: 700,
-          }}
-        >
-          FALSE
-        </span>
-        <Handle
-          type="source"
-          position={Position.Right}
-          id="false"
-          style={{ top: 18, background: theme.colors.danger }}
-        />
-      </div>
+          {out.label}
+          <Handle
+            type="source"
+            position={Position.Right}
+            id={out.id}
+            style={{ top: "50%", background: out.color }}
+          />
+        </div>
+      ))}
     </div>
   );
 }

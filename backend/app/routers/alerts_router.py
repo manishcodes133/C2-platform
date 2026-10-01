@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, Query
+import logging
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import AsyncSessionLocal
@@ -14,6 +17,8 @@ from app.services.alert_service import (
 from app.schemas import AlertAcknowledgeRequest, AlertRead, DfIntersectionCreateRequest
 from app.deps import get_current_user_claims
 
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/alerts", tags=["alerts"])
 
@@ -54,10 +59,27 @@ async def simulate_alerts(
 @router.post("/{alert_id}/ack")
 async def ack_alert(
     alert_id: str,
-    payload: AlertAcknowledgeRequest,
+    payload: AlertAcknowledgeRequest | None = None,
     db: AsyncSession = Depends(get_db),
+    claims: dict = Depends(get_current_user_claims),
 ):
-    return await acknowledge_alert(db, alert_id, payload.user_id)
+    # The acknowledging user is always the authenticated session's user. A
+    # body user_id is still accepted for backward compatibility with older
+    # clients but is ignored — rejecting a mismatch would break clients that
+    # send a stale/cached id, and honouring it would let anyone ack as
+    # anyone. A mismatch is logged as a possible spoofing attempt.
+    try:
+        user_id = uuid.UUID(str(claims["sub"]))
+    except (KeyError, ValueError, TypeError):
+        raise HTTPException(status_code=401, detail="Invalid token subject")
+
+    if payload is not None and payload.user_id is not None and payload.user_id != user_id:
+        logger.warning(
+            "alerts.ack body user_id ignored alert=%s session_user=%s body_user=%s",
+            alert_id, user_id, payload.user_id,
+        )
+
+    return await acknowledge_alert(db, alert_id, user_id)
 
 
 @router.post("/{alert_id}/clear")

@@ -28,9 +28,16 @@ ALERT_CREATED_EXCLUDED_ALERT_TYPES: frozenset[str] = frozenset(
 # exclusion signal used for this module instead.
 ALERT_CREATED_EXCLUDED_OTHER_SOURCES: frozenset[str] = frozenset(
     {
-        "VMS CAMERA",  # -> vms.*
+        "VMS CAMERA",  # -> vms.* (MQTT only; see the transport check below)
     }
 )
+# Only VMS alerts that arrived over MQTT already produce a vms.* event
+# (vms/mqtt/service.py). Alerts ingested over REST emit nothing else, so
+# they flow through alert.created. event_service.py stamps
+# other["transport"] = "API" for REST and "MQTT" for MQTT; a missing or
+# unrecognized transport on a VMS alert is treated as MQTT (excluded) so a
+# mislabelled alert can never double-fire.
+ALERT_CREATED_VMS_REST_TRANSPORTS: frozenset[str] = frozenset({"API"})
 # device.offline (access_control's door-offline detection) never creates an
 # Alert row via create_module_alert at all — it only calls handle_event
 # directly — so there is no alert_type to add here; noted so this list stays
@@ -67,7 +74,8 @@ def normalize_alert_created_event(alert_data: dict[str, Any], other: dict[str, A
       ``other.origin_rule_id`` — otherwise a rule's own create_alert action
       could retrigger alert.created and loop.
     - an alert type that already has its own dedicated event — see
-      ``ALERT_CREATED_EXCLUDED_ALERT_TYPES`` / ``_OTHER_SOURCES`` above —
+      ``ALERT_CREATED_EXCLUDED_ALERT_TYPES`` / ``_OTHER_SOURCES`` above
+      (VMS only when not REST-ingested) —
       otherwise the same real-world occurrence would fire two different
       event types into the engine.
 
@@ -83,7 +91,9 @@ def normalize_alert_created_event(alert_data: dict[str, Any], other: dict[str, A
     if alert_type in ALERT_CREATED_EXCLUDED_ALERT_TYPES:
         return None
     if other.get("source") in ALERT_CREATED_EXCLUDED_OTHER_SOURCES:
-        return None
+        transport = str(other.get("transport") or "").upper()
+        if transport not in ALERT_CREATED_VMS_REST_TRANSPORTS:
+            return None
 
     alert_id = alert_data.get("id")
     payload: dict[str, Any] = {

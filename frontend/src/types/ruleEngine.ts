@@ -328,6 +328,7 @@ export interface ActionSchemaEntry {
 export interface EventTypeSchemaEntry {
   type: string;
   live: boolean;
+  description?: string | null;
 }
 
 // id/name pickers (Phase 5) — kept intentionally small (id + display name

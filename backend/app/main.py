@@ -311,6 +311,12 @@ from app.modules.rule_engine import models as _rule_engine_models  # noqa: F401 
 from app.modules.rule_engine.api.router import router as rule_engine_router
 app.include_router(rule_engine_router)
 
+# Map Pop-up — nearest camera, stream tokens, unacknowledged-alert restore
+from app.modules.map_popup.api.router import cameras_router as map_popup_cameras_router
+from app.modules.map_popup.api.router import popup_router as map_popup_router
+app.include_router(map_popup_cameras_router)
+app.include_router(map_popup_router)
+
 
 @app.get("/api/access-logs/{log_id}/details")
 async def get_access_log_details_alias(

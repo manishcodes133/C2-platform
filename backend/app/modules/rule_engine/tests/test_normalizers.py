@@ -172,14 +172,42 @@ class TestNormalizeAlertCreatedEvent(unittest.TestCase):
 
         self.assertIsNone(event)
 
-    def test_vms_alert_is_excluded_regardless_of_alert_type(self):
+    def test_mqtt_vms_alert_is_excluded_regardless_of_alert_type(self):
         # VMS's alert_type is dynamic (CROWD_DETECTED, an arbitrary sanitized
         # raw type, ...) so the exclusion must key off other.source, not a
-        # fixed alert_type list.
+        # fixed alert_type list. MQTT alerts already produce a vms.* event.
         alert_data = _alert_data(alert_type="SOMETHING_UNUSUAL_FROM_A_CAMERA")
 
-        event = normalize_alert_created_event(alert_data, {"source": "VMS CAMERA"})
+        event = normalize_alert_created_event(alert_data, {"source": "VMS CAMERA", "transport": "MQTT"})
 
+        self.assertIsNone(event)
+
+    def test_rest_vms_alert_is_emitted_once(self):
+        alert_data = _alert_data(alert_type="CROWD_DETECTED")
+
+        event = normalize_alert_created_event(alert_data, {"source": "VMS CAMERA", "transport": "API"})
+
+        self.assertIsNotNone(event)
+        self.assertEqual(event.type, "alert.created")
+        self.assertEqual(event.id, f"alert-created-{alert_data['id']}")
+
+    def test_vms_alert_with_missing_or_unknown_transport_is_excluded(self):
+        alert_data = _alert_data(alert_type="CROWD_DETECTED")
+
+        self.assertIsNone(normalize_alert_created_event(alert_data, {"source": "VMS CAMERA"}))
+        self.assertIsNone(normalize_alert_created_event(alert_data, {"source": "VMS CAMERA", "transport": None}))
+        self.assertIsNone(normalize_alert_created_event(alert_data, {"source": "VMS CAMERA", "transport": "WEIRD"}))
+
+    def test_access_control_excluded_even_with_rest_transport(self):
+        event = normalize_alert_created_event(
+            _alert_data(alert_type="ACCESS_CONTROL"), {"source": "VMS CAMERA", "transport": "API"}
+        )
+        self.assertIsNone(event)
+
+    def test_rule_created_vms_rest_alert_still_skipped(self):
+        event = normalize_alert_created_event(
+            _alert_data(), {"source": "rule_engine", "origin_rule_id": "r1", "transport": "API"}
+        )
         self.assertIsNone(event)
 
     def test_rule_created_alert_via_source_is_excluded(self):

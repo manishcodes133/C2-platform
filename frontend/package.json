@@ -21,6 +21,7 @@
     "echarts-for-react": "^3.0.6",
     "fft-js": "^0.0.12",
     "fft.js": "^4.0.4",
+    "hls.js": "^1.7.3",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.7",
     "leaflet": "^1.9.4",

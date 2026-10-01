@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import MapPopupLayer from "../features/mapPopup/components/MapPopupLayer";
 import L from "leaflet";
 import {
   MapContainer,
@@ -3039,12 +3040,10 @@ export default function MapView({
     () =>
     (triangulationCentroid
       ? triangulationCentroid
-      : hasAlertMarkers
-        ? [
-          alertMarkers[0].latitude as number,
-          alertMarkers[0].longitude as number,
-        ]
-        : hasAssets
+      // Live alerts deliberately do not feed the map centre: it follows
+      // mapCenter until the operator moves the map, so an alert-derived centre
+      // re-centred the map on every new alert.
+      : hasAssets
           ? [visibleAssets[0].latitude, visibleAssets[0].longitude]
           : hasSignals
             ? [signals[0].latitude, signals[0].longitude]
@@ -3055,12 +3054,10 @@ export default function MapView({
                 : defaultCenter),
     [
       triangulationCentroid,
-      hasAlertMarkers,
       hasAssets,
       hasSignals,
       hasHeatCells,
       hasCoverage,
-      alertMarkers,
       visibleAssets,
       signals,
       heatCells,
@@ -4004,6 +4001,7 @@ if (
           resetCounter={resetCounter}
         />
         <MapResizeController />
+        <MapPopupLayer />
         <MousePositionTracker onPositionChange={setMousePosition} />
         <MapViewportTracker onViewChange={setCurrentView} />
         <AttributionPrefixController />

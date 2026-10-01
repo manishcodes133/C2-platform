@@ -15,9 +15,83 @@ interface TestPanelProps {
   onClear: () => void;
 }
 
+function FieldsForm({
+  theme,
+  eventJson,
+  onChangePayloadKey,
+}: {
+  theme: ThemeType;
+  eventJson: string;
+  onChangePayloadKey: (key: string, value: unknown) => void;
+}) {
+  let payload: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(eventJson) as { payload?: Record<string, unknown> };
+    payload = parsed.payload ?? {};
+  } catch {
+    return <p style={{ fontSize: 11, color: theme.colors.danger }}>The JSON is invalid — fix it in the JSON view.</p>;
+  }
+  const keys = Object.keys(payload);
+  if (keys.length === 0) {
+    return <p style={{ fontSize: 11, color: theme.colors.textMuted }}>This event has no payload fields.</p>;
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {keys.map((key) => {
+        const value = payload[key];
+        return (
+          <div key={key}>
+            <label style={labelStyle(theme)}>{key}</label>
+            {typeof value === "boolean" ? (
+              <select
+                value={value ? "true" : "false"}
+                onChange={(e) => onChangePayloadKey(key, e.target.value === "true")}
+                style={inputStyle(theme)}
+              >
+                <option value="true">true</option>
+                <option value="false">false</option>
+              </select>
+            ) : typeof value === "number" ? (
+              <input
+                type="number"
+                step="any"
+                value={value}
+                onChange={(e) => onChangePayloadKey(key, e.target.value === "" ? 0 : Number(e.target.value))}
+                style={inputStyle(theme)}
+              />
+            ) : (
+              <input
+                type="text"
+                value={value === null || value === undefined ? "" : String(value)}
+                onChange={(e) => onChangePayloadKey(key, e.target.value)}
+                style={inputStyle(theme)}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function TestPanel({ theme, triggerEvent, fields, testResult, testing, onRun, onClear }: TestPanelProps) {
   const [eventJson, setEventJson] = useState(() => JSON.stringify(buildSampleEvent(triggerEvent, fields), null, 2));
   const [jsonError, setJsonError] = useState<string | null>(null);
+  const [mode, setMode] = useState<"fields" | "json">("fields");
+
+  // The JSON string is the single source of truth; the Fields view reads and
+  // writes the payload inside it, so edits in either view show up in the other.
+  const setPayloadKey = (key: string, value: unknown) => {
+    try {
+      const parsed = JSON.parse(eventJson) as Record<string, unknown>;
+      const payload = { ...((parsed.payload as Record<string, unknown> | undefined) ?? {}), [key]: value };
+      setEventJson(JSON.stringify({ ...parsed, payload }, null, 2));
+      setJsonError(null);
+    } catch {
+      setJsonError("Invalid JSON — fix it in the JSON view first.");
+    }
+  };
 
   const handleReset = () => {
     setEventJson(JSON.stringify(buildSampleEvent(triggerEvent, fields), null, 2));
@@ -51,17 +125,49 @@ export default function TestPanel({ theme, triggerEvent, fields, testResult, tes
 
       {triggerEvent && (
         <>
-          <label style={labelStyle(theme)}>Sample event (JSON)</label>
-          <textarea
-            value={eventJson}
-            onChange={(e) => setEventJson(e.target.value)}
-            rows={14}
-            spellCheck={false}
-            style={{ ...inputStyle(theme), fontFamily: "monospace", fontSize: 11, resize: "vertical" }}
-          />
+          <h4 style={{ fontSize: 13, fontWeight: 700, color: theme.colors.textPrimary, margin: "0 0 4px 0" }}>Sample event</h4>
+          <p style={{ fontSize: 11, color: theme.colors.textMuted, margin: "0 0 10px 0" }}>
+            This is the event the rule will be tested against. Edit the values, then run the test — nothing is saved or
+            actually triggered.
+          </p>
+
+          <div style={{ display: "flex", gap: 4, marginBottom: 8 }}>
+            {(["fields", "json"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setMode(m)}
+                style={{
+                  padding: "4px 12px",
+                  borderRadius: theme.radius.sm,
+                  border: `1px solid ${mode === m ? theme.colors.primary : theme.colors.border}`,
+                  background: mode === m ? "rgba(0,229,255,0.1)" : "transparent",
+                  color: mode === m ? theme.colors.primary : theme.colors.textSecondary,
+                  cursor: "pointer",
+                  fontSize: 11,
+                  fontWeight: 600,
+                }}
+              >
+                {m === "fields" ? "Fields" : "JSON"}
+              </button>
+            ))}
+          </div>
+
+          {mode === "fields" && (
+            <FieldsForm theme={theme} eventJson={eventJson} onChangePayloadKey={setPayloadKey} />
+          )}
+          {mode === "json" && (
+            <textarea
+              value={eventJson}
+              onChange={(e) => setEventJson(e.target.value)}
+              rows={14}
+              spellCheck={false}
+              style={{ ...inputStyle(theme), fontFamily: "monospace", fontSize: 11, resize: "vertical" }}
+            />
+          )}
           {jsonError && <p style={{ fontSize: 11, color: theme.colors.danger, marginTop: 4 }}>{jsonError}</p>}
 
-          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
             <button
               type="button"
               onClick={handleReset}

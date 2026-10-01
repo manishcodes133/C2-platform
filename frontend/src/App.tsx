@@ -111,6 +111,8 @@ function GlobalAlertSocketListener() {
   return null;
 }
 
+import MapPopupHost from "./features/mapPopup/components/MapPopupHost";
+
 // ─── App ─────────────────────────────────────────────────────────────────────
 
 export default function App() {
@@ -118,6 +120,7 @@ export default function App() {
     <AuthProvider>
       <BrowserRouter>
         <GlobalAlertSocketListener />
+        <MapPopupHost />
           {/* Toast notifications — available on every route */}
       <Toaster
   position="top-right"

@@ -432,7 +432,7 @@ async def get_stream_urls(
 async def create_webrtc_session(
     camera_id: str,
     cameras_service: CameraService = Depends(get_camera_service_dep),
-    # claims: dict = Depends(get_current_user_claims),
+    claims: dict = Depends(get_current_user_claims),
 ):
     """Create a WebRTC streaming session."""
     camera_uuid = _parse_camera_uuid(camera_id)
