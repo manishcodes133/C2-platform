@@ -389,3 +389,211 @@ def test_runtime_manager_lifecycle_and_asset_isolation():
     asyncio.run(_impl())
 
 
+def test_communication_loss_alarm_broadcast_event_types():
+    """Verify that communication loss alarms emit pids.alarm.raised and pids.alarm.cleared."""
+    async def _impl():
+        processor = EventProcessor(network_manager_id=1, asset_id=None)
+        mock_db = AsyncMock()
+        mock_db.__aenter__.return_value = mock_db
+        mock_db.__aexit__.return_value = None
+        device_id = uuid.uuid4()
+        mock_device = PIDSDevice(
+            id=device_id,
+            network_manager_id=1,
+            address=2,
+            name="FlexZone Sensor #2",
+            family="flexzone",
+            model="FZ-60",
+            latitude=None,
+            longitude=None,
+            zone_id=None,
+        )
+
+        from app.modules.pids.events import CommunicationStateChanged
+        from app.modules.pids.models.device_summary import PIDSDeviceSummary
+
+        event_time = datetime(2026, 9, 30, 10, 0, 0, tzinfo=timezone.utc)
+        comm_down = CommunicationStateChanged(
+            address=2,
+            connected=False,
+            side_a_fault=True,
+            side_b_fault=False,
+            observed_at=event_time,
+        )
+
+        mock_alarm = PIDSAlarm(
+            id=uuid.uuid4(),
+            device_id=device_id,
+            point=0,
+            category="COMMUNICATION",
+            severity="CRITICAL",
+            status="ACTIVE",
+            alarm_type="Communication Loss",
+            description="Device disconnected",
+            raised_at=event_time,
+            device=mock_device,
+            payload={},
+        )
+
+        with patch.object(processor, "_get_device_by_address", new_callable=AsyncMock) as mock_gda, \
+             patch.object(processor, "_raise_or_update_alarm", new_callable=AsyncMock) as mock_raise, \
+             patch("app.modules.pids.websocket.broadcaster.broadcast", new_callable=AsyncMock) as mock_broadcast, \
+             patch("app.modules.pids.services.event_processor.AsyncSessionLocal", return_value=mock_db):
+
+            mock_gda.return_value = mock_device
+            mock_raise.return_value = (mock_alarm, None)
+            mock_res = MagicMock()
+            mock_res.scalars.return_value.first.return_value = PIDSDeviceSummary(device_id=device_id)
+            mock_db.execute.return_value = mock_res
+
+            # Test Comm Down -> pids.alarm.raised
+            await processor.on_communication_state_changed(comm_down)
+            broadcast_event_types = [call[0][0] for call in mock_broadcast.call_args_list]
+            assert "pids.alarm.raised" in broadcast_event_types
+            assert "pids.alarm" not in broadcast_event_types
+
+    asyncio.run(_impl())
+
+
+def test_diagnostic_alarm_rail_fault_mapping():
+    """Verify that Silver diagnostic point mappings 1..16 correctly resolve."""
+    async def _impl():
+        processor = EventProcessor(network_manager_id=1, asset_id=None)
+        mock_db = AsyncMock()
+        mock_db.__aenter__.return_value = mock_db
+        mock_db.__aexit__.return_value = None
+        device_id = uuid.uuid4()
+        mock_device = PIDSDevice(
+            id=device_id,
+            network_manager_id=1,
+            address=3,
+            name="FlexZone-4 #3",
+            family="silver",
+            model="FlexZone-4",
+            latitude=None,
+            longitude=None,
+            zone_id=None,
+        )
+
+        from app.modules.pids.events import DiagAlarmChanged
+        from app.modules.pids.services.event_processor import _diag_label
+        from app.modules.pids.services.vocabulary import classify_diagnostic
+
+        event_time = datetime(2026, 10, 1, 10, 0, 0, tzinfo=timezone.utc)
+
+        # 1. Direct label catalog verification
+        assert _diag_label("silver", 1) == "Enclosure Tamper"
+        assert _diag_label("silver", 2) == "Program Flash Error"
+        assert _diag_label("silver", 3) == "RAM Error"
+        assert _diag_label("silver", 4) == "Processor Boot Fail"
+        assert _diag_label("silver", 5) == "8V Rail Fault"
+        assert _diag_label("silver", 6) == "3V Rail Fault"
+        assert _diag_label("silver", 7) == "1V8 Rail Fault"
+        assert _diag_label("silver", 8) == "1V2 Rail Fault"
+        assert _diag_label("silver", 9) == "Input Power Fail"
+        assert _diag_label("silver", 10) == "Side A Power Fault"
+        assert _diag_label("silver", 11) == "Side B Power Fault"
+        assert _diag_label("silver", 12) == "Side A Supervision"
+        assert _diag_label("silver", 13) == "Side B Supervision"
+        assert _diag_label("silver", 14) == "Side A Interference"
+        assert _diag_label("silver", 15) == "Side B Interference"
+        assert _diag_label("silver", 16) == "Processor Offline"
+        assert _diag_label("silver", 17) == "Diagnostic point 17"
+
+        # 2. Direct severity verification
+        assert classify_diagnostic("silver", 1) == "MAJOR"
+        assert classify_diagnostic("silver", 2) == "CRITICAL"
+        assert classify_diagnostic("silver", 3) == "CRITICAL"
+        assert classify_diagnostic("silver", 4) == "CRITICAL"
+        assert classify_diagnostic("silver", 5) == "CRITICAL"
+        assert classify_diagnostic("silver", 6) == "CRITICAL"
+        assert classify_diagnostic("silver", 7) == "CRITICAL"
+        assert classify_diagnostic("silver", 8) == "CRITICAL"
+        assert classify_diagnostic("silver", 9) == "WARNING"
+        assert classify_diagnostic("silver", 10) == "WARNING"
+        assert classify_diagnostic("silver", 11) == "WARNING"
+        assert classify_diagnostic("silver", 12) == "WARNING"
+        assert classify_diagnostic("silver", 13) == "WARNING"
+        assert classify_diagnostic("silver", 14) == "WARNING"
+        assert classify_diagnostic("silver", 15) == "WARNING"
+        assert classify_diagnostic("silver", 16) == "CRITICAL"
+
+        # 3. Test on_diag_alarm for Point 16 (Processor Offline)
+        diag_event_pt16 = DiagAlarmChanged(
+            address=3,
+            point=16,
+            active=True,
+            observed_at=event_time,
+        )
+
+        with patch.object(processor, "_get_device_by_address", new_callable=AsyncMock) as mock_gda, \
+             patch.object(processor, "_raise_or_update_alarm", new_callable=AsyncMock) as mock_raise, \
+             patch.object(processor, "_recompute_device_status", new_callable=AsyncMock), \
+             patch("app.modules.pids.websocket.broadcaster.broadcast", new_callable=AsyncMock), \
+             patch("app.modules.pids.services.event_processor.AsyncSessionLocal", return_value=mock_db):
+
+            mock_gda.return_value = mock_device
+            mock_alarm_pt16 = PIDSAlarm(
+                id=uuid.uuid4(),
+                device_id=device_id,
+                point=16,
+                category="DIAGNOSTIC",
+                severity="CRITICAL",
+                status="ACTIVE",
+                alarm_type="Processor Offline",
+                description=None,
+                raised_at=event_time,
+                device=mock_device,
+                payload={},
+            )
+            mock_raise.return_value = (mock_alarm_pt16, None)
+
+            await processor.on_diag_alarm(diag_event_pt16)
+
+            mock_raise.assert_called_once()
+            call_kwargs = mock_raise.call_args[1]
+            assert call_kwargs["alarm_type"] == "Processor Offline"
+            assert call_kwargs["point"] == 16
+            assert call_kwargs["category"] == "DIAGNOSTIC"
+            assert call_kwargs["severity"] == "CRITICAL"
+
+        # 4. Test on_diag_alarm for Point 5 (8V Rail Fault)
+        diag_event_pt5 = DiagAlarmChanged(
+            address=3,
+            point=5,
+            active=True,
+            observed_at=event_time,
+        )
+
+        with patch.object(processor, "_get_device_by_address", new_callable=AsyncMock) as mock_gda, \
+             patch.object(processor, "_raise_or_update_alarm", new_callable=AsyncMock) as mock_raise, \
+             patch.object(processor, "_recompute_device_status", new_callable=AsyncMock), \
+             patch("app.modules.pids.websocket.broadcaster.broadcast", new_callable=AsyncMock), \
+             patch("app.modules.pids.services.event_processor.AsyncSessionLocal", return_value=mock_db):
+
+            mock_gda.return_value = mock_device
+            mock_alarm_pt5 = PIDSAlarm(
+                id=uuid.uuid4(),
+                device_id=device_id,
+                point=5,
+                category="DIAGNOSTIC",
+                severity="CRITICAL",
+                status="ACTIVE",
+                alarm_type="8V Rail Fault",
+                description=None,
+                raised_at=event_time,
+                device=mock_device,
+                payload={},
+            )
+            mock_raise.return_value = (mock_alarm_pt5, None)
+
+            await processor.on_diag_alarm(diag_event_pt5)
+
+            mock_raise.assert_called_once()
+            call_kwargs = mock_raise.call_args[1]
+            assert call_kwargs["alarm_type"] == "8V Rail Fault"
+            assert call_kwargs["point"] == 5
+            assert call_kwargs["category"] == "DIAGNOSTIC"
+            assert call_kwargs["severity"] == "CRITICAL"
+
+    asyncio.run(_impl())

@@ -110,12 +110,17 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
     setHealths(hRes.map(res => res.data));
   }, [selectedPidsAssetIds, pidsAssets, allPidsAssets]);
 
+  const realtimeAlarms = usePIDSStore((s) => s.realtimeAlarms);
+  const removeRealtimeAlarms = usePIDSStore((s) => s.removeRealtimeAlarms);
+  const clearRealtimeAlarms = usePIDSStore((s) => s.clearRealtimeAlarms);
+
   const loadTimeline = useCallback(async () => {
     if (selectedPidsAssetIds.length === 0) {
       setTimelineAlarms([]);
       setTimelineTotal(0);
       setServerFetchedCount(0);
       setHasMoreTimeline(false);
+      clearRealtimeAlarms();
       return;
     }
     setTimelineLoading(true);
@@ -132,12 +137,13 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
       setTimelineTotal(total);
       setServerFetchedCount(items.length);
       setHasMoreTimeline(items.length > 0 && items.length < total);
+      removeRealtimeAlarms(items.map((a) => a.id));
     } catch (err) {
       console.error("Failed to load initial timeline alarms:", err);
     } finally {
       setTimelineLoading(false);
     }
-  }, [selectedPidsAssetIds]);
+  }, [selectedPidsAssetIds, removeRealtimeAlarms, clearRealtimeAlarms]);
 
   const handleLoadMoreTimeline = useCallback(async () => {
     if (timelineLoading || selectedPidsAssetIds.length === 0 || !hasMoreTimeline) return;
@@ -160,12 +166,13 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
       setServerFetchedCount(nextFetchedCount);
       setTimelineTotal(total);
       setHasMoreTimeline(items.length > 0 && nextFetchedCount < total);
+      removeRealtimeAlarms(items.map((a) => a.id));
     } catch (err) {
       console.error("Failed to load more timeline alarms:", err);
     } finally {
       setTimelineLoading(false);
     }
-  }, [timelineLoading, selectedPidsAssetIds, serverFetchedCount, hasMoreTimeline, timelineTotal]);
+  }, [timelineLoading, selectedPidsAssetIds, hasMoreTimeline, serverFetchedCount, timelineTotal, removeRealtimeAlarms]);
 
   useEffect(() => {
     load();
@@ -192,11 +199,35 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
       .slice(0, 60);
   }, [live, alarms]);
 
+  const statusOverrides = usePIDSStore((s) => s.statusOverrides) || {};
+
   const displayTimelineAlarms = useMemo(() => {
-    const liveMap = new Map(live.map((a) => [a.id, a]));
-    // Update existing timeline alarms with latest state from WebSocket (status, ack, clear)
-    return timelineAlarms.map((a) => liveMap.get(a.id) || a);
-  }, [timelineAlarms, live]);
+    // 1. Update existing timeline alarms with latest state from WebSocket (status, ack, clear)
+    const updatedTimeline = timelineAlarms.map((a) => {
+      const override = statusOverrides[a.id];
+      if (override) {
+        return { ...a, ...override };
+      }
+      return a;
+    });
+
+    // 2. Real-time additions: only dynamic alarms received via WebSocket, not in timelineAlarms yet
+    const existingIds = new Set(timelineAlarms.map((a) => a.id));
+    const liveAdditions = realtimeAlarms
+      .filter((a) => !existingIds.has(a.id))
+      .map((a) => {
+        const override = statusOverrides[a.id];
+        return override ? { ...a, ...override } : a;
+      });
+
+    return [...liveAdditions, ...updatedTimeline];
+  }, [timelineAlarms, realtimeAlarms, statusOverrides]);
+
+  const displayTimelineTotal = useMemo(() => {
+    const existingIds = new Set(timelineAlarms.map((a) => a.id));
+    const liveAdditionsCount = realtimeAlarms.filter((a) => !existingIds.has(a.id)).length;
+    return timelineTotal + liveAdditionsCount;
+  }, [timelineTotal, timelineAlarms, realtimeAlarms]);
 
   const alarmedDeviceIds = useMemo(() => {
     const set = new Set<string>();
@@ -461,7 +492,7 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
       >
         <AlarmTimeline
           alarms={displayTimelineAlarms}
-          total={timelineTotal}
+          total={displayTimelineTotal}
           hasMore={hasMoreTimeline}
           isLoading={timelineLoading}
           onLoadMore={handleLoadMoreTimeline}
@@ -861,13 +892,12 @@ function AlarmTimeline({
                     ? `${colors.primary}15`
                     : "rgba(0, 229, 255, 0.15)"
                   : "#0e182e",
-                border: `1px solid ${
-                  showColMenu
+                border: `1px solid ${showColMenu
                     ? theme.mode === "light"
                       ? colors.primary
                       : "#00e5ff"
                     : "rgba(56, 189, 248, 0.2)"
-                }`,
+                  }`,
                 color: theme.mode === "light" ? colors.primary : "#00e5ff",
                 padding: "2px 8px",
                 borderRadius: 3,

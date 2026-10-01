@@ -13,18 +13,23 @@ export function usePIDSEventDispatcher() {
     switch (evt.type) {
       case "pids.alarm.raised":
       case "pids.alarm.updated":
-        pushLiveAlarm(evt.payload as PIDSAlarm);
+      case "pids.alarm":
+        if (evt.payload) {
+          pushLiveAlarm(evt.payload as PIDSAlarm);
+        }
         break;
       case "pids.alarm.cleared": {
         const id = evt.payload?.id as string | undefined;
-        if (id) markAlarmCleared(id);
+        const clearedAt = evt.payload?.cleared_at as string | undefined;
+        if (id) markAlarmCleared(id, clearedAt);
         break;
       }
       case "pids.sensor.alarm":
         break;
       case "pids.alarm.acknowledged": {
         const id = evt.payload?.id as string | undefined;
-        if (id) markAlarmAcknowledged(id);
+        const ackedAt = evt.payload?.acknowledged_at as string | undefined;
+        if (id) markAlarmAcknowledged(id, ackedAt);
         break;
       }
       case "pids.alarm.history":
