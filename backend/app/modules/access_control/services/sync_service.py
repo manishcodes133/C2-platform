@@ -502,6 +502,20 @@ class SyncService:
                     "access_control.sync.alert_push_failed event_id=%s", event.id
                 )
 
+            # Rule engine dispatch — best-effort, must never break ingestion.
+            # handle_event() is a non-blocking no-op while RULE_ENGINE_ENABLED
+            # is false; this try/except is the required second layer
+            # (CLAUDE.md Phase 3 step 2).
+            try:
+                from app.modules.rule_engine.engine.dispatcher import handle_event
+                from app.modules.rule_engine.engine.normalizers import normalize_access_event
+
+                await handle_event(normalize_access_event(event))
+            except Exception:                               # noqa: BLE001
+                logger.exception(
+                    "access_control.sync.rule_engine_dispatch_failed event_id=%s", event.id
+                )
+
     # ── Intruder (unregistered face) ingestion ──────────────────────────────
     async def sync_intruders(self) -> int:
         """Pull the lookback window's intruder log and persist unseen rows.
@@ -669,9 +683,31 @@ class SyncService:
         cutoff = datetime.now(timezone.utc) - timedelta(
             seconds=settings.door_online_grace_seconds
         )
+        newly_offline: list[AccessDoor] = []
         for door in doors:
             if door.last_seen_at is not None and door.last_seen_at < cutoff:
+                if door.online:
+                    newly_offline.append(door)
                 door.online = False
+
+        if newly_offline:
+            await self._dispatch_device_offline(newly_offline)
+
+    async def _dispatch_device_offline(self, doors: list[AccessDoor]) -> None:
+        """Fires once per online->offline transition, never on a repeat poll
+        of an already-offline door. Best-effort, same two-layer protection
+        as ``_push_alerts`` (CLAUDE.md Phase 3 step 2).
+        """
+        from app.modules.rule_engine.engine.dispatcher import handle_event
+        from app.modules.rule_engine.engine.normalizers import normalize_device_offline_event
+
+        for door in doors:
+            try:
+                await handle_event(normalize_device_offline_event(door))
+            except Exception:                               # noqa: BLE001
+                logger.exception(
+                    "access_control.sync.rule_engine_dispatch_failed door=%s", door.code
+                )
 
     async def _mark_synced(self, ids: list[int]) -> None:
         """Acknowledge rows to FaceChk, in batches, best-effort.

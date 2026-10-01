@@ -21,6 +21,7 @@ import {
   Lock,
   Bot,
   Bookmark,
+  Workflow,
 } from "lucide-react";
 
 type SidebarProps = {
@@ -265,6 +266,7 @@ export default function Sidebar({
             {navItem("/admin/users", "Identity & Access", Users)}
             {navItem("/admin/assets", "Assets & Systems", Database)}
             {navItem("/admin/geofences", "Geofences", Map)}
+            {navItem("/admin/rules", "Rule Engine", Workflow)}
 
             {/* {navItem("/admin/geospatial", "Geospatial", Map)}
             {navItem("/admin/reporting", "Reporting ", BarChart3)}

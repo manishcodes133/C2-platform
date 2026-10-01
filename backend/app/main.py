@@ -306,6 +306,11 @@ app.include_router(buildings_api_router)
 from app.features.intelli_search.router import router as intelli_search_router
 app.include_router(intelli_search_router)
 
+# Rule Engine — visual trigger/condition/action automation rules
+from app.modules.rule_engine import models as _rule_engine_models  # noqa: F401 — register tables
+from app.modules.rule_engine.api.router import router as rule_engine_router
+app.include_router(rule_engine_router)
+
 
 @app.get("/api/access-logs/{log_id}/details")
 async def get_access_log_details_alias(
@@ -1150,6 +1155,21 @@ async def startup_services() -> None:
     except Exception as exc:
         print(f"[STARTUP] Access Control runtime start failed: {exc}")
 
+    # Rule Engine — event dispatcher worker + log retention (no-op unless
+    # RULE_ENGINE_ENABLED=true)
+    try:
+        from app.modules.rule_engine.config import settings as rule_engine_settings
+        from app.modules.rule_engine.runtime import (
+            start_runtime as start_rule_engine_runtime,
+        )
+        await start_rule_engine_runtime()
+        if rule_engine_settings.enabled:
+            print("[STARTUP] Rule Engine runtime started")
+        else:
+            print("[STARTUP] Rule Engine disabled (RULE_ENGINE_ENABLED=false) — set it to true to enable")
+    except Exception as exc:
+        print(f"[STARTUP] Rule Engine runtime start failed: {exc}")
+
 
 # @app.on_event("startup")
 # async def startup_services() -> None:
@@ -1206,6 +1226,14 @@ async def shutdown_services() -> None:
         await stop_access_control_runtime()
     except Exception as exc:                                # noqa: BLE001
         print(f"[SHUTDOWN] Access Control runtime stop failed: {exc}")
+    try:
+        from app.modules.rule_engine.runtime import (
+            stop_runtime as stop_rule_engine_runtime,
+        )
+        await stop_rule_engine_runtime()
+        print("[SHUTDOWN] Rule Engine runtime stopped")
+    except Exception as exc:                                # noqa: BLE001
+        print(f"[SHUTDOWN] Rule Engine runtime stop failed: {exc}")
     try:
         from app.modules.pids.protocol.tracer import clear_trace_log
         clear_trace_log()

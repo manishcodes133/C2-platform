@@ -33,6 +33,8 @@ const CrfsLivePage = lazy(() => import("./pages/CrfsLivePage"));
 const JammerControlPage = lazy(() => import("./pages/JammerControlPage"));
 const GeospatialSourcesPage = lazy(() => import("./pages/admin/GeospatialSourcesPage"));
 const GeofenceManagementPage = lazy(() => import("./pages/admin/GeofenceManagementPage"));
+const RulesListPage = lazy(() => import("./pages/admin/RulesListPage"));
+const RuleBuilderPage = lazy(() => import("./pages/admin/RuleBuilderPage"));
 const ElectricFencePage = lazy(() => import("./pages/operator/ElectricFencePage"));
 const TelecomIntelligencePage = lazy(() => import("./pages/TelecomIntelligencePage"));
 const DFIntelligencePage = lazy(() => import("./pages/operator/DFIntelligencePage"));
@@ -199,6 +201,30 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredRoles={["ADMIN"]}>
                     <GeofenceManagementPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/rules"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <RulesListPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/rule-builder"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <RuleBuilderPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/rule-builder/:ruleId"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <RuleBuilderPage />
                   </ProtectedRoute>
                 }
               />

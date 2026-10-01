@@ -82,6 +82,20 @@ class MQTTService:
                 source_provider="i2v",
             )
 
+            # Rule engine dispatch — best-effort, must never break ingestion.
+            # handle_event() itself is a non-blocking no-op while
+            # RULE_ENGINE_ENABLED is false; the try/except here is the
+            # required second layer of protection (CLAUDE.md Phase 3 step 2).
+            try:
+                from app.modules.rule_engine.engine.dispatcher import handle_event
+                from app.modules.rule_engine.engine.normalizers import normalize_vms_event
+
+                await handle_event(normalize_vms_event(payload))
+            except Exception:
+                logger.exception(
+                    "vms.mqtt.rule_engine_dispatch_failed event_id=%s", payload.event_id or "unknown"
+                )
+
     async def start(self) -> None:
         """Start background subscriber client."""
         logger.info("Starting MQTT integration service...")

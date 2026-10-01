@@ -206,7 +206,7 @@ class Settings(BaseSettings):
 
     MQTT_ENABLED: bool = True
 
-    MQTT_BROKER_HOST: str = "192.168.1.17"
+    MQTT_BROKER_HOST: str = "192.168.1.110"
     MQTT_BROKER_PORT: int = 1883
     MQTT_TOPIC: str = "client1/alerts"
 

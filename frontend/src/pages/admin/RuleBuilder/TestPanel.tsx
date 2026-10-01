@@ -1,0 +1,185 @@
+import { CheckCircle2, Loader2, PlayCircle, RotateCcw, XCircle } from "lucide-react";
+import { useState } from "react";
+import type { ThemeType } from "../../../theme";
+import type { FieldSchemaEntry, RuleTestRequest, RuleTestResponse } from "../../../types/ruleEngine";
+import { inputStyle, labelStyle } from "./formStyles";
+import { buildSampleEvent } from "./sampleEvent";
+
+interface TestPanelProps {
+  theme: ThemeType;
+  triggerEvent: string;
+  fields: FieldSchemaEntry[];
+  testResult: RuleTestResponse | null;
+  testing: boolean;
+  onRun: (event: RuleTestRequest["event"]) => void;
+  onClear: () => void;
+}
+
+export default function TestPanel({ theme, triggerEvent, fields, testResult, testing, onRun, onClear }: TestPanelProps) {
+  const [eventJson, setEventJson] = useState(() => JSON.stringify(buildSampleEvent(triggerEvent, fields), null, 2));
+  const [jsonError, setJsonError] = useState<string | null>(null);
+
+  const handleReset = () => {
+    setEventJson(JSON.stringify(buildSampleEvent(triggerEvent, fields), null, 2));
+    setJsonError(null);
+    onClear();
+  };
+
+  const handleRun = () => {
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(eventJson);
+    } catch {
+      setJsonError("Invalid JSON — fix the sample event before running.");
+      return;
+    }
+    if (typeof parsed.type !== "string" || !parsed.type) {
+      setJsonError('Event JSON must include a string "type" field.');
+      return;
+    }
+    setJsonError(null);
+    onRun(parsed as RuleTestRequest["event"]);
+  };
+
+  return (
+    <div style={{ width: 340, flexShrink: 0, borderLeft: `1px solid ${theme.colors.border}`, background: theme.colors.surface, padding: theme.spacing.md, overflowY: "auto" }}>
+      <h3 style={{ ...theme.typography.h3, color: theme.colors.textSecondary, margin: "0 0 12px 0" }}>Test</h3>
+
+      {!triggerEvent && (
+        <p style={{ fontSize: 12, color: theme.colors.textMuted }}>Configure the trigger node first.</p>
+      )}
+
+      {triggerEvent && (
+        <>
+          <label style={labelStyle(theme)}>Sample event (JSON)</label>
+          <textarea
+            value={eventJson}
+            onChange={(e) => setEventJson(e.target.value)}
+            rows={14}
+            spellCheck={false}
+            style={{ ...inputStyle(theme), fontFamily: "monospace", fontSize: 11, resize: "vertical" }}
+          />
+          {jsonError && <p style={{ fontSize: 11, color: theme.colors.danger, marginTop: 4 }}>{jsonError}</p>}
+
+          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+            <button
+              type="button"
+              onClick={handleReset}
+              title="Reset to a sample event generated from the schema"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "7px 10px",
+                borderRadius: theme.radius.sm,
+                border: `1px solid ${theme.colors.border}`,
+                background: "transparent",
+                color: theme.colors.textSecondary,
+                cursor: "pointer",
+                fontSize: 12,
+              }}
+            >
+              <RotateCcw size={13} /> Reset
+            </button>
+            <button
+              type="button"
+              onClick={handleRun}
+              disabled={testing}
+              style={{
+                flex: 1,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+                padding: "7px 10px",
+                borderRadius: theme.radius.sm,
+                border: `1px solid ${theme.colors.primary}`,
+                background: "rgba(0,229,255,0.1)",
+                color: theme.colors.primary,
+                cursor: testing ? "wait" : "pointer",
+                fontSize: 12,
+                fontWeight: 600,
+              }}
+            >
+              {testing ? <Loader2 size={13} className="animate-spin" /> : <PlayCircle size={13} />} Run test
+            </button>
+          </div>
+        </>
+      )}
+
+      {testResult && (
+        <div style={{ marginTop: 16 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "8px 10px",
+              borderRadius: theme.radius.sm,
+              background: testResult.matched ? "rgba(0,255,156,0.1)" : "rgba(127,179,213,0.1)",
+              color: testResult.matched ? theme.colors.success : theme.colors.textSecondary,
+              fontSize: 12,
+              fontWeight: 600,
+            }}
+          >
+            {testResult.matched ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
+            {testResult.matched ? "Matched — an action was reached" : "Not matched — no action was reached"}
+          </div>
+
+          {testResult.error && (
+            <p style={{ fontSize: 11, color: theme.colors.danger, marginTop: 6 }}>{testResult.error}</p>
+          )}
+
+          <h4 style={{ fontSize: 11, textTransform: "uppercase", color: theme.colors.textSecondary, marginTop: 14, marginBottom: 6 }}>
+            Node results
+          </h4>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {testResult.node_results.map((nr) => (
+              <div
+                key={nr.node_id}
+                style={{
+                  padding: "6px 8px",
+                  borderRadius: theme.radius.sm,
+                  border: `1px solid ${nr.error ? theme.colors.danger : theme.colors.border}`,
+                  fontSize: 11,
+                }}
+              >
+                <div style={{ color: theme.colors.textPrimary, fontWeight: 600 }}>
+                  {nr.node_id} <span style={{ color: theme.colors.textMuted, fontWeight: 400 }}>({nr.node_type})</span>
+                </div>
+                {nr.reason && <div style={{ color: theme.colors.textSecondary, marginTop: 2 }}>{nr.reason}</div>}
+                {nr.error && <div style={{ color: theme.colors.danger, marginTop: 2 }}>{nr.error}</div>}
+              </div>
+            ))}
+          </div>
+
+          <h4 style={{ fontSize: 11, textTransform: "uppercase", color: theme.colors.textSecondary, marginTop: 14, marginBottom: 6 }}>
+            Would-be actions ({testResult.actions_would_run.length})
+          </h4>
+          {testResult.actions_would_run.length === 0 && (
+            <p style={{ fontSize: 11, color: theme.colors.textMuted }}>No action was reached on this run.</p>
+          )}
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {testResult.actions_would_run.map((a) => (
+              <div
+                key={a.node_id}
+                style={{
+                  padding: "6px 8px",
+                  borderRadius: theme.radius.sm,
+                  border: `1px solid ${theme.colors.success}`,
+                  background: "rgba(0,255,156,0.05)",
+                  fontSize: 11,
+                }}
+              >
+                <div style={{ color: theme.colors.success, fontWeight: 600 }}>{a.type}</div>
+                <pre style={{ margin: "4px 0 0 0", whiteSpace: "pre-wrap", color: theme.colors.textSecondary, fontFamily: "monospace" }}>
+                  {JSON.stringify(a.params, null, 2)}
+                </pre>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
