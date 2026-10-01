@@ -150,6 +150,23 @@ export const getAdminAlertType = (id: string) =>
 export const updateAdminAlertType = (id: string, data: UpdateAlertTypeRequest) =>
   api.put<AlertType>(`/api/admin/alert-management/types/${id}`, data);
 
+export interface PredefinedAlertType {
+  module_id: string;
+  name: string;
+  code: string;
+  default_severity: string;
+  description: string;
+}
+
+/**
+ * Fetch predefined canonical alert types per module.
+ */
+export const getAdminPredefinedAlertTypes = (module_id?: string) =>
+  api.get<Record<string, PredefinedAlertType[]>>(
+    "/api/admin/alert-management/predefined-types",
+    { params: module_id ? { module_id } : undefined }
+  );
+
 /**
  * Delete or deactivate an alert type.
  */
@@ -157,3 +174,4 @@ export const deleteAdminAlertType = (id: string, force_deactivate: boolean = fal
   api.delete<DeleteResponse>(`/api/admin/alert-management/types/${id}`, {
     params: { force_deactivate },
   });
+

@@ -445,10 +445,24 @@ async def create_alert_type(
             detail=f"Alert type with code '{code}' already exists.",
         )
 
+    # 4. Validate unique name within same module
+    name = data.name.strip()
+    existing_name = await db.execute(
+        select(AlertType).where(
+            func.lower(AlertType.name) == name.lower(),
+            AlertType.module_id == module_id,
+        )
+    )
+    if existing_name.scalar_one_or_none():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Alert type with name '{name}' already exists for module '{module_id}'.",
+        )
+
     alert_type = AlertType(
         id=uuid.uuid4(),
         module_id=module_id,
-        name=data.name.strip(),
+        name=name,
         code=code,
         description=data.description,
         severity_id=data.severity_id,
@@ -475,6 +489,7 @@ async def update_alert_type(
             detail="Alert type not found.",
         )
 
+    target_module_id = alert_type.module_id
     if data.module_id is not None:
         module_id = normalize_module_id(data.module_id)
         if not module_id or not is_valid_module(module_id):
@@ -483,6 +498,7 @@ async def update_alert_type(
                 detail=f"Invalid module_id '{data.module_id}'.",
             )
         alert_type.module_id = module_id
+        target_module_id = module_id
 
     if data.severity_id is not None:
         severity = await get_severity_by_id(db, data.severity_id)
@@ -510,7 +526,20 @@ async def update_alert_type(
         alert_type.code = code
 
     if data.name is not None:
-        alert_type.name = data.name.strip()
+        name = data.name.strip()
+        existing_name = await db.execute(
+            select(AlertType).where(
+                func.lower(AlertType.name) == name.lower(),
+                AlertType.module_id == target_module_id,
+                AlertType.id != alert_type_id,
+            )
+        )
+        if existing_name.scalar_one_or_none():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Alert type with name '{name}' already exists for module '{target_module_id}'.",
+            )
+        alert_type.name = name
     if data.description is not None:
         alert_type.description = data.description
     if data.is_active is not None:
@@ -602,3 +631,119 @@ async def list_modules(db: AsyncSession) -> list[ModuleMetadataRead]:
         )
 
     return modules_res
+
+
+# ── Central Runtime Severity Resolution ─────────────────────────────────────
+
+async def resolve_alert_severity(
+    db: AsyncSession,
+    module_id: str | None,
+    alert_type: str | None,
+    fallback_severity: str = "LOW",
+) -> str:
+    """
+    Centrally resolve runtime alert severity based on Admin AlertType configuration.
+
+    Flow:
+    1. If alert_type is missing or empty, return fallback.
+    2. Normalize module_id (e.g. 'vms' -> 'VMS', 'pids' -> 'PIDS_NODE').
+    3. Query active AlertType joined with active AlertSeverity for (module_id, alert_type_code).
+    4. If active configured severity exists, return that severity's code (or name).
+    5. If no active AlertType or disabled severity, preserve fallback_severity.
+    """
+    fallback_clean = (fallback_severity or "LOW").strip().upper()
+    if not alert_type:
+        return fallback_clean
+
+    clean_type = str(alert_type).strip().upper().replace(" ", "_")
+    normalized_mod = normalize_module_id(module_id) if module_id else None
+
+    # 1. Exact match with normalized module_id
+    if normalized_mod:
+        candidates = [clean_type]
+        if not clean_type.startswith(f"{normalized_mod}_"):
+            candidates.append(f"{normalized_mod}_{clean_type}")
+
+        stmt = (
+            select(AlertSeverity.code, AlertSeverity.name)
+            .join(AlertType, AlertType.severity_id == AlertSeverity.id)
+            .where(
+                AlertType.module_id == normalized_mod,
+                func.upper(AlertType.code).in_(candidates),
+                AlertType.is_active.is_(True),
+                AlertSeverity.is_active.is_(True),
+            )
+            .order_by(AlertType.updated_at.desc(), AlertType.created_at.desc())
+            .limit(1)
+        )
+        res = await db.execute(stmt)
+        row = res.first()
+        if row:
+            sev_code = row[0] or row[1]
+            return str(sev_code).strip().upper()
+
+    # 2. Fallback: match by code across all active AlertTypes
+    fallback_stmt = (
+        select(AlertSeverity.code, AlertSeverity.name)
+        .join(AlertType, AlertType.severity_id == AlertSeverity.id)
+        .where(
+            func.upper(AlertType.code) == clean_type,
+            AlertType.is_active.is_(True),
+            AlertSeverity.is_active.is_(True),
+        )
+        .order_by(AlertType.updated_at.desc(), AlertType.created_at.desc())
+        .limit(1)
+    )
+    fallback_res = await db.execute(fallback_stmt)
+    fallback_row = fallback_res.first()
+    if fallback_row:
+        sev_code = fallback_row[0] or fallback_row[1]
+        return str(sev_code).strip().upper()
+
+    return fallback_clean
+
+
+def get_predefined_alert_types(module_id: str | None = None) -> dict[str, list[dict]]:
+    """
+    Retrieve predefined alert types for canonical modules.
+    If module_id is specified, returns {module_id: [types]}.
+    Otherwise returns full map across all 13 canonical modules.
+    """
+    from app.core.module_registry import MODULE_ALERT_TYPES
+
+    if module_id:
+        normalized = normalize_module_id(module_id)
+        if not normalized or not is_valid_module(normalized):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid module_id '{module_id}'. Must be one of the canonical modules.",
+            )
+        types = MODULE_ALERT_TYPES.get(normalized, [])
+        return {
+            normalized: [
+                {
+                    "module_id": normalized,
+                    "name": t["name"],
+                    "code": t["code"],
+                    "default_severity": t["default_severity"],
+                    "description": t["description"],
+                }
+                for t in types
+            ]
+        }
+
+    res: dict[str, list[dict]] = {}
+    for mod_id, types in MODULE_ALERT_TYPES.items():
+        res[mod_id] = [
+            {
+                "module_id": mod_id,
+                "name": t["name"],
+                "code": t["code"],
+                "default_severity": t["default_severity"],
+                "description": t["description"],
+            }
+            for t in types
+        ]
+    return res
+
+

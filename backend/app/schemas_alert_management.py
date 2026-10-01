@@ -145,6 +145,14 @@ class AlertTypeRead(AlertTypeBase):
 
 # ── Module Metadata Schema ───────────────────────────────────────────────────
 
+class PredefinedAlertTypeRead(BaseModel):
+    module_id: str
+    name: str
+    code: str
+    default_severity: str
+    description: str
+
+
 class ModuleMetadataRead(BaseModel):
     id: str
     code: str
@@ -155,3 +163,4 @@ class ModuleMetadataRead(BaseModel):
     total_alert_types_count: int = 0
 
     model_config = ConfigDict(from_attributes=True)
+

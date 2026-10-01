@@ -19,13 +19,14 @@ from app.schemas_alert_management import (
     AlertTypeUpdate,
     AlertTypeRead,
     ModuleMetadataRead,
+    PredefinedAlertTypeRead,
 )
 from app.services import alert_management_service as service
 
 router = APIRouter(prefix="/api/admin/alert-management", tags=["admin-alert-management"])
 
 
-# ── Canonical Modules ────────────────────────────────────────────────────────
+# ── Canonical Modules & Predefined Types ─────────────────────────────────────
 
 @router.get("/modules", response_model=list[ModuleMetadataRead])
 async def get_modules(
@@ -34,6 +35,16 @@ async def get_modules(
 ):
     """List all canonical C2 Platform modules and their alert configuration status."""
     return await service.list_modules(db)
+
+
+@router.get("/predefined-types", response_model=dict[str, list[PredefinedAlertTypeRead]])
+async def get_predefined_types(
+    module_id: str | None = Query(default=None, description="Optional canonical module ID to filter"),
+    _claims: dict = Depends(require_permission("alert_management", "read")),
+):
+    """Retrieve predefined canonical alert types per module."""
+    return service.get_predefined_alert_types(module_id=module_id)
+
 
 
 # ── Alert Severities ─────────────────────────────────────────────────────────

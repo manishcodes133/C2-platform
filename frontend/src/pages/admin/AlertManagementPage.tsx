@@ -168,6 +168,7 @@ export default function AlertManagementPage() {
   };
 
   const handleSaveType = async (formData: {
+    id?: string;
     module_id: string;
     name: string;
     code: string;
@@ -177,7 +178,8 @@ export default function AlertManagementPage() {
   }) => {
     try {
       setIsSubmitting(true);
-      if (editingType) {
+      const targetId = editingType?.id || formData.id;
+      if (targetId) {
         const payload: UpdateAlertTypeRequest = {
           module_id: formData.module_id,
           name: formData.name,
@@ -186,10 +188,10 @@ export default function AlertManagementPage() {
           severity_id: formData.severity_id,
           is_active: formData.is_active,
         };
-        const res = await updateAdminAlertType(editingType.id, payload);
+        const res = await updateAdminAlertType(targetId, payload);
         toast.success(`Alert type "${formData.name}" updated successfully`);
         setAlertTypes((prev) =>
-          prev.map((t) => (t.id === editingType.id ? res.data : t))
+          prev.map((t) => (t.id === targetId ? res.data : t))
         );
       } else {
         const payload: CreateAlertTypeRequest = {
@@ -1476,6 +1478,7 @@ export default function AlertManagementPage() {
             initialModuleId={selectedModule !== "ALL" ? selectedModule : undefined}
             modules={modules}
             severities={severities}
+            existingAlertTypes={alertTypes}
             isSubmitting={isSubmitting}
             theme={theme}
             isDark={isDark}
@@ -1673,6 +1676,128 @@ export default function AlertManagementPage() {
 
 // ─── Subcomponent: Alert Type Modal ──────────────────────────────────────────
 
+// ─── Constant: Universal Predefined Module Alert Types ────────────────────────
+
+export interface PredefinedType {
+  name: string;
+  code: string;
+  default_severity?: string;
+  description?: string;
+}
+
+export const MODULE_ALERT_TYPES: Record<string, PredefinedType[]> = {
+  RADAR: [
+    { name: "New Track Detected", code: "NEW_TRACK", default_severity: "LOW", description: "First detection of a new radar target" },
+    { name: "Track Position Update", code: "TRACK_UPDATE", default_severity: "LOW", description: "Radar target state and position updated" },
+    { name: "Track Lost", code: "LOST_TRACK", default_severity: "MEDIUM", description: "Radar target track lost due to inactivity" },
+    { name: "Track Anomaly", code: "ANOMALY", default_severity: "HIGH", description: "Sudden speed jump or heading anomaly detected" },
+    { name: "Restricted Zone Target", code: "CRITICAL", default_severity: "CRITICAL", description: "Target penetrated restricted zone perimeter" },
+    { name: "Threat Level Escalated", code: "THREAT_CHANGE", default_severity: "HIGH", description: "Target threat classification escalated" },
+    { name: "Radar Target Alert", code: "RADAR", default_severity: "MEDIUM", description: "General radar detection and surveillance alert" },
+    { name: "Radar Track Loss", code: "RADAR_TRACK_LOSS", default_severity: "HIGH", description: "Target track loss notification" },
+  ],
+  C2_NODE: [
+    { name: "C2 Node Offline", code: "NODE_OFFLINE", default_severity: "HIGH", description: "Command and control node heartbeat missed or disconnected" },
+    { name: "C2 Node Degraded", code: "NODE_DEGRADED", default_severity: "MEDIUM", description: "Command and control node degraded performance or partial link loss" },
+    { name: "C2 Node Online", code: "NODE_ONLINE", default_severity: "LOW", description: "Command and control node restored and operational" },
+    { name: "Node Communication Fault", code: "COMMUNICATION_FAULT", default_severity: "HIGH", description: "Subsystem data link communication failure" },
+    { name: "System Health Warning", code: "SYSTEM_HEALTH_ALERT", default_severity: "MEDIUM", description: "Infrastructure hardware or resource threshold warning" },
+  ],
+  DIRECTION_FINDER: [
+    { name: "DF Signal Detected", code: "DIRECTION_FINDER", default_severity: "HIGH", description: "Direction finding bearing line signal detected" },
+    { name: "DF Line Intersection", code: "DF_INTERSECTION", default_severity: "CRITICAL", description: "Multi-bearing line intersection localized emitter target" },
+    { name: "RF Emitter Triangulated", code: "RF_GEOLOCATION", default_severity: "HIGH", description: "Multi-station RF geolocation triangulation estimate" },
+    { name: "RF Triangulation Alert", code: "RF_TRIANGULATION", default_severity: "HIGH", description: "RF sensor triangulation event" },
+    { name: "DF Bearing Line", code: "DF_BEARING", default_severity: "MEDIUM", description: "Single-station direction finding angle-of-arrival bearing" },
+    { name: "DF Track Established", code: "DF_TRACK", default_severity: "MEDIUM", description: "Direction finder continuous bearing track established" },
+  ],
+  JAMMER: [
+    { name: "Jammer Activity Detected", code: "JAMMER", default_severity: "CRITICAL", description: "Electronic warfare RF jamming countermeasure activity" },
+    { name: "Jammer Active Emission", code: "JAMMER_ACTIVE", default_severity: "HIGH", description: "Jammer transmitter actively radiating on programmed band" },
+    { name: "Jammer System Fault", code: "JAMMER_FAULT", default_severity: "CRITICAL", description: "Jammer power amplifier or RF stage hardware fault" },
+    { name: "Jammer Thermal Warning", code: "JAMMER_OVERHEAT", default_severity: "HIGH", description: "Jammer power stage temperature threshold exceeded" },
+    { name: "Jammer Frequency Lock Fail", code: "JAMMER_FREQ_FAIL", default_severity: "HIGH", description: "Jammer synthesizer failed to lock on target frequency" },
+  ],
+  ELECTRIC_FENCE: [
+    { name: "Electric Fence Intrusion", code: "ELECTRIC_FENCE", default_severity: "CRITICAL", description: "High voltage perimeter fence intrusion detected" },
+    { name: "Fence Zone Intrusion", code: "EF_INTRUSION", default_severity: "CRITICAL", description: "Perimeter fence sensor zone intrusion trigger" },
+    { name: "Fence Enclosure Tamper", code: "EF_TAMPER", default_severity: "HIGH", description: "Electric fence energizer lid or enclosure tamper switch opened" },
+    { name: "Fence Low Voltage Warning", code: "EF_VOLTAGE_LOW", default_severity: "MEDIUM", description: "Fence return voltage dropped below security threshold" },
+    { name: "Fence Mains Power Failure", code: "EF_MAINS_FAIL", default_severity: "HIGH", description: "AC mains supply lost; energizer operating on battery backup" },
+    { name: "Fence Wire Cut", code: "EF_CUT", default_severity: "CRITICAL", description: "Fence circuit continuity severed or open circuit detected" },
+  ],
+  VEHICLE: [
+    { name: "Vehicle Overspeed", code: "OVERSPEED", default_severity: "HIGH", description: "Vehicle speed exceeded defined maximum velocity threshold" },
+    { name: "Vehicle SOS Panic Alert", code: "SOS", default_severity: "CRITICAL", description: "Vehicle operator panic / SOS emergency switch triggered" },
+    { name: "Position Jump Anomaly", code: "POSITION_JUMP", default_severity: "HIGH", description: "Anomalous GPS position jump detected beyond physical limits" },
+    { name: "Geofence Entry", code: "GEOFENCE_ENTRY", default_severity: "MEDIUM", description: "Vehicle entered designated boundary or operational zone" },
+    { name: "Geofence Exit", code: "GEOFENCE_EXIT", default_severity: "MEDIUM", description: "Vehicle exited designated boundary or operational zone" },
+    { name: "Restricted Geofence Breach", code: "GEOFENCE_BREACH", default_severity: "CRITICAL", description: "Unauthorized vehicle entry into restricted perimeter zone" },
+    { name: "Geofence Alert Zone", code: "GEOFENCE_ALERT", default_severity: "MEDIUM", description: "Vehicle entry into monitored alert zone" },
+  ],
+  SIGNAL_ANALYZER: [
+    { name: "SMS Threat Detected", code: "SMS_THREAT", default_severity: "HIGH", description: "Suspicious or threatening SMS intercepted by cellular monitoring" },
+    { name: "Suspicious Intercept Signal", code: "SIGNAL_LOG", default_severity: "HIGH", description: "Suspicious IMSI/IMEI or rogue cellular broadcast intercepted" },
+    { name: "Suspicious CDR Activity", code: "CDR_RECORD", default_severity: "MEDIUM", description: "Anomalous call detail record or spoofed mobile subscriber event" },
+    { name: "High Power RF Signal", code: "RF_SIGNAL", default_severity: "HIGH", description: "High power RF transmission detected in protected frequency band" },
+    { name: "CRFS RF Spectrum Event", code: "CRFS_EVENT", default_severity: "HIGH", description: "CRFS spectrum monitoring receiver anomaly or threshold event" },
+    { name: "Spectrum Anomaly Detected", code: "SPECTRUM_ANOMALY", default_severity: "MEDIUM", description: "Decodio / RF spectrum energy anomaly detected" },
+  ],
+  VMS: [
+    { name: "Video Stream Error", code: "VMS_STREAM_ERROR", default_severity: "HIGH", description: "Camera video stream RTSP / WebRTC ingestion error" },
+    { name: "VMS Recording Failure", code: "VMS_RECORDING_FAIL", default_severity: "HIGH", description: "VMS edge / NVR recording pipeline write failure" },
+    { name: "VMS Server Connection Lost", code: "VMS_CONNECTION_LOST", default_severity: "CRITICAL", description: "Connection to video management server lost" },
+    { name: "VMS Analytics Event", code: "VMS_ANALYTICS_EVENT", default_severity: "MEDIUM", description: "General server-side video analytics event" },
+    { name: "VMS Virtual Tripwire", code: "VMS_TRIPWIRE", default_severity: "HIGH", description: "Server-side video tripwire intrusion detection" },
+  ],
+  PIDS_NODE: [
+    { name: "PIDS Perimeter Alarm", code: "PIDS", default_severity: "HIGH", description: "Perimeter Intrusion Detection System alarm condition" },
+    { name: "PIDS Sensor Alarm", code: "SENSOR_ALARM", default_severity: "HIGH", description: "PIDS sensor cable disturbance or vibration intrusion" },
+    { name: "PIDS Enclosure Tamper", code: "TAMPER_ALARM", default_severity: "HIGH", description: "PIDS processor enclosure or sensor enclosure tamper" },
+    { name: "PIDS Diagnostic Fault", code: "DIAGNOSTIC_FAULT", default_severity: "MEDIUM", description: "PIDS hardware diagnostic error or voltage rail deviation" },
+    { name: "PIDS Comm Failure", code: "COMMUNICATION_FAIL", default_severity: "CRITICAL", description: "PIDS loop or network manager communication failure" },
+    { name: "PIDS Fiber Line Cut", code: "FIBER_CUT", default_severity: "CRITICAL", description: "Fiber-optic sensor cable cut or physical break detected" },
+  ],
+  CAMERA: [
+    { name: "ANPR", code: "ANPR_DETECTED", default_severity: "HIGH", description: "Automatic number plate recognition detection" },
+    { name: "Person Fallen", code: "PERSON_FALLEN", default_severity: "HIGH", description: "Person fallen or man-down detection" },
+    { name: "Camera Intrusion", code: "INTRUSION_DETECTED", default_severity: "HIGH", description: "Perimeter or zone camera intrusion detection" },
+    { name: "Line Crossing", code: "LINE_CROSSING", default_severity: "MEDIUM", description: "Virtual line crossing event" },
+    { name: "Motion Detection", code: "MOTION_DETECTED", default_severity: "LOW", description: "Motion detected in camera field of view" },
+    { name: "FIRE_DETECTED", code: "FIRE_DETECTED", default_severity: "CRITICAL", description: "Optical camera fire or smoke detection" },
+    { name: "CROWD_DETECTED", code: "CROWD_DETECTED", default_severity: "MEDIUM", description: "Crowd gathering or density threshold exceeded" },
+    { name: "Camera Offline", code: "CAMERA_OFFLINE", default_severity: "HIGH", description: "Optical camera connectivity lost or heartbeat timed out" },
+    { name: "Camera Tampering", code: "CAMERA_TAMPERING", default_severity: "HIGH", description: "Camera lens occlusion, redirection or spray detected" },
+  ],
+  SAND_BOX: [
+    { name: "Simulation Scenario Started", code: "SIMULATION_START", default_severity: "LOW", description: "Simulation scenario execution initiated in sandbox" },
+    { name: "Simulation Scenario Stopped", code: "SIMULATION_STOP", default_severity: "LOW", description: "Simulation scenario execution terminated in sandbox" },
+    { name: "Simulated High Threat Injected", code: "SIMULATED_THREAT", default_severity: "HIGH", description: "High threat tactical scenario event injected" },
+    { name: "Replay Scenario Event", code: "REPLAY_EVENT", default_severity: "LOW", description: "Historical telemetry replay event active" },
+  ],
+  LIGHT: [
+    { name: "Flood Light Fault", code: "LIGHT_FAULT", default_severity: "HIGH", description: "Smart perimeter flood light luminaire hardware fault" },
+    { name: "Flood Light Motion Detected", code: "LIGHT_MOTION", default_severity: "LOW", description: "Motion detected by integrated flood light PIR sensor" },
+    { name: "Lighting Gateway Offline", code: "GATEWAY_OFFLINE", default_severity: "HIGH", description: "Flood light IoT gateway controller disconnected" },
+    { name: "Light Enclosure Tamper", code: "LIGHT_TAMPER", default_severity: "HIGH", description: "Flood light fixture or enclosure tamper switch triggered" },
+    { name: "Fence Intrusion Light Activated", code: "FENCE_LIGHT_TRIGGER", default_severity: "MEDIUM", description: "Perimeter flood light triggered by fence zone intrusion" },
+  ],
+  ACCESS_CONTROL: [
+    { name: "Access Granted", code: "GRANTED", default_severity: "LOW", description: "Biometric or credential authentication successful" },
+    { name: "Access Denied", code: "DENIED", default_severity: "HIGH", description: "Unauthorized access attempt; credential rejected" },
+    { name: "Door Forced Open", code: "FORCED_OPEN", default_severity: "CRITICAL", description: "Door forced open without authorized credential release" },
+    { name: "Tailgating Detected", code: "TAILGATE", default_severity: "HIGH", description: "Tailgating or multiple persons entering on single credential" },
+    { name: "Unregistered Face Detected", code: "UNREGISTERED_FACE", default_severity: "HIGH", description: "Unregistered face detected at biometric terminal" },
+    { name: "Door Held Open Alarm", code: "DOOR_HELD_OPEN", default_severity: "MEDIUM", description: "Door sensor open longer than configured duration" },
+    { name: "Access Control Event", code: "ACCESS_CONTROL", default_severity: "LOW", description: "General access control terminal notification" },
+  ],
+};
+
+export type PredefinedCameraType = PredefinedType;
+export const PREDEFINED_CAMERA_ALERT_TYPES: PredefinedType[] = MODULE_ALERT_TYPES.CAMERA;
+
+// ─── Subcomponent: Alert Type Modal ──────────────────────────────────────────
+
 function AlertTypeModal({
   isOpen,
   onClose,
@@ -1681,6 +1806,7 @@ function AlertTypeModal({
   initialModuleId,
   modules,
   severities,
+  existingAlertTypes = [],
   isSubmitting,
   theme,
   isDark,
@@ -1692,15 +1818,58 @@ function AlertTypeModal({
   initialModuleId?: string;
   modules: ModuleMetadata[];
   severities: AlertSeverity[];
+  existingAlertTypes: AlertType[];
   isSubmitting: boolean;
   theme: any;
   isDark: boolean;
 }) {
   const [moduleId, setModuleId] = useState(
-    initialData?.module_id || initialModuleId || modules[0]?.id || "VMS"
+    initialData?.module_id || initialModuleId || modules[0]?.id || "CAMERA"
   );
-  const [name, setName] = useState(initialData?.name || "");
-  const [code, setCode] = useState(initialData?.code || "");
+
+  // Predefined alert types for the current module
+  const currentPredefined = useMemo(() => {
+    return MODULE_ALERT_TYPES[moduleId] || [];
+  }, [moduleId]);
+
+  const currentPredefinedCodesSet = useMemo(() => {
+    return new Set(currentPredefined.map((p) => p.code.toUpperCase()));
+  }, [currentPredefined]);
+
+  // Existing custom alert types in DB for the current module
+  const currentCustomAlertTypes = useMemo(() => {
+    return existingAlertTypes.filter(
+      (t) => t.module_id === moduleId && !currentPredefinedCodesSet.has(t.code.toUpperCase())
+    );
+  }, [existingAlertTypes, moduleId, currentPredefinedCodesSet]);
+
+  // Helper to resolve initial selection for current module
+  const getInitialSelection = (): string => {
+    if (initialData && initialData.module_id === moduleId) {
+      return initialData.code;
+    }
+    if (currentPredefined.length > 0) {
+      return currentPredefined[0].code;
+    }
+    return "__CUSTOM__";
+  };
+
+  const isInitialCustom =
+    initialData &&
+    initialData.module_id === moduleId &&
+    !currentPredefinedCodesSet.has(initialData.code.toUpperCase());
+
+  const [typeSelection, setTypeSelection] = useState<string>(getInitialSelection());
+  const [customName, setCustomName] = useState(isInitialCustom ? initialData.name : "");
+  const [customCode, setCustomCode] = useState(isInitialCustom ? initialData.code : "");
+
+  // Common/Standard fields
+  const [name, setName] = useState(
+    initialData?.name || (currentPredefined.length > 0 ? currentPredefined[0].name : "")
+  );
+  const [code, setCode] = useState(
+    initialData?.code || (currentPredefined.length > 0 ? currentPredefined[0].code : "")
+  );
   const [description, setDescription] = useState(initialData?.description || "");
   const [severityId, setSeverityId] = useState(
     initialData?.severity_id || severities[0]?.id || ""
@@ -1708,50 +1877,203 @@ function AlertTypeModal({
   const [isActive, setIsActive] = useState(initialData?.is_active ?? true);
   const [autoGenCode, setAutoGenCode] = useState(!initialData);
 
-  const handleNameChange = (val: string) => {
-    setName(val);
-    if (autoGenCode && !initialData) {
+  // Helper to resolve severity ID by code or fallback
+  const getSeverityIdByCode = (sevCode?: string): string => {
+    if (!sevCode) return severities[0]?.id || "";
+    const match = severities.find((s) => s.code.toUpperCase() === sevCode.toUpperCase());
+    return match ? match.id : severities[0]?.id || "";
+  };
+
+  // Initialize severity/description if first predefined type already exists in DB
+  useEffect(() => {
+    if (!initialData && typeSelection !== "__CUSTOM__") {
+      const existing = existingAlertTypes.find(
+        (t) => t.module_id === moduleId && t.code.toUpperCase() === typeSelection.toUpperCase()
+      );
+      if (existing) {
+        setSeverityId(existing.severity_id);
+        if (existing.description) setDescription(existing.description);
+        setIsActive(existing.is_active);
+      } else {
+        const predefined = currentPredefined.find((p) => p.code === typeSelection);
+        if (predefined) {
+          setSeverityId(getSeverityIdByCode(predefined.default_severity));
+          if (predefined.description) setDescription(predefined.description);
+        }
+      }
+    }
+  }, []);
+
+  const handleTypeSelectionChange = (val: string) => {
+    setTypeSelection(val);
+    if (val === "__CUSTOM__") {
+      setCustomName("");
+      setCustomCode("");
+      setAutoGenCode(true);
+      setDescription("");
+      setIsActive(true);
+      setSeverityId(severities[0]?.id || "");
+    } else {
+      const predefined = currentPredefined.find((p) => p.code === val);
+      if (predefined) {
+        setName(predefined.name);
+        setCode(predefined.code);
+        const existing = existingAlertTypes.find(
+          (t) => t.module_id === moduleId && t.code.toUpperCase() === predefined.code.toUpperCase()
+        );
+        if (existing) {
+          setSeverityId(existing.severity_id);
+          setDescription(existing.description || "");
+          setIsActive(existing.is_active);
+        } else {
+          setSeverityId(getSeverityIdByCode(predefined.default_severity));
+          setDescription(predefined.description || "");
+          setIsActive(true);
+        }
+      } else {
+        const customType = currentCustomAlertTypes.find((c) => c.code === val);
+        if (customType) {
+          setName(customType.name);
+          setCode(customType.code);
+          setCustomName(customType.name);
+          setCustomCode(customType.code);
+          setSeverityId(customType.severity_id);
+          setDescription(customType.description || "");
+          setIsActive(customType.is_active);
+        }
+      }
+    }
+  };
+
+  const handleCustomNameChange = (val: string) => {
+    setCustomName(val);
+    if (autoGenCode) {
       const generated = `${moduleId}_${val
         .toUpperCase()
         .replace(/[^A-Z0-9]+/g, "_")
         .replace(/^_+|_+$/g, "")}`;
-      setCode(generated);
+      setCustomCode(generated);
     }
   };
 
   const handleModuleChange = (newMod: string) => {
     setModuleId(newMod);
-    if (autoGenCode && !initialData && name) {
-      const generated = `${newMod}_${name
-        .toUpperCase()
-        .replace(/[^A-Z0-9]+/g, "_")
-        .replace(/^_+|_+$/g, "")}`;
-      setCode(generated);
+    const newPredefined = MODULE_ALERT_TYPES[newMod] || [];
+    const newPredefinedCodes = new Set(newPredefined.map((p) => p.code.toUpperCase()));
+    const newCustom = existingAlertTypes.filter(
+      (t) => t.module_id === newMod && !newPredefinedCodes.has(t.code.toUpperCase())
+    );
+
+    if (newPredefined.length > 0) {
+      const first = newPredefined[0];
+      setTypeSelection(first.code);
+      setName(first.name);
+      setCode(first.code);
+      const existing = existingAlertTypes.find(
+        (t) => t.module_id === newMod && t.code.toUpperCase() === first.code.toUpperCase()
+      );
+      if (existing) {
+        setSeverityId(existing.severity_id);
+        setDescription(existing.description || "");
+        setIsActive(existing.is_active);
+      } else {
+        setSeverityId(getSeverityIdByCode(first.default_severity));
+        setDescription(first.description || "");
+        setIsActive(true);
+      }
+    } else if (newCustom.length > 0) {
+      const firstCustom = newCustom[0];
+      setTypeSelection(firstCustom.code);
+      setName(firstCustom.name);
+      setCode(firstCustom.code);
+      setCustomName(firstCustom.name);
+      setCustomCode(firstCustom.code);
+      setSeverityId(firstCustom.severity_id);
+      setDescription(firstCustom.description || "");
+      setIsActive(firstCustom.is_active);
+    } else {
+      setTypeSelection("__CUSTOM__");
+      setCustomName("");
+      setCustomCode("");
+      setAutoGenCode(true);
+      setDescription("");
+      setIsActive(true);
+      setSeverityId(severities[0]?.id || "");
     }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) {
-      toast.error("Alert type name is required");
-      return;
-    }
-    if (!code.trim()) {
-      toast.error("Alert code is required");
-      return;
-    }
+
     if (!severityId) {
       toast.error("Please select a severity level");
       return;
     }
-    onSave({
-      module_id: moduleId,
-      name: name.trim(),
-      code: code.trim().toUpperCase(),
-      description: description.trim(),
-      severity_id: severityId,
-      is_active: isActive,
-    });
+
+    if (typeSelection === "__CUSTOM__") {
+      const trimmedName = customName.trim();
+      const trimmedCode = customCode.trim().toUpperCase().replace(/\s+/g, "_");
+
+      if (!trimmedName) {
+        toast.error("Custom alert type name is required");
+        return;
+      }
+      if (!trimmedCode) {
+        toast.error("Alert code is required");
+        return;
+      }
+
+      // Duplicate code validation
+      const codeConflict = existingAlertTypes.find(
+        (t) => (!initialData || t.id !== initialData.id) && t.code.toUpperCase() === trimmedCode
+      );
+      if (codeConflict) {
+        toast.error(`Alert type with code "${trimmedCode}" already exists`);
+        return;
+      }
+
+      // Duplicate name within same module validation
+      const nameConflict = existingAlertTypes.find(
+        (t) =>
+          (!initialData || t.id !== initialData.id) &&
+          t.module_id === moduleId &&
+          t.name.toLowerCase() === trimmedName.toLowerCase()
+      );
+      if (nameConflict) {
+        toast.error(`Alert type with name "${trimmedName}" already exists for module ${moduleId}`);
+        return;
+      }
+
+      onSave({
+        id: initialData?.id,
+        module_id: moduleId,
+        name: trimmedName,
+        code: trimmedCode,
+        description: description.trim(),
+        severity_id: severityId,
+        is_active: isActive,
+      });
+    } else {
+      // Predefined or existing custom
+      const predefined = currentPredefined.find((p) => p.code === typeSelection);
+      const selectedName = predefined ? predefined.name : name;
+      const selectedCode = predefined ? predefined.code : code;
+
+      // Check if there is an existing alert type with this code in DB
+      const existing = existingAlertTypes.find(
+        (t) => t.module_id === moduleId && t.code.toUpperCase() === selectedCode.toUpperCase()
+      );
+
+      onSave({
+        id: initialData?.id || existing?.id,
+        module_id: moduleId,
+        name: selectedName,
+        code: selectedCode,
+        description: description.trim(),
+        severity_id: severityId,
+        is_active: isActive,
+      });
+    }
   };
 
   return (
@@ -1838,6 +2160,7 @@ function AlertTypeModal({
                 color: theme.colors.textPrimary,
                 fontSize: 13,
                 outline: "none",
+                cursor: "pointer",
               }}
             >
               {modules.map((m) => (
@@ -1848,7 +2171,7 @@ function AlertTypeModal({
             </select>
           </div>
 
-          {/* Alert Name */}
+          {/* Module Alert Type Dropdown (Predefined + Custom items + Custom Creator) */}
           <div>
             <label
               style={{
@@ -1860,30 +2183,138 @@ function AlertTypeModal({
                 textTransform: "uppercase",
               }}
             >
-              Alert Type Name <span style={{ color: "#ef4444" }}>*</span>
+              Alert Type <span style={{ color: "#ef4444" }}>*</span>
             </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => handleNameChange(e.target.value)}
-              placeholder="e.g. Virtual Tripwire Breach"
+            <select
+              value={typeSelection}
+              onChange={(e) => handleTypeSelectionChange(e.target.value)}
               style={{
                 width: "100%",
-                boxSizing: "border-box",
                 padding: "9px 12px",
                 borderRadius: 8,
                 background: isDark ? "#081320" : "#ffffff",
                 border: `1px solid ${theme.colors.border}`,
                 color: theme.colors.textPrimary,
                 fontSize: 13,
+                fontWeight: 500,
                 outline: "none",
+                cursor: "pointer",
               }}
-            />
+            >
+              {currentPredefined.map((pt) => (
+                <option key={pt.code} value={pt.code}>
+                  {pt.name}
+                </option>
+              ))}
+              {currentCustomAlertTypes.map((ct) => (
+                <option key={ct.code} value={ct.code}>
+                  {ct.name} (Custom)
+                </option>
+              ))}
+              <option disabled value="__SEPARATOR__">
+                ────────────────────
+              </option>
+              <option value="__CUSTOM__">Custom</option>
+            </select>
           </div>
 
-          {/* Alert Code */}
-          <div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          {/* If "Custom" is selected, render Custom Alert Type Name and Alert Code */}
+          {typeSelection === "__CUSTOM__" ? (
+            <>
+              {/* Custom Alert Type Name */}
+              <div>
+                <label
+                  style={{
+                    display: "block",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: theme.colors.textSecondary,
+                    marginBottom: 6,
+                    textTransform: "uppercase",
+                  }}
+                >
+                  Custom Alert Type Name <span style={{ color: "#ef4444" }}>*</span>
+                </label>
+                <input
+                  type="text"
+                  value={customName}
+                  onChange={(e) => handleCustomNameChange(e.target.value)}
+                  placeholder="Enter alert type name"
+                  style={{
+                    width: "100%",
+                    boxSizing: "border-box",
+                    padding: "9px 12px",
+                    borderRadius: 8,
+                    background: isDark ? "#081320" : "#ffffff",
+                    border: `1px solid ${theme.colors.border}`,
+                    color: theme.colors.textPrimary,
+                    fontSize: 13,
+                    outline: "none",
+                  }}
+                />
+              </div>
+
+              {/* Custom Alert Code */}
+              <div>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                  }}
+                >
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: theme.colors.textSecondary,
+                      marginBottom: 6,
+                      textTransform: "uppercase",
+                    }}
+                  >
+                    Alert Code <span style={{ color: "#ef4444" }}>*</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setAutoGenCode(!autoGenCode)}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      fontSize: 11,
+                      color: autoGenCode ? ACCENT : theme.colors.textSecondary,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {autoGenCode ? "Auto-generating" : "Manual code"}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={customCode}
+                  onChange={(e) => {
+                    setAutoGenCode(false);
+                    setCustomCode(e.target.value.toUpperCase().replace(/\s+/g, "_"));
+                  }}
+                  placeholder="Enter unique alert code"
+                  style={{
+                    width: "100%",
+                    boxSizing: "border-box",
+                    padding: "9px 12px",
+                    borderRadius: 8,
+                    background: isDark ? "#081320" : "#ffffff",
+                    border: `1px solid ${theme.colors.border}`,
+                    color: ACCENT,
+                    fontFamily: "'JetBrains Mono', monospace",
+                    fontSize: 13,
+                    outline: "none",
+                  }}
+                />
+              </div>
+            </>
+          ) : (
+            /* Predefined / Existing Runtime Code Display */
+            <div>
               <label
                 style={{
                   display: "block",
@@ -1894,46 +2325,46 @@ function AlertTypeModal({
                   textTransform: "uppercase",
                 }}
               >
-                Alert Code <span style={{ color: "#ef4444" }}>*</span>
+                Runtime Alert Code
               </label>
-              {!initialData && (
-                <button
-                  type="button"
-                  onClick={() => setAutoGenCode(!autoGenCode)}
+              <div
+                style={{
+                  padding: "9px 12px",
+                  borderRadius: 8,
+                  background: isDark ? "rgba(17,193,202,0.06)" : "#f1f5f9",
+                  border: `1px solid ${
+                    isDark ? "rgba(17,193,202,0.25)" : theme.colors.border
+                  }`,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <code
                   style={{
-                    background: "none",
-                    border: "none",
-                    fontSize: 11,
-                    color: autoGenCode ? ACCENT : theme.colors.textSecondary,
-                    cursor: "pointer",
+                    fontSize: 12,
+                    fontFamily: "'JetBrains Mono', monospace",
+                    color: ACCENT,
+                    fontWeight: 600,
                   }}
                 >
-                  {autoGenCode ? "Auto-generating" : "Custom code"}
-                </button>
-              )}
+                  {code}
+                </code>
+                <span
+                  style={{
+                    fontSize: 11,
+                    color: theme.colors.textSecondary,
+                    background: isDark ? "rgba(255,255,255,0.06)" : "#e2e8f0",
+                    padding: "2px 6px",
+                    borderRadius: 4,
+                  }}
+                >
+                  Canonical Code
+                </span>
+              </div>
             </div>
-            <input
-              type="text"
-              value={code}
-              onChange={(e) => {
-                setAutoGenCode(false);
-                setCode(e.target.value);
-              }}
-              placeholder="e.g. VMS_TRIPWIRE_BREACH"
-              style={{
-                width: "100%",
-                boxSizing: "border-box",
-                padding: "9px 12px",
-                borderRadius: 8,
-                background: isDark ? "#081320" : "#ffffff",
-                border: `1px solid ${theme.colors.border}`,
-                color: ACCENT,
-                fontFamily: "'JetBrains Mono', monospace",
-                fontSize: 13,
-                outline: "none",
-              }}
-            />
-          </div>
+          )}
+
 
           {/* Severity Dropdown */}
           <div>
@@ -1961,6 +2392,7 @@ function AlertTypeModal({
                 color: theme.colors.textPrimary,
                 fontSize: 13,
                 outline: "none",
+                cursor: "pointer",
               }}
             >
               {severities.map((s) => (

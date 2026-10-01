@@ -150,6 +150,7 @@ SCHEMA_PATCH_STATEMENTS = [
         END LOOP;
     END $$;
     """,
+    "UPDATE alert_types SET module_id = 'CAMERA' WHERE module_id = 'VMS' AND code IN ('ANPR_DETECTED', 'PERSON_FALLEN', 'INTRUSION_DETECTED', 'LINE_CROSSING', 'MOTION_DETECTED', 'FIRE_DETECTED', 'CROWD_DETECTED')",
 ]
 
 
@@ -175,6 +176,10 @@ async def bootstrap_database(conn: AsyncConnection) -> None:
         await _bootstrap_default_alert_severities(conn)
     except Exception as exc:
         print(f"[bootstrap] Alert severities bootstrap failed (non-fatal): {exc}")
+    try:
+        await _bootstrap_default_alert_types(conn)
+    except Exception as exc:
+        print(f"[bootstrap] Alert types bootstrap failed (non-fatal): {exc}")
 
 
 async def _apply_schema_patches(conn: AsyncConnection) -> None:
@@ -622,4 +627,90 @@ async def _bootstrap_default_alert_severities(conn: AsyncConnection) -> None:
                 }
             )
             print(f"[bootstrap] Seeded default alert severity: {name} ({code}, priority={priority})")
+
+
+async def _bootstrap_default_alert_types(conn: AsyncConnection) -> None:
+    """
+    Seed predefined canonical alert types for ALL 13 C2 Platform modules.
+    Idempotent: preserves existing AlertTypes and severity configurations.
+    """
+    try:
+        tbl_check = await conn.execute(
+            text("SELECT 1 FROM information_schema.tables WHERE table_name = 'alert_types'")
+        )
+        if tbl_check.fetchone() is None:
+            return
+    except Exception:
+        return
+
+    # First reassign any legacy VMS camera alert types to CAMERA
+    try:
+        await conn.execute(
+            text(
+                """
+                UPDATE alert_types
+                SET module_id = 'CAMERA'
+                WHERE module_id = 'VMS'
+                  AND code IN (
+                    'ANPR_DETECTED', 'PERSON_FALLEN', 'INTRUSION_DETECTED',
+                    'LINE_CROSSING', 'MOTION_DETECTED', 'FIRE_DETECTED', 'CROWD_DETECTED',
+                    'CAMERA_OFFLINE', 'CAMERA_TAMPERING'
+                  )
+                """
+            )
+        )
+    except Exception:
+        pass
+
+    from app.core.module_registry import MODULE_ALERT_TYPES
+
+    # Pre-fetch existing severities by uppercase code
+    sev_rows = await conn.execute(
+        text("SELECT code, id FROM alert_severities")
+    )
+    sev_map = {row[0].upper(): row[1] for row in sev_rows.fetchall() if row[0]}
+
+    # Fallback to LOW or first available severity
+    fallback_sev_id = sev_map.get("LOW") or (next(iter(sev_map.values())) if sev_map else None)
+
+    for module_id, type_list in MODULE_ALERT_TYPES.items():
+        for item in type_list:
+            name = item["name"]
+            code = item["code"]
+            default_sev_code = item["default_severity"].upper()
+            desc = item["description"]
+
+            exists = await conn.execute(
+                text("SELECT id FROM alert_types WHERE code = :code LIMIT 1"),
+                {"code": code}
+            )
+            if exists.fetchone() is None:
+                sev_id = sev_map.get(default_sev_code, fallback_sev_id)
+                if sev_id:
+                    await conn.execute(
+                        text(
+                            """
+                            INSERT INTO alert_types (id, module_id, name, code, severity_id, description, is_active, created_at, updated_at)
+                            VALUES (:id, :module_id, :name, :code, :sev_id, :desc, TRUE, NOW(), NOW())
+                            ON CONFLICT (code) DO NOTHING
+                            """
+                        ),
+                        {
+                            "id": uuid.uuid4(),
+                            "module_id": module_id,
+                            "name": name,
+                            "code": code,
+                            "sev_id": sev_id,
+                            "desc": desc,
+                        }
+                    )
+                    print(f"[bootstrap] Seeded default alert type: {name} ({code}) -> {module_id}")
+
+
+async def _bootstrap_default_camera_alert_types(conn: AsyncConnection) -> None:
+    """
+    Backwards-compatible alias for _bootstrap_default_alert_types.
+    """
+    await _bootstrap_default_alert_types(conn)
+
 
