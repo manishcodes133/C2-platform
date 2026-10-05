@@ -42,6 +42,12 @@ def build_point(latitude: float | None, longitude: float | None):
 
 
 def serialize_alert_row(row):
+    other_dict = row.other
+    if other_dict and isinstance(other_dict, dict) and "severity" in other_dict:
+        other_dict = dict(other_dict)
+        if row.severity:
+            other_dict["severity"] = row.severity.lower()
+
     return {
         "id": str(row.id),
         "asset_id": str(row.asset_id) if row.asset_id else None,
@@ -60,7 +66,7 @@ def serialize_alert_row(row):
         "occurrence_count": getattr(row, "occurrence_count", None),
         "latitude": row.latitude,
         "longitude": row.longitude,
-        "other": row.other,
+        "other": other_dict,
     }
 
 
@@ -139,6 +145,61 @@ async def list_alerts(db: AsyncSession, status: str | None = None):
     return [serialize_alert_row(row) for row in rows]
 
 
+def _infer_module_id(module_id: str | None, asset_id, alert_type: str, other: dict | None) -> str | None:
+    from app.core.module_registry import normalize_module_id
+
+    if module_id:
+        normalized = normalize_module_id(module_id)
+        if normalized:
+            return normalized
+
+    # Deduce from other dictionary metadata
+    if other and isinstance(other, dict):
+        if any(k in other for k in ("vms_event_id", "vms_config_id", "provider_camera_id")):
+            return "VMS"
+        if "pids_alarm_id" in other:
+            return "PIDS_NODE"
+        if any(k in other for k in ("access_event_id", "door_id")):
+            return "ACCESS_CONTROL"
+        if any(k in other for k in ("gateway_id", "light_id")):
+            return "LIGHT"
+
+    # Deduce from alert_type prefix or pattern
+    t = str(alert_type).strip().upper().replace(" ", "_")
+    if t.startswith("CAMERA") or t in {
+        "ANPR_DETECTED", "PERSON_FALLEN", "INTRUSION_DETECTED", "LINE_CROSSING",
+        "MOTION_DETECTED", "FIRE_DETECTED", "CROWD_DETECTED", "ANPR"
+    }:
+        return "CAMERA"
+    if t.startswith("VMS"):
+        return "VMS"
+    if t.startswith("PIDS") or t in {"SENSOR_ALARM", "TAMPER_ALARM", "DIAGNOSTIC_FAULT", "COMMUNICATION_FAIL", "FIBER_CUT"}:
+        return "PIDS_NODE"
+    if t.startswith("RADAR") or t in {"NEW_TRACK", "TRACK_UPDATE", "LOST_TRACK", "ANOMALY", "THREAT_CHANGE"}:
+        return "RADAR"
+    if t.startswith("DIRECTION_FINDER") or t.startswith("DF_") or t in {"RF_GEOLOCATION", "RF_TRIANGULATION"}:
+        return "DIRECTION_FINDER"
+    if t.startswith("JAMMER"):
+        return "JAMMER"
+    if t.startswith("ELECTRIC_FENCE") or t.startswith("EF_"):
+        return "ELECTRIC_FENCE"
+    if t.startswith("VEHICLE") or t in {"OVERSPEED", "POSITION_JUMP", "GEOFENCE_BREACH", "GEOFENCE_ALERT", "GEOFENCE_ENTRY", "GEOFENCE_EXIT", "SOS"}:
+        return "VEHICLE"
+    if t.startswith("ACCESS_") or t in {"GRANTED", "DENIED", "FORCED_OPEN", "TAILGATE", "UNREGISTERED_FACE", "DOOR_HELD_OPEN", "ACCESS_CONTROL"}:
+        return "ACCESS_CONTROL"
+    if t.startswith("FLOODLIGHT") or t.startswith("GATEWAY_") or t.startswith("LIGHT_") or t == "FENCE_LIGHT_TRIGGER":
+        return "LIGHT"
+    if t.startswith("SIMULATION_") or t.startswith("SIMULATED_") or t.startswith("REPLAY_"):
+        return "SAND_BOX"
+    if t.startswith("NODE_") or t in {"COMMUNICATION_FAULT", "SYSTEM_HEALTH_ALERT"}:
+        return "C2_NODE"
+    if any(t.startswith(p) for p in ("SMS", "SIGNAL", "CDR", "RF", "CRFS", "DECODIO", "SPECTRUM")):
+        return "SIGNAL_ANALYZER"
+
+    return None
+
+
+
 async def create_module_alert(
     db: AsyncSession,
     alert_name: str,
@@ -149,31 +210,38 @@ async def create_module_alert(
     longitude: float | None = None,
     asset_id=None,
     other: dict | None = None,
+    module_id: str | None = None,
 ):
     """
-    This is the common function that every module should call.
-
-    Example modules:
-    - DF
-    - Jammer
-    - Vehicle
-    - SMS
-    - RF
-    - CRFS
-    - CDR
-    - SignalLog
+    Central function for persisting runtime alerts across all modules.
+    Dynamically resolves severity from the Admin Alert Management configuration.
     """
+    from app.services.alert_management_service import resolve_alert_severity
+
+    eff_mod = _infer_module_id(module_id, asset_id, alert_type, other)
+    resolved_sev = await resolve_alert_severity(
+        db=db,
+        module_id=eff_mod,
+        alert_type=alert_type,
+        fallback_severity=severity,
+    )
+
+    final_sev = normalize_severity(resolved_sev)
+
+    alert_other = dict(other) if other and isinstance(other, dict) else other
+    if alert_other and isinstance(alert_other, dict) and "severity" in alert_other:
+        alert_other["severity"] = final_sev.lower()
 
     alert = Alert(
         asset_id=asset_id,
         alert_name=alert_name,
         alert_type=alert_type.upper(),
-        severity=normalize_severity(severity),
+        severity=final_sev,
         status="NEW",
         updated_at=null(),
         description=description,
         location=build_point(latitude, longitude),
-        other=other,
+        other=alert_other,
     )
 
     db.add(alert)
@@ -389,6 +457,7 @@ async def create_df_alert(db: AsyncSession, df_data):
         latitude=getattr(df_data, "latitude", None),
         longitude=getattr(df_data, "longitude", None),
         asset_id=getattr(df_data, "asset_id", None),
+        module_id="DIRECTION_FINDER",
     )
 
 
@@ -406,6 +475,7 @@ async def create_jammer_alert(db: AsyncSession, jammer_data):
         latitude=getattr(jammer_data, "latitude", None),
         longitude=getattr(jammer_data, "longitude", None),
         asset_id=getattr(jammer_data, "asset_id", None),
+        module_id="JAMMER",
     )
 
 
@@ -425,6 +495,7 @@ async def create_sms_threat_alert(db: AsyncSession, sms_threat):
         ),
         latitude=getattr(track, "centroid_latitude", None),
         longitude=getattr(track, "centroid_longitude", None),
+        module_id="SIGNAL_ANALYZER",
     )
 
 
@@ -448,6 +519,7 @@ async def create_signal_log_alert(db: AsyncSession, signal_log):
         ),
         latitude=getattr(signal_log, "latitude", None),
         longitude=getattr(signal_log, "longitude", None),
+        module_id="SIGNAL_ANALYZER",
     )
 
 
@@ -468,6 +540,7 @@ async def create_cdr_alert(db: AsyncSession, cdr):
         ),
         latitude=getattr(cdr, "latitude", None),
         longitude=getattr(cdr, "longitude", None),
+        module_id="SIGNAL_ANALYZER",
     )
 
 
@@ -486,6 +559,7 @@ async def create_rf_signal_alert(db: AsyncSession, signal):
             f"power={getattr(signal, 'power_level', None)} | "
             f"doa={getattr(signal, 'doa_deg', None)}"
         ),
+        module_id="SIGNAL_ANALYZER",
     )
 
 
@@ -504,6 +578,7 @@ async def create_crfs_event_alert(db: AsyncSession, event):
             f"frequency={getattr(event, 'frequency_center', None)} | "
             f"power={getattr(event, 'power', None)}"
         ),
+        module_id="SIGNAL_ANALYZER",
     )
 
 async def create_electric_fence_alert(db: AsyncSession, asset_id, asset_name: str, latitude: float | None, longitude: float | None):
@@ -516,6 +591,7 @@ async def create_electric_fence_alert(db: AsyncSession, asset_id, asset_name: st
         latitude=latitude,
         longitude=longitude,
         asset_id=asset_id,
+        module_id="ELECTRIC_FENCE",
     )
 
 async def simulate_alerts_batch(db: AsyncSession, count: int = 50):
@@ -1021,11 +1097,19 @@ async def create_df_intersection_alert(db: AsyncSession, payload):
     if df_distances:
         other_payload["dfDistances"] = df_distances
 
+    from app.services.alert_management_service import resolve_alert_severity
+    resolved_sev = await resolve_alert_severity(
+        db=db,
+        module_id="DIRECTION_FINDER",
+        alert_type="DF_INTERSECTION",
+        fallback_severity="CRITICAL",
+    )
+
     new_alert = Alert(
         id=new_id,
         alert_name="DF INTERSECTION",
         alert_type="DF_INTERSECTION",
-        severity="CRITICAL",
+        severity=normalize_severity(resolved_sev),
         status="NEW",
         description=description,
         location=point_wkt,

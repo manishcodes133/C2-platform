@@ -139,6 +139,9 @@ class AlertRead(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+class AssignAlertRequest(BaseModel):
+    user_id: uuid.UUID
+
 
 class DfIntersectionCreateRequest(BaseModel):
     lat: float
@@ -1628,3 +1631,17 @@ class FilterOptionsResponse(BaseModel):
     bands: list[str]
     signal_types: list[str]
     receivers: list[dict[str, Any]]
+
+
+# Admin Alert Management schemas
+from app.schemas_alert_management import (
+    AlertSeverityBase,
+    AlertSeverityCreate,
+    AlertSeverityUpdate,
+    AlertSeverityRead,
+    AlertTypeBase,
+    AlertTypeCreate,
+    AlertTypeUpdate,
+    AlertTypeRead,
+    ModuleMetadataRead,
+)

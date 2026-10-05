@@ -339,7 +339,12 @@ export default function AlertDetail({
       return (trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"));
     };
 
-    const isAccessControl = (selectedAlert?.type || "").toUpperCase() === "ACCESS_CONTROL";
+    const isAccessControl =
+      String(selectedAlert?.module || (selectedAlert as any)?.module_id || "").toLowerCase() === "access_control" ||
+      String(selectedAlert?.module || (selectedAlert as any)?.module_id || "").toLowerCase() === "accesscontrol" ||
+      Boolean(other.employee_name || other.employee_code || other.door_name || other.event_category === "access_control");
+
+    const persistedSeverity = (selectedAlert?.severity || "").toUpperCase();
 
     const envelope = isAccessControl
       ? {
@@ -348,7 +353,7 @@ export default function AlertDetail({
           cameraName: other.door_name || "—",
           cameraId: other.employee_name || other.employee_code || "—",
           alertTime: other.occurred_at ? new Date(other.occurred_at).toLocaleTimeString() : "—",
-          severity: other.result && other.result !== "GRANTED" ? "HIGH" : "LOW",
+          severity: persistedSeverity || (other.result && other.result !== "GRANTED" ? "HIGH" : "LOW"),
           deviceIp: other.device_name || "—",
           taskName: other.method || "—",
           zoneId: other.zone_name || "—",
@@ -359,7 +364,7 @@ export default function AlertDetail({
           cameraName: other.camera_name || "—",
           cameraId: other.camera_id || "—",
           alertTime: other.alert_time ? new Date(other.alert_time).toLocaleTimeString() : "—",
-          severity: other.severity || "—",
+          severity: persistedSeverity || (other.severity ? String(other.severity).toUpperCase() : "—"),
           deviceIp: other.device_ip || "—",
           taskName: other.task_name || "—",
           zoneId: other.zone_id || "—",

@@ -73,7 +73,7 @@ async def push_access_event_alert(db: AsyncSession, event: AccessEvent):
     return await create_module_alert(
         db=db,
         alert_name="Access Control Alert",
-        alert_type="ACCESS_CONTROL",
+        alert_type=event.result or "ACCESS_CONTROL",
         severity=severity,
         description=(
             f"Access {action} | user={who} | door={where} | "
@@ -82,4 +82,5 @@ async def push_access_event_alert(db: AsyncSession, event: AccessEvent):
         latitude=latitude,
         longitude=longitude,
         other=other,
+        module_id="ACCESS_CONTROL",
     )

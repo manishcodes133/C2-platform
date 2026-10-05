@@ -8,7 +8,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from jose import JWTError, jwt
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update
+from sqlalchemy import select, update, or_, func
 from sqlalchemy.orm import selectinload
 import uuid
 from app.database import AsyncSessionLocal
@@ -162,27 +162,36 @@ def _clear_login_failures(username: str) -> None:
 @router.post("/login")
 @limiter.limit(LOGIN_RATE_LIMIT)
 async def login(request: Request, response: Response, data: LoginRequest, db: AsyncSession = Depends(get_db)):
-    _assert_login_not_locked(data.username)
+    username_clean = (data.username or "").strip()
+    _assert_login_not_locked(username_clean)
 
     result = await db.execute(
         select(User)
         .options(selectinload(User.role))
-        .where(User.username == data.username)
+        .where(
+            or_(
+                func.lower(User.username) == username_clean.lower(),
+                func.lower(User.email) == username_clean.lower(),
+            )
+        )
     )
     user = result.scalar_one_or_none()
 
-
-    if not user.is_active:
-        _record_login_failure(data.username)
-        raise HTTPException(status_code=401, detail="User is inactive or does not exist")
-
-    if not user or not verify_password(
-        data.password, user.hashed_password
-    ):
-        _record_login_failure(data.username)
+    if not user:
+        _record_login_failure(username_clean)
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
-    _clear_login_failures(data.username)
+    if not user.is_active:
+        _record_login_failure(username_clean)
+        raise HTTPException(status_code=401, detail="User is inactive or does not exist")
+
+    if not verify_password(
+        data.password, user.hashed_password
+    ):
+        _record_login_failure(username_clean)
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    _clear_login_failures(username_clean)
 
 
    
