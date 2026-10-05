@@ -1631,3 +1631,17 @@ class FilterOptionsResponse(BaseModel):
     bands: list[str]
     signal_types: list[str]
     receivers: list[dict[str, Any]]
+
+
+# Admin Alert Management schemas
+from app.schemas_alert_management import (
+    AlertSeverityBase,
+    AlertSeverityCreate,
+    AlertSeverityUpdate,
+    AlertSeverityRead,
+    AlertTypeBase,
+    AlertTypeCreate,
+    AlertTypeUpdate,
+    AlertTypeRead,
+    ModuleMetadataRead,
+)
