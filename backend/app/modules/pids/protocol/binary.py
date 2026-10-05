@@ -138,6 +138,10 @@ def hex_dump(data: bytes) -> str:
     return " ".join(f"{b:02X}" for b in data)
 
 
+import logging
+
+_logger = logging.getLogger(__name__)
+
 # --- Debug Logging Framework ---
 
 def log_protocol_field(field_name: str, raw_bytes: bytes, interpreted_val: Any, meaning: str = "") -> None:
@@ -149,13 +153,7 @@ def log_protocol_field(field_name: str, raw_bytes: bytes, interpreted_val: Any, 
     # Optional Little Endian context for display if multiple bytes
     le_hex = hex_dump(raw_bytes[::-1]) if len(raw_bytes) > 1 else hex_str
     
-    msg = (
-        f"================================================\n"
-        f"Field Name: {field_name}\n"
-        f"Raw Hex: {hex_str}\n"
-        f"Little Endian: {le_hex}\n"
-        f"Parsed Value: {interpreted_val}\n"
-        f"Meaning: {meaning}\n"
-        f"================================================"
+    _logger.debug(
+        "protocol.field field=%s hex=%s le_hex=%s val=%s meaning=%s",
+        field_name, hex_str, le_hex, interpreted_val, meaning
     )
-    print(msg)

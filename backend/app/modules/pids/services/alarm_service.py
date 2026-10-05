@@ -26,7 +26,7 @@ from ..websocket import broadcaster
 def _to_list_item(alarm: PIDSAlarm) -> AlarmListItem:
     device = alarm.device
     zone_name = alarm.device.zone_id and None
-    locations = alarm.payload.get("locations", [])
+    locations = (alarm.payload or {}).get("locations", [])
     lat = locations[0].get("latitude") if locations else None
     lng = locations[0].get("longitude") if locations else None
     alt = locations[0].get("altitude") if locations else None
@@ -43,7 +43,7 @@ def _to_list_item(alarm: PIDSAlarm) -> AlarmListItem:
         severity=alarm.severity,
         status=alarm.status,
         alarm_type=alarm.alarm_type,
-        is_tamper=alarm.is_tamper,
+        is_tamper=bool(alarm.is_tamper),
         location_distance_m=alarm.location_distance_m,
         location_side=alarm.location_side,
         latitude=lat,
@@ -170,7 +170,7 @@ class AlarmService:
         ).scalar_one_or_none()
         if alarm is None:
             return None
-        if alarm.status == "ACKNOWLEDGED":
+        if alarm.acknowledged_at is not None:
             return await self.get_alarm(alarm_id)
 
         now = datetime.now(timezone.utc)
@@ -189,6 +189,31 @@ class AlarmService:
             detail={"comment": patch.comment} if patch.comment else {},
         )
         self.db.add(history)
+
+        # Sync linked Global Alert if present
+        try:
+            from app.models import Alert
+            from app.services.alert_service import get_alert_by_id
+            from app.core.websocket_manager import manager as global_manager
+
+            g_res = await self.db.execute(
+                select(Alert).where(Alert.other["pids_alarm_id"].astext == str(alarm_id))
+            )
+            g_alert = g_res.scalar_one_or_none()
+            if g_alert and g_alert.status == "NEW":
+                g_alert.status = "ACKNOWLEDGED"
+                g_alert.acknowledged_by = user_id
+                g_alert.acknowledged_at = now
+                await self.db.flush()
+                g_alert_data = await get_alert_by_id(self.db, g_alert.id)
+                await global_manager.broadcast({
+                    "event": "alert_acknowledged",
+                    "alert": g_alert_data,
+                })
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).warning(f"Failed to sync Global Alert acknowledge from PIDS: {e}")
+
         await self.db.commit()
 
         detail = await self.get_alarm(alarm_id)
@@ -198,7 +223,9 @@ class AlarmService:
                 {
                     "id": str(alarm.id),
                     "acknowledged_by": str(user_id),
-                    "acknowledged_at": now,
+                    "acknowledged_at": now.isoformat(),
+                    "status": alarm.status,
+                    "cleared_at": alarm.cleared_at.isoformat() if alarm.cleared_at else None,
                 },
             )
             # Create a history payload that mimics the GlobalAlarmEventRead format

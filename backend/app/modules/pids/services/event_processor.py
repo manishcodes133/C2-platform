@@ -75,17 +75,18 @@ _DIAG_LABELS: dict[str, dict[int, str]] = {
         2: "Program Flash Error",
         3: "RAM Error",
         4: "Processor Boot Fail",
-        5: "Option Card Fail",
-        6: "8V Rail Fault",
-        7: "3V3 Rail Fault",
-        8: "5V Rail Fault",
-        9: "2V5 Rail Fault",
-        10: "Battery Fault",
-        11: "Input Power Fail",
-        12: "Side A Cable Supervision",
-        13: "Side B Cable Supervision",
-        14: "Side A Interference (Jam)",
-        15: "Side B Interference (Jam)",
+        5: "8V Rail Fault",
+        6: "3V Rail Fault",
+        7: "1V8 Rail Fault",
+        8: "1V2 Rail Fault",
+        9: "Input Power Fail",
+        10: "Side A Power Fault",
+        11: "Side B Power Fault",
+        12: "Side A Supervision",
+        13: "Side B Supervision",
+        14: "Side A Interference",
+        15: "Side B Interference",
+        16: "Processor Offline",
     },
     "fiberpatrol": {
         1: "Processor Fault",
@@ -242,7 +243,7 @@ class EventProcessor:
                 summary.comm_fail = not event.connected
                 summary.last_protocol_update = event.observed_at
 
-                # Handle Comm Loss Alarm
+                alarm_event_type = None
                 if summary.comm_fail:
                     alarm, _ = await self._raise_or_update_alarm(
                         db,
@@ -257,6 +258,7 @@ class EventProcessor:
                         at=event.observed_at,
                     )
                     alarm_broadcast_payload = self._alarm_payload(alarm, device)
+                    alarm_event_type = "pids.alarm.raised"
                 else:
                     cleared = await self._clear_alarms(
                         db,
@@ -268,6 +270,7 @@ class EventProcessor:
                     if cleared:
                         # only broadcast the first cleared alarm
                         alarm_broadcast_payload = self._alarm_payload(cleared[0][0], device)
+                        alarm_event_type = "pids.alarm.cleared"
 
                 if not await self._safe_commit(db, context=f"comm_status addr={event.address}"):
                     return
@@ -285,9 +288,9 @@ class EventProcessor:
                 await broadcaster.broadcast(
                     "pids.device.comm_stat", broadcast_payload,
                 )
-            if alarm_broadcast_payload:
+            if alarm_broadcast_payload and alarm_event_type:
                 await broadcaster.broadcast(
-                    "pids.alarm", alarm_broadcast_payload,
+                    alarm_event_type, alarm_broadcast_payload,
                 )
 
     async def on_device_health_updated(self, event: DeviceHealthUpdated) -> None:
@@ -1288,13 +1291,14 @@ class EventProcessor:
             await create_module_alert(
                 db,
                 alert_name=alarm_type or "PIDS Alarm",
-                alert_type="PIDS",
+                alert_type=alarm_type or "PIDS",
                 severity=global_severity,
                 description=description or "",
                 latitude=alarm_lat,
                 longitude=alarm_lng,
                 asset_id=self._asset_id,
                 other={"pids_alarm_id": str(alarm.id), "source": "N/A", "sector": "N/A"},
+                module_id="PIDS_NODE",
             )
         except Exception:
             pass
@@ -1342,10 +1346,15 @@ class EventProcessor:
         return results
 
     def _alarm_payload(self, alarm: PIDSAlarm, device: PIDSDevice) -> dict:
-        locations = alarm.payload.get("locations", [])
-        lat = locations[0].get("latitude") if locations else None
-        lng = locations[0].get("longitude") if locations else None
-        alt = locations[0].get("altitude") if locations else None
+        locations = (alarm.payload or {}).get("locations", [])
+        raw_lat = locations[0].get("latitude") if locations else None
+        raw_lng = locations[0].get("longitude") if locations else None
+        raw_alt = locations[0].get("altitude") if locations else None
+
+        if raw_lat == 0.0 and raw_lng == 0.0:
+            lat, lng, alt = None, None, None
+        else:
+            lat, lng, alt = raw_lat, raw_lng, raw_alt
 
         return {
             "id": str(alarm.id),
@@ -1353,6 +1362,9 @@ class EventProcessor:
             "device_name": device.name,
             "device_family": device.family,
             "device_model": device.model,
+            "asset_id": str(device.asset_id) if getattr(device, "asset_id", None) else None,
+            "zone_id": str(alarm.zone_id) if getattr(alarm, "zone_id", None) else (str(device.zone_id) if getattr(device, "zone_id", None) else None),
+            "zone_name": None,
             "address": device.address,
             "point": alarm.point,
             "category": alarm.category,
@@ -1360,14 +1372,16 @@ class EventProcessor:
             "status": alarm.status,
             "alarm_type": alarm.alarm_type,
             "is_tamper": alarm.is_tamper,
-            "sdk_message_type": alarm.payload.get("sdk_message_type"),
+            "sdk_message_type": alarm.payload.get("sdk_message_type") if alarm.payload else None,
             "location_distance_m": alarm.location_distance_m,
             "location_side": alarm.location_side,
             "latitude": lat,
             "longitude": lng,
             "altitude": alt,
-            "raised_at": alarm.raised_at,
-            "cleared_at": alarm.cleared_at,
+            "raised_at": alarm.raised_at.isoformat() if hasattr(alarm.raised_at, "isoformat") else str(alarm.raised_at),
+            "cleared_at": alarm.cleared_at.isoformat() if (alarm.cleared_at and hasattr(alarm.cleared_at, "isoformat")) else (str(alarm.cleared_at) if alarm.cleared_at else None),
+            "acknowledged_at": alarm.acknowledged_at.isoformat() if (alarm.acknowledged_at and hasattr(alarm.acknowledged_at, "isoformat")) else (str(alarm.acknowledged_at) if alarm.acknowledged_at else None),
+            "acknowledged_by": str(alarm.acknowledged_by) if alarm.acknowledged_by else None,
             "payload": alarm.payload,
         }
 

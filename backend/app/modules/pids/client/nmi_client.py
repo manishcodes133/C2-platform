@@ -406,10 +406,6 @@ class NMIClient:
             trace_packet(frame, parsed_result, [], t_parse, 0.0, t_parse)
             return
 
-        if frame.msg_type == 0x06:
-            import sys
-            print(f"[DEBUG TRACE] 1. Packet type 0x06 (SENSOR_ALARM) length {parsed_result.packet_length} reached _dispatch", file=sys.stderr)
-
         parsed = parsed_result.message
 
         if parsed is None:
@@ -504,9 +500,6 @@ class NMIClient:
             SmryInUseMessage,
             DescMessage,
         )):
-            if isinstance(parsed, SensorAlarmMessage):
-                import sys
-                print(f"[DEBUG TRACE] 3. nmi_client: Dispatching SensorAlarmMessage via Event Mapper", file=sys.stderr)
             await self._dispatch_domain_events(domain_events)
             return
 

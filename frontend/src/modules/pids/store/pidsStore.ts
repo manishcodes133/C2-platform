@@ -52,10 +52,14 @@ export interface PIDSState {
 
   // Live feed
   liveAlarms: PIDSAlarm[];
+  realtimeAlarms: PIDSAlarm[];
+  statusOverrides: Record<string, { status: PIDSAlarmStatus; acknowledged_at?: string | null; cleared_at?: string | null }>;
   setLiveAlarms: (alarms: PIDSAlarm[]) => void;
   pushLiveAlarm: (alarm: PIDSAlarm) => void;
-  markAlarmAcknowledged: (alarmId: string) => void;
-  markAlarmCleared: (alarmId: string) => void;
+  clearRealtimeAlarms: () => void;
+  removeRealtimeAlarms: (ids: string[]) => void;
+  markAlarmAcknowledged: (alarmId: string, acknowledgedAt?: string) => void;
+  markAlarmCleared: (alarmId: string, clearedAt?: string) => void;
 
   // Timeline
   timelineEvents: PIDSRecentHistoryEvent[];
@@ -101,6 +105,8 @@ export const usePIDSStore = create<PIDSState>()(
       setSelectedPidsAssetIds: (ids) =>
         set({
           selectedPidsAssetIds: ids,
+          realtimeAlarms: [],
+          statusOverrides: {},
         }),
 
       // ---------------------------------------------------------
@@ -134,47 +140,108 @@ export const usePIDSStore = create<PIDSState>()(
       // Live Feed
       // ---------------------------------------------------------
       liveAlarms: [],
+      realtimeAlarms: [],
+      statusOverrides: {},
 
       setLiveAlarms: (alarms) =>
         set({
           liveAlarms: alarms,
         }),
 
-      pushLiveAlarm: (alarm) =>
-        set((s) => {
-          const others = s.liveAlarms.filter(
-            (a) => a.id !== alarm.id,
-          );
+      clearRealtimeAlarms: () =>
+        set({
+          realtimeAlarms: [],
+        }),
 
+      removeRealtimeAlarms: (ids) =>
+        set((s) => {
+          const idSet = new Set(ids);
           return {
-            liveAlarms: [alarm, ...others].slice(0, 200),
+            realtimeAlarms: s.realtimeAlarms.filter((a) => !idSet.has(a.id)),
           };
         }),
 
-      markAlarmAcknowledged: (alarmId) =>
-        set((s) => ({
-          liveAlarms: s.liveAlarms.map((a) =>
-            a.id === alarmId
-              ? {
-                  ...a,
-                  status: "ACKNOWLEDGED",
-                }
-              : a,
-          ),
-        })),
+      pushLiveAlarm: (alarm) =>
+        set((s) => {
+          const othersLive = s.liveAlarms.filter((a) => a.id !== alarm.id);
+          const othersRealtime = s.realtimeAlarms.filter((a) => a.id !== alarm.id);
 
-      markAlarmCleared: (alarmId) =>
-        set((s) => ({
-          liveAlarms: s.liveAlarms.map((a) =>
-            a.id === alarmId
-              ? {
-                  ...a,
-                  status: "CLEARED",
-                  cleared_at: new Date().toISOString(),
-                }
-              : a,
-          ),
-        })),
+          return {
+            liveAlarms: [alarm, ...othersLive].slice(0, 200),
+            realtimeAlarms: [alarm, ...othersRealtime].slice(0, 100),
+          };
+        }),
+
+      markAlarmAcknowledged: (alarmId, acknowledgedAt) =>
+        set((s) => {
+          const now = acknowledgedAt || new Date().toISOString();
+          const prevOverride = s.statusOverrides[alarmId];
+          const newStatus = prevOverride?.status === "CLEARED" ? "CLEARED" : "ACKNOWLEDGED";
+
+          return {
+            liveAlarms: s.liveAlarms.map((a) =>
+              a.id === alarmId
+                ? {
+                    ...a,
+                    status: a.status === "CLEARED" ? "CLEARED" : "ACKNOWLEDGED",
+                    acknowledged_at: now,
+                  }
+                : a,
+            ),
+            realtimeAlarms: s.realtimeAlarms.map((a) =>
+              a.id === alarmId
+                ? {
+                    ...a,
+                    status: a.status === "CLEARED" ? "CLEARED" : "ACKNOWLEDGED",
+                    acknowledged_at: now,
+                  }
+                : a,
+            ),
+            statusOverrides: {
+              ...s.statusOverrides,
+              [alarmId]: {
+                ...prevOverride,
+                status: newStatus,
+                acknowledged_at: now,
+              },
+            },
+          };
+        }),
+
+      markAlarmCleared: (alarmId, clearedAt) =>
+        set((s) => {
+          const now = clearedAt || new Date().toISOString();
+          const prevOverride = s.statusOverrides[alarmId];
+
+          return {
+            liveAlarms: s.liveAlarms.map((a) =>
+              a.id === alarmId
+                ? {
+                    ...a,
+                    status: "CLEARED",
+                    cleared_at: now,
+                  }
+                : a,
+            ),
+            realtimeAlarms: s.realtimeAlarms.map((a) =>
+              a.id === alarmId
+                ? {
+                    ...a,
+                    status: "CLEARED",
+                    cleared_at: now,
+                  }
+                : a,
+            ),
+            statusOverrides: {
+              ...s.statusOverrides,
+              [alarmId]: {
+                ...prevOverride,
+                status: "CLEARED",
+                cleared_at: now,
+              },
+            },
+          };
+        }),
 
       // ---------------------------------------------------------
       // Timeline

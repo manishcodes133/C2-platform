@@ -43,11 +43,19 @@ async def _emit_alert(
     severity: str,
     message: str,
 ) -> None:
+    from app.services.alert_management_service import resolve_alert_severity
+    module_name = "VEHICLE" if str(category).lower() == "vehicle" else category
+    resolved_sev = await resolve_alert_severity(
+        db=db,
+        module_id=module_name,
+        alert_type=alert_type,
+        fallback_severity=severity,
+    )
     alert = TrackingAlert(
         entity_id=entity_id,
         category=category,
         alert_type=alert_type,
-        severity=severity,
+        severity=resolved_sev,
         message=message,
     )
     db.add(alert)
@@ -56,7 +64,7 @@ async def _emit_alert(
         "entity_id":  entity_id,
         "category":   category,
         "alert_type": alert_type,
-        "severity":   severity,
+        "severity":   resolved_sev,
         "message":    message,
         "time":       datetime.now(timezone.utc).isoformat(),
     })

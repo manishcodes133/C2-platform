@@ -232,6 +232,7 @@ class GatewayService:
                 severity="HIGH",
                 description=f"ModEdge gateway {gateway_id_str} (site {site_id}) went offline.",
                 other={"site_id": site_id, "gateway_id": gateway_id_str},
+                module_id="LIGHT",
             )
 
         return gw

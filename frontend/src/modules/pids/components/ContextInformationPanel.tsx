@@ -12,8 +12,17 @@ export default function ContextInformationPanel({ alarm, point, devices }: Props
   // ALARM STATE
   if (alarm) {
     const hasLocation = alarm.latitude != null && alarm.longitude != null;
-    const isCleared = alarm.status === "CLEARED" || alarm.status === "ACKNOWLEDGED";
-    const themeColor = isCleared ? "#4dd884" : "#ff2a2a";
+    const isAcked = !!alarm.acknowledged_at || alarm.status === "ACKNOWLEDGED";
+    const isPhysicallyCleared = !!alarm.cleared_at || alarm.status === "CLEARED";
+
+    const themeColor = (isPhysicallyCleared && isAcked) ? "#4dd884" :
+                       (isPhysicallyCleared && !isAcked) ? "#f0c14b" :
+                       (!isPhysicallyCleared && isAcked) ? "#f59e0b" : "#ff2a2a";
+
+    const displayStatus = (isPhysicallyCleared && isAcked) ? "CLEARED / ACKNOWLEDGED" :
+                          (isPhysicallyCleared && !isAcked) ? "CLEARED (AWAITING ACK)" :
+                          (!isPhysicallyCleared && isAcked) ? "ACKNOWLEDGED" : "ACTIVE";
+
     const missingReason = !hasLocation 
       ? (alarm.category === "COMMUNICATION" ? "Communication alarm has no geographic position." : (alarm.category === "DIAGNOSTIC" ? "Diagnostic Alarm" : "SDK did not provide coordinates"))
       : null;
@@ -32,8 +41,14 @@ export default function ContextInformationPanel({ alarm, point, devices }: Props
               <tr><td style={{ color: "#a0aec0", paddingBottom: 6 }}>Point</td><td style={{ textAlign: "right", fontWeight: 600 }}>{alarm.point}</td></tr>
               <tr><td style={{ color: "#a0aec0", paddingBottom: 6 }}>Category</td><td style={{ textAlign: "right", fontWeight: 500 }}>{alarm.category}</td></tr>
               <tr><td style={{ color: "#a0aec0", paddingBottom: 6 }}>Severity</td><td style={{ textAlign: "right", fontWeight: 600, color: "#ffc74a" }}>{alarm.severity}</td></tr>
-              <tr><td style={{ color: "#a0aec0", paddingBottom: 6 }}>Status</td><td style={{ textAlign: "right", fontWeight: 700, color: themeColor }}>{alarm.status.toUpperCase()}</td></tr>
-              <tr><td style={{ color: "#a0aec0" }}>Timestamp</td><td style={{ textAlign: "right", fontWeight: 500, color: "#e2e8f0" }}>{new Date(alarm.raised_at).toLocaleTimeString()}</td></tr>
+              <tr><td style={{ color: "#a0aec0", paddingBottom: 6 }}>Status</td><td style={{ textAlign: "right", fontWeight: 700, color: themeColor }}>{displayStatus}</td></tr>
+              <tr><td style={{ color: "#a0aec0", paddingBottom: 6 }}>Raised At</td><td style={{ textAlign: "right", fontWeight: 500, color: "#e2e8f0" }}>{new Date(alarm.raised_at).toLocaleTimeString()}</td></tr>
+              {alarm.cleared_at && (
+                <tr><td style={{ color: "#a0aec0", paddingBottom: 6 }}>Cleared At</td><td style={{ textAlign: "right", fontWeight: 500, color: "#e2e8f0" }}>{new Date(alarm.cleared_at).toLocaleTimeString()}</td></tr>
+              )}
+              {isAcked && alarm.acknowledged_at && (
+                <tr><td style={{ color: "#a0aec0", paddingBottom: 6 }}>Acknowledged At</td><td style={{ textAlign: "right", fontWeight: 500, color: "#e2e8f0" }}>{new Date(alarm.acknowledged_at).toLocaleTimeString()}</td></tr>
+              )}
             </tbody>
           </table>
         </div>

@@ -313,6 +313,17 @@ class EventService:
         else:
             event_type = "CAMERA_EVENT"
 
+        # Resolve runtime severity dynamically from Admin Alert Management configuration
+        from app.services.alert_management_service import resolve_alert_severity
+        resolved_sev = await resolve_alert_severity(
+            db=self.db,
+            module_id="CAMERA",
+            alert_type=event_type,
+            fallback_severity=sev_upper,
+        )
+        sev_upper = resolved_sev.upper()
+        sev_lower = resolved_sev.lower()
+
         # Construct Title and Message
         title = event_dict.get("title") or f"Camera Alert - {event_type.replace('_', ' ').title()}"
         message = event_dict.get("message")
@@ -384,6 +395,7 @@ class EventService:
                 longitude=camera.lon,
                 asset_id=camera.asset_id,
                 other=alert_meta,
+                module_id="CAMERA",
             )
         except Exception as exc:
             logger.error("[ALERT INGESTION] Failed to create module alert: %s", exc, exc_info=True)

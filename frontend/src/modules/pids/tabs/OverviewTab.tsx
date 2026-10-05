@@ -4,14 +4,15 @@
  * Layout:
  *  ┌────────────────────────────────────────────────────────────┐
  *  │ KPI strip                                                   │
- *  ├──────────────┬──────────────────────┬─────────────────────┤
- *  │ Map (40%)    │ Live Alarms (35%)    │ Health panel (25%)  │
- *  ├──────────────┴──────────────────────┴─────────────────────┤
- *  │ Recent alarm timeline · Device summary                     │
+ *  ├──────────────────────────────┬─────────────────────────────┤
+ *  │ PIDS Admin Device Summary    │ Perimeter Map               │
+ *  ├──────────────────────────────┴─────────────────────────────┤
+ *  │ Recent Alarm Timeline (full width)                         │
  *  └────────────────────────────────────────────────────────────┘
  */
 
-import { useEffect, useMemo, useState, useCallback } from "react";
+import React, { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import { RefreshCw } from "lucide-react";
 import { useTheme } from "../../../context/ThemeContext";
 import {
@@ -34,22 +35,25 @@ import KPICard from "../components/KPICard";
 import Panel from "../components/Panel";
 import StatusPill from "../components/StatusPill";
 import PerimeterMap from "../components/PerimeterMap";
+import TopologyDebugControl, { type TopologyDebugOptions } from "../components/layers/TopologyDebugControl";
 
 const REFRESH_MS = 15000;
 
 function fmtDate(ts: string | null | undefined): string {
   if (!ts) return "—";
   const d = new Date(ts);
-  const today = new Date();
-  const isToday = d.getDate() === today.getDate() &&
-    d.getMonth() === today.getMonth() &&
-    d.getFullYear() === today.getFullYear();
-    
-  if (isToday) {
-    return d.toLocaleTimeString([], { hour12: false });
-  } else {
-    return d.toLocaleDateString() + " " + d.toLocaleTimeString([], { hour12: false });
-  }
+  if (isNaN(d.getTime())) return "—";
+  const day = String(d.getDate()).padStart(2, "0");
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const year = d.getFullYear();
+  let hours = d.getHours();
+  const minutes = String(d.getMinutes()).padStart(2, "0");
+  const seconds = String(d.getSeconds()).padStart(2, "0");
+  const ampm = hours >= 12 ? "pm" : "am";
+  hours = hours % 12;
+  hours = hours ? hours : 12;
+  const strHours = String(hours).padStart(2, "0");
+  return `${day}/${month}/${year}, ${strHours}:${minutes}:${seconds} ${ampm}`;
 }
 
 function fmtTime(ts: string | null | undefined): string {
@@ -62,9 +66,10 @@ interface Props {
   onFocusAlarm?: (alarm: PIDSAlarm) => void;
   pidsAssets: any[];        // ACTIVE-only for workspace logic
   allPidsAssets: any[];     // All assets including INACTIVE for display
+  headerLeft?: React.ReactNode;
 }
 
-export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, onFocusAlarm }: Props) {
+export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, onFocusAlarm, headerLeft }: Props) {
   const { theme } = useTheme();
   const [summary, setSummary] = useState<PIDSDashboard | null>(null);
   const [alarms, setAlarms] = useState<PIDSAlarm[]>([]);
@@ -72,15 +77,21 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
   const [events, setEvents] = useState<PIDSEventItem[]>([]);
   const [healths, setHealths] = useState<PIDSModuleHealth[]>([]);
   const [focusDeviceId, setFocusDeviceId] = useState<string | null>(null);
-  const [healthyModal, setHealthyModal] = useState(false);
-  
-  const [timelinePage, setTimelinePage] = useState(0);
+
   const [timelineAlarms, setTimelineAlarms] = useState<PIDSAlarm[]>([]);
   const [timelineTotal, setTimelineTotal] = useState(0);
+  const [timelineLoading, setTimelineLoading] = useState(false);
+  const [serverFetchedCount, setServerFetchedCount] = useState(0);
+  const [hasMoreTimeline, setHasMoreTimeline] = useState(false);
 
   const { alarmUI, setAlarmUI, triggerMapReset } = usePIDSStore();
   const live = usePIDSStore((s) => s.liveAlarms);
   const selectedPidsAssetIds = usePIDSStore((s) => s.selectedPidsAssetIds);
+
+  const [debugOptions, setDebugOptions] = useState<TopologyDebugOptions>({
+    showPoints: true,
+    showLabels: true,
+  });
 
   const load = useCallback(async () => {
     const targetAssetIds = selectedPidsAssetIds.length > 0 ? selectedPidsAssetIds : pidsAssets.map(a => a.id);
@@ -99,16 +110,69 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
     setHealths(hRes.map(res => res.data));
   }, [selectedPidsAssetIds, pidsAssets, allPidsAssets]);
 
+  const realtimeAlarms = usePIDSStore((s) => s.realtimeAlarms);
+  const removeRealtimeAlarms = usePIDSStore((s) => s.removeRealtimeAlarms);
+  const clearRealtimeAlarms = usePIDSStore((s) => s.clearRealtimeAlarms);
+
   const loadTimeline = useCallback(async () => {
     if (selectedPidsAssetIds.length === 0) {
       setTimelineAlarms([]);
       setTimelineTotal(0);
+      setServerFetchedCount(0);
+      setHasMoreTimeline(false);
+      clearRealtimeAlarms();
       return;
     }
-    const res = await pidsAlarms({ limit: 10, offset: timelinePage * 10, asset_ids: selectedPidsAssetIds });
-    setTimelineAlarms(res.data.items);
-    setTimelineTotal(res.data.meta.total);
-  }, [selectedPidsAssetIds, timelinePage]);
+    setTimelineLoading(true);
+    try {
+      const params: any = {
+        limit: 10,
+        offset: 0,
+        asset_ids: selectedPidsAssetIds,
+      };
+      const res = await pidsAlarms(params);
+      const items = res.data.items ?? [];
+      const total = res.data.meta?.total ?? 0;
+      setTimelineAlarms(items);
+      setTimelineTotal(total);
+      setServerFetchedCount(items.length);
+      setHasMoreTimeline(items.length > 0 && items.length < total);
+      removeRealtimeAlarms(items.map((a) => a.id));
+    } catch (err) {
+      console.error("Failed to load initial timeline alarms:", err);
+    } finally {
+      setTimelineLoading(false);
+    }
+  }, [selectedPidsAssetIds, removeRealtimeAlarms, clearRealtimeAlarms]);
+
+  const handleLoadMoreTimeline = useCallback(async () => {
+    if (timelineLoading || selectedPidsAssetIds.length === 0 || !hasMoreTimeline) return;
+    setTimelineLoading(true);
+    try {
+      const params: any = {
+        limit: 10,
+        offset: serverFetchedCount,
+        asset_ids: selectedPidsAssetIds,
+      };
+      const res = await pidsAlarms(params);
+      const items = res.data.items ?? [];
+      const total = res.data.meta?.total ?? timelineTotal;
+      setTimelineAlarms((prev) => {
+        const existingIds = new Set(prev.map((a) => a.id));
+        const incoming = items.filter((a) => !existingIds.has(a.id));
+        return [...prev, ...incoming];
+      });
+      const nextFetchedCount = serverFetchedCount + items.length;
+      setServerFetchedCount(nextFetchedCount);
+      setTimelineTotal(total);
+      setHasMoreTimeline(items.length > 0 && nextFetchedCount < total);
+      removeRealtimeAlarms(items.map((a) => a.id));
+    } catch (err) {
+      console.error("Failed to load more timeline alarms:", err);
+    } finally {
+      setTimelineLoading(false);
+    }
+  }, [timelineLoading, selectedPidsAssetIds, hasMoreTimeline, serverFetchedCount, timelineTotal, removeRealtimeAlarms]);
 
   useEffect(() => {
     load();
@@ -122,6 +186,7 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
 
   const handleRefresh = () => {
     load();
+    loadTimeline();
     setFocusDeviceId(null);
     setAlarmUI({ focusedAlarmId: null, focusedPoint: null, showAllAlarms: false });
     triggerMapReset();
@@ -134,27 +199,35 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
       .slice(0, 60);
   }, [live, alarms]);
 
+  const statusOverrides = usePIDSStore((s) => s.statusOverrides) || {};
+
   const displayTimelineAlarms = useMemo(() => {
-    const liveMap = new Map(live.map(a => [a.id, a]));
-    
-    // Update existing timeline alarms with latest state from WebSocket
-    let merged = timelineAlarms.map(a => liveMap.get(a.id) || a);
-    
-    // If on page 0, inject any new live alarms that aren't already in the list
-    if (timelinePage === 0) {
-      const existingIds = new Set(merged.map(a => a.id));
-      
-      // ONLY inject the live alarm if its device_id is in our known `devices`
-      const newAlarms = live.filter(a => !existingIds.has(a.id) && devices.some(d => d.id === a.device_id));
-      
-      if (newAlarms.length > 0) {
-        merged = [...newAlarms, ...merged].sort((a, b) => new Date(b.raised_at).getTime() - new Date(a.raised_at).getTime());
-        merged = merged.slice(0, 10);
+    // 1. Update existing timeline alarms with latest state from WebSocket (status, ack, clear)
+    const updatedTimeline = timelineAlarms.map((a) => {
+      const override = statusOverrides[a.id];
+      if (override) {
+        return { ...a, ...override };
       }
-    }
-    
-    return merged;
-  }, [timelineAlarms, live, timelinePage, devices]);
+      return a;
+    });
+
+    // 2. Real-time additions: only dynamic alarms received via WebSocket, not in timelineAlarms yet
+    const existingIds = new Set(timelineAlarms.map((a) => a.id));
+    const liveAdditions = realtimeAlarms
+      .filter((a) => !existingIds.has(a.id))
+      .map((a) => {
+        const override = statusOverrides[a.id];
+        return override ? { ...a, ...override } : a;
+      });
+
+    return [...liveAdditions, ...updatedTimeline];
+  }, [timelineAlarms, realtimeAlarms, statusOverrides]);
+
+  const displayTimelineTotal = useMemo(() => {
+    const existingIds = new Set(timelineAlarms.map((a) => a.id));
+    const liveAdditionsCount = realtimeAlarms.filter((a) => !existingIds.has(a.id)).length;
+    return timelineTotal + liveAdditionsCount;
+  }, [timelineTotal, timelineAlarms, realtimeAlarms]);
 
   const alarmedDeviceIds = useMemo(() => {
     const set = new Set<string>();
@@ -169,30 +242,30 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
   );
 
   const focusedAlarm = useMemo(() => {
-  if (!alarmUI.focusedAlarmId) return null;
+    if (!alarmUI.focusedAlarmId) return null;
 
-  let found = feed.find(
-    (a) => a.id === alarmUI.focusedAlarmId
-  );
-
-  if (!found) {
-    found = displayTimelineAlarms.find(
+    let found = feed.find(
       (a) => a.id === alarmUI.focusedAlarmId
     );
-  }
 
-  return found ?? null;
-}, [
-  alarmUI.focusedAlarmId,
-  feed,
-  displayTimelineAlarms,
-]);
+    if (!found) {
+      found = displayTimelineAlarms.find(
+        (a) => a.id === alarmUI.focusedAlarmId
+      );
+    }
+
+    return found ?? null;
+  }, [
+    alarmUI.focusedAlarmId,
+    feed,
+    displayTimelineAlarms,
+  ]);
 
   const topKpis = useMemo<
     { label: string; value: string | number; tone: "healthy" | "warning" | "critical" | "neutral", tooltip?: string, onClick?: () => void }[]
   >(() => {
     if (healths.length === 0 && selectedPidsAssetIds.length > 0) return [];
-    
+
     // PIDS Status — based on ACTIVE assets (those with health entries)
     let connectedCount = 0;
     let disconnectedCount = 0;
@@ -237,26 +310,24 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
 
     const activeCount = feed.filter(a => a.status === "ACTIVE").length;
     const criticalCount = feed.filter(a => a.status === "ACTIVE" && a.severity === "CRITICAL").length;
-    
+
     const activeTone: "critical" | "warning" | "neutral" =
       criticalCount > 0 ? "critical" : activeCount > 0 ? "warning" : "neutral";
 
     return [
-      { 
-        label: "PIDS Status", 
-        value: `CONN: ${connectedCount} | DISC: ${disconnectedCount}`, 
+      {
+        label: "PIDS Status",
+        value: `CONN: ${connectedCount} | DISC: ${disconnectedCount}`,
         tone: pidsStatusTone,
         tooltip: pidsStatusTooltip,
       },
-      { 
-        label: "Healthy Devices", 
-        value: healthyDevicesCount, 
+      {
+        label: "Healthy Devices",
+        value: healthyDevicesCount,
         tone: "healthy",
-        tooltip: "Click to view healthy assets",
-        onClick: () => setHealthyModal(true),
       },
-      { 
-        label: "Total Devices", 
+      {
+        label: "Total Devices",
         value: totalDevicesCount,
         tone: "neutral",
       },
@@ -264,34 +335,6 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
       { label: "Critical Alarms", value: criticalCount, tone: criticalCount > 0 ? "critical" : "neutral" },
     ];
   }, [healths, selectedPidsAssetIds, pidsAssets, allPidsAssets, feed, devices]);
-
-  // Derive healthy assets list for modal — ACTIVE assets that are connected with no active alarms
-  const healthyDevicesList = useMemo(() => {
-    const activeAlarmUnitIds = new Set<number>();
-    for (const alarm of feed) {
-      if (alarm.status === "ACTIVE") {
-        const device = devices.find(d => d.id === alarm.device_id);
-        if (device) {
-          activeAlarmUnitIds.add(device.network_manager_id);
-        }
-      }
-    }
-
-    return selectedPidsAssetIds
-      .map((assetId) => {
-        const asset = pidsAssets.find(a => a.id === assetId);
-        const allIdx = allPidsAssets.findIndex(a => a.id === assetId);
-        const isConnected = allIdx >= 0 && healths[allIdx]?.connection.state === "connected";
-        return {
-          id: assetId,
-          name: asset?.name ?? assetId,
-          model: isConnected ? "Connected" : "Disconnected",
-          isConnected: isConnected,
-          unitId: asset?.port ? asset.port - 849 : 1,
-        };
-      })
-      .filter(a => a.isConnected && !activeAlarmUnitIds.has(a.unitId));
-  }, [selectedPidsAssetIds, pidsAssets, healths, feed, devices]);
 
   const criticalDevices = useMemo(
     () => devices.filter((d) => d.status === "alarm" || d.status === "warning"),
@@ -305,11 +348,27 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
   const handleAlarmClick = (a: PIDSAlarm) => {
     setFocusDeviceId(a.device_id);
     onFocusAlarm?.(a);
-    
+
     // Toggle logic: No Selection -> Selected -> Deselected / Replaced
     setAlarmUI({
       focusedAlarmId: alarmUI.focusedAlarmId === a.id ? null : a.id
     });
+  };
+
+  const handleAcknowledgeAlarm = async (alarmId: string) => {
+    try {
+      await pidsAckAlarm(alarmId);
+      setTimelineAlarms((prev) =>
+        prev.map((a) =>
+          a.id === alarmId
+            ? { ...a, status: "ACKNOWLEDGED", acknowledged_at: new Date().toISOString() }
+            : a
+        )
+      );
+      await load();
+    } catch (err) {
+      console.error("Failed to acknowledge PIDS alarm:", err);
+    }
   };
 
   return (
@@ -317,24 +376,31 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: 12,
+        gap: 8,
         height: "100%",
         minHeight: 0,
+        overflow: "hidden",
       }}
     >
-      {/* ── KPI strip ─────────────────────────────────────────────────── */}
+      {/* ── Unified Top Bar: Header (Title + Asset Selector) + 5 KPI Cards ── */}
       <div
         style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
-          gap: 10,
+          display: "flex",
+          alignItems: "stretch",
+          gap: 6,
+          flexShrink: 0,
+          width: "100%",
         }}
       >
+        <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center" }}>
+          {headerLeft}
+        </div>
+
         {topKpis.map((k) => (
           <div
             key={k.label}
             onClick={k.onClick}
-            style={{ cursor: k.onClick ? "pointer" : "default" }}
+            style={{ flex: 1, minWidth: 0, cursor: k.onClick ? "pointer" : "default", height: "100%" }}
             title={k.tooltip}
           >
             <KPICard
@@ -344,112 +410,98 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
         ))}
       </div>
 
-      {/* ── Healthy Devices Modal ─────────────────────────────────────── */}
-      {healthyModal && (
-        <div
-          onClick={() => setHealthyModal(false)}
-          style={{
-            position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)",
-            display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999,
-          }}
-        >
-          <div
-            onClick={e => e.stopPropagation()}
-            style={{
-              background: theme.colors.surface,
-              border: `1px solid ${theme.colors.border}`,
-              borderRadius: 10,
-              padding: 24,
-              minWidth: 320,
-              maxWidth: 480,
-              boxShadow: "0 20px 40px rgba(0,0,0,0.4)",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-              <div style={{ fontWeight: 700, fontSize: 15, color: "#4dd884" }}>✓ Healthy Devices ({healthyDevicesList.length})</div>
-              <button onClick={() => setHealthyModal(false)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 18, color: theme.colors.textSecondary }}>✕</button>
-            </div>
-            {healthyDevicesList.length === 0 ? (
-              <div style={{ fontSize: 13, color: theme.colors.textSecondary }}>No healthy devices at this time.</div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 320, overflowY: "auto" }}>
-                {healthyDevicesList.map(d => (
-                  <div key={d.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 10px", background: theme.colors.background, borderRadius: 6, border: `1px solid ${theme.colors.border}`, fontSize: 12 }}>
-                    <span style={{ width: 8, height: 8, borderRadius: 999, background: "#4dd884", display: "inline-block", boxShadow: "0 0 6px #4dd884", flexShrink: 0 }} />
-                    <span style={{ fontWeight: 600 }}>{d.name}</span>
-                    <span style={{ color: theme.colors.textSecondary, marginLeft: "auto" }}>{d.model}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ── 3-column main content ────────────────────────────────────── */}
+      {/* ── Top Section: Two-Column Layout (Left: Device Summary, Right: Perimeter Map) ── */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "1fr",
-          gap: 12,
+          gridTemplateColumns: "clamp(200px, 16vw, 240px) 1fr",
+          gap: 8,
           flex: 1,
-          minHeight: 380,
+          minHeight: 0,
         }}
       >
+        {/* TOP LEFT: PIDS Admin Device Summary */}
         <Panel
-          title="Perimeter Map"
-          action={
-            <button
-              onClick={handleRefresh}
-              title="Refresh and Reset Map"
-              style={iconBtn(theme)}
-            >
-              <RefreshCw size={12} />
-            </button>
-          }
-          padding={0}
-          bodyStyle={{ padding: 0 }}
+          title="PIDS Admin Device Summary"
+          style={{ height: "100%", display: "flex", flexDirection: "column", minHeight: 0 }}
+          bodyStyle={{ display: "flex", flexDirection: "column", minHeight: 0, padding: 0, overflow: "hidden" }}
         >
-          <PerimeterMap
-             devices={devices}
-             pidsAssets={pidsAssets}
-             alarms={feed}
-             alarmedDeviceIds={alarmedDeviceIds}
-             focusedDevice={focusedDevice}
-             onSelectDevice={onOpenDevice}
-          />
-        </Panel>
-      </div>
-
-      {/* ── Bottom row ───────────────────────────────────────────────── */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "3fr 2fr",
-          gap: 12,
-          minHeight: 200,
-          maxHeight: 400,
-        }}
-      >
-        <Panel title="Recent Alarm Timeline">
-          <AlarmTimeline 
-            alarms={displayTimelineAlarms}
-            page={timelinePage}
-            total={timelineTotal}
-            setPage={setTimelinePage}
-            focusedAlarmId={alarmUI.focusedAlarmId}
-            onAlarmClick={handleAlarmClick}
-          />
-        </Panel>
-
-        <Panel title="PIDS Admin Device Summary">
-          <DeviceSummary 
+          <DeviceSummary
             pidsAssets={allPidsAssets}
             selectedPidsAssetIds={selectedPidsAssetIds}
             healths={healths}
           />
         </Panel>
+
+        {/* TOP RIGHT: Full-Height Perimeter Map */}
+        <div
+          style={{
+            height: "100%",
+            minHeight: 0,
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          <Panel
+            title="Perimeter Map"
+            action={
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <TopologyDebugControl options={debugOptions} onChange={setDebugOptions} />
+                <button
+                  onClick={handleRefresh}
+                  title="Refresh and Reset Map"
+                  style={iconBtn(theme)}
+                >
+                  <RefreshCw size={12} />
+                </button>
+              </div>
+            }
+            padding={0}
+            bodyStyle={{ padding: 0, height: "100%", overflow: "hidden" }}
+            style={{ height: "100%", display: "flex", flexDirection: "column", minHeight: 0 }}
+          >
+            <PerimeterMap
+              devices={devices}
+              pidsAssets={pidsAssets}
+              alarms={feed}
+              alarmedDeviceIds={alarmedDeviceIds}
+              focusedDevice={focusedDevice}
+              onSelectDevice={onOpenDevice}
+              debugOptions={debugOptions}
+            />
+          </Panel>
+        </div>
       </div>
+
+      {/* ── Bottom Section: Full-Width Recent Alarm Timeline ── */}
+      <Panel
+        style={{
+          width: "100%",
+          height: "clamp(190px, 27vh, 265px)",
+          flex: "0 0 auto",
+          minHeight: 0,
+        }}
+        padding={0}
+        bodyStyle={{
+          display: "flex",
+          flexDirection: "column",
+          minHeight: 0,
+          overflow: "hidden",
+          padding: 0,
+        }}
+      >
+        <AlarmTimeline
+          alarms={displayTimelineAlarms}
+          total={displayTimelineTotal}
+          hasMore={hasMoreTimeline}
+          isLoading={timelineLoading}
+          onLoadMore={handleLoadMoreTimeline}
+          focusedAlarmId={alarmUI.focusedAlarmId}
+          onAlarmClick={handleAlarmClick}
+          onAcknowledgeAlarm={handleAcknowledgeAlarm}
+          onSync={loadTimeline}
+        />
+      </Panel>
     </div>
   );
 }
@@ -673,140 +725,598 @@ function MicroStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function AlarmTimeline({ 
-  alarms, 
-  page, 
-  total, 
-  setPage, 
-  focusedAlarmId, 
-  onAlarmClick 
-}: { 
-  alarms: PIDSAlarm[], 
-  page: number, 
-  total: number, 
-  setPage: (p: number) => void,
-  focusedAlarmId: string | null,
-  onAlarmClick: (a: PIDSAlarm) => void
+const PIDS_TIMELINE_COLUMNS = [
+  { id: "TIMESTAMP", label: "Timestamp" },
+  { id: "ALARM", label: "Alarm" },
+  { id: "DEVICE", label: "Device / Sensor" },
+  { id: "SEVERITY", label: "Severity" },
+  { id: "POINT", label: "Point" },
+  { id: "LATITUDE", label: "Latitude" },
+  { id: "LONGITUDE", label: "Longitude" },
+  { id: "ALTITUDE", label: "Altitude" },
+  { id: "DISTANCE", label: "Sensor Distance" },
+  { id: "STATUS", label: "Status" },
+  { id: "ACTION", label: "Action" },
+];
+
+const DEFAULT_PIDS_COLUMNS = PIDS_TIMELINE_COLUMNS.reduce(
+  (acc, col) => ({ ...acc, [col.id]: true }),
+  {} as Record<string, boolean>
+);
+
+function AlarmTimeline({
+  alarms,
+  total,
+  hasMore,
+  isLoading,
+  onLoadMore,
+  focusedAlarmId,
+  onAlarmClick,
+  onAcknowledgeAlarm,
+  onSync,
+}: {
+  alarms: PIDSAlarm[];
+  total: number;
+  hasMore: boolean;
+  isLoading: boolean;
+  onLoadMore: () => void;
+  focusedAlarmId: string | null;
+  onAlarmClick: (a: PIDSAlarm) => void;
+  onAcknowledgeAlarm?: (alarmId: string) => void;
+  onSync: () => void;
 }) {
   const { theme } = useTheme();
-  
-  if (alarms.length === 0) {
-    return (
-      <div style={{ fontSize: 11, opacity: 0.6 }}>
-        No alarms in the current window.
-      </div>
-    );
-  }
+  const isDark = theme.mode === "dark";
 
-  const totalPages = Math.ceil(total / 10);
+  const [visibleCols, setVisibleCols] = useState<Record<string, boolean>>(DEFAULT_PIDS_COLUMNS);
+  const [showColMenu, setShowColMenu] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties>({});
+
+  const colors = useMemo(
+    () => ({
+      bg: isDark ? "#060d1a" : "#f5f7fb",
+      border: isDark ? "#0e2a45" : "#d6dee8",
+      text: isDark ? "#e2f0ff" : "#111827",
+      muted: isDark ? "#8ba3c0" : "#374151",
+      headerBg: isDark ? "rgba(0,229,255,0.04)" : "#eef2ff",
+      rowAlt: isDark ? "rgba(11,26,46,0.5)" : "#f3f4f6",
+      primary: theme?.colors?.primary || (isDark ? "#00e5ff" : "#0284c7"),
+    }),
+    [isDark, theme]
+  );
+
+  const updatePosition = useCallback(() => {
+    if (!buttonRef.current) return;
+    const rect = buttonRef.current.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+
+    const openUp = spaceBelow < 300 && spaceAbove > spaceBelow;
+
+    setPopoverStyle({
+      position: "fixed",
+      left: Math.max(10, rect.right - 165),
+      ...(openUp
+        ? { bottom: window.innerHeight - rect.top + 6 }
+        : { top: rect.bottom + 6 }),
+      zIndex: 9999,
+      width: 165,
+      background: colors.bg,
+      border: `1px solid ${colors.border}`,
+      borderRadius: 6,
+      padding: 8,
+      display: "flex",
+      flexDirection: "column",
+      gap: 6,
+      boxShadow: "0 4px 16px rgba(0,0,0,0.45)",
+      maxHeight: "min(400px, 60vh)",
+      overflowY: "auto",
+    });
+  }, [colors]);
+
+  useEffect(() => {
+    if (showColMenu) {
+      updatePosition();
+      window.addEventListener("scroll", updatePosition, true);
+      window.addEventListener("resize", updatePosition);
+      return () => {
+        window.removeEventListener("scroll", updatePosition, true);
+        window.removeEventListener("resize", updatePosition);
+      };
+    }
+  }, [showColMenu, updatePosition]);
+
+  useEffect(() => {
+    const handleClick = (e: MouseEvent) => {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(e.target as Node) &&
+        buttonRef.current &&
+        !buttonRef.current.contains(e.target as Node)
+      ) {
+        setShowColMenu(false);
+      }
+    };
+    if (showColMenu) {
+      document.addEventListener("mousedown", handleClick);
+    }
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [showColMenu]);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, height: "100%", overflowY: "auto" }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        {alarms.map((a) => {
-          const isSelected = focusedAlarmId === a.id;
-          const isCleared = a.status === "CLEARED" || a.status === "ACKNOWLEDGED";
-          const color = isCleared ? "#4dd884" : 
-            a.severity === "CRITICAL" ? "#ff5a5a" : 
-            a.severity === "MAJOR" ? "#ffb03a" : 
-            a.severity === "MINOR" ? "#ffd54a" : 
-            a.severity === "WARNING" ? "#f0c14b" : "#8fc7ff";
-          
-          const bg = isSelected ? `color-mix(in srgb, ${color} 20%, transparent)` : (isCleared ? "transparent" : `color-mix(in srgb, ${color} 10%, transparent)`);
-          const borderCol = isSelected ? color : (isCleared ? theme.colors.border : `color-mix(in srgb, ${color} 30%, transparent)`);
+    <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+      {/* Combined Header Row: Left: RECENT ALARM TIMELINE, Right: Filter, Sync */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "8px 12px",
+          background: theme.colors.surfaceAlt ?? "#0c172e",
+          borderBottom: `1px solid ${theme.colors.border}`,
+          gap: 8,
+          flexWrap: "wrap",
+          flexShrink: 0,
+        }}
+      >
+        {/* Left: RECENT ALARM TIMELINE Title */}
+        <div
+          style={{
+            fontSize: 10,
+            letterSpacing: 1.4,
+            fontWeight: 600,
+            color: theme.colors.textSecondary ?? "#8fa0b8",
+            textTransform: "uppercase",
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+          }}
+        >
+          Recent Alarm Timeline
+        </div>
 
-          return (
-            <div key={a.id} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <div
-                onClick={() => onAlarmClick(a)}
+        {/* Right: Column Visibility Filter Popover + Sync */}
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+
+          {/* Column Visibility / Filter Popover Button (FrequencyTable Pattern) */}
+          <div style={{ position: "relative" }}>
+            <button
+              ref={buttonRef}
+              onClick={() => setShowColMenu((p) => !p)}
+              title="Filter visible columns"
+              style={{
+                background: showColMenu
+                  ? theme.mode === "light"
+                    ? `${colors.primary}15`
+                    : "rgba(0, 229, 255, 0.15)"
+                  : "#0e182e",
+                border: `1px solid ${showColMenu
+                    ? theme.mode === "light"
+                      ? colors.primary
+                      : "#00e5ff"
+                    : "rgba(56, 189, 248, 0.2)"
+                  }`,
+                color: theme.mode === "light" ? colors.primary : "#00e5ff",
+                padding: "2px 8px",
+                borderRadius: 3,
+                cursor: "pointer",
+                fontSize: 10,
+                fontWeight: 600,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 5,
+                transition: "all 0.15s ease",
+              }}
+            >
+              <svg
+                width="11"
+                height="11"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+              </svg>
+              Filter {showColMenu ? "⥣" : "⥣"}
+            </button>
+            {showColMenu &&
+              createPortal(
+                <div ref={dropdownRef} style={popoverStyle}>
+                  <div
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 700,
+                      color: colors.primary,
+                      letterSpacing: "0.5px",
+                      textTransform: "uppercase",
+                      paddingBottom: 4,
+                      borderBottom: `1px solid ${colors.border}`,
+                    }}
+                  >
+                    Columns
+                  </div>
+                  {PIDS_TIMELINE_COLUMNS.map((col) => (
+                    <label
+                      key={col.id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                        fontSize: 11,
+                        color: visibleCols[col.id] ? colors.text : colors.muted,
+                        cursor: "pointer",
+                        userSelect: "none",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={!!visibleCols[col.id]}
+                        onChange={(e) =>
+                          setVisibleCols((prev) => ({
+                            ...prev,
+                            [col.id]: e.target.checked,
+                          }))
+                        }
+                        style={{ cursor: "pointer", accentColor: "#00e5ff" }}
+                      />
+                      {col.label}
+                    </label>
+                  ))}
+                  <div
+                    style={{
+                      borderTop: `1px solid ${colors.border}`,
+                      paddingTop: 4,
+                      marginTop: 2,
+                      display: "flex",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <button
+                      onClick={() => setVisibleCols(DEFAULT_PIDS_COLUMNS)}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "#38bdf8",
+                        fontSize: 10,
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        padding: "2px 0",
+                      }}
+                    >
+                      Reset Defaults
+                    </button>
+                    <button
+                      onClick={() =>
+                        setVisibleCols(
+                          PIDS_TIMELINE_COLUMNS.reduce(
+                            (acc, col) => ({ ...acc, [col.id]: true }),
+                            {} as Record<string, boolean>
+                          )
+                        )
+                      }
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: colors.muted,
+                        fontSize: 10,
+                        cursor: "pointer",
+                        padding: "2px 0",
+                      }}
+                    >
+                      Select All
+                    </button>
+                  </div>
+                </div>,
+                document.body
+              )}
+          </div>
+
+          <button
+            onClick={onSync}
+            title="Sync alarms"
+            style={{
+              background: "#0e182e",
+              border: "1px solid rgba(56, 189, 248, 0.2)",
+              borderRadius: 3,
+              padding: "2px 6px",
+              color: "#94a3b8",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: 3,
+              fontSize: 10,
+            }}
+          >
+            <RefreshCw size={10} className={isLoading ? "animate-spin" : ""} />
+            Sync
+          </button>
+        </div>
+      </div>
+
+      {/* Table Container */}
+      <div style={{ flex: 1, overflowY: "auto", overflowX: "auto", minHeight: 0 }}>
+        {alarms.length === 0 ? (
+          <div style={{ display: "flex", flexDirection: "column", height: "100%", justifyContent: "center", alignItems: "center", padding: "16px 0" }}>
+            <div style={{ fontSize: 11, opacity: 0.6, color: "#94a3b8", textAlign: "center" }}>
+              {isLoading ? "Loading alarms..." : "No alarms in the current window."}
+            </div>
+          </div>
+        ) : (
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, textAlign: "left", whiteSpace: "nowrap" }}>
+            <thead>
+              <tr
                 style={{
-                  display: "grid",
-                  gridTemplateColumns: "135px 8px 1fr auto",
-                  alignItems: "center",
-                  gap: 12,
-                  padding: "6px 8px",
-                  background: bg,
-                  border: `1px solid ${borderCol}`,
-                  borderRadius: 6,
-                  fontSize: 12,
-                  cursor: "pointer",
+                  background: "#0a1324",
+                  borderBottom: "1px solid rgba(56, 189, 248, 0.15)",
+                  color: "#94a3b8",
+                  fontSize: 10,
+                  fontFamily: "monospace",
+                  letterSpacing: "0.05em",
+                  textTransform: "uppercase",
+                  position: "sticky",
+                  top: 0,
+                  zIndex: 1,
                 }}
               >
-                <div style={{ fontFamily: "'IBM Plex Mono', monospace", color: theme.colors.textSecondary ?? "#8fa0b8", fontSize: 11 }}>
-                  {fmtDate(a.raised_at)}
-                </div>
-                <div style={{
-                  width: 8, height: 8, borderRadius: 999,
-                  background: isCleared ? "transparent" : color,
-                  border: `2px solid ${color}`,
-                  boxShadow: isCleared ? "none" : `0 0 6px ${color}`
-                }} />
-                <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "flex", flexDirection: "column", gap: 2 }}>
-                  <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-                    <span style={{ fontWeight: 600, color: theme.colors.textPrimary }}>{a.alarm_type}</span>
-                    <span style={{ opacity: 0.7, fontSize: 11, color: theme.colors.textSecondary }}>{a.device_name}</span>
-                  </div>
-                  <div style={{ fontSize: 11, color: theme.colors.textSecondary }}>
-                    {isCleared ? "Alarm Cleared" : "Alarm Active"}
-                  </div>
-                </div>
-                <StatusPill status={isCleared ? "cleared" : "active"} label={a.status} />
-              </div>
+                {visibleCols["TIMESTAMP"] && <th style={{ padding: "5px 8px" }}>TIMESTAMP</th>}
+                {visibleCols["ALARM"] && <th style={{ padding: "5px 8px" }}>ALARM</th>}
+                {visibleCols["DEVICE"] && <th style={{ padding: "5px 8px" }}>DEVICE / SENSOR</th>}
+                {visibleCols["SEVERITY"] && <th style={{ padding: "5px 8px" }}>SEVERITY</th>}
+                {visibleCols["POINT"] && <th style={{ padding: "5px 8px" }}>POINT</th>}
+                {visibleCols["LATITUDE"] && <th style={{ padding: "5px 8px" }}>LATITUDE</th>}
+                {visibleCols["LONGITUDE"] && <th style={{ padding: "5px 8px" }}>LONGITUDE</th>}
+                {visibleCols["ALTITUDE"] && <th style={{ padding: "5px 8px" }}>ALTITUDE</th>}
+                {visibleCols["DISTANCE"] && <th style={{ padding: "5px 8px" }}>SENSOR DIST.</th>}
+                {visibleCols["STATUS"] && <th style={{ padding: "5px 8px" }}>STATUS</th>}
+                {visibleCols["ACTION"] && <th style={{ padding: "5px 8px", textAlign: "right" }}>ACTION</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {alarms.map((a) => {
+                const isSelected = focusedAlarmId === a.id;
+                const isAcked = !!a.acknowledged_at || a.status === "ACKNOWLEDGED";
+                const isPhysicallyCleared = !!a.cleared_at || a.status === "CLEARED";
 
-              {isSelected && (
-                <div style={{
-                  padding: "10px 14px",
-                  background: "rgba(255,255,255,0.03)",
-                  border: `1px solid ${color}4d`,
-                  borderRadius: 6,
-                  fontSize: 12,
-                  marginLeft: 12,
-                }}>
-                  <div style={{ display: "flex", alignItems: "center", marginBottom: 8 }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: color, textTransform: "uppercase", letterSpacing: "0.05em" }}>Context Information</div>
-                  </div>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, lineHeight: 1.6 }}>
-                    <tbody>
-                      <tr><td style={{ color: "#a0aec0", paddingBottom: 4, width: "120px" }}>Severity</td><td style={{ fontWeight: 600, color }}>{a.severity}</td></tr>
-                      <tr><td style={{ color: "#a0aec0", paddingBottom: 4 }}>Category</td><td style={{ fontWeight: 500 }}>{a.category}</td></tr>
-                      <tr><td style={{ color: "#a0aec0", paddingBottom: 4 }}>Point</td><td style={{ fontWeight: 600 }}>{a.point}</td></tr>
-                      <tr><td style={{ color: "#a0aec0", paddingBottom: 4 }}>Latitude</td><td style={{ fontWeight: 500, fontFamily: "monospace" }}>{a.latitude != null ? a.latitude.toFixed(6) : "—"}</td></tr>
-                      <tr><td style={{ color: "#a0aec0", paddingBottom: 4 }}>Longitude</td><td style={{ fontWeight: 500, fontFamily: "monospace" }}>{a.longitude != null ? a.longitude.toFixed(6) : "—"}</td></tr>
-                      <tr><td style={{ color: "#a0aec0", paddingBottom: 4 }}>Altitude</td><td style={{ fontWeight: 500 }}>{a.altitude != null ? `${a.altitude.toFixed(1)} m` : "—"}</td></tr>
-                      <tr><td style={{ color: "#a0aec0", paddingBottom: 4 }}>Sensor Dist.</td><td style={{ fontWeight: 500 }}>{a.location_distance_m != null ? `${a.location_distance_m.toFixed(1)} m` : "—"}</td></tr>
-                      <tr><td style={{ color: "#a0aec0", paddingBottom: 4 }}>SDK Trace</td><td style={{ fontWeight: 500, fontFamily: "monospace" }}>{a.sdk_message_type || "—"}</td></tr>
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          );
-        })}
+                let showPill = true;
+                let pillLabel: string = a.status;
+                let pillStatus: "active" | "cleared" | "warning" | "offline" = "active";
+                let color = "#8fc7ff";
+
+                if (isPhysicallyCleared && isAcked) {
+                  pillLabel = "CLEARED";
+                  pillStatus = "cleared";
+                  showPill = true;
+                  color = "#4dd884";
+                } else if (isPhysicallyCleared && !isAcked) {
+                  pillLabel = "CLEARED (UNACK)";
+                  pillStatus = "warning";
+                  showPill = true;
+                  color = "#f0c14b";
+                } else if (!isPhysicallyCleared && isAcked) {
+                  pillLabel = "ACKNOWLEDGED";
+                  pillStatus = "warning";
+                  showPill = true;
+                  color = "#f59e0b";
+                } else {
+                  pillLabel = "ACTIVE";
+                  pillStatus = "active";
+                  showPill = true;
+                  color =
+                    a.severity === "CRITICAL" ? "#ff5a5a" :
+                      a.severity === "MAJOR" ? "#ffb03a" :
+                        a.severity === "MINOR" ? "#ffd54a" :
+                          a.severity === "WARNING" ? "#f0c14b" : "#8fc7ff";
+                }
+
+                return (
+                  <tr
+                    key={a.id}
+                    onClick={() => onAlarmClick(a)}
+                    style={{
+                      borderBottom: "1px solid rgba(56, 189, 248, 0.08)",
+                      background: isSelected ? "rgba(0, 229, 255, 0.12)" : "transparent",
+                      cursor: "pointer",
+                      transition: "background 0.15s ease",
+                    }}
+                    onMouseEnter={(e) => {
+                      if (!isSelected) e.currentTarget.style.background = "rgba(0, 229, 255, 0.04)";
+                    }}
+                    onMouseLeave={(e) => {
+                      if (!isSelected) e.currentTarget.style.background = "transparent";
+                    }}
+                  >
+                    {visibleCols["TIMESTAMP"] && (
+                      <td style={{ padding: "5px 8px", fontFamily: "'IBM Plex Mono', monospace", color: theme.colors.textSecondary ?? "#8fa0b8", fontSize: 10 }}>
+                        {fmtDate(a.raised_at)}
+                      </td>
+                    )}
+                    {visibleCols["ALARM"] && (
+                      <td style={{ padding: "5px 8px", fontWeight: 700, color: color }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          <span
+                            style={{
+                              width: 6,
+                              height: 6,
+                              borderRadius: 999,
+                              background: isPhysicallyCleared && isAcked ? "transparent" : color,
+                              border: `1px solid ${color}`,
+                              boxShadow: isPhysicallyCleared && isAcked ? "none" : `0 0 5px ${color}`,
+                              flexShrink: 0,
+                            }}
+                          />
+                          {a.alarm_type}
+                        </span>
+                      </td>
+                    )}
+                    {visibleCols["DEVICE"] && (
+                      <td style={{ padding: "5px 8px", color: "#cbd5e1", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 140 }} title={a.device_name || undefined}>
+                        {a.device_name || "—"}
+                      </td>
+                    )}
+                    {visibleCols["SEVERITY"] && (
+                      <td style={{ padding: "5px 8px" }}>
+                        <span
+                          style={{
+                            padding: "2px 6px",
+                            borderRadius: 3,
+                            background: `color-mix(in srgb, ${color} 15%, transparent)`,
+                            border: `1px solid color-mix(in srgb, ${color} 35%, transparent)`,
+                            color: color,
+                            fontSize: 10,
+                            fontWeight: 700,
+                            fontFamily: "monospace",
+                          }}
+                        >
+                          {a.severity}
+                        </span>
+                      </td>
+                    )}
+                    {visibleCols["POINT"] && (
+                      <td style={{ padding: "5px 8px", fontFamily: "monospace", fontSize: 10, color: "#cbd5e1" }}>
+                        {a.point != null ? `Point ${a.point}` : "—"}
+                      </td>
+                    )}
+                    {visibleCols["LATITUDE"] && (
+                      <td style={{ padding: "5px 8px", fontFamily: "monospace", fontSize: 10, color: "#94a3b8" }}>
+                        {a.latitude != null ? `${a.latitude.toFixed(5)}°` : "—"}
+                      </td>
+                    )}
+                    {visibleCols["LONGITUDE"] && (
+                      <td style={{ padding: "5px 8px", fontFamily: "monospace", fontSize: 10, color: "#94a3b8" }}>
+                        {a.longitude != null ? `${a.longitude.toFixed(5)}°` : "—"}
+                      </td>
+                    )}
+                    {visibleCols["ALTITUDE"] && (
+                      <td style={{ padding: "5px 8px", fontFamily: "monospace", fontSize: 10, color: "#94a3b8" }}>
+                        {a.altitude != null ? `${a.altitude.toFixed(1)} m` : "—"}
+                      </td>
+                    )}
+                    {visibleCols["DISTANCE"] && (
+                      <td style={{ padding: "5px 8px", fontFamily: "monospace", fontSize: 10, color: "#cbd5e1" }}>
+                        {a.location_distance_m != null ? `${a.location_distance_m.toFixed(1)} m` : "—"}
+                      </td>
+                    )}
+                    {visibleCols["STATUS"] && (
+                      <td style={{ padding: "5px 8px" }}>
+                        {showPill && <StatusPill status={pillStatus} label={pillLabel} />}
+                      </td>
+                    )}
+                    {visibleCols["ACTION"] && (
+                      <td style={{ padding: "5px 8px", textAlign: "right" }}>
+                        {!isAcked && onAcknowledgeAlarm ? (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onAcknowledgeAlarm(a.id);
+                            }}
+                            style={{
+                              padding: "2px 8px",
+                              borderRadius: 4,
+                              border: "1px solid rgba(245, 158, 11, 0.4)",
+                              background: "rgba(245, 158, 11, 0.12)",
+                              color: "#fbbf24",
+                              fontSize: 10,
+                              fontWeight: 600,
+                              cursor: "pointer",
+                              textTransform: "uppercase",
+                              letterSpacing: "0.03em",
+                            }}
+                            title="Acknowledge this alarm"
+                          >
+                            Acknowledge
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: 10, color: "#64748b", fontFamily: "monospace" }}>—</span>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </div>
-      
-      {/* Pagination Controls */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 8, padding: "8px 0", borderTop: `1px solid ${theme.colors.border}`, fontSize: 12 }}>
-        <button 
-          disabled={page === 0} 
-          onClick={() => setPage(page - 1)}
-          style={{ padding: "4px 8px", background: theme.colors.surface, border: `1px solid ${theme.colors.border}`, borderRadius: 4, cursor: page === 0 ? "not-allowed" : "pointer", opacity: page === 0 ? 0.5 : 1, color: theme.colors.textPrimary }}
+
+      {/* Load More Controls - Fixed footer matching DF & Alert pattern */}
+      {hasMore ? (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "center",
+            paddingTop: 4,
+            marginTop: 2,
+            borderTop: `1px solid rgba(56, 189, 248, 0.12)`,
+            flexShrink: 0,
+          }}
         >
-          Previous
-        </button>
-        <div style={{ color: theme.colors.textSecondary }}>
-          Page {page + 1} of {totalPages === 0 ? 1 : totalPages}
+          <button
+            disabled={isLoading}
+            onClick={onLoadMore}
+            style={{
+              padding: "3px 14px",
+              borderRadius: 3,
+              border: "1px solid rgba(56, 189, 248, 0.3)",
+              background: "rgba(15, 23, 42, 0.8)",
+              color: "#38bdf8",
+              fontSize: 10,
+              fontWeight: 700,
+              letterSpacing: "0.4px",
+              cursor: isLoading ? "not-allowed" : "pointer",
+              opacity: isLoading ? 0.6 : 1,
+              transition: "all 0.2s ease",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 5,
+            }}
+          >
+            {isLoading && <RefreshCw size={10} className="animate-spin" />}
+            <span>{isLoading ? "LOADING..." : `LOAD MORE (Showing ${alarms.length} of ${Math.max(total, alarms.length)})`}</span>
+          </button>
         </div>
-        <button 
-          disabled={page >= totalPages - 1} 
-          onClick={() => setPage(page + 1)}
-          style={{ padding: "4px 8px", background: theme.colors.surface, border: `1px solid ${theme.colors.border}`, borderRadius: 4, cursor: page >= totalPages - 1 ? "not-allowed" : "pointer", opacity: page >= totalPages - 1 ? 0.5 : 1, color: theme.colors.textPrimary }}
-        >
-          Next
-        </button>
-      </div>
+      ) : (
+        (total > 0 || alarms.length > 0) && (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              alignItems: "center",
+              paddingTop: 3,
+              marginTop: 2,
+              borderTop: `1px solid rgba(56, 189, 248, 0.12)`,
+              fontSize: 10,
+              fontWeight: 600,
+              letterSpacing: "0.4px",
+              color: theme.colors.textSecondary ?? "#8fa0b8",
+              opacity: 0.6,
+              flexShrink: 0,
+            }}
+          >
+            ALL ALARMS LOADED ({Math.max(total, alarms.length)})
+          </div>
+        )
+      )}
     </div>
   );
 }
+
+const DEVICE_PALETTE = [
+  "#f59e0b", // Amber / Orange
+  "#a855f7", // Purple
+  "#10b981", // Emerald / Green
+  "#3b82f6", // Blue
+  "#f97316", // Coral
+  "#06b6d4", // Cyan
+  "#ec4899", // Pink
+  "#eab308", // Golden Yellow
+];
 
 function DeviceSummary({
   pidsAssets,
@@ -818,93 +1328,188 @@ function DeviceSummary({
   healths: PIDSModuleHealth[];
 }) {
   const { theme } = useTheme();
-  
+
+  if (pidsAssets.length === 0) {
+    return (
+      <div
+        style={{
+          padding: "20px 12px",
+          textAlign: "center",
+          fontSize: 11,
+          color: theme.colors.textSecondary ?? "#8fa0b8",
+        }}
+      >
+        No PIDS devices registered.
+      </div>
+    );
+  }
+
   return (
-    <table
+    <div
       style={{
-        width: "100%",
-        borderCollapse: "collapse",
-        fontSize: 11,
+        flex: 1,
+        minHeight: 0,
+        overflowY: "auto",
+        overflowX: "hidden",
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        padding: 8,
       }}
     >
-      <thead>
-        <tr>
-          {["Device", "Host", "Status"].map((h) => (
-            <th
-              key={h}
-              style={{
-                textAlign: "left",
-                padding: "6px 8px",
-                borderBottom: `1px solid ${theme.colors.border}`,
-                fontSize: 10,
-                letterSpacing: 1,
-                color: theme.colors.textSecondary ?? "#8fa0b8",
-                textTransform: "uppercase",
-              }}
-            >
-              {h}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {pidsAssets.length === 0 && (
-          <tr>
-            <td
-              colSpan={3}
-              style={{
-                padding: 12,
-                textAlign: "center",
-                fontSize: 11,
-                color: theme.colors.textSecondary ?? "#8fa0b8",
-              }}
-            >
-              No PIDS assets registered.
-            </td>
-          </tr>
-        )}
-        {pidsAssets.map((asset, index) => {
-          
-          let statusText = "OFFLINE";
-          let statusTone: "neutral" | "healthy" | "critical" | "warning" = "neutral";
-          
-          // If asset is INACTIVE in admin, always show as Offline
-          if (asset.status === "INACTIVE") {
-            statusText = "OFFLINE (INACTIVE)";
-            statusTone = "neutral";
-          } else if (healths[index]) {
-            const state = healths[index].connection.state;
-            if (state === "connected") {
-              statusText = "CONNECTED";
-              statusTone = "healthy";
-            } else {
-              statusText = "DISCONNECTED";
-              statusTone = "critical";
-            }
-          }
+      {pidsAssets.map((asset, index) => {
+        const deviceColor = DEVICE_PALETTE[index % DEVICE_PALETTE.length];
+        let statusText = "OFFLINE";
+        let pillStatus = "offline";
+        let dotColor = "#8f97a8";
 
-          return (
-            <tr
-              key={asset.id}
+        // If asset is INACTIVE in admin, always show as Offline
+        if (asset.status === "INACTIVE") {
+          statusText = "OFFLINE (INACTIVE)";
+          pillStatus = "offline";
+          dotColor = "#8f97a8";
+        } else if (healths[index]) {
+          const state = healths[index].connection.state;
+          if (state === "connected") {
+            statusText = "CONNECTED";
+            pillStatus = "connected";
+            dotColor = "#4dd884";
+          } else if (state === "reconnecting") {
+            statusText = "DISCONNECTED";
+            pillStatus = "disconnected";
+            dotColor = "#ff6a6a";
+          } else if (state === "connecting") {
+            statusText = "CONNECTING";
+            pillStatus = "connecting";
+            dotColor = "#ffc74a";
+          } else {
+            statusText = "DISCONNECTED";
+            pillStatus = "disconnected";
+            dotColor = "#ff6a6a";
+          }
+        }
+
+        return (
+          <div
+            key={asset.id}
+            style={{
+              background: "rgba(15, 23, 42, 0.65)",
+              border: `1px solid ${deviceColor}80`,
+              borderRadius: 8,
+              padding: "10px 12px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+              boxShadow: `0 0 10px ${deviceColor}18`,
+              transition: "all 0.2s ease",
+            }}
+          >
+            {/* Card Header: Device Name styled like DF Intelligence + Status Dot */}
+            <div
               style={{
-                borderBottom: `1px solid ${theme.colors.border}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
               }}
             >
-              <td style={{ padding: "5px 8px", fontWeight: 500 }}>{asset.name}</td>
-              <td style={{ padding: "5px 8px" }}>
-                {asset.ip_address}:{asset.port}
-              </td>
-              <td style={{ padding: "5px 8px" }}>
-                <StatusPill 
-                  status={statusTone === "healthy" ? "active" : statusTone === "critical" ? "alarm" : "offline"} 
-                  label={statusText} 
-                />
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+              <div
+                title={asset.name}
+                style={{
+                  fontWeight: 700,
+                  fontSize: 13,
+                  color: deviceColor,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  letterSpacing: "0.02em",
+                }}
+              >
+                {asset.name}
+              </div>
+              <span
+                title={statusText}
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: 999,
+                  background: dotColor,
+                  boxShadow: `0 0 6px ${dotColor}`,
+                  flexShrink: 0,
+                }}
+              />
+            </div>
+
+            {/* Card Body: IP, Port, Status */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "48px 1fr",
+                alignItems: "center",
+                rowGap: 4,
+                columnGap: 4,
+                fontSize: 11,
+                lineHeight: 1.4,
+              }}
+            >
+              <span
+                style={{
+                  color: theme.colors.textSecondary ?? "#8fa0b8",
+                  fontSize: 11,
+                  fontWeight: 500,
+                }}
+              >
+                IP:
+              </span>
+              <span
+                style={{
+                  fontFamily: "'IBM Plex Mono', monospace",
+                  fontSize: 11,
+                  color: theme.colors.textPrimary,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {asset.ip_address || "—"}
+              </span>
+
+              <span
+                style={{
+                  color: theme.colors.textSecondary ?? "#8fa0b8",
+                  fontSize: 11,
+                  fontWeight: 500,
+                }}
+              >
+                Port:
+              </span>
+              <span
+                style={{
+                  fontFamily: "'IBM Plex Mono', monospace",
+                  fontSize: 11,
+                  color: theme.colors.textPrimary,
+                }}
+              >
+                {asset.port ?? "—"}
+              </span>
+
+              <span
+                style={{
+                  color: theme.colors.textSecondary ?? "#8fa0b8",
+                  fontSize: 11,
+                  fontWeight: 500,
+                }}
+              >
+                Status:
+              </span>
+              <div style={{ display: "flex", alignItems: "center" }}>
+                <StatusPill status={pillStatus} label={statusText} />
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -937,3 +1542,4 @@ function iconBtn(theme: any): React.CSSProperties {
     letterSpacing: 0.4,
   };
 }
+

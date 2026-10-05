@@ -11,7 +11,7 @@
  *   - the store bridge that fans WS events into the shared Zustand slice
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import PageContainer from "../../../components/layout/PageContainer";
 import { useTheme } from "../../../context/ThemeContext";
@@ -42,37 +42,52 @@ export default function PIDSWorkspacePage() {
   const [pidsAssets, setPidsAssets] = useState<any[]>([]);
   const [allPidsAssets, setAllPidsAssets] = useState<any[]>([]);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setDropdownOpen(false);
+      }
+    }
+    if (dropdownOpen) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [dropdownOpen]);
 
   useEffect(() => {
     async function init() {
       try {
         const { default: api } = await import("../../../api/axios");
         const assetsResp = await api.get("/assets");
-        
+
         const allNodes = assetsResp.data.filter((a: any) => a.type === "PIDS_NODE");
         setAllPidsAssets(allNodes);  // Keep all for display
         // Only ACTIVE assets are selectable and drive the workspace
         const nodes = allNodes.filter((a: any) => a.status === "ACTIVE");
         setPidsAssets(nodes);
-        
+
         let currentAssetIds = selectedPidsAssetIds.filter(id => nodes.some((n: any) => n.id === id));
         if (nodes.length > 0 && currentAssetIds.length === 0) {
-            currentAssetIds = nodes.map((n: any) => n.id);
-            setSelectedPidsAssetIds(currentAssetIds);
+          currentAssetIds = nodes.map((n: any) => n.id);
+          setSelectedPidsAssetIds(currentAssetIds);
         } else if (currentAssetIds.length !== selectedPidsAssetIds.length) {
-            setSelectedPidsAssetIds(currentAssetIds);
+          setSelectedPidsAssetIds(currentAssetIds);
         }
 
         if (currentAssetIds.length > 0) {
-            const [activeResp, historyResp] = await Promise.all([
-              pidsAlarms({ limit: 500, status: "ACTIVE", asset_ids: currentAssetIds }),
-              pidsRecentAlarmHistory(100, currentAssetIds), 
-            ]);
-            setLiveAlarms(activeResp.data.items);
-            setTimelineEvents(historyResp.data);
+          const [activeResp, historyResp] = await Promise.all([
+            pidsAlarms({ limit: 500, status: "ACTIVE", asset_ids: currentAssetIds }),
+            pidsRecentAlarmHistory(100, currentAssetIds),
+          ]);
+          setLiveAlarms(activeResp.data.items);
+          setTimelineEvents(historyResp.data);
         } else {
-            setLiveAlarms([]);
-            setTimelineEvents([]);
+          setLiveAlarms([]);
+          setTimelineEvents([]);
         }
 
       } catch (err) {
@@ -86,9 +101,9 @@ export default function PIDSWorkspacePage() {
 
   // Single WebSocket connection for the whole workspace.
   // Wait until initial state is fetched to avoid race conditions.
-  const { events, connected } = usePIDSWebSocket({ 
+  usePIDSWebSocket({
     autoConnect: isInitialized,
-    onMessage: handleWebSocketMessage, 
+    onMessage: handleWebSocketMessage,
   });
   const openDevice = (id: string) => setSelectedDeviceId(id);
   const focusAlarm = (a: PIDSAlarm) => {
@@ -101,159 +116,123 @@ export default function PIDSWorkspacePage() {
 
   return (
     <PageContainer title="Perimeter Security">
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            height: "100%",
-            minHeight: 0,
-          }}
-        >
-          {/* ── Workspace header ─────────────────────────────────────── */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "flex-end",
-              justifyContent: "space-between",
-              gap: 16,
-              paddingBottom: 8,
-            }}
-          >
-            <div>
-              <div
-                style={{
-                  fontSize: 10,
-                  letterSpacing: 2,
-                  color: theme.colors.textSecondary ?? "#8fa0b8",
-                  textTransform: "uppercase",
-                  marginBottom: 4,
-                }}
-              >
-                Perimeter Intrusion Detection
-              </div>
-              <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: 0.4, display: "flex", alignItems: "center", gap: 12 }}>
-                PIDS Workspace
-                {pidsAssets.length > 0 && (
-                  <div style={{ position: "relative" }}>
-                    <div 
-                      onClick={() => setDropdownOpen(!dropdownOpen)}
-                      style={{
-                        fontSize: 14,
-                        fontWeight: 500,
-                        padding: "6px 12px",
-                        borderRadius: 6,
-                        background: theme.colors.surface,
-                        border: `1px solid ${theme.colors.border}`,
-                        color: theme.colors.textPrimary,
-                        cursor: "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 8,
-                        minWidth: 200,
-                      }}
-                    >
-                      <span>
-                        {selectedPidsAssetIds.length === 0 
-                          ? "None selected"
-                          : selectedPidsAssetIds.length === pidsAssets.length
-                            ? "All Assets Selected"
-                            : `${selectedPidsAssetIds.length} Assets Selected`}
-                      </span>
-                      <svg style={{ marginLeft: "auto" }} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-                    </div>
-                    
-                    {dropdownOpen && (
-                      <div style={{
-                        position: "absolute",
-                        top: "100%",
-                        left: 0,
-                        marginTop: 4,
-                        background: theme.colors.surface,
-                        border: `1px solid ${theme.colors.border}`,
-                        borderRadius: 6,
-                        padding: 8,
-                        zIndex: 1000,
-                        width: "100%",
-                        minWidth: 250,
-                        boxShadow: "0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.1)"
-                      }}>
-                        <div 
-                          style={{ padding: "6px 8px", cursor: "pointer", display: "flex", alignItems: "center", gap: 8, fontSize: 13, borderBottom: `1px solid ${theme.colors.border}`, marginBottom: 4 }}
-                          onClick={() => {
-                            if (selectedPidsAssetIds.length === pidsAssets.length) {
-                              setSelectedPidsAssetIds([]);
-                            } else {
-                              setSelectedPidsAssetIds(pidsAssets.map(a => a.id));
-                            }
-                          }}
-                        >
-                          <input type="checkbox" checked={selectedPidsAssetIds.length === pidsAssets.length} readOnly />
-                          <span style={{ fontWeight: 600 }}>Select All</span>
-                        </div>
-                        <div style={{ maxHeight: 300, overflowY: "auto" }}>
-                          {pidsAssets.map(asset => (
-                            <div 
-                              key={asset.id} 
-                              style={{ padding: "6px 8px", cursor: "pointer", display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}
-                              onClick={() => {
-                                if (selectedPidsAssetIds.includes(asset.id)) {
-                                  setSelectedPidsAssetIds(selectedPidsAssetIds.filter(id => id !== asset.id));
-                                } else {
-                                  setSelectedPidsAssetIds([...selectedPidsAssetIds, asset.id]);
-                                }
-                              }}
-                            >
-                              <input type="checkbox" checked={selectedPidsAssetIds.includes(asset.id)} readOnly />
-                              <span>{asset.name}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          height: "100%",
+          minHeight: 0,
+        }}
+      >
+        <OverviewTab
+          pidsAssets={pidsAssets}
+          allPidsAssets={allPidsAssets}
+          onOpenDevice={openDevice}
+          onFocusAlarm={focusAlarm}
+          headerLeft={
             <div
               style={{
                 display: "flex",
                 alignItems: "center",
-                gap: 8,
-                fontSize: 11,
-                letterSpacing: 0.5,
-                color: theme.colors.textSecondary ?? "#8fa0b8",
+                gap: 6,
+                height: "100%",
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+                boxSizing: "border-box",
               }}
             >
-              <span
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: 999,
-                  background: connected ? "#4dd884" : "#8f97a8",
-                  boxShadow: connected ? "0 0 6px #4dd884" : "none",
-                }}
-              />
-              {connected ? "Live · WebSocket connected" : "Realtime channel offline"}
+              <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: "0.02em", color: theme.colors.textPrimary, whiteSpace: "nowrap", flexShrink: 0 }}>
+                PIDS Workspace
+              </span>
+              {pidsAssets.length > 0 && (
+                <div ref={dropdownRef} style={{ position: "relative", width: 145, flexShrink: 0 }}>
+                  <div
+                    onClick={() => setDropdownOpen(!dropdownOpen)}
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 500,
+                      padding: "4px 8px",
+                      borderRadius: 6,
+                      background: theme.colors.surface,
+                      border: `1px solid ${theme.colors.border}`,
+                      color: theme.colors.textPrimary,
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 4,
+                      whiteSpace: "nowrap",
+                      minHeight: 30,
+                      boxSizing: "border-box",
+                    }}
+                  >
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {selectedPidsAssetIds.length === 0
+                        ? "None selected"
+                        : selectedPidsAssetIds.length === pidsAssets.length
+                          ? "All Assets Selected"
+                          : `${selectedPidsAssetIds.length} Assets Selected`}
+                    </span>
+                    <svg style={{ marginLeft: "auto", flexShrink: 0 }} width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+                  </div>
+
+                  {dropdownOpen && (
+                    <div style={{
+                      position: "absolute",
+                      top: "calc(100% + 4px)",
+                      left: 0,
+                      background: theme.colors.surface,
+                      border: `1px solid ${theme.colors.border}`,
+                      borderRadius: 6,
+                      padding: 8,
+                      zIndex: 2000,
+                      width: "100%",
+                      minWidth: 240,
+                      boxShadow: "0 10px 25px -3px rgba(0,0,0,0.5), 0 4px 6px -4px rgba(0,0,0,0.3)"
+                    }}>
+                      <div
+                        style={{ padding: "6px 8px", cursor: "pointer", display: "flex", alignItems: "center", gap: 8, fontSize: 13, borderBottom: `1px solid ${theme.colors.border}`, marginBottom: 4 }}
+                        onClick={() => {
+                          if (selectedPidsAssetIds.length === pidsAssets.length) {
+                            setSelectedPidsAssetIds([]);
+                          } else {
+                            setSelectedPidsAssetIds(pidsAssets.map(a => a.id));
+                          }
+                        }}
+                      >
+                        <input type="checkbox" checked={selectedPidsAssetIds.length === pidsAssets.length} readOnly />
+                        <span style={{ fontWeight: 600 }}>Select All</span>
+                      </div>
+                      <div style={{ maxHeight: 300, overflowY: "auto" }}>
+                        {pidsAssets.map(asset => (
+                          <div
+                            key={asset.id}
+                            style={{ padding: "6px 8px", cursor: "pointer", display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}
+                            onClick={() => {
+                              if (selectedPidsAssetIds.includes(asset.id)) {
+                                setSelectedPidsAssetIds(selectedPidsAssetIds.filter(id => id !== asset.id));
+                              } else {
+                                setSelectedPidsAssetIds([...selectedPidsAssetIds, asset.id]);
+                              }
+                            }}
+                          >
+                            <input type="checkbox" checked={selectedPidsAssetIds.includes(asset.id)} readOnly />
+                            <span>{asset.name}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-          </div>
-
-          <div
-            style={{
-              flex: 1,
-              minHeight: 0,
-              paddingTop: 12,
-              display: "flex",
-              flexDirection: "column",
-            }}
-          >
-            <OverviewTab pidsAssets={pidsAssets} allPidsAssets={allPidsAssets} onOpenDevice={openDevice} onFocusAlarm={focusAlarm} />
-          </div>
-        </div>
-
-        <DeviceDetailsDrawer
-          deviceId={selectedDeviceId}
-          onClose={() => setSelectedDeviceId(null)}
+          }
         />
-      </PageContainer>
+      </div>
+
+      <DeviceDetailsDrawer
+        deviceId={selectedDeviceId}
+        onClose={() => setSelectedDeviceId(null)}
+      />
+    </PageContainer>
   );
 }
