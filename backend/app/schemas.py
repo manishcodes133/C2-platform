@@ -139,6 +139,9 @@ class AlertRead(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+class AssignAlertRequest(BaseModel):
+    user_id: uuid.UUID
+
 
 class DfIntersectionCreateRequest(BaseModel):
     lat: float

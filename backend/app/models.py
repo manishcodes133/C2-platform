@@ -69,6 +69,18 @@ class User(Base):
     port_number = Column(Integer, nullable=True)
     is_mobile_user = Column(Boolean, default=False)
 
+    acknowledged_alerts = relationship(
+        "Alert",
+        back_populates="acknowledger",
+        foreign_keys="Alert.acknowledged_by"
+    )
+
+    assigned_alerts = relationship(
+        "Alert",
+        back_populates="assignee",
+        foreign_keys="Alert.assigned_to"
+    )
+
 
 class PasswordResetToken(Base):
     __tablename__ = "password_reset_tokens"
@@ -135,9 +147,25 @@ class Alert(Base):
     confidence = Column(Float, default=1.0)
     occurrence_count = Column(Integer, default=1)
 
+    assigned_to = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id"),
+        nullable=True
+    )
+
     asset = relationship("Asset", back_populates="alerts")
-    acknowledger = relationship("User", back_populates="acknowledged_alerts")
+    acknowledger = relationship(
+        "User",
+        back_populates="acknowledged_alerts",
+        foreign_keys=[acknowledged_by]
+    )
     other = Column(JSONB)
+
+    assignee = relationship(
+        "User",
+        back_populates="assigned_alerts",
+        foreign_keys=[assigned_to]
+    )
 
 
 
