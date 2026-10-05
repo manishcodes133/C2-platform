@@ -42,7 +42,8 @@ def _memory_check_and_set(store: dict[str, float], key: str, ttl_seconds: float)
 def _note_redis_degraded() -> None:
     global _redis_degraded_logged
     if not _redis_degraded_logged:
-        logger.warning("rule_engine.cooldown.redis_unavailable — using in-memory fallback (per-process only)")
+        # The shared breaker (redis_client) logs the outage once; this is only detail.
+        logger.debug("rule_engine.cooldown.redis_unavailable — using in-memory fallback (per-process only)")
         _redis_degraded_logged = True
 
 
@@ -60,7 +61,7 @@ async def check_and_set_cooldown(key: str, ttl_seconds: int) -> bool:
             _note_redis_recovered()
             return bool(ok)
         except Exception as exc:
-            logger.warning("rule_engine.cooldown.redis_command_failed key=%s error=%s", key, exc)
+            logger.debug("rule_engine.cooldown.redis_command_failed key=%s error=%s", key, exc)
             reset_client()
 
     _note_redis_degraded()
@@ -76,7 +77,7 @@ async def is_duplicate_event(event_id: str) -> bool:
             _note_redis_recovered()
             return not bool(ok)
         except Exception as exc:
-            logger.warning("rule_engine.dedup.redis_command_failed event_id=%s error=%s", event_id, exc)
+            logger.debug("rule_engine.dedup.redis_command_failed event_id=%s error=%s", event_id, exc)
             reset_client()
 
     _note_redis_degraded()

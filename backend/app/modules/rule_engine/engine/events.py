@@ -1,6 +1,6 @@
-"""Normalized event model — the shape every source (MQTT, FaceChk, Kafka,
-device-status changes) will produce once Phase 3 wires live ingestion, and
-the shape the walker evaluates against today via ``POST /rules/{id}/test``.
+"""Normalized event model — the shape every ingestion source (MQTT, FaceChk,
+device-status changes, alert creation) produces via ``engine.normalizers``, and
+the shape the walker evaluates against, including in ``POST /api/rules/{id}/test``.
 """
 
 from __future__ import annotations
@@ -22,7 +22,8 @@ class Event(BaseModel):
     device_id: Optional[UUID] = None
     payload: dict[str, Any] = Field(default_factory=dict)
 
-    # Loop protection (CLAUDE.md section 6) — unused until an action can
-    # re-emit an event (Phase 6); reserved now so the shape is stable.
+    # Loop protection (CLAUDE.md section 6): the dispatcher drops events whose
+    # depth exceeds RULE_ENGINE_MAX_DEPTH. origin_rule_id / depth tag an event
+    # that originates from a rule's own action.
     origin_rule_id: Optional[UUID] = None
     depth: int = 0

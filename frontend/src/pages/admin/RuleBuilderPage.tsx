@@ -9,6 +9,7 @@ import type { ThemeType } from "../../theme";
 import type { RuleNodeType, RuleTestRequest } from "../../types/ruleEngine";
 import ActionNodeView from "./RuleBuilder/nodes/ActionNodeView";
 import ConditionNodeView from "./RuleBuilder/nodes/ConditionNodeView";
+import LogicNodeView from "./RuleBuilder/nodes/LogicNodeView";
 import TriggerNodeView from "./RuleBuilder/nodes/TriggerNodeView";
 import NodePalette from "./RuleBuilder/NodePalette";
 import SettingsPanel from "./RuleBuilder/SettingsPanel";
@@ -24,6 +25,7 @@ type BuilderTab = "build" | "test" | "logs" | "history";
 const NODE_TYPES = {
   trigger: TriggerNodeView,
   condition: ConditionNodeView,
+  logic: LogicNodeView,
   action: ActionNodeView,
 };
 

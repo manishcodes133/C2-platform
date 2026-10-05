@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app import audit
 from app.services.alert_service import create_module_alert
 
 from .registry import action
@@ -45,5 +46,17 @@ async def create_alert(params: dict[str, Any], context: dict[str, Any], db: Any)
     # CLAUDE.md Phase 3 step 1 (one frontend-visible message per alert).
     if alert_data:
         context["_last_alert"] = alert_data
+        # No person is behind this alert: record it as a system action.
+        audit.log_system(
+            "alert.create",
+            "alert",
+            alert_data.get("id"),
+            {
+                "alert_id": alert_data.get("id"),
+                "rule_id": context.get("_rule_id"),
+                "rule_version": context.get("_rule_version"),
+                "severity": params.get("severity"),
+            },
+        )
 
     return {"status": "created", "alert_id": alert_data["id"] if alert_data else None}

@@ -14,6 +14,8 @@ Two different jobs live here, deliberately kept apart:
 
 from __future__ import annotations
 
+import re
+
 from ..schemas.graph import Operator
 
 # ── Security boundary ───────────────────────────────────────────────────────
@@ -118,7 +120,6 @@ _EVENT_SPECIFIC_FIELDS: dict[str, list[tuple[str, str, str]]] = {
     "access.denied": [
         ("payload.reason", "Denial reason", "string"),
         ("payload.user_id", "Attempted user ID", "string"),
-        ("stats.denials_5m", "Denials in last 5 minutes", "number"),
     ],
     "access.forced": [
         ("payload.door_id", "Door ID", "string"),
@@ -150,10 +151,81 @@ _EVENT_SPECIFIC_FIELDS: dict[str, list[tuple[str, str, str]]] = {
 }
 
 
+# ── Windowed counters (stats.*) ─────────────────────────────────────────────
+# Field name: ``stats.<event_type with '.'->'_'>_<scope>_<window>``, e.g.
+# ``stats.access_denied_device_5m`` = access.denied events for the same
+# device in the last 5 minutes (the current event included).
+COUNTER_SCOPES: tuple[str, ...] = ("device", "building", "global")
+COUNTER_WINDOWS: dict[str, int] = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "24h": 86400}
+_SCOPE_DESCRIPTIONS = {
+    "device": "for the same device",
+    "building": "in the same building",
+    "global": "across the whole site",
+}
+_EVENT_TYPE_BY_SLUG: dict[str, str] = {t.replace(".", "_"): t for t in EVENT_TYPES}
+_COUNTER_FIELD_RE = re.compile(
+    r"stats\.([a-z_]+?)_(" + "|".join(COUNTER_SCOPES) + r")_(" + "|".join(COUNTER_WINDOWS) + r")(?![A-Za-z0-9_])"
+)
+
+
+def counter_field_name(event_type: str, scope: str, window: str) -> str:
+    """Name under context['stats'] (no 'stats.' prefix)."""
+    return f"{event_type.replace('.', '_')}_{scope}_{window}"
+
+
+def parse_counter_refs(text: str) -> set[tuple[str, str, str]]:
+    """All (event_type, scope, window) counter references found in ``text``
+    (a serialized graph). Unknown event-type slugs are ignored."""
+    refs: set[tuple[str, str, str]] = set()
+    for slug, scope, window in _COUNTER_FIELD_RE.findall(text):
+        event_type = _EVENT_TYPE_BY_SLUG.get(slug)
+        if event_type:
+            refs.add((event_type, scope, window))
+    return refs
+
+
+# Event types whose normalized event carries building_id, so a building-scoped
+# counter can work: access.* / face.intruder_detected get it from the door the
+# sync cycle already loaded, device.offline from the door, alert.created from
+# the alert's own building_id (best effort — only alerts that carry one). The
+# vms.* events come from a camera with no building link, so the picker does
+# not offer building counters for them.
+BUILDING_SCOPE_EVENT_TYPES: frozenset[str] = frozenset(
+    {
+        "access.granted",
+        "access.denied",
+        "access.forced",
+        "access.tailgate",
+        "face.intruder_detected",
+        "device.offline",
+        "alert.created",
+    }
+)
+
+
+def counter_fields_for_event(event_type: str) -> list[tuple[str, str, str]]:
+    label_type = event_type.replace("_", " ")
+    out = []
+    for scope in COUNTER_SCOPES:
+        if scope == "building" and event_type not in BUILDING_SCOPE_EVENT_TYPES:
+            continue
+        for window in COUNTER_WINDOWS:
+            out.append(
+                (
+                    f"stats.{counter_field_name(event_type, scope, window)}",
+                    f"{label_type} count, last {window} {_SCOPE_DESCRIPTIONS[scope]} (includes this event)",
+                    "number",
+                )
+            )
+    return out
+
+
 def fields_for_event(event_type: str | None) -> list[tuple[str, str, str]]:
     fields = list(_COMMON_FIELDS)
     if event_type:
         fields.extend(_EVENT_SPECIFIC_FIELDS.get(event_type, []))
+        if event_type in EVENT_TYPES:
+            fields.extend(counter_fields_for_event(event_type))
     return fields
 
 

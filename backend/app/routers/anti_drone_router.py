@@ -15,6 +15,8 @@ REST:
   GET  /anti-drone/health
 """
 
+from app.deps import get_current_user_claims
+from fastapi import Depends
 import asyncio
 import json
 import math
@@ -45,30 +47,30 @@ class JammerRequest(BaseModel):
 
 
 @router.post("/jammer/activate")
-async def jammer_activate(req: JammerRequest) -> dict[str, Any]:
+async def jammer_activate(req: JammerRequest, _auth_claims: dict = Depends(get_current_user_claims)) -> dict[str, Any]:
     await fusion_engine.activate_jammer(req.frequency)
     return {"status": "activated", "frequency": req.frequency}
 
 
 @router.post("/jammer/deactivate")
-async def jammer_deactivate(req: JammerRequest) -> dict[str, Any]:
+async def jammer_deactivate(req: JammerRequest, _auth_claims: dict = Depends(get_current_user_claims)) -> dict[str, Any]:
     await fusion_engine.deactivate_jammer(req.frequency)
     return {"status": "deactivated", "frequency": req.frequency}
 
 
 @router.post("/track/{track_id}/lock")
-async def lock_track(track_id: str) -> dict[str, Any]:
+async def lock_track(track_id: str, _auth_claims: dict = Depends(get_current_user_claims)) -> dict[str, Any]:
     await fusion_engine.lock_track(track_id)
     return {"status": "locked", "track_id": track_id}
 
 
 @router.get("/tracks")
-async def get_tracks() -> list[dict[str, Any]]:
+async def get_tracks(_auth_claims: dict = Depends(get_current_user_claims)) -> list[dict[str, Any]]:
     return fusion_engine.snapshot()
 
 
 @router.get("/threat")
-async def get_threat() -> dict[str, Any]:
+async def get_threat(_auth_claims: dict = Depends(get_current_user_claims)) -> dict[str, Any]:
     return fusion_engine.get_threat_summary()
 
 
@@ -86,7 +88,7 @@ async def get_health() -> dict[str, Any]:
 
 
 @router.get("/radar-tracks")
-async def get_radar_tracks() -> list[dict[str, Any]]:
+async def get_radar_tracks(_auth_claims: dict = Depends(get_current_user_claims)) -> list[dict[str, Any]]:
     """Raw radar track state from the stream processor (pre-fusion)."""
     return track_state_manager.snapshot()
 

@@ -12,6 +12,7 @@ error lands on that action's ``NodeExecutionResult`` instead. Similarly,
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from typing import Any, Awaitable, Callable
@@ -20,6 +21,7 @@ from ..actions.registry import run_action
 from ..schemas.graph import RuleGraph
 from ..schemas.test import ActionRunResult, NodeExecutionResult, RuleRunResult, WalkResult
 from .context import build_context, required_context_sections
+from .fields import parse_counter_refs
 from .evaluator import evaluate_condition, get_field, resolve_dynamic_value
 from .events import Event
 from .templating import render_template
@@ -48,6 +50,18 @@ async def walk_graph(graph: RuleGraph, context: dict[str, Any], execute_action: 
             error="Graph must contain exactly one trigger node",
         )
 
+    incoming: dict[str, list] = {}
+    for edge in graph.edges:
+        incoming.setdefault(edge.target, []).append(edge)
+    logic_ids = {n.id for n in graph.nodes if n.type == "logic"}
+    # node_id -> (boolean result, errored) for every visited trigger/condition/
+    # logic node; this is what a logic node reads its inputs from.
+    outcomes: dict[str, tuple[bool, bool]] = {}
+    # Logic nodes with at least one visited source, waiting for the queue to
+    # drain: once it is empty nothing else can be visited, so every unvisited
+    # input is final (False) and the logic node can evaluate.
+    pending_logic: list[str] = []
+
     path_taken: list[str] = []
     edges_taken: list[str] = []
     node_results: list[NodeExecutionResult] = []
@@ -59,7 +73,36 @@ async def walk_graph(graph: RuleGraph, context: dict[str, Any], execute_action: 
     queue: list[tuple[Any, str]] = [(None, triggers[0].id)]
     truncated = False
 
-    while queue:
+    unresolved_error: str | None = None
+
+    while queue or pending_logic:
+        if not queue:
+            ready = next(
+                (
+                    lid
+                    for lid in pending_logic
+                    if not any(e.source in pending_logic for e in incoming.get(lid, []))
+                ),
+                None,
+            )
+            if ready is None:
+                # Only reachable through a cycle among logic nodes — report, never hang.
+                unresolved_error = "logic node inputs cannot resolve (cycle through logic nodes): " + ", ".join(
+                    pending_logic
+                )
+                for lid in pending_logic:
+                    node_results.append(
+                        NodeExecutionResult(
+                            node_id=lid,
+                            node_type="logic",
+                            visited=False,
+                            error="inputs can never resolve — cycle through logic nodes",
+                        )
+                    )
+                break
+            pending_logic.remove(ready)
+            queue.append((None, ready))
+
         incoming_edge_id, node_id = queue.pop(0)
         node = nodes_by_id.get(node_id)
 
@@ -88,6 +131,7 @@ async def walk_graph(graph: RuleGraph, context: dict[str, Any], execute_action: 
 
         if node.type == "trigger":
             node_results.append(NodeExecutionResult(node_id=node.id, node_type="trigger"))
+            outcomes[node.id] = (True, False)
             next_edges = adjacency.get(node.id, [])
 
         elif node.type == "condition":
@@ -109,8 +153,17 @@ async def walk_graph(graph: RuleGraph, context: dict[str, Any], execute_action: 
                     resolved_value=resolved_value,
                 )
             )
+            outcomes[node.id] = (result, err is not None)
             wanted = "true" if result else "false"
             next_edges = [e for e in adjacency.get(node.id, []) if e.sourceHandle == wanted]
+
+        elif node.type == "logic":
+            result_node, next_edges, followed = _evaluate_logic(
+                node, incoming.get(node.id, []), outcomes, adjacency, nodes_by_id
+            )
+            node_results.append(result_node)
+            edges_taken.extend(followed)
+            outcomes[node.id] = (bool(result_node.result), result_node.error is not None)
 
         elif node.type == "action":
             action_type = getattr(node.data, "type", None) or ""
@@ -131,20 +184,26 @@ async def walk_graph(graph: RuleGraph, context: dict[str, Any], execute_action: 
             next_edges = adjacency.get(node.id, [])
 
         else:
-            # logic / delay nodes ship in Phase 6 — record and stop this branch.
+            # Delay nodes are not supported yet — record that and stop this branch.
             node_results.append(
                 NodeExecutionResult(
                     node_id=node.id,
                     node_type=node.type,
-                    error=f"'{node.type}' nodes are not evaluated until Phase 6",
+                    error=f"'{node.type}' nodes are not supported yet",
                 )
             )
             next_edges = []
 
-        queue.extend((e.id, e.target) for e in next_edges)
+        # Logic nodes are never enqueued directly: any visited source (edge
+        # followed or not) makes the target pending, and it evaluates later
+        # once all its inputs are final.
+        for e in adjacency.get(node.id, []):
+            if e.target in logic_ids and e.target not in visited and e.target not in pending_logic:
+                pending_logic.append(e.target)
+        queue.extend((e.id, e.target) for e in next_edges if e.target not in logic_ids)
 
     matched = any(r.node_type == "action" for r in node_results)
-    error = f"max node guard ({MAX_NODES_PER_RUN}) exceeded; walk truncated" if truncated else None
+    error = f"max node guard ({MAX_NODES_PER_RUN}) exceeded; walk truncated" if truncated else unresolved_error
     return WalkResult(
         matched=matched,
         path_taken=path_taken,
@@ -153,6 +212,54 @@ async def walk_graph(graph: RuleGraph, context: dict[str, Any], execute_action: 
         actions_run=actions_run,
         error=error,
     )
+
+
+def _evaluate_logic(
+    node: Any,
+    in_edges: list,
+    outcomes: dict[str, tuple[bool, bool]],
+    adjacency: dict[str, list],
+    nodes_by_id: dict[str, Any],
+):
+    """Evaluate an AND/OR/NOT node from its incoming edges.
+
+    An input is True only when its source was visited, did not error, and the
+    edge's handle matches the source's result ("true" handle <- True result).
+    Unvisited and errored sources count as False. Returns
+    ``(NodeExecutionResult, next_edges, followed_input_edge_ids)``.
+    """
+    op = getattr(node.data, "op", None)
+    values: list[bool] = []
+    followed: list[str] = []
+    for e in in_edges:
+        outcome = outcomes.get(e.source)
+        value = False
+        if outcome is not None and not outcome[1]:
+            res = outcome[0]
+            source_node = nodes_by_id.get(e.source)
+            if source_node is not None and source_node.type == "trigger":
+                value = True
+            else:
+                value = e.sourceHandle == ("true" if res else "false")
+        values.append(value)
+        if value:
+            followed.append(e.id)
+
+    arity_error = None
+    if op in ("and", "or") and len(values) < 2:
+        arity_error = f"'{op}' needs at least 2 inputs (found {len(values)})"
+    elif op == "not" and len(values) != 1:
+        arity_error = f"'not' needs exactly 1 input (found {len(values)})"
+    elif op not in ("and", "or", "not"):
+        arity_error = f"unknown logic operator: {op}"
+    if arity_error:
+        return NodeExecutionResult(node_id=node.id, node_type="logic", result=False, error=arity_error), [], []
+
+    result = all(values) if op == "and" else any(values) if op == "or" else not values[0]
+    wanted = "true" if result else "false"
+    reason = f"{op.upper()}({', '.join(str(v) for v in values)}) -> {result}"
+    node_result = NodeExecutionResult(node_id=node.id, node_type="logic", result=result, reason=reason)
+    return node_result, [e for e in adjacency.get(node.id, []) if e.sourceHandle == wanted], followed
 
 
 def _describe_condition(
@@ -197,7 +304,7 @@ async def evaluate_rule(db: Any, rule: Any, event: Event, dry_run: bool = False)
 
     try:
         needed = required_context_sections(rule.graph)
-        context = await build_context(db, event, needed)
+        context = await build_context(db, event, needed, counter_refs=parse_counter_refs(json.dumps(rule.graph)))
     except Exception as exc:
         return _error(f"context build failed: {exc}")
 

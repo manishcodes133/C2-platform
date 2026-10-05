@@ -21,9 +21,13 @@ from typing import Optional
 
 from ..config import settings as rule_engine_settings
 from ..models.rule_execution_log import RuleExecutionLog
-from .cache import get_enabled_rules_for_event
+import json
+
+from .cache import get_counter_needs, get_enabled_rules_for_event
 from .cooldown import check_and_set_cooldown, is_duplicate_event
+from .counters import clear_latch, is_latched, latch_key, record_event, scope_key, set_latch
 from .events import Event
+from .fields import parse_counter_refs
 from .walker import RuleRunResult, evaluate_rule
 
 logger = logging.getLogger(__name__)
@@ -134,10 +138,26 @@ async def _process_event(event: Event) -> None:
 
     async with AsyncSessionLocal() as db:
         rules = await get_enabled_rules_for_event(db, event.type)
+
+        # Count this event BEFORE evaluating rules, so it is included in its
+        # own windowed count — and count it even when no rule matches (or no
+        # rule triggers on this type), or "3 in 5 minutes" could never reach 3.
+        needs = get_counter_needs().get(event.type)
+        if needs:
+            await record_event(event, needs)
+
         if not rules:
             return
 
         for rule in rules:
+            try:
+                refs = parse_counter_refs(json.dumps(rule.graph))
+            except Exception:
+                refs = set()
+            if refs:
+                await _process_counter_rule(db, rule, event, refs)
+                continue
+
             cooldown_scope = event.device_id or event.building_id or "global"
             cooldown_key = f"{rule.id}:{cooldown_scope}"
             if rule.cooldown_seconds and not await check_and_set_cooldown(cooldown_key, rule.cooldown_seconds):
@@ -146,6 +166,67 @@ async def _process_event(event: Event) -> None:
 
             result = await evaluate_rule(db, rule, event, dry_run=False)
             await _persist_log(db, event, result)
+
+
+def _counter_condition_went_false(rule, probe) -> bool:
+    """True if any condition node that reads a stats counter was evaluated
+    (reached, no error) and came out False in this run."""
+    try:
+        ids = {
+            n["id"]
+            for n in rule.graph.get("nodes", [])
+            if n.get("type") == "condition" and parse_counter_refs(json.dumps(n.get("data")))
+        }
+    except Exception:
+        return False
+    return any(
+        r.node_id in ids and r.visited and r.error is None and r.result is False for r in probe.node_results
+    )
+
+
+async def _process_counter_rule(db, rule, event: Event, refs: set) -> None:
+    """Rules that read a stats.* counter fire once per threshold crossing.
+
+    A dry run decides whether the rule currently matches. A match fires only if
+    the rule is not latched (it already fired for this crossing); the latch
+    clears only when a counter condition evaluates False — the count fell back
+    below the threshold, so the rule re-arms. The latch key is per rule and per
+    scope value (device id / building id / "global" for the scopes the rule
+    references). The cooldown is applied only to a would-be firing (for ordinary
+    rules it is consumed by every event, which would starve "N in a window"
+    rules of the very events being counted). A crossing suppressed by the
+    cooldown still latches: that crossing is spent and the rule does not fire
+    later for the same crossing.
+    """
+    scopes = sorted({scope for _, scope, _ in refs})
+    latch = latch_key(str(rule.id), "|".join(scope_key(event, s) or "-" for s in scopes))
+
+    probe = await evaluate_rule(db, rule, event, dry_run=True)
+    if probe.error is not None:
+        await _persist_log(db, event, probe)
+        return
+    if not probe.matched:
+        # Re-arm only when a counter condition itself went false (count fell
+        # below its threshold) — not when some other node in the rule failed
+        # while the count is still over the threshold.
+        if _counter_condition_went_false(rule, probe):
+            await clear_latch(latch)
+        await _persist_log(db, event, probe)
+        return
+    if await is_latched(latch):
+        logger.debug("rule_engine.dispatcher.latched_no_refire rule_id=%s key=%s", rule.id, latch)
+        return
+
+    await set_latch(latch)
+    if rule.cooldown_seconds:
+        cooldown_scope = event.device_id or event.building_id or "global"
+        cooldown_key = f"{rule.id}:{cooldown_scope}"
+        if not await check_and_set_cooldown(cooldown_key, rule.cooldown_seconds):
+            logger.debug("rule_engine.dispatcher.cooldown_active rule_id=%s key=%s", rule.id, cooldown_key)
+            return
+
+    result = await evaluate_rule(db, rule, event, dry_run=False)
+    await _persist_log(db, event, result)
 
 
 async def _persist_log(db, event: Event, result: RuleRunResult) -> None:

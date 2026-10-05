@@ -41,6 +41,13 @@ class RuleEngineSettings(BaseSettings):
     # cross-worker invalidation possible, so workers self-expire the cache).
     cache_fallback_ttl_seconds: int = Field(30, validation_alias="RULE_ENGINE_CACHE_FALLBACK_TTL_SECONDS", ge=1)
 
+    # ── Windowed counters ─────────────────────────────────────────────────────
+    # Hard cap on entries kept per (event_type, scope) key, in Redis and in the
+    # in-memory fallback. A busier key saturates at this count (undercounts).
+    counter_max_entries: int = Field(5000, validation_alias="RULE_ENGINE_COUNTER_MAX_ENTRIES", ge=10)
+    # Cap on distinct keys held by the per-process in-memory fallback.
+    counter_fallback_max_keys: int = Field(2000, validation_alias="RULE_ENGINE_COUNTER_FALLBACK_MAX_KEYS", ge=10)
+
     model_config = {
         "env_file": str(BASE_DIR / ".env"),
         "env_file_encoding": "utf-8",

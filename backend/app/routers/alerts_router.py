@@ -15,7 +15,8 @@ from app.services.alert_service import (
     create_df_intersection_alert,
 )
 from app.schemas import AlertAcknowledgeRequest, AlertRead, DfIntersectionCreateRequest
-from app.deps import get_current_user_claims
+from app import audit
+from app.deps import get_current_user_claims, session_user_id
 
 
 logger = logging.getLogger(__name__)
@@ -79,22 +80,34 @@ async def ack_alert(
             alert_id, user_id, payload.user_id,
         )
 
-    return await acknowledge_alert(db, alert_id, user_id)
+    result = await acknowledge_alert(db, alert_id, user_id)
+    audit.log("alert.acknowledge", "alert", alert_id, {"alert_id": alert_id})
+    return result
 
 
 @router.post("/{alert_id}/clear")
 async def clear_alert_endpoint(
     alert_id: str,
     db: AsyncSession = Depends(get_db),
+    claims: dict = Depends(get_current_user_claims),
 ):
-    return await clear_alert(db, alert_id)
+    # The alerts table has no cleared_by column (acknowledged_by is the ack
+    # actor and must not be overwritten), so the actor is logged, not stored.
+    logger.info("alerts.clear alert=%s user=%s", alert_id, session_user_id(claims))
+    result = await clear_alert(db, alert_id)
+    audit.log("alert.clear", "alert", alert_id, {"alert_id": alert_id})
+    return result
 
 @router.post("/{alert_id}/progress")
 async def progress_alert_endpoint(
     alert_id: str,
     db: AsyncSession = Depends(get_db),
+    claims: dict = Depends(get_current_user_claims),
 ):
-    return await progress_alert(db, alert_id)
+    logger.info("alerts.progress alert=%s user=%s", alert_id, session_user_id(claims))
+    result = await progress_alert(db, alert_id)
+    audit.log("alert.progress", "alert", alert_id, {"alert_id": alert_id})
+    return result
 
 
 @router.get("/calendar")
@@ -102,7 +115,7 @@ async def get_alert_calendar(
     view: str,
     year: int | None = None,
     month: int | None = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     return await get_alert_calendar_data(
         db=db,

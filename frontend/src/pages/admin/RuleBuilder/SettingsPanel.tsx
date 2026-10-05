@@ -4,6 +4,7 @@ import type {
   ActionNodeData,
   ConditionNodeData,
   FieldSchemaEntry,
+  LogicNodeData,
   RuleSchemaResponse,
   TriggerNodeData,
 } from "../../../types/ruleEngine";
@@ -68,10 +69,12 @@ export default function SettingsPanel({ theme, node, schema, schemaLoading, onCh
               onChange={(data) => onChange(node.id, data)}
             />
           )}
-          {(node.type === "logic" || node.type === "delay") && (
+          {node.type === "logic" && (
+            <LogicSettings theme={theme} data={node.data as LogicNodeData} onChange={(data) => onChange(node.id, data)} />
+          )}
+          {node.type === "delay" && (
             <p style={{ fontSize: 12, color: theme.colors.textMuted }}>
-              {node.type === "logic" ? "Logic" : "Delay"} nodes aren't evaluated by the engine yet — this node won't
-              run until a later phase.
+              Delay nodes aren't evaluated by the engine yet — this node won't run until a later phase.
             </p>
           )}
 
@@ -134,6 +137,49 @@ function TriggerSettings({
       )}
       <p style={{ fontSize: 11, color: theme.colors.textMuted, marginTop: 6 }}>
         Events marked "not active yet" have no live source wired to them, so a rule using one will never fire.
+      </p>
+    </div>
+  );
+}
+
+// ── Logic ────────────────────────────────────────────────────────────────────
+
+const LOGIC_MODES: { value: "and" | "or" | "not"; label: string; hint: string }[] = [
+  { value: "and", label: "AND", hint: "True only when every connected input is true. Needs at least 2 inputs." },
+  { value: "or", label: "OR", hint: "True when any connected input is true. Needs at least 2 inputs." },
+  { value: "not", label: "NOT", hint: "Inverts its single input. Needs exactly 1 input." },
+];
+
+function LogicSettings({
+  theme,
+  data,
+  onChange,
+}: {
+  theme: ThemeType;
+  data: LogicNodeData;
+  onChange: (data: LogicNodeData) => void;
+}) {
+  const mode = LOGIC_MODES.find((m) => m.value === data.op);
+  return (
+    <div style={fieldGroupStyle(theme)}>
+      <label style={labelStyle(theme)}>Mode</label>
+      <select
+        value={data.op}
+        onChange={(e) => onChange({ ...data, op: e.target.value as LogicNodeData["op"] })}
+        style={selectStyle(theme)}
+      >
+        <option value="">Select mode…</option>
+        {LOGIC_MODES.map((m) => (
+          <option key={m.value} value={m.value}>
+            {m.label}
+          </option>
+        ))}
+      </select>
+      {mode && <p style={{ fontSize: 11, color: theme.colors.textMuted, marginTop: 6 }}>{mode.hint}</p>}
+      <p style={{ fontSize: 11, color: theme.colors.textMuted, marginTop: 6 }}>
+        Connect each input from a condition's (or another logic node's) true or false output; the handle you pick
+        decides what counts as that input being true. Inputs that were never reached or that errored count as false.
+        Use the TRUE / FALSE outputs to continue the rule.
       </p>
     </div>
   );

@@ -483,16 +483,27 @@ class SyncService:
         await self.session.commit()
 
         if new_event_objs:
-            await self._push_alerts(new_event_objs)
+            await self._push_alerts(new_event_objs, doors)
 
         if ingested_ids and settings.sync_mark_synced:
             await self._mark_synced(ingested_ids)
 
         return new_events
 
-    async def _push_alerts(self, events: list[AccessEvent]) -> None:
-        """Best-effort: an alert-push failure must never fail the sync cycle."""
+    async def _push_alerts(
+        self, events: list[AccessEvent], doors: dict[str, AccessDoor] | None = None
+    ) -> None:
+        """Best-effort: an alert-push failure must never fail the sync cycle.
+
+        ``doors`` is the door index the caller already loaded for this sync
+        cycle; it supplies each door's building/floor for the rule engine
+        event without another query.
+        """
         from .alert_bridge import push_access_event_alert
+
+        door_places = {
+            d.id: (d.building_id, d.floor_id) for d in (doors or {}).values()
+        }
 
         for event in events:
             try:
@@ -510,7 +521,10 @@ class SyncService:
                 from app.modules.rule_engine.engine.dispatcher import handle_event
                 from app.modules.rule_engine.engine.normalizers import normalize_access_event
 
-                await handle_event(normalize_access_event(event))
+                building_id, floor_id = door_places.get(event.door_id, (None, None))
+                await handle_event(
+                    normalize_access_event(event, building_id=building_id, floor_id=floor_id)
+                )
             except Exception:                               # noqa: BLE001
                 logger.exception(
                     "access_control.sync.rule_engine_dispatch_failed event_id=%s", event.id
@@ -627,7 +641,7 @@ class SyncService:
         await self.session.commit()
 
         if new_event_objs:
-            await self._push_alerts(new_event_objs)
+            await self._push_alerts(new_event_objs, doors)
 
         return new_events
 

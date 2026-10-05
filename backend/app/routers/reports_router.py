@@ -85,7 +85,7 @@ async def dashboard_summary(
     status: str | None = None,
     from_date: datetime | None = None,
     to_date: datetime | None = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     try:
         return await get_reporting_dashboard_data(
@@ -108,7 +108,7 @@ async def alert_trend(
     status: str | None = None,
     from_date: datetime | None = None,
     to_date: datetime | None = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     try:
         return await get_alert_trend_data(
@@ -156,7 +156,7 @@ async def export_report(
 @router.post("/preview")
 async def preview_report(
     payload: dict,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     try:
         rows = await fetch_export_rows(
@@ -208,7 +208,7 @@ async def preview_report(
 @router.post("/generate")
 async def generate_report(
     payload: dict,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     try:
         file_path = await generate_report_file(
@@ -269,7 +269,7 @@ async def generate_report(
 @router.post("/generate-download")
 async def generate_and_download_report(
     payload: dict,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     try:
         file_path = await generate_report_file(
@@ -299,7 +299,7 @@ async def generate_and_download_report(
 @router.get("/download/{report_id}")
 async def download_saved_report(
     report_id: UUID,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     try:
         result = await db.execute(
@@ -330,7 +330,7 @@ async def download_saved_report(
     
 @router.get("/history")
 async def get_report_history(
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     try:
         result = await db.execute(

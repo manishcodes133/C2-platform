@@ -1,8 +1,9 @@
 """Rule Engine API router — all endpoints under ``/api/rules``.
 
 Router → RuleService → DB. All endpoints are admin-only, since rules are an
-Admin-portal-only feature (CLAUDE.md section 8). ``/test`` (dry-run against a
-sample event) is deferred to Phase 2, once the evaluator/walker exist.
+Admin-portal-only feature (CLAUDE.md section 8). ``/{rule_id}/test`` dry-runs
+a rule against a sample event and executes nothing: actions are reported as
+"would run".
 """
 
 from __future__ import annotations

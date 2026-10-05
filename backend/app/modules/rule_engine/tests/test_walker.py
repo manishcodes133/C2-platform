@@ -178,7 +178,7 @@ class TestWalkGraphGuards(unittest.TestCase):
         )
         result = _run(walk_graph(graph, {}, _noop_executor))
         logic_result = [r for r in result.node_results if r.node_id == "l1"][0]
-        self.assertIn("Phase 6", logic_result.error)
+        self.assertIn("at least 2 inputs", logic_result.error)
 
 
 class TestEvaluateRulesForEvent(unittest.TestCase):

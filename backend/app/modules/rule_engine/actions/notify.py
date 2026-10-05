@@ -42,7 +42,7 @@ async def notify(params: dict[str, Any], context: dict[str, Any], db: Any) -> di
             lon=building.get("longitude"),
             name=building.get("name"),
         ),
-        cameras=[],
+        cameras=[],  # delivered separately by the map pop-up, not in this message
         requires_ack=bool(params.get("requires_ack", True)),
     )
 

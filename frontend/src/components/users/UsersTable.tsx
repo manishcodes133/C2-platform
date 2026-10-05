@@ -238,6 +238,7 @@
 
 
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { deleteUser, getUsers, updateUser } from "../../api/users";
 import { getRoles, type Role } from "../../api/roles";
 import { useTheme } from "../../context/ThemeContext";
@@ -410,7 +411,16 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
                       style={input}
                     />
                   ) : (
-                    u.username
+                    <>
+                      {u.username}{" "}
+                      <Link
+                        to={`/admin/audit-logs?user_id=${encodeURIComponent(u.id)}`}
+                        title="View this user's activity in the audit log"
+                        style={{ fontSize: 11, color: theme.colors.primary }}
+                      >
+                        activity
+                      </Link>
+                    </>
                   )}
                 </td>
 

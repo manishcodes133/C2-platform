@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app import audit
 from app.services.alert_service import acknowledge_alert
 from app.services.sop_service import launch_sop
 
@@ -47,6 +48,23 @@ async def attach_sop(params: dict[str, Any], context: dict[str, Any], db: Any) -
 
     if last_alert.get("status") != "ACKNOWLEDGED":
         await acknowledge_alert(db, alert_id, user_id=None)
+        audit.log_system(
+            "alert.acknowledge",
+            "alert",
+            alert_id,
+            {"alert_id": alert_id, "rule_id": context.get("_rule_id"), "rule_version": context.get("_rule_version")},
+        )
 
     sop_data = await launch_sop(db, alert_id, user_id=None)
+    audit.log_system(
+        "sop.launch",
+        "alert",
+        alert_id,
+        {
+            "alert_id": alert_id,
+            "sop_id": sop_data.get("id"),
+            "rule_id": context.get("_rule_id"),
+            "rule_version": context.get("_rule_version"),
+        },
+    )
     return {"status": "launched", "sop_id": sop_data["id"], "sop_code": sop_data["sop_code"]}

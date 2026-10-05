@@ -9,6 +9,7 @@ self-expires on a short TTL (``RULE_ENGINE_CACHE_FALLBACK_TTL_SECONDS``).
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from typing import Optional
@@ -18,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings as rule_engine_settings
 from ..models.rule import Rule
+from .fields import COUNTER_WINDOWS, parse_counter_refs
 from .redis_client import get_redis, reset_client
 
 logger = logging.getLogger(__name__)
@@ -28,6 +30,10 @@ _cache_by_event: dict[str, list[Rule]] = {}
 _cache_initialized = False
 _cached_version: Optional[int] = None
 _cache_loaded_monotonic: float = 0.0
+# {event_type: {scope: longest window seconds}} for every counter any enabled
+# rule references. Rebuilt on each cache reload, so it is invalidated exactly
+# when the rule cache is.
+_counter_needs: dict[str, dict[str, int]] = {}
 
 
 async def invalidate_cache() -> None:
@@ -43,7 +49,7 @@ async def invalidate_cache() -> None:
     try:
         await redis.incr(CACHE_VERSION_KEY)
     except Exception as exc:
-        logger.warning("rule_engine.cache.invalidate_failed error=%s", exc)
+        logger.debug("rule_engine.cache.invalidate_failed error=%s", exc)
         reset_client()
 
 
@@ -61,7 +67,7 @@ async def get_enabled_rules_for_event(db: AsyncSession, trigger_event: str) -> l
                 should_reload = True
                 _cached_version = remote_version
         except Exception as exc:
-            logger.warning("rule_engine.cache.version_check_failed error=%s", exc)
+            logger.debug("rule_engine.cache.version_check_failed error=%s", exc)
             reset_client()
             redis = None  # fall through to the TTL fallback below for this call
 
@@ -74,8 +80,27 @@ async def get_enabled_rules_for_event(db: AsyncSession, trigger_event: str) -> l
     return list(_cache_by_event.get(trigger_event, []))
 
 
+def get_counter_needs() -> dict[str, dict[str, int]]:
+    """Counters to maintain per event type (valid after a get_enabled_rules_for_event call)."""
+    return _counter_needs
+
+
+def _build_counter_needs(rules: list[Rule]) -> dict[str, dict[str, int]]:
+    needs: dict[str, dict[str, int]] = {}
+    for rule in rules:
+        try:
+            refs = parse_counter_refs(json.dumps(rule.graph))
+        except Exception:
+            logger.warning("rule_engine.cache.counter_scan_failed rule_id=%s", getattr(rule, "id", None))
+            continue
+        for event_type, scope, window in refs:
+            scopes = needs.setdefault(event_type, {})
+            scopes[scope] = max(scopes.get(scope, 0), COUNTER_WINDOWS[window])
+    return needs
+
+
 async def _reload_cache(db: AsyncSession) -> None:
-    global _cache_by_event, _cache_initialized, _cache_loaded_monotonic
+    global _cache_by_event, _cache_initialized, _cache_loaded_monotonic, _counter_needs
 
     result = await db.execute(select(Rule).where(Rule.enabled.is_(True)).order_by(Rule.priority.asc()))
     rules = list(result.scalars().all())
@@ -85,6 +110,7 @@ async def _reload_cache(db: AsyncSession) -> None:
         grouped.setdefault(rule.trigger_event, []).append(rule)
 
     _cache_by_event = grouped
+    _counter_needs = _build_counter_needs(rules)
     _cache_initialized = True
     _cache_loaded_monotonic = time.monotonic()
     logger.info("rule_engine.cache.reloaded rule_count=%d event_types=%d", len(rules), len(grouped))

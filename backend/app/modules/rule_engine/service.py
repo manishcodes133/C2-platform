@@ -16,6 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.access_control.models.building import AccessBuilding
 from app.modules.access_control.models.door import AccessDoor
 
+from app import audit
+
 from .engine.cache import invalidate_cache
 from .engine.fields import (
     ACTION_TYPES,
@@ -48,6 +50,13 @@ from .schemas.rule import (
 # picker is a larger UI change than this "keep it small" schema addition
 # calls for.
 _PICKER_CAP = 200
+
+
+def _graph_size(graph) -> list[int]:
+    try:
+        return [len(graph.get("nodes", [])), len(graph.get("edges", []))]
+    except Exception:
+        return [0, 0]
 
 
 class RuleValidationError(Exception):
@@ -150,6 +159,18 @@ class RuleService:
         await self.session.commit()
         await self.session.refresh(rule)
         await invalidate_cache()
+        audit.log(
+            "rule.create",
+            "rule",
+            rule.id,
+            {
+                "name": rule.name,
+                "enabled": rule.enabled,
+                "trigger_event": rule.trigger_event,
+                "node_count": len(payload.graph.nodes),
+                "edge_count": len(payload.graph.edges),
+            },
+        )
         return rule
 
     async def update_rule(
@@ -161,6 +182,17 @@ class RuleService:
         rule = await self.get_rule(rule_id)
         if rule is None:
             return None
+
+        # Before/after summary for the audit log (scalar fields only; the graph
+        # is summarised by size, never stored).
+        before = {
+            "name": rule.name,
+            "description": rule.description,
+            "priority": rule.priority,
+            "cooldown_seconds": rule.cooldown_seconds,
+        }
+        old_version = rule.version
+        old_graph_size = _graph_size(rule.graph)
 
         if payload.graph is not None:
             validation = validate_graph(payload.graph)
@@ -188,6 +220,18 @@ class RuleService:
         await self.session.commit()
         await self.session.refresh(rule)
         await invalidate_cache()
+        changes = {
+            key: [old, getattr(rule, key)] for key, old in before.items() if getattr(rule, key) != old
+        }
+        graph_changed = rule.version != old_version
+        if graph_changed:
+            changes["graph"] = {"nodes_edges": [old_graph_size, _graph_size(rule.graph)]}
+        audit.log(
+            "rule.update",
+            "rule",
+            rule.id,
+            {"changes": changes, "version": [old_version, rule.version], "graph_changed": graph_changed},
+        )
         return rule
 
     async def set_enabled(
@@ -210,15 +254,18 @@ class RuleService:
         await self.session.commit()
         await self.session.refresh(rule)
         await invalidate_cache()
+        audit.log("rule.enable" if enabled else "rule.disable", "rule", rule.id, {"enabled": enabled})
         return rule
 
     async def delete_rule(self, rule_id: uuid.UUID) -> bool:
         rule = await self.get_rule(rule_id)
         if rule is None:
             return False
+        summary = {"name": rule.name, "trigger_event": rule.trigger_event, "version": rule.version}
         await self.session.delete(rule)
         await self.session.commit()
         await invalidate_cache()
+        audit.log("rule.delete", "rule", rule_id, summary)
         return True
 
     # ── Versions ────────────────────────────────────────────────────────────
@@ -252,11 +299,15 @@ class RuleService:
         rule.graph = snapshot.graph
         validation = validate_graph(RuleGraph.model_validate(snapshot.graph))
         rule.trigger_event = validation.trigger_event or rule.trigger_event
+        old_version = rule.version
         rule.version += 1
         rule.updated_by = user_id
         await self.session.commit()
         await self.session.refresh(rule)
         await invalidate_cache()
+        audit.log(
+            "rule.restore", "rule", rule.id, {"restored_version": version, "version": [old_version, rule.version]}
+        )
         return rule
 
     # ── Execution logs ─────────────────────────────────────────────────────

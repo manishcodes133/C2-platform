@@ -209,7 +209,7 @@ export function useRuleBuilder(ruleId: string | undefined) {
   const addNode = useCallback(
     (type: RuleNodeType, position: { x: number; y: number }) => {
       if (type === "trigger" && !canAddTrigger) return;
-      if (type === "logic" || type === "delay") return; // not buildable yet
+      if (type === "delay") return; // not buildable yet
 
       const id = nextNodeId(type);
       const data: FlowNodeData =
@@ -385,7 +385,11 @@ export function useRuleBuilder(ruleId: string | undefined) {
     () =>
       nodes.map((n) => {
         const testNodeResult = testResult?.node_results.find((r) => r.node_id === n.id);
-        const highlight = testResult ? (testNodeResult ? ("visited" as const) : ("dimmed" as const)) : undefined;
+        const highlight = testResult
+          ? testNodeResult && testNodeResult.visited !== false
+            ? ("visited" as const)
+            : ("dimmed" as const)
+          : undefined;
         return {
           ...n,
           data: {

@@ -23,6 +23,7 @@ from app.models import Asset
 from app.modules.access_control.models.building import AccessBuilding, AccessFloor
 from app.modules.access_control.models.door import AccessDoor
 
+from .counters import get_counts
 from .events import Event
 
 # Never add secrets/tokens here — this is the entire surface exposed under
@@ -55,6 +56,7 @@ async def build_context(
     db: Optional[AsyncSession],
     event: Event,
     needed: Optional[set[str]] = None,
+    counter_refs: Optional[set[tuple[str, str, str]]] = None,
 ) -> dict[str, Any]:
     """Build the evaluation context for ``event``.
 
@@ -85,9 +87,12 @@ async def build_context(
             "weekday": now.weekday(),
             "is_weekend": now.weekday() >= 5,
         },
-        # Redis windowed counters (e.g. stats.denials_5m) land in Phase 6.
+        # Windowed counters (stats.access_denied_device_5m, ...) — filled
+        # below for the (event_type, scope, window) refs the rule uses.
         "stats": {},
     }
+    if counter_refs:
+        context["stats"] = await get_counts(event, counter_refs)
 
     door: Optional[AccessDoor] = None
     if db is not None and wants("device") and event.device_id:

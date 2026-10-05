@@ -27,12 +27,12 @@ export function defaultActionData(actionType: string): ActionNodeData {
   }
 }
 
-// Not buildable in Phase 4 (palette entries are disabled) — kept so a
-// loaded rule containing one of these (saved via a future phase, or crafted
-// directly against the API) still has a sane default to fall back to.
 export function defaultLogicData(): LogicNodeData {
-  return { op: "" };
+  return { op: "and" };
 }
+
+// Not buildable yet (the palette entry is disabled) — kept so a loaded rule
+// containing a delay node still has a sane default to fall back to.
 
 export function defaultDelayData(): DelayNodeData {
   return { seconds: 0 };

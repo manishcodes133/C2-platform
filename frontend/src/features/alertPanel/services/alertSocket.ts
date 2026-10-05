@@ -36,7 +36,6 @@ export const connectAlertSocket = (onMessage: (a: Alert) => void) => {
       // below would render it as a garbled live alert. No-op for now; the
       // rule engine's own consumer (Phase 4/7) will handle `rule_alert`.
       if (data.type === "rule_alert") {
-        console.log("📡 rule_alert (not yet rendered):", data);
         return;
       }
 

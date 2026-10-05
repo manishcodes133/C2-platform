@@ -152,5 +152,85 @@ class TestRestoreCaps(unittest.TestCase):
             self.assertNotIn(forbidden, text.lower())
 
 
+def _cam(cid, status="online"):
+    return RankedCamera(CameraCandidate(id=cid, name=cid, status=status, lat=12.9, lon=77.6), "distance", 10.0)
+
+
+def restore_with(rows, cams_by_alert_name):
+    """Restore with a specific camera list per alert (keyed by alert_name)."""
+    location = ResolvedLocation(12.9, 77.6, None, None, "alert")
+    nearest = AsyncMock(side_effect=lambda db, alert: (location, cams_by_alert_name[alert["alert_name"]]))
+    with patch.object(popup_alerts, "alert_nearest_cameras", nearest):
+        return asyncio.run(popup_alerts.list_unacknowledged_popups(FakeDB(rows)))
+
+
+def live_flags(result):
+    return {a["alert_name"]: {c["camera_id"]: c["live_allowed"] for c in a["cameras"]} for a in result["alerts"]}
+
+
+class TestLiveAllowedUniqueCameras(unittest.TestCase):
+    def setUp(self):
+        for name, value in (
+            ("min_severity", "HIGH"), ("max_age_hours", 24), ("excluded_alert_types", ""),
+            ("restore_max_popups", 10), ("max_live_streams", 2),
+        ):
+            p = patch.object(settings, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_same_camera_under_many_alerts_is_allowed_everywhere_and_counts_once(self):
+        rows = [_alert_row(i) for i in range(5)]
+        cams = {f"a{i}": [_cam("cam-shared"), _cam(f"cam-{i}")] for i in range(5)}
+        flags = live_flags(restore_with(rows, cams))
+        for i in range(5):
+            self.assertTrue(flags[f"a{i}"]["cam-shared"], f"a{i}")  # allowed in all of them
+        # cap is 2 unique cameras: the shared one + the first alert's own camera
+        allowed = {c for f in flags.values() for c, ok in f.items() if ok}
+        self.assertEqual(allowed, {"cam-shared", "cam-0"})
+        self.assertFalse(flags["a1"]["cam-1"])
+
+    def test_cap_counts_unique_cameras_not_slots(self):
+        rows = [_alert_row(i) for i in range(4)]
+        cams = {f"a{i}": [_cam("x"), _cam("y")] for i in range(4)}  # 8 slots, 2 unique cameras
+        flags = live_flags(restore_with(rows, cams))
+        self.assertTrue(all(ok for f in flags.values() for ok in f.values()))
+
+    def test_severity_order_then_newest_first(self):
+        rows = [
+            _alert_row(1, "HIGH"),            # newest
+            _alert_row(2, "HIGH"),
+            _alert_row(30, "CRITICAL"),       # oldest, but highest severity
+        ]
+        cams = {"a1": [_cam("c1")], "a2": [_cam("c2")], "a30": [_cam("c30")]}
+        result = restore_with(rows, cams)
+        self.assertEqual([a["alert_name"] for a in result["alerts"]], ["a30", "a1", "a2"])
+        flags = live_flags(result)
+        self.assertTrue(flags["a30"]["c30"])   # CRITICAL is not starved by newer HIGH alerts
+        self.assertTrue(flags["a1"]["c1"])     # then newest HIGH
+        self.assertFalse(flags["a2"]["c2"])    # cap of 2 unique cameras reached
+
+    def test_offline_cameras_are_never_allowed_and_do_not_use_a_slot(self):
+        rows = [_alert_row(1), _alert_row(2)]
+        cams = {"a1": [_cam("off", "offline"), _cam("err", "error"), _cam("on1")], "a2": [_cam("on2"), _cam("off", "offline")]}
+        flags = live_flags(restore_with(rows, cams))
+        self.assertFalse(flags["a1"]["off"])
+        self.assertFalse(flags["a1"]["err"])
+        self.assertFalse(flags["a2"]["off"])
+        self.assertTrue(flags["a1"]["on1"])
+        self.assertTrue(flags["a2"]["on2"])  # offline cameras did not consume the 2 slots
+
+    def test_zero_cap_allows_nothing(self):
+        with patch.object(settings, "max_live_streams", 0):
+            flags = live_flags(restore_with([_alert_row(1)], {"a1": [_cam("c")]}))
+        self.assertFalse(flags["a1"]["c"])
+
+    def test_response_shape_is_unchanged(self):
+        result = restore_with([_alert_row(1)], {"a1": [_cam("c")]})
+        self.assertEqual(set(result), {"alerts", "limits"})
+        self.assertEqual(set(result["alerts"][0]["cameras"][0]),
+                         {"camera_id", "name", "status", "distance_m", "match", "lat", "lon", "live_allowed"})
+        self.assertEqual(set(result["limits"]), {"max_popups", "max_live_streams", "min_severity", "max_age_hours"})
+
+
 if __name__ == "__main__":
     unittest.main()

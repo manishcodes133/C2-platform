@@ -12,8 +12,9 @@
  * Pushed by the rule engine's `notify` action over the platform's single
  * shared WebSocket connection (there is no per-channel scoping in this
  * codebase, so consumers must discriminate on `type === "rule_alert"`).
- * Not yet consumed by any UI — that lands with the Phase 4/5 rule builder
- * and test panel. `cameras` stays empty until Phase 7.
+ * Not rendered by any UI yet (alertSocket keeps it out of the legacy alert
+ * flow). `cameras` is always empty here: cameras are delivered separately by
+ * the map pop-up.
  */
 
 export interface RuleAlertLocation {
@@ -107,11 +108,11 @@ export interface ConditionNodeData extends Record<string, unknown> {
   value: DynamicValue;
 }
 
-// Not buildable in Phase 4 (the walker doesn't evaluate these yet — see
-// engine.walker's "not evaluated until Phase 6" node result) but the shape
-// is defined so a rule saved with one (e.g. from a future phase, or crafted
-// directly against the API) still loads and round-trips instead of crashing
-// the canvas.
+// Logic nodes (AND / OR / NOT) are buildable in the rule builder and evaluated
+// by the engine; `op` is "" only while a freshly added node is unconfigured.
+// Delay nodes are not supported yet: the shape is defined so a rule saved with
+// one (crafted directly against the API) still loads and round-trips instead of
+// crashing the canvas.
 export interface LogicNodeData extends Record<string, unknown> {
   op: "and" | "or" | "not" | "";
 }

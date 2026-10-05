@@ -124,13 +124,17 @@ def normalize_alert_created_event(alert_data: dict[str, Any], other: dict[str, A
     )
 
 
-def normalize_access_event(event: Any) -> Event:
+def normalize_access_event(event: Any, building_id: Any = None, floor_id: Any = None) -> Event:
     """AccessEvent (facechk / facechk_intruder / operator / system) -> Event.
 
     Maps AccessEvent.result (+ source, for the intruder feed) onto the
     engine's access.*/face.* vocabulary (engine.fields.EVENT_TYPES). The
     intruder path sets payload.reason="unknown_face" to match the example
     graph from CLAUDE.md section 5 exactly.
+
+    ``building_id`` / ``floor_id`` come from the door the sync cycle already
+    loaded (AccessEvent itself has neither), so building-scoped counters and
+    building/floor context work for real access events.
     """
     from app.modules.access_control.models.event import (
         RESULT_DENIED,
@@ -172,6 +176,8 @@ def normalize_access_event(event: Any) -> Event:
         source="facechk",
         timestamp=event.occurred_at or datetime.now(timezone.utc),
         device_id=event.door_id,
+        building_id=_as_uuid(building_id),
+        floor_id=_as_uuid(floor_id),
         payload=payload,
     )
 
@@ -191,6 +197,8 @@ def normalize_device_offline_event(door: Any) -> Event:
         source="access_control_sync",
         timestamp=now,
         device_id=door.id,
+        building_id=getattr(door, "building_id", None),
+        floor_id=getattr(door, "floor_id", None),
         payload={
             "door_name": door.name,
             "last_seen_at": door.last_seen_at.isoformat() if door.last_seen_at else None,

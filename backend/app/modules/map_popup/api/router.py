@@ -34,7 +34,7 @@ from ..services.popup_alerts import (
     list_unacknowledged_popups,
     load_alert,
 )
-from ..services.stream_token import camera_path, issue_stream_token, verify_stream_token
+from ..services.stream_token import issue_stream_token, verify_stream_token
 from .schemas import (
     NearestCamerasResponse,
     RestoreResponse,

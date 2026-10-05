@@ -6,6 +6,7 @@ import { branding } from "../../theme/branding";
 import { prefetchOnHover } from "../../utils/routePrefetch";
 import {
   LayoutDashboard,
+  ScrollText,
   Users,
   Database,
   Map,
@@ -267,6 +268,7 @@ export default function Sidebar({
             {navItem("/admin/assets", "Assets & Systems", Database)}
             {navItem("/admin/geofences", "Geofences", Map)}
             {navItem("/admin/rules", "Rule Engine", Workflow)}
+            {navItem("/admin/audit-logs", "Audit Logs", ScrollText)}
 
             {/* {navItem("/admin/geospatial", "Geospatial", Map)}
             {navItem("/admin/reporting", "Reporting ", BarChart3)}

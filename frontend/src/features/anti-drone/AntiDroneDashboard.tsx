@@ -528,7 +528,7 @@ function SystemHealth() {
 
     const poll = async () => {
       try {
-        const res = await fetch(`${API}/system/metrics/host`);
+        const res = await fetch(`${API}/system/metrics/host`, { credentials: "include" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json() as { cpu: number; memory: number; disk: number; network: number };
         setM({ cpu: data.cpu, memory: data.memory, disk: data.disk, network: data.network });

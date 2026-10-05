@@ -174,7 +174,9 @@ class AlertAcknowledgeRequest(BaseModel):
     user_id: uuid.UUID | None = None
 
 class SopLaunchRequest(BaseModel):
-    user_id: uuid.UUID
+    # Accepted for backward compatibility but ignored: the launching user is
+    # always the authenticated session's user.
+    user_id: uuid.UUID | None = None
 
 
 class SopStepCompleteRequest(BaseModel):

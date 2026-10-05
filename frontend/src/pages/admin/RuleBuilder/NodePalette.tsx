@@ -16,7 +16,7 @@ const ITEMS: PaletteItem[] = [
   { nodeType: "trigger", label: "Trigger", icon: Zap, accent: "#00E5FF" },
   { nodeType: "condition", label: "Condition", icon: GitCompare, accent: "#FFB020" },
   { nodeType: "action", label: "Action", icon: PlayCircle, accent: "#00FF9C" },
-  { nodeType: "logic", label: "Logic (AND/OR/NOT)", icon: GitBranch, accent: "#7FB3D5", disabled: true, disabledLabel: "coming later" },
+  { nodeType: "logic", label: "Logic (AND/OR/NOT)", icon: GitBranch, accent: "#7FB3D5" },
   { nodeType: "delay", label: "Delay", icon: Hourglass, accent: "#7FB3D5", disabled: true, disabledLabel: "coming later" },
 ];
 
@@ -104,8 +104,9 @@ export default function NodePalette({ theme, triggerAlreadyPlaced }: NodePalette
         })}
       </div>
       <p style={{ marginTop: 16, fontSize: 11, color: theme.colors.textMuted, lineHeight: 1.5 }}>
-        Drag a node onto the canvas, then connect it. Condition nodes have separate
-        "true"/"false" outputs — connect each to whatever should run for that branch.
+        Drag a node onto the canvas, then connect it. Condition and Logic nodes have separate
+        "true"/"false" outputs — connect each to whatever should run for that branch. A Logic
+        node combines several conditions: connect each condition's true/false output into it.
       </p>
     </div>
   );

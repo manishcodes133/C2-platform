@@ -59,6 +59,7 @@ def validate_graph(graph: RuleGraph) -> GraphValidationResult:
             trigger_event = event
 
     adjacency: dict[str, list] = {}
+    in_edges: dict[str, list] = {}
     seen_edge_ids: set[str] = set()
     for edge in graph.edges:
         if edge.id in seen_edge_ids:
@@ -73,6 +74,7 @@ def validate_graph(graph: RuleGraph) -> GraphValidationResult:
             errors.append(NodeValidationError(message=f"Edge {edge.id} references unknown target node '{edge.target}'"))
         if source_ok and target_ok:
             adjacency.setdefault(edge.source, []).append(edge)
+            in_edges.setdefault(edge.target, []).append(edge)
 
     reachable: set[str] = set()
     cyclic = False
@@ -132,6 +134,7 @@ def validate_graph(graph: RuleGraph) -> GraphValidationResult:
             op = getattr(data, "op", None)
             if op not in ("and", "or", "not"):
                 errors.append(NodeValidationError(node_id=node.id, message=f"Unknown or missing logic operator: {op}"))
+            _validate_logic_node(node, op, in_edges.get(node.id, []), adjacency.get(node.id, []), nodes_by_id, reachable, errors)
 
         elif node.type == "delay":
             seconds = getattr(data, "seconds", None)
@@ -158,6 +161,56 @@ def validate_graph(graph: RuleGraph) -> GraphValidationResult:
         _check_string_lengths(node.id, node.data.model_dump(), errors)
 
     return GraphValidationResult(valid=len(errors) == 0, errors=errors, trigger_event=trigger_event)
+
+
+def _validate_logic_node(
+    node: Any,
+    op: Any,
+    incoming: list,
+    outgoing: list,
+    nodes_by_id: dict[str, Any],
+    reachable: set[str],
+    errors: list[NodeValidationError],
+) -> None:
+    """AND/OR need >=2 inputs, NOT exactly 1; inputs must come from condition or
+    logic nodes (via 'true'/'false') that are reachable from the trigger, so the
+    node's inputs can always resolve; outputs must use 'true'/'false' handles."""
+    if op in ("and", "or") and len(incoming) < 2:
+        errors.append(
+            NodeValidationError(node_id=node.id, message=f"{op.upper()} needs at least 2 inputs (found {len(incoming)})")
+        )
+    elif op == "not" and len(incoming) != 1:
+        errors.append(NodeValidationError(node_id=node.id, message=f"NOT needs exactly 1 input (found {len(incoming)})"))
+
+    for edge in incoming:
+        source = nodes_by_id.get(edge.source)
+        if source is None:
+            continue
+        if source.type not in ("condition", "logic"):
+            errors.append(
+                NodeValidationError(
+                    node_id=node.id,
+                    message=f"Logic inputs must come from condition or logic nodes (got a {source.type} node '{edge.source}')",
+                )
+            )
+        elif edge.sourceHandle not in ("true", "false"):
+            errors.append(
+                NodeValidationError(
+                    node_id=node.id,
+                    message=f"Input from '{edge.source}' must use its 'true' or 'false' handle",
+                )
+            )
+        if edge.source not in reachable:
+            errors.append(
+                NodeValidationError(
+                    node_id=node.id, message=f"Input from '{edge.source}' can never resolve (not reachable from the trigger)"
+                )
+            )
+
+    if not outgoing:
+        errors.append(NodeValidationError(node_id=node.id, message="Logic node has no outgoing connection (true/false handles unused)"))
+    elif any(e.sourceHandle not in ("true", "false") for e in outgoing):
+        errors.append(NodeValidationError(node_id=node.id, message="Logic outgoing edges must use 'true'/'false' handles"))
 
 
 def _validate_dynamic_value(node_id: str, value: Any, errors: list[NodeValidationError]) -> None:

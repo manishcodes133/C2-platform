@@ -29,6 +29,7 @@ class RuleAlertNotifyMessage(BaseModel):
     # when this notify fired standalone, with nothing persisted.
     alert: dict[str, Any]
     location: RuleAlertLocation
-    # Phase 7 fills this with camera refs near the triggering location.
+    # Always empty here: cameras near the alert are delivered separately by the
+    # map pop-up, not in this message.
     cameras: list[Any] = Field(default_factory=list)
     requires_ack: bool = True

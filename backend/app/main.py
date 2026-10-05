@@ -1,3 +1,5 @@
+from app.deps import get_current_user_claims, require_admin_role
+from fastapi import Depends
 import asyncio
 import select
 import selectors
@@ -230,6 +232,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Audit log capture. Added after CORS so it is the outermost middleware and
+# sees the final status code of every request; it never raises or blocks.
+from app.audit.middleware import AuditMiddleware
+
+app.add_middleware(AuditMiddleware)
+
 app.include_router(auth_router.router)
 app.include_router(alerts_router.router)
 app.include_router(sop_router.router)
@@ -242,6 +250,10 @@ app.include_router(rf_router.router)
 app.include_router(reports_router.router)
 app.include_router(decodio_router.router)
 app.include_router(audit_router.router)
+
+from app.audit.router import router as audit_logs_router
+
+app.include_router(audit_logs_router)
 app.include_router(jammer_router.router)
 app.include_router(jammer_control_router.router)
 app.include_router(direction_finder_router.router)
@@ -320,7 +332,7 @@ app.include_router(map_popup_router)
 
 @app.get("/api/access-logs/{log_id}/details")
 async def get_access_log_details_alias(
-    log_id: str,
+    log_id: str, _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Direct alias for access log event details."""
     from app.database import AsyncSessionLocal
@@ -497,7 +509,7 @@ async def radar_tcp_health() -> dict:
 
 
 @app.get("/radar-tcp/processor")
-async def radar_processor_stats() -> dict:
+async def radar_processor_stats(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     return get_processor_stats()
 
 
@@ -508,7 +520,7 @@ async def system_health() -> dict:
 
 
 @app.get("/system/metrics/host")
-async def host_metrics() -> dict:
+async def host_metrics(_auth_claims: dict = Depends(get_current_user_claims)) -> dict:
     """Real OS metrics via psutil — CPU, memory, disk, network."""
     import os
     import psutil
@@ -538,26 +550,26 @@ async def host_metrics() -> dict:
 
 
 @app.get("/system/metrics")
-async def system_metrics() -> dict:
+async def system_metrics(_auth_claims: dict = Depends(get_current_user_claims)) -> dict:
     """Full metrics history + alert state."""
     return get_metrics_snapshot()
 
 
 @app.get("/system/dlq")
-async def dead_letter_queue(limit: int = 50) -> dict:
+async def dead_letter_queue(limit: int = 50, _auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Dead letter queue — failed messages for debugging."""
     return {"size": dlq.size(), "entries": dlq.snapshot(limit=limit)}
 
 
 @app.delete("/system/dlq")
-async def clear_dlq() -> dict:
+async def clear_dlq(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Clear the dead letter queue."""
     dlq.clear()
     return {"status": "cleared"}
 
 
 @app.get("/system/circuit-breakers")
-async def circuit_breakers() -> dict:
+async def circuit_breakers(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Circuit breaker states for all downstream services."""
     return {
         "redis": cb_redis.to_dict(),
@@ -567,31 +579,31 @@ async def circuit_breakers() -> dict:
 
 
 @app.get("/system/db-writer")
-async def db_writer_status() -> dict:
+async def db_writer_status(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Batch DB writer stats — buffer depths, flush counts."""
     return get_writer_stats()
 
 
 @app.post("/debug/force-flush")
-async def force_flush() -> dict:
+async def force_flush(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Return DB writer buffer stats (next flush within 500ms)."""
     return {"status": "ok", "writer_stats": get_writer_stats()}
 
 
 @app.get("/system/sim-client")
-async def sim_client_status() -> dict:
+async def sim_client_status(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """External simulator TCP client status."""
     return get_client_status()
 
 
 @app.get("/system/multi-sim")
-async def multi_sim_status() -> dict:
+async def multi_sim_status(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Multi-radar simulator client status — all 4 radar connections."""
     return get_multi_client_status()
 
 
 @app.post("/system/multi-sim/start")
-async def multi_sim_start() -> dict:
+async def multi_sim_start(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Start ingestion clients only (connect to existing simulators on 9100–9103)."""
     from app.services.radar.radar_ingestion_service import radar_ingestion
 
@@ -599,7 +611,7 @@ async def multi_sim_start() -> dict:
 
 
 @app.post("/system/multi-sim/stop")
-async def multi_sim_stop() -> dict:
+async def multi_sim_stop(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Stop ingestion clients (external simulators keep running)."""
     from app.services.radar.radar_ingestion_service import radar_ingestion
 
@@ -607,7 +619,7 @@ async def multi_sim_stop() -> dict:
 
 
 @app.post("/system/sim-client/config")
-async def sim_client_config(host: str, port: int) -> dict:
+async def sim_client_config(host: str, port: int, _auth_claims: dict = Depends(require_admin_role)) -> dict:
     """
     Hot-update simulator host/port (takes effect on next reconnect).
     Example: POST /system/sim-client/config?host=192.168.1.10&port=9100
@@ -1176,6 +1188,15 @@ async def startup_services() -> None:
     except Exception as exc:
         print(f"[STARTUP] Rule Engine runtime start failed: {exc}")
 
+    # Audit log — async writer worker + daily retention prune
+    try:
+        from app.audit.writer import start_runtime as start_audit_runtime
+
+        await start_audit_runtime()
+        print("[STARTUP] Audit log writer started")
+    except Exception as exc:
+        print(f"[STARTUP] Audit log writer start failed: {exc}")
+
 
 # @app.on_event("startup")
 # async def startup_services() -> None:
@@ -1240,6 +1261,14 @@ async def shutdown_services() -> None:
         print("[SHUTDOWN] Rule Engine runtime stopped")
     except Exception as exc:                                # noqa: BLE001
         print(f"[SHUTDOWN] Rule Engine runtime stop failed: {exc}")
+    # Audit last: the rule engine drain above may still emit system entries.
+    try:
+        from app.audit.writer import stop_runtime as stop_audit_runtime
+
+        await stop_audit_runtime()
+        print("[SHUTDOWN] Audit log writer stopped")
+    except Exception as exc:                                # noqa: BLE001
+        print(f"[SHUTDOWN] Audit log writer stop failed: {exc}")
     try:
         from app.modules.pids.protocol.tracer import clear_trace_log
         clear_trace_log()

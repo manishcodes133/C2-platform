@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from geoalchemy2 import Geometry
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Alert, VMSCamera
@@ -21,7 +21,7 @@ from app.models_tracking import TrackingAlert, TrackingEntity
 
 from ..config import SEVERITY_RANK, settings
 from .location import DbLookups, ResolvedLocation, resolve_location
-from .nearest import find_nearest_cameras
+from .nearest import UNAVAILABLE_STATUSES, find_nearest_cameras
 
 SOURCE_ALERT = "alert"
 SOURCE_TRACKING = "tracking_alert"
@@ -49,6 +49,18 @@ def passes_volume_filter(
 
 def _severities_at_or_above_min() -> list[str]:
     return [s for s, r in SEVERITY_RANK.items() if r >= settings.min_severity_rank]
+
+
+def _severity_rank_sql(column):
+    """SQL expression for SEVERITY_RANK (unknown severities rank lowest)."""
+    return case(*[(func.upper(column) == name, rank) for name, rank in SEVERITY_RANK.items()], else_=-1)
+
+
+def _priority_key(alert: dict[str, Any]):
+    """Highest severity first, then newest first."""
+    created = alert["created_at"]
+    stamp = created.timestamp() if created else 0.0
+    return (-SEVERITY_RANK.get((alert["severity"] or "").upper(), -1), -stamp)
 
 
 def _alert_dict(a: Alert, lat: Any, lon: Any) -> dict[str, Any]:
@@ -150,7 +162,9 @@ def _serialize(alert: dict[str, Any], location: ResolvedLocation, cameras: list[
 
 
 async def list_unacknowledged_popups(db: AsyncSession) -> dict[str, Any]:
-    """Unacknowledged alerts that qualify for a pop-up, newest first, capped."""
+    """Unacknowledged alerts that qualify for a pop-up — highest severity first,
+    then newest first — capped, with the live-stream cap applied across unique
+    cameras (see ``live_allowed`` below)."""
     cap = settings.restore_max_popups
     since = datetime.now(timezone.utc) - timedelta(hours=settings.max_age_hours)
     severities = _severities_at_or_above_min()
@@ -165,7 +179,7 @@ async def list_unacknowledged_popups(db: AsyncSession) -> dict[str, Any]:
         # Same rule as the alert dashboard: a deselected camera's alerts stay hidden.
         .where(or_(VMSCamera.id.is_(None), VMSCamera.is_selected.is_(True)))
         .where(Alert.status == "NEW", Alert.created_at >= since, Alert.severity.in_(severities))
-        .order_by(Alert.created_at.desc())
+        .order_by(_severity_rank_sql(Alert.severity).desc(), Alert.created_at.desc())
         .limit(cap)
     )
     if settings.excluded_types:
@@ -176,7 +190,7 @@ async def list_unacknowledged_popups(db: AsyncSession) -> dict[str, Any]:
         .outerjoin(TrackingEntity, TrackingEntity.entity_id == TrackingAlert.entity_id)
         .where(TrackingAlert.resolved.is_(False), TrackingAlert.created_at >= since)
         .where(func.upper(TrackingAlert.severity).in_(severities))
-        .order_by(TrackingAlert.created_at.desc())
+        .order_by(_severity_rank_sql(TrackingAlert.severity).desc(), TrackingAlert.created_at.desc())
         .limit(cap)
     )
     if settings.excluded_types:
@@ -190,19 +204,32 @@ async def list_unacknowledged_popups(db: AsyncSession) -> dict[str, Any]:
         a for a in candidates
         if passes_volume_filter(severity=a["severity"], alert_type=a["alert_type"], created_at=a["created_at"])
     ]
-    candidates.sort(key=lambda a: a["created_at"], reverse=True)
+    candidates.sort(key=_priority_key)
     candidates = candidates[:cap]
 
-    popups, live_used = [], 0
+    # live_allowed is computed over UNIQUE cameras across the whole result, in
+    # priority order: a camera is marked the first time it is seen, until
+    # max_live_streams distinct cameras are marked. The same camera under
+    # several alerts stays allowed in all of them and counts once; an
+    # offline/unavailable camera is never allowed and never uses a slot.
+    popups: list[dict[str, Any]] = []
+    allowed_cameras: set[str] = set()
     for alert in candidates:
         location, ranked = await alert_nearest_cameras(db, alert)
         cams = []
         for r in ranked:
             entry = r.to_dict()
-            # Hard cap on simultaneous live streams: past it the frontend still
-            # gets the camera but is told not to open a stream.
-            entry["live_allowed"] = live_used < settings.max_live_streams
-            live_used += entry["live_allowed"]
+            camera_id = str(entry["camera_id"])
+            if (entry.get("status") or "unknown").lower() in UNAVAILABLE_STATUSES:
+                allowed = False
+            elif camera_id in allowed_cameras:
+                allowed = True
+            elif len(allowed_cameras) < settings.max_live_streams:
+                allowed_cameras.add(camera_id)
+                allowed = True
+            else:
+                allowed = False
+            entry["live_allowed"] = allowed
             cams.append(entry)
         popups.append(_serialize(alert, location, cams))
 
