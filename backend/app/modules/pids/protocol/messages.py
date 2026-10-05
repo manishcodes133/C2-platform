@@ -42,7 +42,6 @@ from .binary import (
     decode_bitfield,
     validate_length,
     ensure_remaining,
-    log_protocol_field,
 )
 
 @dataclass
@@ -490,8 +489,6 @@ def parse_sensor_alarm(body: bytes) -> SensorAlarmMessage:
                     altitude=alt
                 ))
 
-    import sys
-    print(f"[DEBUG TRACE] 2. parse_sensor_alarm executed. Alarm={check_bit(status, 0)}, Tamper={check_bit(status, 1)}, Locs={locn_count}", file=sys.stderr)
     return SensorAlarmMessage(
         device_address=addr,
         point=point,
@@ -506,18 +503,6 @@ def parse_sensor_alarms(body: bytes) -> SensorAlarmsMessage:
     _require(body, 4, "SENSOR_ALARMS")
     addr, count = struct.unpack_from("<HH", body, 0)
     expected_bytes = (count * 2 + 7) // 8
-    
-    # --- DIAGNOSTIC LOGGING FOR RECONNECT ANALYSIS ---
-    import binascii
-    raw_hex = binascii.hexlify(body).decode('ascii')
-    print(f"\n[DIAGNOSTICS] NM_MT_SENSOR_ALARMS (0x07) Received")
-    print(f"  Total Body Length: {len(body)} bytes")
-    print(f"  Raw Hex: {raw_hex}")
-    print(f"  Device Address: {addr}")
-    print(f"  Count field: {count}")
-    print(f"  Calculated expected_bytes: {expected_bytes}")
-    print(f"  Payload Length (actual): {len(body) - 4} bytes")
-    # --------------------------------------------------
 
     if len(body) - 4 < expected_bytes:
         raise MessageParseError(
@@ -526,12 +511,6 @@ def parse_sensor_alarms(body: bytes) -> SensorAlarmsMessage:
         )
     payload = body[4 : 4 + expected_bytes]
     states = _unpack_two_bit_states(payload, count) if count else ()
-    
-    # --- DIAGNOSTIC LOGGING 2 ---
-    active_extracted = [i + 1 for i, (a, t) in enumerate(states) if a or t]
-    print(f"  Extracted states: {len(states)}")
-    print(f"  Active points extracted: {active_extracted}\n")
-    # ----------------------------
 
     return SensorAlarmsMessage(
         device_address=addr,
