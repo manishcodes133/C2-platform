@@ -235,10 +235,10 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
       return;
     }
 
-    if (status !== "ACKNOWLEDGED") {
-      console.warn("Alert must be acknowledged before assignment");
-      return;
-    }
+    // if (status !== "ACKNOWLEDGED") {
+    //   console.warn("Alert must be acknowledged before assignment");
+    //   return;
+    // }
 
     try {
       setIsActionLoading(true);
