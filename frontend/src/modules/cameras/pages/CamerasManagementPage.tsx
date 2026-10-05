@@ -755,10 +755,17 @@ export default function CamerasManagementPage() {
       return null;
     }
 
-    return configs.find(
-      (c) =>
-        c.provider === providerFilter &&
-        c.is_enabled
+    return (
+      configs.find(
+        (c) =>
+          c.provider === providerFilter &&
+          c.is_enabled
+      ) ||
+      configs.find(
+        (c) =>
+          c.provider === providerFilter
+      ) ||
+      null
     );
   }, [configs, providerFilter]);
 
@@ -857,16 +864,12 @@ export default function CamerasManagementPage() {
 
         setConfigs(list);
 
-        const defaultCfg =
-          list.find(
-            (c) =>
-              c.is_default &&
-              c.is_enabled
-          );
+        const enabledCfg =
+          list.find((c) => c.is_enabled);
 
-        if (defaultCfg) {
+        if (enabledCfg) {
           setProviderFilter(
-            defaultCfg.provider
+            enabledCfg.provider
           );
         } else if (list.length > 0) {
           setProviderFilter(
@@ -978,11 +981,20 @@ export default function CamerasManagementPage() {
           return;
         }
 
+        const identifier = camera.id || cameraId;
+        if (updatingIds.has(identifier) || (camera.provider_camera_id && updatingIds.has(camera.provider_camera_id))) {
+          return;
+        }
+
         setUpdatingIds(
-          (prev) =>
-            new Set(
-              prev
-            ).add(cameraId)
+          (prev) => {
+            const next = new Set(prev);
+            next.add(identifier);
+            if (camera.provider_camera_id) {
+              next.add(camera.provider_camera_id);
+            }
+            return next;
+          }
         );
 
         setError(null);
@@ -999,6 +1011,11 @@ export default function CamerasManagementPage() {
                   c.provider ===
                     camProvider &&
                   c.is_enabled
+              ) ||
+              configs.find(
+                (c) =>
+                  c.provider ===
+                    camProvider
               );
 
             if (!cfg) {
@@ -1007,19 +1024,70 @@ export default function CamerasManagementPage() {
               );
             }
 
-            await vmsSelectCameraFromCatalog(
+            const res = await vmsSelectCameraFromCatalog(
               cfg.id,
               camera.provider_camera_id ||
                 camera.id,
               camera
             );
+
+            const selectedCamera = res.data;
+            setItems((prev) =>
+              prev.map((c) => {
+                if (
+                  c.id === camera.id ||
+                  (camera.provider_camera_id && c.provider_camera_id === camera.provider_camera_id)
+                ) {
+                  return {
+                    ...c,
+                    ...selectedCamera,
+                    id: selectedCamera?.id || c.id,
+                    is_selected: true,
+                  };
+                }
+                return c;
+              })
+            );
+
+            setCounts((prev) => ({
+              ...prev,
+              managed_cameras: prev.managed_cameras + 1,
+            }));
           } else {
             await vmsDeselectCamera(
-              cameraId
+              camera.id
             );
+
+            setItems((prev) =>
+              prev.map((c) => {
+                if (
+                  c.id === camera.id ||
+                  (camera.provider_camera_id && c.provider_camera_id === camera.provider_camera_id)
+                ) {
+                  return {
+                    ...c,
+                    is_selected: false,
+                  };
+                }
+                return c;
+              })
+            );
+
+            setCounts((prev) => ({
+              ...prev,
+              managed_cameras: Math.max(0, prev.managed_cameras - 1),
+            }));
           }
 
-          await fetchData();
+          // Silently sync latest counts in background without showing full table spinner
+          vmsCameraCatalogCounts({
+            provider: providerFilter || undefined,
+            config_id: selectedConfig?.id,
+          })
+            .then((res) => {
+              if (res.data) setCounts(res.data);
+            })
+            .catch(() => {});
         } catch (err) {
           setError(
             err instanceof Error
@@ -1032,9 +1100,10 @@ export default function CamerasManagementPage() {
               const next =
                 new Set(prev);
 
-              next.delete(
-                cameraId
-              );
+              next.delete(identifier);
+              if (camera.provider_camera_id) {
+                next.delete(camera.provider_camera_id);
+              }
 
               return next;
             }
@@ -1042,10 +1111,11 @@ export default function CamerasManagementPage() {
         }
       },
       [
-        fetchData,
         items,
         configs,
         providerFilter,
+        selectedConfig,
+        updatingIds,
       ]
     );
 
@@ -1057,27 +1127,28 @@ export default function CamerasManagementPage() {
 
   const handleSelectAllVisible =
     useCallback(async () => {
-      const candidates =
-        items.filter(
-          (cam) =>
-            !cam.is_selected
-        );
+      const candidates = items.filter(
+        (cam) => !cam.is_selected
+      );
 
-      if (!candidates.length) {
+      if (candidates.length === 0) {
         return;
       }
 
+      const ids = candidates.map(
+        (c) =>
+          c.provider_camera_id || c.id
+      );
+
+      setError(null);
+      setUpdatingIds((prev) => {
+        const next = new Set(prev);
+        ids.forEach((id) => next.add(id));
+        return next;
+      });
+
       try {
-        setError(null);
-
-        const ids =
-          candidates.map(
-            (c) => c.id
-          );
-
-        setUpdatingIds(
-          new Set(ids)
-        );
+        const updatedMap = new Map<string, VMSCamera>();
 
         await Promise.all(
           candidates.map(
@@ -1092,6 +1163,11 @@ export default function CamerasManagementPage() {
                     c.provider ===
                       camProvider &&
                     c.is_enabled
+                ) ||
+                configs.find(
+                  (c) =>
+                    c.provider ===
+                      camProvider
                 );
 
               if (!cfg) {
@@ -1100,17 +1176,52 @@ export default function CamerasManagementPage() {
                 );
               }
 
-              await vmsSelectCameraFromCatalog(
+              const res = await vmsSelectCameraFromCatalog(
                 cfg.id,
                 camera.provider_camera_id ||
                   camera.id,
                 camera
               );
+              if (res.data) {
+                updatedMap.set(camera.id, res.data);
+                if (camera.provider_camera_id) {
+                  updatedMap.set(camera.provider_camera_id, res.data);
+                }
+              }
             }
           )
         );
 
-        await fetchData();
+        setItems((prev) =>
+          prev.map((c) => {
+            const updated =
+              updatedMap.get(c.id) ||
+              (c.provider_camera_id ? updatedMap.get(c.provider_camera_id) : undefined);
+            if (updated) {
+              return {
+                ...c,
+                ...updated,
+                id: updated.id || c.id,
+                is_selected: true,
+              };
+            }
+            return c;
+          })
+        );
+
+        setCounts((prev) => ({
+          ...prev,
+          managed_cameras: prev.managed_cameras + candidates.length,
+        }));
+
+        vmsCameraCatalogCounts({
+          provider: providerFilter || undefined,
+          config_id: selectedConfig?.id,
+        })
+          .then((res) => {
+            if (res.data) setCounts(res.data);
+          })
+          .catch(() => {});
       } catch (err) {
         setError(
           err instanceof Error
@@ -1118,15 +1229,17 @@ export default function CamerasManagementPage() {
             : "Failed to select visible cameras"
         );
       } finally {
-        setUpdatingIds(
-          new Set()
-        );
+        setUpdatingIds((prev) => {
+          const next = new Set(prev);
+          ids.forEach((id) => next.delete(id));
+          return next;
+        });
       }
     }, [
-      fetchData,
       items,
       configs,
       providerFilter,
+      selectedConfig,
     ]);
 
   /*
@@ -1147,18 +1260,19 @@ export default function CamerasManagementPage() {
         return;
       }
 
-      try {
-        setError(null);
-
-        const ids =
-          candidates.map(
-            (c) => c.id
-          );
-
-        setUpdatingIds(
-          new Set(ids)
+      const ids =
+        candidates.map(
+          (c) => c.id
         );
 
+      setError(null);
+      setUpdatingIds((prev) => {
+        const next = new Set(prev);
+        ids.forEach((id) => next.add(id));
+        return next;
+      });
+
+      try {
         await Promise.all(
           ids.map(
             (id) =>
@@ -1166,7 +1280,32 @@ export default function CamerasManagementPage() {
           )
         );
 
-        await fetchData();
+        const deselectSet = new Set(ids);
+        setItems((prev) =>
+          prev.map((c) => {
+            if (deselectSet.has(c.id)) {
+              return {
+                ...c,
+                is_selected: false,
+              };
+            }
+            return c;
+          })
+        );
+
+        setCounts((prev) => ({
+          ...prev,
+          managed_cameras: Math.max(0, prev.managed_cameras - candidates.length),
+        }));
+
+        vmsCameraCatalogCounts({
+          provider: providerFilter || undefined,
+          config_id: selectedConfig?.id,
+        })
+          .then((res) => {
+            if (res.data) setCounts(res.data);
+          })
+          .catch(() => {});
       } catch (err) {
         setError(
           err instanceof Error
@@ -1174,13 +1313,16 @@ export default function CamerasManagementPage() {
             : "Failed to deselect visible cameras"
         );
       } finally {
-        setUpdatingIds(
-          new Set()
-        );
+        setUpdatingIds((prev) => {
+          const next = new Set(prev);
+          ids.forEach((id) => next.delete(id));
+          return next;
+        });
       }
     }, [
-      fetchData,
       items,
+      selectedConfig,
+      providerFilter,
     ]);
 
   /*
@@ -1791,7 +1933,7 @@ export default function CamerasManagementPage() {
           display: "grid",
           gap: 14,
           background:
-            theme.colors.card,
+            theme.colors.surface,
           border:
             `1px solid ${theme.colors.border}`,
           borderRadius: 10,
@@ -1840,6 +1982,7 @@ export default function CamerasManagementPage() {
             }}
           >
             <button
+              type="button"
               onClick={handleSync}
               disabled={loading}
               style={{
@@ -1881,6 +2024,7 @@ export default function CamerasManagementPage() {
             </button>
 
             <button
+              type="button"
               onClick={handleRefresh}
               disabled={loading}
               style={{
@@ -2224,6 +2368,7 @@ export default function CamerasManagementPage() {
           }}
         >
           <button
+            type="button"
             onClick={
               handleSelectAllVisible
             }
@@ -2261,6 +2406,7 @@ export default function CamerasManagementPage() {
           </button>
 
           <button
+            type="button"
             onClick={
               handleDeselectAllVisible
             }
@@ -2604,6 +2750,7 @@ export default function CamerasManagementPage() {
                               </div>
 
                               <button
+                                type="button"
                                 onClick={() =>
                                   openLocationPicker(
                                     camera
@@ -2633,6 +2780,7 @@ export default function CamerasManagementPage() {
                             </div>
                           ) : (
                             <button
+                              type="button"
                               onClick={() =>
                                 openLocationPicker(
                                   camera
@@ -2695,6 +2843,7 @@ export default function CamerasManagementPage() {
                           }}
                         >
                           <button
+                            type="button"
                             disabled={
                               busy
                             }
@@ -2781,6 +2930,7 @@ export default function CamerasManagementPage() {
             }}
           >
             <button
+              type="button"
               disabled={
                 page <= 1
               }
@@ -2829,6 +2979,7 @@ export default function CamerasManagementPage() {
             </span>
 
             <button
+              type="button"
               disabled={
                 page >=
                 totalPages
@@ -2910,7 +3061,7 @@ export default function CamerasManagementPage() {
                 height:
                   "min(760px, 92vh)",
                 background:
-                  theme.colors.card,
+                 theme.colors.surface,
                 border:
                   `1px solid ${theme.colors.border}`,
                 borderRadius: 12,
@@ -2976,6 +3127,7 @@ export default function CamerasManagementPage() {
                 </div>
 
                 <button
+                  type="button"
                   onClick={
                     closeLocationPicker
                   }
@@ -3046,6 +3198,7 @@ export default function CamerasManagementPage() {
 
                   {/* MAP TOP-RIGHT MY LOCATION */}
                   <button
+                    type="button"
                     onClick={
                       handleMyLocation
                     }
@@ -3321,6 +3474,7 @@ export default function CamerasManagementPage() {
                     }}
                   >
                     <button
+                      type="button"
                       onClick={
                         handleCopyCoordinates
                       }
@@ -3340,7 +3494,7 @@ export default function CamerasManagementPage() {
                         border:
                           `1px solid ${theme.colors.border}`,
                         background:
-                          theme.colors.card,
+                        theme.colors.surface,
                         color:
                           theme.colors.textPrimary,
                         padding:
@@ -3363,6 +3517,7 @@ export default function CamerasManagementPage() {
                     </button>
 
                     <button
+                      type="button"
                       onClick={
                         handleResetLocation
                       }
@@ -3375,7 +3530,7 @@ export default function CamerasManagementPage() {
                         border:
                           `1px solid ${theme.colors.border}`,
                         background:
-                          theme.colors.card,
+                          theme.colors.surface,
                         color:
                           theme.colors.textPrimary,
                         padding:
@@ -3396,6 +3551,7 @@ export default function CamerasManagementPage() {
 
                   {/* SAVE */}
                   <button
+                    type="button"
                     onClick={
                       handleSaveLocation
                     }

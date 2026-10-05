@@ -27,7 +27,8 @@ export interface FloodLightGatewayRecord {
 }
 
 export interface FloodLightRecord {
-  id: string;
+    id: string;
+  asset_id?: string;
   gateway_id: string;
   light_id: string;
   name: string;
@@ -44,6 +45,7 @@ export interface FloodLightRecord {
   last_telemetry_at?: string;
   created_at?: string;
   updated_at?: string;
+
   // UI helper fields (lat, lon, zone)
   lat?: number;
   lon?: number;

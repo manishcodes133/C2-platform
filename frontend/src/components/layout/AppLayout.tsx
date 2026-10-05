@@ -39,6 +39,7 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
   const isAlertsRoute =
     location.pathname === "/admin/alerts" ||
     location.pathname === "/operator/alerts";
+  const isVmsRoute = location.pathname.startsWith("/vms");
 
   const [isSidebarVisible, setIsSidebarVisible] = useState<boolean>(() => {
     const stored = localStorage.getItem(SIDEBAR_VISIBLE_KEY);
@@ -106,12 +107,12 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
           style={{
             flex: 1,
             minHeight: 0,
-            padding: theme.spacing.lg,
-            overflowY: isOperatorMapRoute ? "hidden" : "auto",
-            overflowX: isOperatorMapRoute ? "hidden" : "auto",
+            padding: isVmsRoute ? 0 : theme.spacing.lg,
+            overflowY: isOperatorMapRoute || isVmsRoute ? "hidden" : "auto",
+            overflowX: isOperatorMapRoute || isVmsRoute ? "hidden" : "auto",
             transition: "all 0.2s ease",
-            display: isAlertsRoute ? "flex" : "block",
-            flexDirection: isAlertsRoute ? "column" : undefined,
+            display: isAlertsRoute || isVmsRoute ? "flex" : "block",
+            flexDirection: isAlertsRoute || isVmsRoute ? "column" : undefined,
           }}
         >
           {children}

@@ -5,7 +5,7 @@
  */
 import React, { useEffect, useRef, useState } from "react";
 import type { DroneTarget, DataMode } from "../../useAntiDroneData";
-import { rfFromDroneTarget, rfFromLiveMessage, type RFRecord } from "../rfModel";
+import { rfFromDroneTarget, rfFromLiveMessage, type RFRecord } from "../../rfModel";
 
 const C = { bg: "var(--ad-panel)", border: "var(--ad-border)", cyan: "var(--ad-accent)", muted: "var(--ad-text-muted)" };
 const FREQ_COLOR: Record<string, string> = { "2.4GHz": "#fbbf24", "5.8GHz": "#f97316", "900MHz": "#a78bfa", "433MHz": "#34d399", "OTHER": "#8ba3c0" };

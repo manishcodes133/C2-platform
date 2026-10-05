@@ -68,6 +68,19 @@ interface Props {
   onTogglePin?: () => void;
 }
 
+
+type AssetItem = {
+  id?: string | number;
+  name?: string;
+  type?: string;
+  status?: string;
+  latitude?: number | string | null;
+  longitude?: number | string | null;
+  height_m?: number | string | null;
+  range_m?: number | string | null;
+  bearing_deg?: number | string | null;
+};
+
 /* ============================================================
    COMPONENT
 ============================================================ */
@@ -96,9 +109,11 @@ export default function AssetDetailsPanel({
      We do NOT filter anything here.
   ============================================================ */
 
-  const visibleAssets = useMemo(() => {
-    return Array.isArray(filterProps?.filteredAssets) ? filterProps.filteredAssets : [];
-  }, [filterProps?.filteredAssets]);
+ const visibleAssets = useMemo<AssetItem[]>(() => {
+  return Array.isArray(filterProps?.filteredAssets)
+    ? (filterProps.filteredAssets as AssetItem[])
+    : [];
+}, [filterProps?.filteredAssets]);
 
   /* ============================================================
      SELECTED ASSET

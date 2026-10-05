@@ -88,12 +88,13 @@ export default function ReportsList({ data }: { data: ReportItem[] }) {
     </div>
   );
 }
-
 function ReportBadge({ status }: { status: ReportStatus }) {
+  const statusValue = String(status).toLowerCase();
+
   const color =
-    status === "Completed"
+    statusValue === "completed"
       ? "#22c55e"
-      : status === "Running"
+      : statusValue === "running"
       ? "#f97316"
       : "#ef4444";
 

@@ -180,11 +180,14 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
     )
     user = result.scalar_one_or_none()
 
+<<<<<<< HEAD
     # Part A & C: Check user existence and password validity without exposing user existence (prevent account enumeration)
     if not user or not verify_password(password, user.hashed_password):
         _record_login_failure(username)
         logger.warning("[AUTH] Authentication failed for username: %s (invalid credentials)", username)
         raise HTTPException(status_code=401, detail="Invalid username or password")
+=======
+>>>>>>> 9ac356ab665fefd5e1164200ef67b6141c739ea6
 
     # Part D: Check active status only after user exists
     if not user.is_active:

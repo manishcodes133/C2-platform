@@ -191,16 +191,6 @@ export async function testVMSConnection(id: string): Promise<VMSConnectionTestRe
 }
 
 /**
- * Set a configuration as the default.
- */
-export async function setDefaultVMSConfiguration(id: string): Promise<VMSConfiguration> {
-  const response = await api.post<VMSConfiguration>(
-    `/api/vms/configurations/${id}/set-default`
-  );
-  return response.data;
-}
-
-/**
  * List all supported VMS providers.
  */
 export async function listVMSProviders(): Promise<VMSProviderInfo[]> {

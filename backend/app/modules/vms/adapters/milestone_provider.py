@@ -1141,21 +1141,33 @@ class MilestoneProvider(VMSProvider):
 
         # 2. Camera ID & Camera Name
         # Milestone alarms provide cameraId and sourceName directly on the item,
-        # or source as "cameras/{guid}".
-        camera_id = str(data.get("cameraId") or data.get("CameraId") or "")
-        camera_name = str(data.get("sourceName") or data.get("SourceName") or "")
+        # or source as "cameras/{guid}", or in sources list.
+        camera_id = str(data.get("cameraId") or data.get("CameraId") or data.get("sourceId") or data.get("source_id") or "")
+        camera_name = str(data.get("sourceName") or data.get("SourceName") or data.get("cameraName") or data.get("camera_name") or "")
 
         source = data.get("source") or data.get("Source")
         if isinstance(source, dict):
             if not camera_id:
-                camera_id = str(source.get("id") or source.get("Id") or "")
+                camera_id = str(source.get("id") or source.get("Id") or source.get("item", {}).get("id") or "")
             if not camera_name:
-                camera_name = str(source.get("name") or source.get("Name") or "")
+                camera_name = str(source.get("name") or source.get("Name") or source.get("item", {}).get("name") or "")
         elif isinstance(source, str) and not camera_id:
             if "/" in source:
                 camera_id = source.split("/")[-1]
             else:
                 camera_id = source
+
+        sources = data.get("sources") or data.get("Sources")
+        if isinstance(sources, list) and sources and not camera_id:
+            first_src = sources[0]
+            if isinstance(first_src, dict):
+                camera_id = str(first_src.get("id") or first_src.get("Id") or "")
+                if not camera_name:
+                    camera_name = str(first_src.get("name") or first_src.get("Name") or "")
+            elif isinstance(first_src, str):
+                camera_id = first_src.split("/")[-1]
+
+        camera_id = camera_id.replace("cameras/", "").replace("{", "").replace("}", "").strip()
 
         # 3. Title & Event Type
         # Milestone alarms often use name="Alarm Definition" while message contains the real event
@@ -1181,8 +1193,8 @@ class MilestoneProvider(VMSProvider):
             event_type = "alarm"
 
         # 4. Severity
-        # Milestone priority is usually an object: {"id": "...", "level": 1, "name": "High"}
-        priority_val = data.get("priority") or data.get("Priority")
+        # Milestone priority is usually an object: {"id": "...", "level": 1, "name": "High"} or string in severity/priority
+        priority_val = data.get("priority") or data.get("Priority") or data.get("severity") or data.get("Severity")
         if isinstance(priority_val, dict):
             priority_name = str(priority_val.get("name") or "").lower()
             priority_level = priority_val.get("level")
@@ -1213,11 +1225,15 @@ class MilestoneProvider(VMSProvider):
 
         return {
             "id": event_id,
+            "provider_event_id": event_id,
             "type": event_type,
+            "event_type": event_type,
             "title": title,
             "severity": severity,
             "camera_id": camera_id,
+            "provider_camera_id": camera_id,
             "camera_name": camera_name,
+            "source_provider": "milestone",
             "location": data.get("location") or "",
             "timestamp": timestamp,
             "acknowledged": acknowledged,

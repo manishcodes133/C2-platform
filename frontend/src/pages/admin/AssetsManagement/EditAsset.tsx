@@ -1,6 +1,7 @@
 import React, { useState, createContext, useContext } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import { type AssetTypeOption } from "../assetsManagementUtils";
+import { Edit } from "lucide-react";
 
 const FloatingInput = ({
   label,
@@ -1225,6 +1226,7 @@ export default function EditAsset({
                     />
                   </EditField>
 
+                  <EditField field="electricFenceFirmware">
                   <div
                     style={{
                       minWidth: 0,
@@ -1236,13 +1238,18 @@ export default function EditAsset({
                   >
                     <select
                       value={editingElectricFenceFirmware}
-                      onChange={(e) => setEditingElectricFenceFirmware(e.target.value)}
+                      onChange={(e) => {
+                        setEditingElectricFenceFirmware(e.target.value);
+                        clearEditFieldError("electricFenceFirmware");
+                      }}
                       style={selectStyle}
                     >
+                      <option value="">Select Firmware</option>
                       <option value="new">New Firmware</option>
                       <option value="old">Old Firmware</option>
                     </select>
                   </div>
+                  </EditField>
                 </>
               )}
 

@@ -166,6 +166,7 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
     };
   }, [effectiveRangeKm, rings, isDark, lockedTarget, display, radarColor, bearingDeg, fovDeg]);
 
+<<<<<<< HEAD
   useEffect(() => {
     const TRAIL_WINDOW_MS = 180000;
     const now = Date.now();
@@ -187,6 +188,57 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
       if (!seenIds.has(id)) delete history[id];
     });
   }, [targets, rangeKm, radarLat, radarLon]);
+=======
+useEffect(() => {
+  const TRAIL_WINDOW_MS = 180000;
+  const now = Date.now();
+  const history = trailHistoryRef.current;
+  const seenIds = new Set<string>();
+
+  console.log(
+    "[TRAIL DEBUG]",
+    radarId,
+    "targets received:",
+    targets.length,
+    targets[0]?.id,
+    targets[0]?.lat,
+    targets[0]?.lon
+  );
+
+  targetsRef.current = targets.map((t) => {
+    seenIds.add(t.id);
+
+    const hist = history[t.id] ?? [];
+    const last = hist[hist.length - 1];
+
+    if (!last || last[0] !== t.lat || last[1] !== t.lon) {
+      history[t.id] = [
+        ...hist,
+        [t.lat, t.lon, now] as [number, number, number],
+      ].slice(-600);
+    }
+
+    const recent = (history[t.id] ?? []).filter(
+      ([, , ts]) => now - ts <= TRAIL_WINDOW_MS
+    );
+
+    console.log(
+      "[TRAIL DEBUG]",
+      t.id,
+      "history points:",
+      (history[t.id] ?? []).length,
+      "recent:",
+      recent.length
+    );
+
+    return toScopeTarget(t, rangeKm, recent);
+  });
+
+  Object.keys(history).forEach((id) => {
+    if (!seenIds.has(id)) delete history[id];
+  });
+}, [targets, rangeKm]);
+>>>>>>> 9ac356ab665fefd5e1164200ef67b6141c739ea6
 
   useEffect(() => {
     const wrap = wrapRef.current;

@@ -26,17 +26,6 @@ export default function IncidentsPanel({ data }: Props) {
         >
           Incidents
         </span>
-        <span
-          style={{
-            fontSize: "11px",
-            color: theme.colors.textSecondary,
-            marginLeft: 6,
-            fontWeight: 500,
-            fontFamily: theme.typography.fontFamily,
-          }}
-        >
-          (Last 24 Hours)
-        </span>
       </div>
 
       {/* Incident rows */}
@@ -95,21 +84,6 @@ export default function IncidentsPanel({ data }: Props) {
             </span>
           </div>
         ))}
-      </div>
-
-      {/* View all link */}
-      <div style={{ marginTop: 14, textAlign: "center" }}>
-        <span
-          style={{
-            fontSize: "11px",
-            color: theme.colors.primary,
-            cursor: "pointer",
-            fontWeight: 600,
-            fontFamily: theme.typography.fontFamily,
-          }}
-        >
-          View All Incidents →
-        </span>
       </div>
     </Card>
   );

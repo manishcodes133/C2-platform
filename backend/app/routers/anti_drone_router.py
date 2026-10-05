@@ -262,19 +262,18 @@ async def ws_rf(websocket: WebSocket) -> None:
     RF signal stream.
     🔥 STRICT MODE ISOLATION:
       - DEMO mode: generates fake RF signals
-      - LIVE mode: real RF hardware data only (no demo generation)
+      - LIVE mode: real DF/Kafka data pushed via manager.broadcast() — no polling loop
       - SIMULATOR mode: NO RF data (simulator has its own pipeline)
     """
     from app.core.mode_manager import get_mode
 
     await manager.connect(websocket)
     try:
-        while True:
-            current_mode = get_mode()
+        current_mode = get_mode()
 
-            # 🔥 SIMULATOR mode: RF pipeline is COMPLETELY BLOCKED
-            if current_mode == "SIMULATOR":
-                # Send empty signals — no RF data in simulator mode
+        # 🔥 SIMULATOR mode: RF pipeline is COMPLETELY BLOCKED
+        if current_mode == "SIMULATOR":
+            while True:
                 await websocket.send_json(
                     {
                         "type": "rf_update",
@@ -285,25 +284,21 @@ async def ws_rf(websocket: WebSocket) -> None:
                     }
                 )
                 await asyncio.sleep(1.0)
-                continue
 
-            # 🔥 LIVE mode: only real hardware data — no demo generation
-            if current_mode == "LIVE":
-                # Real RF data comes from the CRFS/RF ingest pipeline, not here
-                # Send empty until real data arrives via fusion
-                await websocket.send_json(
-                    {
-                        "type": "rf_update",
-                        "signals": [],
-                        "ts": datetime.now(timezone.utc).isoformat(),
-                        "source": "live",
-                        "mode": "LIVE",
-                    }
-                )
-                await asyncio.sleep(0.5)
-                continue
+        # 🔥 LIVE mode: real DF data arrives via manager.broadcast() from Kafka consumer.
+        # Do NOT send empty signals in a loop — that blocks the client from processing
+        # the real df_reading messages injected by manager.broadcast().
+        # Simply keep the connection alive by waiting for client messages.
+        if current_mode == "LIVE":
+            while True:
+                try:
+                    await asyncio.wait_for(websocket.receive_text(), timeout=30.0)
+                except asyncio.TimeoutError:
+                    # Send a keepalive ping so the client knows we're still here
+                    await websocket.send_json({"type": "ping", "ts": datetime.now(timezone.utc).isoformat()})
 
-            # 🔥 DEMO mode only: generate fake RF signals
+        # 🔥 DEMO mode only: generate fake RF signals
+        while True:
             signals = _rf_demo_tick()
             for sig in signals:
                 if sig.get("signal_type") == "DRONE":

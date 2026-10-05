@@ -1,30 +1,65 @@
 import asyncio
-# Trigger uvicorn reload
+import select
+import selectors
 import sys
 import threading
 from typing import Optional
 
-from app.modules.vms.services.sync_service import SyncService
-
-# NOTE:
-# WindowsSelectorEventLoopPolicy must be set BEFORE uvicorn creates the loop.
-# Prefer starting the server via backend/run.py (which sets this at process start).
-# This block is kept as a safety net for cases where app.main is imported first.
-#
-# Windows SelectorEventLoopPolicy is required because several libraries/services
-# in this app (radar TCP server, vehicle TCP server, signal analyzer TCP ingest,
-# PIDS TCP client, MQTT client, etc.) rely on add_reader()/add_writer(), which
-# ProactorEventLoop does NOT implement (raises NotImplementedError).
+# ── Windows SelectSelector Patch ─────────────────────────────────────────────
+# On Windows, when using SelectorEventLoop (or uvicorn --reload worker subprocesses),
+# background disconnections/reconnections (e.g. PIDS, MQTT, Decodio) or socket closures
+# can leave invalid/closed handles in the selector, causing select.select() to crash
+# with `OSError: [WinError 10038] An operation was attempted on something that is not a socket`.
+# This monkey-patch catches WinError 10038, unregisters the dead sockets, and retries cleanly.
 if sys.platform == "win32":
-    try:
-        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-    except Exception:
-        pass
+    _orig_select = selectors.SelectSelector._select
+
+    def _safe_select(self, r, w, _, timeout=None):
+        try:
+            r_res, w_res, x_res = select.select(r, w, w, timeout)
+            return r_res, w_res + x_res, []
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 10038 or getattr(exc, "errno", None) == 10038:
+                dead_r = []
+                for fd in list(r):
+                    try:
+                        select.select([fd], [], [], 0)
+                    except OSError:
+                        dead_r.append(fd)
+                        try:
+                            self.unregister(fd)
+                        except Exception:
+                            self._readers.discard(fd)
+
+                dead_w = []
+                for fd in list(w):
+                    try:
+                        select.select([], [fd], [], 0)
+                    except OSError:
+                        dead_w.append(fd)
+                        try:
+                            self.unregister(fd)
+                        except Exception:
+                            self._writers.discard(fd)
+
+                valid_r = [fd for fd in r if fd not in dead_r]
+                valid_w = [fd for fd in w if fd not in dead_w]
+                if not valid_r and not valid_w:
+                    return [], [], []
+                try:
+                    r_res, w_res, x_res = select.select(valid_r, valid_w, valid_w, timeout)
+                    return r_res, w_res + x_res, []
+                except OSError:
+                    return [], [], []
+            raise
+
+    selectors.SelectSelector._select = _safe_select
+
+
 
 
 from app.modules.vms.services.camera_service import CameraService
-from fastapi import FastAPI, HTTPException, WebSocket, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, HTTPException, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
 from slowapi.extension import _rate_limit_exceeded_handler
@@ -153,9 +188,21 @@ class SignalAnalyzerAccessLogFilter(logging.Filter):
 
 logging.getLogger("uvicorn.access").addFilter(SignalAnalyzerAccessLogFilter())
 
+from fastapi.responses import JSONResponse
+from app.modules.vms.adapters.factory import VMSProviderError
+
 app = FastAPI(title="C2 Platform")
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+
+@app.exception_handler(VMSProviderError)
+async def vms_provider_error_handler(request: Request, exc: VMSProviderError):
+    return JSONResponse(
+        status_code=503,
+        content={"detail": f"VMS Provider Error: {str(exc)}"},
+    )
+
 
 
 @app.exception_handler(Exception)
@@ -1103,8 +1150,10 @@ async def startup_services() -> None:
 
     # PIDS — Senstar Network Manager Interface TCP client
     try:
-        await get_pids_runtime().start()
-        print("[STARTUP] PIDS runtime started")
+        pids_rt = get_pids_runtime()
+        if pids_rt is not None:
+            await pids_rt.start()
+            print("[STARTUP] PIDS runtime started")
     except Exception as exc:
         print(f"[STARTUP] PIDS runtime start failed: {exc}")
 

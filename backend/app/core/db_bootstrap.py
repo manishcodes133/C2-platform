@@ -112,8 +112,11 @@ SCHEMA_PATCH_STATEMENTS = [
     "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS device_picture TEXT",
     "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS device_picture_base64 TEXT",
     "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS enrolled_picture_base64 TEXT",
-    "ALTER TABLE access_buildings ADD COLUMN IF NOT EXISTS coordinates JSONB",
     "ALTER TABLE vms_cameras ADD COLUMN IF NOT EXISTS is_selected BOOLEAN NOT NULL DEFAULT FALSE",
+    "ALTER TABLE vms_cameras ADD COLUMN IF NOT EXISTS vms_config_id UUID REFERENCES vms_configurations(id) ON DELETE SET NULL",
+    "DROP INDEX IF EXISTS uq_vms_camera_provider_id_null_config",
+    "ALTER TABLE vms_camera_events ADD COLUMN IF NOT EXISTS source_provider VARCHAR(50)",
+    "ALTER TABLE vms_camera_events ADD COLUMN IF NOT EXISTS vms_config_id UUID REFERENCES vms_configurations(id) ON DELETE SET NULL",
     """
     DO $$
     DECLARE

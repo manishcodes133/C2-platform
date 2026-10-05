@@ -9,12 +9,11 @@ import {
   launchSop,
   completeSopStep,
   addSopStepNote,
-
-
 } from "../services/alertApi";
 import { getSopByAlert } from "../services/alertApi";
 import { getAlerts } from "../services/alertService";
 import { useAlertStore } from "../store/alertStore";
+import { getAssets, AssetRecord } from "../../../api/assets";
 
 type StepStatus = "pending" | "active" | "completed" | "skipped";
 type AlertStatus =
@@ -210,6 +209,23 @@ export default function AlertDetail({
   const [noteInput, setNoteInput] = useState<Record<string, string>>({});
   const [isActionLoading, setIsActionLoading] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [dfAssets, setDfAssets] = useState<AssetRecord[]>([]);
+
+  useEffect(() => {
+    let isMounted = true;
+    getAssets()
+      .then((res) => {
+        if (!isMounted) return;
+        const list = Array.isArray(res?.data) ? res.data : [];
+        setDfAssets(list);
+      })
+      .catch((err) => {
+        console.error("Failed to load assets for alert details:", err);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     const loadSop = async () => {
@@ -323,17 +339,31 @@ export default function AlertDetail({
       return (trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"));
     };
 
-    const envelope = {
-      eventName: other.event_name || "—",
-      alertType: other.alert_type || "—",
-      cameraName: other.camera_name || "—",
-      cameraId: other.camera_id || "—",
-      alertTime: other.alert_time ? new Date(other.alert_time).toLocaleTimeString() : "—",
-      severity: other.severity || "—",
-      deviceIp: other.device_ip || "—",
-      taskName: other.task_name || "—",
-      zoneId: other.zone_id || "—",
-    };
+    const isAccessControl = (selectedAlert?.type || "").toUpperCase() === "ACCESS_CONTROL";
+
+    const envelope = isAccessControl
+      ? {
+          eventName: other.result ? formatLabel(String(other.result)) : "—",
+          alertType: "ACCESS CONTROL",
+          cameraName: other.door_name || "—",
+          cameraId: other.employee_name || other.employee_code || "—",
+          alertTime: other.occurred_at ? new Date(other.occurred_at).toLocaleTimeString() : "—",
+          severity: other.result && other.result !== "GRANTED" ? "HIGH" : "LOW",
+          deviceIp: other.device_name || "—",
+          taskName: other.method || "—",
+          zoneId: other.zone_name || "—",
+        }
+      : {
+          eventName: other.event_name || "—",
+          alertType: other.alert_type || "—",
+          cameraName: other.camera_name || "—",
+          cameraId: other.camera_id || "—",
+          alertTime: other.alert_time ? new Date(other.alert_time).toLocaleTimeString() : "—",
+          severity: other.severity || "—",
+          deviceIp: other.device_ip || "—",
+          taskName: other.task_name || "—",
+          zoneId: other.zone_id || "—",
+        };
 
     const metadata = (other.metadata || {}) as Record<string, any>;
     const detectionAttributes: { label: string; value: string }[] = [];
@@ -353,33 +383,56 @@ export default function AlertDetail({
       }
     }
 
-    for (const [key, val] of Object.entries(metadata)) {
-      if (isImageEntry(key, val)) continue;
-      const kLower = key.toLowerCase();
-      if (kLower === "plateid" || kLower === "plate_id") continue;
-      if (
-        val === null ||
-        val === undefined ||
-        val === "" ||
-        val === -1 ||
-        String(val).toLowerCase() === "unknown" ||
-        String(val) === "-1" ||
-        val === false ||
-        String(val).toLowerCase() === "false" ||
-        (key.toLowerCase() === "categorydataid" && String(val) === "0")
-      ) {
-        continue;
+    if (isAccessControl) {
+      const accessAttrKeys = [
+        "attendance_type",
+        "office_name",
+        "department_name",
+        "shift_name",
+        "temperature",
+      ];
+      for (const key of accessAttrKeys) {
+        const val = other[key];
+        if (
+          val === null ||
+          val === undefined ||
+          val === "" ||
+          String(val).toLowerCase() === "unknown"
+        ) {
+          continue;
+        }
+        const renderedVal = key === "temperature" ? `${val}°` : String(val);
+        detectionAttributes.push({ label: formatLabel(key), value: renderedVal });
       }
-      const numVal = Number(val);
-      let renderedVal: string;
-      if (kLower === "confidence" && !isNaN(numVal)) {
-        renderedVal = `${(numVal * 100).toFixed(1)}%`;
-      } else if (kLower === "frametimestamp" && !isNaN(numVal)) {
-        renderedVal = new Date(numVal).toLocaleTimeString();
-      } else {
-        renderedVal = String(val);
+    } else {
+      for (const [key, val] of Object.entries(metadata)) {
+        if (isImageEntry(key, val)) continue;
+        const kLower = key.toLowerCase();
+        if (kLower === "plateid" || kLower === "plate_id") continue;
+        if (
+          val === null ||
+          val === undefined ||
+          val === "" ||
+          val === -1 ||
+          String(val).toLowerCase() === "unknown" ||
+          String(val) === "-1" ||
+          val === false ||
+          String(val).toLowerCase() === "false" ||
+          (key.toLowerCase() === "categorydataid" && String(val) === "0")
+        ) {
+          continue;
+        }
+        const numVal = Number(val);
+        let renderedVal: string;
+        if (kLower === "confidence" && !isNaN(numVal)) {
+          renderedVal = `${(numVal * 100).toFixed(1)}%`;
+        } else if (kLower === "frametimestamp" && !isNaN(numVal)) {
+          renderedVal = new Date(numVal).toLocaleTimeString();
+        } else {
+          renderedVal = String(val);
+        }
+        detectionAttributes.push({ label: formatLabel(key), value: renderedVal });
       }
-      detectionAttributes.push({ label: formatLabel(key), value: renderedVal });
     }
 
     const rawMsg = other.message || "";
@@ -387,11 +440,193 @@ export default function AlertDetail({
       rawMsg && !isRawJson(rawMsg) && String(rawMsg).toLowerCase() !== "unknown" && String(rawMsg) !== "—";
 
     const hasData = Boolean(
-      other.event_name || other.camera_name || other.device_ip || other.task_name || detectionAttributes.length || images.length
+      other.event_name ||
+        other.camera_name ||
+        other.device_ip ||
+        other.task_name ||
+        (isAccessControl && (other.employee_name || other.door_name)) ||
+        detectionAttributes.length ||
+        images.length
     );
 
-    return { hasData, envelope, detectionAttributes, images, rawMsg, isMessageValid };
+    return { hasData, isAccessControl, envelope, detectionAttributes, images, rawMsg, isMessageValid };
   }, [selectedAlert]);
+
+  const dfAlertDetails = useMemo(() => {
+    if (!selectedAlert) return null;
+
+    const alertType = (selectedAlert.type || "").toUpperCase();
+    const alertTitle = (selectedAlert.title || "").toUpperCase();
+
+    const isDfIntersection =
+      alertType === "DF_INTERSECTION" || alertTitle.includes("DF INTERSECTION");
+    const isRfTriangulation =
+      alertType === "RF_TRIANGULATION" ||
+      alertType === "RF_GEOLOCATION" ||
+      alertTitle.includes("RF TRIANGULATION") ||
+      alertTitle.includes("TRIANGULATION");
+
+    if (!isDfIntersection && !isRfTriangulation) return null;
+
+    const other = (selectedAlert.other || {}) as Record<string, any>;
+
+    // 1. LOCATION (selectedAlert.location.lat/lon)
+    let lat: number | null = null;
+    let lon: number | null = null;
+
+    if (
+      typeof selectedAlert.location?.lat === "number" &&
+      typeof selectedAlert.location?.lon === "number" &&
+      Number.isFinite(selectedAlert.location.lat) &&
+      Number.isFinite(selectedAlert.location.lon)
+    ) {
+      lat = selectedAlert.location.lat;
+      lon = selectedAlert.location.lon;
+    } else if (
+      typeof other.lat === "number" &&
+      typeof other.lon === "number" &&
+      Number.isFinite(other.lat) &&
+      Number.isFinite(other.lon)
+    ) {
+      lat = other.lat;
+      lon = other.lon;
+    }
+
+    const coordsFormatted =
+      lat !== null && lon !== null
+        ? `Lat: ${lat.toFixed(4)}, Lon: ${lon.toFixed(4)}`
+        : "Coordinates unavailable";
+
+    // 2. PARTICIPATING DFS & DISTANCES
+    let dfChain = "";
+    let distances: { name: string; distanceKm: number }[] = [];
+    const distancesUnavailableText = "Distance data unavailable";
+    const participantsUnavailableText = "Participant data unavailable";
+
+    if (isDfIntersection) {
+      // Priority 1: Persisted other.dfDistances
+      if (Array.isArray(other.dfDistances) && other.dfDistances.length > 0) {
+        const validDistances = other.dfDistances.filter(
+          (d: any) =>
+            d &&
+            typeof d.name === "string" &&
+            typeof d.distanceKm === "number" &&
+            !isNaN(d.distanceKm)
+        );
+        if (validDistances.length > 0) {
+          distances = validDistances;
+          dfChain = validDistances.map((d: any) => d.name.trim()).join(" ↔ ");
+        }
+      }
+
+      // Priority 2: Fallback to description participant parsing for legacy alerts
+      if (!dfChain && selectedAlert.description) {
+        const match = selectedAlert.description.match(/(?:between|from)\s+([^.]+)/i);
+        if (match && match[1]) {
+          const parts = match[1]
+            .split(/\s+(?:&|↔)\s+|,\s*/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+          if (parts.length >= 2) {
+            dfChain = parts.join(" ↔ ");
+          } else if (parts.length === 1) {
+            dfChain = parts[0];
+          }
+
+          // Fallback distance calculation using currently available DF coordinates
+          if (distances.length === 0 && dfAssets.length > 0 && lat !== null && lon !== null) {
+            const R = 6371;
+            for (const name of parts) {
+              const asset = dfAssets.find((a) => {
+                const aName = (a.name || a.id || "").trim().toLowerCase();
+                const target = name.trim().toLowerCase();
+                return aName === target || aName.includes(target) || target.includes(aName);
+              });
+              if (
+                asset &&
+                typeof asset.latitude === "number" &&
+                typeof asset.longitude === "number" &&
+                Number.isFinite(asset.latitude) &&
+                Number.isFinite(asset.longitude)
+              ) {
+                const dLat = ((lat - asset.latitude) * Math.PI) / 180;
+                const dLon = ((lon - asset.longitude) * Math.PI) / 180;
+                const a =
+                  Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                  Math.cos((asset.latitude * Math.PI) / 180) *
+                    Math.cos((lat * Math.PI) / 180) *
+                    Math.sin(dLon / 2) *
+                    Math.sin(dLon / 2);
+                const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+                distances.push({ name: asset.name || name, distanceKm: R * c });
+              }
+            }
+          }
+        }
+      }
+    } else if (isRfTriangulation) {
+      // Priority 1: Persisted other.stationChain or other.stations
+      if (typeof other.stationChain === "string" && other.stationChain.trim()) {
+        dfChain = other.stationChain.trim();
+      } else if (Array.isArray(other.stations) && other.stations.length > 0) {
+        const names = other.stations
+          .map((st: any) =>
+            st.system_id || st.id || st.name
+              ? String(st.system_id || st.id || st.name).trim()
+              : ""
+          )
+          .filter(Boolean);
+        if (names.length >= 2) {
+          dfChain = names.join(" ↔ ");
+        } else if (names.length === 1) {
+          dfChain = names[0];
+        }
+      }
+
+      // Distance calculation from persisted station coordinates to centroid
+      if (
+        Array.isArray(other.stations) &&
+        other.stations.length > 0 &&
+        lat !== null &&
+        lon !== null
+      ) {
+        const R = 6371;
+        for (const st of other.stations) {
+          const stLat = st.lat ?? st.latitude;
+          const stLon = st.lon ?? st.longitude;
+          const stName = st.system_id || st.id || st.name;
+          if (
+            typeof stLat === "number" &&
+            typeof stLon === "number" &&
+            Number.isFinite(stLat) &&
+            Number.isFinite(stLon) &&
+            stName
+          ) {
+            const dLat = ((lat - stLat) * Math.PI) / 180;
+            const dLon = ((lon - stLon) * Math.PI) / 180;
+            const a =
+              Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+              Math.cos((stLat * Math.PI) / 180) *
+                Math.cos((lat * Math.PI) / 180) *
+                Math.sin(dLon / 2) *
+                Math.sin(dLon / 2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            distances.push({ name: String(stName), distanceKm: R * c });
+          }
+        }
+      }
+    }
+
+    return {
+      isDfIntersection,
+      isRfTriangulation,
+      dfChain: dfChain || participantsUnavailableText,
+      coordsFormatted,
+      distances,
+      hasDistances: distances.length > 0,
+      distancesUnavailableText,
+    };
+  }, [selectedAlert, dfAssets]);
 
   const handleAcknowledge = async () => {
     if (!selectedAlert) return;
@@ -576,10 +811,10 @@ export default function AlertDetail({
         <div style={cameraSection(ui)}>
           <div style={cameraSectionTitle(ui)}>ALERT DETAILS</div>
           <div style={cameraGrid}>
-            <Meta ui={ui} label="EVENT" value={cameraDetails.envelope.eventName} />
+            <Meta ui={ui} label={cameraDetails.isAccessControl ? "RESULT" : "EVENT"} value={cameraDetails.envelope.eventName} />
             <Meta ui={ui} label="ALERT TYPE" value={cameraDetails.envelope.alertType} />
-            <Meta ui={ui} label="CAMERA" value={cameraDetails.envelope.cameraName} />
-            <Meta ui={ui} label="CAMERA ID" value={cameraDetails.envelope.cameraId} />
+            <Meta ui={ui} label={cameraDetails.isAccessControl ? "DOOR" : "CAMERA"} value={cameraDetails.envelope.cameraName} />
+            <Meta ui={ui} label={cameraDetails.isAccessControl ? "EMPLOYEE" : "CAMERA ID"} value={cameraDetails.envelope.cameraId} />
             <Meta ui={ui} label="TIME" value={cameraDetails.envelope.alertTime} />
             <Meta ui={ui} label="SEVERITY" value={cameraDetails.envelope.severity} color={ui.danger} />
           </div>
@@ -589,7 +824,7 @@ export default function AlertDetail({
             {cameraDetails.detectionAttributes.map((attr, idx) => (
               <Meta key={`${attr.label}-${idx}`} ui={ui} label={attr.label.toUpperCase()} value={attr.value} />
             ))}
-            <Meta ui={ui} label="TASK" value={cameraDetails.envelope.taskName} />
+            <Meta ui={ui} label={cameraDetails.isAccessControl ? "METHOD" : "TASK"} value={cameraDetails.envelope.taskName} />
             <Meta ui={ui} label="ZONE" value={cameraDetails.envelope.zoneId} />
           </div>
 
@@ -630,6 +865,62 @@ export default function AlertDetail({
         </div>
       )}
 
+      {dfAlertDetails && (
+        <div style={cameraSection(ui)}>
+          <div style={cameraSectionTitle(ui)}>ALERT DETAILS</div>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+              gap: 10,
+            }}
+          >
+            <div style={metaItem(ui)}>
+              <div style={metaLabel(ui)}>
+                {dfAlertDetails.isDfIntersection ? "INTERSECTION DFS" : "TRIANGULATION DFS"}
+              </div>
+              <div style={metaValue(ui)} title={dfAlertDetails.dfChain}>
+                {dfAlertDetails.dfChain}
+              </div>
+            </div>
+
+            <div style={metaItem(ui)}>
+              <div style={metaLabel(ui)}>
+                {dfAlertDetails.isDfIntersection ? "INTERSECTION LOCATION" : "CENTROID LOCATION"}
+              </div>
+              <div style={metaValue(ui)} title={dfAlertDetails.coordsFormatted}>
+                {dfAlertDetails.coordsFormatted}
+              </div>
+            </div>
+
+            <div style={metaItem(ui)}>
+              <div style={metaLabel(ui)}>DISTANCE FROM DFS</div>
+              <div
+                style={{
+                  ...metaValue(ui),
+                  whiteSpace: "normal",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 3,
+                }}
+              >
+                {dfAlertDetails.hasDistances ? (
+                  dfAlertDetails.distances.map((d, idx) => (
+                    <div key={idx} style={{ fontSize: 11, lineHeight: 1.3 }}>
+                      Distance from {d.name}: {d.distanceKm.toFixed(1)} km
+                    </div>
+                  ))
+                ) : (
+                  <div style={{ fontSize: 11, color: ui.muted }}>
+                    {dfAlertDetails.distancesUnavailableText}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div style={summaryGrid(ui)}>
         <Meta ui={ui} label="STATUS" value={alertStatus.replace("_", " ")} color={ui.accent} />
         <Meta ui={ui} label="SOP STATUS" value={sopLaunched ? "LAUNCHED" : "NOT LAUNCHED"} color={ui.success} />
@@ -638,8 +929,17 @@ export default function AlertDetail({
         <Meta ui={ui} label="TYPE" value={selectedAlert.type?.toUpperCase() || "-"} />
         <Meta ui={ui} label="FIRST SEEN" value={formatDateIST(selectedAlert.created_at || selectedAlert.timestamp)} />
         <Meta ui={ui} label="LAST UPDATE" value={selectedAlert.updated_at ? formatDateIST(selectedAlert.updated_at) : "—"} />
-        <Meta ui={ui} label="SOURCE DEVICE" value="" />
-        <Meta ui={ui} label="LOCATION" value="" />
+        <Meta ui={ui} label="SOURCE DEVICE" value={selectedAlert.sourceDevice || "—"} />
+        <Meta
+          ui={ui}
+          label="LOCATION"
+          value={
+            typeof selectedAlert.location?.lat === "number" &&
+            typeof selectedAlert.location?.lon === "number"
+              ? `Lat: ${selectedAlert.location.lat.toFixed(4)}, Lon: ${selectedAlert.location.lon.toFixed(4)}`
+              : "—"
+          }
+        />
         <Meta ui={ui} label="ASSIGNED TO" value={selectedAlert.assignedTo || "-"} />
       </div>
 

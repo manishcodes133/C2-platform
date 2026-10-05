@@ -90,6 +90,7 @@ class UserUpdate(BaseModel):
     username: str
     email: str
     role_id: int | None = None
+    is_active: bool = True
     is_mobile_user: bool = False
     imei_number: str | None = None
 
@@ -167,6 +168,8 @@ class DfIntersectionCreateRequest(BaseModel):
     df2: str | None = None
     confidence: float | None = 1.0
     description: str | None = None
+    dfDistances: list[dict] | None = None
+    other: dict | None = None
 
 
 class DecodioConfigUpdate(BaseModel):
@@ -873,7 +876,7 @@ class ElectricFenceProfileBase(BaseModel):
     asset_id: uuid.UUID
     ip_address: str
     port: int = Field(ge=1, le=65535)
-    firmware_version: Literal["old", "new"] = "new"
+    firmware_version: Literal["old", "new"]
 
 
 class ElectricFenceProfileCreate(ElectricFenceProfileBase):

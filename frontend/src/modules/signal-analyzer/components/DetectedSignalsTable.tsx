@@ -1,4 +1,6 @@
-import { memo } from "react";
+import { memo, useState, useEffect } from "react";
+import { createPortal } from "react-dom";
+import { Trash2 } from "lucide-react";
 import Card from "../../../components/ui/Card";
 import { useTheme } from "../../../context/ThemeContext";
 import type { DecodioCarrier } from "../types/signalAnalyzer.types";
@@ -82,28 +84,67 @@ function getPowerColor(power?: number | string | null): string {
 interface Props {
   onSelectCarrier?: (carrier: DecodioCarrier) => void;
   onSelectSignal?: (carrier: any) => void;
+  onDeleteStream?: (streamId: string | number) => void;
   selectedStreamId?: string | number | null;
   selectedId?: string | number | null;
   carriers?: DecodioCarrier[];
   signals?: any[];
+  wsStatus?: "disconnected" | "connecting" | "connected";
 }
 
 function DetectedSignalsTable({
   onSelectCarrier,
   onSelectSignal,
+  onDeleteStream,
   selectedStreamId,
   selectedId,
   carriers,
   signals,
+  wsStatus = "connected",
 }: Props) {
   const { theme } = useTheme();
 
-  // Support carriers prop or signals prop fallback dynamically
-  const carrierList: DecodioCarrier[] = (carriers && carriers.length > 0)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; carrier: DecodioCarrier } | null>(null);
+
+  // Close context menu on global click, right click outside, or Escape key
+  useEffect(() => {
+    const handleGlobalDismiss = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent && e.key === "Escape") {
+        setContextMenu(null);
+        return;
+      }
+      setContextMenu(null);
+    };
+
+    window.addEventListener("click", handleGlobalDismiss);
+    window.addEventListener("contextmenu", handleGlobalDismiss);
+    window.addEventListener("keydown", handleGlobalDismiss);
+    return () => {
+      window.removeEventListener("click", handleGlobalDismiss);
+      window.removeEventListener("contextmenu", handleGlobalDismiss);
+      window.removeEventListener("keydown", handleGlobalDismiss);
+    };
+  }, []);
+
+  // If carriers prop is explicitly provided, rely strictly on carriers.
+  // Otherwise fall back to signals if carriers prop is undefined.
+  const carrierList: DecodioCarrier[] = carriers !== undefined
     ? carriers
-    : (signals as DecodioCarrier[]) || [];
+    : (signals && signals.length > 0 ? (signals as DecodioCarrier[]) : []);
 
   const activeSelectedId = selectedStreamId ?? selectedId;
+
+  const statusColor = wsStatus === "connected"
+    ? theme.colors.success
+    : wsStatus === "connecting"
+    ? "#facc15"
+    : theme.colors.danger;
+
+  const statusLabel = wsStatus === "connected"
+    ? "(Live Stream Feed)"
+    : wsStatus === "connecting"
+    ? "(Connecting...)"
+    : "(Offline)";
 
   const thStyle: React.CSSProperties = {
     textAlign: "left",
@@ -156,16 +197,17 @@ function DetectedSignalsTable({
           flexShrink: 0,
         }}
       >
-        {/* Green live indicator */}
+        {/* Connection status indicator dot */}
         <span
           style={{
             display: "inline-block",
             width: 8,
             height: 8,
             borderRadius: "50%",
-            background: theme.colors.success,
-            boxShadow: `0 0 6px ${theme.colors.success}`,
+            background: statusColor,
+            boxShadow: `0 0 6px ${statusColor}`,
             flexShrink: 0,
+            transition: "all 0.3s ease",
           }}
         />
         <span
@@ -178,17 +220,17 @@ function DetectedSignalsTable({
             textTransform: "uppercase" as const,
           }}
         >
-          Detected SignalS
+          Detected Signals
         </span>
         <span
           style={{
             fontSize: "11px",
-            color: theme.colors.textSecondary,
+            color: wsStatus === "connected" ? theme.colors.textSecondary : statusColor,
             fontWeight: 500,
             fontFamily: theme.typography.fontFamily,
           }}
         >
-          (Live Stream Feed)
+          {statusLabel}
         </span>
         <span
           style={{
@@ -259,6 +301,18 @@ function DetectedSignalsTable({
                       outline: isSelected
                         ? `1px solid ${theme.colors.primary}66`
                         : "none",
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleRowClick(carrier);
+
+                      const menuWidth = 180;
+                      const menuHeight = 50;
+                      const posX = e.clientX + menuWidth > window.innerWidth ? Math.max(10, window.innerWidth - menuWidth - 10) : e.clientX;
+                      const posY = e.clientY + menuHeight > window.innerHeight ? Math.max(10, window.innerHeight - menuHeight - 10) : e.clientY;
+
+                      setContextMenu({ x: posX, y: posY, carrier });
                     }}
                     onMouseEnter={(e) => {
                       if (!isSelected)
@@ -434,7 +488,69 @@ function DetectedSignalsTable({
           </tbody>
         </table>
       </div>
-    </Card >
+
+      {/* Right-click Context Menu */}
+      {contextMenu && createPortal(
+        <div
+          style={{
+            position: "fixed",
+            top: contextMenu.y,
+            left: contextMenu.x,
+            zIndex: 99999,
+            background: "#0f172a",
+            border: `1px solid ${theme.colors.border}`,
+            borderRadius: 8,
+            boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)",
+            padding: "4px",
+            minWidth: 160,
+          }}
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+        >
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              const carrier = contextMenu.carrier;
+              const targetId = carrier.StreamId ?? carrier.streamId ?? carrier.id;
+              if (targetId !== undefined && targetId !== null && onDeleteStream) {
+                onDeleteStream(targetId);
+              }
+              setContextMenu(null);
+            }}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              width: "100%",
+              padding: "8px 12px",
+              background: "transparent",
+              border: "none",
+              borderRadius: 6,
+              color: "#ef4444",
+              cursor: "pointer",
+              fontSize: "13px",
+              fontWeight: 500,
+              fontFamily: theme.typography.fontFamily,
+              textAlign: "left",
+              transition: "background 0.15s ease",
+            }}
+            onMouseEnter={(e) => {
+              (e.currentTarget as HTMLElement).style.background = "#ef44441a";
+            }}
+            onMouseLeave={(e) => {
+              (e.currentTarget as HTMLElement).style.background = "transparent";
+            }}
+          >
+            <Trash2 size={15} />
+            <span>Delete Stream</span>
+          </button>
+        </div>,
+        document.body
+      )}
+    </Card>
   );
 }
 

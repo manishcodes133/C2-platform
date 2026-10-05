@@ -39,7 +39,7 @@ class Settings(BaseSettings):
 
     ALGORITHM: str = "HS256"
 
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 2880
 
     ACCESS_TOKEN_COOKIE_NAME: str = "access_token"
     ACCESS_TOKEN_COOKIE_SAMESITE: str = "lax"

@@ -1,5 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, null, or_
+from sqlalchemy.orm.attributes import flag_modified
 from fastapi import HTTPException
 from datetime import datetime
 import random
@@ -505,7 +506,17 @@ async def create_crfs_event_alert(db: AsyncSession, event):
         ),
     )
 
-
+async def create_electric_fence_alert(db: AsyncSession, asset_id, asset_name: str, latitude: float | None, longitude: float | None):
+    return await create_module_alert(
+        db=db,
+        alert_name="Electric Fence Intrusion",
+        alert_type="ELECTRIC_FENCE",
+        severity="CRITICAL",
+        description=f"Intrusion detected on fence line | device={asset_name}",
+        latitude=latitude,
+        longitude=longitude,
+        asset_id=asset_id,
+    )
 
 async def simulate_alerts_batch(db: AsyncSession, count: int = 50):
     bounded_count = max(1, min(count, 200))
@@ -682,6 +693,25 @@ def create_triangulation_alert(triangulation: dict):
         lat = centroid["lat"]
         lon = centroid["lon"]
 
+        stations_raw = triangulation.get("stations", [])
+        stations_payload = [
+            {
+                "system_id": str(st.get("system_id") or st.get("id") or "").strip(),
+                "lat": float(st.get("lat")) if st.get("lat") is not None else None,
+                "lon": float(st.get("lon")) if st.get("lon") is not None else None,
+            }
+            for st in stations_raw
+            if (st.get("system_id") or st.get("id")) and st.get("lat") is not None and st.get("lon") is not None
+        ]
+        station_names = [st["system_id"] for st in stations_payload if st.get("system_id")]
+        station_chain = " ↔ ".join(station_names) if len(station_names) >= 2 else (station_names[0] if station_names else "")
+
+        import json
+        other_json = json.dumps({
+            "stations": stations_payload,
+            "stationChain": station_chain,
+        })
+
         query = text("""
             INSERT INTO alerts (
                 id,
@@ -691,7 +721,8 @@ def create_triangulation_alert(triangulation: dict):
                 location,
                 created_at,
                 alert_name,
-                alert_type
+                alert_type,
+                other
             )
             VALUES (
                 :id,
@@ -704,7 +735,8 @@ def create_triangulation_alert(triangulation: dict):
                 ),
                 NOW(),
                 :alert_name,
-                :alert_type
+                :alert_type,
+                CAST(:other AS jsonb)
             )
         """)
 
@@ -729,6 +761,8 @@ def create_triangulation_alert(triangulation: dict):
 
                 "alert_type":
                     "RF_GEOLOCATION",
+
+                "other": other_json,
             },
         )
 
@@ -955,12 +989,19 @@ async def create_df_intersection_alert(db: AsyncSession, payload):
     result = await db.execute(query)
     existing_alert = result.scalars().first()
 
+    df_distances = getattr(payload, "dfDistances", None)
+
     if existing_alert:
         existing_alert.last_seen = now_utc
         existing_alert.updated_at = now_utc
         if getattr(payload, "confidence", None) is not None:
             existing_alert.confidence = payload.confidence
         existing_alert.occurrence_count = (existing_alert.occurrence_count or 1) + 1
+        if df_distances:
+            current_other = dict(existing_alert.other) if existing_alert.other and isinstance(existing_alert.other, dict) else {}
+            current_other["dfDistances"] = df_distances
+            existing_alert.other = current_other
+            flag_modified(existing_alert, "other")
         await db.commit()
         await db.refresh(existing_alert)
         alert_data = await get_alert_by_id(db, existing_alert.id)
@@ -976,6 +1017,10 @@ async def create_df_intersection_alert(db: AsyncSession, payload):
         or f"DF Intersection at Lat: {payload.lat:.6f}, Lon: {payload.lon:.6f} between {payload.df1 or 'DF 1'} & {payload.df2 or 'DF 2'}"
     )
 
+    other_payload = dict(getattr(payload, "other", None) or {})
+    if df_distances:
+        other_payload["dfDistances"] = df_distances
+
     new_alert = Alert(
         id=new_id,
         alert_name="DF INTERSECTION",
@@ -989,6 +1034,7 @@ async def create_df_intersection_alert(db: AsyncSession, payload):
         last_seen=now_utc,
         confidence=getattr(payload, "confidence", 1.0) or 1.0,
         occurrence_count=1,
+        other=other_payload if other_payload else None,
     )
     db.add(new_alert)
     await db.commit()

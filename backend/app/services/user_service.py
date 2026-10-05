@@ -84,6 +84,7 @@ async def update_user(user_id, data, db: AsyncSession):
 
     user.username = username
     user.email = email
+    user.is_active = data.is_active
     user.is_mobile_user = data.is_mobile_user
     user.imei_number = data.imei_number if data.is_mobile_user else None
 

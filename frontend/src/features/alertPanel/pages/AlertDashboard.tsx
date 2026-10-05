@@ -12,8 +12,8 @@ import RightPanel from "../components/RightPanel";
 import MetricsBar from "../components/MetricsBar";
 import { Alert } from "../types/alert.types";
 import SOCMapView from "../components/SOCMapView";
-import AlertOverviewDashboard from "../pages/AlertOverviewDashboard";
 import DfIntersectionNotificationPopup from "../components/DfIntersectionNotificationPopup";
+import AlertOverviewDashboard from "./AlertOverviewDashboard";
 
 /* ================= UI THEME ================= */
 
@@ -44,7 +44,7 @@ export default function AlertDashboard() {
   const ui = getUI(isDark);
 
   const alerts = useAlertStore((s) => s.alerts) || [];
-  const [activeTab, setActiveTab] = useState<"sop" | "map">(
+  const [activeTab, setActiveTab] = useState<"dashboard" | "sop" | "map">(
     "sop",
   );
 
@@ -306,16 +306,16 @@ export default function AlertDashboard() {
         {/* CONTENT */}
         <div style={{ flex: 1, overflow: "hidden", minHeight: 0, minWidth: 0 }}>
           <DfIntersectionNotificationPopup />
-         
+          {activeTab === "dashboard" ? (
             <AlertOverviewDashboard />
-          activeTab === "sop" ? (
+          ) : activeTab === "sop" ? (
             <div
               style={{
                 height: "100%",
                 minHeight: 0,
                 padding: "0 16px 16px 16px",
                 display: "grid",
-                gridTemplateColumns: "360px minmax(0, 1fr) 340px",
+                gridTemplateColumns: "450px minmax(0, 1fr) 340px",
                 gap: 16,
                 background: "transparent",
                 boxSizing: "border-box",
@@ -334,8 +334,8 @@ export default function AlertDashboard() {
             </div>
           ) : (
             <SOCMapView alerts={alerts} />
-          )
-          
+          )}
+
         </div>
       </main>
     </div>
