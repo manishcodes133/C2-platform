@@ -246,7 +246,7 @@ async def _bootstrap_admin_user(conn: AsyncConnection) -> None:
             """
             SELECT id
             FROM users
-            WHERE username = :username OR email = :email
+            WHERE lower(username) = lower(:username) OR lower(email) = lower(:email)
             LIMIT 1
             """
         ),
@@ -258,8 +258,8 @@ async def _bootstrap_admin_user(conn: AsyncConnection) -> None:
     await conn.execute(
         text(
             """
-            INSERT INTO users (id, username, email, hashed_password, role_id)
-            VALUES (:id, :username, :email, :hashed_password, :role_id)
+            INSERT INTO users (id, username, email, hashed_password, is_active, role_id)
+            VALUES (:id, :username, :email, :hashed_password, true, :role_id)
             """
         ),
         {
@@ -304,7 +304,7 @@ async def _bootstrap_operator_user(conn: AsyncConnection) -> None:
             """
             SELECT id
             FROM users
-            WHERE username = :username OR email = :email
+            WHERE lower(username) = lower(:username) OR lower(email) = lower(:email)
             LIMIT 1
             """
         ),
@@ -316,8 +316,8 @@ async def _bootstrap_operator_user(conn: AsyncConnection) -> None:
     await conn.execute(
         text(
             """
-            INSERT INTO users (id, username, email, hashed_password, role_id)
-            VALUES (:id, :username, :email, :hashed_password, :role_id)
+            INSERT INTO users (id, username, email, hashed_password, is_active, role_id)
+            VALUES (:id, :username, :email, :hashed_password, true, :role_id)
             """
         ),
         {

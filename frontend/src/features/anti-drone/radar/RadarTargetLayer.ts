@@ -58,7 +58,6 @@ export function drawRadarTargets(
     //   }
     // }
 
-    console.log("[RADAR TRAIL]", t.id, "trail points:", t.trail.length, "maxRange:", cfg.maxRangeKm, "first point:", t.trail[0], "last point:", t.trail[t.trail.length-1]);
     if (t.trail.length > 1) {
       const n = t.trail.length;
       ctx.save();
@@ -66,10 +65,9 @@ export function drawRadarTargets(
       for (let i = 1; i < n; i++) {
         const [az0, d0] = t.trail[i - 1];
         const [az1, d1] = t.trail[i];
-        const [x0, y0] = polarToXY(cx, cy, R, az0, Math.min(d0 / cfg.maxRangeKm, 0.97));
-        const [x1, y1] = polarToXY(cx, cy, R, az1, Math.min(d1 / cfg.maxRangeKm, 0.97));
+        const [x0, y0] = polarToXY(cx, cy, R, az0, Math.min(d0 / maxRange, 0.97));
+        const [x1, y1] = polarToXY(cx, cy, R, az1, Math.min(d1 / maxRange, 0.97));
         const alpha = (i / n) * 0.9;
-        console.log("[TRAIL XY]", t.id, i, "from", x0, y0, "to", x1, y1);
         ctx.beginPath();
         ctx.moveTo(x0, y0);
         ctx.lineTo(x1, y1);

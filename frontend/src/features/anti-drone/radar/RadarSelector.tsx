@@ -14,9 +14,13 @@ const C = {
 };
 
 const STATUS_COLOR: Record<string, string> = {
-  LIVE:    "#00FF9C",
-  OFFLINE: "#FF3B3B",
-  STANDBY: "#FFD700",
+  LIVE:         "#00FF9C",
+  CONNECTED:    "#00FF9C",
+  LISTENING:    "#00E5FF",
+  STANDBY:      "#FFD700",
+  OFFLINE:      "#FF3B3B",
+  DISCONNECTED: "#FF3B3B",
+  CONNECTING:   "#00E5FF",
 };
 
 interface Props {
@@ -66,6 +70,7 @@ export default function RadarSelector({
         {radars.map((r) => {
           const isSelected = selectedIds.has(r.id);
           const isOffline  = r.status === "OFFLINE";
+          const statusBadgeColor = STATUS_COLOR[r.status] ?? STATUS_COLOR.STANDBY;
           return (
             <div
               key={r.id}
@@ -90,10 +95,17 @@ export default function RadarSelector({
                 {isSelected && <span style={{ fontSize: 9, color: "#061726", fontWeight: 900, lineHeight: 1 }}>✓</span>}
               </div>
 
-              {/* Name */}
-              <span style={{ fontSize: 10, color: isSelected ? r.color : C.muted, fontWeight: isSelected ? 700 : 400, flex: 1 }}>
-                {r.name}
-              </span>
+              {/* Name and Port */}
+              <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 }}>
+                <span style={{ fontSize: 10, color: isSelected ? r.color : C.muted, fontWeight: isSelected ? 700 : 400, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {r.name}
+                </span>
+                {r.port && (
+                  <span style={{ fontSize: 8, color: C.muted, fontFamily: "monospace", opacity: 0.8 }}>
+                    Port {r.port}
+                  </span>
+                )}
+              </div>
 
               {/* Target count */}
               {radarData && (
@@ -105,9 +117,9 @@ export default function RadarSelector({
               {/* Status badge */}
               <span style={{
                 fontSize: 7, fontWeight: 700, letterSpacing: "0.5px",
-                color: STATUS_COLOR[r.status],
-                background: STATUS_COLOR[r.status] + "18",
-                border: `1px solid ${STATUS_COLOR[r.status]}40`,
+                color: statusBadgeColor,
+                background: statusBadgeColor + "18",
+                border: `1px solid ${statusBadgeColor}40`,
                 padding: "1px 5px", borderRadius: 3,
               }}>{r.status}</span>
             </div>

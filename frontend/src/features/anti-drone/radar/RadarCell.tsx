@@ -32,6 +32,14 @@ interface RadarCellProps {
   radarName: string;
   radarColor: string;
   radarStatus: RadarStatus;
+  connectionStatus?: string;
+  ipAddress?: string;
+  port?: number;
+  circleRangeKm?: number;
+  bearingDeg?: number;
+  fovDeg?: number;
+  radarLat?: number;
+  radarLon?: number;
   targets: DroneTarget[];
   lockedTarget: string | null;
   onLock: (id: string) => void;
@@ -54,15 +62,17 @@ function toScopeTarget(
   t: DroneTarget,
   maxRangeKm: number,
   trailHistory: [number, number, number][],
+  baseLat: number = BASE_LAT,
+  baseLon: number = BASE_LON,
 ): ScopeTarget {
-  const dLat = t.lat - BASE_LAT;
-  const dLon = t.lon - BASE_LON;
+  const dLat = t.lat - baseLat;
+  const dLon = t.lon - baseLon;
   const azRad = Math.atan2(dLon, dLat);
   const azDeg = ((azRad * 180 / Math.PI) + 360) % 360;
 
   const trail: [number, number][] = trailHistory.map(([lat, lon]) => {
-    const dlat = lat - BASE_LAT;
-    const dlon = lon - BASE_LON;
+    const dlat = lat - baseLat;
+    const dlon = lon - baseLon;
     const az = ((Math.atan2(dlon, dlat) * 180 / Math.PI) + 360) % 360;
     const dist = Math.sqrt(dlat ** 2 + dlon ** 2) * 111.32;
     return [az, dist];
@@ -91,6 +101,14 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
     radarName,
     radarColor,
     radarStatus,
+    connectionStatus,
+    ipAddress,
+    port,
+    circleRangeKm,
+    bearingDeg,
+    fovDeg,
+    radarLat,
+    radarLon,
     targets,
     lockedTarget,
     onLock,
@@ -108,9 +126,17 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
   const lastTsRef = useRef<number | null>(null);
   const targetsRef = useRef<ScopeTarget[]>([]);
   const trailHistoryRef = useRef<Record<string, [number, number, number][]>>({});
+  const [canvasSide, setCanvasSide] = useState<number>(220);
+  const [showDebug, setShowDebug] = useState<boolean>(false);
+  const effectiveRangeKm = Math.max(0.1, Number(circleRangeKm ?? rangeKm ?? 5.0));
+  const isInvalidRange = Boolean(circleRangeKm !== undefined && circleRangeKm <= 0);
+  const rings = useMemo(() => {
+    return [0.25, 0.5, 0.75, 1.0].map((f) => Number((effectiveRangeKm * f).toFixed(1)));
+  }, [effectiveRangeKm]);
+
   const cfgRef = useRef<ScopeConfig>({
-    maxRangeKm: rangeKm,
-    rings: RANGE_OPTIONS.filter((r) => r <= rangeKm),
+    maxRangeKm: effectiveRangeKm,
+    rings,
     sweepDeg: 0,
     isDark,
     lockedId: lockedTarget,
@@ -119,14 +145,14 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
     showTracks: display.tracks,
     showWeather: display.weather,
     accentColor: radarColor,
+    bearingDeg,
+    fovDeg,
   });
-
-  const [canvasSize, setCanvasSize] = useState({ w: 200, h: 200 });
 
   useEffect(() => {
     cfgRef.current = {
-      maxRangeKm: rangeKm,
-      rings: RANGE_OPTIONS.filter((r) => r <= rangeKm),
+      maxRangeKm: effectiveRangeKm,
+      rings,
       sweepDeg: sweepRef.current,
       isDark,
       lockedId: lockedTarget,
@@ -135,15 +161,16 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
       showTracks: display.tracks,
       showWeather: display.weather,
       accentColor: radarColor,
+      bearingDeg,
+      fovDeg,
     };
-  }, [rangeKm, isDark, lockedTarget, display, radarColor]);
+  }, [effectiveRangeKm, rings, isDark, lockedTarget, display, radarColor, bearingDeg, fovDeg]);
 
   useEffect(() => {
     const TRAIL_WINDOW_MS = 180000;
     const now = Date.now();
     const history = trailHistoryRef.current;
     const seenIds = new Set<string>();
-    console.log("[TRAIL DEBUG]", radarId, "targets received:", targets.length, targets[0]?.id, targets[0]?.lat, targets[0]?.lon);
 
     targetsRef.current = targets.map((t) => {
       seenIds.add(t.id);
@@ -153,27 +180,30 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
         history[t.id] = [...hist, [t.lat, t.lon, now]].slice(-600);
       }
       const recent = (history[t.id] ?? []).filter(([, , ts]) => now - ts <= TRAIL_WINDOW_MS);
-      console.log("[TRAIL DEBUG]", t.id, "history points:", (history[t.id] ?? []).length, "recent:", recent.length);
-      return toScopeTarget(t, rangeKm, recent);
+      return toScopeTarget(t, rangeKm, recent, radarLat, radarLon);
     });
 
     Object.keys(history).forEach((id) => {
       if (!seenIds.has(id)) delete history[id];
     });
-  }, [targets, rangeKm]);
+  }, [targets, rangeKm, radarLat, radarLon]);
 
   useEffect(() => {
     const wrap = wrapRef.current;
     if (!wrap) return;
 
-    const ro = new ResizeObserver(() => {
-      const s = Math.min(wrap.clientWidth, wrap.clientHeight);
-      if (s > 0) setCanvasSize({ w: s, h: s });
-    });
+    const measure = () => {
+      const w = wrap.clientWidth;
+      const h = wrap.clientHeight;
+      if (w > 0 && h > 0) {
+        const side = Math.max(100, Math.floor(Math.min(w - 8, h - 8)));
+        setCanvasSide((prev) => (Math.abs(prev - side) > 1 ? side : prev));
+      }
+    };
 
+    const ro = new ResizeObserver(measure);
     ro.observe(wrap);
-    const s = Math.min(wrap.clientWidth, wrap.clientHeight);
-    if (s > 0) setCanvasSize({ w: s, h: s });
+    measure();
 
     return () => ro.disconnect();
   }, []);
@@ -190,9 +220,25 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
       sweepRef.current = (sweepRef.current + SWEEP_DEG_PER_MS * dt) % 360;
       cfgRef.current.sweepDeg = sweepRef.current;
 
+      const dpr = typeof window !== "undefined" ? (window.devicePixelRatio || 1) : 1;
+      const targetW = Math.round(canvasSide * dpr);
+      const targetH = Math.round(canvasSide * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+
       const ctx = canvas.getContext("2d");
       if (ctx) {
-        drawRadarScope(ctx, canvas.width, canvas.height, targetsRef.current, cfgRef.current);
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        try {
+          drawRadarScope(ctx, canvasSide, canvasSide, targetsRef.current, cfgRef.current);
+        } catch (err) {
+          console.error(`[RADAR_RENDER_ERROR] Radar ${radarId} failed to render:`, err);
+        } finally {
+          ctx.restore();
+        }
       }
 
       rafRef.current = requestAnimationFrame(loop);
@@ -202,7 +248,7 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
-  }, []);
+  }, [canvasSide, radarId]);
 
   const handleCanvasClick = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -210,10 +256,12 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
       if (!canvas) return;
 
       const rect = canvas.getBoundingClientRect();
-      const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
-      const my = (e.clientY - rect.top) * (canvas.height / rect.height);
-      const cx = canvas.width / 2;
-      const cy = canvas.height / 2;
+      const scaleX = canvasSide / (rect.width || 1);
+      const scaleY = canvasSide / (rect.height || 1);
+      const mx = (e.clientX - rect.left) * scaleX;
+      const my = (e.clientY - rect.top) * scaleY;
+      const cx = canvasSide / 2;
+      const cy = canvasSide / 2;
       const R = Math.min(cx, cy) - 18;
 
       let closest: string | null = null;
@@ -234,7 +282,7 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
 
       if (closest) onLock(closest);
     },
-    [onLock],
+    [canvasSide, onLock],
   );
 
   const stats = useMemo(
@@ -245,7 +293,8 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
     [targets],
   );
 
-  const statusColor = STATUS_COLOR[radarStatus] ?? C.muted;
+  const effectiveStatus = (connectionStatus || radarStatus || "DISCONNECTED").toUpperCase();
+  const statusColor = STATUS_COLOR[effectiveStatus] ?? STATUS_COLOR[radarStatus] ?? C.muted;
   const displayName = radarName.toUpperCase();
 
   return (
@@ -315,38 +364,76 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
             </span>
           </div>
 
-          <span
-            style={{
-              fontSize: 9,
-              fontWeight: 700,
-              color: statusColor,
-              letterSpacing: "0.6px",
-              fontFamily: "monospace",
-            }}
-          >
-            {radarStatus}
-          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <button
+              onClick={() => setShowDebug((v) => !v)}
+              title="Toggle Diagnostic Debug Overlay"
+              style={{
+                fontSize: 8,
+                fontFamily: "monospace",
+                fontWeight: 700,
+                padding: "1px 5px",
+                borderRadius: 3,
+                border: `1px solid ${showDebug ? radarColor : `${radarColor}40`}`,
+                background: showDebug ? `${radarColor}25` : "transparent",
+                color: showDebug ? radarColor : C.muted,
+                cursor: "pointer",
+              }}
+            >
+              DBG
+            </button>
+            <span
+              style={{
+                fontSize: 9,
+                fontWeight: 700,
+                color: statusColor,
+                letterSpacing: "0.6px",
+                fontFamily: "monospace",
+                background: `${statusColor}18`,
+                border: `1px solid ${statusColor}40`,
+                padding: "1px 6px",
+                borderRadius: 3,
+              }}
+            >
+              {effectiveStatus}
+            </span>
+          </div>
         </div>
 
         <div
           style={{
             display: "flex",
             flexWrap: "wrap",
-            gap: 12,
+            gap: 10,
             fontSize: 9,
             fontFamily: "monospace",
             color: C.muted,
           }}
         >
+          {ipAddress && (
+            <span>
+              TCP: <span style={{ color: C.text }}>{ipAddress}:{port ?? "N/A"}</span>
+            </span>
+          )}
           <span>
             Targets: <span style={{ color: radarColor, fontWeight: 700 }}>{stats.total}</span>
           </span>
           <span>
-            Range: <span style={{ color: C.text }}>{rangeKm}km</span>
+            Range: <span style={{ color: radarColor, fontWeight: 700 }}>{effectiveRangeKm.toFixed(1)}km</span>
           </span>
+          {bearingDeg !== undefined && fovDeg !== undefined && (
+            <span>
+              FOV: <span style={{ color: C.text }}>{bearingDeg}°/{fovDeg}°</span>
+            </span>
+          )}
           {stats.critical > 0 && (
             <span style={{ color: "#ef4444", fontWeight: 700 }}>
               CRIT: {stats.critical}
+            </span>
+          )}
+          {isInvalidRange && (
+            <span style={{ color: "#ef4444", fontWeight: 700 }}>
+              [INVALID RANGE]
             </span>
           )}
         </div>
@@ -357,6 +444,7 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
         style={{
           flex: 1,
           display: "flex",
+          position: "relative",
           alignItems: "center",
           justifyContent: "center",
           minHeight: 0,
@@ -366,21 +454,43 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
       >
         <canvas
           ref={canvasRef}
-          width={canvasSize.w}
-          height={canvasSize.h}
           onClick={handleCanvasClick}
           style={{
-            width: "100%",
-            height: "100%",
-            maxWidth: "100%",
-            maxHeight: "100%",
-            aspectRatio: "1",
+            width: `${canvasSide}px`,
+            height: `${canvasSide}px`,
             cursor: "crosshair",
             display: "block",
             borderRadius: "50%",
             border: `1px solid ${radarColor}30`,
+            boxShadow: `0 0 16px ${radarColor}15`,
+            flexShrink: 0,
           }}
         />
+
+        {showDebug && (
+          <div
+            style={{
+              position: "absolute",
+              top: 6,
+              left: 6,
+              background: "rgba(5, 15, 25, 0.88)",
+              border: `1px solid ${radarColor}80`,
+              borderRadius: 4,
+              padding: "4px 8px",
+              fontSize: 9,
+              fontFamily: "monospace",
+              color: radarColor,
+              pointerEvents: "none",
+              zIndex: 10,
+              lineHeight: 1.4,
+            }}
+          >
+            <div>SCOPE: {canvasSide}×{canvasSide}px (DPR: {typeof window !== "undefined" ? window.devicePixelRatio : 1})</div>
+            <div>RANGE: {effectiveRangeKm.toFixed(1)}km | FOV: {fovDeg ?? 360}° | BRG: {bearingDeg ?? 0}°</div>
+            <div>TARGETS: {targets.length} active</div>
+            <div>STATUS: {effectiveStatus}</div>
+          </div>
+        )}
       </div>
     </div>
   );

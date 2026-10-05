@@ -3,7 +3,8 @@
   display: grid;
   flex: 1;
   gap: 12px;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
   padding: 12px;
   min-height: 0;
   background: var(--ad-panel);
@@ -32,14 +33,31 @@
   grid-template-rows: 1fr 1fr;
 }
 
+.ad-radar-grid--5 {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: repeat(3, minmax(240px, 1fr));
+}
+
+.ad-radar-grid--6 {
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(2, minmax(240px, 1fr));
+}
+
 .ad-radar-cell {
-  min-height: 0;
+  min-height: 240px;
   min-width: 0;
   transition: opacity 0.25s ease, transform 0.3s ease;
   animation: adRadarCellIn 0.35s ease-out;
 }
 
 .ad-radar-cell--span-bottom {
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: calc(50% - 6px);
+  max-width: 100%;
+}
+
+.ad-radar-cell--span-5 {
   grid-column: 1 / -1;
   justify-self: center;
   width: calc(50% - 6px);
@@ -59,16 +77,16 @@
 
 @media (max-width: 1200px) {
   .ad-radar-grid--2,
-  .ad-radar-grid--4 {
+  .ad-radar-grid--3,
+  .ad-radar-grid--4,
+  .ad-radar-grid--5,
+  .ad-radar-grid--6 {
     grid-template-columns: 1fr;
-    grid-template-rows: repeat(auto-fit, minmax(200px, 1fr));
+    grid-template-rows: repeat(auto-fit, minmax(220px, 1fr));
   }
 
-  .ad-radar-grid--3 {
-    grid-template-columns: 1fr;
-  }
-
-  .ad-radar-cell--span-bottom {
+  .ad-radar-cell--span-bottom,
+  .ad-radar-cell--span-5 {
     width: 100%;
     grid-column: auto;
   }

@@ -5,6 +5,7 @@
 import { drawRadarTargets } from "./RadarTargetLayer";
 import {
   drawAzimuthGrid,
+  drawFovSector,
   drawRadarBackground,
   drawRadarChrome,
   drawRangeRings,
@@ -25,6 +26,7 @@ export function drawRadarScope(
 ): void {
   const layer = drawRadarBackground(ctx, W, H, cfg);
 
+  drawFovSector(ctx, layer, cfg);
   drawSweepTrail(ctx, layer, cfg.sweepDeg);
   drawRangeRings(ctx, layer, cfg);
   drawAzimuthGrid(ctx, layer, cfg);

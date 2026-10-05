@@ -11,7 +11,8 @@
  *   ✓ Integration with jammer telemetry
  */
 
-import { useCallback, useState, useMemo } from "react";
+import { useCallback, useState, useMemo, useEffect } from "react";
+import { getAssets } from "../../../api/assets";
 
 export type JammerRadarStatus = "LIVE" | "OFFLINE" | "STANDBY" | "CONNECTING";
 
@@ -33,18 +34,58 @@ export const JAMMER_RADAR_COLORS: Record<string, string> = {
   RADAR_4: "#00FF9C",  // green  — Delta
 };
 
-// Default radar registry
-const DEFAULT_JAMMER_RADARS: JammerRadarNode[] = [
-  { id: "RADAR_1", name: "Radar Alpha",   status: "STANDBY", color: JAMMER_RADAR_COLORS.RADAR_1, port: 9100 },
-  { id: "RADAR_2", name: "Radar Bravo",   status: "STANDBY", color: JAMMER_RADAR_COLORS.RADAR_2, port: 9101 },
-  { id: "RADAR_3", name: "Radar Charlie", status: "STANDBY", color: JAMMER_RADAR_COLORS.RADAR_3, port: 9102 },
-  { id: "RADAR_4", name: "Radar Delta",   status: "STANDBY", color: JAMMER_RADAR_COLORS.RADAR_4, port: 9103 },
-];
+const PALETTE = ["#00E5FF", "#FFD700", "#FF3B3B", "#00FF9C", "#B388FF", "#FF9100"];
 
 export function useJammerMultiRadar() {
-  const [radars, setRadars] = useState<JammerRadarNode[]>(DEFAULT_JAMMER_RADARS);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set(["RADAR_1"]));
+  const [radars, setRadars] = useState<JammerRadarNode[]>([]);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selMode, setSelMode] = useState<JammerSelectionMode>("SINGLE");
+
+  // Load dynamic radar assets from DB
+  useEffect(() => {
+    let cancelled = false;
+    const fetchRadarAssets = async () => {
+      try {
+        const res = await getAssets();
+        if (cancelled) return;
+        const radarAssets = res.data.filter(
+          (a) => (a.type ?? "").toUpperCase() === "RADAR" && a.status !== "DELETED"
+        );
+        if (radarAssets.length > 0) {
+          setRadars((prev) => {
+            return radarAssets.map((asset, index) => {
+              const prevNode = prev.find((p) => p.id === asset.id || p.name === asset.name);
+              const color = PALETTE[index % PALETTE.length];
+              JAMMER_RADAR_COLORS[asset.id] = color;
+              JAMMER_RADAR_COLORS[asset.name] = color;
+              return {
+                id: asset.id,
+                name: asset.name,
+                status: prevNode?.status ?? (asset.status === "ACTIVE" ? "STANDBY" : "OFFLINE"),
+                color,
+                port: asset.tcp_port ?? 0,
+              };
+            });
+          });
+          setSelectedIds((prev) => {
+            if (prev.size === 0 && radarAssets.length > 0) {
+              return new Set([radarAssets[0].id]);
+            }
+            return prev;
+          });
+        }
+      } catch {
+        // Fallback: keep existing state if fetch fails
+      }
+    };
+
+    fetchRadarAssets();
+    const interval = setInterval(fetchRadarAssets, 10000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, []);
 
   // Toggle radar selection
   const toggleRadar = useCallback((id: string) => {
@@ -61,35 +102,38 @@ export function useJammerMultiRadar() {
         }
         if (next.size === 0) next.add(id); // always keep at least one
       }
-      console.log("[JAMMER MULTI-RADAR] Selected:", [...next]);
       return next;
     });
   }, [selMode]);
 
   // Select all radars
   const selectAll = useCallback(() => {
-    setSelectedIds(new Set(DEFAULT_JAMMER_RADARS.map((r) => r.id)));
+    setSelectedIds(new Set(radars.map((r) => r.id)));
     setSelMode("ALL");
-  }, []);
+  }, [radars]);
 
   // Clear all except first
   const clearAll = useCallback(() => {
-    setSelectedIds(new Set([DEFAULT_JAMMER_RADARS[0].id]));
+    if (radars.length > 0) {
+      setSelectedIds(new Set([radars[0].id]));
+    } else {
+      setSelectedIds(new Set());
+    }
     setSelMode("SINGLE");
-  }, []);
+  }, [radars]);
 
   // Set selection mode
   const setMode = useCallback((m: JammerSelectionMode) => {
     setSelMode(m);
     if (m === "ALL") {
-      setSelectedIds(new Set(DEFAULT_JAMMER_RADARS.map((r) => r.id)));
+      setSelectedIds(new Set(radars.map((r) => r.id)));
     } else if (m === "SINGLE") {
       setSelectedIds((prev) => {
-        const first = [...prev][0] ?? DEFAULT_JAMMER_RADARS[0].id;
-        return new Set([first]);
+        const first = [...prev][0] ?? (radars[0]?.id || "");
+        return first ? new Set([first]) : new Set();
       });
     }
-  }, []);
+  }, [radars]);
 
   // Update radar status (called from telemetry updates)
   const updateRadarStatus = useCallback((radarId: string, status: JammerRadarStatus) => {

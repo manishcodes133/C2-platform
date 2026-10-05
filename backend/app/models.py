@@ -101,12 +101,20 @@ class Asset(Base):
 
     device_code = Column(String, nullable=True, index=True)
 
+    # Radar TCP Ingestion
+    tcp_port = Column(Integer, nullable=True, index=True)
+    circle_range_km = Column(Float, nullable=True)
+    connection_status = Column(String, nullable=True, default="DISCONNECTED")
+    health_status = Column(String, nullable=True, default="HEALTHY")
+    last_seen_at = Column(TIMESTAMP(timezone=True), nullable=True)
+
     location = Column(Geography("POINT", srid=4326))
     height_m = Column(Float)
     range_m = Column(Float)
     bearing_deg = Column(Float)
     fov_deg = Column(Float)
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
     alerts = relationship("Alert", back_populates="asset")
     jammer_profile = relationship("JammerProfile", back_populates="asset", uselist=False)
     direction_finder_profile = relationship("DirectionFinderProfile", back_populates="asset", uselist=False)

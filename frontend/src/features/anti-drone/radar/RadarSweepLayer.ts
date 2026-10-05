@@ -256,3 +256,75 @@ export function drawRadarChrome(
   ctx.textAlign = "center";
   ctx.fillText("N", cx, cy - R - 5);
 }
+
+/** Directional FOV sector visualization: active coverage wedge, radials, and bearing axis */
+export function drawFovSector(
+  ctx: CanvasRenderingContext2D,
+  layer: SweepLayerContext,
+  cfg: ScopeConfig,
+): void {
+  const fov = cfg.fovDeg;
+  if (fov === undefined || fov <= 0 || fov >= 360) return;
+
+  const { cx, cy, R, dark, accent } = layer;
+  const safeR = safeRadius(R);
+  if (safeR <= 0) return;
+
+  const bearing = ((cfg.bearingDeg ?? 0) % 360 + 360) % 360;
+  const halfFov = fov / 2;
+  const startDeg = (bearing - halfFov + 360) % 360;
+  const endDeg = (bearing + halfFov + 360) % 360;
+
+  const startRad = azToCanvas(startDeg);
+  const endRad = azToCanvas(endDeg);
+  const bearingRad = azToCanvas(bearing);
+
+  ctx.save();
+
+  // 1. Subtle highlight for active sector
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.arc(cx, cy, safeR, startRad, endRad, false);
+  ctx.closePath();
+  ctx.fillStyle = dark ? `${accent}0e` : "rgba(0,100,200,0.06)";
+  ctx.fill();
+
+  // 2. Boundary radials
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + safeR * Math.cos(startRad), cy + safeR * Math.sin(startRad));
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + safeR * Math.cos(endRad), cy + safeR * Math.sin(endRad));
+  ctx.strokeStyle = dark ? `${accent}70` : "rgba(0,100,200,0.6)";
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // 3. Outer sector arc
+  ctx.beginPath();
+  ctx.arc(cx, cy, safeR, startRad, endRad, false);
+  ctx.strokeStyle = dark ? `${accent}cc` : "rgba(0,100,200,0.85)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // 4. Centerline bearing axis (dashed)
+  ctx.beginPath();
+  ctx.setLineDash([3, 3]);
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + safeR * Math.cos(bearingRad), cy + safeR * Math.sin(bearingRad));
+  ctx.strokeStyle = dark ? `${accent}50` : "rgba(0,100,200,0.4)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // 5. Bearing & FOV label
+  ctx.setLineDash([]);
+  const labelDist = Math.max(15, safeR * 0.4);
+  const lx = cx + labelDist * Math.cos(bearingRad);
+  const ly = cy + labelDist * Math.sin(bearingRad);
+  ctx.fillStyle = dark ? `${accent}99` : "rgba(0,80,160,0.8)";
+  ctx.font = "8px monospace";
+  ctx.textAlign = "center";
+  ctx.fillText(`${bearing.toFixed(0)}° / ${fov.toFixed(0)}°`, lx, ly);
+
+  ctx.restore();
+}
+

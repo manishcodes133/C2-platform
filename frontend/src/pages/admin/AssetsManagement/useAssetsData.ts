@@ -284,18 +284,22 @@ export function useAssetsData() {
       longitude: Number(commonFields.longitude),
       height_m: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.heightM) : undefined,
       range_m: isSignalAnalyzerSelected || isElectricFenceSelected || isPidsSelected || isVehicleSelected ? undefined : kmInputToMeters(commonFields.rangeM),
+      circle_range_km: isRadarSelected ? Number(commonFields.rangeM) : undefined,
       bearing_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.bearingDeg) : undefined,
       fov_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.fovDeg) : undefined,
+      tcp_port: isRadarSelected && assetSpecificPayload.radarTcpPort ? Number(assetSpecificPayload.radarTcpPort) : undefined,
       // ============================================================
-      // SIGNAL ANALYZER — Asset Configuration
+      // SIGNAL ANALYZER / RADAR — Asset Configuration
       // ============================================================
       signal_source: undefined,
       frequency: undefined,
-      ip_address: isSignalAnalyzerSelected
-        ? assetSpecificPayload.ipAddress
-        : isPidsSelected
-          ? assetSpecificPayload.pidsIpAddress
-          : undefined,
+      ip_address: isRadarSelected
+        ? assetSpecificPayload.radarIpAddress?.trim() || undefined
+        : isSignalAnalyzerSelected
+          ? assetSpecificPayload.ipAddress
+          : isPidsSelected
+            ? assetSpecificPayload.pidsIpAddress
+            : undefined,
       port: isSignalAnalyzerSelected
         ? Number(assetSpecificPayload.port)
         : isPidsSelected
@@ -533,16 +537,20 @@ export function useAssetsData() {
       longitude: Number(commonFields.editingLongitude),
       height_m: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.editingHeightM) : undefined,
       range_m: isSignalAnalyzerSelected || isPidsSelected || isElectricFenceSelected ? undefined : kmInputToMeters(commonFields.editingRangeM),
+      circle_range_km: isRadarSelected ? Number(commonFields.editingRangeM) : undefined,
       bearing_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.editingBearingDeg) : undefined,
       fov_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.editingFovDeg) : undefined,
+      tcp_port: isRadarSelected && assetSpecificPayload.editingRadarTcpPort ? Number(assetSpecificPayload.editingRadarTcpPort) : undefined,
       // ============================================================
-      // SIGNAL ANALYZER — Update Configuration
+      // SIGNAL ANALYZER / RADAR — Update Configuration
       // ============================================================
-      ip_address: isSignalAnalyzerSelected
-        ? assetSpecificPayload.ipAddress
-        : isPidsSelected
-          ? assetSpecificPayload.editingPidsIpAddress
-          : undefined,
+      ip_address: isRadarSelected
+        ? assetSpecificPayload.editingRadarIpAddress?.trim() || undefined
+        : isSignalAnalyzerSelected
+          ? assetSpecificPayload.ipAddress
+          : isPidsSelected
+            ? assetSpecificPayload.editingPidsIpAddress
+            : undefined,
       port: isSignalAnalyzerSelected
         ? (assetSpecificPayload.port ? Number(assetSpecificPayload.port) : undefined)
         : isPidsSelected

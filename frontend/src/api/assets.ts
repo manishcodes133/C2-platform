@@ -10,6 +10,7 @@ export type AssetRecord = {
   longitude: number;
   height_m?: number | null;
   range_m?: number | null;
+  circle_range_km?: number | null;
   bearing_deg?: number | null;
   fov_deg?: number | null;
   df_radius_m?: number | null;
@@ -18,7 +19,12 @@ export type AssetRecord = {
   ip_address?: string | null;
   port?: number | null;
   operator_id?: number | null;
+  tcp_port?: number | null;
+  connection_status?: string | null;
+  health_status?: string | null;
+  last_seen_at?: string | null;
   created_at?: string | null;
+  updated_at?: string | null;
 };
 
 
@@ -30,10 +36,12 @@ export type AssetUpsertRequest = {
   longitude: number;
   height_m?: number;
   range_m?: number;
+  circle_range_km?: number;
   bearing_deg?: number;
   fov_deg?: number;
+  tcp_port?: number | null;
 
-  // Signal Analyzer specific fields
+  // Signal Analyzer / Radar specific fields
   signal_source?: string | null;
   frequency?: number | null;
   ip_address?: string | null;
@@ -71,6 +79,7 @@ export const getAssets = (options?: { excludeUnselectedCameras?: boolean }) =>
   api.get<AssetRecord[]>("/assets", {
     params: options?.excludeUnselectedCameras ? { exclude_unselected_cameras: true } : undefined,
   });
+export const getAsset = (assetId: string) => api.get<AssetRecord>(`/assets/${assetId}`);
 export const createAsset = (data: AssetUpsertRequest) => api.post<AssetRecord>("/assets", data);
 export const updateAsset = (assetId: string, data: AssetUpsertRequest) => api.put<AssetRecord>(`/assets/${assetId}`, data);
 export const deleteAsset = (assetId: string) => api.delete(`/assets/${assetId}`);

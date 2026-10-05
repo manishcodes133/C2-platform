@@ -232,6 +232,8 @@ export default function AssetsManagementPage() {
   const [rangeM, setRangeM] = useState("");
   const [bearingDeg, setBearingDeg] = useState("");
   const [fovDeg, setFovDeg] = useState("");
+  const [radarIpAddress, setRadarIpAddress] = useState("");
+  const [radarTcpPort, setRadarTcpPort] = useState("");
 
   // Electric Fence fields
   const [electricFenceStatus, setElectricFenceStatus] = useState("ACTIVE");
@@ -355,6 +357,8 @@ export default function AssetsManagementPage() {
   const [editingRangeM, setEditingRangeM] = useState("");
   const [editingBearingDeg, setEditingBearingDeg] = useState("");
   const [editingFovDeg, setEditingFovDeg] = useState("");
+  const [editingRadarIpAddress, setEditingRadarIpAddress] = useState("");
+  const [editingRadarTcpPort, setEditingRadarTcpPort] = useState("");
 
   const [editingDfManufacturer, setEditingDfManufacturer] = useState("");
   const [editingdfNetworkNodeId, setEditingdfNetworkNodeId] = useState("");
@@ -924,6 +928,8 @@ const handleFlyToLocation = (
     setRangeM("");
     setBearingDeg("");
     setFovDeg("");
+    setRadarIpAddress("");
+    setRadarTcpPort("");
 
     setSignalSource("Streamer");
     setFrequency(0);
@@ -1226,6 +1232,24 @@ const handleFlyToLocation = (
       }
     }
 
+    if (isRadarSelected) {
+      required("radarIpAddress", radarIpAddress, "IP Address is required.");
+      if (radarIpAddress && radarIpAddress.trim()) {
+        const ipRegex = /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$|^([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}$|^localhost$/;
+        if (!ipRegex.test(radarIpAddress.trim())) {
+          errors.radarIpAddress = "Please enter a valid IP address (e.g. 192.168.1.50).";
+        }
+      }
+      required("radarTcpPort", radarTcpPort, "TCP Port is required.");
+
+      if (radarTcpPort !== null && radarTcpPort !== undefined && String(radarTcpPort).trim() !== "") {
+        const parsedPort = Number(radarTcpPort);
+        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+          errors.radarTcpPort = "TCP Port must be an integer between 1 and 65535.";
+        }
+      }
+    }
+
     /* ============================================================
      SIGNAL ANALYZER
      ============================================================ */
@@ -1327,6 +1351,8 @@ const handleFlyToLocation = (
         heightM,
         bearingDeg,
         fovDeg,
+        radarIpAddress,
+        radarTcpPort,
         // Direction Finder fields
         dfManufacturer,
         dfNetworkNodeId,
@@ -1493,9 +1519,15 @@ const handleFlyToLocation = (
     setEditingLongitude(String(asset.longitude ?? ""));
     setEditingC2Status(asset.status ?? "ACTIVE");
     setEditingHeightM(String((asset as any).height_m ?? ""));
-    setEditingRangeM(metersToKmInput((asset as any).range_m));
+    setEditingRangeM(
+      asset.circle_range_km !== null && asset.circle_range_km !== undefined
+        ? String(asset.circle_range_km)
+        : metersToKmInput((asset as any).range_m)
+    );
     setEditingBearingDeg(String((asset as any).bearing_deg ?? ""));
     setEditingFovDeg(String((asset as any).fov_deg ?? ""));
+    setEditingRadarIpAddress(String((asset as any).ip_address ?? ""));
+    setEditingRadarTcpPort(String((asset as any).tcp_port ?? ""));
 
     setEditingDfManufacturer(directionFinderProfile?.manufacturer ?? "");
     setEditingdfNetworkNodeId(directionFinderProfile?.network_node_id ?? "");
@@ -1626,6 +1658,8 @@ const handleFlyToLocation = (
     setEditingRangeM("");
     setEditingBearingDeg("");
     setEditingFovDeg("");
+    setEditingRadarIpAddress("");
+    setEditingRadarTcpPort("");
 
     setEditingDfManufacturer("");
     setEditingdfNetworkNodeId("");
@@ -2051,6 +2085,24 @@ const handleFlyToLocation = (
       }
     }
 
+    if (isRadarSelected) {
+      required("radarIpAddress", editingRadarIpAddress, "IP Address is required.");
+      if (editingRadarIpAddress && editingRadarIpAddress.trim()) {
+        const ipRegex = /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$|^([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}$|^localhost$/;
+        if (!ipRegex.test(editingRadarIpAddress.trim())) {
+          validationErrors.radarIpAddress = "Please enter a valid IP address (e.g. 192.168.1.50).";
+        }
+      }
+      required("radarTcpPort", editingRadarTcpPort, "TCP Port is required.");
+
+      if (editingRadarTcpPort !== null && editingRadarTcpPort !== undefined && String(editingRadarTcpPort).trim() !== "") {
+        const parsedPort = Number(editingRadarTcpPort);
+        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+          validationErrors.radarTcpPort = "TCP Port must be an integer between 1 and 65535.";
+        }
+      }
+    }
+
     /*
      * ============================================================
      * SIGNAL ANALYZER — Edit Asset Configuration
@@ -2115,6 +2167,8 @@ const handleFlyToLocation = (
         editingHeightM,
         editingBearingDeg,
         editingFovDeg,
+        editingRadarIpAddress,
+        editingRadarTcpPort,
         // Direction Finder fields
         editingDfManufacturer,
         editingdfNetworkNodeId,
@@ -3261,6 +3315,10 @@ const handleFlyToLocation = (
                       setBearingDeg={setBearingDeg}
                       fovDeg={fovDeg}
                       setFovDeg={setFovDeg}
+                      radarIpAddress={radarIpAddress}
+                      setRadarIpAddress={setRadarIpAddress}
+                      radarTcpPort={radarTcpPort}
+                      setRadarTcpPort={setRadarTcpPort}
                       vehicleNumber={vehicleNumber}
                       setVehicleNumber={setVehicleNumber}
                       vehicleSubType={vehicleSubType}
@@ -3419,8 +3477,8 @@ const handleFlyToLocation = (
                                 
                                   </div> */}
                                   <LocationPicker
-                                    latitude={latitude === "" ? null : Number(latitude)}
-                                    longitude={longitude === "" ? null : Number(longitude)}
+                                    latitude={latitude === "" ? null : latitude}
+                                    longitude={longitude === "" ? null : longitude}
                                     theme={theme}
                                     onLocationChange={(lat, lng) => {
                                       if (lat !== null && lat !== undefined) {
@@ -3607,6 +3665,10 @@ const handleFlyToLocation = (
                         setEditingBearingDeg={setEditingBearingDeg}
                         editingFovDeg={editingFovDeg}
                         setEditingFovDeg={setEditingFovDeg}
+                        editingRadarIpAddress={editingRadarIpAddress}
+                        setEditingRadarIpAddress={setEditingRadarIpAddress}
+                        editingRadarTcpPort={editingRadarTcpPort}
+                        setEditingRadarTcpPort={setEditingRadarTcpPort}
                         editVehicleNumber={editVehicleNumber}
                         setEditVehicleNumber={setEditVehicleNumber}
                         editVehicleSubType={editVehicleSubType}

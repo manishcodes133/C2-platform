@@ -9,11 +9,11 @@ router = APIRouter(prefix="/debug", tags=["radar-debug"])
 
 @router.get("/tcp")
 async def debug_tcp() -> dict:
-    from app.radar.multi_simulator_client import get_multi_client_status
+    from app.radar.radar_tcp_manager import radar_tcp_manager
     from app.services.radar.pipeline_debug import snapshot
 
     return {
-        "tcp_clients": get_multi_client_status(),
+        "tcp_listeners": radar_tcp_manager.get_health(),
         "pipeline": snapshot(),
     }
 
@@ -73,12 +73,10 @@ async def debug_db() -> dict:
 
 @router.get("/tcp-connections")
 async def debug_tcp_connections() -> dict:
-    from app.radar.multi_simulator_client import get_multi_client_status
-    from app.radar.tcp_server import get_server_health
+    from app.radar.radar_tcp_manager import radar_tcp_manager
 
     return {
-        "simulator_clients": get_multi_client_status(),
-        "live_tcp_server": get_server_health(),
+        "listeners": radar_tcp_manager.get_health(),
     }
 
 
@@ -101,12 +99,10 @@ async def debug_active_radars() -> dict:
 
 @router.get("/port-mapping")
 async def debug_port_mapping() -> dict:
-    from app.radar.multi_simulator_client import RADAR_NODES
-    from app.radar.tcp_server import RADAR_TCP_HOST, RADAR_TCP_PORT
+    from app.radar.radar_tcp_manager import radar_tcp_manager
 
     return {
-        "simulator_ports": RADAR_NODES,
-        "live_tcp_server": {"host": RADAR_TCP_HOST, "port": RADAR_TCP_PORT},
+        "listeners": radar_tcp_manager.get_health(),
     }
 
 
@@ -166,34 +162,9 @@ async def debug_validation_test() -> dict:
 
 @router.get("/radar-9100/raw")
 async def debug_radar_9100_raw() -> dict:
-    """
-    [RADAR-9100] Live connection status and raw packet stats.
-    Verifies: TCP connected, packets received, parse errors.
-    """
-    from app.radar.multi_simulator_client import get_multi_client_status
-    from app.services.radar.pipeline_debug import snapshot
-
-    status = get_multi_client_status()
-    radar_1 = status.get("radars", {}).get("RADAR_1", {})
-    pipe = snapshot()
-
-    return {
-        "endpoint": "RADAR_1 (port 9100)",
-        "connected": radar_1.get("connected", False),
-        "host": radar_1.get("host", "unknown"),
-        "port": radar_1.get("port", 9100),
-        "packets_received": radar_1.get("packets_received", 0),
-        "packets_queued": radar_1.get("packets_queued", 0),
-        "packets_buffered": radar_1.get("packets_buffered", 0),
-        "packets_dropped": radar_1.get("packets_dropped", 0),
-        "parse_errors": radar_1.get("parse_errors", 0),
-        "validation_errors": radar_1.get("validation_errors", 0),
-        "reconnect_count": radar_1.get("reconnect_count", 0),
-        "last_packet_at": radar_1.get("last_packet_at"),
-        "last_error": radar_1.get("last_error"),
-        "pipeline_counters": pipe.get("counters", {}),
-        "diagnosis": _diagnose_9100(radar_1),
-    }
+    """Radar listener status."""
+    from app.radar.radar_tcp_manager import radar_tcp_manager
+    return radar_tcp_manager.get_health()
 
 
 def _diagnose_9100(radar_1: dict) -> list[str]:
@@ -289,40 +260,9 @@ async def debug_radar_9100_tracks(limit: int = 20) -> dict:
 
 @router.get("/radar/raw")
 async def debug_radar_raw() -> dict:
-    """
-    /debug/radar/raw — TCP connection status + raw packet counters for all 4 radars.
-    Use this to verify simulator packets are being received.
-    """
-    from app.radar.multi_simulator_client import get_multi_client_status
-    from app.services.radar.pipeline_debug import snapshot
-
-    status = get_multi_client_status()
-    pipe = snapshot()
-
-    radars = status.get("radars", {})
-    summary = []
-    for rid, s in radars.items():
-        connected = s.get("connected", False)
-        received = s.get("packets_received", 0)
-        errors = s.get("validation_errors", 0)
-        host = s.get("host", "?")
-        port = s.get("port", 0)
-        icon = "✅" if connected and received > 0 else ("🔌" if connected else "❌")
-        summary.append(
-            f"{icon} {rid} {host}:{port} — "
-            f"received={received} buffered={s.get('packets_buffered', 0)} "
-            f"errors={errors} reconnects={s.get('reconnect_count', 0)}"
-        )
-
-    return {
-        "summary": summary,
-        "connected_count": status.get("connected_count", 0),
-        "running": status.get("running", False),
-        "radars": radars,
-        "pipeline_counters": pipe.get("counters", {}),
-        "tcp_recent": pipe.get("tcp_recent", []),
-        "validation_recent": pipe.get("validation_recent", []),
-    }
+    """Radar listener status and metrics."""
+    from app.radar.radar_tcp_manager import radar_tcp_manager
+    return radar_tcp_manager.get_health()
 
 
 @router.get("/radar/tracks")

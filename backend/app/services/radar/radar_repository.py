@@ -13,7 +13,6 @@ from sqlalchemy import text
 from app.database import AsyncSessionLocal
 from app.logging_config import logger
 
-RADAR_IDS = ("RADAR_1", "RADAR_2", "RADAR_3", "RADAR_4")
 STALE_TRACK_SECONDS = 30  # tracks updated within last 30s are considered active
 
 
@@ -112,8 +111,15 @@ class RadarRepository:
                 # ── Add missing columns (idempotent) ───────────────────────
                 await session.execute(text("""
                     ALTER TABLE radar_tracks
-                        ADD COLUMN IF NOT EXISTS radar_id VARCHAR(16)
+                        ADD COLUMN IF NOT EXISTS radar_id VARCHAR(64)
                 """))
+                try:
+                    await session.execute(text("""
+                        ALTER TABLE radar_tracks
+                            ALTER COLUMN radar_id TYPE VARCHAR(64)
+                    """))
+                except Exception:
+                    pass
                 await session.execute(text("""
                     ALTER TABLE radar_tracks
                         ADD COLUMN IF NOT EXISTS source_port INTEGER
@@ -245,7 +251,7 @@ class RadarRepository:
         stale_seconds: int = STALE_TRACK_SECONDS,
     ) -> dict[str, list[dict[str, Any]]]:
         """Load active tracks grouped by radar_id for WebSocket broadcast."""
-        buckets: dict[str, list[dict[str, Any]]] = {rid: [] for rid in RADAR_IDS}
+        buckets: dict[str, list[dict[str, Any]]] = {}
 
         query = text("""
             SELECT
@@ -263,9 +269,9 @@ class RadarRepository:
             cols = result.keys()
             for row in result.fetchall():
                 t = dict(zip(cols, row))
-                rid = t.get("radar_id") or _infer_radar_id(t.get("track_id", ""))
+                rid = str(t.get("radar_id") or "RADAR")
                 if rid not in buckets:
-                    rid = "RADAR_1"
+                    buckets[rid] = []
                 if t.get("last_updated"):
                     t["last_updated"] = str(t["last_updated"])
                 t["radar_id"] = rid
@@ -303,6 +309,30 @@ class RadarRepository:
                     d["last_updated"] = str(d["last_updated"])
                 out.append(d)
             return out
+
+    async def fetch_recent_events(self, limit: int = 30) -> list[dict[str, Any]]:
+        """Fetch latest alerts/events from radar_events table for WebSocket broadcast."""
+        query = text("""
+            SELECT event_id, event_type, track_id, severity, description, detail,
+                   lat, lon, altitude, speed_kmh, drone_type, threat_level,
+                   distance_m, occurred_at
+            FROM radar_events
+            ORDER BY occurred_at DESC
+            LIMIT :limit
+        """)
+        try:
+            async with AsyncSessionLocal() as session:
+                result = await session.execute(query, {"limit": limit})
+                cols = result.keys()
+                out = []
+                for row in result.fetchall():
+                    d = dict(zip(cols, row))
+                    if d.get("occurred_at"):
+                        d["occurred_at"] = str(d["occurred_at"])
+                    out.append(d)
+                return out
+        except Exception:
+            return []
 
     async def purge_stale_tracks(self, stale_seconds: int = 60) -> int:
         """Remove tracks not updated recently (keeps DB lean)."""

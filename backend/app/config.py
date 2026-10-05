@@ -76,44 +76,17 @@ class Settings(BaseSettings):
     # CORS
     # -----------------------------------------------------------------------
 
-    #
-    # Explicit origins can still be supplied from .env if required.
-    #
-    # Example:
-    #
-    # BACKEND_CORS_ORIGINS=[
-    #   "http://localhost:3000",
-    #   "http://localhost:5173"
-    # ]
-    #
-    BACKEND_CORS_ORIGINS: List[str] = []
-
-    #
-    # Automatically allow ANY HTTP/HTTPS hostname or IP address.
-    #
-    # Examples automatically accepted:
-    #
-    # http://localhost:3000
-    # http://localhost:5173
-    # http://127.0.0.1:3000
-    # http://192.168.0.242:3000
-    # http://10.0.0.50:5173
-    # http://100.109.137.0:3000
-    # http://100.84.122.69:3000
-    # http://dynasas-srv:3000
-    # http://server01
-    # http://psim-server
-    # https://psim.company.local
-    # https://c2.example.com
-    #
-    # Allows:
-    #   - Any hostname
-    #   - Any IPv4 address
-    #   - Any port
-    #   - HTTP
-    #   - HTTPS
-    #
-    BACKEND_CORS_ORIGIN_REGEX: str = r"^https?://[^/]+$"
+    # Explicit origins supplied from .env via CORS_ORIGINS or BACKEND_CORS_ORIGINS
+    # e.g.: CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+    CORS_ORIGINS: str | List[str] = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ]
+    BACKEND_CORS_ORIGINS: List[str] = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ]
+    BACKEND_CORS_ORIGIN_REGEX: str | None = None
 
     # -----------------------------------------------------------------------
     # Rate limiting
@@ -247,12 +220,43 @@ class Settings(BaseSettings):
     OLLAMA_TIMEOUT_SECONDS: float = 30.0
 
 
+    # ── Radar Ingestion ──────────────────────────────────────────────────────
+    RADAR_BIND_HOST: str = "0.0.0.0"
+
     # ── Validators ────────────────────────────────────────────────────────
 
     @model_validator(mode="after")
     def apply_defaults_and_validate(self):
 
         is_dev = self.ENVIRONMENT.lower() == "development"
+
+        # -------------------------------------------------------------------
+        # Parse and normalize CORS origins
+        # -------------------------------------------------------------------
+        origins: list[str] = []
+        raw_origins = self.CORS_ORIGINS or self.BACKEND_CORS_ORIGINS
+        if isinstance(raw_origins, str):
+            raw_str = raw_origins.strip()
+            if raw_str.startswith("["):
+                import json
+                try:
+                    origins = [str(o).strip() for o in json.loads(raw_str) if str(o).strip()]
+                except Exception:
+                    origins = [o.strip() for o in raw_str.split(",") if o.strip()]
+            else:
+                origins = [o.strip() for o in raw_str.split(",") if o.strip()]
+        elif isinstance(raw_origins, (list, tuple, set)):
+            origins = [str(o).strip() for o in raw_origins if str(o).strip()]
+
+        if not origins:
+            origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+        deduped: list[str] = []
+        for o in origins:
+            if o not in deduped:
+                deduped.append(o)
+        self.BACKEND_CORS_ORIGINS = deduped
+        self.CORS_ORIGINS = deduped
 
         # -------------------------------------------------------------------
         # Secure cookie defaults

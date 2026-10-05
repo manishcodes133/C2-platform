@@ -46,7 +46,7 @@ function calculateLayout(selectedIds: Set<string>): GridLayout {
   const count = selectedIds.size;
   const radarIds = Array.from(selectedIds);
 
-  if (count === 1) {
+  if (count <= 1) {
     return { cols: 1, rows: 1, radarIds, layoutClass: "ad-radar-grid--1" };
   }
   if (count === 2) {
@@ -55,36 +55,51 @@ function calculateLayout(selectedIds: Set<string>): GridLayout {
   if (count === 3) {
     return { cols: 2, rows: 2, radarIds, layoutClass: "ad-radar-grid--3" };
   }
-  return { cols: 2, rows: 2, radarIds, layoutClass: "ad-radar-grid--4" };
+  if (count === 4) {
+    return { cols: 2, rows: 2, radarIds, layoutClass: "ad-radar-grid--4" };
+  }
+  if (count === 5) {
+    return { cols: 2, rows: 3, radarIds, layoutClass: "ad-radar-grid--5" };
+  }
+  if (count === 6) {
+    return { cols: 3, rows: 2, radarIds, layoutClass: "ad-radar-grid--6" };
+  }
+  const cols = Math.ceil(Math.sqrt(count));
+  const rows = Math.ceil(count / cols);
+  return { cols, rows, radarIds, layoutClass: `ad-radar-grid--${count}` };
 }
 
-function filterTargetsByRadar(targets: DroneTarget[], radarId: string): DroneTarget[] {
+function filterTargetsByRadar(targets: DroneTarget[], radar: RadarNode): DroneTarget[] {
   return targets.filter((t) => {
     const targetRadarId =
       (t as DroneTarget & { radarId?: string; radar_id?: string }).radarId
       ?? (t as DroneTarget & { radar_id?: string }).radar_id;
     if (targetRadarId) {
-      return targetRadarId === radarId;
+      return (
+        targetRadarId === radar.id ||
+        targetRadarId === radar.name ||
+        (radar.port && targetRadarId === String(radar.port))
+      );
     }
     const id = t.id ?? "";
-    if (radarId === "RADAR_1" && (id.startsWith("RADAR_1_") || id.startsWith("R1_"))) return true;
-    if (radarId === "RADAR_2" && (id.startsWith("RADAR_2_") || id.startsWith("R2_"))) return true;
-    if (radarId === "RADAR_3" && (id.startsWith("RADAR_3_") || id.startsWith("R3_"))) return true;
-    if (radarId === "RADAR_4" && (id.startsWith("RADAR_4_") || id.startsWith("R4_"))) return true;
-    return radarId === "RADAR_1" && !id.match(/^RADAR_[234]_|^R[234]_/);
+    if (id.startsWith(`${radar.id}_`) || id.startsWith(`${radar.name}_`)) return true;
+    return false;
   });
 }
 
 function resolveCellTargets(
-  radarId: string,
+  radar: RadarNode,
   targets: DroneTarget[],
   radarData?: Record<string, DroneTarget[]>,
 ): DroneTarget[] {
-  const bucket = radarData?.[radarId];
+  const bucket =
+    radarData?.[radar.id] ??
+    radarData?.[radar.name] ??
+    (radar.port ? radarData?.[String(radar.port)] : undefined);
   if (bucket && bucket.length > 0) {
     return bucket;
   }
-  return filterTargetsByRadar(targets, radarId);
+  return filterTargetsByRadar(targets, radar);
 }
 
 export default React.memo(function RadarGrid({
@@ -105,18 +120,18 @@ export default React.memo(function RadarGrid({
     [selectedRadarIds],
   );
 
-  const targetsByRadar = useMemo(() => {
-    const result: Record<string, DroneTarget[]> = {};
-    layout.radarIds.forEach((radarId) => {
-      result[radarId] = resolveCellTargets(radarId, targets, radarData);
-    });
-    return result;
-  }, [targets, layout.radarIds, radarData]);
-
   const radarsList = useMemo(
     () => layout.radarIds.map((id) => radars.find((r) => r.id === id)!).filter(Boolean),
     [layout.radarIds, radars],
   );
+
+  const targetsByRadar = useMemo(() => {
+    const result: Record<string, DroneTarget[]> = {};
+    radarsList.forEach((radar) => {
+      result[radar.id] = resolveCellTargets(radar, targets, radarData);
+    });
+    return result;
+  }, [targets, radarsList, radarData]);
 
   const handleRangeChange = useCallback(
     (r: number) => onRangeChange(r),
@@ -127,6 +142,9 @@ export default React.memo(function RadarGrid({
     if (layout.radarIds.length === 3 && index === 2) {
       return "ad-radar-cell ad-radar-cell--span-bottom";
     }
+    if (layout.radarIds.length === 5 && index === 4) {
+      return "ad-radar-cell ad-radar-cell--span-5";
+    }
     return "ad-radar-cell";
   };
 
@@ -135,7 +153,7 @@ export default React.memo(function RadarGrid({
       className={`ad-radar-grid ${layout.layoutClass}`}
       style={{
         gridTemplateColumns: `repeat(${layout.cols}, 1fr)`,
-        gridTemplateRows: `repeat(${layout.rows}, 1fr)`,
+        gridTemplateRows: `repeat(${layout.rows}, minmax(240px, 1fr))`,
       }}
     >
       {radarsList.map((radar, idx) => {
@@ -151,12 +169,20 @@ export default React.memo(function RadarGrid({
             radarName={radar.name}
             radarColor={color}
             radarStatus={radar.status}
+            connectionStatus={radar.connection_status}
+            ipAddress={radar.ip_address}
+            port={radar.port}
+            circleRangeKm={radar.circle_range_km}
+            bearingDeg={radar.bearing_deg}
+            fovDeg={radar.fov_deg}
+            radarLat={radar.latitude}
+            radarLon={radar.longitude}
             targets={radarTargets}
             lockedTarget={lockedTarget}
             onLock={onLock}
             display={display}
             mode={mode}
-            rangeKm={rangeKm}
+            rangeKm={radar.circle_range_km ?? rangeKm}
             onRangeChange={handleRangeChange}
             isDark={isDark}
           />

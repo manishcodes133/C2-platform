@@ -22,6 +22,9 @@ interface AssetTableProps {
   onStartEdit: (asset: AssetRecord) => void;
   onDeleteAsset: (assetId: string, assetName: string) => void;
   onSelectFenceAsset: (assetId: string) => void;
+  selectedPidsAssetId?: string | null;
+  onFlyToLocation?: (lat: number, lng: number) => void;
+  onSelectPidsAsset?: (assetId: any) => void;
 }
 
 export default function AssetTable({
@@ -160,6 +163,13 @@ export default function AssetTable({
                   <th style={thStyle(theme)}>Height</th>
                   <th style={thStyle(theme)}>Bearing</th>
                   <th style={thStyle(theme)}>FOV</th>
+                  {isRadarSelected && (
+                    <>
+                      <th style={thStyle(theme)}>IP Address</th>
+                      <th style={thStyle(theme)}>TCP Port</th>
+                      <th style={thStyle(theme)}>TCP Status</th>
+                    </>
+                  )}
                 </>
               ) : null}
 
@@ -381,6 +391,41 @@ export default function AssetTable({
                     <td style={tdStyle(theme)}>
                       {(asset as any).fov_deg ?? "-"}
                     </td>
+                    {isRadarSelected && (
+                      <>
+                        <td style={tdStyle(theme)}>
+                          {asset.ip_address || "-"}
+                        </td>
+                        <td style={tdStyle(theme)}>
+                          {(asset as any).tcp_port ?? "-"}
+                        </td>
+                        <td style={tdStyle(theme)}>
+                          <span
+                            style={{
+                              padding: "3px 8px",
+                              borderRadius: 4,
+                              fontSize: 11,
+                              fontWeight: 600,
+                              letterSpacing: "0.5px",
+                              backgroundColor:
+                                asset.connection_status === "CONNECTED"
+                                  ? "rgba(34, 197, 94, 0.15)"
+                                  : asset.connection_status === "RECONNECTING"
+                                  ? "rgba(234, 179, 8, 0.15)"
+                                  : "rgba(239, 68, 68, 0.15)",
+                              color:
+                                asset.connection_status === "CONNECTED"
+                                  ? "#22c55e"
+                                  : asset.connection_status === "RECONNECTING"
+                                  ? "#eab308"
+                                  : "#ef4444",
+                            }}
+                          >
+                            {asset.connection_status || "DISCONNECTED"}
+                          </span>
+                        </td>
+                      </>
+                    )}
                   </>
                 )}
 

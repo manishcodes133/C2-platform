@@ -23,7 +23,8 @@ if sys.platform == "win32":
 
 
 from app.modules.vms.services.camera_service import CameraService
-from fastapi import FastAPI, HTTPException, WebSocket
+from fastapi import FastAPI, HTTPException, WebSocket, Request, Response
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
 from slowapi.extension import _rate_limit_exceeded_handler
@@ -35,6 +36,7 @@ import app.models
 import app.models_tracking  # register tracking tables
 import app.models_jammer  # register jammer EW tables
 import app.modules.vms.models  # register VMS models (VMSCameraEvent, etc.)
+import app.modules.access_control.models  # register access control models
 from app.config import settings
 from app.core.app_lifecycle import (
     initialize_runtime_services,
@@ -116,17 +118,6 @@ from app.core.health_monitor import (
 )
 from app.core.fault_tolerance import dlq, cb_redis, cb_database, cb_fusion
 from app.services.radar.db_writer import db_writer_loop, stop_writer, get_writer_stats
-from app.radar.simulator_client import (
-    start_simulator_client,
-    stop_simulator_client,
-    get_client_status,
-    update_client_config,
-)
-from app.radar.multi_simulator_client import (
-    start_multi_simulator_client,
-    stop_multi_simulator_client,
-    get_multi_client_status,
-)
 from app.services.tcp_server import start_tcp_server
 from app.services.vehicle_tcp_server import start_vehicle_tcp_server
 from app.services.signal_analyzer_tcp_ingest import start_signal_analyzer_tcp_server
@@ -166,6 +157,15 @@ app = FastAPI(title="C2 Platform")
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
+
+@app.exception_handler(Exception)
+async def global_unhandled_exception_handler(request: Request, exc: Exception):
+    logging.getLogger("uvicorn.error").exception("Unhandled application error: %s", exc)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error. Please try again later."},
+    )
+
 # 🔥 Set app instance in mode_manager for service access
 from app.core.mode_manager import set_app_instance
 
@@ -177,8 +177,7 @@ app.add_middleware(
     allow_origins=settings.BACKEND_CORS_ORIGINS,
     allow_origin_regex=settings.BACKEND_CORS_ORIGIN_REGEX,
     allow_credentials=True,
-    # allow_credentials=False,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
     allow_headers=["*"],
 )
 
@@ -428,8 +427,53 @@ async def healthz() -> dict[str, str]:
 
 
 @app.get("/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok"}
+@app.get("/health/ready")
+async def health() -> dict[str, Any]:
+    """Structured health endpoint reporting status of core and optional services."""
+    # 1. Database
+    db_status = "DOWN"
+    try:
+        from app.database import AsyncSessionLocal
+        from sqlalchemy import text
+        async with AsyncSessionLocal() as session:
+            await session.execute(text("SELECT 1"))
+        db_status = "UP"
+    except Exception:
+        db_status = "DOWN"
+
+    # 2. Radar TCP Manager
+    radar_status = "UP"
+    radar_details: dict[str, Any] = {}
+    try:
+        from app.radar.radar_tcp_manager import radar_tcp_manager
+        radar_details = radar_tcp_manager.get_health()
+        radar_status = "UP" if radar_tcp_manager._running else "DOWN"
+    except Exception:
+        radar_status = "DOWN"
+
+    # 3. Redis (optional infrastructure)
+    redis_status = "DOWN"
+    try:
+        from app.core.redis_pubsub import _get_redis
+        r = await _get_redis()
+        if r is not None:
+            await r.ping()
+            redis_status = "UP"
+    except Exception:
+        redis_status = "DOWN"
+
+    # 4. Kafka (optional infrastructure)
+    kafka_status = "DOWN"
+
+    return {
+        "status": "UP" if db_status == "UP" else "DEGRADED",
+        "application": "UP",
+        "database": db_status,
+        "radar": radar_status,
+        "redis": redis_status,
+        "kafka": kafka_status,
+        "radar_details": radar_details,
+    }
 
 
 @app.get("/radar-tcp/health")
@@ -521,14 +565,16 @@ async def force_flush() -> dict:
 
 @app.get("/system/sim-client")
 async def sim_client_status() -> dict:
-    """External simulator TCP client status."""
-    return get_client_status()
+    """Radar TCP listener status."""
+    from app.radar.radar_tcp_manager import radar_tcp_manager
+    return radar_tcp_manager.get_health()
 
 
 @app.get("/system/multi-sim")
 async def multi_sim_status() -> dict:
-    """Multi-radar simulator client status — all 4 radar connections."""
-    return get_multi_client_status()
+    """Radar TCP listener status."""
+    from app.radar.radar_tcp_manager import radar_tcp_manager
+    return radar_tcp_manager.get_health()
 
 
 @app.post("/system/multi-sim/start")
@@ -695,10 +741,10 @@ async def debug_radar_status() -> dict:
 
 @app.get("/debug/radar-connections")
 async def debug_radar_connections() -> dict:
-    """Per-radar TCP client connection state."""
-    from app.radar.multi_simulator_client import get_multi_client_status
+    """Per-radar TCP listener connection state."""
+    from app.radar.radar_tcp_manager import radar_tcp_manager
 
-    return get_multi_client_status()
+    return radar_tcp_manager.get_health()
 
 
 @app.get("/debug/radar-db")
@@ -855,12 +901,12 @@ async def debug_pipeline() -> dict:
     from app.core.mode_manager import get_mode, get_mode_status
     from app.radar.queue import queue_stats
     from app.radar.processor import get_processor_stats
-    from app.radar.multi_simulator_client import get_multi_client_status
+    from app.radar.radar_tcp_manager import radar_tcp_manager
 
     mode = get_mode()
     q_stats = queue_stats()
     proc_stats = get_processor_stats()
-    sim_status = get_multi_client_status()
+    sim_status = radar_tcp_manager.get_health()
     writer = get_writer_stats()
 
     # Diagnose the problem
@@ -962,12 +1008,12 @@ async def startup_services() -> None:
     signal_stream_hub.loop = asyncio.get_running_loop()
 
     # 🔥 Database bootstrap with graceful error handling
-    # try:
-    #     async with engine.begin() as conn:
-    #         await bootstrap_database(conn)
-    # except Exception as exc:
-    #     print(f"[STARTUP] [WARNING] Database bootstrap failed: {exc}")
-    #     print(f"[STARTUP] Application will continue without database - some features may be unavailable")
+    try:
+        async with engine.begin() as conn:
+            await bootstrap_database(conn)
+    except Exception as exc:
+        print(f"[STARTUP] [WARNING] Database bootstrap failed: {exc}")
+        print(f"[STARTUP] Application will continue without database - some features may be unavailable")
 
     # ── Step 3: seed Jammer EW defaults ──────────────────────────────────────
     # from app.database import AsyncSessionLocal
@@ -1047,21 +1093,13 @@ async def startup_services() -> None:
     except Exception as exc:
         print(f"[STARTUP] radar schema ensure failed: {exc}")
 
-    # Auto-start SIMULATOR mode — connect to external simulators on 9100-9103
+    # Dynamic Radar TCP Listener Manager (C2 binds 0.0.0.0:<port> for each active radar asset)
     try:
-        from app.core.mode_manager import set_mode as _set_mode
-        result = await _set_mode("SIMULATOR")
-        print(f"[STARTUP] Auto-started SIMULATOR mode: {result.get('status')}")
+        from app.radar.radar_tcp_manager import radar_tcp_manager
+        _start_background_task(radar_tcp_manager.start(), "radar_tcp_manager")
+        print("[STARTUP] Dynamic Radar TCP Listener Manager started")
     except Exception as exc:
-        print(f"[STARTUP] Auto-start SIMULATOR mode failed: {exc}")
-        # Fallback: start ingestion directly
-        try:
-            from app.services.radar.radar_ingestion_service import radar_ingestion
-
-            await radar_ingestion.start()
-            print("[STARTUP] Fallback: radar ingestion started directly")
-        except Exception as exc2:
-            print(f"[STARTUP] Fallback ingestion start failed: {exc2}")
+        print(f"[STARTUP] Dynamic Radar TCP Listener Manager failed to start: {exc}")
 
     # PIDS — Senstar Network Manager Interface TCP client
     try:
@@ -1138,6 +1176,12 @@ async def shutdown_services() -> None:
             print(f"[SHUTDOWN] Flood Light MQTT Service stop failed: {exc}")
 
     await shutdown_runtime_services(app)
+    try:
+        from app.radar.radar_tcp_manager import radar_tcp_manager
+        await radar_tcp_manager.stop()
+        print("[SHUTDOWN] Radar TCP Listener Manager stopped")
+    except Exception as exc:
+        print(f"[SHUTDOWN] Radar TCP Manager stop failed: {exc}")
     await stop_radar_tcp_server()
     stop_processor()
     stop_monitor()

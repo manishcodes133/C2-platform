@@ -80,20 +80,25 @@ useEffect(() => {
     const storedUser = localStorage.getItem("user");
     const storedToken = localStorage.getItem("token");
 
-    if (storedToken) {
-      api.defaults.headers.common["Authorization"] = `Bearer ${storedToken}`;
-      if (storedUser) {
-        try {
-          const parsedUser = JSON.parse(storedUser) as User;
-          setUser(parsedUser);
-          console.log("[AuthContext] Loaded stored user from localStorage", parsedUser);
-        } catch (error) {
-          console.error("[AuthContext] Invalid stored user JSON", error);
-          localStorage.removeItem("user");
-        }
-      }
-    } else {
+    if (!storedToken) {
       delete api.defaults.headers.common["Authorization"];
+      if (isMounted) {
+        setUser(null);
+        setLoading(false);
+      }
+      return;
+    }
+
+    api.defaults.headers.common["Authorization"] = `Bearer ${storedToken}`;
+    if (storedUser) {
+      try {
+        const parsedUser = JSON.parse(storedUser) as User;
+        setUser(parsedUser);
+        console.log("[AuthContext] Loaded stored user from localStorage", parsedUser);
+      } catch (error) {
+        console.error("[AuthContext] Invalid stored user JSON", error);
+        localStorage.removeItem("user");
+      }
     }
 
     try {

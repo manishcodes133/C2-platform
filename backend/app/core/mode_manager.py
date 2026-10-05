@@ -182,28 +182,12 @@ async def _stop_all_sources() -> None:
     except Exception as exc:
         logger.warning("mode_manager", extra={"event": "stop_crfs_failed", "error": str(exc)})
     
-    # Stop SIMULATOR client (single + multi)
-    try:
-        from app.radar.simulator_client import stop_simulator_client
-        stop_simulator_client()
-        logger.info("mode_manager", extra={"event": "stopped_simulator_client"})
-    except Exception as exc:
-        logger.warning("mode_manager", extra={"event": "stop_simulator_failed", "error": str(exc)})
-
     try:
         from app.services.radar.radar_ingestion_service import radar_ingestion
         radar_ingestion.stop()
         logger.info("mode_manager", extra={"event": "stopped_radar_ingestion"})
     except Exception as exc:
         logger.warning("mode_manager", extra={"event": "stop_ingestion_failed", "error": str(exc)})
-
-    # Clear multi-radar state on mode switch
-    try:
-        from app.routers.anti_drone_router import update_multi_radar_state
-        for rid in ["RADAR_1", "RADAR_2", "RADAR_3", "RADAR_4"]:
-            update_multi_radar_state(rid, [])
-    except Exception:
-        pass
     
     # Stop DEMO generator (if exists)
     # Note: DEMO mode is UI-only, no backend generator
@@ -267,13 +251,11 @@ async def _start_mode_services(mode: ModeType) -> None:
         logger.info("mode_manager", extra={"event": "live_mode_active", "tcp_port": 5000})
 
     elif mode == "SIMULATOR":
-        # CLIENT ONLY — connect to external simulators on 9100–9103 (never bind ports)
         from app.services.radar.radar_ingestion_service import radar_ingestion
         await radar_ingestion.start()
         logger.info("mode_manager", extra={
             "event": "simulator_mode_active",
-            "ingestion": "client_only",
-            "ports": [9100, 9101, 9102, 9103],
+            "ingestion": "dynamic_radar_tcp_manager",
         })
 
 

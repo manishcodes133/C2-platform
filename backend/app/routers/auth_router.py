@@ -5,10 +5,11 @@ import re
 import threading
 import time
 
+import logging
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from jose import JWTError, jwt
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import selectinload
 import uuid
 from app.database import AsyncSessionLocal
@@ -42,6 +43,7 @@ MAX_FAILED_LOGINS_PER_USER_WINDOW = 10
 FAILED_LOGIN_WINDOW_SECONDS = 60
 _FAILED_LOGIN_ATTEMPTS: dict[str, deque[float]] = defaultdict(deque)
 _FAILED_LOGIN_LOCK = threading.Lock()
+logger = logging.getLogger("auth")
 
 
 def _validate_strong_password(password: str) -> None:
@@ -162,38 +164,43 @@ def _clear_login_failures(username: str) -> None:
 @router.post("/login")
 @limiter.limit(LOGIN_RATE_LIMIT)
 async def login(request: Request, response: Response, data: LoginRequest, db: AsyncSession = Depends(get_db)):
-    _assert_login_not_locked(data.username)
+    # Part B: Normalize username (trim leading/trailing whitespace); preserve password whitespace exactly
+    username = (data.username or "").strip()
+    password = data.password
 
+    _assert_login_not_locked(username)
+
+    logger.info("[AUTH] Login attempt received for username: %s", username)
+
+    # Part L: Database lookup with case-insensitive comparison against normalized username
     result = await db.execute(
         select(User)
         .options(selectinload(User.role))
-        .where(User.username == data.username)
+        .where(func.lower(User.username) == username.lower())
     )
     user = result.scalar_one_or_none()
 
-    print("data!!!!!!!!!!!!!!!!!", data)
+    # Part A & C: Check user existence and password validity without exposing user existence (prevent account enumeration)
+    if not user or not verify_password(password, user.hashed_password):
+        _record_login_failure(username)
+        logger.warning("[AUTH] Authentication failed for username: %s (invalid credentials)", username)
+        raise HTTPException(status_code=401, detail="Invalid username or password")
 
+    # Part D: Check active status only after user exists
     if not user.is_active:
-        _record_login_failure(data.username)
-        raise HTTPException(status_code=401, detail="User is inactive or does not exist")
+        _record_login_failure(username)
+        logger.warning("[AUTH] Authentication rejected for username: %s (account inactive)", username)
+        raise HTTPException(status_code=403, detail="Your account is inactive")
 
-    if not user or not verify_password(
-        data.password, user.hashed_password
-    ):
-        _record_login_failure(data.username)
-        raise HTTPException(status_code=401, detail="Invalid credentials")
-
-    _clear_login_failures(data.username)
-
-
-   
-
-    print(f" data imei: {data.imei_number} ,, user imei: {user.imei_number} ")
-
-    if  user.is_mobile_user:
+    # Check mobile user IMEI if applicable
+    if user.is_mobile_user:
         if user.imei_number != data.imei_number:
-            _record_login_failure(data.username)
+            _record_login_failure(username)
+            logger.warning("[AUTH] Invalid IMEI for mobile user: %s", username)
             raise HTTPException(status_code=401, detail="Invalid IMEI number for mobile user")
+
+    _clear_login_failures(username)
+    logger.info("[AUTH] Authentication successful for username: %s", username)
 
     login_response = await _build_login_response(user, db)
     if login_response.token:

@@ -27,4 +27,6 @@ export interface ScopeConfig {
   showTracks: boolean;
   showWeather: boolean;
   accentColor?: string;
+  bearingDeg?: number;
+  fovDeg?: number;
 }

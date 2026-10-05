@@ -4221,6 +4221,38 @@ const panelIntersections = useMemo(() => {
                           <span style={{ color: "#e2e8f0" }}>{asset.fov_deg != null ? `${asset.fov_deg}°` : "—"}</span>
                         </div>
 
+                        {asset.type === "RADAR" && (
+                          <>
+                            <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
+                              <span style={{ color: "#94a3b8" }}>TCP Connection:</span>
+                              <span style={{
+                                fontWeight: 700,
+                                color: asset.connection_status === "CONNECTED" ? "#4ade80" : asset.connection_status === "RECONNECTING" ? "#facc15" : "#f87171",
+                              }}>
+                                {asset.connection_status || "DISCONNECTED"}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
+                              <span style={{ color: "#94a3b8" }}>IP:Port:</span>
+                              <span style={{ color: "#e2e8f0", fontFamily: "monospace" }}>
+                                {asset.ip_address || "0.0.0.0"}:{asset.tcp_port ?? "—"}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
+                              <span style={{ color: "#94a3b8" }}>Circle Range:</span>
+                              <span style={{ color: "#00e5ff", fontWeight: 700 }}>
+                                {asset.circle_range_km ? `${asset.circle_range_km} km` : asset.range_m ? `${asset.range_m / 1000} km` : "—"}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
+                              <span style={{ color: "#94a3b8" }}>Bearing / FOV:</span>
+                              <span style={{ color: "#e2e8f0" }}>
+                                {asset.bearing_deg != null ? `${asset.bearing_deg}°` : "0°"} / {asset.fov_deg != null ? `${asset.fov_deg}°` : "360°"}
+                              </span>
+                            </div>
+                          </>
+                        )}
+
                         <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
                           <span style={{ color: "#94a3b8" }}>Created:</span>
                           <span style={{ color: "#e2e8f0" }}>
@@ -4511,6 +4543,37 @@ const panelIntersections = useMemo(() => {
                       opacity: 0.25,
                     }}
                   />
+
+                  {/* FOV Sector polygon if FOV < 360 */}
+                  {asset.bearing_deg !== null &&
+                    asset.bearing_deg !== undefined &&
+                    asset.fov_deg !== null &&
+                    asset.fov_deg !== undefined &&
+                    Number(asset.fov_deg) > 0 &&
+                    Number(asset.fov_deg) < 360 && (() => {
+                      const bearing = Number(asset.bearing_deg);
+                      const fov = Number(asset.fov_deg);
+                      const halfFov = fov / 2;
+                      const steps = 32;
+                      const sectorPoints: [number, number][] = [center];
+                      for (let i = 0; i <= steps; i++) {
+                        const stepBearing = (bearing - halfFov + (fov * i) / steps + 360) % 360;
+                        sectorPoints.push(destinationPointFromBearing(center, stepBearing, radiusM));
+                      }
+                      sectorPoints.push(center);
+                      return (
+                        <Polygon
+                          positions={sectorPoints}
+                          pathOptions={{
+                            color: radarColor,
+                            weight: 1.5,
+                            fillColor: radarColor,
+                            fillOpacity: 0.12,
+                            dashArray: "4 3",
+                          }}
+                        />
+                      );
+                    })()}
                 </Fragment>
               );
             })}

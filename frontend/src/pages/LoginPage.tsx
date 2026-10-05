@@ -23,45 +23,76 @@ export default function LoginPage() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
   const [resetInfo, setResetInfo] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmitting) return;
+
     setLoginError(null);
 
+    const trimmedUsername = username.trim();
+    if (!trimmedUsername || !password) {
+      setLoginError("Please enter both username and password.");
+      return;
+    }
+
+    setIsSubmitting(true);
+
     try {
-      const user = await login(username, password);
-      // if (user.role === "ADMIN") navigate("/admin");
-      //   else if (user.role === "OPERATOR") navigate("/operator/df-intelligence");
-      //   else if (user.role === "OPERATOR2") navigate("/operator/df-intelligence");
+      const user = await login(trimmedUsername, password);
 
       if (user.role === "ADMIN") {
-      navigate("/admin");
-    } else if (user.role === "OPERATOR") {
-      navigate("/operator/map");
-    } else if (user.role === "OPERATOR2") {
-      navigate("/operator/df-intelligence"); // 👈 change if needed
-    } else if (user.role === "SUPERVISOR") {
-      navigate("/operator/df-intelligence");
-    } else {
-      navigate("/login"); // fallback safety
-    }
+        navigate("/admin");
+      } else if (user.role === "OPERATOR") {
+        navigate("/operator/map");
+      } else if (user.role === "OPERATOR2") {
+        navigate("/operator/df-intelligence");
+      } else if (user.role === "SUPERVISOR") {
+        navigate("/operator/df-intelligence");
+      } else {
+        navigate("/login");
+      }
     } catch (error) {
-  if (axios.isAxiosError(error)) {
-    if (error.response?.status === 401) {
-      setLoginError(
-        error.response.data?.detail || "Invalid credentials"
-      );
-      return;
-    }
+      if (axios.isAxiosError(error)) {
+        const status = error.response?.status;
+        const detail = error.response?.data?.detail;
 
-    if (!error.response) {
-      setLoginError("Server not reachable.");
-      return;
-    }
-  }
+        if (status === 400) {
+          setLoginError(detail || "Invalid request payload.");
+          return;
+        }
+        if (status === 401) {
+          setLoginError(detail || "Invalid username or password.");
+          return;
+        }
+        if (status === 403) {
+          setLoginError(detail || "Your account is inactive.");
+          return;
+        }
+        if (status === 429) {
+          setLoginError(detail || "Too many failed login attempts. Please wait before retrying.");
+          return;
+        }
+        if (status === 500) {
+          setLoginError("Internal server error. Please try again later.");
+          return;
+        }
+        if (status === 503) {
+          setLoginError("Service temporarily unavailable. Please try again later.");
+          return;
+        }
+        if (!error.response) {
+          setLoginError("Unable to reach the server.");
+          return;
+        }
+      }
 
-  setLoginError("Something went wrong. Please try again.");
-}};
+      setLoginError("Something went wrong. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const handleResetPassword = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -173,7 +204,30 @@ export default function LoginPage() {
             </span>
           </div>
 
-          <button type='submit' style={{ padding: '14px', background: primaryColor, color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 600, fontSize: '16px', cursor: 'pointer', transition: '0.3s' }} onMouseOver={(e) => (e.currentTarget.style.opacity = '0.85')} onMouseOut={(e) => (e.currentTarget.style.opacity = '1')}>Login</button>
+          <button
+            type='submit'
+            disabled={isSubmitting}
+            style={{
+              padding: '14px',
+              background: isSubmitting ? '#94a3b8' : primaryColor,
+              color: '#fff',
+              border: 'none',
+              borderRadius: '12px',
+              fontWeight: 600,
+              fontSize: '16px',
+              cursor: isSubmitting ? 'not-allowed' : 'pointer',
+              transition: '0.3s',
+              opacity: isSubmitting ? 0.7 : 1,
+            }}
+            onMouseOver={(e) => {
+              if (!isSubmitting) e.currentTarget.style.opacity = '0.85';
+            }}
+            onMouseOut={(e) => {
+              if (!isSubmitting) e.currentTarget.style.opacity = '1';
+            }}
+          >
+            {isSubmitting ? "Logging in..." : "Login"}
+          </button>
           {loginError && (
             <div style={{ color: accentColor, fontSize: '13px' }}>
               {loginError}

@@ -135,15 +135,16 @@ def _assign_freq(track_id: str) -> tuple[str, int, int]:
 
 #     return round(lat, 6), round(lon, 6)
 
-def _xy_to_latlon(x_m: float, y_m: float, radar_id: str):
-
+def _xy_to_latlon(x_m: float, y_m: float, radar_id: str) -> tuple[float, float]:
+    """
+    Convert radar-local Cartesian (x=East, y=North) metres to WGS-84.
+    Uses radar origin from DB cache; falls back to env-var if not found.
+    """
     origin = get_radar_origin(radar_id)
-    print("3333333333333333333333", origin)
-
+    # get_radar_origin() always returns a valid tuple (never None)
     base_lat, base_lon = origin
 
     lat = base_lat + (y_m / _M_PER_DEG_LAT)
-
     lon = (
         base_lon
         + x_m
@@ -156,16 +157,11 @@ def _xy_to_latlon(x_m: float, y_m: float, radar_id: str):
 def _calculate_range(
     lat: float,
     lon: float,
-    radar_id: str
+    radar_id: str,
 ) -> float:
-
-    # origin = get_radar_origin("RADAR1")
-    origin = get_radar_origin(radar_id)
-
-    # if not origin:
-    #     origin = (BASE_LAT, BASE_LON)
-
-    base_lat, base_lon = origin
+    """Calculate distance in metres from the radar origin to the given lat/lon."""
+    # get_radar_origin() always returns a valid tuple (never None)
+    base_lat, base_lon = get_radar_origin(radar_id)
 
     dx = (
         (lon - base_lon)
@@ -297,10 +293,8 @@ def adapt_cartesian_frame(raw: dict[str, Any]) -> list[dict[str, Any]]:
             continue
 
         # ── ID + radar ────────────────────────────────────────────────────
-        frame_radar = str(
-            # raw.get("radar_id") or t.get("radar_id") 
-            raw.get("radar_id")
-        ).lower()
+        raw_radar = raw.get("radar_id") or t.get("radar_id") or "RADAR_1"
+        frame_radar = str(raw_radar).upper()
         
         raw_id = (
             t.get("target_id")
@@ -311,15 +305,15 @@ def adapt_cartesian_frame(raw: dict[str, Any]) -> list[dict[str, Any]]:
         if raw_id is None:
             continue
         rid_str = str(raw_id)
-        track_id = rid_str if rid_str.startswith(frame_radar) else f"{frame_radar}{rid_str}"
+        track_id = rid_str if rid_str.startswith(frame_radar) else f"{frame_radar}_{rid_str}"
         
         # ── Position (lat/lon preferred — multi_radar_simulator format) ───
         if t.get("lat") is not None and t.get("lon") is not None:
             lat = float(t["lat"])
             lon = float(t["lon"])
         else:
-            x_m = float(t.get("position_x_m") or t.get("x_m") or t.get("x") or 0.0)
-            y_m = float(t.get("position_y_m") or t.get("y_m") or t.get("y") or 0.0)
+            x_m = float(t.get("position_x_m") or t.get("position_x") or t.get("x_m") or t.get("x") or 0.0)
+            y_m = float(t.get("position_y_m") or t.get("position_y") or t.get("y_m") or t.get("y") or 0.0)
             lat, lon = _xy_to_latlon(x_m, y_m, frame_radar)
 
         # ── Kinematics ────────────────────────────────────────────────────
@@ -386,6 +380,13 @@ def adapt_cartesian_frame(raw: dict[str, Any]) -> list[dict[str, Any]]:
     return tracks
 
 
+class SimulatorAdapter:
+    """Wrapper class providing normalize method for simulator payloads."""
+    @staticmethod
+    def normalize(raw: dict[str, Any], radar_id: str = "RADAR_1") -> list[dict[str, Any]]:
+        return adapt(raw, radar_id=radar_id)
+
+
 # ── Format B: flat lat/lon track ──────────────────────────────────────────────
 
 def adapt_flat_track(raw: dict[str, Any]) -> dict[str, Any] | None:
@@ -446,12 +447,14 @@ def adapt_flat_track(raw: dict[str, Any]) -> dict[str, Any] | None:
 
 # ── Universal entry point ─────────────────────────────────────────────────────
 
-def adapt(raw: dict[str, Any]) -> list[dict[str, Any]]:
+def adapt(raw: dict[str, Any], radar_id: str | None = None) -> list[dict[str, Any]]:
     """
     Detect format and return list of fully-normalised track dicts.
     Handles Cartesian frames and flat single-track dicts.
     """
-
+    if radar_id and "radar_id" not in raw:
+        raw = dict(raw)
+        raw["radar_id"] = radar_id
 
     if is_cartesian_frame(raw):
         return adapt_cartesian_frame(raw)

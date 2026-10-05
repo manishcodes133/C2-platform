@@ -9,6 +9,7 @@ from app.services.asset_service import (
     list_assets,
     update_asset,
     delete_asset,
+    get_asset,
     get_asset_count,
 )
 from app.services.decodio_config_service import sync_decodio_config_from_asset
@@ -35,9 +36,13 @@ def _to_asset_read(row):
 		port=getattr(row, "port", None),
 		operator_id=getattr(row, "operator_id", None),
 		df_radius_m=getattr(row, "df_radius_m", None),
-
+		tcp_port=getattr(row, "tcp_port", None),
+		circle_range_km=getattr(row, "circle_range_km", None),
+		connection_status=getattr(row, "connection_status", None),
+		health_status=getattr(row, "health_status", None),
+		last_seen_at=getattr(row, "last_seen_at", None),
 		created_at=row.created_at,
-
+		updated_at=getattr(row, "updated_at", None),
 	)
 
 
@@ -54,6 +59,9 @@ async def create(
         await sync_decodio_config_from_asset(db, row, app=request.app)
     if row.type == "PIDS_NODE" and pids_runtime._manager:
         await pids_runtime._manager.start_runtime(row)
+    if (row.type or "").upper() == "RADAR":
+        from app.radar.radar_tcp_manager import radar_tcp_manager
+        await radar_tcp_manager.start_listener(row)
     return _to_asset_read(row)
 
 
@@ -75,6 +83,9 @@ async def update(
         else:
             # Asset was set to INACTIVE — tear down any existing TCP connection
             await pids_runtime._manager.stop_runtime(row.id)
+    if (row.type or "").upper() == "RADAR":
+        from app.radar.radar_tcp_manager import radar_tcp_manager
+        await radar_tcp_manager.restart_listener(row)
     return _to_asset_read(row)
 
 
@@ -93,6 +104,9 @@ async def remove(
     
     if asset and asset.type == "PIDS_NODE" and pids_runtime._manager:
         await pids_runtime._manager.stop_runtime(asset_id)
+    if asset and (asset.type or "").upper() == "RADAR":
+        from app.radar.radar_tcp_manager import radar_tcp_manager
+        await radar_tcp_manager.stop_listener(asset_id)
         
     return {"status": "ok"}
 
@@ -106,6 +120,17 @@ async def list_all(
 ):
     rows = await list_assets(db, exclude_unselected_cameras=exclude_unselected_cameras)
     return [_to_asset_read(row) for row in rows]
+
+
+@router.get("/{asset_id}", response_model=AssetRead)
+async def get_by_id(
+    asset_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("assets", "read")),
+):
+    row = await get_asset(asset_id, db)
+    return _to_asset_read(row)
+
 
 @router.get("/count")
 async def asset_count(

@@ -168,6 +168,10 @@ interface AddAssetProps {
   setBearingDeg: (v: string) => void;
   fovDeg: string;
   setFovDeg: (v: string) => void;
+  radarIpAddress?: string;
+  setRadarIpAddress?: (v: string) => void;
+  radarTcpPort?: string;
+  setRadarTcpPort?: (v: string) => void;
   // Vehicle fields
   vehicleNumber: string;
   setVehicleNumber: (v: string) => void;
@@ -299,6 +303,10 @@ export default function AddAsset({
   setBearingDeg,
   fovDeg,
   setFovDeg,
+  radarIpAddress = "",
+  setRadarIpAddress = () => {},
+  radarTcpPort = "",
+  setRadarTcpPort = () => {},
   vehicleNumber,
   setVehicleNumber,
   vehicleSubType,
@@ -408,63 +416,235 @@ export default function AddAsset({
         }}
       >
         {/* =========================================================
-        COMMON FIELDS
+        COMMON FIELDS (NON-RADAR)
         ========================================================= */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <FloatingInput
-            label="Name*"
-            value={name}
-            onChange={(e: any) => {
-              setName(e.target.value);
-              clearFieldError("name");
-            }}
-            style={inputWithErrorStyle("name")}
-          />
-          <FieldError field="name" />
-        </div>
+        {!isRadarSelected && (
+          <>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                label="Name*"
+                value={name}
+                onChange={(e: any) => {
+                  setName(e.target.value);
+                  clearFieldError("name");
+                }}
+                style={inputWithErrorStyle("name")}
+              />
+              <FieldError field="name" />
+            </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <FloatingInput
-            type="number"
-            label="Latitude*"
-            value={latitude}
-            onChange={(e: any) => {
-              setLatitude(e.target.value);
-              clearFieldError("latitude");
-            }}
-            style={inputWithErrorStyle("latitude")}
-          />
-          <FieldError field="latitude" />
-        </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                type="number"
+                label="Latitude*"
+                value={latitude}
+                onChange={(e: any) => {
+                  setLatitude(e.target.value);
+                  clearFieldError("latitude");
+                }}
+                style={inputWithErrorStyle("latitude")}
+              />
+              <FieldError field="latitude" />
+            </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <FloatingInput
-            type="number"
-            label="Longitude*"
-            value={longitude}
-            onChange={(e: any) => {
-              setLongitude(e.target.value);
-              clearFieldError("longitude");
-            }}
-            style={inputWithErrorStyle("longitude")}
-          />
-          <FieldError field="longitude" />
-        </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                type="number"
+                label="Longitude*"
+                value={longitude}
+                onChange={(e: any) => {
+                  setLongitude(e.target.value);
+                  clearFieldError("longitude");
+                }}
+                style={inputWithErrorStyle("longitude")}
+              />
+              <FieldError field="longitude" />
+            </div>
 
-        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <FloatingInput
-              type="number"
-              label="Circle Range (km)*"
-              value={rangeM}
-              onChange={(e: any) => {
-                setRangeM(e.target.value);
-                clearFieldError("rangeM");
+            {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <FloatingInput
+                  type="number"
+                  label="Circle Range (km)*"
+                  value={rangeM}
+                  onChange={(e: any) => {
+                    setRangeM(e.target.value);
+                    clearFieldError("rangeM");
+                  }}
+                  style={inputWithErrorStyle("rangeM")}
+                />
+                <FieldError field="rangeM" />
+              </div>
+            )}
+          </>
+        )}
+
+        {/* ============================================================
+        // RADAR — 5-Row Clean Form Configuration
+        // ============================================================ */}
+        {isRadarSelected && (
+          <>
+            {/* ROW 1: Name | Status */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                label="Name*"
+                value={name}
+                onChange={(e: any) => {
+                  setName(e.target.value);
+                  clearFieldError("name");
+                }}
+                style={inputWithErrorStyle("name")}
+              />
+              <FieldError field="name" />
+            </div>
+
+            <div
+              style={{
+                position: "relative",
+                paddingTop: "14px",
+                display: "flex",
+                flexDirection: "column",
+                width: "100%",
               }}
-              style={inputWithErrorStyle("rangeM")}
-            />
-            <FieldError field="rangeM" />
-          </div>
+            >
+              <label
+                style={{
+                  position: "absolute",
+                  left: "12px",
+                  top: "2px",
+                  fontSize: "11px",
+                  color: theme.colors.textSecondary,
+                  pointerEvents: "none",
+                  zIndex: 1,
+                }}
+              >
+                Status*
+              </label>
+              <select
+                value={c2Status}
+                onChange={(e) => setC2Status(e.target.value)}
+                style={selectStyle}
+              >
+                <option value="ACTIVE">ACTIVE</option>
+                <option value="INACTIVE">INACTIVE</option>
+              </select>
+            </div>
+
+            {/* ROW 2: Latitude | Longitude */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                type="number"
+                label="Latitude*"
+                value={latitude}
+                onChange={(e: any) => {
+                  setLatitude(e.target.value);
+                  clearFieldError("latitude");
+                }}
+                style={inputWithErrorStyle("latitude")}
+              />
+              <FieldError field="latitude" />
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                type="number"
+                label="Longitude*"
+                value={longitude}
+                onChange={(e: any) => {
+                  setLongitude(e.target.value);
+                  clearFieldError("longitude");
+                }}
+                style={inputWithErrorStyle("longitude")}
+              />
+              <FieldError field="longitude" />
+            </div>
+
+            {/* ROW 3: Circle Range (km) | Height */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                type="number"
+                label="Circle Range (km)*"
+                value={rangeM}
+                onChange={(e: any) => {
+                  setRangeM(e.target.value);
+                  clearFieldError("rangeM");
+                }}
+                style={inputWithErrorStyle("rangeM")}
+              />
+              <FieldError field="rangeM" />
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                type="number"
+                label="Height (m)*"
+                value={heightM}
+                onChange={(e: any) => {
+                  setHeightM(e.target.value);
+                  clearFieldError("heightM");
+                }}
+                style={inputWithErrorStyle("heightM")}
+              />
+              <FieldError field="heightM" />
+            </div>
+
+            {/* ROW 4: Bearing | FOV */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                type="number"
+                label="Bearing (deg)*"
+                value={bearingDeg}
+                onChange={(e: any) => {
+                  setBearingDeg(e.target.value);
+                  clearFieldError("bearingDeg");
+                }}
+                style={inputWithErrorStyle("bearingDeg")}
+              />
+              <FieldError field="bearingDeg" />
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                type="number"
+                label="FOV (deg)*"
+                value={fovDeg}
+                onChange={(e: any) => {
+                  setFovDeg(e.target.value);
+                  clearFieldError("fovDeg");
+                }}
+                style={inputWithErrorStyle("fovDeg")}
+              />
+              <FieldError field="fovDeg" />
+            </div>
+
+            {/* ROW 5: IP Address | TCP Port */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                label="IP Address*"
+                value={radarIpAddress}
+                onChange={(e: any) => {
+                  setRadarIpAddress(e.target.value);
+                  clearFieldError("radarIpAddress");
+                }}
+                style={inputWithErrorStyle("radarIpAddress")}
+              />
+              <FieldError field="radarIpAddress" />
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                type="number"
+                label="TCP Port*"
+                value={radarTcpPort}
+                onChange={(e: any) => {
+                  setRadarTcpPort(e.target.value);
+                  clearFieldError("radarTcpPort");
+                }}
+                style={inputWithErrorStyle("radarTcpPort")}
+              />
+              <FieldError field="radarTcpPort" />
+            </div>
+          </>
         )}
 
         {/* ============================================================
@@ -955,73 +1135,7 @@ export default function AddAsset({
           </>
         )}
 
-        {/* ============================================================
-        // RADAR — Add Asset Configuration
-        // ============================================================ */}
-        {isRadarSelected && (
-          <>
-            <div
-              style={{
-                position: "relative",
-                paddingTop: "14px",
-                display: "flex",
-                flexDirection: "column",
-                width: "100%",
-              }}
-            >
-              <select
-                value={c2Status}
-                onChange={(e) => setC2Status(e.target.value)}
-                style={selectStyle}
-              >
-                <option value="ACTIVE">ACTIVE</option>
-                <option value="INACTIVE">INACTIVE</option>
-              </select>
-            </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                type="number"
-                label="Height*"
-                value={heightM}
-                onChange={(e: any) => {
-                  setHeightM(e.target.value);
-                  clearFieldError("heightM");
-                }}
-                style={inputWithErrorStyle("heightM")}
-              />
-              <FieldError field="heightM" />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                type="number"
-                label="Bearing*"
-                value={bearingDeg}
-                onChange={(e: any) => {
-                  setBearingDeg(e.target.value);
-                  clearFieldError("bearingDeg");
-                }}
-                style={inputWithErrorStyle("bearingDeg")}
-              />
-              <FieldError field="bearingDeg" />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                type="number"
-                label="FOV*"
-                value={fovDeg}
-                onChange={(e: any) => {
-                  setFovDeg(e.target.value);
-                  clearFieldError("fovDeg");
-                }}
-                style={inputWithErrorStyle("fovDeg")}
-              />
-              <FieldError field="fovDeg" />
-            </div>
-          </>
-        )}
 
         {/* ============================================================
         // VEHICLE — Add Asset Configuration

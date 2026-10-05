@@ -85,10 +85,32 @@ async def get_health() -> dict[str, Any]:
     }
 
 
-@router.get("/radar-tracks")
-async def get_radar_tracks() -> list[dict[str, Any]]:
-    """Raw radar track state from the stream processor (pre-fusion)."""
-    return track_state_manager.snapshot()
+@router.get("/radar-health")
+async def get_radar_health() -> dict[str, Any]:
+    """
+    Production Radar TCP connection health panel.
+    Returns status of dynamic listeners created from PostgreSQL assets.
+    """
+    from app.core.mode_manager import get_mode
+    from app.radar.radar_tcp_manager import radar_tcp_manager
+    from app.services.radar.db_writer import get_writer_stats
+
+    mgr_health = radar_tcp_manager.get_health()
+    writer_stats = get_writer_stats()
+    mode = get_mode()
+
+    return {
+        **mgr_health,
+        "mode": mode,
+        "tcp_listener_running": True,
+        "db_writer": {
+            "tracks_upserted": writer_stats.get("tracks_upserted", 0),
+            "flush_errors": writer_stats.get("flush_errors", 0),
+            "last_flush_at": writer_stats.get("last_flush_at"),
+        },
+    }
+
+
 
 
 # ── WebSocket: Fusion stream ──────────────────────────────────────────────────
@@ -435,35 +457,57 @@ async def ws_multi_radar(websocket: WebSocket) -> None:
     from app.services.radar.radar_repository import radar_repository
     from app.services.radar.multi_radar_fusion import log_fusion_metrics
 
-    await manager.connect(websocket)
+    await websocket.accept()
+    send_lock = asyncio.Lock()
+
     try:
-        while websocket.client_state == WebSocketState.CONNECTED:
-            buckets = await radar_repository.fetch_multi_radar_buckets()
-            total = sum(len(v) for v in buckets.values())
-            await log_fusion_metrics()
-            try:
-                await websocket.send_json(
-                    {
-                        "type": "multi_radar_update",
-                        "db_backed": True,
-                        "ts": datetime.now(timezone.utc).isoformat(),
-                        "data": buckets,
-                        "total_targets": total,
-                    }
-                )
-            except Exception as exc:
-                print(f"[WS MULTI-RADAR] send failed; disconnecting client: {exc}")
-                manager.disconnect(websocket)
+        while True:
+            # Check client state before querying
+            if websocket.client_state != WebSocketState.CONNECTED:
                 break
 
-            if total:
-                print(f"[WS BROADCAST] sent={total}")
+            buckets = await radar_repository.fetch_multi_radar_buckets()
+            recent_events = await radar_repository.fetch_recent_events(limit=25)
+            total = sum(len(v) for v in buckets.values())
+            try:
+                await log_fusion_metrics()
+            except Exception:
+                pass
+
+            if websocket.client_state != WebSocketState.CONNECTED:
+                break
+
+            try:
+                async with send_lock:
+                    if websocket.client_state == WebSocketState.CONNECTED:
+                        await websocket.send_json(
+                            {
+                                "type": "multi_radar_update",
+                                "db_backed": True,
+                                "ts": datetime.now(timezone.utc).isoformat(),
+                                "data": buckets,
+                                "events": recent_events,
+                                "total_targets": total,
+                            }
+                        )
+            except (WebSocketDisconnect, RuntimeError):
+                break
+            except Exception as exc:
+                print(f"[RADAR WS] Send error: {exc}")
+                break
+
             await asyncio.sleep(0.5)
     except WebSocketDisconnect:
-        manager.disconnect(websocket)
+        pass
     except Exception as exc:
-        print(f"[WS MULTI-RADAR] unexpected error: {exc}")
-        manager.disconnect(websocket)
+        print(f"[RADAR WS] Client session ended: {exc}")
+    finally:
+        try:
+            if websocket.client_state == WebSocketState.CONNECTED:
+                await websocket.close()
+        except Exception:
+            pass
+
 
 
 # ── WebSocket: DB-first multi-radar stream ────────────────────────────────────
