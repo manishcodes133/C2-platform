@@ -1,6 +1,11 @@
 export type SavedMapView = {
   center: [number, number];
   zoom: number;
+  baseMapId?: string;
+  showAssets?: boolean;
+  showRangeOverlays?: boolean;
+  showTriangulationOverlay?: boolean;
+  showNodeLabels?: boolean;
 };
 
 export type DrawShapeType = "polygon" | "polyline" | "circle";
