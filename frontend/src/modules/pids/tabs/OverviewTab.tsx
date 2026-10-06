@@ -97,6 +97,9 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
     showLabels: true,
   });
 
+  const selectedAssetIdsKey = useMemo(() => (selectedPidsAssetIds || []).slice().sort().join(","), [selectedPidsAssetIds]);
+  const allAssetIdsKey = useMemo(() => (allPidsAssets || []).map(a => a.id).sort().join(","), [allPidsAssets]);
+
   const load = useCallback(async () => {
     if (selectedPidsAssetIds.length === 0) {
       setSummary(null);
@@ -125,7 +128,7 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
       }
     });
     setHealthMap(newHealthMap);
-  }, [selectedPidsAssetIds, allPidsAssets]);
+  }, [selectedAssetIdsKey, allAssetIdsKey]);
 
   const realtimeAlarms = usePIDSStore((s) => s.realtimeAlarms);
   const removeRealtimeAlarms = usePIDSStore((s) => s.removeRealtimeAlarms);
@@ -160,7 +163,7 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
     } finally {
       setTimelineLoading(false);
     }
-  }, [selectedPidsAssetIds, removeRealtimeAlarms, clearRealtimeAlarms]);
+  }, [selectedAssetIdsKey, removeRealtimeAlarms, clearRealtimeAlarms]);
 
   const handleLoadMoreTimeline = useCallback(async () => {
     if (timelineLoading || selectedPidsAssetIds.length === 0 || !hasMoreTimeline) return;
@@ -561,6 +564,7 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
               focusedDevice={focusedDevice}
               onSelectDevice={onOpenDevice}
               debugOptions={debugOptions}
+              config={zoneConfig}
             />
           </Panel>
         </div>

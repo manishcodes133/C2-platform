@@ -17,6 +17,7 @@ from ..schemas import (
     AlarmEventRead,
     AlarmListItem,
     AlarmListResponse,
+    GlobalAlarmEventRead,
     PageMeta,
 )
 from ..websocket import broadcaster

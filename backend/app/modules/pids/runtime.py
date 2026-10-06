@@ -29,7 +29,7 @@ class PIDSRuntime:
         self._settings = settings
         self.asset_id = asset_id
         self._processor = EventProcessor(network_manager_id=self._settings.unit_id, asset_id=self.asset_id)
-        self._client = NMIClient(self._settings, self._processor)
+        self._client = NMIClient(self._settings, self._processor, asset_id=self.asset_id)
 
     @property
     def settings(self) -> PIDSSettings:

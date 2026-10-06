@@ -27,6 +27,7 @@ wild (``uq_pids_alarms_active_point``):
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections import defaultdict
 from datetime import datetime
@@ -37,6 +38,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import AsyncSessionLocal
+
+logger = logging.getLogger(__name__)
 
 from ..events import (
     DeviceDatabaseVersion,
@@ -416,39 +419,61 @@ class EventProcessor:
                 severity = classify_diagnostic(device.family, event.point)
 
                 if event.active:
-                    alarm, history = await self._raise_or_update_alarm(
-                        db,
-                        device=device,
-                        point=event.point,
-                        category="DIAGNOSTIC",
-                        is_tamper=False,
-                        alarm_type=label,
-                        description=None,
-                        severity=severity,
-                        payload={"sdk_message_type": "DIAG_ALARM"},
-                        at=event.observed_at,
-                    )
-                    await self._recompute_device_status(db, device)
-                    if not await self._safe_commit(
-                        db, context=f"diag_alarm addr={event.address} pt={event.point}"
-                    ):
+                    try:
+                        alarm, history = await self._raise_or_update_alarm(
+                            db,
+                            device=device,
+                            point=event.point,
+                            category="DIAGNOSTIC",
+                            is_tamper=False,
+                            alarm_type=label,
+                            description=None,
+                            severity=severity,
+                            payload={"sdk_message_type": "DIAG_ALARM"},
+                            at=event.observed_at,
+                        )
+                        await self._recompute_device_status(db, device)
+                        committed = await self._safe_commit(
+                            db, context=f"diag_alarm addr={event.address} pt={event.point}"
+                        )
+                    except Exception as exc:
+                        await db.rollback()
+                        logger.error(
+                            "[PIDS][alarm][device=%s] DB operation on_diag_alarm (raise) failed: %s",
+                            device.id, exc, exc_info=True,
+                        )
                         return
+
+                    if not committed:
+                        return
+
                     payload = self._alarm_payload(alarm, device)
                     await broadcaster.broadcast("pids.alarm.raised", payload)
                     if history:
                         await broadcaster.broadcast("pids.alarm.history", self._history_payload(history, alarm, device))
                 else:
-                    cleared = await self._clear_alarms(
-                        db, device.id,
-                        category="DIAGNOSTIC",
-                        point=event.point,
-                        cleared_at=event.observed_at,
-                    )
-                    await self._recompute_device_status(db, device)
-                    if not await self._safe_commit(
-                        db, context=f"diag_alarm clear addr={event.address} pt={event.point}"
-                    ):
+                    try:
+                        cleared = await self._clear_alarms(
+                            db, device.id,
+                            category="DIAGNOSTIC",
+                            point=event.point,
+                            cleared_at=event.observed_at,
+                        )
+                        await self._recompute_device_status(db, device)
+                        committed = await self._safe_commit(
+                            db, context=f"diag_alarm clear addr={event.address} pt={event.point}"
+                        )
+                    except Exception as exc:
+                        await db.rollback()
+                        logger.error(
+                            "[PIDS][alarm][device=%s] DB operation on_diag_alarm (clear) failed: %s",
+                            device.id, exc, exc_info=True,
+                        )
                         return
+
+                    if not committed:
+                        return
+
                     for alarm, history in cleared:
                         payload = self._alarm_payload(alarm, device)
                         await broadcaster.broadcast("pids.alarm.cleared", payload)
@@ -570,49 +595,59 @@ class EventProcessor:
                 cleared_payloads = []
                 history_payloads = []
 
-                # Handle SENSOR category
-                base_label = _sensor_label(device.family, event.point)
+                try:
+                    # Handle SENSOR category
+                    base_label = _sensor_label(device.family, event.point)
 
-                if event.is_alarm:
-                    alarm, history = await self._raise_or_update_alarm(
-                        db, device=device, point=event.point, category="SENSOR",
-                        is_tamper=False, alarm_type=base_label, description=point.description,
-                        severity=classify_sensor(False),
-                        payload={"sdk_message_type": "SENSOR_ALARM", "locations": loc_dicts},
-                        at=event.observed_at,
-                        location_distance_m=loc_dicts[0]["distance"] if loc_dicts else None
+                    if event.is_alarm:
+                        alarm, history = await self._raise_or_update_alarm(
+                            db, device=device, point=event.point, category="SENSOR",
+                            is_tamper=False, alarm_type=base_label, description=point.description,
+                            severity=classify_sensor(False),
+                            payload={"sdk_message_type": "SENSOR_ALARM", "locations": loc_dicts},
+                            at=event.observed_at,
+                            location_distance_m=loc_dicts[0]["distance"] if loc_dicts else None
+                        )
+                        raised_payloads.append(self._alarm_payload(alarm, device))
+                        if history:
+                            history_payloads.append(self._history_payload(history, alarm, device))
+                    else:
+                        rows = await self._clear_alarms(db, device.id, category="SENSOR", point=event.point, cleared_at=event.observed_at)
+                        for a, h in rows:
+                            cleared_payloads.append(self._alarm_payload(a, device))
+                            history_payloads.append(self._history_payload(h, a, device))
+
+                    # Handle TAMPER category
+                    tamper_label = f"{base_label} — tamper"
+                    if event.is_tamper:
+                        alarm, history = await self._raise_or_update_alarm(
+                            db, device=device, point=event.point, category="TAMPER",
+                            is_tamper=True, alarm_type=tamper_label, description=point.description,
+                            severity=classify_sensor(True),
+                            payload={"sdk_message_type": "SENSOR_ALARM", "locations": loc_dicts},
+                            at=event.observed_at,
+                            location_distance_m=loc_dicts[0]["distance"] if loc_dicts else None
+                        )
+                        raised_payloads.append(self._alarm_payload(alarm, device))
+                        if history:
+                            history_payloads.append(self._history_payload(history, alarm, device))
+                    else:
+                        rows = await self._clear_alarms(db, device.id, category="TAMPER", point=event.point, cleared_at=event.observed_at)
+                        for a, h in rows:
+                            cleared_payloads.append(self._alarm_payload(a, device))
+                            history_payloads.append(self._history_payload(h, a, device))
+
+                    await self._recompute_device_status(db, device)
+                    committed = await self._safe_commit(db, context=f"sensor_alarm raise/clear addr={event.address} pt={event.point}")
+                except Exception as exc:
+                    await db.rollback()
+                    logger.error(
+                        "[PIDS][alarm][device=%s] DB operation on_sensor_alarm_received failed: %s",
+                        device.id, exc, exc_info=True,
                     )
-                    raised_payloads.append(self._alarm_payload(alarm, device))
-                    if history:
-                        history_payloads.append(self._history_payload(history, alarm, device))
-                else:
-                    rows = await self._clear_alarms(db, device.id, category="SENSOR", point=event.point, cleared_at=event.observed_at)
-                    for a, h in rows:
-                        cleared_payloads.append(self._alarm_payload(a, device))
-                        history_payloads.append(self._history_payload(h, a, device))
+                    return
 
-                # Handle TAMPER category
-                tamper_label = f"{base_label} — tamper"
-                if event.is_tamper:
-                    alarm, history = await self._raise_or_update_alarm(
-                        db, device=device, point=event.point, category="TAMPER",
-                        is_tamper=True, alarm_type=tamper_label, description=point.description,
-                        severity=classify_sensor(True),
-                        payload={"sdk_message_type": "SENSOR_ALARM", "locations": loc_dicts},
-                        at=event.observed_at,
-                        location_distance_m=loc_dicts[0]["distance"] if loc_dicts else None
-                    )
-                    raised_payloads.append(self._alarm_payload(alarm, device))
-                    if history:
-                        history_payloads.append(self._history_payload(history, alarm, device))
-                else:
-                    rows = await self._clear_alarms(db, device.id, category="TAMPER", point=event.point, cleared_at=event.observed_at)
-                    for a, h in rows:
-                        cleared_payloads.append(self._alarm_payload(a, device))
-                        history_payloads.append(self._history_payload(h, a, device))
-
-                await self._recompute_device_status(db, device)
-                if not await self._safe_commit(db, context=f"sensor_alarm raise/clear addr={event.address} pt={event.point}"):
+                if not committed:
                     return
 
                 # Emit standardized UI events
@@ -1117,13 +1152,15 @@ class EventProcessor:
             if timing:
                 timing.t_commit += (time.perf_counter() - t0) * 1000.0
             return True
-        except IntegrityError:
+        except IntegrityError as exc:
             await db.rollback()
+            logger.warning("[PIDS] DB IntegrityError on commit (%s): %s", context, exc)
             if timing:
                 timing.t_commit += (time.perf_counter() - t0) * 1000.0
             return False
-        except Exception:
+        except Exception as exc:
             await db.rollback()
+            logger.error("[PIDS] DB Exception on commit (%s): %s", context, exc, exc_info=True)
             if timing:
                 timing.t_commit += (time.perf_counter() - t0) * 1000.0
             return False
@@ -1281,15 +1318,16 @@ class EventProcessor:
                     if first_loc.get("longitude") is not None:
                         alarm_lng = first_loc["longitude"]
 
-                await update_module_alert_by_pids_id(
-                    db,
-                    str(existing.id),
-                    severity=global_severity,
-                    latitude=alarm_lat,
-                    longitude=alarm_lng,
-                )
-            except Exception:
-                pass
+                async with AsyncSessionLocal() as alert_db:
+                    await update_module_alert_by_pids_id(
+                        alert_db,
+                        str(existing.id),
+                        severity=global_severity,
+                        latitude=alarm_lat,
+                        longitude=alarm_lng,
+                    )
+            except Exception as exc:
+                logger.warning("[PIDS][alarm=%s][device=%s] update_module_alert_by_pids_id failed (non-fatal): %s", existing.id, device.id, exc)
 
             return existing, None
 
@@ -1354,20 +1392,21 @@ class EventProcessor:
                 if first_loc.get("longitude") is not None:
                     alarm_lng = first_loc["longitude"]
 
-            await create_module_alert(
-                db,
-                alert_name=alarm_type or "PIDS Alarm",
-                alert_type=alarm_type or "PIDS",
-                severity=global_severity,
-                description=description or "",
-                latitude=alarm_lat,
-                longitude=alarm_lng,
-                asset_id=self._asset_id,
-                other={"pids_alarm_id": str(alarm.id), "source": "N/A", "sector": "N/A"},
-                module_id="PIDS_NODE",
-            )
-        except Exception:
-            pass
+            async with AsyncSessionLocal() as alert_db:
+                await create_module_alert(
+                    alert_db,
+                    alert_name=alarm_type or "PIDS Alarm",
+                    alert_type=alarm_type or "PIDS",
+                    severity=global_severity,
+                    description=description or "",
+                    latitude=alarm_lat,
+                    longitude=alarm_lng,
+                    asset_id=self._asset_id,
+                    other={"pids_alarm_id": str(alarm.id), "source": "N/A", "sector": "N/A"},
+                    module_id="PIDS_NODE",
+                )
+        except Exception as exc:
+            logger.warning("[PIDS][alarm=%s][device=%s] create_module_alert failed (non-fatal): %s", alarm.id, device.id, exc)
 
         return alarm, history
 

@@ -44,6 +44,7 @@ export default function ZoneLabelRenderer({ config, debugOptions }: Props) {
       const offsetLat = centerLat - latSpan * 0.1;
 
       return {
+        id: zone.id,
         zoneNumber: zone.zone_number,
         name: zone.name,
         lat: offsetLat,
@@ -54,6 +55,7 @@ export default function ZoneLabelRenderer({ config, debugOptions }: Props) {
       (
         zone
       ): zone is {
+        id: string;
         zoneNumber: number;
         name: string;
         lat: number;
@@ -86,7 +88,7 @@ export default function ZoneLabelRenderer({ config, debugOptions }: Props) {
 
         return (
           <Marker
-            key={`zone-label-${zone.zoneNumber}`}
+            key={`zone-label-${zone.id}`}
             position={[zone.lat, zone.lon]}
             icon={icon}
             zIndexOffset={400}

@@ -15,7 +15,7 @@ def test_pids_alarm_creation_and_physical_clear_separation():
     """Verify that physical CLEAR sets cleared_at without modifying acknowledged_at or auto-acking."""
     async def _impl():
         processor = EventProcessor(network_manager_id=1, asset_id=None)
-        
+
         mock_db = AsyncMock()
         device_id = uuid.uuid4()
         mock_device = PIDSDevice(
@@ -29,12 +29,12 @@ def test_pids_alarm_creation_and_physical_clear_separation():
             longitude=77.2090,
             zone_id=None,
         )
-        
+
         with patch("app.services.alert_service.create_module_alert", new_callable=AsyncMock) as mock_create_alert:
             mock_res = MagicMock()
             mock_res.scalar_one_or_none.return_value = None
             mock_db.execute.return_value = mock_res
-            
+
             event_time = datetime(2026, 9, 24, 12, 0, 0, tzinfo=timezone.utc)
             alarm, history = await processor._raise_or_update_alarm(
                 mock_db,
@@ -48,7 +48,7 @@ def test_pids_alarm_creation_and_physical_clear_separation():
                 payload={"locations": [{"latitude": 28.6140, "longitude": 77.2095}]},
                 at=event_time,
             )
-            
+
             # Initial state: ACTIVE, unacknowledged
             assert alarm.status == "ACTIVE"
             assert alarm.cleared_at is None
@@ -69,10 +69,10 @@ def test_pids_alarm_creation_and_physical_clear_separation():
                 cleared_at=clear_time,
                 point=3,
             )
-            
+
             assert len(cleared_rows) == 1
             cleared_alarm, cleared_hist = cleared_rows[0]
-            
+
             # Physical clear MUST record cleared_at
             assert cleared_alarm.cleared_at == clear_time
             # Physical clear MUST NOT populate acknowledged_at!
@@ -987,3 +987,91 @@ def test_historical_alarm_snapshot_preservation():
     assert item.device_name == "FlexZone-4 #1"
     assert item.device_model == "FlexZone-4"
     assert item.network_manager_id == 3
+
+
+def test_failed_db_operation_rolls_back_and_allows_subsequent_events():
+    """Verify that a failed DB operation rolls back without poisoning subsequent events."""
+    async def _impl():
+        processor = EventProcessor(network_manager_id=1, asset_id=None)
+        mock_db = AsyncMock()
+        mock_db.__aenter__.return_value = mock_db
+        mock_db.__aexit__.return_value = None
+
+        device_id = uuid.uuid4()
+        mock_device = PIDSDevice(
+            id=device_id,
+            network_manager_id=1,
+            address=5,
+            name="Silver Sensor #5",
+            family="silver",
+            model="Silver",
+            status="healthy",
+        )
+
+        from app.modules.pids.events import DiagAlarmChanged
+        event1 = DiagAlarmChanged(address=5, point=1, active=True, observed_at=datetime.now(timezone.utc))
+        event2 = DiagAlarmChanged(address=5, point=2, active=True, observed_at=datetime.now(timezone.utc))
+
+        with patch.object(processor, "_get_device_by_address", new_callable=AsyncMock) as mock_get_dev, \
+             patch("app.modules.pids.services.event_processor.AsyncSessionLocal", return_value=mock_db), \
+             patch("app.modules.pids.websocket.broadcaster.broadcast", new_callable=AsyncMock) as mock_broadcast:
+
+            mock_get_dev.return_value = mock_device
+
+            # First event fails during _raise_or_update_alarm
+            with patch.object(processor, "_raise_or_update_alarm", side_effect=Exception("DB constraint error")):
+                await processor.on_diag_alarm(event1)
+                assert mock_db.rollback.called
+                # Must NOT broadcast on failure
+                assert not mock_broadcast.called
+
+            mock_db.rollback.reset_mock()
+            mock_broadcast.reset_mock()
+
+            # Second event succeeds
+            mock_alarm = PIDSAlarm(
+                id=uuid.uuid4(),
+                device_id=device_id,
+                point=2,
+                category="DIAGNOSTIC",
+                severity="CRITICAL",
+                status="ACTIVE",
+                alarm_type="Program Flash Error",
+                device=mock_device,
+                payload={},
+                raised_at=datetime.now(timezone.utc),
+            )
+            with patch.object(processor, "_raise_or_update_alarm", new_callable=AsyncMock) as mock_raise, \
+                 patch.object(processor, "_recompute_device_status", new_callable=AsyncMock), \
+                 patch.object(processor, "_safe_commit", return_value=True):
+                mock_raise.return_value = (mock_alarm, None)
+                await processor.on_diag_alarm(event2)
+                # Successful event broadcasts
+                assert mock_broadcast.called
+
+    asyncio.run(_impl())
+
+
+def test_nmi_client_tag_and_multi_asset_isolation():
+    """Verify NMIClient generates distinct tags and maintains independent state per asset."""
+    from app.modules.pids.config import PIDSSettings
+    from app.modules.pids.client.nmi_client import NMIClient, NMIClientState
+
+    asset1_id = uuid.uuid4()
+    asset2_id = uuid.uuid4()
+
+    settings1 = PIDSSettings(host="127.0.0.1", port=851, unit_id=2, enabled=True)
+    settings2 = PIDSSettings(host="192.168.1.157", port=852, unit_id=3, enabled=True)
+
+    proc1 = EventProcessor(network_manager_id=2, asset_id=asset1_id)
+    proc2 = EventProcessor(network_manager_id=3, asset_id=asset2_id)
+
+    client1 = NMIClient(settings1, proc1, asset_id=asset1_id)
+    client2 = NMIClient(settings2, proc2, asset_id=asset2_id)
+
+    assert str(asset1_id) in client1._tag
+    assert "851" in client1._tag
+    assert str(asset2_id) in client2._tag
+    assert "852" in client2._tag
+    assert client1.state == NMIClientState.DISCONNECTED
+    assert client2.state == NMIClientState.DISCONNECTED

@@ -12,7 +12,7 @@ import "leaflet/dist/leaflet.css";
 
 import MapView from "../../../components/MapView";
 
-import type { PIDSDevice, PIDSAlarm } from "../api";
+import type { PIDSDevice, PIDSAlarm, MapConfigSummary } from "../api";
 import { useZoneConfiguration } from "../hooks/useZoneConfiguration";
 import ZoneRenderer from "./layers/ZoneRenderer";
 import PointRenderer, { type MergedPointData } from "./layers/PointRenderer";
@@ -125,6 +125,7 @@ interface Props {
   focusedDevice: PIDSDevice | null;
   onSelectDevice?: (id: string) => void;
   debugOptions?: TopologyDebugOptions;
+  config?: MapConfigSummary | null;
 }
 
 export default function PerimeterMap({
@@ -135,11 +136,16 @@ export default function PerimeterMap({
   focusedDevice,
   onSelectDevice,
   debugOptions: propDebugOptions,
+  config: propConfig,
 }: Props) {
   const { alarmUI, setAlarmUI, mapResetTrigger } = usePIDSStore();
 
   const selectedPidsAssetIds = usePIDSStore((s) => s.selectedPidsAssetIds);
-  const { config, isLoading: isConfigLoading } = useZoneConfiguration(selectedPidsAssetIds);
+  const { config: fallbackConfig, isLoading: isFallbackLoading } = useZoneConfiguration(
+    propConfig === undefined ? selectedPidsAssetIds : []
+  );
+  const config = propConfig !== undefined ? propConfig : fallbackConfig;
+  const isConfigLoading = propConfig === undefined ? isFallbackLoading : false;
 
   const [localDebugOptions] = useState<TopologyDebugOptions>({
     showPoints: true,
