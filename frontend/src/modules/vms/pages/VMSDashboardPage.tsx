@@ -111,8 +111,29 @@ export default function VMSDashboardPage() {
   const [rightPanel, setRightPanel] = useState<"alerts" | "ptz">("alerts");
   const [alertSubTab, setAlertSubTab] = useState<"alerts" | "incidents">("alerts");
 
+  // Store
+  const storeCameras = useVmsStore((s) => s.cameras);
+  const setStoreCameras = useVmsStore((s) => s.setCameras);
+  const layout = useVmsStore((s) => s.layout);
+  const setLayout = useVmsStore((s) => s.setLayout);
+  const maximizedCameraId = useVmsStore((s) => s.maximizedCameraId);
+  const setMaximizedCamera = useVmsStore((s) => s.setMaximizedCamera);
+  const cameraOrder = useVmsStore((s) => s.cameraOrder);
+  const setCameraOrder = useVmsStore((s) => s.setCameraOrder);
+  const favoriteIds = useVmsStore((s) => s.favoriteIds);
+  const priorityIds = useVmsStore((s) => s.priorityIds);
+  const ptzCameraId = useVmsStore((s) => s.ptzCameraId);
+  const openPtz = useVmsStore((s) => s.openPtz);
+  const closePtz = useVmsStore((s) => s.closePtz);
+  const savedLayouts = useVmsStore((s) => s.savedLayouts);
+  const saveLayout = useVmsStore((s) => s.saveLayout);
+  const loadLayout = useVmsStore((s) => s.loadLayout);
+  const autoRotate = useVmsStore((s) => s.autoRotate);
+  const setAutoRotate = useVmsStore((s) => s.setAutoRotate);
+  const autoRotateInterval = useVmsStore((s) => s.autoRotateInterval);
+
   // Data
-  const [cameras, setCameras] = useState<VMSCamera[]>([]);
+  const [cameras, setCameras] = useState<VMSCamera[]>(() => useVmsStore.getState().cameras || []);
   const [groups, setGroups] = useState<{ id: string; name: string }[]>([]);
   const [events, setEvents] = useState<VMSEvent[]>([]);
   const [incidents, setIncidents] = useState<VMSIncident[]>([]);
@@ -122,7 +143,7 @@ export default function VMSDashboardPage() {
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => (useVmsStore.getState().cameras || []).length === 0);
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<string | null>(null);
@@ -152,25 +173,16 @@ export default function VMSDashboardPage() {
   // WebSocket
   const { events: wsEvents, connected: wsConnected } = useVMSWebSocket({ autoConnect: true });
 
-  // Store
-  const layout = useVmsStore((s) => s.layout);
-  const setLayout = useVmsStore((s) => s.setLayout);
-  const maximizedCameraId = useVmsStore((s) => s.maximizedCameraId);
-  const setMaximizedCamera = useVmsStore((s) => s.setMaximizedCamera);
-  const cameraOrder = useVmsStore((s) => s.cameraOrder);
-  const setCameraOrder = useVmsStore((s) => s.setCameraOrder);
-  const favoriteIds = useVmsStore((s) => s.favoriteIds);
-  const priorityIds = useVmsStore((s) => s.priorityIds);
-  const ptzCameraId = useVmsStore((s) => s.ptzCameraId);
-  const openPtz = useVmsStore((s) => s.openPtz);
-  const closePtz = useVmsStore((s) => s.closePtz);
-  const savedLayouts = useVmsStore((s) => s.savedLayouts);
-  const saveLayout = useVmsStore((s) => s.saveLayout);
-  const loadLayout = useVmsStore((s) => s.loadLayout);
-  const autoRotate = useVmsStore((s) => s.autoRotate);
-  const setAutoRotate = useVmsStore((s) => s.setAutoRotate);
-  const autoRotateInterval = useVmsStore((s) => s.autoRotateInterval);
-  const setStoreCameras = useVmsStore((s) => s.setCameras);
+  // Sync state when store cameras update
+  useEffect(() => {
+    if (storeCameras && storeCameras.length > 0) {
+      setCameras(storeCameras);
+      if (cameraOrder.length === 0) {
+        setCameraOrder(storeCameras.map((cam: VMSCamera) => cam.id));
+      }
+      setLoading(false);
+    }
+  }, [storeCameras, cameraOrder.length, setCameraOrder]);
 
   // Snapshot
   const { capture: captureSnapshot, setDirectSnapshot, snapshot, reset: resetSnapshot } = useSnapshot();
@@ -235,76 +247,101 @@ export default function VMSDashboardPage() {
     [events]
   );
 
-  // ── Fetch ─────────────────────────────────────────────────────────────────
+  // ── Progressive Hydration Loaders ─────────────────────────────────────────
 
-  const fetchData = useCallback(
-    async (showLoading = true) => {
-      if (showLoading) setLoading(true);
-      setError(null);
+  const fetchCamerasAndGroups = useCallback(
+    async (forceRefresh = false) => {
+      const existingCams = useVmsStore.getState().cameras;
+      const needCamerasFetch = forceRefresh || !existingCams || existingCams.length === 0;
 
       try {
-        const [camerasRes, groupsRes, eventsRes, hierarchyRes, incidentsRes] =
-          await Promise.all([
-            vmsCameras().catch(() => ({ data: [] })),
-            vmsGroups().catch(() => ({ data: [] })),
-            vmsEvents({ limit: 50 }).catch(() => ({ data: [] })),
-            vmsHierarchy().catch(() => ({ data: {} })),
-            vmsIncidents({ status: "open", limit: 50 }).catch(() => ({ data: [] })),
-          ]);
+        const [camerasRes, groupsRes] = await Promise.all([
+          needCamerasFetch ? vmsCameras().catch(() => ({ data: [] })) : Promise.resolve({ data: existingCams }),
+          vmsGroups().catch(() => ({ data: [] })),
+        ]);
 
-        const camerasData = Array.isArray(camerasRes?.data) ? camerasRes.data : [];
+        const camerasData = Array.isArray(camerasRes?.data) ? camerasRes.data : existingCams || [];
         const groupsData = Array.isArray(groupsRes?.data) ? groupsRes.data : [];
-        const eventsData = Array.isArray(eventsRes?.data) ? eventsRes.data : [];
-        const hierarchyData = hierarchyRes?.data ?? {};
-        const incidentsData = Array.isArray(incidentsRes?.data) ? incidentsRes.data : [];
 
         setCameras(camerasData);
         setStoreCameras(camerasData);
         setGroups(groupsData);
-        // Sanitize event titles – never expose transport identifiers to operators
-        setEvents(
-          eventsData.map((ev: any, idx: number) => {
-            const rawTitle =
-              ev.title && !ev.title.toLowerCase().includes("alarm definition")
-                ? ev.title
-                : (ev.payload?.message || ev.type || ev.event_name || "Security Alert");
-            return {
-              ...ev,
-              id: String(
-                ev.id ||
-                  ev.event_id ||
-                  ev.alert_id ||
-                  (ev.payload && (ev.payload.id || ev.payload.event_id)) ||
-                  `evt_${ev.timestamp || Date.now()}_${idx}`
-              ),
-              title: formatAlertTitle(rawTitle),
-              payload: ev.payload || {},
-            };
-          })
-        );
-        // Sanitize incident titles the same way
-        setIncidents(
-          incidentsData.map((inc: VMSIncident, idx: number) => ({
-            ...inc,
-            id: String(inc.id || `inc_${idx}`),
-            title: resolveAlertTitle({
-              title: inc.title,
-            }),
-          }))
-        );
-        setHierarchy(hierarchyData);
 
         if (cameraOrder.length === 0 && camerasData.length > 0) {
           setCameraOrder(camerasData.map((cam: VMSCamera) => cam.id));
         }
       } catch (err) {
-        console.error("Failed to fetch VMS data:", err);
-        setError(err instanceof Error ? err.message : "Failed to load VMS data");
+        console.error("[VMSDashboardPage] Failed to fetch cameras/groups:", err);
       } finally {
         setLoading(false);
       }
     },
-    [cameraOrder.length, setCameraOrder]
+    [cameraOrder.length, setCameraOrder, setStoreCameras]
+  );
+
+  const fetchEvents = useCallback(async () => {
+    try {
+      const eventsRes = await vmsEvents({ limit: 50 }).catch(() => ({ data: [] }));
+      const eventsData = Array.isArray(eventsRes?.data) ? eventsRes.data : [];
+      setEvents(
+        eventsData.map((ev: any, idx: number) => {
+          const rawTitle =
+            ev.title && !ev.title.toLowerCase().includes("alarm definition")
+              ? ev.title
+              : (ev.payload?.message || ev.type || ev.event_name || "Security Alert");
+          return {
+            ...ev,
+            id: String(
+              ev.id ||
+                ev.event_id ||
+                ev.alert_id ||
+                (ev.payload && (ev.payload.id || ev.payload.event_id)) ||
+                `evt_${ev.timestamp || Date.now()}_${idx}`
+            ),
+            title: formatAlertTitle(rawTitle),
+            payload: ev.payload || {},
+          };
+        })
+      );
+    } catch (err) {
+      console.error("[VMSDashboardPage] Failed to fetch events:", err);
+    }
+  }, []);
+
+  const fetchIncidents = useCallback(async () => {
+    try {
+      const incidentsRes = await vmsIncidents({ status: "open", limit: 50 }).catch(() => ({ data: [] }));
+      const incidentsData = Array.isArray(incidentsRes?.data) ? incidentsRes.data : [];
+      setIncidents(
+        incidentsData.map((inc: VMSIncident, idx: number) => ({
+          ...inc,
+          id: String(inc.id || `inc_${idx}`),
+          title: resolveAlertTitle({
+            title: inc.title,
+          }),
+        }))
+      );
+    } catch (err) {
+      console.error("[VMSDashboardPage] Failed to fetch incidents:", err);
+    }
+  }, []);
+
+  const fetchData = useCallback(
+    async (showLoading = true, forceRefresh = false) => {
+      if (showLoading && useVmsStore.getState().cameras.length === 0) {
+        setLoading(true);
+      }
+      setError(null);
+
+      // Progressive hydration:
+      // 1. Critical path: Load cameras & groups and render shell immediately
+      fetchCamerasAndGroups(forceRefresh);
+
+      // 2. Non-critical path: Independent alert and incident streams
+      fetchEvents();
+      fetchIncidents();
+    },
+    [fetchCamerasAndGroups, fetchEvents, fetchIncidents]
   );
 
   const handleCreateIncident = useCallback(
@@ -550,7 +587,7 @@ export default function VMSDashboardPage() {
     setSyncResult(null);
     try {
       const { data } = await vmsSyncCameras();
-      await fetchData(false);
+      await fetchData(false, true);
 
       setCameraRefreshKey((prev) => prev + 1);
 
