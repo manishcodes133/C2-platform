@@ -45,11 +45,28 @@ def required_context_sections(graph: dict[str, Any]) -> set[str]:
     causes a missed one.
     """
     blob = json.dumps(graph)
-    return {name for name in ("device", "building", "floor", "stats") if f"{name}." in blob}
+    return {name for name in ("device", "building", "floor", "stats", "camera") if f"{name}." in blob}
 
 
 def _public_settings() -> dict[str, Any]:
     return {name: getattr(settings, name) for name in _PUBLIC_SETTINGS_ALLOWLIST if hasattr(settings, name)}
+
+
+def _camera_context(event: Event) -> dict[str, Any]:
+    """The ``camera.*`` section of a camera event (vms.event): ONLY these five
+    keys, copied one by one from the event's own payload. Never the camera row
+    and never its extra_data (those hold stream addresses and credentials), so
+    nothing else can ever be reached through ``camera.``."""
+    if event.type != "vms.event":
+        return {}
+    payload = event.payload or {}
+    return {
+        "id": payload.get("camera_id"),
+        "name": payload.get("camera_name"),
+        "status": payload.get("status"),
+        "latitude": payload.get("latitude"),
+        "longitude": payload.get("longitude"),
+    }
 
 
 async def build_context(
@@ -90,6 +107,15 @@ async def build_context(
         # Windowed counters (stats.access_denied_device_5m, ...) — filled
         # below for the (event_type, scope, window) refs the rule uses.
         "stats": {},
+        "camera": _camera_context(event),
+        # Ids the event itself carries, for actions that need a location even
+        # when the rule text never mentions building/floor/device (see
+        # engine.location). Underscore-prefixed: not reachable from rule text.
+        "_location": {
+            "building_id": str(event.building_id) if event.building_id else None,
+            "floor_id": str(event.floor_id) if event.floor_id else None,
+            "device_id": str(event.device_id) if event.device_id else None,
+        },
     }
     if counter_refs:
         context["stats"] = await get_counts(event, counter_refs)

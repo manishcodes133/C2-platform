@@ -79,37 +79,27 @@ class TestNormalizeDeviceOfflineEvent(unittest.TestCase):
 
 
 class TestNormalizeVmsEvent(unittest.TestCase):
-    def _payload(self, event_name=None, alert_type=None, camera_id=None):
+    """Detailed camera-event coverage lives in test_vms_event.py; this keeps the
+    basics next to the other normalizers."""
+
+    def _payload(self, event_name="ANPR", camera_id="4"):
         return SimpleNamespace(
-            event_id="evt-1",
-            event_name=event_name,
-            alert_type=alert_type,
-            camera_id=camera_id,
-            camera_name="Cam 1",
-            severity="HIGH",
-            description="test",
+            event_id=None, event_name=event_name, alert_type=event_name, camera_id=camera_id, camera_name="Cam 1",
+            severity="HIGH", description="test", timestamp="2026-10-06T15:24:23.31+05:30", task_name="CUSTOM_TASK",
+            raw_data={"recNo": 5}, raw_payload="{}", i2v_metadata={},
         )
 
-    def test_motion_event_name_maps_to_vms_motion_detected(self):
-        event = normalize_vms_event(self._payload(event_name="Motion Detection"))
-        self.assertEqual(event.type, "vms.motion_detected")
+    def test_every_camera_message_becomes_a_vms_event(self):
+        for name in ("ANPR", "Person_Fallen", "Motion Detection", "Camera Offline", "Tamper Alert!", None):
+            self.assertEqual(normalize_vms_event(self._payload(event_name=name)).type, "vms.event")
 
-    def test_offline_event_name_maps_to_vms_camera_offline(self):
-        event = normalize_vms_event(self._payload(event_name="Camera Offline"))
-        self.assertEqual(event.type, "vms.camera_offline")
+    def test_device_id_is_the_cameras_asset_id_when_known(self):
+        asset = uuid.uuid4()
+        event = normalize_vms_event(self._payload(), {"id": str(uuid.uuid4()), "asset_id": str(asset), "name": "C"})
+        self.assertEqual(event.device_id, asset)
 
-    def test_unrecognized_name_gets_stable_namespaced_slug(self):
-        event = normalize_vms_event(self._payload(event_name="Tamper Alert!"))
-        self.assertEqual(event.type, "vms.tamper_alert")
-
-    def test_non_uuid_camera_id_does_not_crash_and_leaves_device_id_none(self):
-        event = normalize_vms_event(self._payload(event_name="Motion", camera_id="provider-cam-42"))
-        self.assertIsNone(event.device_id)
-
-    def test_uuid_camera_id_becomes_device_id(self):
-        cam_id = uuid.uuid4()
-        event = normalize_vms_event(self._payload(event_name="Motion", camera_id=str(cam_id)))
-        self.assertEqual(event.device_id, cam_id)
+    def test_device_id_is_none_without_a_resolved_camera(self):
+        self.assertIsNone(normalize_vms_event(self._payload(camera_id="provider-cam-42")).device_id)
 
 
 def _alert_data(**overrides):

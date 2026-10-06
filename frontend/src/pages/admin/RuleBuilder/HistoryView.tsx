@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import { listRuleVersions, restoreRuleVersion } from "../../../api/ruleEngine";
 import type { ThemeType } from "../../../theme";
+import { extractErrorMessage } from "./errorMessage";
 import type { RuleVersionRead } from "../../../types/ruleEngine";
 
 interface HistoryViewProps {
@@ -47,8 +48,9 @@ export default function HistoryView({ theme, ruleId, currentVersion, onRestored 
       setViewing(null);
       await load();
       onRestored();
-    } catch {
-      toast.error("Failed to restore version.");
+    } catch (err) {
+      // A rejected restore (an enabled rule can't take an invalid version) says why.
+      toast.error(extractErrorMessage(err, "Failed to restore version."));
     } finally {
       setRestoring(null);
     }

@@ -54,12 +54,6 @@ export interface RestoreResponse {
   limits: Partial<PopupLimits>;
 }
 
-export interface StreamTokenRequest {
-  camera_id: string;
-  alert_id: string;
-  alert_source?: PopupAlertSource;
-}
-
 export interface StreamTokenResponse {
   camera_id: string;
   alert_id: string;
@@ -101,4 +95,5 @@ export type PopupSocketEvent =
   | { kind: "alert_created"; severity: string | null }
   | { kind: "tracking_alert"; severity: string | null }
   | { kind: "closed"; alertId: string }
+  | { kind: "rule_alert"; alertId: string | null; title: string; message: string | null; severity: string }
   | { kind: "reconnected" };

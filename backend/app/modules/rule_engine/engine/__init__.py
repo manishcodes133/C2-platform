@@ -1,5 +1,4 @@
-"""Rule Engine internals: registry/validation (Phase 1) plus the evaluation
-core added in Phase 2 — event model, context builder, condition evaluator,
-sandboxed templating, and the graph walker. Nothing here is wired into live
-event ingestion yet; that's Phase 3.
+"""Rule Engine internals: registry and validation, plus the evaluation core —
+event model, context builder, condition evaluator, sandboxed templating, the
+graph walker — and the dispatcher that feeds it live events.
 """

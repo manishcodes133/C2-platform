@@ -22,7 +22,7 @@ class Event(BaseModel):
     device_id: Optional[UUID] = None
     payload: dict[str, Any] = Field(default_factory=dict)
 
-    # Loop protection (CLAUDE.md section 6): the dispatcher drops events whose
+    # Loop protection: the dispatcher drops events whose
     # depth exceeds RULE_ENGINE_MAX_DEPTH. origin_rule_id / depth tag an event
     # that originates from a rule's own action.
     origin_rule_id: Optional[UUID] = None

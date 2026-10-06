@@ -1,7 +1,7 @@
 """Rule Engine API router — all endpoints under ``/api/rules``.
 
 Router → RuleService → DB. All endpoints are admin-only, since rules are an
-Admin-portal-only feature (CLAUDE.md section 8). ``/{rule_id}/test`` dry-runs
+Admin-portal-only feature. ``/{rule_id}/test`` dry-runs
 a rule against a sample event and executes nothing: actions are reported as
 "would run".
 """
@@ -179,7 +179,10 @@ async def restore_rule_version(
     service: RuleService = Depends(_service),
     claims: dict = Depends(require_admin_role),
 ):
-    rule = await service.restore_version(rule_id, version, _user_id(claims))
+    try:
+        rule = await service.restore_version(rule_id, version, _user_id(claims))
+    except RuleValidationError as exc:
+        raise HTTPException(status_code=400, detail=_validation_error_detail(exc))
     if rule is None:
         raise HTTPException(status_code=404, detail="Rule or version not found")
     return rule
@@ -216,7 +219,9 @@ async def test_rule(
             id=rule.id, version=rule.version, graph=payload.graph.model_dump(mode="json")
         )
 
-    result = await evaluate_rule(db, effective_rule, payload.event, dry_run=True)
+    result = await evaluate_rule(
+        db, effective_rule, payload.event, dry_run=True, counter_overrides=payload.counters
+    )
     return RuleTestResponse(
         matched=result.matched,
         path_taken=result.path_taken,

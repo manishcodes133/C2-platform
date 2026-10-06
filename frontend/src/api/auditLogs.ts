@@ -2,7 +2,6 @@ import api from "./axios";
 import type {
   AuditExportResult,
   AuditFilterOptions,
-  AuditLogEntry,
   AuditLogPage,
   AuditLogQuery,
 } from "../types/auditLog";
@@ -15,8 +14,6 @@ import type {
 
 export const listAuditLogs = (query: AuditLogQuery, signal?: AbortSignal) =>
   api.get<AuditLogPage>("/api/audit-logs", { params: query, signal });
-
-export const getAuditLog = (id: number) => api.get<AuditLogEntry>(`/api/audit-logs/${id}`);
 
 export const getAuditFilterOptions = () => api.get<AuditFilterOptions>("/api/audit-logs/filters");
 

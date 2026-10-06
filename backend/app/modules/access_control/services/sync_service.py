@@ -515,8 +515,8 @@ class SyncService:
 
             # Rule engine dispatch — best-effort, must never break ingestion.
             # handle_event() is a non-blocking no-op while RULE_ENGINE_ENABLED
-            # is false; this try/except is the required second layer
-            # (CLAUDE.md Phase 3 step 2).
+            # is false; this try/except is the required second layer, so a
+            # rule-engine failure can never break ingestion.
             try:
                 from app.modules.rule_engine.engine.dispatcher import handle_event
                 from app.modules.rule_engine.engine.normalizers import normalize_access_event
@@ -710,7 +710,7 @@ class SyncService:
     async def _dispatch_device_offline(self, doors: list[AccessDoor]) -> None:
         """Fires once per online->offline transition, never on a repeat poll
         of an already-offline door. Best-effort, same two-layer protection
-        as ``_push_alerts`` (CLAUDE.md Phase 3 step 2).
+        as ``_push_alerts``: a rule-engine failure never breaks ingestion.
         """
         from app.modules.rule_engine.engine.dispatcher import handle_event
         from app.modules.rule_engine.engine.normalizers import normalize_device_offline_event

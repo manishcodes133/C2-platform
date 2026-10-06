@@ -19,13 +19,13 @@ import type {
  * results) injected into a node's `data` purely so the custom node
  * components can render a red border/tooltip. It is never part of
  * RuleNodeData and is always excluded by flowToGraph's per-type field list
- * before anything is sent back to the API — see item 6 in the Phase 4 spec.
+ * before anything is sent back to the API.
  */
 export type TestHighlight = "visited" | "dimmed";
 
 export interface FlowMeta {
   _validationError?: string;
-  // Test panel result overlay (Phase 5) — never persisted, same treatment
+  // Test panel result overlay — never persisted, same treatment
   // as _validationError below.
   _testHighlight?: TestHighlight;
   _testReason?: string;

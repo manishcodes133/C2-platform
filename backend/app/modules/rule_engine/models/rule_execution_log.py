@@ -1,8 +1,7 @@
 """RuleExecutionLog — one row per rule evaluation against an incoming event.
 
-Written by the Phase 2 evaluator; the model is defined now so the schema,
-migration, and ``GET /api/rules/{id}/logs`` endpoint have something concrete
-to read against.
+Written by the dispatcher after each evaluation; read by
+``GET /api/rules/{id}/logs``.
 """
 
 from __future__ import annotations

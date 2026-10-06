@@ -29,6 +29,12 @@ def _db_returning(rows):
 
 class TestGeofenceExitUsesCorrectFence(unittest.TestCase):
     def setUp(self):
+        # The service prints emoji status lines; on a console that is not UTF-8
+        # (Windows cp1252, or a pipe) that print raises UnicodeEncodeError. The
+        # output is irrelevant here, so silence it for the test.
+        quiet = patch.object(vts, "print", create=True)
+        quiet.start()
+        self.addCleanup(quiet.stop)
         self.asset_id = "test-asset-exit-fix"
         for store in (vts._asset_geofence_state, vts._asset_geofence_meta, vts._last_geofence_check):
             store.pop(self.asset_id, None)

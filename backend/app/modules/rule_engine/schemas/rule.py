@@ -109,6 +109,7 @@ class ActionSchemaEntry(BaseModel):
     type: str
     label: str
     params: list[str] = Field(default_factory=list)
+    description: Optional[str] = Field(default=None, description="Help text for the builder UI")
 
 
 class EventTypeSchemaEntry(BaseModel):
@@ -139,7 +140,7 @@ class RuleSchemaResponse(BaseModel):
     fields: list[FieldSchemaEntry]
     operators: list[str]
     actions: list[ActionSchemaEntry]
-    # Value pickers (item 2, Phase 5) — id/name only, capped small. See
+    # Value pickers — id/name only, capped small. See
     # RuleService.get_schema for the cap and the "one real SOP" reality.
     buildings: list[BuildingOption] = Field(default_factory=list)
     devices: list[DeviceOption] = Field(default_factory=list)

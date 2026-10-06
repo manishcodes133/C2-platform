@@ -49,6 +49,10 @@ _DEFAULT_EXCLUDE = ",".join(
         "/static/*",
         "/ws/*",
         "/api/audit-logs/filters",  # dropdown options, loaded with every page view
+        # Rule builder dry-runs: nothing changes, so they are noise. Rule
+        # create/update/enable/disable/delete/restore are NOT excluded.
+        "/api/rules/validate",
+        "/api/rules/*/test",
         "/api/vms/events/sync",
         "/api/vms/cameras/*/webrtc/*",
     ]

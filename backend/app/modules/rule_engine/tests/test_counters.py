@@ -334,10 +334,9 @@ class TestFieldsAndCache(unittest.TestCase):
     def test_building_counters_hidden_for_event_types_without_building_id(self):
         denied = {p for p, _, _ in fields_for_event("access.denied")}
         self.assertIn("stats.access_denied_building_5m", denied)
-        for event_type in ("vms.motion_detected", "vms.camera_offline"):
-            paths = {p for p, _, _ in fields_for_event(event_type) if p.startswith("stats.")}
-            self.assertEqual(len(paths), 10)  # device + global x 5 windows
-            self.assertFalse(any("_building_" in p for p in paths))
+        paths = {p for p, _, _ in fields_for_event("vms.event") if p.startswith("stats.")}
+        self.assertEqual(len(paths), 50)  # 5 camera alert types x (device + global) x 5 windows
+        self.assertFalse(any("_building_" in p for p in paths))
 
     def test_counter_needs_cover_every_referenced_type_with_max_window(self):
         def rule(field, trigger="access.denied"):

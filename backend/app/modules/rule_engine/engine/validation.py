@@ -1,6 +1,6 @@
 """Server-side, authoritative graph validation.
 
-Checked here (see CLAUDE.md section 7): exactly one trigger with a known
+Checked here: exactly one trigger with a known
 event type; no cycles; no orphan (unreachable) nodes; every condition has a
 field + whitelisted operator + value, and 'true'/'false' outgoing handles;
 every action type exists with its required params present; every field
@@ -13,7 +13,19 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .fields import ACTION_TYPES, ACTION_TYPE_NAMES, EVENT_TYPES, OPERATORS, is_field_path_allowed
+from .fields import (
+    ACTION_TYPES,
+    ACTION_TYPE_NAMES,
+    EVENT_TYPES,
+    LIVE_EVENT_TYPES,
+    OPERATORS,
+    SOP_CODES,
+    VMS_COUNTER_SCOPES,
+    VMS_EVENT_TYPES,
+    _VMS_COUNTER_FIELD_RE,
+    _VMS_COUNTER_NO_TYPE_RE,
+    is_field_path_allowed,
+)
 from ..schemas.graph import GraphValidationResult, NodeValidationError, RuleGraph
 
 MAX_NODES = 100
@@ -57,6 +69,16 @@ def validate_graph(graph: RuleGraph) -> GraphValidationResult:
             errors.append(NodeValidationError(node_id=trigger.id, message=f"Unknown event type: {event}"))
         else:
             trigger_event = event
+            if event not in LIVE_EVENT_TYPES:
+                errors.append(
+                    NodeValidationError(
+                        node_id=trigger.id,
+                        message=(
+                            f"Event '{event}' is not active yet: nothing in the platform fires it, "
+                            "so a rule using it would never run. Pick an event that is not marked 'not active yet'."
+                        ),
+                    )
+                )
 
     adjacency: dict[str, list] = {}
     in_edges: dict[str, list] = {}
@@ -156,11 +178,97 @@ def validate_graph(graph: RuleGraph) -> GraphValidationResult:
                                 message=f"Action '{action_type}' is missing required param '{param}'",
                             )
                         )
+                if action_type == "attach_sop":
+                    sop_code = getattr(data, "sop_code", None)
+                    if sop_code and sop_code not in SOP_CODES:
+                        errors.append(
+                            NodeValidationError(
+                                node_id=node.id,
+                                message=(
+                                    f"Unknown SOP '{sop_code}'. Available SOPs: "
+                                    + ", ".join(sorted(SOP_CODES))
+                                ),
+                            )
+                        )
+
+    _check_attach_sop_has_alert(graph, triggers, adjacency, errors)
+    _check_camera_counters(graph, errors)
 
     for node in graph.nodes:
         _check_string_lengths(node.id, node.data.model_dump(), errors)
 
     return GraphValidationResult(valid=len(errors) == 0, errors=errors, trigger_event=trigger_event)
+
+
+def _check_camera_counters(graph: RuleGraph, errors: list[NodeValidationError]) -> None:
+    """A camera counter is ``stats.vms_event_<EVENT_TYPE>_<device|global>_<window>``.
+    Reject, with a message that says what is available: a counter with no event
+    type, an unknown event type, and the building scope (a camera has none)."""
+    available = ", ".join(VMS_EVENT_TYPES)
+    for node in graph.nodes:
+        blob = json.dumps(node.data.model_dump(mode="json"))
+        for scope, window in _VMS_COUNTER_NO_TYPE_RE.findall(blob):
+            errors.append(
+                NodeValidationError(
+                    node_id=node.id,
+                    message=(
+                        f"Camera counter 'stats.vms_event_{scope}_{window}' needs an event type, e.g. "
+                        f"stats.vms_event_ANPR_DETECTED_{scope}_{window}. Available: {available}"
+                    ),
+                )
+            )
+        for vms_type, scope, window in _VMS_COUNTER_FIELD_RE.findall(blob):
+            name = f"stats.vms_event_{vms_type}_{scope}_{window}"
+            if vms_type not in VMS_EVENT_TYPES:
+                errors.append(
+                    NodeValidationError(
+                        node_id=node.id,
+                        message=f"Unknown camera event type '{vms_type}' in counter '{name}'. Available: {available}",
+                    )
+                )
+            elif scope not in VMS_COUNTER_SCOPES:
+                errors.append(
+                    NodeValidationError(
+                        node_id=node.id,
+                        message=f"Camera counter '{name}' is not available: a camera has no {scope}. Use device (the camera) or global.",
+                    )
+                )
+
+
+def _check_attach_sop_has_alert(graph: RuleGraph, triggers: list, adjacency: dict, errors: list) -> None:
+    """Every path from the trigger to an attach_sop node must pass a create_alert
+    first (the SOP is launched on that alert; at run time it fails without one).
+    Walks from the trigger without ever passing through a create_alert node, so
+    any attach_sop still reached has a path with no alert before it."""
+    if len(triggers) != 1:
+        return
+    by_id = {n.id: n for n in graph.nodes}
+    seen: set[str] = set()
+    stack = [triggers[0].id]
+    while stack:
+        node_id = stack.pop()
+        if node_id in seen:
+            continue
+        seen.add(node_id)
+        node = by_id.get(node_id)
+        if node is None:
+            continue
+        if node.type == "action":
+            kind = getattr(node.data, "type", None)
+            if kind == "create_alert":
+                continue
+            if kind == "attach_sop":
+                errors.append(
+                    NodeValidationError(
+                        node_id=node.id,
+                        message=(
+                            "Attach SOP needs a Create Alert before it on every path from the trigger "
+                            "(it launches the SOP on the alert that Create Alert makes)"
+                        ),
+                    )
+                )
+        for edge in adjacency.get(node_id, []):
+            stack.append(edge.target)
 
 
 def _validate_logic_node(

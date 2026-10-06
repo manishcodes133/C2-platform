@@ -13,6 +13,16 @@ interface LogsViewProps {
 
 const PAGE_SIZE = 25;
 
+/** One entry of a log row's actions_run. Rows written before per-action status
+ * existed have no `status`, which reads as "Succeeded" (only successes were kept). */
+interface LoggedAction {
+  node_id: string;
+  type: string;
+  params?: Record<string, unknown>;
+  status?: string;
+  error?: string | null;
+}
+
 type MatchedFilter = "" | "true" | "false";
 type ErrorFilter = "" | "true" | "false";
 
@@ -263,18 +273,48 @@ export default function LogsView({ theme, ruleId }: LogsViewProps) {
         {selectedLog.actions_run.length === 0 ? (
           <span style={{ fontSize: 11, color: theme.colors.textMuted }}>None reached.</span>
         ) : (
-          <pre
-            style={{
-              margin: 0,
-              fontSize: 10,
-              fontFamily: "monospace",
-              color: theme.colors.textSecondary,
-              whiteSpace: "pre-wrap",
-              wordBreak: "break-word",
-            }}
-          >
-            {JSON.stringify(selectedLog.actions_run, null, 2)}
-          </pre>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {(selectedLog.actions_run as LoggedAction[]).map((action, i) => {
+              const failed = action.status === "failed";
+              return (
+                <div
+                  key={`${action.node_id}-${i}`}
+                  style={{
+                    padding: 8,
+                    borderRadius: theme.radius.sm,
+                    border: `1px solid ${failed ? theme.colors.danger : theme.colors.border}`,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 600 }}>
+                    {failed ? (
+                      <XCircle size={13} color={theme.colors.danger} />
+                    ) : (
+                      <CheckCircle2 size={13} color={theme.colors.success} />
+                    )}
+                    <span style={{ color: theme.colors.textPrimary }}>{action.type}</span>
+                    <span style={{ color: failed ? theme.colors.danger : theme.colors.success }}>
+                      {failed ? "Failed" : "Succeeded"}
+                    </span>
+                  </div>
+                  {failed && action.error && (
+                    <div style={{ marginTop: 4, fontSize: 11, color: theme.colors.danger }}>{action.error}</div>
+                  )}
+                  <pre
+                    style={{
+                      margin: "6px 0 0 0",
+                      fontSize: 10,
+                      fontFamily: "monospace",
+                      color: theme.colors.textSecondary,
+                      whiteSpace: "pre-wrap",
+                      wordBreak: "break-word",
+                    }}
+                  >
+                    {JSON.stringify(action.params ?? {}, null, 2)}
+                  </pre>
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
     )}

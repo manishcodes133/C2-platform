@@ -11,7 +11,7 @@ import type {
 import { fieldGroupStyle, inputStyle, labelStyle, selectStyle } from "./formStyles";
 import { defaultActionData } from "./nodeDefaults";
 import type { FlowNode, FlowNodeData } from "./graphConvert";
-import TemplateFieldChips from "./TemplateFieldChips";
+import TemplateFieldChips, { useCursorInsert } from "./TemplateFieldChips";
 import ValueInput from "./ValueInput";
 
 interface SettingsPanelProps {
@@ -206,6 +206,11 @@ function ConditionSettings({
         <label style={labelStyle(theme)}>Field</label>
         <select value={data.field} onChange={(e) => onChange({ ...data, field: e.target.value })} style={selectStyle(theme)}>
           <option value="">Select field…</option>
+          {data.field && !selectedField && (
+            // A saved rule may use a field this event no longer offers (e.g. one that
+            // real events never carried). Keep it selectable so the rule still opens.
+            <option value={data.field}>{data.field} (not offered for this event)</option>
+          )}
           {schema.fields.map((f) => (
             <option key={f.path} value={f.path}>
               {f.label} ({f.path})
@@ -284,6 +289,9 @@ function ActionSettings({
             Required: {actionSchema.params.join(", ")}
           </p>
         )}
+        {actionSchema?.description && (
+          <p style={{ fontSize: 11, color: theme.colors.textMuted, marginTop: 6 }}>{actionSchema.description}</p>
+        )}
       </div>
 
       {/*
@@ -334,11 +342,20 @@ function TemplateTextField({
   fields: FieldSchemaEntry[];
   onChange: (v: string) => void;
 }) {
+  const { inputRef, insert, markTouched } = useCursorInsert(value, onChange);
   return (
     <div style={fieldGroupStyle(theme)}>
       <label style={labelStyle(theme)}>{label}</label>
-      <input type="text" value={value} onChange={(e) => onChange(e.target.value)} style={inputStyle(theme)} />
-      <TemplateFieldChips theme={theme} fields={fields} onInsert={(path) => onChange(`${value}{{ ${path} }}`)} />
+      <input
+        ref={inputRef}
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onFocus={markTouched}
+        onSelect={markTouched}
+        style={inputStyle(theme)}
+      />
+      <TemplateFieldChips theme={theme} fields={fields} onInsert={insert} />
     </div>
   );
 }
@@ -449,8 +466,9 @@ function AttachSopFields({
         ))}
       </select>
       <p style={{ fontSize: 11, color: theme.colors.textMuted, marginTop: 6 }}>
-        Requires a preceding "Create Alert" action — this launches the SOP on the alert it creates, acknowledging it
-        first since no human has yet.
+        Needs a "Create Alert" before it on every path — this launches the SOP on the alert it creates. The SOP
+        workflow only allows that on an acknowledged alert, so the alert is acknowledged first (and then no longer
+        shows as a map pop-up).
       </p>
     </div>
   );

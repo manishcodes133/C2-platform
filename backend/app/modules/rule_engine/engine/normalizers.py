@@ -5,6 +5,8 @@ event queue; see ``engine.dispatcher.handle_event`` for that.
 
 from __future__ import annotations
 
+import hashlib
+import re
 import uuid as uuid_lib
 from datetime import datetime, timezone
 from typing import Any
@@ -15,7 +17,7 @@ from .events import Event
 # normalized rule-engine event for the same real-world occurrence (see the
 # other normalize_* functions in this file). Excluded here so alert.created
 # can't double-fire alongside access.*/face.intruder_detected or vms.* for
-# the same alert. Keep in sync with the call sites below. (Phase 5B)
+# the same alert. Keep in sync with the call sites below.
 ALERT_CREATED_EXCLUDED_ALERT_TYPES: frozenset[str] = frozenset(
     {
         "ACCESS_CONTROL",  # -> access.granted/denied/forced/tailgate, face.intruder_detected
@@ -28,10 +30,10 @@ ALERT_CREATED_EXCLUDED_ALERT_TYPES: frozenset[str] = frozenset(
 # exclusion signal used for this module instead.
 ALERT_CREATED_EXCLUDED_OTHER_SOURCES: frozenset[str] = frozenset(
     {
-        "VMS CAMERA",  # -> vms.* (MQTT only; see the transport check below)
+        "VMS CAMERA",  # -> vms.event (MQTT only; see the transport check below)
     }
 )
-# Only VMS alerts that arrived over MQTT already produce a vms.* event
+# Only VMS alerts that arrived over MQTT already produce a vms.event event
 # (vms/mqtt/service.py). Alerts ingested over REST emit nothing else, so
 # they flow through alert.created. event_service.py stamps
 # other["transport"] = "API" for REST and "MQTT" for MQTT; a missing or
@@ -130,7 +132,7 @@ def normalize_access_event(event: Any, building_id: Any = None, floor_id: Any = 
     Maps AccessEvent.result (+ source, for the intruder feed) onto the
     engine's access.*/face.* vocabulary (engine.fields.EVENT_TYPES). The
     intruder path sets payload.reason="unknown_face" to match the example
-    graph from CLAUDE.md section 5 exactly.
+    rule graph exactly.
 
     ``building_id`` / ``floor_id`` come from the door the sync cycle already
     loaded (AccessEvent itself has neither), so building-scoped counters and
@@ -206,43 +208,157 @@ def normalize_device_offline_event(door: Any) -> Event:
     )
 
 
-def normalize_vms_event(payload: Any) -> Event:
-    """MQTTAlertPayload (VMS camera event) -> Event.
+def vms_event_type(raw_type: str | None) -> str:
+    """Camera alert type, exactly as the VMS ingestion names it (the same keyword
+    mapping as ``EventService.ingest_event``), so a vms.event's ``event_type`` is
+    the alert type operators see (ANPR_DETECTED, PERSON_FALLEN, ...). Keep in step
+    with that mapping; tests/test_vms_event.py compares against real alert types."""
+    raw = (raw_type or "").strip()
+    upper = raw.upper()
+    if "CROWD" in upper:
+        return "CROWD_DETECTED"
+    if "INTRUSION" in upper:
+        return "INTRUSION_DETECTED"
+    if "ANPR" in upper or "PLATE" in upper or "LPR" in upper:
+        return "ANPR_DETECTED"
+    if "LINE" in upper or "CROSS" in upper:
+        return "LINE_CROSSING"
+    if "MOTION" in upper:
+        return "MOTION_DETECTED"
+    if "OFFLINE" in upper:
+        return "CAMERA_OFFLINE"
+    if "ONLINE" in upper:
+        return "CAMERA_ONLINE"
+    if "FIRE" in upper or "SMOKE" in upper:
+        return "FIRE_DETECTED"
+    if "TAMPER" in upper:
+        return "CAMERA_TAMPERING"
+    if raw:
+        return upper.replace(" ", "_").replace("-", "_")
+    return "CAMERA_EVENT"
 
-    Raw camera event names are namespaced under 'vms.*'. Only
-    'vms.motion_detected'/'vms.camera_offline' are in the curated
-    EVENT_TYPES picker today (engine.fields) — anything else still
-    normalizes to a stable 'vms.<slug>' type so a future rule can match it
-    once that type is added to the picker; it just can't be selected yet.
+
+def _vms_severity(raw: Any) -> str:
+    """LOW / MEDIUM / HIGH / CRITICAL, as the stored alert will carry it."""
+    text = str(raw or "medium").lower()
+    if "crit" in text:
+        return "CRITICAL"
+    if "high" in text:
+        return "HIGH"
+    if "low" in text or "info" in text:  # the alert pipeline stores INFO as LOW
+        return "LOW"
+    return "MEDIUM"
+
+
+_URL_RE = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]*://\S+")
+_MAX_TEXT = 500
+
+
+def _safe_text(value: Any) -> str:
+    """Free text from a camera, with any link removed (stream/snapshot/playback
+    addresses can carry credentials) and bounded in length."""
+    if value is None:
+        return ""
+    return _URL_RE.sub("[link removed]", str(value))[:_MAX_TEXT]
+
+
+def _as_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        return value.strip().lower() in ("true", "yes", "y", "1")
+    return False
+
+
+def _first(mapping: Any, *keys: str) -> Any:
+    if not isinstance(mapping, dict):
+        return None
+    for key in keys:
+        if mapping.get(key) not in (None, ""):
+            return mapping[key]
+    return None
+
+
+def vms_event_id(camera_key: Any, payload: Any, plate: str) -> str:
+    """Stable id for the 300 s dedup: the same camera message always gets the
+    same id, two different events never share one. Built from the camera, the
+    alert time (full precision), the event name, ``recNo`` and the plate.
+    ``recNo`` alone is not unique (PERSON_FALLEN always sends 0), the full alert
+    time is. With nothing to identify the message it is random, so distinct
+    events are never merged."""
+    raw = getattr(payload, "raw_data", None) or {}
+    parts = [
+        str(camera_key or ""),
+        str(getattr(payload, "timestamp", None) or ""),
+        str(getattr(payload, "event_name", None) or getattr(payload, "alert_type", None) or ""),
+        str(_first(raw, "recNo", "rec_no") or ""),
+        str(getattr(payload, "event_id", None) or ""),
+        plate,
+    ]
+    if not any(parts[1:2] + parts[3:5]):
+        return f"vms-{uuid_lib.uuid4()}"
+    return "vms-" + hashlib.sha1("|".join(parts).encode("utf-8", "replace")).hexdigest()
+
+
+def normalize_vms_event(payload: Any, camera: dict[str, Any] | None = None) -> Event:
+    """MQTTAlertPayload (camera alert received over MQTT) -> a ``vms.event`` Event.
+
+    ``camera`` is what the MQTT hook looked up for the camera the ingestion
+    resolved: ``{"id": camera UUID, "asset_id": asset UUID, "name", "status",
+    "lat", "lon"}``. ``device_id`` is the camera's **asset id** — the same id the
+    alert stores as ``asset_id`` and ``alert.created`` events carry as
+    ``device_id`` — so cooldowns and device-scope counters are per camera.
+
+    Only an explicit allowlist of keys is copied onto the event: never the raw
+    payload, stream/snapshot/playback addresses, the device IP, VMS server
+    fields, client ids or any camera credential. Never raises: a payload that
+    cannot be read still yields a (mostly empty) event.
     """
-    raw_name = (getattr(payload, "event_name", None) or getattr(payload, "alert_type", None) or "unknown").strip().lower()
-    if "motion" in raw_name:
-        event_type = "vms.motion_detected"
-    elif "offline" in raw_name:
-        event_type = "vms.camera_offline"
-    else:
-        slug = "".join(ch if ch.isalnum() else "_" for ch in raw_name).strip("_") or "unknown"
-        event_type = f"vms.{slug}"
+    camera = camera or {}
+    try:
+        meta = getattr(payload, "i2v_metadata", None)
+        if not isinstance(meta, dict):
+            meta = {}
+        raw_name = getattr(payload, "event_name", None) or getattr(payload, "alert_type", None)
+        plate = _safe_text(_first(meta, "PlateNumber"))
+        event_name = getattr(payload, "event_name", None)
+        camera_uuid = camera.get("id")
 
-    device_id = None
-    camera_id = getattr(payload, "camera_id", None)
-    if camera_id:
-        try:
-            device_id = uuid_lib.UUID(str(camera_id))
-        except (ValueError, TypeError):
-            device_id = None
-
-    return Event(
-        id=str(getattr(payload, "event_id", None) or uuid_lib.uuid4()),
-        type=event_type,
-        source="vms_mqtt",
-        device_id=device_id,
-        payload={
-            "camera_id": camera_id,
-            "camera_name": getattr(payload, "camera_name", None),
-            "severity": getattr(payload, "severity", None),
-            "description": getattr(payload, "description", None),
-            "raw_event_name": getattr(payload, "event_name", None),
-            "alert_type": getattr(payload, "alert_type", None),
-        },
-    )
+        event_payload = {
+            "event_type": vms_event_type(raw_name),
+            "severity": _vms_severity(getattr(payload, "severity", None)),
+            "title": _safe_text(f"Camera Alert - {event_name}" if event_name else "Camera Alert"),
+            "description": "" if getattr(payload, "description", None) == getattr(payload, "raw_payload", object())
+            else _safe_text(getattr(payload, "description", None)),
+            "camera_id": str(camera_uuid) if camera_uuid else None,
+            "camera_name": _safe_text(camera.get("name") or getattr(payload, "camera_name", None)) or None,
+            "status": camera.get("status"),
+            "latitude": camera.get("lat"),
+            "longitude": camera.get("lon"),
+            "raw_event_name": _safe_text(event_name) or None,
+            "task_name": _safe_text(getattr(payload, "task_name", None)) or None,
+            "plate_number": plate,
+            "speed_violated": _as_bool(meta.get("SpeedViolated")),
+            "no_helmet": _as_bool(meta.get("NoHelmet")),
+            "no_seat_belt": _as_bool(meta.get("NoSeatBelt")),
+            "red_light_violated": _as_bool(meta.get("RedLightViolated")),
+            "wrong_direction": _as_bool(meta.get("WrongDirectionDetected")),
+            "tripple_riding": _as_bool(meta.get("TrippleRiding")),
+        }
+        return Event(
+            id=vms_event_id(camera_uuid or getattr(payload, "camera_id", None), payload, plate),
+            type="vms.event",
+            source="vms_mqtt",
+            device_id=_as_uuid(camera.get("asset_id")),
+            payload=event_payload,
+        )
+    except Exception:
+        # Defence in depth: an unreadable message must still never raise.
+        return Event(
+            id=f"vms-{uuid_lib.uuid4()}",
+            type="vms.event",
+            source="vms_mqtt",
+            payload={"event_type": "CAMERA_EVENT", "severity": "MEDIUM", "title": "Camera Alert", "description": ""},
+        )

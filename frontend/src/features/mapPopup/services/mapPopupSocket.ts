@@ -6,9 +6,9 @@ import type { PopupSocketEvent } from "../../../types/mapPopup";
  * alertSocket.ts is deliberately left untouched: it drops alert_acknowledged and
  * tracking_alert before any consumer can see them and never reconnects. This
  * socket reads the same broadcast, reconnects with backoff, and turns messages
- * into the few signals the pop-up needs. rule_alert is ignored on purpose — the
- * alert a rule creates already arrives as alert_created, and the store dedupes
- * by alert id anyway.
+ * into the few signals the pop-up needs. A rule's notify action arrives as a
+ * rule_alert message; it is surfaced as a toast only (never a map pop-up — the
+ * alert a rule creates arrives separately as alert_created and is handled there).
  */
 
 const resolveUrl = (): string => {
@@ -39,7 +39,20 @@ export const parsePopupMessage = (raw: string): PopupSocketEvent | null => {
   if (data.type === "tracking_alert") {
     return { kind: "tracking_alert", severity: typeof data.severity === "string" ? data.severity : null };
   }
-  if (data.type === "rule_alert") return null;
+  if (data.type === "rule_alert") {
+    const alert = isRecord(data.alert) ? data.alert : null;
+    if (!alert) return null;
+    const title = typeof alert.title === "string" ? alert.title : "";
+    const message = typeof alert.message === "string" && alert.message ? alert.message : null;
+    if (!title && !message) return null;
+    return {
+      kind: "rule_alert",
+      alertId: typeof alert.id === "string" ? alert.id : null,
+      title: title || (message as string),
+      message: title ? message : null,
+      severity: typeof alert.severity === "string" ? alert.severity : "LOW",
+    };
+  }
 
   const event = data.event;
   if (event === "alert_created") {

@@ -336,19 +336,76 @@ class TestIsolationAndUnchangedRules(DispatchBase):
         self.process(_event())
         self.assertEqual(self.fire_count(), 1)  # the good rule still ran
 
-    def test_ordinary_rule_cooldown_behaviour_is_unchanged(self):
-        # Pre-existing behaviour: the cooldown is claimed before evaluation, so a
-        # NON-matching event still starts it. Must stay exactly as it was.
+    def test_non_matching_event_does_not_consume_the_cooldown(self):
         self.rules = [_rule(_plain_graph(), cooldown_seconds=60)]
-        self.process(_event(reason="nope"))
-        self.process(_event())  # matches, but cooldown is active
-        self.assertEqual(self.fire_count(), 0)
+        self.process(_event(reason="nope"))  # fails the condition: no action reached
+        self.process(_event())  # matches: must still fire
+        self.assertEqual(self.fire_count(), 1)
+
+    def test_match_then_match_within_cooldown_fires_once(self):
+        self.rules = [_rule(_plain_graph(), cooldown_seconds=60)]
+        self.process(_event())
+        self.process(_event())
+        self.assertEqual(self.fire_count(), 1)
+
+    def test_cooldown_is_per_device_and_expires(self):
+        rule = _rule(_plain_graph(), cooldown_seconds=60)
+        self.rules = [rule]
+        self.process(_event(device=DOOR_A))
+        self.process(_event(device=DOOR_B))  # a different device has its own cooldown
+        self.assertEqual(self.fire_count(), 2)
+        self.redis.kv.clear()  # cooldown over
+        self.process(_event(device=DOOR_A))
+        self.assertEqual(self.fire_count(), 3)
+
+    def test_two_matching_events_racing_for_the_cooldown_fire_once(self):
+        rule = _rule(_plain_graph(), cooldown_seconds=60)
+        self.rules = [rule]
+
+        async def both():
+            await asyncio.gather(
+                dispatcher._process_cooldown_rule(self.db, rule, _event()),
+                dispatcher._process_cooldown_rule(self.db, rule, _event()),
+            )
+
+        _run(both())
+        self.assertEqual(self.fire_count(), 1)  # SET NX is the single winner
+
+    def test_cooldown_without_redis_behaves_the_same(self):
+        rule = _rule(_plain_graph(), cooldown_seconds=60)
+        self.rules = [rule]
+        with patch.object(cooldown, "get_redis", new=AsyncMock(return_value=None)):
+            self.process(_event(reason="nope"))
+            self.process(_event())
+            self.process(_event())
+        self.assertEqual(self.fire_count(), 1)
 
     def test_ordinary_rule_fires_every_matching_event_without_cooldown(self):
         self.rules = [_rule(_plain_graph())]
         for _ in range(3):
             self.process(_event())
         self.assertEqual(self.fire_count(), 3)  # no latch for non-counter rules
+
+
+class TestActionFailureIsLogged(DispatchBase):
+    def test_failed_action_writes_error_and_failed_status_into_the_log_row(self):
+        self.fired.side_effect = RuntimeError("create_alert exploded")
+        self.rules = [_rule(_plain_graph())]
+        self.process(_event())
+        rows = [c.args[0] for c in self.db.add.call_args_list]
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertTrue(row.matched)
+        self.assertIn("create_alert exploded", row.error)
+        self.assertEqual(row.actions_run[0]["status"], "failed")
+        self.assertIn("create_alert exploded", row.actions_run[0]["error"])
+
+    def test_successful_run_has_no_error(self):
+        self.rules = [_rule(_plain_graph())]
+        self.process(_event())
+        row = self.db.add.call_args_list[0].args[0]
+        self.assertIsNone(row.error)
+        self.assertEqual(row.actions_run[0]["status"], "ok")
 
 
 class TestRedisDown(DispatchBase):

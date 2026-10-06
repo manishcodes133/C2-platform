@@ -29,6 +29,7 @@ from __future__ import annotations
 from typing import Any
 
 from app import audit
+from ..engine.fields import SOP_CODES
 from app.services.alert_service import acknowledge_alert
 from app.services.sop_service import launch_sop
 
@@ -37,6 +38,10 @@ from .registry import action
 
 @action("attach_sop")
 async def attach_sop(params: dict[str, Any], context: dict[str, Any], db: Any) -> dict[str, Any]:
+    sop_code = params.get("sop_code")
+    if sop_code not in SOP_CODES:
+        raise ValueError(f"Unknown SOP '{sop_code}'. Available SOPs: {', '.join(sorted(SOP_CODES))}")
+
     last_alert = context.get("_last_alert")
     if not last_alert or not last_alert.get("id"):
         raise ValueError("attach_sop requires a preceding create_alert action earlier in the same rule")
@@ -67,4 +72,13 @@ async def attach_sop(params: dict[str, Any], context: dict[str, Any], db: Any) -
             "rule_version": context.get("_rule_version"),
         },
     )
+    # launch_sop (the SOP workflow, deliberately untouched) always creates the
+    # platform's single SOP template, and SOP_CODES holds exactly that code, so
+    # the code chosen in the rule and the launched one are the same. Fail
+    # loudly if a second template is ever added without launch_sop learning
+    # the choice, rather than silently launching the wrong one.
+    if sop_data["sop_code"] != sop_code:
+        raise ValueError(
+            f"SOP '{sop_code}' was requested but the SOP workflow launched '{sop_data['sop_code']}'"
+        )
     return {"status": "launched", "sop_id": sop_data["id"], "sop_code": sop_data["sop_code"]}

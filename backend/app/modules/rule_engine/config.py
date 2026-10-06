@@ -4,7 +4,7 @@ Values are read from ``backend/.env`` at import time, following the same
 pattern as ``modules.access_control.config``. Nothing here touches the
 platform-wide ``app.config.settings``.
 
-``enabled`` is the Phase 3 kill switch: while false, ``handle_event`` is a
+``enabled`` is the kill switch: while false, ``handle_event`` is a
 no-op and no background worker/queue is created.
 """
 
@@ -21,7 +21,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent.parent
 class RuleEngineSettings(BaseSettings):
     """Runtime configuration for the Rule Engine module."""
 
-    # ── Module master switch (Phase 3 kill switch) ──────────────────────────
+    # ── Module master switch (kill switch) ──────────────────────────
     enabled: bool = Field(False, validation_alias="RULE_ENGINE_ENABLED")
 
     # ── Ingestion queue ───────────────────────────────────────────────────────

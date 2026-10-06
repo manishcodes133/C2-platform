@@ -1,15 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createRule, deleteRule, getRule, listRules, setRuleEnabled } from "../../../api/ruleEngine";
+import { extractErrorMessage } from "../RuleBuilder/errorMessage";
 import type { RuleListItem, RuleRead } from "../../../types/ruleEngine";
-
-function extractErrorMessage(err: unknown, fallback: string): string {
-  const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
-  if (typeof detail === "string") return detail;
-  if (detail && typeof detail === "object" && "message" in detail && typeof (detail as { message: unknown }).message === "string") {
-    return (detail as { message: string }).message;
-  }
-  return (err as { message?: string })?.message || fallback;
-}
 
 export function useRulesListData() {
   const [rules, setRules] = useState<RuleListItem[]>([]);

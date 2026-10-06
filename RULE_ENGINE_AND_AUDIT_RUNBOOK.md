@@ -38,7 +38,7 @@ All settings are read from `backend/.env` (or the process environment) at start-
 | `AUDIT_LOG_RETENTION_DAYS` | `365` | The daily prune deletes older rows (the only delete path). |
 | `AUDIT_LOG_QUEUE_SIZE` | `5000` | Write queue bound; when full new entries are dropped (counted, warning). |
 | `AUDIT_LOG_INCLUDE_GET_PATHS` | audit views/export, FaceChk tokens, report/export downloads | Authenticated GETs that are recorded (wildcards `*`). |
-| `AUDIT_LOG_EXCLUDE_PATHS` | auth, health, docs, static, `/ws/*`, `/api/audit-logs/filters`, VMS events sync and WebRTC signalling | Never recorded. |
+| `AUDIT_LOG_EXCLUDE_PATHS` | auth, health, docs, static, `/ws/*`, `/api/audit-logs/filters`, VMS events sync and WebRTC signalling, and the rule builder's Test and Validate calls (`/api/rules/validate`, `/api/rules/*/test`) | Never recorded. |
 | `AUDIT_TRUSTED_PROXIES` | `127.0.0.0/8,::1/128,172.16.0.0/12` | `X-Forwarded-For` is trusted only from these peers (right-most untrusted address wins). Empty = never trust it. Add your reverse-proxy / Docker Desktop subnet if the IP shows as a proxy address. |
 | `AUDIT_LOG_VIEW_DEDUPE_SECONDS` | `300` | A plain audit-page view is recorded once per user per window (`0` = every view). |
 | `AUDIT_LOG_MAX_VALUE_CHARS` | `500` | Longer detail values are truncated. |
@@ -82,3 +82,15 @@ State is per process: the rule event queue, the audit queue, the audit view thro
 4. Enable the rule. Create or wait for a LOW alert; check the Logs tab and `select * from rule_engine_execution_logs order by executed_at desc limit 5;`.
 5. Check `/admin/audit-logs` shows `rule.create` / `rule.enable` with your user.
 6. Roll back by toggling the rule off, or `RULE_ENGINE_ENABLED=false` and a restart.
+
+## 8. Camera alerts as rule events (`vms.event`)
+
+- **What fires it:** every camera alert received over MQTT (the configured topic, currently `client1/alerts`) for a camera the VMS ingestion accepted, for example ANPR and Person Fallen. Camera alerts that arrive over REST (Milestone) never produce it; they reach rules through `alert.created`. A camera alert is never delivered to both: `alert.created` skips VMS alerts that are not REST.
+- **Who is covered:** the camera must be one the platform manages and has selected. For an unmanaged or deselected camera the ingestion creates no alert and no `vms.event` is emitted. If the ingestion itself raises, nothing is emitted (as before).
+- **Camera identity:** the event's `device_id` is the camera's **asset id** (the id the alert stores as `asset_id`), so cooldowns and device-scope counters are per camera. `camera.id` is the camera's own id.
+- **Fields a rule can use:** `payload.event_type` (upper case, the same names as the alert types: `ANPR_DETECTED`, `PERSON_FALLEN`, ...), `severity`, `title`, `description`, `camera_id`, `camera_name`, `status`, `latitude`, `longitude`, `raw_event_name`, `task_name`, and for ANPR `plate_number`, `speed_violated`, `no_helmet`, `no_seat_belt`, `red_light_violated`, `wrong_direction`, `tripple_riding` (true/false). The `camera.*` section holds only `id`, `name`, `status`, `latitude`, `longitude`. Stream addresses, credentials, snapshot/playback links, the device IP and VMS server fields are never available to rules or templates.
+- **Counters:** `stats.vms_event_<EVENT_TYPE>_<device|global>_<1m|5m|15m|1h|24h>`, for example `stats.vms_event_ANPR_DETECTED_device_1m` ("device" = the camera). The picker offers the types seen in real traffic: `ANPR_DETECTED`, `PERSON_FALLEN`, `INTRUSION_DETECTED`, `RECORDING_ABORTED`, `VA_APPLIED`. `CROWD_DETECTED`, `LINE_CROSSING`, `MOTION_DETECTED`, `FIRE_DETECTED`, `CAMERA_TAMPERING` are also accepted when typed but have not been seen. A camera has no building, so there is no building scope. An unknown type is rejected when the rule is saved.
+- **Alerts from these rules** are placed at the camera's coordinates when the rule uses Create Alert.
+- **Known quirk (not changed):** the VMS ingestion's type mapping tests the word "LINE" before "OFFLINE"/"ONLINE", so a camera offline/online message is classified `LINE_CROSSING` in both the alert and the `vms.event`.
+- **Volume:** the observed peak is about 90 camera alerts a minute from one camera (about 32 an hour on average). A rule that creates an alert for every ANPR event with no cooldown would create about that many alerts. Use a per-camera cooldown (60 s or more) or a counter condition.
+

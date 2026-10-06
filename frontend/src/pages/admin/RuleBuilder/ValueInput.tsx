@@ -8,7 +8,7 @@ import type {
   ValueMode,
 } from "../../../types/ruleEngine";
 import { inputStyle, selectStyle } from "./formStyles";
-import TemplateFieldChips from "./TemplateFieldChips";
+import TemplateFieldChips, { useCursorInsert } from "./TemplateFieldChips";
 
 interface ValueInputProps {
   theme: ThemeType;
@@ -39,6 +39,9 @@ export default function ValueInput({
   devices,
   onChange,
 }: ValueInputProps) {
+  const templateText = value.mode === "template" ? value.value : "";
+  const templateInput = useCursorInsert(templateText, (next) => onChange({ mode: "template", value: next }));
+
   const setMode = (mode: ValueMode) => {
     if (mode === value.mode) return;
     if (mode === "literal") onChange({ mode: "literal", value: "" });
@@ -101,19 +104,16 @@ export default function ValueInput({
       {value.mode === "template" && (
         <div>
           <input
+            ref={templateInput.inputRef}
             type="text"
             value={value.value}
             onChange={(e) => onChange({ mode: "template", value: e.target.value })}
+            onFocus={templateInput.markTouched}
+            onSelect={templateInput.markTouched}
             placeholder="{{ building.name }}"
             style={inputStyle(theme)}
           />
-          <TemplateFieldChips
-            theme={theme}
-            fields={availableFields}
-            onInsert={(path) =>
-              onChange({ mode: "template", value: `${value.mode === "template" ? value.value : ""}{{ ${path} }}` })
-            }
-          />
+          <TemplateFieldChips theme={theme} fields={availableFields} onInsert={templateInput.insert} />
         </div>
       )}
     </div>
@@ -132,7 +132,7 @@ interface LiteralInputProps {
 }
 
 function LiteralInput({ theme, operator, fieldPath, fieldType, buildings, devices, value, onChange }: LiteralInputProps) {
-  // Item 8 (Phase 5): a picker beats free-typed UUIDs whenever the schema
+  // A picker beats free-typed UUIDs whenever the schema
   // actually has the option list for this exact field.
   if (fieldPath === "building.id" && (operator === "eq" || operator === "ne")) {
     const strVal = typeof value === "string" ? value : "";

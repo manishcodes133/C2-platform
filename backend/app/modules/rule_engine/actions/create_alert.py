@@ -2,7 +2,7 @@
 
 Must never duplicate ``app.services.alert_service.create_module_alert``: every
 module's alerts flow through that single function so the WebSocket broadcast
-and the ``Alert`` row shape stay consistent (see CLAUDE.md section 6).
+and the ``Alert`` row shape stay consistent.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from typing import Any
 from app import audit
 from app.services.alert_service import create_module_alert
 
+from ..engine.location import resolve_event_location
 from .registry import action
 
 
@@ -22,14 +23,34 @@ async def create_alert(params: dict[str, Any], context: dict[str, Any], db: Any)
     device = context.get("device") or {}
     event = context.get("event") or {}
 
+    # The context only holds building/floor when the rule text mentions them;
+    # an alert's map location must not depend on that, so fill the gaps from
+    # the ids the event carries (cached lookup, see engine.location).
+    ids = context.get("_location") or {}
+    if (not building.get("id") or not floor.get("id")) and (
+        ids.get("building_id") or ids.get("floor_id") or ids.get("device_id")
+    ):
+        found = await resolve_event_location(
+            db, ids.get("building_id"), ids.get("floor_id"), ids.get("device_id")
+        )
+        building = building if building.get("id") else found["building"]
+        floor = floor if floor.get("id") else found["floor"]
+
+    latitude, longitude = building.get("latitude"), building.get("longitude")
+    if latitude is None or longitude is None:
+        # A camera alert (vms.event) is located at the camera that raised it.
+        camera = context.get("camera") or {}
+        if camera.get("latitude") is not None and camera.get("longitude") is not None:
+            latitude, longitude = camera["latitude"], camera["longitude"]
+
     alert_data = await create_module_alert(
         db=db,
         alert_name=params.get("title") or f"Rule alert: {event.get('type', 'unknown')}",
         alert_type=event.get("type") or "RULE_ENGINE",
         severity=params.get("severity") or "LOW",
         description=params.get("message") or params.get("title") or "",
-        latitude=building.get("latitude"),
-        longitude=building.get("longitude"),
+        latitude=latitude,
+        longitude=longitude,
         other={
             "source": "rule_engine",
             "origin_rule_id": context.get("_rule_id"),
@@ -42,8 +63,8 @@ async def create_alert(params: dict[str, Any], context: dict[str, Any], db: Any)
     )
 
     # Let a later 'notify' action in the same walk reference the real,
-    # persisted alert instead of describing a disconnected duplicate — see
-    # CLAUDE.md Phase 3 step 1 (one frontend-visible message per alert).
+    # persisted alert instead of describing a disconnected duplicate (one
+    # frontend-visible message per alert).
     if alert_data:
         context["_last_alert"] = alert_data
         # No person is behind this alert: record it as a system action.

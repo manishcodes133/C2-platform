@@ -113,7 +113,7 @@ def rank_cameras(
 
 
 def _extra_id(cam: VMSCamera, key: str) -> Optional[str]:
-    # vms_cameras has no building_id/floor_id columns yet (see Phase 7A report);
+    # vms_cameras has no building_id/floor_id columns yet;
     # until a migration adds them they live in extra_data. A real column wins.
     value = getattr(cam, key, None)
     if value is None and isinstance(cam.extra_data, dict):

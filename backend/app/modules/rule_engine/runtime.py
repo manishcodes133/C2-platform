@@ -3,7 +3,7 @@
 Two tasks (the dispatcher worker and the log-retention pruner) are started
 and stopped from the FastAPI lifecycle in ``app.main``, exactly like the
 PIDS/Access Control runtimes. Both share one ``asyncio.Event`` for a clean,
-bounded shutdown (CLAUDE.md Phase 3 step 8): signal, wait briefly for the
+bounded shutdown: signal, wait briefly for the
 in-flight event to finish, drain whatever is left in the queue, then cancel
 anything still running.
 """

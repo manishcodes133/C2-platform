@@ -19,6 +19,7 @@ import type {
   RuleTestResponse,
   TriggerNodeData,
 } from "../../../types/ruleEngine";
+import { extractErrorMessage } from "./errorMessage";
 import { flowToGraph, graphToFlow, type FlowEdge, type FlowNode, type FlowNodeData } from "./graphConvert";
 import { defaultActionData, defaultConditionData, defaultDelayData, defaultLogicData, defaultTriggerData } from "./nodeDefaults";
 
@@ -31,16 +32,6 @@ export interface RuleMeta {
 }
 
 const EMPTY_META: RuleMeta = { name: "", description: "", priority: 100, cooldownSeconds: 0, enabled: false };
-
-function extractErrorMessage(err: unknown, fallback: string): string {
-  const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
-  if (typeof detail === "string") return detail;
-  if (detail && typeof detail === "object" && "message" in detail) {
-    const m = (detail as { message?: unknown }).message;
-    if (typeof m === "string") return m;
-  }
-  return (err as { message?: string })?.message || fallback;
-}
 
 function extractValidationErrors(err: unknown): NodeValidationError[] | null {
   const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
@@ -254,14 +245,21 @@ export function useRuleBuilder(ruleId: string | undefined) {
   // require a Save first.
 
   const runTest = useCallback(
-    async (event: RuleTestRequest["event"]): Promise<{ ok: boolean; error?: string }> => {
+    async (
+      event: RuleTestRequest["event"],
+      counters?: Record<string, number>
+    ): Promise<{ ok: boolean; error?: string }> => {
       const currentId = currentRuleIdRef.current;
       if (!currentId) return { ok: false, error: "Save the rule at least once before testing it." };
 
       setTesting(true);
       try {
         const graph = flowToGraph(nodes, edges);
-        const res = await testRuleApi(currentId, { event, graph });
+        const res = await testRuleApi(currentId, {
+          event,
+          graph,
+          ...(counters && Object.keys(counters).length > 0 ? { counters } : {}),
+        });
         testResultSnapshotRef.current = graphSignature(nodes, edges);
         setTestResult(res.data);
         return { ok: true };
@@ -339,7 +337,8 @@ export function useRuleBuilder(ruleId: string | undefined) {
 
       const res = await updateRule(currentId, {
         name: meta.name,
-        description: meta.description || undefined,
+        // Sent even when empty, so clearing the box really clears it.
+        description: meta.description,
         graph,
         priority: meta.priority,
         cooldown_seconds: meta.cooldownSeconds,

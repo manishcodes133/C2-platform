@@ -1,6 +1,6 @@
 """Graph walker — executes (or dry-runs) a validated rule graph against a context.
 
-Guards (CLAUDE.md section 6): ``MAX_NODES_PER_RUN`` node visits per walk,
+Guards: ``MAX_NODES_PER_RUN`` node visits per walk,
 runtime cycle detection (belt-and-braces on top of save-time validation),
 and a per-rule timeout enforced in ``evaluate_rule``. Every action handler
 invocation is wrapped so one throwing action never aborts the walk — the
@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 MAX_NODES_PER_RUN = 50
 RULE_EVAL_TIMEOUT_SECONDS = 5.0
+_MAX_ACTION_ERROR_CHARS = 300
 
 ActionExecutor = Callable[[str, dict[str, Any], dict[str, Any]], Awaitable[Any]]
 
@@ -74,6 +75,7 @@ async def walk_graph(graph: RuleGraph, context: dict[str, Any], execute_action: 
     truncated = False
 
     unresolved_error: str | None = None
+    action_failures: list[str] = []
 
     while queue or pending_logic:
         if not queue:
@@ -181,6 +183,17 @@ async def walk_graph(graph: RuleGraph, context: dict[str, Any], execute_action: 
             except Exception as exc:
                 logger.warning("rule_engine.walker.action_failed node=%s type=%s error=%s", node.id, action_type, exc)
                 node_results.append(NodeExecutionResult(node_id=node.id, node_type="action", error=str(exc)))
+                short_error = (str(exc) or type(exc).__name__)[:_MAX_ACTION_ERROR_CHARS]
+                actions_run.append(
+                    ActionRunResult(
+                        node_id=node.id,
+                        type=action_type,
+                        params=rendered_params,
+                        status="failed",
+                        error=short_error,
+                    )
+                )
+                action_failures.append(f"{action_type} ({node.id}): {short_error}")
             next_edges = adjacency.get(node.id, [])
 
         else:
@@ -204,6 +217,10 @@ async def walk_graph(graph: RuleGraph, context: dict[str, Any], execute_action: 
 
     matched = any(r.node_type == "action" for r in node_results)
     error = f"max node guard ({MAX_NODES_PER_RUN}) exceeded; walk truncated" if truncated else unresolved_error
+    if action_failures:
+        # The row stays "matched" (an action was reached) but must not look clean.
+        failure_text = "action failed: " + "; ".join(action_failures)
+        error = f"{error}; {failure_text}" if error else failure_text
     return WalkResult(
         matched=matched,
         path_taken=path_taken,
@@ -277,7 +294,13 @@ def _describe_condition(
     return f"{field} ({field_value!r}) {op} {resolved_value!r} -> {result}"
 
 
-async def evaluate_rule(db: Any, rule: Any, event: Event, dry_run: bool = False) -> RuleRunResult:
+async def evaluate_rule(
+    db: Any,
+    rule: Any,
+    event: Event,
+    dry_run: bool = False,
+    counter_overrides: dict[str, float] | None = None,
+) -> RuleRunResult:
     """Evaluate one rule against one event. Never raises — every failure mode
     (bad graph, context build error, timeout, internal exception) is reported
     on the returned ``RuleRunResult.error`` instead.
@@ -308,8 +331,15 @@ async def evaluate_rule(db: Any, rule: Any, event: Event, dry_run: bool = False)
     except Exception as exc:
         return _error(f"context build failed: {exc}")
 
+    # Test-tab counter values: dry runs only. A live evaluation never reads them,
+    # so a stray override can never change what a real event does.
+    if dry_run and counter_overrides:
+        for name, number in counter_overrides.items():
+            key = name[len("stats."):] if name.startswith("stats.") else name
+            context["stats"][key] = int(number) if float(number).is_integer() else number
+
     # Available to action handlers for tagging (e.g. create_alert's
-    # origin_rule_id/depth — see CLAUDE.md Phase 3 step 7). Not reachable by
+    # origin_rule_id/depth). Not reachable by
     # user-authored field/template refs: engine.fields.ALLOWED_FIELD_PREFIXES
     # has no "_"-prefixed entry, so save-time validation rejects any attempt
     # to read it from a condition or template.

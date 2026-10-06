@@ -1,7 +1,7 @@
 """Pydantic models for the React Flow graph stored in ``Rule.graph``.
 
-These mirror the JSON shape the frontend builder saves verbatim (see
-CLAUDE.md section 5) — the engine and validator work directly off this
+These mirror the JSON shape the frontend builder saves verbatim — the
+engine and validator work directly off this
 shape, there is no separate compiled representation.
 """
 
@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 NodeType = Literal["trigger", "condition", "logic", "delay", "action"]
 
-# Whitelisted comparison operators — the evaluator (Phase 2) must never
+# Whitelisted comparison operators — the evaluator must never
 # accept an operator outside this set.
 Operator = Literal[
     "eq", "ne", "gt", "gte", "lt", "lte",

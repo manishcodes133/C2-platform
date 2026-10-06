@@ -129,6 +129,49 @@ class TestWalkGraphBranching(unittest.TestCase):
         self.assertIn("action exploded", action_results[0].error)
 
 
+class TestActionFailureReporting(unittest.TestCase):
+    def test_failed_action_is_recorded_with_status_error_and_walk_error(self):
+        async def boom(action_type, params, context):
+            raise RuntimeError("x" * 500)
+
+        graph = _graph(
+            nodes=[_trigger(), _action("a1", severity="HIGH", title="x")],
+            edges=[{"id": "e1", "source": "t1", "target": "a1"}],
+        )
+        result = _run(walk_graph(graph, {}, boom))
+        self.assertTrue(result.matched)  # an action was reached: "matched" semantics unchanged
+        self.assertEqual(len(result.actions_run), 1)
+        run = result.actions_run[0]
+        self.assertEqual((run.node_id, run.status), ("a1", "failed"))
+        self.assertEqual(len(run.error), 300)  # short
+        self.assertTrue(result.error.startswith("action failed: create_alert (a1): "))
+
+    def test_successful_action_has_ok_status_and_no_error(self):
+        graph = _graph(
+            nodes=[_trigger(), _action("a1", severity="HIGH", title="x")],
+            edges=[{"id": "e1", "source": "t1", "target": "a1"}],
+        )
+        result = _run(walk_graph(graph, {}, _noop_executor))
+        self.assertEqual(result.actions_run[0].status, "ok")
+        self.assertIsNone(result.actions_run[0].error)
+        self.assertIsNone(result.error)
+
+    def test_one_failure_among_several_actions_lists_only_the_failed_one(self):
+        async def flaky(action_type, params, context):
+            if params.get("title") == "bad":
+                raise ValueError("nope")
+            return {"ok": True}
+
+        graph = _graph(
+            nodes=[_trigger(), _action("a1", severity="HIGH", title="bad"), _action("a2", severity="LOW", title="good")],
+            edges=[{"id": "e1", "source": "t1", "target": "a1"}, {"id": "e2", "source": "a1", "target": "a2"}],
+        )
+        result = _run(walk_graph(graph, {}, flaky))
+        self.assertEqual([(a.node_id, a.status) for a in result.actions_run], [("a1", "failed"), ("a2", "ok")])
+        self.assertIn("a1", result.error)
+        self.assertNotIn("a2", result.error)
+
+
 class TestWalkGraphGuards(unittest.TestCase):
     def test_runtime_cycle_detection_terminates(self):
         # c1 -> c2 -> c1, both conditions always true — validation would

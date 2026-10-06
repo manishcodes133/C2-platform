@@ -198,7 +198,7 @@ async def create_module_alert(
 
 
 async def _emit_alert_created_event(alert_data: dict | None, other: dict | None) -> None:
-    """Best-effort ``alert.created`` rule-engine emission (Phase 5B).
+    """Best-effort ``alert.created`` rule-engine emission.
 
     Runs after the alert row is already committed and broadcast — must never
     raise or slow down the caller, so every failure mode (kill switch off,

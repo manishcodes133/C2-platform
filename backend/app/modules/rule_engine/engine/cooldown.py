@@ -2,7 +2,7 @@
 per-process fallback when not.
 
 A Redis outage must not let a flapping sensor cause an alert storm, so the
-fallback is a real throttle (not a bypass) — see CLAUDE.md Phase 3 step 5.
+fallback is a real throttle (not a bypass).
 """
 
 from __future__ import annotations
@@ -66,6 +66,25 @@ async def check_and_set_cooldown(key: str, ttl_seconds: int) -> bool:
 
     _note_redis_degraded()
     return _memory_check_and_set(_memory_cooldowns, key, ttl_seconds)
+
+
+async def is_cooldown_active(key: str) -> bool:
+    """Read-only: True while the cooldown for ``key`` is running. Unlike
+    ``check_and_set_cooldown`` this never starts one, so a rule can look first
+    and only claim the cooldown once it actually fires."""
+    redis = await get_redis()
+    if redis is not None:
+        try:
+            exists = await redis.exists(_COOLDOWN_PREFIX + key)
+            _note_redis_recovered()
+            return bool(exists)
+        except Exception as exc:
+            logger.debug("rule_engine.cooldown.redis_command_failed key=%s error=%s", key, exc)
+            reset_client()
+
+    _note_redis_degraded()
+    expires_at = _memory_cooldowns.get(key)
+    return expires_at is not None and expires_at > time.monotonic()
 
 
 async def is_duplicate_event(event_id: str) -> bool:

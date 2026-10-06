@@ -20,6 +20,7 @@ from app import audit
 
 from .engine.cache import invalidate_cache
 from .engine.fields import (
+    ACTION_DESCRIPTIONS,
     ACTION_TYPES,
     EVENT_TYPE_DESCRIPTIONS,
     EVENT_TYPES,
@@ -32,7 +33,7 @@ from .engine.validation import validate_graph
 from .models.rule import Rule
 from .models.rule_execution_log import RuleExecutionLog
 from .models.rule_version import RuleVersion
-from .schemas.graph import GraphValidationResult, RuleGraph
+from .schemas.graph import GraphValidationResult, NodeValidationError, RuleGraph
 from .schemas.rule import (
     ActionSchemaEntry,
     BuildingOption,
@@ -98,14 +99,14 @@ class RuleService:
             ],
             operators=list(OPERATORS),
             actions=[
-                ActionSchemaEntry(type=t, label=label, params=list(params))
+                ActionSchemaEntry(type=t, label=label, params=list(params), description=ACTION_DESCRIPTIONS.get(t))
                 for t, label, params in ACTION_TYPES
             ],
             buildings=[BuildingOption(id=str(row.id), name=row.name) for row in buildings_result.all()],
             # "device" here means access-control doors — the only device
             # inventory engine.context.py actually resolves (VMS cameras
             # and other Asset-typed devices aren't wired into the rule
-            # context yet; see the Phase 5 scope note).
+            # context yet).
             devices=[DeviceOption(id=str(row.id), name=row.name) for row in devices_result.all()],
             sops=[SopOption(code=code, name=name) for code, name in SOP_OPTIONS],
         )
@@ -209,8 +210,10 @@ class RuleService:
 
         if payload.name is not None:
             rule.name = payload.name
-        if payload.description is not None:
-            rule.description = payload.description
+        # description: a field that was sent (even empty) is applied, so the
+        # builder can clear it; one that was not sent leaves it untouched.
+        if "description" in payload.model_fields_set:
+            rule.description = payload.description or None
         if payload.priority is not None:
             rule.priority = payload.priority
         if payload.cooldown_seconds is not None:
@@ -293,11 +296,24 @@ class RuleService:
         if snapshot is None:
             return None
 
+        # An enabled rule is live: never swap in a graph that would not pass the
+        # same validation Save / enable apply. Check BEFORE touching anything so a
+        # rejection leaves the live rule (graph, version, history) unchanged.
+        # A disabled rule is a draft, and drafts may hold invalid graphs.
+        try:
+            validation = validate_graph(RuleGraph.model_validate(snapshot.graph))
+        except Exception:
+            validation = GraphValidationResult(
+                valid=False,
+                errors=[NodeValidationError(message="Version could not be read as a rule graph")],
+            )
+        if rule.enabled and not validation.valid:
+            raise RuleValidationError(validation)
+
         self.session.add(
             RuleVersion(rule_id=rule.id, version=rule.version, graph=rule.graph, changed_by=user_id)
         )
         rule.graph = snapshot.graph
-        validation = validate_graph(RuleGraph.model_validate(snapshot.graph))
         rule.trigger_event = validation.trigger_event or rule.trigger_event
         old_version = rule.version
         rule.version += 1

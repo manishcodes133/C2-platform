@@ -382,7 +382,7 @@ class TestSystemActor(AuditCase):
         with patch.object(at, "acknowledge_alert", AsyncMock()), patch.object(
             at, "launch_sop", AsyncMock(return_value={"id": "sop-1", "sop_code": "SOP_ALERT_RESPONSE"})
         ):
-            _run(at.attach_sop({}, ctx, db))
+            _run(at.attach_sop({"sop_code": "SOP_ALERT_RESPONSE"}, ctx, db))
         self.assertEqual([e["action"] for e in self.entries], ["alert.acknowledge", "sop.launch"])
         for e in self.entries:
             self.assertEqual((e["actor_type"], e["username"], e["user_id"]), ("system", "rule_engine", None))

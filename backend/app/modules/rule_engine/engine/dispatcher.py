@@ -5,9 +5,10 @@ Every failure mode here is swallowed — a broken rule, a full queue, a down
 Redis, or an internal bug must never be allowed to slow down or crash the
 MQTT/FaceChk ingestion loops that call ``handle_event()``. That contract is
 enforced at three layers: ``handle_event`` itself never raises and never
-blocks (bounded queue, ``put_nowait``, drop-oldest on overflow); the worker
-loop wraps each event in try/except; and ``evaluate_rule``/
-``evaluate_rules_for_event`` (Phase 2) already isolate failures per rule.
+blocks (bounded queue, ``put_nowait``; when it is full the new event is
+dropped); the worker loop wraps each event in try/except; and
+``evaluate_rule``/``evaluate_rules_for_event`` already isolate
+failures per rule.
 """
 
 from __future__ import annotations
@@ -24,8 +25,8 @@ from ..models.rule_execution_log import RuleExecutionLog
 import json
 
 from .cache import get_counter_needs, get_enabled_rules_for_event
-from .cooldown import check_and_set_cooldown, is_duplicate_event
-from .counters import clear_latch, is_latched, latch_key, record_event, scope_key, set_latch
+from .cooldown import check_and_set_cooldown, is_cooldown_active, is_duplicate_event
+from .counters import clear_latch, counter_kind, is_latched, latch_key, record_event, scope_key, set_latch
 from .events import Event
 from .fields import parse_counter_refs
 from .walker import RuleRunResult, evaluate_rule
@@ -77,7 +78,7 @@ def get_dropped_count() -> int:
 
 async def worker_loop(stop_event: asyncio.Event) -> None:
     """Drains the queue until ``stop_event`` is set, then returns — used by
-    ``runtime.py`` for a clean, bounded shutdown (CLAUDE.md Phase 3 step 8).
+    ``runtime.py`` for a clean, bounded shutdown.
     """
     queue = _get_queue()
     logger.info("rule_engine.dispatcher.worker_started")
@@ -120,7 +121,7 @@ async def drain_queue(timeout_seconds: float = 5.0) -> None:
 async def _process_event(event: Event) -> None:
     from app.database import AsyncSessionLocal
 
-    # Loop protection (CLAUDE.md Phase 3 step 7): an event tagged by a rule
+    # Loop protection: an event tagged by a rule
     # action beyond MAX_DEPTH is dropped before it can retrigger anything.
     if event.depth > rule_engine_settings.max_depth:
         logger.warning(
@@ -142,9 +143,10 @@ async def _process_event(event: Event) -> None:
         # Count this event BEFORE evaluating rules, so it is included in its
         # own windowed count — and count it even when no rule matches (or no
         # rule triggers on this type), or "3 in 5 minutes" could never reach 3.
-        needs = get_counter_needs().get(event.type)
+        kind = counter_kind(event)
+        needs = get_counter_needs().get(kind)
         if needs:
-            await record_event(event, needs)
+            await record_event(event, needs, kind)
 
         if not rules:
             return
@@ -158,14 +160,42 @@ async def _process_event(event: Event) -> None:
                 await _process_counter_rule(db, rule, event, refs)
                 continue
 
-            cooldown_scope = event.device_id or event.building_id or "global"
-            cooldown_key = f"{rule.id}:{cooldown_scope}"
-            if rule.cooldown_seconds and not await check_and_set_cooldown(cooldown_key, rule.cooldown_seconds):
-                logger.debug("rule_engine.dispatcher.cooldown_active rule_id=%s key=%s", rule.id, cooldown_key)
+            if rule.cooldown_seconds:
+                await _process_cooldown_rule(db, rule, event)
                 continue
 
             result = await evaluate_rule(db, rule, event, dry_run=False)
             await _persist_log(db, event, result)
+
+
+async def _process_cooldown_rule(db, rule, event: Event) -> None:
+    """Ordinary rule with a cooldown: only an event that really fires the rule
+    (an action node is reached) starts the cooldown — an event that fails the
+    conditions must not silence a later one that matches.
+
+    Look first (cheap, read-only), dry-run to see whether an action would be
+    reached, and only then claim the cooldown with one atomic SET NX; losing
+    that race (a concurrent match claimed it) skips the run exactly as an
+    active cooldown does.
+    """
+    cooldown_scope = event.device_id or event.building_id or "global"
+    cooldown_key = f"{rule.id}:{cooldown_scope}"
+
+    if await is_cooldown_active(cooldown_key):
+        logger.debug("rule_engine.dispatcher.cooldown_active rule_id=%s key=%s", rule.id, cooldown_key)
+        return
+
+    probe = await evaluate_rule(db, rule, event, dry_run=True)
+    if probe.error is not None or not probe.matched:
+        await _persist_log(db, event, probe)
+        return
+
+    if not await check_and_set_cooldown(cooldown_key, rule.cooldown_seconds):
+        logger.debug("rule_engine.dispatcher.cooldown_active rule_id=%s key=%s", rule.id, cooldown_key)
+        return
+
+    result = await evaluate_rule(db, rule, event, dry_run=False)
+    await _persist_log(db, event, result)
 
 
 def _counter_condition_went_false(rule, probe) -> bool:

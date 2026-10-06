@@ -128,6 +128,60 @@ class TestGraphValidation(unittest.TestCase):
         self.assertFalse(result.valid)
         self.assertTrue(any("true'/'false' handles" in e.message for e in result.errors))
 
+class TestAttachSopAndLiveTrigger(unittest.TestCase):
+    def _edges(self, *pairs):
+        return [{"id": f"e{i}", "source": s, "target": t} for i, (s, t) in enumerate(pairs)]
+
+    def test_attach_sop_after_create_alert_is_valid(self):
+        graph = _graph(
+            [_trigger(), _action("a1", severity="HIGH", title="x"), _action("a2", "attach_sop", sop_code="SOP_ALERT_RESPONSE")],
+            self._edges(("t1", "a1"), ("a1", "a2")),
+        )
+        result = validate_graph(graph)
+        self.assertTrue(result.valid, result.errors)
+
+    def test_attach_sop_without_create_alert_is_an_error(self):
+        graph = _graph([_trigger(), _action("a2", "attach_sop", sop_code="SOP_ALERT_RESPONSE")], self._edges(("t1", "a2")))
+        result = validate_graph(graph)
+        self.assertFalse(result.valid)
+        self.assertTrue(any(e.node_id == "a2" and "Create Alert before it" in e.message for e in result.errors))
+
+    def test_attach_sop_reachable_on_a_path_without_create_alert_is_an_error(self):
+        graph = _graph(
+            [_trigger(), _action("a1", severity="HIGH", title="x"), _action("a2", "attach_sop", sop_code="SOP_ALERT_RESPONSE")],
+            self._edges(("t1", "a1"), ("t1", "a2"), ("a1", "a2")),
+        )
+        self.assertFalse(validate_graph(graph).valid)
+
+    def test_unknown_sop_is_rejected_with_available_list(self):
+        graph = _graph(
+            [_trigger(), _action("a1", severity="HIGH", title="x"), _action("a2", "attach_sop", sop_code="NOPE")],
+            self._edges(("t1", "a1"), ("a1", "a2")),
+        )
+        result = validate_graph(graph)
+        self.assertFalse(result.valid)
+        self.assertTrue(any("Unknown SOP 'NOPE'" in e.message and "SOP_ALERT_RESPONSE" in e.message for e in result.errors))
+
+    def test_a_listed_but_not_live_event_is_rejected(self):
+        from unittest.mock import patch
+
+        graph = _graph([_trigger(event="device.offline"), _action("a1", severity="HIGH", title="x")], self._edges(("t1", "a1")))
+        with patch("app.modules.rule_engine.engine.validation.LIVE_EVENT_TYPES", frozenset({"access.denied"})):
+            result = validate_graph(graph)
+        self.assertFalse(result.valid)
+        self.assertTrue(any("is not active yet" in e.message for e in result.errors))
+
+    def test_removed_events_are_unknown(self):
+        for event in ("device.online", "vms.motion_detected", "vms.camera_offline"):
+            graph = _graph([_trigger(event=event), _action("a1", severity="HIGH", title="x")], self._edges(("t1", "a1")))
+            result = validate_graph(graph)
+            self.assertFalse(result.valid, event)
+            self.assertTrue(any(f"Unknown event type: {event}" in e.message for e in result.errors), event)
+
+    def test_live_trigger_event_is_accepted(self):
+        graph = _graph([_trigger(event="device.offline"), _action("a1", severity="HIGH", title="x")], self._edges(("t1", "a1")))
+        self.assertTrue(validate_graph(graph).valid)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -45,7 +45,7 @@ export interface RuleAlertNotifyMessage {
 
 /**
  * ============================================================================
- * Rule graph + API types (Phase 4 — the visual rule builder)
+ * Rule graph + API types (the visual rule builder)
  * ============================================================================
  * Mirrors backend/app/modules/rule_engine/schemas/{graph,rule}.py field for
  * field. Wire format is snake_case throughout (no camelCase alias on the
@@ -228,14 +228,6 @@ export interface GraphValidationResult {
   trigger_event: string | null;
 }
 
-// Shape of the 400 response body from POST/PUT/PATCH /api/rules/* when a
-// graph fails validation server-side (see rule_engine.api.router's
-// _validation_error_detail).
-export interface RuleValidationErrorDetail {
-  message: string;
-  errors: NodeValidationError[];
-}
-
 // ── Rule CRUD ────────────────────────────────────────────────────────────────
 
 export interface RuleListItem {
@@ -321,6 +313,7 @@ export interface ActionSchemaEntry {
   type: string;
   label: string;
   params: string[];
+  description?: string | null;
 }
 
 // `live: false` means no verified ingestion hook fires this event yet (see
@@ -332,7 +325,7 @@ export interface EventTypeSchemaEntry {
   description?: string | null;
 }
 
-// id/name pickers (Phase 5) — kept intentionally small (id + display name
+// id/name pickers — kept intentionally small (id + display name
 // only, capped server-side), not full records. See RuleService.get_schema.
 export interface BuildingOption {
   id: string;
@@ -377,7 +370,7 @@ export interface RuleLogsQuery {
   end?: string;
 }
 
-// ── Dry-run test panel (Phase 5) ────────────────────────────────────────────
+// ── Dry-run test panel ────────────────────────────────────────────
 
 export interface NodeExecutionResult {
   node_id: string;
@@ -396,6 +389,9 @@ export interface ActionRunResult {
   type: string;
   params: Record<string, unknown>;
   result: unknown;
+  // "ok", or "failed" when the action raised (log rows carry these too).
+  status?: string;
+  error?: string | null;
 }
 
 export interface RuleTestRequest {
@@ -412,6 +408,9 @@ export interface RuleTestRequest {
   // Test this graph instead of the saved one — lets the panel dry-run
   // unsaved canvas edits without forcing a Save first.
   graph?: RuleGraph;
+  // Dry-run only: pretend these counters (e.g. "stats.access_denied_device_5m")
+  // hold these values. Never saved, ignored by live evaluation.
+  counters?: Record<string, number>;
 }
 
 export interface RuleTestResponse {

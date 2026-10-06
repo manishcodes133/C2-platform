@@ -6,7 +6,9 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+import math
+
+from pydantic import BaseModel, Field, field_validator
 
 from ..engine.events import Event
 from .graph import RuleGraph
@@ -31,6 +33,10 @@ class ActionRunResult(BaseModel):
     type: str
     params: dict[str, Any] = Field(default_factory=dict)
     result: Any = None
+    # "ok", or "failed" when the handler raised. A failed action keeps its row so
+    # the execution log can show it; ``error`` is a short message (<= 300 chars).
+    status: str = "ok"
+    error: Optional[str] = None
 
 
 class WalkResult(BaseModel):
@@ -63,6 +69,24 @@ class RuleTestRequest(BaseModel):
     # Test panel can dry-run unsaved canvas edits without forcing a Save
     # first. Falls back to the persisted rule.graph when omitted.
     graph: Optional[RuleGraph] = None
+    # Dry-run only: {"stats.access_denied_device_5m": 3} replaces what that
+    # counter would read. Lets a tester try "3 in 5 minutes" without 3 real
+    # events. Never written anywhere and ignored by live evaluation.
+    counters: Optional[dict[str, float]] = None
+
+    @field_validator("counters")
+    @classmethod
+    def _counter_names_and_values(cls, value):
+        if value is None:
+            return value
+        from ..engine.fields import _COUNTER_FIELD_RE
+
+        for name, number in value.items():
+            if not _COUNTER_FIELD_RE.fullmatch(name):
+                raise ValueError(f"'{name}' is not a counter field (expected e.g. stats.access_denied_device_5m)")
+            if not math.isfinite(number) or number < 0:
+                raise ValueError(f"Counter '{name}' must be a number of 0 or more")
+        return value
 
 
 class RuleTestResponse(BaseModel):

@@ -158,8 +158,8 @@ function RuleBuilderInner() {
     }
   };
 
-  const handleRunTest = async (event: RuleTestRequest["event"]) => {
-    const result = await runTest(event);
+  const handleRunTest = async (event: RuleTestRequest["event"], counters?: Record<string, number>) => {
+    const result = await runTest(event, counters);
     if (!result.ok) {
       toast.error(result.error || "Test run failed.");
     }

@@ -3,6 +3,7 @@ import { getUnacknowledgedPopups } from "../../../api/mapPopup";
 import { connectPopupSocket } from "../services/mapPopupSocket";
 import { useMapPopupStore } from "../store/mapPopupStore";
 import { playAlertCue } from "../audio";
+import { showRuleAlertToast } from "../ruleAlertToast";
 import { SEVERITY_RANK, normalizeSeverity } from "../utils";
 
 /** Safety-net poll for sources that never send alert_created (CRFS, Decodio, polygon geofence, DF triangulation). */
@@ -95,6 +96,10 @@ export const useMapPopupSync = (): void => {
           break;
         case "closed":
           store.getState().removeAlert(event.alertId);
+          break;
+        case "rule_alert":
+          // A rule's notify action: toast only, for every severity. No pop-up.
+          showRuleAlertToast(event);
           break;
       }
     });

@@ -35,7 +35,7 @@ from collections import OrderedDict
 from typing import Optional
 
 from ..config import settings as rule_engine_settings
-from .fields import COUNTER_WINDOWS, counter_field_name
+from .fields import COUNTER_WINDOWS, VMS_COUNTER_KIND_PREFIX, VMS_EVENT_TYPES, counter_field_name
 from .redis_client import get_redis, reset_client
 
 logger = logging.getLogger(__name__)
@@ -119,6 +119,18 @@ def scope_key(event, scope: str) -> Optional[str]:
     return str(value) if value else None
 
 
+def counter_kind(event) -> str:
+    """What an event is counted under. Every event type counts under its own
+    name (access.denied, alert.created, ...). A camera event counts per camera
+    alert type — "vms.event:ANPR_DETECTED" — so "5 ANPR in 1 minute" works;
+    an unknown camera alert type is not counted."""
+    if event.type == "vms.event":
+        alert_type = (event.payload or {}).get("event_type")
+        if isinstance(alert_type, str) and alert_type in VMS_EVENT_TYPES:
+            return VMS_COUNTER_KIND_PREFIX + alert_type
+    return event.type
+
+
 def _counter_key(event_type: str, scope: str, skey: str) -> str:
     return f"{_COUNTER_PREFIX}{event_type}:{scope}:{skey}"
 
@@ -130,9 +142,11 @@ def _member(event) -> str:
 # ── Recording ────────────────────────────────────────────────────────────────
 
 
-async def record_event(event, scope_windows: dict[str, int]) -> None:
+async def record_event(event, scope_windows: dict[str, int], kind: Optional[str] = None) -> None:
     """Count ``event`` once in each scope of ``scope_windows``
-    ({scope: longest window in seconds any rule needs}). Never raises."""
+    ({scope: longest window in seconds any rule needs}) under ``kind``
+    (default: its event type, see ``counter_kind``). Never raises."""
+    kind = kind or event.type
     try:
         member = _member(event)
         score = event.timestamp.timestamp()
@@ -140,18 +154,18 @@ async def record_event(event, scope_windows: dict[str, int]) -> None:
         for scope, retention in scope_windows.items():
             skey = scope_key(event, scope)
             if skey is None:
-                if (event.type, scope) not in _warned_missing_scope:
-                    _warned_missing_scope.add((event.type, scope))
+                if (kind, scope) not in _warned_missing_scope:
+                    _warned_missing_scope.add((kind, scope))
                     logger.warning(
                         "rule_engine.counters.scope_field_missing event_type=%s scope=%s — counter skipped "
                         "(logged once per event type and scope)",
-                        event.type,
+                        kind,
                         scope,
                     )
                 continue
-            await _record(_counter_key(event.type, scope, skey), member, score, now, retention)
+            await _record(_counter_key(kind, scope, skey), member, score, now, retention)
     except Exception:
-        logger.exception("rule_engine.counters.record_failed event_type=%s", event.type)
+        logger.exception("rule_engine.counters.record_failed event_type=%s", kind)
 
 
 async def _record(key: str, member: str, score: float, now: float, retention: int) -> None:

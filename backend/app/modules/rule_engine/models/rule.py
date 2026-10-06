@@ -1,7 +1,7 @@
 """Rule model — the persisted trigger/condition/action graph.
 
 ``graph`` is the React Flow ``{nodes, edges}`` document exactly as saved by
-the builder UI; the engine (Phase 2) walks it directly rather than compiling
+the builder UI; the engine walks it directly rather than compiling
 it into another representation. ``trigger_event`` is denormalised from the
 graph's single trigger node so the evaluator can select candidate rules with
 a plain indexed lookup instead of scanning every rule's JSONB on every event.
