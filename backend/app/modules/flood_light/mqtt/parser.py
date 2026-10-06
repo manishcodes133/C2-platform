@@ -15,7 +15,7 @@ Compact field map (from DYNASAS Fencing_Light_MQTT_API spec):
   id    → light_id
   p     → power          (bool)
   b     → brightness_pct (int 0-100)
-  m     → mode           (int)
+  m     → mode           (int or str, e.g. "auto")
   f     → fencing sub-object:
     f.en  → fencing_enabled        (bool)
     f.tr  → fencing_triggered      (bool)
@@ -33,7 +33,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Union
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +63,7 @@ class ParsedLightState:
         self.light_id: Optional[str] = None
         self.power: Optional[bool] = None
         self.brightness_pct: Optional[int] = None
-        self.mode: Optional[int] = None
+        self.mode: Optional[Union[int, str]] = None
         self.fencing_enabled: Optional[bool] = None
         self.fencing_triggered: Optional[bool] = None
         self.fencing_trigger_duration_s: Optional[int] = None
@@ -164,7 +164,14 @@ class FloodLightMQTTParser:
             if "b" in data:
                 result.brightness_pct = int(data["b"])
             if "m" in data:
-                result.mode = int(data["m"])
+                raw_m = data["m"]
+                if isinstance(raw_m, int):
+                    result.mode = raw_m
+                elif isinstance(raw_m, str) and raw_m.lstrip("-").isdigit():
+                    result.mode = int(raw_m)
+                else:
+                    # Non-numeric string (e.g. "auto") — store as-is
+                    result.mode = raw_m
 
             # Fencing sub-object: f.en, f.tr, f.td
             f = data.get("f", {})
