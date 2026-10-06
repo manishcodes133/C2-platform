@@ -22,6 +22,7 @@ import {
   pidsDevices,
   pidsEvents,
   pidsHealth,
+  pidsSync,
 } from "../api";
 import type {
   PIDSAlarm,
@@ -36,6 +37,8 @@ import Panel from "../components/Panel";
 import StatusPill from "../components/StatusPill";
 import PerimeterMap from "../components/PerimeterMap";
 import TopologyDebugControl, { type TopologyDebugOptions } from "../components/layers/TopologyDebugControl";
+import { useZoneConfiguration } from "../hooks/useZoneConfiguration";
+import { enrichAlarmWithTopologyCoords } from "../utils/alarmGisMatcher";
 
 const REFRESH_MS = 15000;
 
@@ -75,7 +78,7 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
   const [alarms, setAlarms] = useState<PIDSAlarm[]>([]);
   const [devices, setDevices] = useState<PIDSDevice[]>([]);
   const [events, setEvents] = useState<PIDSEventItem[]>([]);
-  const [healths, setHealths] = useState<PIDSModuleHealth[]>([]);
+  const [healthMap, setHealthMap] = useState<Record<string, PIDSModuleHealth>>({});
   const [focusDeviceId, setFocusDeviceId] = useState<string | null>(null);
 
   const [timelineAlarms, setTimelineAlarms] = useState<PIDSAlarm[]>([]);
@@ -87,6 +90,7 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
   const { alarmUI, setAlarmUI, triggerMapReset } = usePIDSStore();
   const live = usePIDSStore((s) => s.liveAlarms);
   const selectedPidsAssetIds = usePIDSStore((s) => s.selectedPidsAssetIds);
+  const { config: zoneConfig } = useZoneConfiguration(selectedPidsAssetIds);
 
   const [debugOptions, setDebugOptions] = useState<TopologyDebugOptions>({
     showPoints: true,
@@ -94,21 +98,34 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
   });
 
   const load = useCallback(async () => {
-    const targetAssetIds = selectedPidsAssetIds.length > 0 ? selectedPidsAssetIds : pidsAssets.map(a => a.id);
-    if (targetAssetIds.length === 0) return;
+    if (selectedPidsAssetIds.length === 0) {
+      setSummary(null);
+      setAlarms([]);
+      setDevices([]);
+      setEvents([]);
+      setHealthMap({});
+      return;
+    }
+    const targetAssetIds = selectedPidsAssetIds;
     const [d, a, dev, evts, ...hRes] = await Promise.all([
       pidsDashboard(targetAssetIds[0]),
       pidsAlarms({ limit: 30, status: "ACTIVE", asset_ids: targetAssetIds }),
       pidsDevices({ limit: 500, asset_ids: targetAssetIds }),
       pidsEvents({ limit: 20, asset_ids: targetAssetIds }),
-      ...allPidsAssets.map(asset => pidsHealth([asset.id])),
+      ...(allPidsAssets || []).map(asset => pidsHealth([asset.id])),
     ]);
     setSummary(d.data);
     setAlarms(a.data.items);
     setDevices(dev.data.items);
     setEvents(evts.data.items);
-    setHealths(hRes.map(res => res.data));
-  }, [selectedPidsAssetIds, pidsAssets, allPidsAssets]);
+    const newHealthMap: Record<string, PIDSModuleHealth> = {};
+    (allPidsAssets || []).forEach((asset, idx) => {
+      if (hRes[idx]?.data) {
+        newHealthMap[asset.id] = hRes[idx].data;
+      }
+    });
+    setHealthMap(newHealthMap);
+  }, [selectedPidsAssetIds, allPidsAssets]);
 
   const realtimeAlarms = usePIDSStore((s) => s.realtimeAlarms);
   const removeRealtimeAlarms = usePIDSStore((s) => s.removeRealtimeAlarms);
@@ -184,24 +201,49 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
     loadTimeline();
   }, [loadTimeline]);
 
+  const handleSyncAll = useCallback(async () => {
+    try {
+      if (selectedPidsAssetIds.length > 0) {
+        await pidsSync(selectedPidsAssetIds);
+      }
+    } catch (e) {
+      console.error("PIDS sync error:", e);
+    }
+    await Promise.all([load(), loadTimeline()]);
+  }, [selectedPidsAssetIds, load, loadTimeline]);
+
   const handleRefresh = () => {
-    load();
-    loadTimeline();
+    handleSyncAll();
     setFocusDeviceId(null);
     setAlarmUI({ focusedAlarmId: null, focusedPoint: null, showAllAlarms: false });
     triggerMapReset();
   };
 
   const feed = useMemo(() => {
+    if (selectedPidsAssetIds.length === 0) return [];
+    const selectedSet = new Set(selectedPidsAssetIds);
     const ids = new Set(live.map((a) => a.id));
     return [...live, ...alarms.filter((a) => !ids.has(a.id))]
       .filter((a) => a.status === "ACTIVE")
+      .filter((a) => {
+        if (a.asset_id && !selectedSet.has(a.asset_id)) return false;
+        return true;
+      })
       .slice(0, 60);
-  }, [live, alarms]);
+  }, [live, alarms, selectedPidsAssetIds]);
 
   const statusOverrides = usePIDSStore((s) => s.statusOverrides) || {};
 
   const displayTimelineAlarms = useMemo(() => {
+    if (selectedPidsAssetIds.length === 0) return [];
+    const selectedSet = new Set(selectedPidsAssetIds);
+    const allowedUnitIds = new Set<number>();
+    for (const ast of (allPidsAssets || [])) {
+      if (selectedSet.has(ast.id) && ast.port) {
+        allowedUnitIds.add(ast.port - 849);
+      }
+    }
+
     // 1. Update existing timeline alarms with latest state from WebSocket (status, ack, clear)
     const updatedTimeline = timelineAlarms.map((a) => {
       const override = statusOverrides[a.id];
@@ -211,23 +253,75 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
       return a;
     });
 
-    // 2. Real-time additions: only dynamic alarms received via WebSocket, not in timelineAlarms yet
+    // 2. Real-time additions: only dynamic alarms received via WebSocket matching active asset selection
     const existingIds = new Set(timelineAlarms.map((a) => a.id));
     const liveAdditions = realtimeAlarms
-      .filter((a) => !existingIds.has(a.id))
+      .filter((a) => {
+        if (existingIds.has(a.id)) return false;
+        if (a.asset_id) {
+          return selectedSet.has(a.asset_id);
+        }
+        if (a.network_manager_id != null) {
+          return allowedUnitIds.has(a.network_manager_id);
+        }
+        return true;
+      })
       .map((a) => {
         const override = statusOverrides[a.id];
         return override ? { ...a, ...override } : a;
       });
 
-    return [...liveAdditions, ...updatedTimeline];
-  }, [timelineAlarms, realtimeAlarms, statusOverrides]);
+    const allCurrentIds = new Set([...liveAdditions, ...updatedTimeline].map((a) => a.id));
+    let focusedAddition: PIDSAlarm[] = [];
+    if (alarmUI.focusedAlarmId && !allCurrentIds.has(alarmUI.focusedAlarmId)) {
+      const activeAlarm = feed.find((a) => a.id === alarmUI.focusedAlarmId);
+      if (activeAlarm) {
+        const override = statusOverrides[activeAlarm.id];
+        focusedAddition = [override ? { ...activeAlarm, ...override } : activeAlarm];
+      }
+    }
+
+    const rawAlarms = [...focusedAddition, ...liveAdditions, ...updatedTimeline];
+    return rawAlarms.map((alarm) => {
+      const device = devices.find((d) => d.id === alarm.device_id);
+      return enrichAlarmWithTopologyCoords(
+        alarm,
+        zoneConfig,
+        device?.asset_id || alarm.asset_id,
+        device
+      );
+    });
+  }, [
+    timelineAlarms,
+    realtimeAlarms,
+    statusOverrides,
+    selectedPidsAssetIds,
+    allPidsAssets,
+    alarmUI.focusedAlarmId,
+    feed,
+    zoneConfig,
+    devices,
+  ]);
 
   const displayTimelineTotal = useMemo(() => {
+    if (selectedPidsAssetIds.length === 0) return 0;
+    const selectedSet = new Set(selectedPidsAssetIds);
+    const allowedUnitIds = new Set<number>();
+    for (const ast of (allPidsAssets || [])) {
+      if (selectedSet.has(ast.id) && ast.port) {
+        allowedUnitIds.add(ast.port - 849);
+      }
+    }
+
     const existingIds = new Set(timelineAlarms.map((a) => a.id));
-    const liveAdditionsCount = realtimeAlarms.filter((a) => !existingIds.has(a.id)).length;
+    const liveAdditionsCount = realtimeAlarms.filter((a) => {
+      if (existingIds.has(a.id)) return false;
+      if (a.asset_id) return selectedSet.has(a.asset_id);
+      if (a.network_manager_id != null) return allowedUnitIds.has(a.network_manager_id);
+      return true;
+    }).length;
     return timelineTotal + liveAdditionsCount;
-  }, [timelineTotal, timelineAlarms, realtimeAlarms]);
+  }, [timelineTotal, timelineAlarms, realtimeAlarms, selectedPidsAssetIds, allPidsAssets]);
 
   const alarmedDeviceIds = useMemo(() => {
     const set = new Set<string>();
@@ -264,15 +358,14 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
   const topKpis = useMemo<
     { label: string; value: string | number; tone: "healthy" | "warning" | "critical" | "neutral", tooltip?: string, onClick?: () => void }[]
   >(() => {
-    if (healths.length === 0 && selectedPidsAssetIds.length > 0) return [];
+    if (Object.keys(healthMap).length === 0 && selectedPidsAssetIds.length > 0) return [];
 
     // PIDS Status — based on ACTIVE assets (those with health entries)
     let connectedCount = 0;
     let disconnectedCount = 0;
     const assetStatuses = selectedPidsAssetIds.map((assetId) => {
-      const asset = pidsAssets.find(a => a.id === assetId);
-      const allIdx = allPidsAssets.findIndex(a => a.id === assetId);
-      const isConnected = allIdx >= 0 && healths[allIdx]?.connection.state === "connected";
+      const asset = (allPidsAssets || []).find(a => a.id === assetId) || (pidsAssets || []).find(a => a.id === assetId);
+      const isConnected = healthMap[assetId]?.connection?.state === "connected";
       if (isConnected) connectedCount++; else disconnectedCount++;
       return `${asset?.name || "Unknown Asset"}: ${isConnected ? "Connected" : "Disconnected"}`;
     });
@@ -292,10 +385,10 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
 
     const healthyAssets = selectedPidsAssetIds
       .map((assetId) => {
-        const allIdx = allPidsAssets.findIndex(a => a.id === assetId);
+        const asset = (allPidsAssets || []).find(a => a.id === assetId) || (pidsAssets || []).find(a => a.id === assetId);
         return {
-          asset: pidsAssets.find(a => a.id === assetId),
-          isConnected: allIdx >= 0 && healths[allIdx]?.connection.state === "connected",
+          asset,
+          isConnected: healthMap[assetId]?.connection?.state === "connected",
         };
       })
       .filter(({ asset, isConnected }) => {
@@ -306,7 +399,7 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
     const healthyDevicesCount = healthyAssets.length;
 
     // Total Devices — count all admin-registered assets (both ACTIVE and INACTIVE)
-    const totalDevicesCount = allPidsAssets.length;
+    const totalDevicesCount = (allPidsAssets || []).length;
 
     const activeCount = feed.filter(a => a.status === "ACTIVE").length;
     const criticalCount = feed.filter(a => a.status === "ACTIVE" && a.severity === "CRITICAL").length;
@@ -334,7 +427,7 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
       { label: "Active Alarms", value: activeCount, tone: activeTone },
       { label: "Critical Alarms", value: criticalCount, tone: criticalCount > 0 ? "critical" : "neutral" },
     ];
-  }, [healths, selectedPidsAssetIds, pidsAssets, allPidsAssets, feed, devices]);
+  }, [healthMap, selectedPidsAssetIds, pidsAssets, allPidsAssets, feed, devices]);
 
   const criticalDevices = useMemo(
     () => devices.filter((d) => d.status === "alarm" || d.status === "warning"),
@@ -429,7 +522,7 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
           <DeviceSummary
             pidsAssets={allPidsAssets}
             selectedPidsAssetIds={selectedPidsAssetIds}
-            healths={healths}
+            healthMap={healthMap}
           />
         </Panel>
 
@@ -499,7 +592,8 @@ export default function OverviewTab({ pidsAssets, allPidsAssets, onOpenDevice, o
           focusedAlarmId={alarmUI.focusedAlarmId}
           onAlarmClick={handleAlarmClick}
           onAcknowledgeAlarm={handleAcknowledgeAlarm}
-          onSync={loadTimeline}
+          onSync={handleSyncAll}
+          allPidsAssets={allPidsAssets}
         />
       </Panel>
     </div>
@@ -727,6 +821,7 @@ function MicroStat({ label, value }: { label: string; value: string }) {
 
 const PIDS_TIMELINE_COLUMNS = [
   { id: "TIMESTAMP", label: "Timestamp" },
+  { id: "SOURCE", label: "Source / Unit" },
   { id: "ALARM", label: "Alarm" },
   { id: "DEVICE", label: "Device / Sensor" },
   { id: "SEVERITY", label: "Severity" },
@@ -754,6 +849,7 @@ function AlarmTimeline({
   onAlarmClick,
   onAcknowledgeAlarm,
   onSync,
+  allPidsAssets,
 }: {
   alarms: PIDSAlarm[];
   total: number;
@@ -764,6 +860,7 @@ function AlarmTimeline({
   onAlarmClick: (a: PIDSAlarm) => void;
   onAcknowledgeAlarm?: (alarmId: string) => void;
   onSync: () => void;
+  allPidsAssets?: any[];
 }) {
   const { theme } = useTheme();
   const isDark = theme.mode === "dark";
@@ -786,6 +883,15 @@ function AlarmTimeline({
     }),
     [isDark, theme]
   );
+
+  useEffect(() => {
+    if (focusedAlarmId) {
+      const rowEl = document.getElementById(`pids-timeline-row-${focusedAlarmId}`);
+      if (rowEl) {
+        rowEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    }
+  }, [focusedAlarmId]);
 
   const updatePosition = useCallback(() => {
     if (!buttonRef.current) return;
@@ -1065,6 +1171,7 @@ function AlarmTimeline({
                 }}
               >
                 {visibleCols["TIMESTAMP"] && <th style={{ padding: "5px 8px" }}>TIMESTAMP</th>}
+                {visibleCols["SOURCE"] && <th style={{ padding: "5px 8px" }}>SOURCE / UNIT</th>}
                 {visibleCols["ALARM"] && <th style={{ padding: "5px 8px" }}>ALARM</th>}
                 {visibleCols["DEVICE"] && <th style={{ padding: "5px 8px" }}>DEVICE / SENSOR</th>}
                 {visibleCols["SEVERITY"] && <th style={{ padding: "5px 8px" }}>SEVERITY</th>}
@@ -1117,10 +1224,12 @@ function AlarmTimeline({
                 return (
                   <tr
                     key={a.id}
+                    id={`pids-timeline-row-${a.id}`}
                     onClick={() => onAlarmClick(a)}
                     style={{
                       borderBottom: "1px solid rgba(56, 189, 248, 0.08)",
-                      background: isSelected ? "rgba(0, 229, 255, 0.12)" : "transparent",
+                      background: isSelected ? (isDark ? "rgba(0, 229, 255, 0.16)" : "rgba(2, 132, 199, 0.14)") : "transparent",
+                      boxShadow: isSelected ? "inset 3px 0 0 #00e5ff" : "none",
                       cursor: "pointer",
                       transition: "background 0.15s ease",
                     }}
@@ -1128,12 +1237,30 @@ function AlarmTimeline({
                       if (!isSelected) e.currentTarget.style.background = "rgba(0, 229, 255, 0.04)";
                     }}
                     onMouseLeave={(e) => {
-                      if (!isSelected) e.currentTarget.style.background = "transparent";
+                      if (!isSelected) e.currentTarget.style.background = isSelected ? (isDark ? "rgba(0, 229, 255, 0.16)" : "rgba(2, 132, 199, 0.14)") : "transparent";
                     }}
                   >
                     {visibleCols["TIMESTAMP"] && (
                       <td style={{ padding: "5px 8px", fontFamily: "'IBM Plex Mono', monospace", color: theme.colors.textSecondary ?? "#8fa0b8", fontSize: 10 }}>
                         {fmtDate(a.raised_at)}
+                      </td>
+                    )}
+                    {visibleCols["SOURCE"] && (
+                      <td style={{ padding: "5px 8px", color: theme.colors.textSecondary ?? "#94a3b8", fontSize: 10, fontFamily: "'IBM Plex Mono', monospace" }}>
+                        {(() => {
+                          if (a.asset_id && allPidsAssets) {
+                            const found = allPidsAssets.find((ast: any) => ast.id === a.asset_id);
+                            if (found) return `${found.name} (Unit ${a.network_manager_id ?? (found.port ? found.port - 849 : "")})`;
+                          }
+                          if (a.network_manager_id != null) {
+                            if (allPidsAssets) {
+                              const found = allPidsAssets.find((ast: any) => (ast.port - 849) === a.network_manager_id);
+                              if (found) return `${found.name} (Unit ${a.network_manager_id})`;
+                            }
+                            return `Unit ${a.network_manager_id}`;
+                          }
+                          return "—";
+                        })()}
                       </td>
                     )}
                     {visibleCols["ALARM"] && (
@@ -1184,12 +1311,12 @@ function AlarmTimeline({
                     )}
                     {visibleCols["LATITUDE"] && (
                       <td style={{ padding: "5px 8px", fontFamily: "monospace", fontSize: 10, color: "#94a3b8" }}>
-                        {a.latitude != null ? `${a.latitude.toFixed(5)}°` : "—"}
+                        {a.latitude != null ? a.latitude.toFixed(6) : "—"}
                       </td>
                     )}
                     {visibleCols["LONGITUDE"] && (
                       <td style={{ padding: "5px 8px", fontFamily: "monospace", fontSize: 10, color: "#94a3b8" }}>
-                        {a.longitude != null ? `${a.longitude.toFixed(5)}°` : "—"}
+                        {a.longitude != null ? a.longitude.toFixed(6) : "—"}
                       </td>
                     )}
                     {visibleCols["ALTITUDE"] && (
@@ -1321,11 +1448,11 @@ const DEVICE_PALETTE = [
 function DeviceSummary({
   pidsAssets,
   selectedPidsAssetIds,
-  healths,
+  healthMap,
 }: {
   pidsAssets: any[];
   selectedPidsAssetIds: string[];
-  healths: PIDSModuleHealth[];
+  healthMap: Record<string, PIDSModuleHealth>;
 }) {
   const { theme } = useTheme();
 
@@ -1363,13 +1490,15 @@ function DeviceSummary({
         let pillStatus = "offline";
         let dotColor = "#8f97a8";
 
+        const health = healthMap[asset.id];
+
         // If asset is INACTIVE in admin, always show as Offline
         if (asset.status === "INACTIVE") {
           statusText = "OFFLINE (INACTIVE)";
           pillStatus = "offline";
           dotColor = "#8f97a8";
-        } else if (healths[index]) {
-          const state = healths[index].connection.state;
+        } else if (health) {
+          const state = health.connection?.state;
           if (state === "connected") {
             statusText = "CONNECTED";
             pillStatus = "connected";

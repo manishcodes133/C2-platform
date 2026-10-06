@@ -56,7 +56,6 @@ from ..protocol.messages import (
     DeviceTypeMessage,
     DiagAlarmMessage,
     DiagAlarmsMessage,
-    MessageParseError,
     SensorAlarmMessage,
     SensorAlarmsMessage,
     SensorTroubleMessage,
@@ -107,6 +106,9 @@ class NMIClient:
         self._writer: Optional[asyncio.StreamWriter] = None
         self._task: Optional[asyncio.Task] = None
         self._heartbeat_task: Optional[asyncio.Task] = None
+        self._periodic_sync_task: Optional[asyncio.Task] = None
+        self._query_lock = asyncio.Lock()
+        self._send_lock = asyncio.Lock()
         self._stop = asyncio.Event()
         self._last_heartbeat_seq: int = 0
 
@@ -241,28 +243,33 @@ class NMIClient:
             logger.info("Reconnect Success")
         await self._processor.on_nm_connected()
 
-        # Kick off heartbeat coroutine
+        # Kick off heartbeat and periodic sync coroutines
         heartbeat_task = asyncio.create_task(
             self._heartbeat_loop(), name="pids-nmi-heartbeat"
         )
         self._heartbeat_task = heartbeat_task
 
+        sync_task = asyncio.create_task(
+            self._periodic_sync_loop(), name="pids-nmi-periodic-sync"
+        )
+        self._periodic_sync_task = sync_task
+
         try:
             # Prime the state: version, all devices, all comm stats.
             await asyncio.sleep(self._settings.initial_devc_query_delay_seconds)
-            await self._send_frame(queries.request_version(), label="VERSION")
-            await self._send_frame(queries.request_devc_type(None), label="DEVC_TYPE(all)")
-            await self._send_frame(queries.request_comm_stat(None), label="COMM_STAT(all)")
+            await self.poll_devices(include_version=True)
 
             await self._read_loop()
         finally:
             heartbeat_task.cancel()
-            try:
-                await heartbeat_task
-            except asyncio.CancelledError:
-                pass
-            except Exception as exc:                        # noqa: BLE001
-                logger.debug("pids.client.heartbeat_end_error error=%s", exc)
+            sync_task.cancel()
+            for t in (heartbeat_task, sync_task):
+                try:
+                    await t
+                except asyncio.CancelledError:
+                    pass
+                except Exception as exc:                        # noqa: BLE001
+                    logger.debug("pids.client.task_end_error error=%s", exc)
             try:
                 writer.close()
                 await writer.wait_closed()
@@ -274,20 +281,21 @@ class NMIClient:
     # ── Frame I/O ────────────────────────────────────────────────────────
 
     async def _send_frame(self, frame: bytes, label: str = "") -> None:
-        writer = self._writer
-        if writer is None:
-            raise ConnectionError("not connected")
-        logger.info("pids.client.frame.tx label=%s bytes=%s", label or "-", frame.hex(" "))
-        writer.write(frame)
-        try:
-            await writer.drain()
-        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, OSError) as exc:
-            logger.error(
-                "pids.client.send_failed label=%s bytes=%s error=%s: %s",
-                label or "-", frame.hex(" "), type(exc).__name__, exc,
-            )
-            raise
-        self._stats.frames_sent += 1
+        async with self._send_lock:
+            writer = self._writer
+            if writer is None:
+                raise ConnectionError("not connected")
+            logger.info("pids.client.frame.tx label=%s bytes=%s", label or "-", frame.hex(" "))
+            writer.write(frame)
+            try:
+                await writer.drain()
+            except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, OSError) as exc:
+                logger.error(
+                    "pids.client.send_failed label=%s bytes=%s error=%s: %s",
+                    label or "-", frame.hex(" "), type(exc).__name__, exc,
+                )
+                raise
+            self._stats.frames_sent += 1
 
     async def _read_loop(self) -> None:
         assert self._reader is not None
@@ -388,6 +396,33 @@ class NMIClient:
             # sending anything (including heartbeat echoes), the read()
             # will still eventually raise. We do surface an approximate
             # "last ack" from any successful LOOPBACK reply below.
+
+    # ── Discovery & Sync ──────────────────────────────────────────────────
+
+    async def poll_devices(self, include_version: bool = False) -> None:
+        """Query NMS for device configuration and communication statuses."""
+        if self._writer is None or self._state != NMIClientState.CONNECTED:
+            return
+        async with self._query_lock:
+            try:
+                if include_version:
+                    await self._send_frame(queries.request_version(), label="VERSION")
+                await self._send_frame(queries.request_devc_type(None), label="DEVC_TYPE(all)")
+                await self._send_frame(queries.request_comm_stat(None), label="COMM_STAT(all)")
+            except Exception as exc:                        # noqa: BLE001
+                logger.debug("pids.client.poll_devices_failed err=%s", exc)
+
+    async def _periodic_sync_loop(self) -> None:
+        """Periodically re-queries NMS device configuration (every 10s) to detect live simulator changes."""
+        interval = 10.0
+        while not self._stop.is_set():
+            try:
+                await asyncio.sleep(interval)
+            except asyncio.CancelledError:
+                return
+            if self._writer is None or self._state != NMIClientState.CONNECTED:
+                continue
+            await self.poll_devices()
 
     # ── Dispatch ─────────────────────────────────────────────────────────
 

@@ -39,16 +39,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import AsyncSessionLocal
 
 from ..events import (
-    CommunicationStateChanged,
     DeviceDatabaseVersion,
-    DeviceHealthUpdated,
     DeviceObserved,
     DiagAlarmChanged,
     DiagAlarmsSnapshot,
     NMVersion,
     SensorAlarmReceived,
     SensorAlarmsSnapshot,
-    SensorTroubleDetected,
     packet_log_results,
     packet_timing_ctx,
 )
@@ -57,7 +54,6 @@ from ..models import (
     PIDSAlarmHistory,
     PIDSCommunicationLog,
     PIDSDevice,
-    PIDSSensorHealth,
 )
 from ..protocol.constants import device_display_name, device_family
 from ..websocket import broadcaster
@@ -184,32 +180,40 @@ class EventProcessor:
             event.control_point_count,
         )
         async with _lock_for(*key):
-            if _last_state.get(key) == state:
-                return
-            _last_state[key] = state
-
             broadcast_payload: dict | None = None
             async with AsyncSessionLocal() as db:
                 device = await self._upsert_device(db, event)
-                try:
-                    await db.commit()
-                except IntegrityError:
-                    await db.rollback()
-                    # Re-fetch; another worker likely inserted it.
-                    device = await self._get_device_by_address(db, event.address)
-                    if device is None:
-                        return
+                identity_changed = getattr(device, "_identity_changed", False)
+                state_changed = (_last_state.get(key) != state)
 
-                # Capture primitives while session is open
-                broadcast_payload = {
-                    "device_id": str(device.id),
-                    "address": device.address,
-                    "model": device.model,
-                    "family": device.family,
-                    "status": device.status,
-                }
+                if identity_changed or state_changed:
+                    try:
+                        await db.commit()
+                    except IntegrityError:
+                        await db.rollback()
+                        # Re-fetch; another worker likely inserted it.
+                        device = await self._get_device_by_address(db, event.address)
+                        if device is None:
+                            return
+                        identity_changed = True
+
+                    _last_state[key] = state
+
+                    if identity_changed:
+                        broadcast_payload = {
+                            "device_id": str(device.id),
+                            "name": device.name,
+                            "address": device.address,
+                            "model": device.model,
+                            "family": device.family,
+                            "status": device.status,
+                        }
+                else:
+                    _last_state[key] = state
+
         if broadcast_payload:
             await broadcaster.broadcast("pids.device.registered", broadcast_payload)
+            await broadcaster.broadcast("pids.device.updated", broadcast_payload)
 
     async def on_communication_state_changed(self, event: CommunicationStateChanged) -> None:
         key = self._key(event.address, "COMMUNICATION", 0)
@@ -608,7 +612,8 @@ class EventProcessor:
                         history_payloads.append(self._history_payload(h, a, device))
 
                 await self._recompute_device_status(db, device)
-                await db.commit()
+                if not await self._safe_commit(db, context=f"sensor_alarm raise/clear addr={event.address} pt={event.point}"):
+                    return
 
                 # Emit standardized UI events
                 for payload in raised_payloads:
@@ -855,6 +860,32 @@ class EventProcessor:
             if _last_state.get(key) == state:
                 return
             _last_state[key] = state
+
+            # If desc_type == 1, it is a device description
+            if event.desc_type == 1:
+                if event.description and event.description.strip():
+                    async with AsyncSessionLocal() as db:
+                        device = await self._get_device_by_address(db, event.address)
+                        if device:
+                            device.name = event.description.strip()
+                            extra = dict(device.extra_data or {})
+                            extra["has_custom_name"] = True
+                            extra["custom_name"] = event.description.strip()
+                            device.extra_data = extra
+                            await self._safe_commit(db, context=f"desc device addr={event.address}")
+                return
+
+            # If desc_type == 2, it is a network description
+            if event.desc_type == 2:
+                if event.description and event.description.strip():
+                    async with AsyncSessionLocal() as db:
+                        device = await self._get_device_by_address(db, event.address)
+                        if device:
+                            extra = dict(device.extra_data or {})
+                            extra["network_desc"] = event.description.strip()
+                            device.extra_data = extra
+                            await self._safe_commit(db, context=f"desc network addr={event.address}")
+                return
 
             from app.modules.pids.models.point import PIDSPointType
             pt_type = None
@@ -1129,19 +1160,42 @@ class EventProcessor:
                 last_seen_at=event.observed_at,
                 first_seen_at=event.observed_at,
             )
+            device._identity_changed = True
             db.add(device)
             await db.flush()
             return device
 
-        existing.device_type_code = event.device_type_code
-        existing.family = family
-        existing.model = model
-        if existing.asset_id is None:
+        has_custom_name = bool((existing.extra_data or {}).get("has_custom_name"))
+        identity_changed = False
+
+        if existing.device_type_code != event.device_type_code:
+            existing.device_type_code = event.device_type_code
+            identity_changed = True
+
+        if existing.family != family:
+            existing.family = family
+            identity_changed = True
+
+        if existing.model != model:
+            existing.model = model
+            identity_changed = True
+
+        if not has_custom_name:
+            if existing.name != display_name:
+                existing.name = display_name
+                identity_changed = True
+
+        if existing.asset_id is None and self._asset_id is not None:
             existing.asset_id = self._asset_id
-        existing.diag_alarm_count = event.diag_alarm_count
-        existing.sensor_alarm_count = event.sensor_alarm_count
-        existing.control_point_count = event.control_point_count
+        if existing.diag_alarm_count != event.diag_alarm_count:
+            existing.diag_alarm_count = event.diag_alarm_count
+        if existing.sensor_alarm_count != event.sensor_alarm_count:
+            existing.sensor_alarm_count = event.sensor_alarm_count
+        if existing.control_point_count != event.control_point_count:
+            existing.control_point_count = event.control_point_count
         existing.last_seen_at = event.observed_at
+
+        existing._identity_changed = identity_changed
         return existing
 
     async def _count_active_alarms(
@@ -1239,6 +1293,18 @@ class EventProcessor:
 
             return existing, None
 
+        device_snap = {
+            "name": device.name,
+            "model": device.model,
+            "family": device.family,
+            "network_manager_id": device.network_manager_id,
+            "address": device.address,
+            "asset_id": str(device.asset_id) if getattr(device, "asset_id", None) else (str(self._asset_id) if self._asset_id else None),
+        }
+        if payload is None:
+            payload = {}
+        payload["device_snapshot"] = device_snap
+
         alarm = PIDSAlarm(
             device_id=device.id,
             zone_id=device.zone_id,
@@ -1262,7 +1328,7 @@ class EventProcessor:
             id=uuid.uuid4(),
             alarm_id=alarm.id,
             event_type="RAISED",
-            detail={"severity": alarm.severity, "type": alarm.alarm_type},
+            detail={"severity": alarm.severity, "type": alarm.alarm_type, "device_snapshot": device_snap},
             at=at,
         )
         db.add(history)
@@ -1355,13 +1421,16 @@ class EventProcessor:
         else:
             lat, lng, alt = raw_lat, raw_lng, raw_alt
 
+        asset_id_str = str(device.asset_id) if getattr(device, "asset_id", None) else (str(self._asset_id) if self._asset_id else None)
+
         return {
             "id": str(alarm.id),
             "device_id": str(device.id),
             "device_name": device.name,
             "device_family": device.family,
             "device_model": device.model,
-            "asset_id": str(device.asset_id) if getattr(device, "asset_id", None) else None,
+            "network_manager_id": device.network_manager_id,
+            "asset_id": asset_id_str,
             "zone_id": str(alarm.zone_id) if getattr(alarm, "zone_id", None) else (str(device.zone_id) if getattr(device, "zone_id", None) else None),
             "zone_name": None,
             "address": device.address,
@@ -1385,6 +1454,7 @@ class EventProcessor:
         }
 
     def _history_payload(self, history: PIDSAlarmHistory, alarm: PIDSAlarm, device: PIDSDevice) -> dict:
+        asset_id_str = str(device.asset_id) if getattr(device, "asset_id", None) else (str(self._asset_id) if self._asset_id else None)
         return {
             "id": str(history.id),
             "alarm_id": str(alarm.id),
@@ -1392,6 +1462,10 @@ class EventProcessor:
             "at": history.at.isoformat(),
             "device_id": str(device.id),
             "device_name": device.name,
+            "device_model": device.model,
+            "device_family": device.family,
+            "network_manager_id": device.network_manager_id,
+            "asset_id": asset_id_str,
             "point": alarm.point,
             "category": alarm.category,
             "alarm_type": alarm.alarm_type,

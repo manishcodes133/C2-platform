@@ -5,13 +5,9 @@
  * `focusedDeviceId` becomes available (e.g. after clicking an alarm).
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import L, { LatLngExpression } from "leaflet";
-import {
-  Marker,
-  Popup,
-  useMap,
-} from "react-leaflet";
+import { useEffect, useMemo, useState } from "react";
+import L from "leaflet";
+import { useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 
 import MapView from "../../../components/MapView";
@@ -28,11 +24,8 @@ import type { AssetRecord } from "../../../api/assets";
 
 import { usePIDSStore } from "../store/pidsStore";
 
-const DEFAULT_CENTER: LatLngExpression = [28.6139, 77.209];
+const DEFAULT_CENTER: [number, number] = [28.6139, 77.209];
 const DEFAULT_ZOOM = 13;
-
-const BASEMAP =
-  "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
 
 
 function MapViewportController({
@@ -168,7 +161,7 @@ export default function PerimeterMap({
   const enrichedAlarms = useMemo(() => {
     return alarms.map(alarm => {
       const device = devices.find(d => d.id === alarm.device_id);
-      return enrichAlarmWithTopologyCoords(alarm, config, device?.asset_id);
+      return enrichAlarmWithTopologyCoords(alarm, config, device?.asset_id || alarm.asset_id, device);
     });
   }, [alarms, config, devices]);
 
@@ -188,7 +181,8 @@ export default function PerimeterMap({
       const match = matchAlarmToTopology(
         focusedAlarm,
         config,
-        device?.asset_id
+        device?.asset_id || focusedAlarm.asset_id,
+        device
       );
 
       return match;
