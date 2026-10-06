@@ -35,3 +35,24 @@ export const simulateAlerts = (count = 50) =>
   api.post<{ created: number; event: string }>("/alerts/simulate", undefined, {
     params: { count },
   });
+
+
+export type AssignAlertRequest = {
+  user_id: string;
+};
+
+export type AssignAlertResponse = {
+  message: string;
+  alert_id: string;
+  assigned_to: string;
+  username: string;
+};
+
+export const assignAlert = (
+  alertId: string,
+  data: AssignAlertRequest
+) =>
+  api.post<AssignAlertResponse>(
+    `/alerts/${alertId}/assign`,
+    data
+  );

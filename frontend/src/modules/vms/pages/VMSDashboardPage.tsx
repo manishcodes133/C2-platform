@@ -462,7 +462,7 @@ export default function VMSDashboardPage() {
           id: evtId,
           type: payloadDict.event_type || e.type,
           title: formatAlertTitle(payloadDict.title || payloadDict.event_name || e.type),
-          severity: payloadDict.severity || "INFO",
+          severity: (((e as any).severity || payloadDict.severity || "INFO") as string).toUpperCase(),
           camera_id: payloadDict.camera_id || "",
           camera_name: payloadDict.camera_name || "",
           location: payloadDict.zone_id || "",
@@ -1715,7 +1715,7 @@ const AlertCard = memo(function AlertCard({
           second: "2-digit",
         });
       })(),
-      severity: payload.severity || event.severity || "—",
+      severity: (event.severity || payload.severity || "—").toUpperCase(),
       deviceIp: payload.device_ip || "—",
       taskName: payload.task_name || "—",
       zoneId: payload.zone_id || event.location || "—",

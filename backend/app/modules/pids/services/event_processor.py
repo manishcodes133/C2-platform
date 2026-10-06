@@ -1357,13 +1357,14 @@ class EventProcessor:
             await create_module_alert(
                 db,
                 alert_name=alarm_type or "PIDS Alarm",
-                alert_type="PIDS",
+                alert_type=alarm_type or "PIDS",
                 severity=global_severity,
                 description=description or "",
                 latitude=alarm_lat,
                 longitude=alarm_lng,
                 asset_id=self._asset_id,
                 other={"pids_alarm_id": str(alarm.id), "source": "N/A", "sector": "N/A"},
+                module_id="PIDS_NODE",
             )
         except Exception:
             pass

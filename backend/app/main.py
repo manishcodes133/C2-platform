@@ -110,6 +110,7 @@ from app.routers import (
     telecom_router,
     tcp_listener_router,
     users_router,
+    alert_management_router,
 )
 from app.routers.websocket_router import router as websocket_router
 from app.routers.signal_stream_router import router as signal_stream_router
@@ -232,6 +233,7 @@ app.add_middleware(
 
 app.include_router(auth_router.router)
 app.include_router(alerts_router.router)
+app.include_router(alert_management_router.router)
 app.include_router(sop_router.router)
 app.include_router(users_router.router)
 app.include_router(roles_router.router)
