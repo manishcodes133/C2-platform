@@ -5,7 +5,7 @@ Incidents escalated from camera events for investigation and response.
 """
 
 import uuid
-from sqlalchemy import Column, String, ForeignKey, Text, TIMESTAMP, Integer, text
+from sqlalchemy import Column, String, ForeignKey, Text, TIMESTAMP, Integer, text, Index
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -24,6 +24,10 @@ class VMSIncident(Base):
     - CLOSED: Administratively closed
     """
     __tablename__ = "vms_incidents"
+    __table_args__ = (
+        Index("ix_vms_incidents_status_created_at", "status", "created_at"),
+        Index("ix_vms_incidents_assigned_to", "assigned_to"),
+    )
     
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     

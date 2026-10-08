@@ -375,13 +375,31 @@ export default function AlertDetail({
     const images: { label: string; url: string }[] = [];
     const seenUrls = new Set<string>();
 
+    const resolveEvidenceUrl = (url: string): string => {
+      if (!url) return url;
+      const trimmed = url.trim();
+      if (trimmed.startsWith("data:")) return trimmed;
+
+      const configuredBase = (import.meta as any).env?.VITE_API_BASE_URL as string | undefined;
+      const base = configuredBase && configuredBase.trim().length > 0
+        ? configuredBase
+        : `${window.location.protocol}//${window.location.hostname}:8000`;
+
+      if (trimmed.startsWith("/api/")) {
+        return `${base}${trimmed}`;
+      }
+
+      return `${base}/api/vms/image-proxy?url=${encodeURIComponent(trimmed)}`;
+    };
+
     for (const [key, val] of Object.entries({ ...other, ...metadata })) {
       if (isImageEntry(key, val)) {
         const isBase64 = isBase64Image(val);
-        const src =
+        const rawSrc =
           isBase64 && !(val as string).startsWith("data:")
             ? `data:image/jpeg;base64,${(val as string).trim()}`
             : (val as string).trim();
+        const src = resolveEvidenceUrl(rawSrc);
         if (seenUrls.has(src)) continue;
         seenUrls.add(src);
         images.push({ label: formatLabel(key), url: src });
@@ -859,6 +877,9 @@ export default function AlertDetail({
                         borderRadius: 6,
                         border: `1px solid ${ui.borderSoft}`,
                         cursor: "pointer",
+                      }}
+                      onError={(e) => {
+                        (e.target as HTMLElement).style.display = "none";
                       }}
                       onClick={() => setPreviewImage(img.url)}
                     />

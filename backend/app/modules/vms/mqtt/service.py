@@ -42,20 +42,29 @@ class MQTTService:
         logger.info(f"MQTT Callback: processing event {payload.event_id or 'unknown'} on topic {payload.metadata.topic}")
 
         async with AsyncSessionLocal() as session:
-            # Resolve relative thumbnail paths against device URL if available
-            image_base_url = None
-            for candidate in (payload.snapshot_url, payload.playback_url):
-                if not candidate:
-                    continue
-                split = urlsplit(candidate)
-                if split.scheme and split.netloc:
-                    image_base_url = f"{split.scheme}://{split.netloc}"
-                    break
+            from app.config import settings
+            active_host = self.config.broker_host or settings.MQTT_BROKER_HOST or "192.168.1.19"
+
+            def normalize_url(u: Optional[str]) -> Optional[str]:
+                if not u or not isinstance(u, str):
+                    return u
+                u_str = u.strip()
+                if not u_str:
+                    return u_str
+                if u_str.startswith("/"):
+                    return f"http://{active_host}:8732{u_str}"
+                for old_host in ("192.168.1.17", "127.0.0.1", "localhost", "0.0.0.0"):
+                    if f"://{old_host}" in u_str:
+                        u_str = u_str.replace(f"://{old_host}", f"://{active_host}")
+                return u_str
+
+            normalized_snapshot_url = normalize_url(payload.snapshot_url)
+            normalized_playback_url = normalize_url(payload.playback_url)
 
             meta_dict = payload.i2v_metadata or {}
-            if image_base_url and isinstance(meta_dict, dict):
+            if isinstance(meta_dict, dict):
                 meta_dict = {
-                    key: f"{image_base_url}{val}" if isinstance(val, str) and val.startswith("/") else val
+                    key: normalize_url(val) if isinstance(val, str) and (val.startswith("/") or "://" in val) else val
                     for key, val in meta_dict.items()
                 }
 
@@ -69,8 +78,8 @@ class MQTTService:
                 "title": f"Camera Alert - {payload.event_name}" if payload.event_name else "Camera Alert",
                 "message": payload.description,
                 "timestamp": payload.timestamp,
-                "snapshot_url": payload.snapshot_url,
-                "playback_url": payload.playback_url,
+                "snapshot_url": normalized_snapshot_url,
+                "playback_url": normalized_playback_url,
                 "transport": "MQTT",
                 "metadata": meta_dict,
                 "raw_payload": payload.raw_payload_data,

@@ -1819,7 +1819,16 @@ export default function MapView({
     return colors[Math.abs(hash) % colors.length];
   }
   const [resetCounter, setResetCounter] = useState(0);
-  const [showAssets, setShowAssets] = useState(true);
+  const [showAssets, setShowAssets] = useState(() => {
+    try {
+      const raw = localStorage.getItem(MAP_SAVED_VIEW_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed.showAssets === "boolean") return parsed.showAssets;
+      }
+    } catch { /* ignore */ }
+    return true;
+  });
   const [showAlerts, setShowAlerts] = useState(initialShowAlerts);
 
   type TimeRange = "15s" | "30s" | "60s" | "All";
@@ -1835,7 +1844,16 @@ export default function MapView({
     return () => clearInterval(interval);
   }, [timeRange]);
   const [showSignals, setShowSignals] = useState(initialShowSignals);
-  const [showRangeOverlays, setShowRangeOverlays] = useState(true);
+  const [showRangeOverlays, setShowRangeOverlays] = useState(() => {
+    try {
+      const raw = localStorage.getItem(MAP_SAVED_VIEW_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed.showRangeOverlays === "boolean") return parsed.showRangeOverlays;
+      }
+    } catch { /* ignore */ }
+    return true;
+  });
 
   const [radarTrailDurationMs, setRadarTrailDurationMs] = useState<number>(() => {
     const raw = localStorage.getItem("ui.operator.map.radarTrailDuration");
@@ -1849,7 +1867,16 @@ export default function MapView({
 
   const [showHeatOverlay, setShowHeatOverlay] = useState(true);
   const [showTriangulationOverlay, setShowTriangulationOverlay] =
-    useState(false);
+    useState(() => {
+      try {
+        const raw = localStorage.getItem(MAP_SAVED_VIEW_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (typeof parsed.showTriangulationOverlay === "boolean") return parsed.showTriangulationOverlay;
+        }
+      } catch { /* ignore */ }
+      return false;
+    });
   const [showNodeLabels, setShowNodeLabels] = useState<boolean>(() => {
     const raw = localStorage.getItem(MAP_NODE_LABELS_VISIBLE_KEY);
     if (raw === "true") return true;
@@ -1968,7 +1995,16 @@ export default function MapView({
     },
     [activeTool],
   );
-  const [baseMapId, setBaseMapId] = useState<string>("osm");
+  const [baseMapId, setBaseMapId] = useState<string>(() => {
+    try {
+      const raw = localStorage.getItem(MAP_SAVED_VIEW_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed.baseMapId === "string") return parsed.baseMapId;
+      }
+    } catch { /* ignore */ }
+    return "osm";
+  });
   const [showBaseMapSelector, setShowBaseMapSelector] = useState(false);
   const [baseMapTileErrors, setBaseMapTileErrors] = useState(0);
   const [baseMapTileLoads, setBaseMapTileLoads] = useState(0);
@@ -2430,6 +2466,11 @@ export default function MapView({
         return {
           center: [parsed.center[0], parsed.center[1]],
           zoom: parsed.zoom,
+          baseMapId: typeof parsed.baseMapId === "string" ? parsed.baseMapId : undefined,
+          showAssets: typeof parsed.showAssets === "boolean" ? parsed.showAssets : undefined,
+          showRangeOverlays: typeof parsed.showRangeOverlays === "boolean" ? parsed.showRangeOverlays : undefined,
+          showTriangulationOverlay: typeof parsed.showTriangulationOverlay === "boolean" ? parsed.showTriangulationOverlay : undefined,
+          showNodeLabels: typeof parsed.showNodeLabels === "boolean" ? parsed.showNodeLabels : undefined,
         };
       }
 
@@ -2446,6 +2487,27 @@ export default function MapView({
     }
     localStorage.removeItem(MAP_SAVED_VIEW_KEY);
   }, [savedView]);
+
+  // Restore saved map configuration (base map, toggle states) on mount
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!savedView) return;
+    if (savedView.baseMapId) {
+      setBaseMapId(savedView.baseMapId);
+    }
+    if (typeof savedView.showAssets === "boolean") {
+      setShowAssets(savedView.showAssets);
+    }
+    if (typeof savedView.showRangeOverlays === "boolean") {
+      setShowRangeOverlays(savedView.showRangeOverlays);
+    }
+    if (typeof savedView.showTriangulationOverlay === "boolean") {
+      setShowTriangulationOverlay(savedView.showTriangulationOverlay);
+    }
+    if (typeof savedView.showNodeLabels === "boolean") {
+      setShowNodeLabels(savedView.showNodeLabels);
+    }
+  }, []); // intentionally empty — run once on mount only
 
   useEffect(() => {
     localStorage.setItem(MAP_NODE_LABELS_VISIBLE_KEY, String(showNodeLabels));
@@ -3134,6 +3196,15 @@ export default function MapView({
     setBaseMapId(nextBaseMapId);
   }, []);
   const handleSaveCurrentView = useCallback(() => {
+    // Toggle: if a view is already saved, clear it
+    if (savedView) {
+      setSavedView(null);
+      try {
+        localStorage.removeItem(MAP_SAVED_VIEW_KEY);
+      } catch { /* ignore */ }
+      return;
+    }
+
     const map = mapRef.current;
 
     // Capture the real Leaflet viewport at click-time so saving does not depend
@@ -3150,6 +3221,11 @@ export default function MapView({
         const nextView: SavedMapView = {
           center: [center.lat, center.lng],
           zoom,
+          baseMapId,
+          showAssets,
+          showRangeOverlays,
+          showTriangulationOverlay,
+          showNodeLabels,
         };
 
         setCurrentView(nextView);
@@ -3167,14 +3243,22 @@ export default function MapView({
 
     // Fallback for the brief interval before mapRef is available.
     if (currentView) {
-      setSavedView(currentView);
+      const fallbackView: SavedMapView = {
+        ...currentView,
+        baseMapId,
+        showAssets,
+        showRangeOverlays,
+        showTriangulationOverlay,
+        showNodeLabels,
+      };
+      setSavedView(fallbackView);
       try {
-        localStorage.setItem(MAP_SAVED_VIEW_KEY, JSON.stringify(currentView));
+        localStorage.setItem(MAP_SAVED_VIEW_KEY, JSON.stringify(fallbackView));
       } catch (error) {
         console.warn("Unable to save map view", error);
       }
     }
-  }, [currentView]);
+  }, [savedView, currentView, baseMapId, showAssets, showRangeOverlays, showTriangulationOverlay, showNodeLabels]);
 
   const handleResetView = useCallback(() => {
     setResetCounter((current) => current + 1);
