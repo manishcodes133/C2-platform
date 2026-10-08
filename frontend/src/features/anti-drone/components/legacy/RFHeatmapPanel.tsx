@@ -3,7 +3,7 @@
  * When jammer is active, injects noise on the jammed band and highlights it red.
  */
 import React, { useCallback, useEffect, useRef } from "react";
-import type { DroneTarget } from "../useAntiDroneData";
+import type { DroneTarget } from "../../useAntiDroneData";
 
 const C = { bg: "#04080f", border: "#0e2a45", muted: "#7a9ab8" };
 

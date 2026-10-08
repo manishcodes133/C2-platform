@@ -60,12 +60,21 @@ class MQTTMessageParser:
             logger.debug(f"Payload on '{topic}' is not valid JSON. Preserving as raw string.")
             raw_dict = {"content": raw_str}
 
-        # Helper to extract values checking multiple common keys (camelCase, snake_case, etc.)
+        # Helper to extract values checking multiple common keys (camelCase, snake_case, etc.).
+        # Prefers the first key with a non-empty value, since devices often send several
+        # aliases for the same field where only one is actually populated (e.g. i2v sends
+        # both "snapshot":"" and "snapshotApacheUrl":"http://..." for the same image).
         def get_any_key(d: dict, keys: list) -> Any:
+            fallback = None
+            fallback_found = False
             for k in keys:
                 if k in d:
-                    return d[k]
-            return None
+                    if d[k] not in (None, ""):
+                        return d[k]
+                    if not fallback_found:
+                        fallback = d[k]
+                        fallback_found = True
+            return fallback
 
         # 4. Extract common alert elements with safe fallbacks
         event_id = str(get_any_key(raw_dict, ["event_id", "eventId", "id"]) or "") or None

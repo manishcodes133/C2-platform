@@ -5,6 +5,10 @@ import { acknowledgeAlert, resolveAlert, getSopByAlert } from "../services/alert
 import { getAlerts } from "../services/alertService";
 import { useAlertStore } from "../store/alertStore";
 
+import { getUsers, UserRecord } from "../../../api/users";
+
+import { assignAlert } from "../../../api/alerts";
+
 // import { getSopByAlert } from "../services/alertApi";
 
 type AlertStatus = "NEW" | "ACKNOWLEDGED" | "IN_PROGRESS" | "RESOLVED" | "CLOSED";
@@ -68,7 +72,14 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
 
   const [status, setStatus] = useState<AlertStatus>("NEW");
   const [sopData, setSopData] = useState<any>(null);
-  const [assignedTo, setAssignedTo] = useState("Operator 1");
+
+  const [users, setUsers] = useState<UserRecord[]>([]);
+  const [assignedUserId, setAssignedUserId] = useState<string | null>(null);
+  const [isUsersLoading, setIsUsersLoading] = useState(false);
+  const [showUserList, setShowUserList] = useState(false);
+  const [usersError, setUsersError] = useState<string | null>(null);
+
+
   const [showHistory, setShowHistory] = useState(false);
   const [l2Timer, setL2Timer] = useState(92);
   const [l3Timer, setL3Timer] = useState(272);
@@ -78,7 +89,49 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
     { id: 1, time: getCurrentTime(), text: "Waiting for alert selection" },
   ]);
 
+  const assignedUser = useMemo(
+    () => users.find((user) => user.id === assignedUserId) ?? null,
+    [users, assignedUserId]
+  );
 
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadUsers = async () => {
+      try {
+        setIsUsersLoading(true);
+        setUsersError(null);
+
+        const response = await getUsers();
+
+        console.log("USERS API RESPONSE:", response);
+        console.log("USERS DATA:", response.data);
+
+        if (!cancelled) {
+          setUsers(response.data);
+          // Keep the alert unassigned until the operator explicitly selects a user.
+          setAssignedUserId(null);
+        }
+      } catch (error) {
+        console.error("FAILED TO LOAD USERS:", error);
+
+        if (!cancelled) {
+          setUsersError("Failed to load users");
+          setUsers([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsUsersLoading(false);
+        }
+      }
+    };
+
+    void loadUsers();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -98,6 +151,127 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
 
     return () => clearInterval(interval);
   }, [selectedAlert?.id]);
+
+
+  // const handleAssignUser = async (userId: string) => {
+  //   if (!selectedAlert?.id) {
+  //     console.error("No alert selected");
+  //     return;
+  //   }
+
+  //   if (status !== "ACKNOWLEDGED") {
+  //     return;
+  //   }
+
+  //   try {
+  //     setIsActionLoading(true);
+
+  //     const response = await assignAlert(
+  //       selectedAlert.id,
+  //       {
+  //         user_id: userId,
+  //       }
+  //     );
+
+  //     console.log("Assignment successful:", response.data);
+
+  //     setAssignedUserId(response.data.assigned_to);
+
+  //     setShowUserList(false);
+
+  //     // Update the alert in your local state if applicable
+  //     setAlerts((currentAlerts) =>
+  //       currentAlerts.map((alert) =>
+  //         alert.id === selectedAlert.id
+  //           ? {
+  //               ...alert,
+  //               assigned_to: response.data.assigned_to,
+  //               assigned_username: response.data.username,
+  //             }
+  //           : alert
+  //       )
+  //     );
+  //   } catch (error) {
+  //     console.error("Failed to assign alert:", error);
+  //   } finally {
+  //     setIsActionLoading(false);
+  //   }
+  // };
+
+  // const handleAssignUser = async (userId: string) => {
+  //   if (!selectedAlert?.id) {
+  //     console.error("No alert selected");
+  //     return;
+  //   }
+
+  //   if (status !== "ACKNOWLEDGED") {
+  //     return;
+  //   }
+
+  //   try {
+  //     setIsActionLoading(true);
+
+  //     const response = await assignAlert(
+  //       selectedAlert.id,
+  //       {
+  //         user_id: userId,
+  //       }
+  //     );
+
+  //     console.log("Assignment successful:", response.data);
+
+  //     setAssignedUserId(response.data.assigned_to);
+  //     setShowUserList(false);
+  //   } catch (error) {
+  //     console.error("Failed to assign alert:", error);
+  //   } finally {
+  //     setIsActionLoading(false);
+  //   }
+  // };
+
+  const handleAssignUser = async (user: UserRecord) => {
+    if (!selectedAlert?.id) {
+      console.error("No alert selected");
+      return;
+    }
+
+    // if (status !== "ACKNOWLEDGED") {
+    //   console.warn("Alert must be acknowledged before assignment");
+    //   return;
+    // }
+
+    try {
+      setIsActionLoading(true);
+
+      console.log("Assigning alert:", {
+        alertId: selectedAlert.id,
+        userId: user.id,
+        username: user.username,
+      });
+
+      const response = await assignAlert(
+        selectedAlert.id,
+        {
+          user_id: user.id,
+        }
+      );
+
+      console.log("Assignment successful:", response.data);
+
+      // Update UI only after backend succeeds
+      setAssignedUserId(response.data.assigned_to);
+      setShowUserList(false);
+
+      addActivity(
+        `Alert assigned to ${response.data.username}`
+      );
+    } catch (error) {
+      console.error("Failed to assign alert:", error);
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
 
 
 
@@ -209,7 +383,7 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
 
       await acknowledgeAlert(selectedAlert.id);
 
-      addActivity(`Alert acknowledged by ${assignedTo}`);
+     // addActivity("Alert acknowledged");
 
       await refreshAlerts();
 
@@ -231,7 +405,7 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
 
       await resolveAlert(selectedAlert.id);
 
-      addActivity(`Alert resolved by ${assignedTo}`);
+      addActivity("Alert resolved");
 
       await refreshAlerts();
 
@@ -244,21 +418,14 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
 
   const handleStart = () => {
     setStatus("IN_PROGRESS");
-    addActivity(`Alert handling started by ${assignedTo}`);
+    addActivity("Alert handling started");
   };
 
   const handleClose = () => {
     setStatus("CLOSED");
 
-    addActivity(`Alert closed by ${assignedTo}`);
+    addActivity("Alert closed");
   };
-
-  const handleReassign = () => {
-    const nextOperator = assignedTo === "Operator 1" ? "Operator 2" : "Operator 1";
-    setAssignedTo(nextOperator);
-    addActivity(`Alert reassigned to ${nextOperator}`);
-  };
-
   const handleForward = () => {
     addActivity("Alert forwarded to Supervisor");
   };
@@ -347,33 +514,208 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
           </div>
         </CyberCard>
 
+
+
         <CyberCard ui={ui}>
           <Header title="ASSIGNMENT" ui={ui} />
 
           <div style={assignTop}>
-            <div>
+            <div style={{ minWidth: 0 }}>
               <div style={muted(ui)}>Assigned To</div>
-              <div style={mainText(ui)}>{assignedTo}</div>
+
+              <div style={mainText(ui)}>
+                {isUsersLoading
+                  ? "Loading..."
+                  : assignedUser?.username ?? "Unassigned"}
+              </div>
+
+              {assignedUser?.email && (
+                <div
+                  style={{
+                    color: ui.muted,
+                    fontSize: 9,
+                    marginTop: 3,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {assignedUser.email}
+                </div>
+              )}
             </div>
 
             <div style={assignRight}>
-              <div style={onlineBadge}>ONLINE</div>
+              {assignedUser && (
+                <div
+                  style={{
+                    ...onlineBadge,
+                    color: assignedUser.is_active
+                      ? "#22c55e"
+                      : "#ef4444",
+                    background: assignedUser.is_active
+                      ? "rgba(34,197,94,0.15)"
+                      : "rgba(239,68,68,0.15)",
+                  }}
+                >
+                  {assignedUser.is_active ? "ACTIVE" : "INACTIVE"}
+                </div>
+              )}
+
               <div style={userIcon(ui)}>👤</div>
             </div>
+          </div>
+
+          <div style={{ position: "relative", marginBottom: 10 }}>
+            <button
+              type="button"
+              style={userSelectBtn(ui)}
+              disabled={
+                !selectedAlert ||
+                status === "CLOSED" ||
+                isUsersLoading
+              }
+              onClick={() => {
+                console.log("User dropdown clicked. Users:", users);
+                setShowUserList((prev) => !prev);
+              }}
+            >
+              <span>
+                {isUsersLoading
+                  ? "Loading users..."
+                  : assignedUser
+                    ? `Assign to ${assignedUser.username}`
+                    : "Select user"}
+              </span>
+
+              <span>{showUserList ? "▲" : "▼"}</span>
+            </button>
+
+            {showUserList && (
+              <div style={userDropdown(ui)}>
+                {isUsersLoading && (
+                  <div style={emptyUserText(ui)}>
+                    Loading users...
+                  </div>
+                )}
+
+                {!isUsersLoading && usersError && (
+                  <div style={emptyUserText(ui)}>
+                    {usersError}
+                  </div>
+                )}
+
+                {!isUsersLoading && !usersError && users.length === 0 && (
+                  <div style={emptyUserText(ui)}>
+                    No users found
+                  </div>
+                )}
+
+                {!isUsersLoading && !usersError && users.map((user) => (
+                  <button
+                    key={user.id}
+                    type="button"
+                    disabled={!user.is_active}
+                    style={{
+                      ...userOption(ui),
+                      opacity: user.is_active ? 1 : 0.45,
+                      cursor: user.is_active
+                        ? "pointer"
+                        : "not-allowed",
+                    }}
+                    // onClick={() => {
+                    //   if (!user.is_active) return;
+
+                    //   setAssignedUserId(user.id);
+                    //   setShowUserList(false);
+
+                    //   addActivity(
+                    //     `Alert assigned to ${user.username}`
+                    //   );
+                    // }}
+
+                    onClick={() => {
+                      if (!user.is_active) return;
+
+                      handleAssignUser(user);
+                    }}
+                  >
+                    <div style={userOptionIcon(ui)}>
+                      👤
+                    </div>
+
+                    <div
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        textAlign: "left",
+                      }}
+                    >
+                      <div
+                        style={{
+                          color: ui.text,
+                          fontSize: 12,
+                          fontWeight: 800,
+                        }}
+                      >
+                        {user.username}
+                      </div>
+
+                      <div
+                        style={{
+                          color: ui.muted,
+                          fontSize: 9,
+                          marginTop: 2,
+                        }}
+                      >
+                        {user.email}
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        color: user.is_active
+                          ? "#22c55e"
+                          : "#ef4444",
+                        fontSize: 9,
+                        fontWeight: 800,
+                      }}
+                    >
+                      {user.is_active ? "ACTIVE" : "INACTIVE"}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <div style={actionRow}>
             <button
               style={secondaryBtn(ui)}
-              disabled={!selectedAlert || status === "CLOSED"}
-              onClick={handleReassign}
+              disabled={
+                !selectedAlert ||
+                status === "CLOSED" ||
+                !assignedUser
+              }
+              onClick={() => {
+                if (!assignedUser) return;
+
+                addActivity(
+                  `Alert reassigned to ${assignedUser.username}`
+                );
+
+                setShowUserList(false);
+              }}
             >
               ♙ REASSIGN
             </button>
 
             <button
               style={secondaryBtn(ui)}
-              disabled={!selectedAlert || status === "CLOSED"}
+              disabled={
+                !selectedAlert ||
+                status === "CLOSED"
+              }
               onClick={handleForward}
             >
               ↗ FORWARD
@@ -492,6 +834,76 @@ function Timeline({
   );
 }
 
+
+/**
+ * Assignment user dropdown styles.
+ * Keep these with the existing component styles.
+ */
+const userSelectBtn = (ui: ReturnType<typeof getUI>) => ({
+  width: "100%",
+  height: 38,
+  borderRadius: 6,
+  border: `1px solid ${ui.borderSoft}`,
+  background: ui.secondaryBg,
+  color: ui.textSoft,
+  fontSize: 11,
+  fontWeight: 700,
+  cursor: "pointer",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  padding: "0 12px",
+  boxSizing: "border-box" as const,
+});
+
+const userDropdown = (ui: ReturnType<typeof getUI>) => ({
+  position: "absolute" as const,
+  top: 42,
+  left: 0,
+  right: 0,
+  zIndex: 99999,
+  maxHeight: 260,
+  overflowY: "auto" as const,
+  background: ui.cardBg,
+  border: `1px solid ${ui.border}`,
+  borderRadius: 8,
+  boxShadow: "0 15px 40px rgba(0,0,0,0.5)",
+  padding: 5,
+});
+
+const userOption = (ui: ReturnType<typeof getUI>) => ({
+  width: "100%",
+  minHeight: 52,
+  border: "none",
+  borderBottom: `1px solid ${ui.borderSoft}`,
+  background: "transparent",
+  display: "flex",
+  alignItems: "center",
+  gap: 9,
+  padding: "7px 8px",
+  boxSizing: "border-box" as const,
+});
+
+const userOptionIcon = (ui: ReturnType<typeof getUI>) => ({
+  width: 28,
+  height: 28,
+  borderRadius: "50%",
+  border: `1px solid ${ui.border}`,
+  background: ui.isDark ? "rgba(56,189,248,0.08)" : "#f1f5f9",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  fontSize: 12,
+  flexShrink: 0,
+});
+
+const emptyUserText = (ui: ReturnType<typeof getUI>) => ({
+  padding: 15,
+  textAlign: "center" as const,
+  color: ui.muted,
+  fontSize: 11,
+});
+
 function getCurrentTime() {
   return new Date().toLocaleTimeString("en-IN", {
     hour12: false,
@@ -506,6 +918,13 @@ function formatTimer(seconds: number) {
   const sec = seconds % 60;
   return `${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
 }
+
+
+
+
+
+
+
 
 /* ================= STYLES ================= */
 

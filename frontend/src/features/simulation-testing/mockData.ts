@@ -237,16 +237,36 @@ function buildDirectionFinderAssets(config: ScenarioConfig): AssetRecord[] {
     { latitude: -0.008, longitude: 0.036 },
   ];
 
-  return sensorOffsets.map((offset, index) => ({
+return sensorOffsets.map((offset, index) => {
+  const latitude = Number(
+    (origin.latitude + offset.latitude).toFixed(6)
+  );
+
+  const longitude = Number(
+    (origin.longitude + offset.longitude).toFixed(6)
+  );
+
+  return {
     id: `sim-test-sensor-${index + 1}`,
     name: `SIM DF Sensor ${index + 1}`,
     type: "DIRECTION_FINDER",
     status: "ACTIVE",
-    latitude: Number((origin.latitude + offset.latitude).toFixed(6)),
-    longitude: Number((origin.longitude + offset.longitude).toFixed(6)),
+
+    location: {
+      latitude,
+      longitude,
+    },
+
+    // Keep these because your existing triangulation code uses them
+    latitude,
+    longitude,
+
     df_radius_m: 18_000,
-    bearing_deg: Number((origin.headingDeg + index * 52).toFixed(0)),
-  }));
+    bearing_deg: Number(
+      (origin.headingDeg + index * 52).toFixed(0)
+    ),
+  };
+});
 }
 
 function buildTriangulationForService(
@@ -449,45 +469,80 @@ function buildAlerts(
   triangulations: SimulationTriangulationResult[]
 ): AlertRecord[] {
   const primary = triangulations[0];
+
+  const statusTimestamp = summary.createdAt;
+
   const alerts: AlertRecord[] = [
     {
       id: `${summary.runId}-alert-status`,
       alert_name: "Simulation Validation Status",
       alert_type: "SIMULATION_TEST",
-      severity: summary.overallStatus === "fail" ? "HIGH" : summary.overallStatus === "warn" ? "MEDIUM" : "LOW",
+      severity:
+        summary.overallStatus === "fail"
+          ? "HIGH"
+          : summary.overallStatus === "warn"
+          ? "MEDIUM"
+          : "LOW",
       status: "NEW",
       description: `${summary.scenarioLabel} published to shared operator feed with ${summary.overallStatus.toUpperCase()} validation outcome.`,
-      created_at: summary.createdAt,
+      timestamp: statusTimestamp,
+      created_at: statusTimestamp,
       latitude: primary?.centroid_latitude ?? null,
       longitude: primary?.centroid_longitude ?? null,
     },
   ];
 
-  if (config.errors.outOfWindowEvents || config.errors.nullTimestamps) {
+  if (
+    config.errors.outOfWindowEvents ||
+    config.errors.nullTimestamps
+  ) {
+    const schemaTimestamp = new Date(
+      new Date(summary.createdAt).getTime() + 8_000
+    ).toISOString();
+
     alerts.push({
       id: `${summary.runId}-alert-schema`,
       alert_name: "Synthetic Schema Anomaly",
       alert_type: "SIMULATION_TEST",
       severity: "MEDIUM",
       status: "NEW",
-      description: "Synthetic out-of-window or null timestamp records were injected for QA review.",
-      created_at: new Date(new Date(summary.createdAt).getTime() + 8_000).toISOString(),
+      description:
+        "Synthetic out-of-window or null timestamp records were injected for QA review.",
+      timestamp: schemaTimestamp,
+      created_at: schemaTimestamp,
       latitude: primary?.centroid_latitude ?? null,
       longitude: primary?.centroid_longitude ?? null,
     });
   }
 
-  if (config.volumes.voice + config.volumes.sms + config.volumes.ott > 5000) {
+  if (
+    config.volumes.voice +
+      config.volumes.sms +
+      config.volumes.ott >
+    5000
+  ) {
+    const loadTimestamp = new Date(
+      new Date(summary.createdAt).getTime() + 16_000
+    ).toISOString();
+
     alerts.push({
       id: `${summary.runId}-alert-load`,
       alert_name: "Simulation Load Advisory",
       alert_type: "SIMULATION_TEST",
       severity: "LOW",
       status: "NEW",
-      description: "High-volume scenario published to measure dashboard latency under load.",
-      created_at: new Date(new Date(summary.createdAt).getTime() + 16_000).toISOString(),
-      latitude: triangulations[1]?.centroid_latitude ?? primary?.centroid_latitude ?? null,
-      longitude: triangulations[1]?.centroid_longitude ?? primary?.centroid_longitude ?? null,
+      description:
+        "High-volume scenario published to measure dashboard latency under load.",
+      timestamp: loadTimestamp,
+      created_at: loadTimestamp,
+      latitude:
+        triangulations[1]?.centroid_latitude ??
+        primary?.centroid_latitude ??
+        null,
+      longitude:
+        triangulations[1]?.centroid_longitude ??
+        primary?.centroid_longitude ??
+        null,
     });
   }
 

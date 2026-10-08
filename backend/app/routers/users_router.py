@@ -16,8 +16,13 @@ async def create(data: UserCreate, db: AsyncSession = Depends(get_db), _claims: 
     return await create_user(data, db)
 
 
+# @router.get("/", response_model=list[UserRead])
+# async def list_users(db: AsyncSession = Depends(get_db), _claims: dict = Depends(require_admin_role)):
+#     result = await db.execute(select(User))
+#     return result.scalars().all()
+
 @router.get("/", response_model=list[UserRead])
-async def list_users(db: AsyncSession = Depends(get_db), _claims: dict = Depends(require_admin_role)):
+async def list_users(db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(User))
     return result.scalars().all()
 

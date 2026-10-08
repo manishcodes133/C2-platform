@@ -7,6 +7,7 @@ import {
   getTemplateConfig,
   SCENARIO_TEMPLATES,
 } from "../mockData";
+
 import type { ScenarioConfig, ScenarioTemplateId, SimulationRunSummary } from "../model";
 
 export function useSimulationTestingDashboard() {
@@ -18,7 +19,7 @@ export function useSimulationTestingDashboard() {
 
   const templates = SCENARIO_TEMPLATES;
   const guardrails = useMemo(() => buildGuardrails(), []);
-  const canExecute = guardrails.every((item) => item.status === "pass");
+const canExecute = guardrails.every((item) => item.status === "pass");
 
   function activateRun(summary: SimulationRunSummary) {
     const restoredConfig = structuredClone(summary.sourceConfig);

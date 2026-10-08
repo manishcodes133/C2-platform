@@ -28,8 +28,8 @@ import NodeDetails from "./analytics/NodeDetails";
 import { exportCSV, exportPDF, exportAnalyticsPDF, type AnalyticsPDFPayload } from "../utils/exportUtils";
 import { getNetworkMap, getCallMap, type NetworkMapResponse, type CallMapResponse } from "../../../api/cdr";
 import {
-  Activity, BarChart2, Clock, Download, FileText,
-  Map, Table2, Wifi, WifiOff, Radio, Shield, Phone, Zap,
+ Activity, BarChart2, Clock, Download, FileText,
+Map as MapIcon, Table2, Wifi, WifiOff, Radio, Shield, Phone, Zap,
 } from "lucide-react";
 
 type ViewTab = "analytics" | "map" | "table" | "timeline" | "signal" | "command" | "live";
@@ -37,7 +37,7 @@ type ViewTab = "analytics" | "map" | "table" | "timeline" | "signal" | "command"
 // ── Updated tab labels & icons ────────────────────────────────────────────
 const TABS: { id: ViewTab; icon: ReactNode; label: string }[] = [
   { id: "analytics", icon: <BarChart2 size={14} />, label: "Analytics" },
-  { id: "map",       icon: <Map size={14} />,       label: "Geo Intelligence" },
+{ id: "map",       icon: <MapIcon size={14} />,   label: "Geo Intelligence" },
   { id: "table",     icon: <Table2 size={14} />,    label: "User Data" },
   { id: "timeline",  icon: <Clock size={14} />,     label: "Activity Timeline" },
   { id: "signal",    icon: <Radio size={14} />,     label: "Signal Analysis" },
@@ -699,7 +699,7 @@ export default function TelecomIntelligenceDashboard() {
             </span>
             {([
               { id: "callmap", icon: <Phone size={11} />, label: "Caller ↔ Receiver" },
-              { id: "tower",   icon: <Map size={11} />,   label: "Tower View" },
+{ id: "tower",   icon: <MapIcon size={11} />, label: "Tower View" },
             ] as const).map(({ id, icon, label }) => (
               <button key={id} onClick={() => setMapMode(id)}
                 style={{ display: "flex", alignItems: "center", gap: 5, padding: "5px 14px",

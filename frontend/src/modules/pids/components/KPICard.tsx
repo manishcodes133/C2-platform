@@ -22,14 +22,18 @@ export default function KPICard({ stat }: { stat: PIDSKPIStat }) {
       style={{
         background: theme.colors.surface,
         border: `1px solid ${theme.colors.border}`,
-        borderRadius: 8,
-        padding: "14px 16px",
+        borderRadius: 6,
+        padding: "5px 8px",
         display: "flex",
         flexDirection: "column",
-        justifyContent: "space-between",
-        minHeight: 96,
+        justifyContent: "center",
+        gap: 2,
+        minHeight: 42,
+        height: "100%",
+        boxSizing: "border-box",
         position: "relative",
         overflow: "hidden",
+        transition: "all 150ms ease",
       }}
     >
       <div
@@ -45,23 +49,30 @@ export default function KPICard({ stat }: { stat: PIDSKPIStat }) {
       />
       <div
         style={{
-          fontSize: 10,
-          letterSpacing: 1.4,
+          fontSize: 9,
+          letterSpacing: "0.08em",
           fontWeight: 600,
           color: theme.colors.textSecondary ?? "#8fa0b8",
           textTransform: "uppercase",
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          paddingLeft: 2,
         }}
       >
         {stat.label}
       </div>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 6, paddingLeft: 2 }}>
         <div
           style={{
-            fontSize: 26,
-            lineHeight: 1,
+            fontSize: typeof stat.value === "string" ? 12 : 18,
+            lineHeight: 1.1,
             fontWeight: 700,
             color: accent,
             fontFamily: "'IBM Plex Mono', 'JetBrains Mono', monospace",
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
           }}
         >
           {typeof stat.value === "number" ? stat.value.toLocaleString() : stat.value}
@@ -69,7 +80,7 @@ export default function KPICard({ stat }: { stat: PIDSKPIStat }) {
         {stat.delta !== null && stat.delta !== undefined && (
           <div
             style={{
-              fontSize: 11,
+              fontSize: 10,
               color: accent,
               opacity: 0.8,
             }}

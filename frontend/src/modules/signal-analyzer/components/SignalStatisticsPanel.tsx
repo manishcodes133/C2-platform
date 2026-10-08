@@ -10,31 +10,40 @@ interface Props {
 export default function SignalStatisticsPanel({ stats }: Props) {
   const { theme } = useTheme();
 
+  const safeStats: SignalStats = stats || {
+    totalDetections: 0,
+    totalUniqueSignals: 0,
+    activeSignals: 0,
+    avgStrengthDbm: 0,
+    strongestDbm: 0,
+    weakestDbm: 0,
+  };
+
   const rows: { label: string; value: string; valueColor?: string }[] = [
     {
       label: "Total Detections",
-      value: String(stats.totalDetections),
+      value: String(safeStats.totalDetections),
     },
     {
       label: "Total Unique Signals",
-      value: String(stats.totalUniqueSignals),
+      value: String(safeStats.totalUniqueSignals),
     },
     {
       label: "Active Signals",
-      value: String(stats.activeSignals),
+      value: String(safeStats.activeSignals),
     },
     {
       label: "Average Signal Strength",
-      value: `${stats.avgStrengthDbm.toFixed(1)} dBm`,
+      value: `${safeStats.avgStrengthDbm.toFixed(1)} dBm`,
     },
     {
       label: "Strongest Signal",
-      value: `${stats.strongestDbm.toFixed(1)} dBm`,
+      value: `${safeStats.strongestDbm.toFixed(1)} dBm`,
       valueColor: theme.colors.success,
     },
     {
       label: "Weakest Signal",
-      value: `${stats.weakestDbm.toFixed(1)} dBm`,
+      value: `${safeStats.weakestDbm.toFixed(1)} dBm`,
       valueColor: theme.colors.danger,
     },
   ];

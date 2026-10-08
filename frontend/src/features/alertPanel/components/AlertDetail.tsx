@@ -1,7 +1,7 @@
 import { useContext, useMemo, useState, CSSProperties, useEffect } from "react";
 import { ThemeContext } from "../../../context/ThemeContext";
 import { Alert } from "../types/alert.types";
-import { resolveCoordinates } from "../../../utils/resolveAlertCoordinates";
+import { formatLabel } from "../../../utils/alertTitle";
 import {
   acknowledgeAlert,
   progressAlert,
@@ -9,12 +9,11 @@ import {
   launchSop,
   completeSopStep,
   addSopStepNote,
-
-
 } from "../services/alertApi";
 import { getSopByAlert } from "../services/alertApi";
 import { getAlerts } from "../services/alertService";
 import { useAlertStore } from "../store/alertStore";
+import { getAssets, AssetRecord } from "../../../api/assets";
 
 type StepStatus = "pending" | "active" | "completed" | "skipped";
 type AlertStatus =
@@ -119,7 +118,7 @@ function formatDateIST(isoString?: string | null) {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
-    hour12: false,
+    hour12: true,
   });
 }
 
@@ -209,6 +208,24 @@ export default function AlertDetail({
   const [openNote, setOpenNote] = useState<string | null>(null);
   const [noteInput, setNoteInput] = useState<Record<string, string>>({});
   const [isActionLoading, setIsActionLoading] = useState(false);
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [dfAssets, setDfAssets] = useState<AssetRecord[]>([]);
+
+  useEffect(() => {
+    let isMounted = true;
+    getAssets()
+      .then((res) => {
+        if (!isMounted) return;
+        const list = Array.isArray(res?.data) ? res.data : [];
+        setDfAssets(list);
+      })
+      .catch((err) => {
+        console.error("Failed to load assets for alert details:", err);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     const loadSop = async () => {
@@ -284,6 +301,355 @@ export default function AlertDetail({
   }, [steps, sopLaunched]);
 
   const currentActiveStep = steps.find((s) => s.status === "active");
+
+  // Derives the camera/MQTT-sourced alert detail (event data + evidence images)
+  // from the raw `other` payload the backend preserves on module alerts.
+  const cameraDetails = useMemo(() => {
+    const other = (selectedAlert?.other || {}) as Record<string, any>;
+
+    const isBase64Image = (val: any): boolean => {
+      if (typeof val !== "string") return false;
+      if (val.startsWith("data:image/")) return true;
+      if (val.length > 500 && /^[A-Za-z0-9+/=]+$/.test(val.replace(/\s/g, ""))) {
+        const prefix = val.substring(0, 15);
+        if (prefix.includes("/9j/") || prefix.includes("iVBORw0KGgo") || prefix.includes("R0lGODlh")) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const imageKeys = [
+      "snapshot", "snapshoturl", "snapshotapacheurl",
+      "plateimgpath", "violationimgpath", "driverimgpath",
+      "plateimg", "violationimg", "driverimg", "image", "img",
+    ];
+
+    const isImageEntry = (key: string, val: any): boolean => {
+      if (typeof val !== "string" || val.trim() === "") return false;
+      const kLower = key.toLowerCase();
+      if (kLower.includes("playback")) return false; // video link, not an image
+      const isImgKey = imageKeys.some((ik) => kLower.includes(ik));
+      return isImgKey || isBase64Image(val) || val.startsWith("http") || val.startsWith("/");
+    };
+
+    const isRawJson = (val: any): boolean => {
+      if (typeof val !== "string") return false;
+      const trimmed = val.trim();
+      return (trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"));
+    };
+
+    const isAccessControl =
+      String(selectedAlert?.module || (selectedAlert as any)?.module_id || "").toLowerCase() === "access_control" ||
+      String(selectedAlert?.module || (selectedAlert as any)?.module_id || "").toLowerCase() === "accesscontrol" ||
+      Boolean(other.employee_name || other.employee_code || other.door_name || other.event_category === "access_control");
+
+    const persistedSeverity = (selectedAlert?.severity || "").toUpperCase();
+
+    const envelope = isAccessControl
+      ? {
+          eventName: other.result ? formatLabel(String(other.result)) : "—",
+          alertType: "ACCESS CONTROL",
+          cameraName: other.door_name || "—",
+          cameraId: other.employee_name || other.employee_code || "—",
+          alertTime: other.occurred_at ? new Date(other.occurred_at).toLocaleTimeString() : "—",
+          severity: persistedSeverity || (other.result && other.result !== "GRANTED" ? "HIGH" : "LOW"),
+          deviceIp: other.device_name || "—",
+          taskName: other.method || "—",
+          zoneId: other.zone_name || "—",
+        }
+      : {
+          eventName: other.event_name || "—",
+          alertType: other.alert_type || "—",
+          cameraName: other.camera_name || "—",
+          cameraId: other.camera_id || "—",
+          alertTime: other.alert_time ? new Date(other.alert_time).toLocaleTimeString() : "—",
+          severity: persistedSeverity || (other.severity ? String(other.severity).toUpperCase() : "—"),
+          deviceIp: other.device_ip || "—",
+          taskName: other.task_name || "—",
+          zoneId: other.zone_id || "—",
+        };
+
+    const metadata = (other.metadata || {}) as Record<string, any>;
+    const detectionAttributes: { label: string; value: string }[] = [];
+    const images: { label: string; url: string }[] = [];
+    const seenUrls = new Set<string>();
+
+    const resolveEvidenceUrl = (url: string): string => {
+      if (!url) return url;
+      const trimmed = url.trim();
+      if (trimmed.startsWith("data:")) return trimmed;
+
+      const configuredBase = (import.meta as any).env?.VITE_API_BASE_URL as string | undefined;
+      const base = configuredBase && configuredBase.trim().length > 0
+        ? configuredBase
+        : `${window.location.protocol}//${window.location.hostname}:8000`;
+
+      if (trimmed.startsWith("/api/")) {
+        return `${base}${trimmed}`;
+      }
+
+      return `${base}/api/vms/image-proxy?url=${encodeURIComponent(trimmed)}`;
+    };
+
+    for (const [key, val] of Object.entries({ ...other, ...metadata })) {
+      if (isImageEntry(key, val)) {
+        const isBase64 = isBase64Image(val);
+        const rawSrc =
+          isBase64 && !(val as string).startsWith("data:")
+            ? `data:image/jpeg;base64,${(val as string).trim()}`
+            : (val as string).trim();
+        const src = resolveEvidenceUrl(rawSrc);
+        if (seenUrls.has(src)) continue;
+        seenUrls.add(src);
+        images.push({ label: formatLabel(key), url: src });
+      }
+    }
+
+    if (isAccessControl) {
+      const accessAttrKeys = [
+        "attendance_type",
+        "office_name",
+        "department_name",
+        "shift_name",
+        "temperature",
+      ];
+      for (const key of accessAttrKeys) {
+        const val = other[key];
+        if (
+          val === null ||
+          val === undefined ||
+          val === "" ||
+          String(val).toLowerCase() === "unknown"
+        ) {
+          continue;
+        }
+        const renderedVal = key === "temperature" ? `${val}°` : String(val);
+        detectionAttributes.push({ label: formatLabel(key), value: renderedVal });
+      }
+    } else {
+      for (const [key, val] of Object.entries(metadata)) {
+        if (isImageEntry(key, val)) continue;
+        const kLower = key.toLowerCase();
+        if (kLower === "plateid" || kLower === "plate_id") continue;
+        if (
+          val === null ||
+          val === undefined ||
+          val === "" ||
+          val === -1 ||
+          String(val).toLowerCase() === "unknown" ||
+          String(val) === "-1" ||
+          val === false ||
+          String(val).toLowerCase() === "false" ||
+          (key.toLowerCase() === "categorydataid" && String(val) === "0")
+        ) {
+          continue;
+        }
+        const numVal = Number(val);
+        let renderedVal: string;
+        if (kLower === "confidence" && !isNaN(numVal)) {
+          renderedVal = `${(numVal * 100).toFixed(1)}%`;
+        } else if (kLower === "frametimestamp" && !isNaN(numVal)) {
+          renderedVal = new Date(numVal).toLocaleTimeString();
+        } else {
+          renderedVal = String(val);
+        }
+        detectionAttributes.push({ label: formatLabel(key), value: renderedVal });
+      }
+    }
+
+    const rawMsg = other.message || "";
+    const isMessageValid =
+      rawMsg && !isRawJson(rawMsg) && String(rawMsg).toLowerCase() !== "unknown" && String(rawMsg) !== "—";
+
+    const hasData = Boolean(
+      other.event_name ||
+        other.camera_name ||
+        other.device_ip ||
+        other.task_name ||
+        (isAccessControl && (other.employee_name || other.door_name)) ||
+        detectionAttributes.length ||
+        images.length
+    );
+
+    return { hasData, isAccessControl, envelope, detectionAttributes, images, rawMsg, isMessageValid };
+  }, [selectedAlert]);
+
+  const dfAlertDetails = useMemo(() => {
+    if (!selectedAlert) return null;
+
+    const alertType = (selectedAlert.type || "").toUpperCase();
+    const alertTitle = (selectedAlert.title || "").toUpperCase();
+
+    const isDfIntersection =
+      alertType === "DF_INTERSECTION" || alertTitle.includes("DF INTERSECTION");
+    const isRfTriangulation =
+      alertType === "RF_TRIANGULATION" ||
+      alertType === "RF_GEOLOCATION" ||
+      alertTitle.includes("RF TRIANGULATION") ||
+      alertTitle.includes("TRIANGULATION");
+
+    if (!isDfIntersection && !isRfTriangulation) return null;
+
+    const other = (selectedAlert.other || {}) as Record<string, any>;
+
+    // 1. LOCATION (selectedAlert.location.lat/lon)
+    let lat: number | null = null;
+    let lon: number | null = null;
+
+    if (
+      typeof selectedAlert.location?.lat === "number" &&
+      typeof selectedAlert.location?.lon === "number" &&
+      Number.isFinite(selectedAlert.location.lat) &&
+      Number.isFinite(selectedAlert.location.lon)
+    ) {
+      lat = selectedAlert.location.lat;
+      lon = selectedAlert.location.lon;
+    } else if (
+      typeof other.lat === "number" &&
+      typeof other.lon === "number" &&
+      Number.isFinite(other.lat) &&
+      Number.isFinite(other.lon)
+    ) {
+      lat = other.lat;
+      lon = other.lon;
+    }
+
+    const coordsFormatted =
+      lat !== null && lon !== null
+        ? `Lat: ${lat.toFixed(4)}, Lon: ${lon.toFixed(4)}`
+        : "Coordinates unavailable";
+
+    // 2. PARTICIPATING DFS & DISTANCES
+    let dfChain = "";
+    let distances: { name: string; distanceKm: number }[] = [];
+    const distancesUnavailableText = "Distance data unavailable";
+    const participantsUnavailableText = "Participant data unavailable";
+
+    if (isDfIntersection) {
+      // Priority 1: Persisted other.dfDistances
+      if (Array.isArray(other.dfDistances) && other.dfDistances.length > 0) {
+        const validDistances = other.dfDistances.filter(
+          (d: any) =>
+            d &&
+            typeof d.name === "string" &&
+            typeof d.distanceKm === "number" &&
+            !isNaN(d.distanceKm)
+        );
+        if (validDistances.length > 0) {
+          distances = validDistances;
+          dfChain = validDistances.map((d: any) => d.name.trim()).join(" ↔ ");
+        }
+      }
+
+      // Priority 2: Fallback to description participant parsing for legacy alerts
+      if (!dfChain && selectedAlert.description) {
+        const match = selectedAlert.description.match(/(?:between|from)\s+([^.]+)/i);
+        if (match && match[1]) {
+          const parts = match[1]
+            .split(/\s+(?:&|↔)\s+|,\s*/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+          if (parts.length >= 2) {
+            dfChain = parts.join(" ↔ ");
+          } else if (parts.length === 1) {
+            dfChain = parts[0];
+          }
+
+          // Fallback distance calculation using currently available DF coordinates
+          if (distances.length === 0 && dfAssets.length > 0 && lat !== null && lon !== null) {
+            const R = 6371;
+            for (const name of parts) {
+              const asset = dfAssets.find((a) => {
+                const aName = (a.name || a.id || "").trim().toLowerCase();
+                const target = name.trim().toLowerCase();
+                return aName === target || aName.includes(target) || target.includes(aName);
+              });
+              if (
+                asset &&
+                typeof asset.latitude === "number" &&
+                typeof asset.longitude === "number" &&
+                Number.isFinite(asset.latitude) &&
+                Number.isFinite(asset.longitude)
+              ) {
+                const dLat = ((lat - asset.latitude) * Math.PI) / 180;
+                const dLon = ((lon - asset.longitude) * Math.PI) / 180;
+                const a =
+                  Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                  Math.cos((asset.latitude * Math.PI) / 180) *
+                    Math.cos((lat * Math.PI) / 180) *
+                    Math.sin(dLon / 2) *
+                    Math.sin(dLon / 2);
+                const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+                distances.push({ name: asset.name || name, distanceKm: R * c });
+              }
+            }
+          }
+        }
+      }
+    } else if (isRfTriangulation) {
+      // Priority 1: Persisted other.stationChain or other.stations
+      if (typeof other.stationChain === "string" && other.stationChain.trim()) {
+        dfChain = other.stationChain.trim();
+      } else if (Array.isArray(other.stations) && other.stations.length > 0) {
+        const names = other.stations
+          .map((st: any) =>
+            st.system_id || st.id || st.name
+              ? String(st.system_id || st.id || st.name).trim()
+              : ""
+          )
+          .filter(Boolean);
+        if (names.length >= 2) {
+          dfChain = names.join(" ↔ ");
+        } else if (names.length === 1) {
+          dfChain = names[0];
+        }
+      }
+
+      // Distance calculation from persisted station coordinates to centroid
+      if (
+        Array.isArray(other.stations) &&
+        other.stations.length > 0 &&
+        lat !== null &&
+        lon !== null
+      ) {
+        const R = 6371;
+        for (const st of other.stations) {
+          const stLat = st.lat ?? st.latitude;
+          const stLon = st.lon ?? st.longitude;
+          const stName = st.system_id || st.id || st.name;
+          if (
+            typeof stLat === "number" &&
+            typeof stLon === "number" &&
+            Number.isFinite(stLat) &&
+            Number.isFinite(stLon) &&
+            stName
+          ) {
+            const dLat = ((lat - stLat) * Math.PI) / 180;
+            const dLon = ((lon - stLon) * Math.PI) / 180;
+            const a =
+              Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+              Math.cos((stLat * Math.PI) / 180) *
+                Math.cos((lat * Math.PI) / 180) *
+                Math.sin(dLon / 2) *
+                Math.sin(dLon / 2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            distances.push({ name: String(stName), distanceKm: R * c });
+          }
+        }
+      }
+    }
+
+    return {
+      isDfIntersection,
+      isRfTriangulation,
+      dfChain: dfChain || participantsUnavailableText,
+      coordsFormatted,
+      distances,
+      hasDistances: distances.length > 0,
+      distancesUnavailableText,
+    };
+  }, [selectedAlert, dfAssets]);
 
   const handleAcknowledge = async () => {
     if (!selectedAlert) return;
@@ -464,6 +830,123 @@ export default function AlertDetail({
         </div>
       </div>
 
+      {cameraDetails.hasData && (
+        <div style={cameraSection(ui)}>
+          <div style={cameraSectionTitle(ui)}>ALERT DETAILS</div>
+          <div style={cameraGrid}>
+            <Meta ui={ui} label={cameraDetails.isAccessControl ? "RESULT" : "EVENT"} value={cameraDetails.envelope.eventName} />
+            <Meta ui={ui} label="ALERT TYPE" value={cameraDetails.envelope.alertType} />
+            <Meta ui={ui} label={cameraDetails.isAccessControl ? "DOOR" : "CAMERA"} value={cameraDetails.envelope.cameraName} />
+            <Meta ui={ui} label={cameraDetails.isAccessControl ? "EMPLOYEE" : "CAMERA ID"} value={cameraDetails.envelope.cameraId} />
+            <Meta ui={ui} label="TIME" value={cameraDetails.envelope.alertTime} />
+            <Meta ui={ui} label="SEVERITY" value={cameraDetails.envelope.severity} color={ui.danger} />
+          </div>
+
+          <div style={cameraSectionTitle(ui, true)}>EVENT DATA</div>
+          <div style={cameraGrid}>
+            {cameraDetails.detectionAttributes.map((attr, idx) => (
+              <Meta key={`${attr.label}-${idx}`} ui={ui} label={attr.label.toUpperCase()} value={attr.value} />
+            ))}
+            <Meta ui={ui} label={cameraDetails.isAccessControl ? "METHOD" : "TASK"} value={cameraDetails.envelope.taskName} />
+            <Meta ui={ui} label="ZONE" value={cameraDetails.envelope.zoneId} />
+          </div>
+
+          {cameraDetails.isMessageValid && (
+            <>
+              <div style={cameraSectionTitle(ui, true)}>MESSAGE</div>
+              <div style={{ color: ui.textSoft, fontSize: 11.5, lineHeight: 1.4 }}>
+                {cameraDetails.rawMsg}
+              </div>
+            </>
+          )}
+
+          {cameraDetails.images.length > 0 && (
+            <>
+              <div style={cameraSectionTitle(ui, true)}>EVIDENCE</div>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                {cameraDetails.images.map((img, idx) => (
+                  <div key={`${img.label}-${idx}`} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <span style={{ fontSize: 9, color: ui.muted }}>{img.label}</span>
+                    <img
+                      src={img.url}
+                      alt={img.label}
+                      style={{
+                        width: 110,
+                        height: 70,
+                        objectFit: "cover",
+                        borderRadius: 6,
+                        border: `1px solid ${ui.borderSoft}`,
+                        cursor: "pointer",
+                      }}
+                      onError={(e) => {
+                        (e.target as HTMLElement).style.display = "none";
+                      }}
+                      onClick={() => setPreviewImage(img.url)}
+                    />
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {dfAlertDetails && (
+        <div style={cameraSection(ui)}>
+          <div style={cameraSectionTitle(ui)}>ALERT DETAILS</div>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+              gap: 10,
+            }}
+          >
+            <div style={metaItem(ui)}>
+              <div style={metaLabel(ui)}>
+                {dfAlertDetails.isDfIntersection ? "INTERSECTION DFS" : "TRIANGULATION DFS"}
+              </div>
+              <div style={metaValue(ui)} title={dfAlertDetails.dfChain}>
+                {dfAlertDetails.dfChain}
+              </div>
+            </div>
+
+            <div style={metaItem(ui)}>
+              <div style={metaLabel(ui)}>
+                {dfAlertDetails.isDfIntersection ? "INTERSECTION LOCATION" : "CENTROID LOCATION"}
+              </div>
+              <div style={metaValue(ui)} title={dfAlertDetails.coordsFormatted}>
+                {dfAlertDetails.coordsFormatted}
+              </div>
+            </div>
+
+            <div style={metaItem(ui)}>
+              <div style={metaLabel(ui)}>DISTANCE FROM DFS</div>
+              <div
+                style={{
+                  ...metaValue(ui),
+                  whiteSpace: "normal",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 3,
+                }}
+              >
+                {dfAlertDetails.hasDistances ? (
+                  dfAlertDetails.distances.map((d, idx) => (
+                    <div key={idx} style={{ fontSize: 11, lineHeight: 1.3 }}>
+                      Distance from {d.name}: {d.distanceKm.toFixed(1)} km
+                    </div>
+                  ))
+                ) : (
+                  <div style={{ fontSize: 11, color: ui.muted }}>
+                    {dfAlertDetails.distancesUnavailableText}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div style={summaryGrid(ui)}>
         <Meta ui={ui} label="STATUS" value={alertStatus.replace("_", " ")} color={ui.accent} />
         <Meta ui={ui} label="SOP STATUS" value={sopLaunched ? "LAUNCHED" : "NOT LAUNCHED"} color={ui.success} />
@@ -472,17 +955,15 @@ export default function AlertDetail({
         <Meta ui={ui} label="TYPE" value={selectedAlert.type?.toUpperCase() || "-"} />
         <Meta ui={ui} label="FIRST SEEN" value={formatDateIST(selectedAlert.created_at || selectedAlert.timestamp)} />
         <Meta ui={ui} label="LAST UPDATE" value={selectedAlert.updated_at ? formatDateIST(selectedAlert.updated_at) : "—"} />
-        <Meta ui={ui} label="SOURCE DEVICE" value={selectedAlert.sourceDevice || "-"} />
+        <Meta ui={ui} label="SOURCE DEVICE" value={selectedAlert.sourceDevice || "—"} />
         <Meta
           ui={ui}
           label="LOCATION"
           value={
-            resolveCoordinates({
-              lat: selectedAlert.location?.lat,
-              lon: selectedAlert.location?.lon,
-              cameraId: selectedAlert.cameraId,
-              providerCameraId: selectedAlert.providerCameraId,
-            }).display
+            typeof selectedAlert.location?.lat === "number" &&
+            typeof selectedAlert.location?.lon === "number"
+              ? `Lat: ${selectedAlert.location.lat.toFixed(4)}, Lon: ${selectedAlert.location.lon.toFixed(4)}`
+              : "—"
           }
         />
         <Meta ui={ui} label="ASSIGNED TO" value={selectedAlert.assignedTo || "-"} />
@@ -705,6 +1186,35 @@ export default function AlertDetail({
           </>
         )}
       </div>
+
+      {previewImage && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 99999,
+            background: "rgba(0,0,0,0.85)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: "zoom-out",
+          }}
+          onClick={() => setPreviewImage(null)}
+        >
+          <img
+            src={previewImage}
+            alt="Evidence Zoomed"
+            style={{
+              maxHeight: "90%",
+              maxWidth: "90%",
+              objectFit: "contain",
+              borderRadius: 8,
+              boxShadow: "0 8px 32px rgba(0,0,0,0.8)",
+              border: `1px solid ${ui.borderSoft}`,
+            }}
+          />
+        </div>
+      )}
     </section>
   );
 }
@@ -734,7 +1244,8 @@ const container = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   width: "100%",
   height: "100%",
   minHeight: 0,
-  overflow: "hidden",
+  overflowY: "auto",
+  overflowX: "hidden",
   display: "flex",
   flexDirection: "column",
   borderRadius: 12,
@@ -862,6 +1373,36 @@ const subText = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   lineHeight: 1.2,
 });
 
+const cameraSection = (ui: ReturnType<typeof getUI>): CSSProperties => ({
+  margin: "12px 20px 0",
+  padding: "12px 16px 14px",
+  borderRadius: 8,
+  background: ui.panel,
+  border: `1px solid ${ui.borderSoft}`,
+  flexShrink: 0,
+});
+
+const cameraSectionTitle = (
+  ui: ReturnType<typeof getUI>,
+  withDivider = false
+): CSSProperties => ({
+  fontSize: 10.5,
+  fontWeight: 900,
+  color: ui.accent,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
+  marginTop: withDivider ? 12 : 0,
+  marginBottom: 6,
+  paddingTop: withDivider ? 10 : 0,
+  borderTop: withDivider ? `1px solid ${ui.borderSoft}` : "none",
+});
+
+const cameraGrid: CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+  gap: "6px 12px",
+};
+
 const summaryGrid = (ui: ReturnType<typeof getUI>): CSSProperties => ({
   display: "grid",
   gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
@@ -906,9 +1447,7 @@ const metaValue = (ui: ReturnType<typeof getUI>): CSSProperties => ({
 });
 
 const contentPanel: CSSProperties = {
-  flex: 1,
-  minHeight: 0,
-  overflow: "hidden",
+  flexShrink: 0,
   padding: "14px 20px",
   display: "flex",
   flexDirection: "column",

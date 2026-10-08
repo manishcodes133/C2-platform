@@ -44,7 +44,11 @@ function createPointIcon(lowestPointNumber: number, showNumber: boolean) {
   });
 }
 
-export default function PointRenderer({ config, debugOptions }: Props) {
+export default function PointRenderer({
+  config,
+  debugOptions,
+  onPointSelect,
+}: Props) {
   const pointsMap = useMemo(() => {
     const map = new Map<string, MergedPointData>();
 
@@ -78,16 +82,6 @@ export default function PointRenderer({ config, debugOptions }: Props) {
       });
     });
 
-    // Logging merged points for debugging
-    map.forEach((data, key) => {
-      if (data.pointNumbers.size > 1) {
-        console.log(`\n[POINT RENDER] Shared Point Detected`);
-        const sorted = Array.from(data.pointNumbers).sort((a, b) => a - b);
-        sorted.forEach(num => console.log(`Point ${num}`));
-        console.log(`Merged Marker at ${key}`);
-      }
-    });
-
     return map;
   }, [config]);
 
@@ -99,7 +93,7 @@ export default function PointRenderer({ config, debugOptions }: Props) {
 
         return (
           <Marker
-            key={data.id}
+            key={`${data.id}-${debugOptions.showPoints ? 'num' : 'dot'}`}
             position={[data.latitude, data.longitude]}
             icon={createPointIcon(lowestPointNumber, debugOptions.showPoints)}
             zIndexOffset={500}

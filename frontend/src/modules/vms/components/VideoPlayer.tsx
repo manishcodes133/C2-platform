@@ -115,6 +115,16 @@ interface PlayerShellProps {
   onRetry: () => void;
 }
 
+/** True when MediaMTX returns 404 — stream not published, camera is offline. */
+function isCameraOfflineError(error: string | null): boolean {
+  return !!error && /WHEP negotiation failed \(404\)/i.test(error);
+}
+
+/** True when the Milestone/VMS backend itself is unreachable (5xx session errors). */
+function isServerDownError(error: string | null): boolean {
+  return !!error && /Failed to start Milestone session \(\d+\)/i.test(error);
+}
+
 function PlayerShell({
   stream,
   status,
@@ -126,6 +136,12 @@ function PlayerShell({
   const { theme } = useTheme();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [showOverlay, setShowOverlay] = useState(true);
+
+  // isCameraOffline: MediaMTX 404 — stream not published, camera is truly offline.
+  // isServerDown:    Milestone 5xx — VMS backend unreachable, camera feed says LIVE but server is down.
+  const isCameraOffline = status === 'error' && isCameraOfflineError(error);
+  const isServerDown    = status === 'error' && isServerDownError(error);
+  const isOffline       = isCameraOffline || isServerDown;
 
   useEffect(() => {
     if (videoRef.current && stream) {
@@ -140,6 +156,7 @@ function PlayerShell({
   };
 
   const StatusIcon = () => {
+    if (isOffline) return <WifiOff size={24} />;
     switch (status) {
       case 'connecting':
         return <RefreshCw size={24} className="animate-spin" />;
@@ -152,13 +169,15 @@ function PlayerShell({
     }
   };
 
-  const statusColor: string = {
-    idle: theme.colors.textMuted,
-    connecting: '#FFB020',
-    connected: '#00FF9C',
-    error: '#FF3B3B',
-    closed: theme.colors.textMuted,
-  }[status] ?? theme.colors.textMuted;
+  const statusColor: string = isOffline
+    ? theme.colors.textMuted
+    : ({
+        idle: theme.colors.textMuted,
+        connecting: '#FFB020',
+        connected: '#00FF9C',
+        error: '#FF3B3B',
+        closed: theme.colors.textMuted,
+      }[status] ?? theme.colors.textMuted);
 
   return (
     <>
@@ -198,11 +217,15 @@ function PlayerShell({
           <span style={{ fontSize: 12, color: statusColor, fontWeight: 600 }}>
             {status === 'connecting' && 'Connecting...'}
             {status === 'idle' && 'Not connected'}
-            {status === 'error' && (error || 'Connection failed')}
+            {status === 'error' && (
+              isServerDown || isCameraOffline ? 'Server Down' :
+              (error || 'Connection failed')
+            )}
             {status === 'closed' && 'Disconnected'}
           </span>
 
-          {(status === 'error' || status === 'idle' || status === 'closed') && (
+          {/* Hide Retry for WHEP 404 — camera is simply offline, retrying won't help */}
+          {!isOffline && (status === 'error' || status === 'idle' || status === 'closed') && (
             <button
               onClick={handleRetry}
               style={{

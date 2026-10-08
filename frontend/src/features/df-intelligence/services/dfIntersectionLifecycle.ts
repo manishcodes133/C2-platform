@@ -6,6 +6,7 @@ export type RawIntersectionInput = {
   lon: number;
   df1: string;
   df2: string;
+  dfDistances?: { name: string; distanceKm: number }[];
 };
 
 // In-memory cache of currently active intersections (preventing duplicate alerts without coordinate rounding)
@@ -65,6 +66,7 @@ export function processActiveIntersections(
         df2: int.df2,
         confidence: 1.0,
         description: `DF Intersection at Lat: ${int.lat}, Lon: ${int.lon} between ${int.df1} & ${int.df2}`,
+        dfDistances: int.dfDistances,
       });
     }
     // If persistent intersection already exists -> ignore duplicate

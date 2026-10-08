@@ -17,7 +17,7 @@
  */
 
 import React, { useMemo } from "react";
-import type { JammerTelemetry } from "../../hooks/jammer/useJammerWebSocket";
+import type { JammerTelemetry } from "../../../hooks/jammer/useJammerWebSocket";
 import JammerRadarCell from "./JammerRadarCell";
 import type { JammerRadarNode } from "./useJammerMultiRadar";
 import { JAMMER_RADAR_COLORS } from "./useJammerMultiRadar";

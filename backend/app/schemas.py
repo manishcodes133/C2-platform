@@ -66,12 +66,17 @@ class UserCreate(BaseModel):
     email: str
     password: str
     role_id: int | None = None
+    is_mobile_user: bool = False
+    imei_number: str | None = None
 
 
 class UserUpdate(BaseModel):
     username: str
     email: str
     role_id: int | None = None
+    is_active: bool = True
+    is_mobile_user: bool = False
+    imei_number: str | None = None
 
 
 class UserRead(BaseModel):
@@ -134,6 +139,9 @@ class AlertRead(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+class AssignAlertRequest(BaseModel):
+    user_id: uuid.UUID
+
 
 class DfIntersectionCreateRequest(BaseModel):
     lat: float
@@ -142,6 +150,8 @@ class DfIntersectionCreateRequest(BaseModel):
     df2: str | None = None
     confidence: float | None = 1.0
     description: str | None = None
+    dfDistances: list[dict] | None = None
+    other: dict | None = None
 
 
 class DecodioConfigUpdate(BaseModel):
@@ -768,7 +778,7 @@ class ElectricFenceProfileBase(BaseModel):
     asset_id: uuid.UUID
     ip_address: str
     port: int = Field(ge=1, le=65535)
-    firmware_version: Literal["old", "new"] = "new"
+    firmware_version: Literal["old", "new"]
 
 
 class ElectricFenceProfileCreate(ElectricFenceProfileBase):
@@ -1621,3 +1631,17 @@ class FilterOptionsResponse(BaseModel):
     bands: list[str]
     signal_types: list[str]
     receivers: list[dict[str, Any]]
+
+
+# Admin Alert Management schemas
+from app.schemas_alert_management import (
+    AlertSeverityBase,
+    AlertSeverityCreate,
+    AlertSeverityUpdate,
+    AlertSeverityRead,
+    AlertTypeBase,
+    AlertTypeCreate,
+    AlertTypeUpdate,
+    AlertTypeRead,
+    ModuleMetadataRead,
+)

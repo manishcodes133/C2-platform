@@ -45,7 +45,7 @@ class Settings(BaseSettings):
 
     ALGORITHM: str = "HS256"
 
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 2880
 
     ACCESS_TOKEN_COOKIE_NAME: str = "access_token"
     ACCESS_TOKEN_COOKIE_SAMESITE: str = "lax"
@@ -212,8 +212,8 @@ class Settings(BaseSettings):
 
     MQTT_ENABLED: bool = True
 
-    MQTT_BROKER_HOST: str = "203.190.139.10"
-    MQTT_BROKER_PORT: int = 1884
+    MQTT_BROKER_HOST: str = "192.168.1.110"
+    MQTT_BROKER_PORT: int = 1883
     MQTT_TOPIC: str = "client1/alerts"
 
     MQTT_CLIENT_ID: str = "c2_vms_mqtt_client"
@@ -245,6 +245,13 @@ class Settings(BaseSettings):
     FL_MQTT_USERNAME: str | None = None
     FL_MQTT_PASSWORD: str | None = None
     FL_MQTT_PUBLISH_QOS: int = 1
+
+
+    # ── Ollama (INTELL-I Search) ─────────────────────────────────────────────
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "llama3.2"
+    OLLAMA_TIMEOUT_SECONDS: float = 30.0
+
 
     # ── Validators ────────────────────────────────────────────────────────
 

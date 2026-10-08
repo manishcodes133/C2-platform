@@ -1,7 +1,11 @@
-from fastapi import APIRouter, Depends, Query
+# from http.client import HTTPException
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import AsyncSessionLocal
+from app.models import Alert, User
 from app.services.alert_service import (
     acknowledge_alert,
     progress_alert,
@@ -11,7 +15,7 @@ from app.services.alert_service import (
     get_alert_calendar_data,
     create_df_intersection_alert,
 )
-from app.schemas import AlertAcknowledgeRequest, AlertRead, DfIntersectionCreateRequest
+from app.schemas import AlertAcknowledgeRequest, AlertRead, AssignAlertRequest, DfIntersectionCreateRequest
 from app.deps import get_current_user_claims
 
 
@@ -88,3 +92,52 @@ async def get_alert_calendar(
         year=year,
         month=month,
     )
+
+
+
+@router.post("/{alert_id}/assign")
+async def assign_alert(
+    alert_id: UUID,
+    payload: AssignAlertRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    alert = await db.get(Alert, alert_id)
+
+    if not alert:
+        raise HTTPException(
+            status_code=404,
+            detail="Alert not found"
+        )
+
+    # Assignment only after acknowledgement
+    if alert.status != "ACKNOWLEDGED":
+        raise HTTPException(
+            status_code=400,
+            detail="Alert must be acknowledged before assignment"
+        )
+
+    user = await db.get(User, payload.user_id)
+
+    if not user:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found"
+        )
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot assign alert to inactive user"
+        )
+
+    alert.assigned_to = user.id
+
+    await db.commit()
+    await db.refresh(alert)
+
+    return {
+        "message": "Alert assigned successfully",
+        "alert_id": alert.id,
+        "assigned_to": user.id,
+        "username": user.username,
+    }

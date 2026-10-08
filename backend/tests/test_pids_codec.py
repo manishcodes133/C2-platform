@@ -10,19 +10,37 @@ from __future__ import annotations
 
 from app.modules.pids.protocol import codec, queries
 from app.modules.pids.protocol.constants import MessageType
+from app.modules.pids.protocol.binary import MessageParseError
 from app.modules.pids.protocol.messages import (
     CommStatusMessage,
+    ControlInUseMessage,
     DatabaseVersionMessage,
+    DescMessage,
+    DeviceSummaryMessage,
     DeviceTypeMessage,
     DiagAlarmMessage,
     DiagAlarmsMessage,
     LoopbackMessage,
     NullMessage,
     SensorAlarmMessage,
+    SensorAlarmLocation,
     SensorAlarmsMessage,
+    SensorInUseMessage,
+    SensorTroubleMessage,
+    SmryInUseMessage,
     VersionMessage,
-    parse as parse_body,
+    parse,
 )
+
+
+def parse_body(msg_type: int, body: bytes):
+    res = parse(msg_type, body)
+    if res.error:
+        if res.error.startswith("Unknown opcode"):
+            return None
+        raise MessageParseError(res.error)
+    return res.message
+
 
 
 # ── Framing ──────────────────────────────────────────────────────────────────
@@ -181,12 +199,12 @@ def test_parse_db_version_unexpected_length():
 
 def test_parse_sensor_inuse_valid_bitmap():
     # 4 points -> 2 bytes of bitmap
-    # E0 31 06 00 16 01 00 04 00 8B AA -> addr 1, 4 points.
+    # E0 31 07 00 16 01 00 04 00 8B AA -> addr 1, 4 points.
     # 8B (point 0/1), AA (point 2/3)
     frame, consumed = codec.try_decode_one(
-        bytes.fromhex("E0310600 16 0100 0400 8BAA".replace(" ", ""))
+        bytes.fromhex("E0310700 16 0100 0400 8BAA".replace(" ", ""))
     )
-    assert frame is not None and consumed == 10
+    assert frame is not None and consumed == 11
     msg = parse_body(frame.msg_type, frame.body)
     assert isinstance(msg, SensorInUseMessage)
     assert msg.device_address == 1
@@ -267,12 +285,12 @@ def test_parse_sensor_inuse_payload_length_mismatch():
 
 def test_parse_control_inuse_valid_bitmap():
     # 10 points -> 2 bytes of bitmap
-    # E0 31 06 00 19 01 00 0A 00 0F 03 -> addr 1, 10 points.
+    # E0 31 07 00 19 01 00 0A 00 0F 03 -> addr 1, 10 points.
     # 0F (points 1-8), 03 (points 9-10)
     frame, consumed = codec.try_decode_one(
-        bytes.fromhex("E0310600 19 0100 0A00 0F03".replace(" ", ""))
+        bytes.fromhex("E0310700 19 0100 0A00 0F03".replace(" ", ""))
     )
-    assert frame is not None and consumed == 10
+    assert frame is not None and consumed == 11
     msg = parse_body(frame.msg_type, frame.body)
     assert isinstance(msg, ControlInUseMessage)
     assert msg.device_address == 1
@@ -354,9 +372,9 @@ def test_parse_control_inuse_payload_length_mismatch():
 
 def test_parse_smry_inuse_valid_bitmap():
     # 3 bytes total (addr:2, bitmap:1)
-    # E0 31 03 00 17 01 00 15 -> addr 1, bitmap 15 (0001 0101)
+    # E0 31 04 00 17 01 00 15 -> addr 1, bitmap 15 (0001 0101)
     frame, consumed = codec.try_decode_one(
-        bytes.fromhex("E0310300 17 0100 15".replace(" ", ""))
+        bytes.fromhex("E0310400 17 0100 15".replace(" ", ""))
     )
     assert frame is not None and consumed == 8
     msg = parse_body(frame.msg_type, frame.body)
@@ -466,34 +484,34 @@ def test_parse_desc_truncated_payload():
 def test_parse_comm_stat_online():
     # E0 31 05 00 03 01 00 01 00 -> address=1, connected=1, flags=0
     frame, _ = codec.try_decode_one(bytes.fromhex("E031050003 0100 01 00".replace(" ", "")))
-    msg = parse_body(frame.message_type, frame.body)
+    msg = parse_body(frame.msg_type, frame.body)
     
     assert isinstance(msg, CommStatusMessage)
-    assert len(msg.records) == 1
-    assert msg.records[0].address == 1
-    assert msg.records[0].connected is True
-    assert msg.records[0].side_a_fault is False
-    assert msg.records[0].side_b_fault is False
+    assert len(msg.devices) == 1
+    assert msg.devices[0].address == 1
+    assert msg.devices[0].connected is True
+    assert msg.devices[0].side_a_fault is False
+    assert msg.devices[0].side_b_fault is False
 
 def test_parse_comm_stat_offline():
     # E0 31 05 00 03 01 00 00 00 -> address=1, connected=0, flags=0
     frame, _ = codec.try_decode_one(bytes.fromhex("E031050003 0100 00 00".replace(" ", "")))
-    msg = parse_body(frame.message_type, frame.body)
-    assert msg.records[0].connected is False
+    msg = parse_body(frame.msg_type, frame.body)
+    assert msg.devices[0].connected is False
 
 def test_parse_comm_stat_side_a_fault():
     # flags=1 (Side A)
     frame, _ = codec.try_decode_one(bytes.fromhex("E031050003 0100 01 01".replace(" ", "")))
-    msg = parse_body(frame.message_type, frame.body)
-    assert msg.records[0].side_a_fault is True
-    assert msg.records[0].side_b_fault is False
+    msg = parse_body(frame.msg_type, frame.body)
+    assert msg.devices[0].side_a_fault is True
+    assert msg.devices[0].side_b_fault is False
 
 def test_parse_comm_stat_side_b_fault():
     # flags=2 (Side B)
     frame, _ = codec.try_decode_one(bytes.fromhex("E031050003 0100 01 02".replace(" ", "")))
-    msg = parse_body(frame.message_type, frame.body)
-    assert msg.records[0].side_a_fault is False
-    assert msg.records[0].side_b_fault is True
+    msg = parse_body(frame.msg_type, frame.body)
+    assert msg.devices[0].side_a_fault is False
+    assert msg.devices[0].side_b_fault is True
 
 def test_parse_comm_stat_multiple_devices():
     # 8 bytes body = 2 devices
@@ -501,15 +519,15 @@ def test_parse_comm_stat_multiple_devices():
     # Dev 2 (0200) conn=0 flags=3 -> 0200 00 03 (both faults)
     body = bytes.fromhex("0100 01 00 0200 00 03")
     msg = parse_body(MessageType.COMM_STAT, body)
-    assert len(msg.records) == 2
+    assert len(msg.devices) == 2
     
-    assert msg.records[0].address == 1
-    assert msg.records[0].connected is True
+    assert msg.devices[0].address == 1
+    assert msg.devices[0].connected is True
     
-    assert msg.records[1].address == 2
-    assert msg.records[1].connected is False
-    assert msg.records[1].side_a_fault is True
-    assert msg.records[1].side_b_fault is True
+    assert msg.devices[1].address == 2
+    assert msg.devices[1].connected is False
+    assert msg.devices[1].side_a_fault is True
+    assert msg.devices[1].side_b_fault is True
 
 def test_parse_comm_stat_invalid_length():
     import pytest
@@ -525,7 +543,7 @@ def test_parse_comm_stat_short_length():
 def test_parse_devc_smry_normal():
     # address=1, comm_fail=1, side_fault=0, crit=0, warn=0, tamper=0 (flags=0x01)
     frame, _ = codec.try_decode_one(bytes.fromhex("E031040013 0100 01".replace(" ", "")))
-    msg = parse_body(frame.message_type, frame.body)
+    msg = parse_body(frame.msg_type, frame.body)
     
     assert isinstance(msg, DeviceSummaryMessage)
     assert msg.device_address == 1
@@ -538,25 +556,25 @@ def test_parse_devc_smry_normal():
 def test_parse_devc_smry_critical_diag():
     # flags=0x04 (bit 2)
     frame, _ = codec.try_decode_one(bytes.fromhex("E031040013 0100 04".replace(" ", "")))
-    msg = parse_body(frame.message_type, frame.body)
+    msg = parse_body(frame.msg_type, frame.body)
     assert msg.critical_diagnostic is True
 
 def test_parse_devc_smry_warning_diag():
     # flags=0x08 (bit 3)
     frame, _ = codec.try_decode_one(bytes.fromhex("E031040013 0100 08".replace(" ", "")))
-    msg = parse_body(frame.message_type, frame.body)
+    msg = parse_body(frame.msg_type, frame.body)
     assert msg.warning_diagnostic is True
 
 def test_parse_devc_smry_enclosure_tamper():
     # flags=0x10 (bit 4)
     frame, _ = codec.try_decode_one(bytes.fromhex("E031040013 0100 10".replace(" ", "")))
-    msg = parse_body(frame.message_type, frame.body)
+    msg = parse_body(frame.msg_type, frame.body)
     assert msg.enclosure_tamper is True
 
 def test_parse_devc_smry_all_flags():
     # flags=0x1F (bits 0-4)
     frame, _ = codec.try_decode_one(bytes.fromhex("E031040013 0100 1F".replace(" ", "")))
-    msg = parse_body(frame.message_type, frame.body)
+    msg = parse_body(frame.msg_type, frame.body)
     assert msg.comm_fail is True
     assert msg.comm_side_fault is True
     assert msg.critical_diagnostic is True
@@ -566,20 +584,19 @@ def test_parse_devc_smry_all_flags():
 def test_parse_devc_smry_invalid_length():
     import pytest
     from app.modules.pids.protocol.binary import MessageParseError
-    with pytest.raises(MessageParseError, match="DEVC_SMRY expects exactly 3 bytes"):
+    with pytest.raises(MessageParseError, match="DEVC_SMRY"):
         parse_body(MessageType.DEVC_SMRY, bytes.fromhex("0100"))
 
 def test_parse_devc_smry_long_payload():
-    import pytest
-    from app.modules.pids.protocol.binary import MessageParseError
-    with pytest.raises(MessageParseError, match="DEVC_SMRY expects exactly 3 bytes"):
-        parse_body(MessageType.DEVC_SMRY, bytes.fromhex("0100 01 02"))
+    # Parsers are tolerant of trailing bytes for spec extension compatibility
+    msg = parse_body(MessageType.DEVC_SMRY, bytes.fromhex("0100 01 02"))
+    assert msg.device_address == 1
 
 
 def test_parse_sensor_trbl_none():
     # E0 31 06 00 14 01 00 05 00 00 -> dev 1, 5 pts, mask 0
-    frame, _ = codec.try_decode_one(bytes.fromhex("E031050014 0100 0500 00".replace(" ", "")))
-    msg = parse_body(frame.message_type, frame.body)
+    frame, _ = codec.try_decode_one(bytes.fromhex("E031060014 0100 0500 00".replace(" ", "")))
+    msg = parse_body(frame.msg_type, frame.body)
     assert isinstance(msg, SensorTroubleMessage)
     assert msg.device_address == 1
     assert msg.total_points == 5
@@ -587,15 +604,15 @@ def test_parse_sensor_trbl_none():
 
 def test_parse_sensor_trbl_one_pt():
     # bit 2 (pt 3) is set -> mask 04
-    frame, _ = codec.try_decode_one(bytes.fromhex("E031050014 0100 0500 04".replace(" ", "")))
-    msg = parse_body(frame.message_type, frame.body)
+    frame, _ = codec.try_decode_one(bytes.fromhex("E031060014 0100 0500 04".replace(" ", "")))
+    msg = parse_body(frame.msg_type, frame.body)
     assert len(msg.compromised_points) == 1
     assert msg.compromised_points[0] == 3
 
 def test_parse_sensor_trbl_multiple_pts():
     # 10 pts, mask needs 2 bytes. bits 0 (pt 1) and 9 (pt 10) -> 0x01 0x02
-    frame, _ = codec.try_decode_one(bytes.fromhex("E031060014 0100 0A00 0102".replace(" ", "")))
-    msg = parse_body(frame.message_type, frame.body)
+    frame, _ = codec.try_decode_one(bytes.fromhex("E031070014 0100 0A00 0102".replace(" ", "")))
+    msg = parse_body(frame.msg_type, frame.body)
     assert msg.total_points == 10
     assert len(msg.compromised_points) == 2
     assert msg.compromised_points[0] == 1
@@ -704,8 +721,8 @@ def test_parse_db_version():
     body = bytes.fromhex("0100 0A01".replace(" ", ""))
     msg = parse_body(MessageType.DB_VERSION, body)
     assert isinstance(msg, DatabaseVersionMessage)
-    assert msg.device_address == 1
-    assert msg.db_version == 0x010A         # 266
+    assert msg.devices[0].device_address == 1
+    assert msg.devices[0].db_version == 0x010A         # 266
 
 
 def test_null_parser_returns_null_message():

@@ -250,6 +250,7 @@ class MilestoneClient:
         recordings       → /API/{v}/cameras/{id}/sequences
         """
         v = self._api_version
+        clean_v = v[5:] if v.startswith("rest/") else v
         _PATHS = {
             "token":            "/API/IDP/connect/token",
             "cameras":          f"/API/{v}/cameras",
@@ -258,6 +259,7 @@ class MilestoneClient:
             "recording_servers":f"/API/{v}/recordingServers",
             "webrtc_session":   f"/API/{v}/webRTC/session",
             "webrtc_ice":       f"/API/{v}/webRTC/iceCandidates",
+            "bookmarks":        f"/api/rest/{clean_v}/bookmarks",
         }
         return _PATHS.get(name, f"/API/{v}/{name}")
 

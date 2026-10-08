@@ -31,6 +31,8 @@ async def create_user(data, db: AsyncSession):
         email=data.email,
         hashed_password=hash_password(data.password),
         role_id=role_id,
+        is_mobile_user=data.is_mobile_user,
+        imei_number=data.imei_number if data.is_mobile_user else None,
     )
 
     db.add(user)
@@ -82,6 +84,9 @@ async def update_user(user_id, data, db: AsyncSession):
 
     user.username = username
     user.email = email
+    user.is_active = data.is_active
+    user.is_mobile_user = data.is_mobile_user
+    user.imei_number = data.imei_number if data.is_mobile_user else None
 
     try:
         await db.commit()

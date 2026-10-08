@@ -331,6 +331,7 @@ class SyncService:
         new_events = 0
         ingested_ids: list[int] = []
         touched: dict[str, datetime] = {}
+        new_event_objs: list[AccessEvent] = []
 
         days_ok = 0
         refused: dict[str, str] = {}
@@ -406,33 +407,33 @@ class SyncService:
                                 if fetched_b64:
                                     device_pic = fetched_b64
 
-                            self.session.add(
-                                AccessEvent(
-                                    source=SOURCE_FACECHK,
-                                    external_id=key,
-                                    occurred_at=occurred_at,
-                                    # FaceChk only publishes successful punches.
-                                    result=RESULT_GRANTED,
-                                    door_id=door.id if door else None,
-                                    door_name=door.name if door else device_name,
-                                    zone_name=zone_label(door.zone) if door else None,
-                                    device_name=device_name,
-                                    is_orphaned=door is None or not getattr(door, "is_active", True),
-                                    employee_code=emp_code,
-                                    employee_name=row.get("employee_name"),
-                                    method=_infer_method(door),
-                                    attendance_type=_attendance_type(row),
-                                    temperature=_temperature(row),
-                                    office_name=row.get("office_name"),
-                                    department_name=row.get("department_name"),
-                                    shift_name=row.get("shift_name"),
-                                    enrolled_picture_base64=enrolled_pic,
-                                    device_picture=device_pic,
-                                    device_picture_base64=device_pic,
-                                    device_picture_url=device_pic,
-                                    raw=row,
-                                )
+                            event = AccessEvent(
+                                source=SOURCE_FACECHK,
+                                external_id=key,
+                                occurred_at=occurred_at,
+                                # FaceChk only publishes successful punches.
+                                result=RESULT_GRANTED,
+                                door_id=door.id if door else None,
+                                door_name=door.name if door else device_name,
+                                zone_name=zone_label(door.zone) if door else None,
+                                device_name=device_name,
+                                is_orphaned=door is None or not getattr(door, "is_active", True),
+                                employee_code=emp_code,
+                                employee_name=row.get("employee_name"),
+                                method=_infer_method(door),
+                                attendance_type=_attendance_type(row),
+                                temperature=_temperature(row),
+                                office_name=row.get("office_name"),
+                                department_name=row.get("department_name"),
+                                shift_name=row.get("shift_name"),
+                                enrolled_picture_base64=enrolled_pic,
+                                device_picture=device_pic,
+                                device_picture_base64=device_pic,
+                                device_picture_url=device_pic,
+                                raw=row,
                             )
+                            self.session.add(event)
+                            new_event_objs.append(event)
                             seen_external_ids.add(key)
                             new_events += 1
 
@@ -481,10 +482,25 @@ class SyncService:
 
         await self.session.commit()
 
+        if new_event_objs:
+            await self._push_alerts(new_event_objs)
+
         if ingested_ids and settings.sync_mark_synced:
             await self._mark_synced(ingested_ids)
 
         return new_events
+
+    async def _push_alerts(self, events: list[AccessEvent]) -> None:
+        """Best-effort: an alert-push failure must never fail the sync cycle."""
+        from .alert_bridge import push_access_event_alert
+
+        for event in events:
+            try:
+                await push_access_event_alert(self.session, event)
+            except Exception:                               # noqa: BLE001
+                logger.exception(
+                    "access_control.sync.alert_push_failed event_id=%s", event.id
+                )
 
     # ── Intruder (unregistered face) ingestion ──────────────────────────────
     async def sync_intruders(self) -> int:
@@ -514,6 +530,7 @@ class SyncService:
         )
 
         new_events = 0
+        new_event_objs: list[AccessEvent] = []
         days_ok = 0
         refused: dict[str, str] = {}
         last_error: Optional[FaceChkError] = None
@@ -555,29 +572,29 @@ class SyncService:
                             # that as the event's user id instead of a blank "—".
                             intruder_id = row.get("intruder_id")
 
-                            self.session.add(
-                                AccessEvent(
-                                    source=SOURCE_FACECHK_INTRUDER,
-                                    external_id=key,
-                                    occurred_at=occurred_at,
-                                    # Reported as a denial: FaceChk did not recognise this
-                                    # face, so it was refused, same as any other DENIED entry.
-                                    result=RESULT_DENIED,
-                                    door_id=door.id if door else None,
-                                    door_name=door.name if door else device_name,
-                                    zone_name=zone_label(door.zone) if door else None,
-                                    device_name=device_name,
-                                    is_orphaned=door is None or not getattr(door, "is_active", True),
-                                    employee_code=str(intruder_id) if intruder_id else None,
-                                    method=_infer_method(door),
-                                    temperature=_temperature(row),
-                                    office_name=row.get("office_name"),
-                                    device_picture=device_pic,
-                                    device_picture_base64=device_pic,
-                                    device_picture_url=device_pic,
-                                    raw=row,
-                                )
+                            event = AccessEvent(
+                                source=SOURCE_FACECHK_INTRUDER,
+                                external_id=key,
+                                occurred_at=occurred_at,
+                                # Reported as a denial: FaceChk did not recognise this
+                                # face, so it was refused, same as any other DENIED entry.
+                                result=RESULT_DENIED,
+                                door_id=door.id if door else None,
+                                door_name=door.name if door else device_name,
+                                zone_name=zone_label(door.zone) if door else None,
+                                device_name=device_name,
+                                is_orphaned=door is None or not getattr(door, "is_active", True),
+                                employee_code=str(intruder_id) if intruder_id else None,
+                                method=_infer_method(door),
+                                temperature=_temperature(row),
+                                office_name=row.get("office_name"),
+                                device_picture=device_pic,
+                                device_picture_base64=device_pic,
+                                device_picture_url=device_pic,
+                                raw=row,
                             )
+                            self.session.add(event)
+                            new_event_objs.append(event)
                             seen_external_ids.add(key)
                             new_events += 1
 
@@ -594,6 +611,10 @@ class SyncService:
             raise last_error
 
         await self.session.commit()
+
+        if new_event_objs:
+            await self._push_alerts(new_event_objs)
+
         return new_events
 
     async def _door_index(self) -> dict[str, AccessDoor]:

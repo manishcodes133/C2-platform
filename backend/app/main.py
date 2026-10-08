@@ -1,28 +1,65 @@
 import asyncio
+import select
+import selectors
 import sys
 import threading
 from typing import Optional
 
-from app.modules.vms.services.sync_service import SyncService
-
-# NOTE:
-# WindowsSelectorEventLoopPolicy must be set BEFORE uvicorn creates the loop.
-# Prefer starting the server via backend/run.py (which sets this at process start).
-# This block is kept as a safety net for cases where app.main is imported first.
-#
-# Windows SelectorEventLoopPolicy is required because several libraries/services
-# in this app (radar TCP server, vehicle TCP server, signal analyzer TCP ingest,
-# PIDS TCP client, MQTT client, etc.) rely on add_reader()/add_writer(), which
-# ProactorEventLoop does NOT implement (raises NotImplementedError).
+# ── Windows SelectSelector Patch ─────────────────────────────────────────────
+# On Windows, when using SelectorEventLoop (or uvicorn --reload worker subprocesses),
+# background disconnections/reconnections (e.g. PIDS, MQTT, Decodio) or socket closures
+# can leave invalid/closed handles in the selector, causing select.select() to crash
+# with `OSError: [WinError 10038] An operation was attempted on something that is not a socket`.
+# This monkey-patch catches WinError 10038, unregisters the dead sockets, and retries cleanly.
 if sys.platform == "win32":
-    try:
-        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-    except Exception:
-        pass
+    _orig_select = selectors.SelectSelector._select
+
+    def _safe_select(self, r, w, _, timeout=None):
+        try:
+            r_res, w_res, x_res = select.select(r, w, w, timeout)
+            return r_res, w_res + x_res, []
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 10038 or getattr(exc, "errno", None) == 10038:
+                dead_r = []
+                for fd in list(r):
+                    try:
+                        select.select([fd], [], [], 0)
+                    except OSError:
+                        dead_r.append(fd)
+                        try:
+                            self.unregister(fd)
+                        except Exception:
+                            self._readers.discard(fd)
+
+                dead_w = []
+                for fd in list(w):
+                    try:
+                        select.select([], [fd], [], 0)
+                    except OSError:
+                        dead_w.append(fd)
+                        try:
+                            self.unregister(fd)
+                        except Exception:
+                            self._writers.discard(fd)
+
+                valid_r = [fd for fd in r if fd not in dead_r]
+                valid_w = [fd for fd in w if fd not in dead_w]
+                if not valid_r and not valid_w:
+                    return [], [], []
+                try:
+                    r_res, w_res, x_res = select.select(valid_r, valid_w, valid_w, timeout)
+                    return r_res, w_res + x_res, []
+                except OSError:
+                    return [], [], []
+            raise
+
+    selectors.SelectSelector._select = _safe_select
+
+
 
 
 from app.modules.vms.services.camera_service import CameraService
-from fastapi import FastAPI, HTTPException, WebSocket
+from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
 from slowapi.extension import _rate_limit_exceeded_handler
@@ -72,6 +109,7 @@ from app.routers import (
     telecom_router,
     tcp_listener_router,
     users_router,
+    alert_management_router,
 )
 from app.routers.websocket_router import router as websocket_router
 from app.routers.signal_stream_router import router as signal_stream_router
@@ -160,11 +198,23 @@ class SignalAnalyzerAccessLogFilter(logging.Filter):
 
 logging.getLogger("uvicorn.access").addFilter(SignalAnalyzerAccessLogFilter())
 
+from fastapi.responses import JSONResponse
+from app.modules.vms.adapters.factory import VMSProviderError
+
 app = FastAPI(title="C2 Platform")
 from app.modules.vms.api.media_security import router as media_security_router
 app.include_router(media_security_router)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+
+@app.exception_handler(VMSProviderError)
+async def vms_provider_error_handler(request: Request, exc: VMSProviderError):
+    return JSONResponse(
+        status_code=503,
+        content={"detail": f"VMS Provider Error: {str(exc)}"},
+    )
+
 
 # 🔥 Set app instance in mode_manager for service access
 from app.core.mode_manager import set_app_instance
@@ -195,6 +245,7 @@ app.add_middleware(
 
 app.include_router(auth_router.router)
 app.include_router(alerts_router.router)
+app.include_router(alert_management_router.router)
 app.include_router(sop_router.router)
 app.include_router(users_router.router)
 app.include_router(roles_router.router)
@@ -264,6 +315,10 @@ from app.modules.access_control.api.router import (
 )
 app.include_router(access_control_router)
 app.include_router(buildings_api_router)
+
+# INTELL-I Search — AI operations assistant (Ollama-backed)
+from app.features.intelli_search.router import router as intelli_search_router
+app.include_router(intelli_search_router)
 
 
 @app.get("/api/access-logs/{log_id}/details")
@@ -1051,9 +1106,9 @@ async def shutdown_services() -> None:
     stop_writer()
     stop_simulator_client()
     try:
-        pids_rt = get_pids_runtime()
-        if pids_rt is not None:
-            await pids_rt.stop()
+        from app.modules.pids.runtime import stop_runtime as stop_pids_runtime
+        await stop_pids_runtime()
+        print("[SHUTDOWN] PIDS runtime stopped")
     except Exception as exc:                                # noqa: BLE001
         print(f"[SHUTDOWN] PIDS runtime stop failed: {exc}")
     try:

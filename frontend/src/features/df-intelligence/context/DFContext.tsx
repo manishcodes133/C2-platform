@@ -26,9 +26,37 @@ export interface RFRecord {
   peak?: number;
   isStale?: boolean;
   timestamp?: string;
+  // Calibration fields
+  raw_doa?: number;
+  calibrated_doa?: number;
+  calibration_applied?: boolean;
+  calibration_version?: string;
+  calibration_status?: string;
+  // Quality fields
+  quality_score?: number;
+  measurement_quality?: string;
+  quality_reasons?: string[];
+  quality_version?: string;
+  quality_factors?: Record<string, string>;
+  quality?: {
+    level?: string;
+    score?: number;
+    version?: string;
+    reasons?: string[];
+    factors?: Record<string, string>;
+  };
 }
 
 export type WsStatus = "connecting" | "live" | "offline";
+
+export interface SensorAssetInfo {
+  id: string;
+  name: string;
+  status?: string;
+  latitude?: number;
+  longitude?: number;
+  altitude?: number;
+}
 
 interface DFState {
   // Raw data grouped by system_id, capped at 200 per system
@@ -38,6 +66,8 @@ interface DFState {
   // Which systems are selected (empty = show all)
   selectedSystems: string[];
   wsStatus: WsStatus;
+  // Sensor asset info from backend
+  sensors: SensorAssetInfo[];
   // Actions
   toggleSystem: (id: string) => void;
   selectSystem: (id: string | null) => void;
@@ -72,6 +102,7 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
   const [systemIds, setSystemIds] = useState<string[]>([]);
   const [selectedSystems, setSelectedSystems] = useState<string[]>([]);
   const [wsStatus, setWsStatus] = useState<WsStatus>("connecting");
+  const [sensors, setSensors] = useState<SensorAssetInfo[]>([]);
   const [frequencyFilter, setFrequencyFilter] = useState<[number, number]>([10, 60000]);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -109,6 +140,7 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
 
         const newMap: Record<string, string> = {};
         const canonicalNames: string[] = [];
+        const sensorInfos: SensorAssetInfo[] = [];
 
         dfAssets.forEach((asset) => {
           const canonical = asset.name || asset.signal_source || asset.id;
@@ -118,6 +150,15 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
           if (asset.id) newMap[asset.id] = canonical;
           if (asset.name) newMap[asset.name] = canonical;
           if (asset.signal_source) newMap[asset.signal_source] = canonical;
+
+          sensorInfos.push({
+            id: asset.id,
+            name: canonical,
+            status: (asset as Record<string, any>).status,
+            latitude: (asset as Record<string, any>).latitude,
+            longitude: (asset as Record<string, any>).longitude,
+            altitude: (asset as Record<string, any>).altitude,
+          });
 
           const prof = profileByAssetId.get(asset.id);
           if (prof?.network_node_id) {
@@ -139,6 +180,7 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
         });
 
         systemNameMapRef.current = { ...systemNameMapRef.current, ...newMap };
+        setSensors(sensorInfos);
 
         if (canonicalNames.length > 0) {
           setSystemIds((prev) => {
@@ -278,11 +320,15 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
           let parsed: any;
           try { parsed = JSON.parse(line); } catch { return; }
 
-          // Support wrapped format: { data: {...} } or flat format
+          // Support wrapped format: { type: "df_reading", data: {...} } or flat format
           const det = parsed.data ?? parsed;
 
-          // Skip non-RF messages (e.g. tcp_alert type)
-          if (det.type && det.type !== "rf" && !det.system_id && !det.source_node) return;
+          // Skip keepalive / heartbeat frames
+          if (parsed.type === "ping" || parsed.type === "pong" || parsed.type === "connected") return;
+          // Skip anti-drone demo rf_update frames (they carry signals[], not DF data)
+          if (parsed.type === "rf_update") return;
+          // Skip any message with no identifiable DF source
+          if (!det.system_id && !det.source_node && !det.network_node_id) return;
 
           // ── Safe extraction with canonical asset name mapping ──────────
           const rawSid = String(det.system_id ?? det.source_node ?? "UNKNOWN");
@@ -302,8 +348,12 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
             systemNameMapRef.current[sid] = sid;
           }
 
-          const freq = Number(det.freq ?? det.frequency_hz ?? NaN);
-          const power = Number(det.power ?? det.power_dbm ?? NaN);
+          // freq: GNU Radio sends Hz (e.g. 136000000.0), convert to MHz if > 100000
+          const rawFreq = Number(det.freq ?? det.frequency_hz ?? NaN);
+          const freq = !isNaN(rawFreq) && rawFreq > 100000 ? rawFreq / 1e6 : rawFreq;
+          // power: GNU Radio often sends null — treat null/missing as 0 (not required)
+          const powerRaw = det.power ?? det.power_dbm;
+          const power = (powerRaw !== null && powerRaw !== undefined) ? Number(powerRaw) : 0;
           const snr = Number(det.snr ?? 0);
           const lat = Number(det.lat ?? det.latitude ?? 0);
           const lon = Number(det.lon ?? det.longitude ?? 0);
@@ -311,14 +361,16 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
           const doaRaw = det.DOA ?? det.doa ?? det.doa_azimuth_deg ?? det.doa_deg;
           const doa = (doaRaw !== undefined && doaRaw !== null) ? Number(doaRaw) : NaN;
 
-          const bw = det.bw !== undefined ? Number(det.bw) : undefined;
+          // bw: also convert Hz → MHz if > 100000
+          const rawBw = det.bw !== undefined ? Number(det.bw) : undefined;
+          const bw = rawBw !== undefined ? (!isNaN(rawBw) && rawBw > 100000 ? rawBw / 1e6 : rawBw) : undefined;
           const duration = det.duration !== undefined ? Number(det.duration) : undefined;
           const doa_avg = det.doa_avg !== undefined ? Number(det.doa_avg) : undefined;
           const doa_std = det.doa_std !== undefined ? Number(det.doa_std) : undefined;
           const peak = det.peak !== undefined ? Number(det.peak) : undefined;
 
-          // ── Validation — skip records missing signal data ──────────
-          if (isNaN(freq) || isNaN(power)) {
+          // ── Validation — only require a valid frequency ────────────
+          if (isNaN(freq)) {
             return;
           }
 
@@ -465,7 +517,7 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
   }, [latestBySystem, frequencyFilter]);
 
   const value: DFState = {
-    rfData, systemIds, selectedSystems, wsStatus,
+    rfData, systemIds, selectedSystems, wsStatus, sensors,
     toggleSystem, selectSystem, selectAll, clearSelection,
     filteredRecords, latestBySystem, allLatestBySystem,
     frequencyFilter, setFrequencyFilter,
@@ -489,6 +541,7 @@ export function useDFContextSafe(): DFState {
       systemIds: [],
       selectedSystems: [],
       wsStatus: "offline",
+      sensors: [],
       toggleSystem: () => { },
       selectSystem: () => { },
       selectAll: () => { },

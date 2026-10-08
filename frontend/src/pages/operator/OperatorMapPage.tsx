@@ -252,13 +252,15 @@ export default function OperatorMapPage() {
 
   // ✅ WebSocket refs
   const rfWsRef = useRef<WebSocket | null>(null);
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const assetsWsRef = useRef<WebSocket | null>(null);
-  const assetsReconnectRef = useRef<NodeJS.Timeout | null>(null);
+const assetsWsRef = useRef<WebSocket | null>(null);
 
-  const alertsWsRef = useRef<WebSocket | null>(null);
-  const alertsReconnectRef = useRef<NodeJS.Timeout | null>(null);
+const assetsReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+const alertsWsRef = useRef<WebSocket | null>(null);
+
+const alertsReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [assets, setAssets] = useState<AssetRecord[]>([]);
   const [vehicleAssets, setVehicleAssets] = useState<AssetRecord[]>([]);
@@ -602,7 +604,7 @@ export default function OperatorMapPage() {
         tcpStatusRes,
         nodeHealthRes,
       ] = await Promise.all([
-        getAssets(),
+        getAssets({ excludeUnselectedCameras: true }),
         getJammerProfiles().catch((requestError) => {
           if ((requestError as any)?.response?.status === 401) {
             return Promise.reject(requestError);

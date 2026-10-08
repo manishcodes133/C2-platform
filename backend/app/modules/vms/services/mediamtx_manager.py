@@ -41,6 +41,18 @@ class StreamPath:
     bytes_received: int = 0
 
 
+def sanitize_stream_url(url: Optional[str]) -> str:
+    """Mask credentials in RTSP/HTTP URL for safe logging."""
+    if not url:
+        return ""
+    import re
+    if ":" in url and "@" in url:
+        return re.sub(r":([^:@/]+)@", r":***@", url)
+    elif "@" in url:
+        return re.sub(r"://([^@/]+)@", r"://***@", url)
+    return url
+
+
 class MediaMTXError(Exception):
     """MediaMTX operation error."""
     pass
@@ -143,23 +155,23 @@ class MediaMTXManager:
                 json=path_config,
             )
             
-            
+            logger.info("MediaMTX add_path response: name=%s status_code=%s", name, response.status_code)
             if response.status_code in (200, 201):
                 logger.info("MediaMTX path added: %s", name)
                 return True
             elif response.status_code == 400 and "already exists" in response.text.lower():
                 # Path already exists, try to update
-                logger.debug(f"MediaMTX path already exists: {name}")
+                logger.debug("MediaMTX path already exists, updating: %s", name)
                 return await self.update_path(name, source)
             else:
-                logger.error(f"Failed to add MediaMTX path: {response.status_code} - {response.text}")
+                logger.error("Failed to add MediaMTX path: %s - %s", response.status_code, response.text)
                 return False
                 
         except httpx.ConnectError as e:
-            logger.error(f"MediaMTX connection error: {e}")
+            logger.error("MediaMTX connection error: %s", e)
             return False
         except Exception as e:
-            logger.error(f"MediaMTX add_path error: {e}")
+            logger.exception("MediaMTX add_path error for path %s: %s", name, e)
             return False
     
     async def update_path(self, name: str, source: str) -> bool:
@@ -183,20 +195,22 @@ class MediaMTXManager:
                 "source": source,
             }
             
+            logger.info("Updating MediaMTX path: name=%s source=%s", name, sanitize_stream_url(source))
             response = await client.patch(
                 f"/v3/config/paths/patch/{name}",
                 json=path_config,
             )
             
+            logger.info("MediaMTX update_path response: name=%s status_code=%s", name, response.status_code)
             if response.status_code == 200:
-                logger.info(f"MediaMTX path updated: {name}")
+                logger.info("MediaMTX path updated successfully: %s", name)
                 return True
             else:
-                logger.error(f"Failed to update MediaMTX path: {response.status_code}")
+                logger.error("Failed to update MediaMTX path: %s - %s", response.status_code, response.text)
                 return False
                 
         except Exception as e:
-            logger.error(f"MediaMTX update_path error: {e}")
+            logger.exception("MediaMTX update_path error for path %s: %s", name, e)
             return False
     
     async def remove_path(self, name: str) -> bool:
@@ -446,24 +460,50 @@ class MediaMTXManager:
             stream_url = stream_url.replace("rtsptcp://", "rtsp://")
             stream_url = stream_url.replace("rtspstcp://", "rtsp://")
 
-            # Inject RTSP credentials: the i2V RTSP proxy at port 554 requires
-            # admin:admin for all cameras (confirmed by user via VLC testing).
-            # if "://" in stream_url and "@" not in stream_url:
-            #     stream_url = stream_url.replace("://", "://admin:admin@", 1)
+            # Determine provider scope (i2V proxy vs Milestone / other providers)
+            provider = (camera.get("provider") or camera.get("vms_provider") or "").lower()
+            is_i2v = (provider == "i2v") if provider else True
+
+            if is_i2v:
+                # i2V RTSP proxy requires admin:admin for all cameras.
+                if "://" in stream_url:
+                    if "@" in stream_url:
+                        import re
+                        stream_url = re.sub(r"://[^@]+@", "://admin:admin@", stream_url, count=1)
+                    else:
+                        stream_url = stream_url.replace("://", "://admin:admin@", 1)
+            else:
+                # For non-i2V providers (e.g. Milestone), preserve existing credentials or inject config credentials if absent
+                if "://" in stream_url and "@" not in stream_url:
+                    user = camera.get("resource_username") or camera.get("username")
+                    pwd = camera.get("resource_password") or camera.get("password")
+                    if user and pwd:
+                        auth_str = f"{user}:{pwd}"
+                        stream_url = stream_url.replace("://", f"://{auth_str}@", 1)
+                    elif user:
+                        auth_str = f"{user}"
+                        stream_url = stream_url.replace("://", f"://{auth_str}@", 1)
 
             path_name = f"camera_{camera_id}"
+            print(f"Registering MediaMTX path: path={path_name} ,,, stream_url={sanitize_stream_url(stream_url)}")
 
-            print(
-                f"Registering MediaMTX path: path={path_name} ,,, stream_url={stream_url}"
-                # stream_url.split("@")[-1] if "@" in stream_url else stream_url,
+            logger.info(
+                "MediaMTX registration attempt: camera_id=%s path=%s source=%s (provider=%s)",
+                camera_id, path_name, sanitize_stream_url(stream_url), provider or "i2v",
             )
 
-            success = await self.add_path(path_name, stream_url)
+            try:
+                success = await self.add_path(path_name, stream_url)
+            except Exception as exc:
+                logger.exception("MediaMTX registration exception for camera_id=%s path=%s: %s", camera_id, path_name, exc)
+                success = False
 
             if success:
                 stats["registered"] += 1
+                logger.info("MediaMTX registration result: camera_id=%s path=%s success=True", camera_id, path_name)
             else:
                 stats["failed"] += 1
+                logger.warning("MediaMTX registration result: camera_id=%s path=%s success=False", camera_id, path_name)
 
         logger.info(
             "MediaMTX registration complete: registered=%d failed=%d skipped=%d",
@@ -489,6 +529,40 @@ class MediaMTXManager:
                 removed += 1
         
         return removed
+
+    async def reconcile_paths(self, active_path_names: set[str]) -> dict:
+        """
+        Remove any existing MediaMTX camera paths that are not in the active set.
+        
+        Args:
+            active_path_names: Set of path names that should exist (e.g., {"camera_<id1>", ...})
+            
+        Returns:
+            Dict of { "existing": int, "kept": int, "removed": int }
+        """
+        if not self.enabled:
+            return {"existing": 0, "kept": 0, "removed": 0}
+
+        existing_paths = await self.list_paths()
+        existing_camera_paths = [
+            p.name for p in existing_paths
+            if p.name.startswith("camera_")
+        ]
+
+        removed = 0
+        kept = 0
+        for path_name in existing_camera_paths:
+            if path_name not in active_path_names:
+                if await self.remove_path(path_name):
+                    removed += 1
+            else:
+                kept += 1
+
+        return {
+            "existing": len(existing_camera_paths),
+            "kept": kept,
+            "removed": removed,
+        }
 
 
 # Singleton instance

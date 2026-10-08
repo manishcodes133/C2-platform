@@ -53,13 +53,6 @@ export default function ZoneRenderer({ config, debugOptions, highlightedPathId }
     <>
       {zones.map((zone) => {
         const baseColor = getZoneColor(zone.zone_number);
-        
-        // Debug logging for zone processing
-        console.log(`\n[ZONE RENDER]`);
-        console.log(`Zone ${zone.zone_number}`);
-        console.log(`Paths: ${zone.paths.length}`);
-        console.log(`Colour: ${baseColor}`);
-
         const sortedPaths = [...zone.paths].sort((a, b) => a.sequence_no - b.sequence_no);
         
         const pathElements = sortedPaths.map((path) => {
@@ -98,6 +91,9 @@ export default function ZoneRenderer({ config, debugOptions, highlightedPathId }
             <Polyline
               key={path.id}
               positions={positions}
+              color={baseColor}
+              weight={weight}
+              opacity={opacity}
               pathOptions={{
                 color: baseColor,
                 weight,

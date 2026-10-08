@@ -80,21 +80,30 @@ export function mapVehicleToAsset(v: VehicleRecord): AssetRecord {
     ? Date.now() - new Date(v.updated_at).getTime() > STALE_MS
     : !v.online;
 
-  return {
-    id: v.asset_id,
-    name: v.name,
-    type: v.type,
-    // ACTIVE = full opacity on map; INACTIVE = 45% opacity (faded)
-    status: isStale ? "INACTIVE" : "ACTIVE",
+return {
+  id: v.asset_id,
+  name: v.name,
+  type: v.type,
+
+  // ACTIVE = full opacity on map; INACTIVE = 45% opacity (faded)
+  status: isStale ? "INACTIVE" : "ACTIVE",
+
+  location: {
     latitude: v.lat,
     longitude: v.lon,
-    bearing_deg: v.heading_deg ?? null,
-    height_m: null,
-    range_m: null,
-    fov_deg: null,
-    df_radius_m: null,
-    created_at: v.last_seen ?? null,
-  };
+  },
+
+  // Keep these existing fields because other code may use them
+  latitude: v.lat,
+  longitude: v.lon,
+
+  bearing_deg: v.heading_deg ?? null,
+  height_m: null,
+  range_m: null,
+  fov_deg: null,
+  df_radius_m: null,
+  created_at: v.last_seen ?? null,
+};
 }
 
 // ─── Smooth interpolation hook ────────────────────────────────────────────────

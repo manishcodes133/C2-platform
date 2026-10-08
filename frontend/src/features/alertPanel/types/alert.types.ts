@@ -21,4 +21,13 @@ export type Alert = {
   alertType?: string;
   cameraId?: string;
   providerCameraId?: string;
+  other?: Record<string, any>;
+  
+  assigned_user?: {
+    id: string;
+    username: string;
+    email: string;
+    is_active: boolean;
+  } | null;
+  
 };

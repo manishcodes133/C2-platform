@@ -2,11 +2,11 @@ import uuid
 from fastapi import HTTPException, status
 from app.schemas import AssetCreate, AssetUpdate
 
-from sqlalchemy import select, func, delete, case
+from sqlalchemy import select, func, delete, case, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from geoalchemy2.elements import WKTElement
 from geoalchemy2 import Geometry
-from app.models import Asset, DirectionFinderProfile, JammerProfile
+from app.models import Asset, DirectionFinderProfile, JammerProfile, VMSCamera
 from sqlalchemy import select, func
 from app.models import Asset
 
@@ -196,7 +196,8 @@ async def delete_asset(asset_id: uuid.UUID, db: AsyncSession):
         )
     )
     await db.execute(delete(JammerProfile).where(JammerProfile.asset_id == asset_id))
-    await db.delete(asset)
+    # await db.delete(asset)
+    await db.execute(delete(Asset).where(Asset.id == asset_id))
     await db.commit()
 
     # Invalidate DF resolver cache for deleted asset
@@ -208,8 +209,17 @@ async def delete_asset(asset_id: uuid.UUID, db: AsyncSession):
         await sync_decodio_config_from_asset(db, asset=None)
 
 
-async def list_assets(db: AsyncSession):
-    result = await db.execute(_asset_projection())
+async def list_assets(db: AsyncSession, exclude_unselected_cameras: bool = False):
+    query = _asset_projection()
+    if exclude_unselected_cameras:
+        # Operator-facing views (tactical map) must hide camera-type assets whose
+        # linked VMSCamera has been deselected by admin — same as the VMS module's
+        # own Live View / alerts filtering. Admin asset management still sees all
+        # assets by leaving exclude_unselected_cameras=False (the default).
+        query = query.outerjoin(VMSCamera, VMSCamera.asset_id == Asset.id).where(
+            or_(Asset.type != "CAMERA", VMSCamera.is_selected.is_(True))
+        )
+    result = await db.execute(query)
     return result.all()
 
 async def get_asset_count(db):

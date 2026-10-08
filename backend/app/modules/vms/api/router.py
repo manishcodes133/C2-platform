@@ -31,6 +31,7 @@ from fastapi import (
     Depends,
     HTTPException,
     Query,
+    Request,
     Response,
     WebSocket,
     WebSocketDisconnect,
@@ -47,6 +48,9 @@ from app.database import get_db
 from ..adapters import VMSProviderError
 from app.deps import get_current_user_claims
 from ..schemas import (
+    BookmarkCreateRequest,
+    BookmarkUpdateRequest,
+    BookmarkResponse,
     CameraCatalogCountsResponse,
     CameraCatalogResponse,
     CameraSelectionBulkRequest,
@@ -70,6 +74,7 @@ from ..services import (
     CameraService,
     EventService,
     IncidentService,
+    SyncService,
     VMSConfigurationService,
     VMSService,
     get_mediamtx_manager,
@@ -145,6 +150,8 @@ def _parse_camera_uuid(camera_id: str) -> UUID:
 async def list_cameras(
     status: Optional[str] = Query(default=None),
     group_id: Optional[str] = Query(default=None),
+    config_id: Optional[UUID] = Query(default=None, description="VMS Configuration ID"),
+    provider: Optional[str] = Query(default=None, description="Provider name"),
     cameras_service: CameraService = Depends(get_camera_service_dep),
     claims: dict = Depends(get_current_user_claims),
 ):
@@ -157,6 +164,8 @@ async def list_cameras(
     cameras = await cameras_service.get_cameras(
         group_id=group_uuid,
         status=status,
+        provider=provider,
+        config_id=config_id,
         is_selected=True,
     )
     logger.info("Returned %d managed cameras from database", len(cameras))
@@ -400,7 +409,7 @@ async def get_live_stream(
     try:
         return await service.get_live_stream(camera_id)
     except VMSProviderError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
+        _raise_provider_unavailable(exc)
 
 
 @router.get("/cameras/{camera_id}/stream")
@@ -481,7 +490,6 @@ async def milestone_patch_webrtc_answer(
     """
     Forward the browser's SDP answer to the Milestone API Gateway.
 
-    This endpoint is ONLY used when the active provider is Milestone.
     It is a transparent proxy: FastAPI passes the answer SDP to
     Milestone and returns the response — media packets never pass
     through this server.
@@ -490,7 +498,7 @@ async def milestone_patch_webrtc_answer(
     from ..adapters.milestone_client import MilestoneClientError
 
     try:
-        provider = await service.get_active_provider()
+        provider, _, _ = await service.get_provider_and_camera(camera_id)
     except VMSProviderError as exc:
         _raise_provider_unavailable(exc)
 
@@ -529,7 +537,7 @@ async def milestone_post_ice_candidates(
     from ..adapters.milestone_client import MilestoneClientError
 
     try:
-        provider = await service.get_active_provider()
+        provider, _, _ = await service.get_provider_and_camera(camera_id)
     except VMSProviderError as exc:
         _raise_provider_unavailable(exc)
 
@@ -567,7 +575,7 @@ async def milestone_get_ice_candidates(
     from ..adapters.milestone_client import MilestoneClientError
 
     try:
-        provider = await service.get_active_provider()
+        provider, _, _ = await service.get_provider_and_camera(camera_id)
     except VMSProviderError as exc:
         _raise_provider_unavailable(exc)
 
@@ -632,7 +640,7 @@ async def get_snapshot(
         return Response(
             content=image_bytes,
             media_type="image/jpeg",
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            headers={"Content-Disposition": f'inline; filename="{filename}"'},
         )
 
     return {
@@ -670,6 +678,7 @@ async def get_playback_url(
     camera_id: str,
     start: str = Query(..., description="ISO 8601 start time"),
     end: str = Query(..., description="ISO 8601 end time"),
+    speed: Optional[float] = Query(1.0, description="Playback speed multiplier"),
     service: VMSService = Depends(get_vms_service_dep),
 ):
     """Playback URL for a time range.
@@ -680,19 +689,39 @@ async def get_playback_url(
     and returns a backend proxy URL that authenticates on behalf of the browser.
     """
     try:
-        start_dt = datetime.fromisoformat(start)
-        end_dt = datetime.fromisoformat(end)
+        # ISO8601 parsing helper for 'Z'
+        start_clean = start.replace("Z", "+00:00") if start.endswith("Z") else start
+        end_clean = end.replace("Z", "+00:00") if end.endswith("Z") else end
+        start_dt = datetime.fromisoformat(start_clean)
+        end_dt = datetime.fromisoformat(end_clean)
         
         logger.info(
-            "[PLAYBACK][Router] Incoming request: camera=%s, start=%s, end=%s",
-            camera_id, start, end,
+            "[PLAYBACK][Router] Incoming request: camera=%s, start=%s, end=%s, speed=%s",
+            camera_id, start, end, speed,
         )
         
-        result = await service.get_playback_url(camera_id, start_dt, end_dt)
+        result = await service.get_playback_url(camera_id, start_dt, end_dt, speed=speed or 1.0)
         
         logger.info("[PLAYBACK][Router] Service returned result")
         
-        # result is a dict with playback_url and optional session metadata
+        # If the active provider returned a WebRTC session descriptor (Milestone),
+        # return the signalling parameters directly to the frontend.
+        if isinstance(result, dict) and (result.get("protocol") == "WebRTC" or result.get("offer_sdp")):
+            logger.info("[PLAYBACK][Router] Returning WebRTC playback session descriptor")
+            return {
+                "camera_id": camera_id,
+                "provider": result.get("provider", "milestone"),
+                "session_id": result.get("session_id"),
+                "offer_sdp": result.get("offer_sdp"),
+                "ice_servers": result.get("ice_servers", []),
+                "protocol": "WebRTC",
+                "playback_url": "",
+                "start": start,
+                "end": end,
+                "playback_time": result.get("playback_time") or start,
+            }
+
+        # result is a dict with playback_url and optional session metadata (i2V)
         playback_url = ""
         session_id = None
         seek_time_seconds = None
@@ -752,6 +781,7 @@ async def get_playback_url(
 
 @router.get("/playback-stream")
 async def playback_stream_proxy(
+    request: Request,
     url: str = Query(..., description="Original i2V recording URL (may contain credentials)"),
 ):
     """Proxy for i2V recording playback streams.
@@ -769,10 +799,12 @@ async def playback_stream_proxy(
     logger.info("[PLAYBACK-PROXY] Streaming: %s", url.split("@")[-1] if "@" in url else url)
 
     try:
-        # Use streaming to avoid buffering large .ts files in memory.
-        # httpx handles basic auth from credentials embedded in the URL.
+        req_headers = {}
+        if "range" in request.headers:
+            req_headers["Range"] = request.headers["range"]
+
         client = httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=10.0), follow_redirects=True)
-        req = client.build_request("GET", url)
+        req = client.build_request("GET", url, headers=req_headers)
         response = await client.send(req, stream=True)
 
         if response.status_code not in (200, 206):
@@ -828,6 +860,66 @@ async def playback_stream_proxy(
     except Exception as e:
         logger.error("[PLAYBACK-PROXY] Unexpected error: %s", e)
         raise HTTPException(status_code=500, detail="Proxy error")
+
+
+@router.get("/image-proxy")
+async def image_proxy(
+    request: Request,
+    url: str = Query(..., description="Original snapshot or evidence image URL"),
+):
+    """Proxy for camera snapshots and alert evidence images.
+
+    Translates stale IPs (e.g. 192.168.1.17, 127.0.0.1, localhost) to the active
+    VMS / MQTT host (settings.MQTT_BROKER_HOST / 192.168.1.19) and streams the image
+    to the frontend without CORS or Mixed-Content issues.
+    """
+    if not url:
+        raise HTTPException(status_code=400, detail="Missing url parameter")
+
+    from app.config import settings
+    active_host = settings.MQTT_BROKER_HOST or "192.168.1.19"
+
+    target_url = url.strip()
+
+    # Handle relative paths like /CSnap/...
+    if target_url.startswith("/"):
+        target_url = f"http://{active_host}:8732{target_url}"
+    else:
+        # Replace stale/internal hostnames
+        for old_host in ("192.168.1.17", "127.0.0.1", "localhost", "0.0.0.0"):
+            if f"://{old_host}" in target_url:
+                target_url = target_url.replace(f"://{old_host}", f"://{active_host}")
+
+    logger.debug("[IMAGE-PROXY] Fetching: %s (original: %s)", target_url, url)
+
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=5.0), verify=False) as client:
+            resp = await client.get(target_url)
+            if resp.status_code != 200:
+                logger.warning("[IMAGE-PROXY] Upstream returned %d for %s", resp.status_code, target_url)
+                raise HTTPException(status_code=resp.status_code, detail="Image not found on upstream server")
+
+            content_type = resp.headers.get("content-type", "image/jpeg")
+            return Response(
+                content=resp.content,
+                media_type=content_type,
+                headers={
+                    "Cache-Control": "public, max-age=86400",
+                    "Access-Control-Allow-Origin": "*",
+                },
+            )
+    except httpx.ConnectError as e:
+        logger.error("[IMAGE-PROXY] Connection failed for %s: %s", target_url, e)
+        raise HTTPException(status_code=502, detail="Cannot reach image server")
+    except httpx.TimeoutException:
+        logger.error("[IMAGE-PROXY] Timeout fetching %s", target_url)
+        raise HTTPException(status_code=504, detail="Image server timeout")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("[IMAGE-PROXY] Unexpected error: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Image proxy error")
+
 
 
 # @router.post("/exports")
@@ -893,6 +985,11 @@ async def create_export(
     try:
         result = await service.export_recording(cameraId, start_dt, end_dt, fileFormat)
         logger.info("[EXPORT][Router] Export completed | Result: %r", result)
+        if isinstance(result, dict) and result.get("export_url"):
+            raw_url = result["export_url"]
+            from urllib.parse import quote
+            result["export_url"] = f"/api/vms/download?url={quote(raw_url, safe='')}"
+            result["raw_export_url"] = raw_url
         return result
     except VMSProviderError as exc:
         logger.error("[EXPORT][Router] Provider error: %s", exc)
@@ -1021,6 +1118,104 @@ async def cancel_export(
 
 
 # ═════════════════════════════════════════════════════════════════════════════
+# Bookmarks (Milestone XProtect)
+# ═════════════════════════════════════════════════════════════════════════════
+
+
+@router.get("/bookmarks", response_model=list[BookmarkResponse])
+async def get_bookmarks(
+    hours: int = Query(default=24, ge=1, le=8760, description="Hours to look back"),
+    camera_id: Optional[str] = Query(default=None, description="Optional C2 camera UUID to filter by"),
+    service: VMSService = Depends(get_vms_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """List or search bookmarks within the specified time range."""
+    try:
+        return await service.get_bookmarks(hours=hours, camera_id=camera_id)
+    except NotImplementedError:
+        raise HTTPException(
+            status_code=501,
+            detail="Bookmarks are only supported on Milestone VMS.",
+        )
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
+
+
+@router.post("/bookmarks", response_model=BookmarkResponse)
+async def create_bookmark(
+    payload: BookmarkCreateRequest,
+    service: VMSService = Depends(get_vms_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """Create a new bookmark in Milestone XProtect."""
+    try:
+        username = claims.get("username") or claims.get("sub")
+        return await service.create_bookmark(
+            camera_id=payload.camera_id,
+            header=payload.header,
+            description=payload.description,
+            time_begin=payload.time_begin,
+            time_end=payload.time_end,
+            time_triggered=payload.time_triggered,
+            user=username,
+        )
+    except NotImplementedError:
+        raise HTTPException(
+            status_code=501,
+            detail="Bookmarks are only supported on Milestone VMS.",
+        )
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
+
+
+@router.put("/bookmarks/{bookmark_id}", response_model=BookmarkResponse)
+async def update_bookmark(
+    bookmark_id: str,
+    payload: BookmarkUpdateRequest,
+    service: VMSService = Depends(get_vms_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """Update an existing bookmark in Milestone XProtect."""
+    try:
+        return await service.update_bookmark(
+            bookmark_id=bookmark_id,
+            camera_id=payload.camera_id,
+            header=payload.header,
+            description=payload.description,
+            time_begin=payload.time_begin,
+            time_end=payload.time_end,
+            time_triggered=payload.time_triggered,
+        )
+    except NotImplementedError:
+        raise HTTPException(
+            status_code=501,
+            detail="Bookmarks are only supported on Milestone VMS.",
+        )
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
+
+
+@router.delete("/bookmarks/{bookmark_id}")
+async def delete_bookmark(
+    bookmark_id: str,
+    service: VMSService = Depends(get_vms_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """Delete a bookmark from Milestone XProtect."""
+    try:
+        await service.delete_bookmark(bookmark_id=bookmark_id)
+        return {"ok": True, "id": bookmark_id}
+    except NotImplementedError:
+        raise HTTPException(
+            status_code=501,
+            detail="Bookmarks are only supported on Milestone VMS.",
+        )
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
+
+
+
+# ═════════════════════════════════════════════════════════════════════════════
 # PTZ
 # ═════════════════════════════════════════════════════════════════════════════
 
@@ -1134,11 +1329,12 @@ async def list_events(
     event_type: Optional[str] = Query(default=None),
     severity: Optional[str] = Query(default=None),
     acknowledged: Optional[bool] = Query(default=None),
+    config_id: Optional[UUID] = Query(default=None, description="Filter by VMS Configuration ID"),
     service: VMSService = Depends(get_vms_service_dep),
 ):
     """Recent VMS events with optional filters."""
     try:
-        events = await service.get_events(limit)
+        events = await service.get_events(limit, config_id=config_id)
     except VMSProviderError as exc:
         _raise_provider_unavailable(exc)
     if camera_id:
@@ -1150,6 +1346,20 @@ async def list_events(
     if acknowledged is not None:
         events = [e for e in events if e.get("acknowledged") == acknowledged]
     return events
+
+
+@router.post("/events/sync")
+async def sync_events(
+    config_id: Optional[UUID] = Query(default=None, description="Optional VMS Configuration ID"),
+    limit: int = Query(default=50, le=200),
+    service: VMSService = Depends(get_vms_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """Poll and ingest fresh events/alarms from external VMS providers into the unified alert store."""
+    try:
+        return await service.sync_events_from_provider(config_id=config_id, limit=limit)
+    except VMSProviderError as exc:
+        _raise_provider_unavailable(exc)
 
 
 @router.post("/events/{event_id}/acknowledge")
@@ -1177,7 +1387,7 @@ async def generate_event(
     message: Optional[str] = Query(default=None),
     service: VMSService = Depends(get_vms_service_dep),
 ):
-    """Generate a custom event."""
+    """Generate or ingest a custom event into the unified alert system."""
     try:
         return await service.generate_event(
             camera_id=camera_id,
@@ -1187,7 +1397,6 @@ async def generate_event(
             message=message,
         )
     except VMSProviderError as exc:
-        # 501 is the appropriate response if the provider can't generate events.
         raise HTTPException(status_code=501, detail=str(exc))
 
 
@@ -1453,111 +1662,73 @@ async def reset_provider_cache(
 @router.post("/sync")
 async def sync_cameras(
     config_id: Optional[UUID] = Query(default=None, description="VMS Configuration ID to sync"),
-    service: VMSService = Depends(get_vms_service_dep),
-    cameras_service: CameraService = Depends(get_camera_service_dep),
+    db: AsyncSession = Depends(get_db),
     claims: dict = Depends(get_current_user_claims),
 ):
-    """Sync cameras from the active (or specified) VMS provider to the local database.
+    """Sync cameras from the specified (or all enabled) VMS configurations to the local database / Redis catalog.
 
     Flow:
-        1. Fetch cameras from provider (i2V GetAllCameraBasicInfo with fallback)
-        2. Insert new / update changed / mark removed cameras as inactive
-        3. Register streams with MediaMTX
-        4. Update last sync timestamp on configuration
-
-    Returns sync statistics.
+        1. If config_id is provided, sync that configuration.
+        2. If config_id is None, sync all enabled configurations (e.g. i2V and Milestone).
+        3. Provider cameras are stored in Redis catalog.
+        4. Existing selected cameras in DB are updated (unselected cameras are NOT auto-created in DB).
+        5. Selected cameras are reconciled with MediaMTX.
+        6. Sync timestamps are recorded.
     """
     # _require_admin(claims)
     started_at = time.perf_counter()
+    user_id = claims.get("sub") if isinstance(claims, dict) else None
+    logger.info("POST /api/vms/sync received: config_id_scope=%s user=%s", config_id, user_id)
 
-    try:
-        if config_id:
-            config = await service._load_config(config_id)
-            if config is None:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"VMS configuration not found: {config_id}",
-                )
-            provider = await service.get_provider_for(config_id)
-        else:
-            config = await service.get_active_configuration()
-            if config is None:
-                raise HTTPException(
-                    status_code=400,
-                    detail="No active VMS configuration. Configure one in Admin → Assets → VMS.",
-                )
-            provider = await service.get_active_provider()
-    except VMSProviderError as exc:
-        _raise_provider_unavailable(exc)
+    sync_service = SyncService(db)
+    stats = await sync_service.sync_cameras(config_id=config_id)
 
-    provider_name = config.provider
+    if stats.get("status") == "no_configuration":
+        raise HTTPException(
+            status_code=400 if config_id is None else 404,
+            detail="No enabled VMS configuration found." if config_id is None else f"VMS configuration not found or disabled: {config_id}",
+        )
 
-    logger.info(
-        "Sync started: provider=%s host=%s protocol=%s api_port=%s",
-        provider_name, config.host, config.protocol, config.api_port,
-    )
+    if "error" in stats and stats.get("configs_synced", 0) == 0:
+        raise HTTPException(
+            status_code=503,
+            detail=f"VMS Sync failed: {stats['error']}",
+        )
 
-    # Step 1: Discover cameras from provider
-    provider_cameras = await provider.get_cameras_with_details()
-    logger.info("provider_camera_count=%d", len(provider_cameras))
-
-    if not provider_cameras:
-        return {
-            "status": "warning",
-            "message": "Provider returned no cameras",
-            "provider": provider_name,
-            "created": 0,
-            "updated": 0,
-            "inactive": 0,
-            "failed": 0,
-            "managed_camera_count": 0,
-            "media_mtx_paths_expected": 0,
-            "media_mtx_paths_created": 0,
-            "media_mtx_paths_removed": 0,
-            "media_mtx_registration_failures": 0,
-            "sync_duration_ms": int((time.perf_counter() - started_at) * 1000),
-        }
-
-    # Step 2: Persist to database
-    db_stats = await cameras_service.sync_from_provider(
-        provider_name=provider_name,
-        provider_cameras=provider_cameras,
-        config_id=config.id,
-    )
-
-    # Step 3: Reconcile MediaMTX from managed-camera DB state.
-    stream_stats = await cameras_service.reconcile_mediamtx()
-
-    # Step 4: Record sync timestamp
-    await service.record_successful_sync(camera_count=len(provider_cameras), config_id=config.id)
+    duration_ms = int((time.perf_counter() - started_at) * 1000)
+    catalog_info = stats.get("catalog", {})
+    managed_info = stats.get("managed", {})
+    stream_info = stats.get("streams", {})
 
     logger.info(
-        "Sync complete: created=%d updated=%d inactive=%d failed=%d managed=%d expected_paths=%d created_paths=%d removed_paths=%d failures=%d sync_duration_ms=%d",
-        db_stats.get("created", 0),
-        db_stats.get("updated", 0),
-        db_stats.get("inactive", 0),
-        db_stats.get("failed", 0),
-        stream_stats.get("managed_camera_count", 0),
-        stream_stats.get("media_mtx_paths_expected", 0),
-        stream_stats.get("media_mtx_paths_created", 0),
-        stream_stats.get("media_mtx_paths_removed", 0),
-        stream_stats.get("media_mtx_registration_failures", 0),
-        int((time.perf_counter() - started_at) * 1000),
+        "Sync complete: configs_synced=%d catalog_count=%d updated=%d inactive=%d managed=%d expected_paths=%d created_paths=%d removed_paths=%d failures=%d sync_duration_ms=%d",
+        stats.get("configs_synced", 0),
+        catalog_info.get("count", 0),
+        managed_info.get("updated", 0),
+        managed_info.get("inactive", 0),
+        stream_info.get("managed_camera_count", 0),
+        stream_info.get("media_mtx_paths_expected", 0),
+        stream_info.get("media_mtx_paths_created", 0),
+        stream_info.get("media_mtx_paths_removed", 0),
+        stream_info.get("media_mtx_registration_failures", 0),
+        duration_ms,
     )
 
     return {
-        "status": "success",
-        "provider": provider_name,
-        "created": db_stats.get("created", 0),
-        "updated": db_stats.get("updated", 0),
-        "inactive": db_stats.get("inactive", 0),
-        "failed": db_stats.get("failed", 0),
-        "managed_camera_count": stream_stats.get("managed_camera_count", 0),
-        "media_mtx_paths_expected": stream_stats.get("media_mtx_paths_expected", 0),
-        "media_mtx_paths_created": stream_stats.get("media_mtx_paths_created", 0),
-        "media_mtx_paths_removed": stream_stats.get("media_mtx_paths_removed", 0),
-        "media_mtx_registration_failures": stream_stats.get("media_mtx_registration_failures", 0),
-        "sync_duration_ms": int((time.perf_counter() - started_at) * 1000),
+        "status": "success" if not stats.get("error") else "partial_success",
+        "configs_synced": stats.get("configs_synced", 0),
+        "catalog_count": catalog_info.get("count", 0),
+        "created": 0,
+        "updated": managed_info.get("updated", 0),
+        "inactive": managed_info.get("inactive", 0),
+        "failed": 0,
+        "managed_camera_count": stream_info.get("managed_camera_count", 0),
+        "media_mtx_paths_expected": stream_info.get("media_mtx_paths_expected", 0),
+        "media_mtx_paths_created": stream_info.get("media_mtx_paths_created", 0),
+        "media_mtx_paths_removed": stream_info.get("media_mtx_paths_removed", 0),
+        "media_mtx_registration_failures": stream_info.get("media_mtx_registration_failures", 0),
+        "sync_duration_ms": duration_ms,
+        "error": stats.get("error"),
     }
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -1836,7 +2007,7 @@ async def delete_configuration(
     service: VMSConfigurationService = Depends(get_config_service_dep),
     vms_service: VMSService = Depends(get_vms_service_dep),
 ):
-    """Delete a configuration. Default is auto-reassigned if applicable."""
+    """Delete a configuration."""
     if not await service.delete_configuration(config_id):
         raise HTTPException(status_code=404, detail="Configuration not found")
     vms_service.invalidate_cache(str(config_id))
@@ -1850,23 +2021,6 @@ async def test_configuration(
 ):
     """Run a rich connection test against a configuration."""
     return await service.test_connection(config_id)
-
-
-@router.post(
-    "/configurations/{config_id}/set-default",
-    response_model=VMSConfigurationResponse,
-)
-async def set_default_configuration(
-    config_id: UUID,
-    service: VMSConfigurationService = Depends(get_config_service_dep),
-    vms_service: VMSService = Depends(get_vms_service_dep),
-):
-    """Set a configuration as the default."""
-    config = await service.set_default(config_id)
-    if not config:
-        raise HTTPException(status_code=404, detail="Configuration not found")
-    vms_service.invalidate_cache()
-    return config
 
 
 @router.get("/providers", response_model=list[VMSProviderInfo])

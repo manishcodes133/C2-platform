@@ -39,8 +39,6 @@ export default function LiveAlarmFeed({
   const { theme } = useTheme();
   const [ackingIds, setAckingIds] = useState<Set<string>>(new Set());
 
-  console.log("[FRONTEND TRACE] LiveAlarmFeed rendered. Alarms prop:", alarms);
-
   if (alarms.length === 0) {
     return (
       <div

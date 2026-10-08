@@ -120,6 +120,8 @@ export default function UsersPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [roleId, setRoleId] = useState(1);
+  const [isMobileUser, setIsMobileUser] = useState(false);
+  const [imeiNumber, setImeiNumber] = useState("");
   const [roles, setRoles] = useState<Role[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -185,11 +187,15 @@ export default function UsersPage() {
         email,
         password,
         role_id: roleId,
+        is_mobile_user: isMobileUser,
+        imei_number: isMobileUser ? imeiNumber.trim() || null : null,
       });
 
       setUsername("");
       setEmail("");
       setPassword("");
+      setIsMobileUser(false);
+      setImeiNumber("");
 
       setSuccess("User created successfully");
       setRefreshToken((v) => v + 1);
@@ -265,6 +271,55 @@ export default function UsersPage() {
           </select>
         </div>
 
+      </div>
+
+      {/* 🔥 EXTRA USER DETAILS */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          flexWrap: "wrap",
+        }}
+      >
+        <label
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            fontSize: 13,
+            color: theme.colors.textPrimary,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={isMobileUser}
+            onChange={(e) => {
+              setIsMobileUser(e.target.checked);
+              if (!e.target.checked) setImeiNumber("");
+            }}
+          />
+          Is Mobile User
+        </label>
+
+        {isMobileUser && (
+          <input
+            type="text"
+            placeholder="IMEI Number"
+            value={imeiNumber}
+            onChange={(e) => setImeiNumber(e.target.value)}
+            style={{ ...input, flex: 1, minWidth: 160 }}
+          />
+        )}
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "flex-end",
+        }}
+      >
         {/* ADD BUTTON */}
         <button
           style={iconBtn}

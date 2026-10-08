@@ -1,3 +1,7 @@
+version: "3.9"
+
+<<<<<<< HEAD
+=======
 services:
 
   postgres:
@@ -142,7 +146,7 @@ services:
     restart: unless-stopped
 
     ports:
-      - "3000:80"
+      - "3100:80"
 
     depends_on:
       - backend
@@ -210,6 +214,29 @@ services:
 
     volumes:
       - ./mediamtx/mediamtx.yml:/mediamtx.yml
+
+
+  trackfit-db:
+    image: timescale/timescaledb:latest-pg16
+    container_name: trackfit_db
+    restart: always
+
+    environment:
+      POSTGRES_USER: trackfit
+      POSTGRES_PASSWORD: trackfit123
+      POSTGRES_DB: trackfit
+
+    ports:
+      - "5434:5432"
+
+    volumes:
+      - trackfit_pgdata:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trackfit -d trackfit"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
 
 volumes:

@@ -1,4 +1,4 @@
-import { PIDSAlarm, MapConfigSummary, PIDSMapZoneRead, PIDSMapPathRead } from "../api";
+import { PIDSAlarm, PIDSDevice, MapConfigSummary, PIDSMapZoneRead, PIDSMapPathRead, PIDSMapPointRead } from "../api";
 
 export type TopologyMatchStatus = "Valid" | "Approximate" | "No Match";
 
@@ -6,6 +6,7 @@ export interface AlarmGisMatch {
   status: TopologyMatchStatus;
   zone?: PIDSMapZoneRead;
   path?: PIDSMapPathRead;
+  point?: PIDSMapPointRead;
   distanceAlongPathM?: number;
   progressPercentage?: number;
   message?: string;
@@ -14,34 +15,133 @@ export interface AlarmGisMatch {
 /**
  * Matches an incoming alarm to the uploaded GIS topology using existing metadata.
  * Does not perform expensive GIS recalculations.
+ *
+ * Matching Priority:
+ * 1. Direct Topology Point Match (e.g. alarm.point === 7 -> topology point #7)
+ * 2. Distance-based path matching (ranging sensors, location_distance_m)
+ * 3. Zone-based fallback matching
+ * 4. Device coordinates fallback
+ * 5. No Match
  */
 export function matchAlarmToTopology(
   alarm: PIDSAlarm,
   config: MapConfigSummary | null,
-  assetId?: string
+  assetId?: string,
+  device?: PIDSDevice | null
 ): AlarmGisMatch {
+  // If no topology is active, check if device coordinates exist
   if (!config || !config.zones || config.zones.length === 0) {
+    if (device && device.latitude != null && device.longitude != null && !(device.latitude === 0 && device.longitude === 0)) {
+      return { status: "Valid", message: "Matched device location coordinates." };
+    }
     return { status: "No Match", message: "No active GIS topology uploaded." };
   }
 
-  if (!assetId) {
-    return { status: "No Match", message: "Cannot map alarm: Asset ID is missing from device lookup." };
+  // Filter zones to only evaluate the ones belonging to the specific Asset ID if provided
+  let availableZones = config.zones;
+  if (assetId) {
+    const filtered = config.zones.filter(z => !z.asset_id || z.asset_id === assetId);
+    if (filtered.length > 0) {
+      availableZones = filtered;
+    }
   }
 
-  // Filter zones to only evaluate the ones belonging to the specific Asset ID if provided
-  const availableZones = config.zones.filter(z => z.asset_id === assetId);
-
   if (availableZones.length === 0) {
+    if (device && device.latitude != null && device.longitude != null && !(device.latitude === 0 && device.longitude === 0)) {
+      return { status: "Valid", message: "Matched device location coordinates." };
+    }
     return { status: "No Match", message: `No active GIS topology uploaded for asset ${assetId}.` };
   }
 
-  // 1. Determine zone using stable identifiers. 
-  // PIDSAlarm has `zone_id` (UUID from device assignment) and `zone_name`.
-  // GIS topology `PIDSMapZoneRead` has `id` (random UUID per upload) and `zone_number`.
-  // The most stable mapping is extracting the zone number from alarm.zone_name.
-  // Alternatively, if the backend ever syncs zone_id, we can check it.
+  // -------------------------------------------------------------------------
+  // PRIORITY 1: Direct topology point match
+  // -------------------------------------------------------------------------
+  if (alarm.point != null) {
+    for (const zone of availableZones) {
+      for (const path of zone.paths) {
+        if (!path.is_enabled) continue;
+
+        if (path.start_point && path.start_point.point_number === alarm.point) {
+          return {
+            status: "Valid",
+            zone,
+            path,
+            point: path.start_point,
+            distanceAlongPathM: 0,
+            progressPercentage: 0,
+            message: `Matched topology point #${alarm.point} on ${path.path_name} (Zone ${zone.zone_number})`,
+          };
+        }
+
+        if (path.end_point && path.end_point.point_number === alarm.point) {
+          return {
+            status: "Valid",
+            zone,
+            path,
+            point: path.end_point,
+            distanceAlongPathM: path.path_length_m,
+            progressPercentage: 100,
+            message: `Matched topology point #${alarm.point} on ${path.path_name} (Zone ${zone.zone_number})`,
+          };
+        }
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // PRIORITY 2: Distance-based path matching (Ranging Sensors / FlexZone)
+  // -------------------------------------------------------------------------
+  if (alarm.location_distance_m != null) {
+    const distance = alarm.location_distance_m;
+
+    let targetZoneNumber: number | null = null;
+    if (alarm.zone_name) {
+      const match = alarm.zone_name.match(/\d+/);
+      if (match) {
+        targetZoneNumber = parseInt(match[0], 10);
+      }
+    }
+
+    const zone = targetZoneNumber != null ? availableZones.find((z) => z.zone_number === targetZoneNumber) : undefined;
+    if (zone) {
+      const paths = [...zone.paths].sort((a, b) => a.sequence_no - b.sequence_no);
+      let matchedPath: PIDSMapPathRead | undefined;
+
+      for (const path of paths) {
+        if (!path.is_enabled) continue;
+        if (distance >= path.cumulative_start_m - 0.01 && distance <= path.cumulative_end_m + 0.01) {
+          matchedPath = path;
+          break;
+        }
+      }
+
+      if (matchedPath) {
+        const distanceAlongPathM = Math.max(0, distance - matchedPath.cumulative_start_m);
+        let progressPercentage = 0;
+        if (matchedPath.path_length_m > 0) {
+          progressPercentage = (distanceAlongPathM / matchedPath.path_length_m) * 100;
+          progressPercentage = Math.min(100, Math.max(0, progressPercentage));
+        }
+
+        return {
+          status: "Valid",
+          zone,
+          path: matchedPath,
+          distanceAlongPathM,
+          progressPercentage,
+          message: `Matched distance ${distance.toFixed(1)}m on ${matchedPath.path_name} (Zone ${zone.zone_number})`,
+        };
+      }
+    }
+
+    // Fallback to absolute distance across entire perimeter
+    return matchAbsoluteDistanceToTopology(distance, config, assetId);
+  }
+
+  // -------------------------------------------------------------------------
+  // PRIORITY 3: Zone fallback matching
+  // -------------------------------------------------------------------------
   let targetZoneNumber: number | null = null;
-  
   if (alarm.zone_name) {
     const match = alarm.zone_name.match(/\d+/);
     if (match) {
@@ -49,83 +149,42 @@ export function matchAlarmToTopology(
     }
   }
 
-  // Fallback: If zone_name is missing or didn't contain a number, use the point number directly
-  if (targetZoneNumber === null && alarm.point != null) {
-    targetZoneNumber = alarm.point;
-  }
-
-  if (targetZoneNumber === null) {
-    // If we can't find a zone, but we have a distance, fall back to absolute distance matching
-    if (alarm.location_distance_m != null) {
-      return matchAbsoluteDistanceToTopology(alarm.location_distance_m, config, assetId);
+  if (targetZoneNumber != null) {
+    const zone = availableZones.find((z) => z.zone_number === targetZoneNumber);
+    if (zone) {
+      const activePath = zone.paths.find((p) => p.is_enabled) || zone.paths[0];
+      if (activePath) {
+        return {
+          status: "Valid",
+          zone,
+          path: activePath,
+          point: activePath.start_point,
+          distanceAlongPathM: 0,
+          progressPercentage: 0,
+          message: `Matched Zone ${zone.zone_number}`,
+        };
+      }
+      return {
+        status: "Approximate",
+        zone,
+        message: `Matched Zone ${zone.zone_number} with no active paths.`,
+      };
     }
-    return { 
-      status: "No Match", 
-      message: `Could not derive zone number from alarm zone name (${alarm.zone_name}) or point.` 
-    };
   }
 
-  const zone = availableZones.find((z) => z.zone_number === targetZoneNumber);
-  if (!zone) {
-    // If the expected zone is missing from topology, fall back to absolute distance matching
-    if (alarm.location_distance_m != null) {
-      return matchAbsoluteDistanceToTopology(alarm.location_distance_m, config, assetId);
-    }
-    return { 
-      status: "No Match", 
-      message: `Topology missing Zone ${targetZoneNumber}.` 
-    };
-  }
-
-  // If we don't have a valid distance, we can only approximate the zone.
-  if (alarm.location_distance_m == null) {
+  // -------------------------------------------------------------------------
+  // PRIORITY 4: Device coordinates fallback
+  // -------------------------------------------------------------------------
+  if (device && device.latitude != null && device.longitude != null && !(device.latitude === 0 && device.longitude === 0)) {
     return {
-      status: "Approximate",
-      zone,
-      message: "Alarm has no distance metadata; cannot map to a specific path."
+      status: "Valid",
+      message: `Matched device coordinates for ${device.name || "device"}.`,
     };
-  }
-
-  // 2. Find the exact path where cumulative distance encompasses the alarm distance.
-  const distance = alarm.location_distance_m;
-  
-  // Sort paths just in case to ensure sequential evaluation
-  const paths = [...zone.paths].sort((a, b) => a.sequence_no - b.sequence_no);
-  
-  let matchedPath: PIDSMapPathRead | undefined;
-  
-  for (const path of paths) {
-    if (!path.is_enabled) continue;
-    
-    // We use a small epsilon (e.g. 0.01m) to handle floating point boundary conditions
-    if (distance >= path.cumulative_start_m - 0.01 && distance <= path.cumulative_end_m + 0.01) {
-      matchedPath = path;
-      break;
-    }
-  }
-
-  if (!matchedPath) {
-    // If the distance exceeds the configured topology, do not clamp.
-    // Fallback: it might be an absolute distance that just happened to have a matching zone number 
-    // (e.g. Point 3 but absolute distance 128m).
-    return matchAbsoluteDistanceToTopology(distance, config, assetId);
-  }
-
-  // 3. Compute derived metrics
-  const distanceAlongPathM = Math.max(0, distance - matchedPath.cumulative_start_m);
-  let progressPercentage = 0;
-  
-  if (matchedPath.path_length_m > 0) {
-    progressPercentage = (distanceAlongPathM / matchedPath.path_length_m) * 100;
-    progressPercentage = Math.min(100, Math.max(0, progressPercentage));
   }
 
   return {
-    status: "Valid",
-    zone,
-    path: matchedPath,
-    distanceAlongPathM,
-    progressPercentage,
+    status: "No Match",
+    message: "Could not map alarm to topology point, distance path, zone, or device coordinates.",
   };
 }
 
@@ -142,98 +201,124 @@ export function matchAbsoluteDistanceToTopology(
   let absoluteStart = 0;
   let matchedPath: PIDSMapPathRead | undefined;
   let matchedZone: PIDSMapZoneRead | undefined;
-  
-  if (!assetId) {
-    return { status: "No Match", message: "Cannot map absolute distance: Asset ID is missing from device lookup." };
-  }
 
-  // Filter zones to only evaluate the ones belonging to the specific Asset ID if provided
-  const availableZones = config.zones.filter(z => z.asset_id === assetId);
+  let availableZones = config.zones;
+  if (assetId) {
+    const filtered = config.zones.filter(z => !z.asset_id || z.asset_id === assetId);
+    if (filtered.length > 0) {
+      availableZones = filtered;
+    }
+  }
 
   // Sort zones to ensure we traverse the perimeter in order
   const zones = [...availableZones].sort((a, b) => a.zone_number - b.zone_number);
-  
+
   for (const zone of zones) {
     const paths = [...zone.paths].sort((a, b) => a.sequence_no - b.sequence_no);
-    
+
     for (const path of paths) {
       if (!path.is_enabled) continue;
-      
+
       const absoluteEnd = absoluteStart + path.path_length_m;
-      
+
       // Check if distance falls within this path
       if (distance >= absoluteStart - 0.01 && distance <= absoluteEnd + 0.01) {
         matchedPath = path;
         matchedZone = zone;
         break;
       }
-      
+
       absoluteStart = absoluteEnd; // advance for next path
     }
     if (matchedPath) break;
   }
-  
+
   if (!matchedPath || !matchedZone) {
     return {
       status: "No Match",
-      message: `Absolute distance ${distance.toFixed(1)}m exceeds total topology length (${absoluteStart.toFixed(1)}m).`
+      message: `Absolute distance ${distance.toFixed(1)}m exceeds total topology length (${absoluteStart.toFixed(1)}m).`,
     };
   }
-  
+
   const distanceAlongPathM = Math.max(0, distance - absoluteStart);
   let progressPercentage = 0;
   if (matchedPath.path_length_m > 0) {
     progressPercentage = (distanceAlongPathM / matchedPath.path_length_m) * 100;
     progressPercentage = Math.min(100, Math.max(0, progressPercentage));
   }
-  
+
   return {
     status: "Valid",
     zone: matchedZone,
     path: matchedPath,
     distanceAlongPathM,
     progressPercentage,
+    message: `Matched absolute distance ${distance.toFixed(1)}m on ${matchedPath.path_name}`,
   };
 }
 
-
 /**
- * Enriches an alarm with exact GIS coordinates if it lacks native GPS data (like FlexZone),
- * but has a distance measurement and a matched topology path.
+ * Enriches an alarm with exact GIS coordinates:
+ * Priority 1: Native alarm GPS coordinates (if valid)
+ * Priority 2: Direct topology point match (exact point coordinates)
+ * Priority 3: Distance-based path interpolation (start_point -> end_point)
+ * Priority 4: Zone start point match
+ * Priority 5: Device coordinates fallback
+ * Priority 6: Return original alarm unchanged (no fabrication)
  */
 export function enrichAlarmWithTopologyCoords(
   alarm: PIDSAlarm,
   config: MapConfigSummary | null,
-  assetId?: string
+  assetId?: string,
+  device?: PIDSDevice | null
 ): PIDSAlarm {
-  // If we already have valid, non-zero coordinates, use them directly.
-  const hasValidNativeCoords = 
-    alarm.latitude != null && 
-    alarm.longitude != null && 
+  // 1. If we already have valid, non-zero coordinates, use them directly.
+  const hasValidNativeCoords =
+    alarm.latitude != null &&
+    alarm.longitude != null &&
     !(alarm.latitude === 0 && alarm.longitude === 0);
-  
-  if (hasValidNativeCoords || alarm.location_distance_m == null) {
+
+  if (hasValidNativeCoords) {
     return alarm;
   }
 
-  // Attempt to match the alarm to a path based on its distance
-  const match = matchAlarmToTopology(alarm, config, assetId);
-  
-  if (match.status === "Valid" && match.path && match.progressPercentage != null) {
-    const fraction = match.progressPercentage / 100;
+  // 2. Attempt to match the alarm to topology
+  const match = matchAlarmToTopology(alarm, config, assetId, device);
+
+  // 2a. Direct topology point match
+  if (match.point && match.point.latitude != null && match.point.longitude != null && !(match.point.latitude === 0 && match.point.longitude === 0)) {
+    return {
+      ...alarm,
+      latitude: match.point.latitude,
+      longitude: match.point.longitude,
+      altitude: match.point.altitude,
+    };
+  }
+
+  // 2b. Distance interpolation along matched path
+  if (match.status === "Valid" && match.path && match.progressPercentage != null && match.path.start_point && match.path.end_point) {
+    const fraction = Math.min(1, Math.max(0, match.progressPercentage / 100));
     const start = match.path.start_point;
     const end = match.path.end_point;
-    
-    // Linear interpolation between the path's start and end coordinates
+
     const lat = start.latitude + (end.latitude - start.latitude) * fraction;
     const lng = start.longitude + (end.longitude - start.longitude) * fraction;
-    
+
     return {
       ...alarm,
       latitude: lat,
-      longitude: lng
+      longitude: lng,
     };
   }
-  
+
+  // 3. Device coordinates fallback
+  if (device && device.latitude != null && device.longitude != null && !(device.latitude === 0 && device.longitude === 0)) {
+    return {
+      ...alarm,
+      latitude: device.latitude,
+      longitude: device.longitude,
+    };
+  }
+
   return alarm;
 }

@@ -59,19 +59,38 @@ function mapSeverity(eventSeverity: SimulationEvent["severity"]): string {
   return "LOW";
 }
 
-function toDirectionFinderAssets(config: SimulationConfig): AssetRecord[] {
+function toDirectionFinderAssets(
+  config: SimulationConfig
+): AssetRecord[] {
   return config.sensors
     .filter((sensor) => sensor.enabled !== false)
-    .map((sensor) => ({
-      id: sensor.id,
-      name: sensor.label,
-      type: "DIRECTION_FINDER",
-      status: "ACTIVE",
-      latitude: Number(sensor.location.latitude.toFixed(6)),
-      longitude: Number(sensor.location.longitude.toFixed(6)),
-      df_radius_m: Math.round(sensor.rayLengthM ?? config.bearingRayLengthM ?? 10_000),
-      bearing_deg: 0,
-    }));
+    .map((sensor) => {
+      const latitude = Number(sensor.location.latitude.toFixed(6));
+      const longitude = Number(sensor.location.longitude.toFixed(6));
+
+      return {
+        id: sensor.id,
+        name: sensor.label,
+        type: "DIRECTION_FINDER",
+        status: "ACTIVE",
+
+        // Required by AssetRecord
+        location: {
+          latitude,
+          longitude,
+        },
+
+        // Keep existing fields
+        latitude,
+        longitude,
+        df_radius_m: Math.round(
+          sensor.rayLengthM ??
+            config.bearingRayLengthM ??
+            10_000
+        ),
+        bearing_deg: 0,
+      };
+    });
 }
 
 function toDetectionRecords(frame: SimulationFrame, config: SimulationConfig): SmsDetectionRecord[] {
@@ -132,21 +151,34 @@ function toAlertRecords(frame: SimulationFrame): AlertRecord[] {
   const fallbackTriangulation = frame.triangulations[0] ?? null;
   const centroid = trackedTriangulation?.centroid ?? fallbackTriangulation?.centroid ?? null;
 
-  return frame.events.map((event) => {
-    const location = centroid ?? trackedSignal?.location ?? { latitude: 12.9716, longitude: 77.5946 };
-
-    return {
-      id: `sim-alert-${alertSequence++}`,
-      alert_name: "Simulation RF Event",
-      alert_type: "SIMULATION",
-      severity: mapSeverity(event.severity),
-      status: "NEW",
-      description: event.message,
-      created_at: new Date(event.ts).toISOString(),
-      latitude: Number(location.latitude.toFixed(6)),
-      longitude: Number(location.longitude.toFixed(6)),
+return frame.events.map((event) => {
+  const location =
+    centroid ??
+    trackedSignal?.location ?? {
+      latitude: 12.9716,
+      longitude: 77.5946,
     };
-  });
+
+  const timestamp = new Date(event.ts).toISOString();
+
+  return {
+    id: `sim-alert-${alertSequence++}`,
+    alert_name: "Simulation RF Event",
+    alert_type: "SIMULATION",
+    severity: mapSeverity(event.severity),
+    status: "NEW",
+    description: event.message,
+
+    // Required by AlertRecord
+    timestamp,
+
+    // Keep existing field
+    created_at: timestamp,
+
+    latitude: Number(location.latitude.toFixed(6)),
+    longitude: Number(location.longitude.toFixed(6)),
+  };
+});
 }
 
 function toSignalRecords(frame: SimulationFrame): RFSignal[] {

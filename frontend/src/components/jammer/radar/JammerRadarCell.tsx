@@ -11,7 +11,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { JammerTelemetry } from "../../hooks/jammer/useJammerWebSocket";
+import type { JammerTelemetry } from "../../../hooks/jammer/useJammerWebSocket";
 import { useJammerTheme } from "../../../context/JammerThemeContext";
 
 interface JammerRadarCellProps {
@@ -359,7 +359,7 @@ function drawRadarScope(
     const distance = threat.distance * r;
     const bx = cx + Math.cos(angle) * distance;
     const by = cy + Math.sin(angle) * distance;
-    const col = threatColors[threat.threat_level] ?? ORANGE;
+    const col = threatColors[threat.threat_level] ?? Range;
     const pulseRing =
       threat.threat_level === "LOW"
         ? t.threatPulseLow

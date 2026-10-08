@@ -69,6 +69,18 @@ class User(Base):
     port_number = Column(Integer, nullable=True)
     is_mobile_user = Column(Boolean, default=False)
 
+    acknowledged_alerts = relationship(
+        "Alert",
+        back_populates="acknowledger",
+        foreign_keys="Alert.acknowledged_by"
+    )
+
+    assigned_alerts = relationship(
+        "Alert",
+        back_populates="assignee",
+        foreign_keys="Alert.assigned_to"
+    )
+
 
 class PasswordResetToken(Base):
     __tablename__ = "password_reset_tokens"
@@ -135,9 +147,61 @@ class Alert(Base):
     confidence = Column(Float, default=1.0)
     occurrence_count = Column(Integer, default=1)
 
+    assigned_to = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id"),
+        nullable=True
+    )
+
     asset = relationship("Asset", back_populates="alerts")
-    acknowledger = relationship("User", back_populates="acknowledged_alerts")
+    acknowledger = relationship(
+        "User",
+        back_populates="acknowledged_alerts",
+        foreign_keys=[acknowledged_by]
+    )
     other = Column(JSONB)
+
+    assignee = relationship(
+        "User",
+        back_populates="assigned_alerts",
+        foreign_keys=[assigned_to]
+    )
+
+
+class AlertSeverity(Base):
+    __tablename__ = "alert_severities"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name = Column(String(100), unique=True, nullable=False, index=True)
+    code = Column(String(50), unique=True, nullable=False, index=True)
+    priority = Column(Integer, unique=True, nullable=False, index=True)
+    color = Column(String(50), nullable=False, default="#64748B")
+    description = Column(Text, nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    alert_types = relationship("AlertType", back_populates="severity", passive_deletes=False)
+
+
+class AlertType(Base):
+    __tablename__ = "alert_types"
+    __table_args__ = (
+        UniqueConstraint("code", name="uq_alert_types_code"),
+        Index("idx_alert_types_module_id", "module_id"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    module_id = Column(String(64), nullable=False, index=True)
+    name = Column(String(150), nullable=False)
+    code = Column(String(100), nullable=False, index=True)
+    description = Column(Text, nullable=True)
+    severity_id = Column(UUID(as_uuid=True), ForeignKey("alert_severities.id", ondelete="RESTRICT"), nullable=False, index=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    severity = relationship("AlertSeverity", back_populates="alert_types")
 
 
 
@@ -1154,7 +1218,8 @@ class VMSCamera(Base):
     """
     __tablename__ = "vms_cameras"
     __table_args__ = (
-        UniqueConstraint("provider", "provider_camera_id", name="uq_vms_camera_provider_id"),
+        UniqueConstraint("vms_config_id", "provider_camera_id", name="uq_vms_camera_config_provider_id"),
+        Index("ix_vms_cameras_vms_config_id", "vms_config_id"),
         Index("ix_vms_cameras_provider", "provider"),
         Index("ix_vms_cameras_status", "status"),
         Index("ix_vms_cameras_is_selected", "is_selected"),
@@ -1162,6 +1227,12 @@ class VMSCamera(Base):
     )
     
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+    vms_config_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("vms_configurations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
     asset_id = Column(UUID(as_uuid=True), ForeignKey("assets.id",ondelete="CASCADE"), nullable=False, unique=True)
 
@@ -1214,6 +1285,7 @@ class VMSCamera(Base):
     is_connected = Column(Boolean, default=False)
     
     # Relationships
+    vms_config = relationship("VMSConfiguration", back_populates="cameras")
     group = relationship("VMSCameraGroup", back_populates="cameras")
     events = relationship("VMSCameraEvent", back_populates="camera", cascade="all, delete-orphan")
     snapshots = relationship("VMSSnapshot", back_populates="camera", cascade="all, delete-orphan")
@@ -1330,6 +1402,9 @@ class VMSConfiguration(Base):
     # Cached provider metadata
     camera_count = Column(Integer, nullable=True)
     server_version = Column(String(100), nullable=True)
+    
+    # Relationships
+    cameras = relationship("VMSCamera", back_populates="vms_config")
     
     def __repr__(self):
         return f"<VMSConfiguration(id={self.id}, name={self.name}, provider={self.provider}, is_default={self.is_default})>"

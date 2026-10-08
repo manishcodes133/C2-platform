@@ -1,5 +1,5 @@
 ﻿import React, { useState } from "react";
-import type { DroneTarget } from "../useAntiDroneData";
+import type { DroneTarget } from "../../useAntiDroneData";
 
 const TYPE_COLOR: Record<string, string> = {
   DRONE: "#ef4444", WIFI: "#4ade80", BLUETOOTH: "#60a5fa", UNKNOWN: "#8ba3c0",
@@ -18,8 +18,7 @@ function StatBox({ label, value, color }: { label: string; value: string; color?
 
 function SectionLabel({ children }: { children: string }) {
   return (
-    <div style={{ fontSize: 9, fontWeight: 700, color: "var(--ad-text-muted)", letterSpacing: "0.8px", marginBottom: 5, paddingLeft: 2, borderLeft: "2px solid var(--ad-accent)", paddingLeft: 6 }}>
-      {children}
+<div style={{ fontSize: 9, fontWeight: 700, color: "var(--ad-text-muted)", letterSpacing: "0.8px", marginBottom: 5, paddingLeft: 6, borderLeft: "2px solid var(--ad-accent)" }}>      {children}
     </div>
   );
 }

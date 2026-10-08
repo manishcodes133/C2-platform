@@ -72,6 +72,7 @@ export const connectAlertSocket = (onMessage: (a: Alert) => void) => {
           },
           cameraId: a.camera_id || undefined,
           providerCameraId: a.provider_camera_id || undefined,
+          other: a.other || {},
         };
 
         if (data.event === "alert_updated") {

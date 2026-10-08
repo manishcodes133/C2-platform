@@ -127,8 +127,8 @@ export default function PlaybackDrawer({
 
     const { data } = await vmsCreateExport(
       camera.id,
-      startTime.toString(),
-      endTime.toString(),
+startTime,
+      endTime,
       "mp4"
     );
 
@@ -172,18 +172,15 @@ export default function PlaybackDrawer({
     //   link.click();
     //   document.body.removeChild(link);
 
-    if (data.IsSuccess) {
-      const downloadUrl =
-        `http://localhost:8000/api/vms/download?url=` +
-        encodeURIComponent(data.ExportedVideoUrl);
+   if (data.status.toLowerCase() === "success" && data.export_url) {
+  const downloadUrl =
+    `http://localhost:8000/api/vms/download?url=` +
+    encodeURIComponent(data.export_url);
 
-      window.location.href = downloadUrl;
-    
-
-
-    } else {
-      alert(data.ErrorMessage || "Export failed");
-    }
+  window.location.href = downloadUrl;
+} else {
+  alert(data.error || "Export failed");
+}
   } catch (error) {
     console.error("Export failed:", error);
     alert("Unable to export clip");

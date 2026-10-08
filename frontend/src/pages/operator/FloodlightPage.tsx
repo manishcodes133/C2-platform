@@ -183,6 +183,13 @@ function MapController({ center, zoom }: { center: [number, number]; zoom: numbe
   useEffect(() => {
     map.setView(center, zoom, { animate: true });
   }, [center, zoom, map]);
+
+  useEffect(() => {
+    if (map.attributionControl) {
+      map.attributionControl.setPrefix(false);
+    }
+  }, [map]);
+
   return null;
 }
 
@@ -734,18 +741,18 @@ export default function FloodlightPage() {
           {/* Leaflet Map Box */}
           <div style={{ flex: 1, minHeight: "400px", position: "relative", borderRadius: "8px", overflow: "hidden", border: `1px solid ${theme.colors.border}` }}>
             <MapContainer
+              key={`floodlight-map-${mode}`}
+              className={isDark ? "map-theme-dark" : ""}
               center={mapCenter}
               zoom={14}
               style={{ width: "100%", height: "100%", background: isDark ? "#050b14" : "#e2e8f0" }}
               zoomControl={false}
             >
               <TileLayer
-                attribution='&copy; <a href="https://carto.com/">CARTO</a>'
-                url={
-                  isDark
-                    ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-                    : "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-                }
+                key={`osm-tiles-${mode}`}
+                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                className={isDark ? "map-tiles-dark-filter" : undefined}
               />
               <MapController center={mapCenter} zoom={14} />
 

@@ -198,7 +198,7 @@ class MediaMTXConfig:
     api_url: str = field(default_factory=lambda: os.getenv("MEDIAMTX_API_URL", "http://localhost:9997"))
     
     # WebRTC
-    webrtc_url: str = field(default_factory=lambda: os.getenv("MEDIAMTX_WEBRTC_URL", "http://localhost1:8889"))
+    webrtc_url: str = field(default_factory=lambda: os.getenv("MEDIAMTX_WEBRTC_URL", "http://localhost29:8889"))
     
     # HLS (fallback)
     hls_url: str = field(default_factory=lambda: os.getenv("MEDIAMTX_HLS_URL", "http://localhost:8888"))
@@ -277,6 +277,7 @@ def get_vms_config() -> VMSConfig:
     logger.info(f"  MediaMTX Enabled: {config.mediamtx.enabled}")
     logger.info("═══════════════════════════════════════════════════════════════")
 
+    print("@@@@@@@@@@@@ VMS CONFIGURATION LOADED @@@@@@@@@@@@," ,config.mediamtx.webrtc_url)
     return config
 
 

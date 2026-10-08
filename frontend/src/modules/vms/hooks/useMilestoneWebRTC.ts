@@ -74,7 +74,8 @@ interface UseMilestoneWebRTCResult {
   reconnect: () => Promise<void>;
 }
 
-const API = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+const env = (import.meta as unknown as { env?: Record<string, string> }).env;
+const API = env?.VITE_API_URL ?? env?.VITE_API_BASE_URL ?? `${window.location.protocol}//${window.location.hostname}:8000`;
 
 // ─── Signalling helpers ───────────────────────────────────────────────────────
 

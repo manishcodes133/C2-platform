@@ -31,12 +31,14 @@ import {
   WifiOff,
   Clock,
   X,
+  Bookmark,
 } from "lucide-react";
 import { useTheme } from "../../../context/ThemeContext";
 import type { VMSCamera } from "../api";
 import { useVmsStore, StreamQuality } from "../store/vmsStore";
 import VideoPlayer from "./VideoPlayer";
 import { vmsSnapshot } from "../api";
+import { captureFrameFromVideo, type SnapshotResult } from "../hooks/useSnapshot";
 import type { WebRTCStatus } from "../hooks/useWebRTC";
 import PTZPanel from "./PTZPanel";
 
@@ -83,7 +85,9 @@ export default function CameraTile({
   camera,
   onDoubleClick,
   onOpenPtz,
+  onClosePtz,
   onOpenPlayback,
+  onBookmark,
   onSnapshot,
   draggable,
   hasActiveIncident,
@@ -95,8 +99,10 @@ export default function CameraTile({
   camera: VMSCamera;
   onDoubleClick: () => void;
   onOpenPtz: () => void;
+  onClosePtz?: () => void;
   onOpenPlayback: () => void;
-  onSnapshot?: (cameraId: string, cameraName: string) => void;
+  onBookmark?: (camera: VMSCamera) => void;
+  onSnapshot?: (cameraId: string, cameraName: string, directSnap?: SnapshotResult) => void;
   draggable?: boolean;
   hasActiveIncident?: boolean;
   alertCount?: number;
@@ -105,6 +111,18 @@ export default function CameraTile({
   isSelected?: boolean;
 }) {
   const { theme } = useTheme();
+  const favoriteIds = useVmsStore((s) => s.favoriteIds);
+  const toggleFavorite = useVmsStore((s) => s.toggleFavorite);
+  const priorityIds = useVmsStore((s) => s.priorityIds);
+  const manualRecording = useVmsStore((s) => s.manualRecording);
+  const toggleManualRecording = useVmsStore((s) => s.toggleManualRecording);
+  const mutedCameras = useVmsStore((s) => s.mutedCameras);
+  const toggleMute = useVmsStore((s) => s.toggleMute);
+  const streamQuality = useVmsStore((s) => s.streamQuality);
+  const setStreamQuality = useVmsStore((s) => s.setStreamQuality);
+  const ptzCameraId = useVmsStore((s) => s.ptzCameraId);
+  const closePtz = useVmsStore((s) => s.closePtz);
+
   const [hover, setHover] = useState(false);
   const [showQuality, setShowQuality] = useState(false);
   const [streamStatus, setStreamStatus] = useState<WebRTCStatus>("idle");
@@ -119,12 +137,13 @@ export default function CameraTile({
     const handleFullscreenChange = () => {
       const isCurrentlyFullscreen = document.fullscreenElement === tileRef.current;
       setIsFullscreen(isCurrentlyFullscreen);
+      if (!isCurrentlyFullscreen && ptzCameraId === camera.id) {
+        closePtz();
+      }
     };
     document.addEventListener("fullscreenchange", handleFullscreenChange);
-    return () => {
-      document.removeEventListener("fullscreenchange", handleFullscreenChange);
-    };
-  }, []);
+    return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, [camera.id, ptzCameraId, closePtz]);
 
   useEffect(() => {
     if (isSelected && tileRef.current) {
@@ -144,18 +163,6 @@ export default function CameraTile({
       });
     }
   }, []);
-
-  const favoriteIds = useVmsStore((s) => s.favoriteIds);
-  const toggleFavorite = useVmsStore((s) => s.toggleFavorite);
-  const priorityIds = useVmsStore((s) => s.priorityIds);
-  const manualRecording = useVmsStore((s) => s.manualRecording);
-  const toggleManualRecording = useVmsStore((s) => s.toggleManualRecording);
-  const mutedCameras = useVmsStore((s) => s.mutedCameras);
-  const toggleMute = useVmsStore((s) => s.toggleMute);
-  const streamQuality = useVmsStore((s) => s.streamQuality);
-  const setStreamQuality = useVmsStore((s) => s.setStreamQuality);
-  const ptzCameraId = useVmsStore((s) => s.ptzCameraId);
-  const closePtz = useVmsStore((s) => s.closePtz);
 
   const isFavorite = favoriteIds.includes(camera.id);
   const isPriority = priorityIds.includes(camera.id);
@@ -178,14 +185,28 @@ export default function CameraTile({
   });
 
   const handleSnapshot = useCallback(async () => {
+    // 1. If video is currently playing in the tile, capture frame directly from canvas
+    const videoEl = tileRef.current?.querySelector("video");
+    if (videoEl && videoEl.readyState >= 2) {
+      const direct = captureFrameFromVideo(videoEl, camera.name, camera.id);
+      if (direct && onSnapshot) {
+        onSnapshot(camera.id, camera.name, direct);
+        return;
+      }
+    }
+
+    // 2. Otherwise trigger provider API capture
     if (onSnapshot) {
       onSnapshot(camera.id, camera.name);
       return;
     }
     try {
-      const response = await vmsSnapshot(camera.id, "url");
-      const url = response.data?.snapshot_url;
-      if (url) window.open(url, "_blank");
+      const response = await vmsSnapshot(camera.id, "base64");
+      const b64 = response.data?.base64;
+      if (b64) {
+        const url = b64.startsWith("data:") ? b64 : `data:image/jpeg;base64,${b64}`;
+        window.open(url, "_blank");
+      }
     } catch (err) {
       console.error(`Snapshot failed for ${camera.id}:`, err);
     }
@@ -220,7 +241,11 @@ export default function CameraTile({
           ? "1px solid #FFB020"
           : `1px solid ${theme.colors.border}`,
         position: "relative",
-        aspectRatio: isFullscreen ? undefined : "16/9",
+        width: "100%",
+        height: "100%",
+        minHeight: 0,
+        minWidth: 0,
+        boxSizing: "border-box",
         cursor: "pointer",
         boxShadow: isSelected
           ? "0 0 16px rgba(0, 229, 255, 0.6)"
@@ -612,6 +637,15 @@ export default function CameraTile({
             title="Playback"
             onClick={onOpenPlayback}
           />
+          {(camera.provider || "milestone").toLowerCase() !== "i2v" && (
+            <ToolbarBtn
+              icon={<Bookmark size={12} />}
+              title="Create Bookmark"
+              onClick={() => {
+                onBookmark?.(camera);
+              }}
+            />
+          )}
           <ToolbarBtn
             icon={isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
             title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
@@ -714,6 +748,7 @@ export default function CameraTile({
               onClick={(e) => {
                 e.stopPropagation();
                 closePtz();
+                onClosePtz?.();
               }}
               style={{
                 background: "transparent",
@@ -728,7 +763,10 @@ export default function CameraTile({
           <div className="vms-scroll" style={{ flex: 1, overflowY: "auto", padding: 12 }}>
             <PTZPanel
               camera={camera}
-              onClose={closePtz}
+              onClose={() => {
+                closePtz();
+                onClosePtz?.();
+              }}
             />
           </div>
         </div>

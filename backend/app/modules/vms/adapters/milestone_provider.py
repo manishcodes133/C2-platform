@@ -36,8 +36,9 @@ PTZ (Phase 6):
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Any, Optional
+from fastapi import HTTPException
 
 from .provider import VMSProvider
 from .milestone_client import (
@@ -320,8 +321,11 @@ class MilestoneProvider(VMSProvider):
         Returns the Milestone response (may be empty / 204).
         """
         try:
+            answer_description = answer_sdp.strip()
+            if not answer_description.startswith("{"):
+                answer_description = self._wrap_sdp("answer", answer_description)
             body = {
-                "answerSDP": self._wrap_sdp("answer", answer_sdp),
+                "answerSDP": answer_description,
             }
             data = await self._client.patch(
                 f"{self._client.endpoint('webrtc_session')}/{session_id}",
@@ -416,27 +420,333 @@ class MilestoneProvider(VMSProvider):
         end: datetime,
     ) -> list[dict]:
         """
-        Retrieve recording sequences for a time range.
+        Milestone XProtect REST API does not provide a REST sequences endpoint.
+        Playback is time-based via WebRTC session (playbackTimeNode).
+        """
+        logger.info(
+            "[MilestoneProvider] get_recordings called for camera_id=%s. "
+            "Milestone uses time-based WebRTC playback; returning empty sequence list.",
+            camera_id,
+        )
+        return []
 
-        Calls: GET /API/{v}/cameras/{id}/sequences
-               ?startTime=ISO8601&endTime=ISO8601
+    async def get_playback_url(
+        self,
+        camera_id: str,
+        start: datetime,
+        end: datetime,
+        speed: float = 1.0,
+        skip_gaps: bool = True,
+    ) -> dict:
+        """
+        Start a WebRTC playback session for a camera at a specific timestamp.
+
+        Calls: POST /API/{v}/webRTC/session
+        Body:
+            {
+              "cameraId": camera_id,
+              "includeAudio": false,
+              "playbackTimeNode": {
+                "playbackTime": "YYYY-MM-DDTHH:mm:ss.sssZ",
+                "skipGaps": true,
+                "speed": 1.0
+              }
+            }
         """
         try:
-            params = {
-                "startTime": start.isoformat(),
-                "endTime": end.isoformat(),
+            body = {
+                "cameraId": camera_id,
+                "includeAudio": False,
+                "playbackTimeNode": {
+                    "playbackTime": self._milestone_timestamp(start),
+                    "skipGaps": skip_gaps,
+                    "speed": speed,
+                },
             }
-            data = await self._client.get(
-                self._client.camera_endpoint("recordings", camera_id),
-                params=params,
+
+            data = await self._client.post(
+                self._client.endpoint("webrtc_session"),
+                json=body,
             )
-            segments = self._extract_list(data, "array")
-            return [self._map_recording(camera_id, s) for s in segments]
+
+            session_id = (
+                data.get("sessionId")
+                or data.get("session_id")
+                or data.get("SessionId", "")
+            )
+
+            raw_offer = (
+                data.get("offerSDP")
+                or data.get("offer_sdp")
+                or data.get("sdp", "")
+            )
+            offer_sdp = self._unwrap_sdp(raw_offer)
+            ice_servers = data.get("iceServers") or data.get("ice_servers") or []
+
+            logger.info(
+                "[MilestoneProvider] WebRTC playback session created: camera=%s session=%s time=%s",
+                camera_id,
+                session_id,
+                start.isoformat(),
+            )
+
+            playback_time_node = data.get("playbackTimeNode") or {}
+            playback_time = (
+                playback_time_node.get("playbackTime")
+                if isinstance(playback_time_node, dict)
+                else None
+            )
+
+            return {
+                "provider": self.provider_name,
+                "camera_id": camera_id,
+                "session_id": session_id,
+                "offer_sdp": offer_sdp,
+                "ice_servers": ice_servers,
+                "protocol": "WebRTC",
+                "playback_url": "",
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "playback_time": playback_time or self._milestone_timestamp(start),
+            }
+
         except MilestoneClientError as exc:
             logger.error(
-                "[MilestoneProvider] get_recordings(%s) failed: %s", camera_id, exc
+                "[MilestoneProvider] get_playback_url(%s) failed: %s", camera_id, exc
             )
-            return []
+            raise
+
+    @staticmethod
+    def _milestone_timestamp(dt: datetime) -> str:
+        """Return the fixed-width ISO 8601 UTC timestamp format required by Milestone."""
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.astimezone(timezone.utc)
+        return dt.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+    @staticmethod
+    def _timespan(hours: int) -> str:
+        days, remaining_hours = divmod(hours, 24)
+        return f"{days}.{remaining_hours:02}:00:00" if days else f"{remaining_hours:02}:00:00"
+
+    @staticmethod
+    def _extract_list(data: Any, key: str = "array") -> list[dict]:
+        if isinstance(data, list):
+            return data
+        if isinstance(data, dict):
+            val = data.get(key)
+            if isinstance(val, list):
+                return val
+            for alt_key in ("array", "items", "result"):
+                if isinstance(data.get(alt_key), list):
+                    return data[alt_key]
+        return []
+
+    def _handle_milestone_error(
+        self,
+        operation: str,
+        endpoint: str,
+        exc: Exception,
+        camera_id: Optional[str] = None,
+    ) -> None:
+        status_code = getattr(exc, "status_code", 502) or 502
+        body = getattr(exc, "body", None) or str(exc)
+        logger.error(
+            "[MilestoneProvider] %s FAILED | status=%s | endpoint=%s | camera_id=%s | body=%s",
+            operation,
+            status_code,
+            endpoint,
+            camera_id or "N/A",
+            body,
+        )
+        raise HTTPException(
+            status_code=status_code if status_code in (400, 401, 403, 404, 409, 500, 502) else 502,
+            detail=f"Milestone bookmark {operation} failed: {status_code} {body}",
+        )
+
+    # ── Bookmarks ─────────────────────────────────────────────────────────────
+
+    async def search_bookmarks(
+        self,
+        hours: int = 24,
+        camera_id: Optional[str] = None,
+    ) -> list[dict]:
+        """
+        Search bookmarks in Milestone XProtect.
+        Calls: POST /api/rest/{v}/bookmarks?task=searchTime
+        """
+        endpoint = self._client.endpoint("bookmarks")
+        try:
+            now = datetime.now(timezone.utc)
+            from_time = now - timedelta(hours=hours)
+            query_body = {
+                "time": self._milestone_timestamp(from_time),
+                "timeLimit": self._timespan(hours),
+                "countLimit": 500,
+                "kinds": [],
+                "resourceTypes": ["cameras"],
+                "searchText": "",
+                "searchUser": True,
+                "searchHeader": True,
+                "searchDescription": True,
+                "searchReference": True,
+                "users": [],
+                "headerContains": "",
+                "descriptionContains": "",
+                "fromTime": self._milestone_timestamp(from_time),
+                "toTime": self._milestone_timestamp(now),
+            }
+            data = await self._client.post(
+                endpoint,
+                params={"task": "searchTime"},
+                json=query_body,
+            )
+        except MilestoneClientError as exc:
+            self._handle_milestone_error("search", endpoint, exc, camera_id=camera_id)
+        except Exception as exc:
+            logger.error("[MilestoneProvider] search unexpected error: %s", exc)
+            raise
+
+        bookmarks = []
+        for item in self._extract_list(data, "array"):
+            if not isinstance(item, dict):
+                continue
+            relations = item.get("relations") if isinstance(item.get("relations"), dict) else {}
+            self_rel = relations.get("self") if isinstance(relations.get("self"), dict) else {}
+            device_path = item.get("devicePath") if isinstance(item.get("devicePath"), dict) else {}
+            bookmark_id = str(self_rel.get("id") or item.get("id") or "")
+            cam_guid = str(device_path.get("id") or "")
+            if camera_id and cam_guid != camera_id:
+                continue
+            if bookmark_id:
+                bookmarks.append({
+                    "id": bookmark_id,
+                    "reference": item.get("reference") or "",
+                    "header": item.get("header") or "Bookmark",
+                    "description": item.get("description") or "",
+                    "time_begin": item.get("timeBegin") or "",
+                    "time_end": item.get("timeEnd") or "",
+                    "time_triggered": item.get("timeTriggered") or "",
+                    "camera_id": cam_guid,
+                    "camera_name": item.get("deviceName"),
+                    "user": item.get("user"),
+                })
+        return bookmarks
+
+    async def create_bookmark(
+        self,
+        camera_id: str,
+        header: str,
+        description: str,
+        time_begin: datetime,
+        time_end: datetime,
+        time_triggered: datetime,
+        user: Optional[str] = None,
+    ) -> dict:
+        """
+        Create a bookmark in Milestone XProtect.
+        Calls: POST /api/rest/{v}/bookmarks
+        """
+        endpoint = self._client.endpoint("bookmarks")
+        body = {
+            "header": header,
+            "description": description,
+            "timeBegin": self._milestone_timestamp(time_begin),
+            "timeEnd": self._milestone_timestamp(time_end),
+            "timeTriggered": self._milestone_timestamp(time_triggered),
+            "reference": "",
+            "devicePath": {"type": "cameras", "id": camera_id},
+        }
+        try:
+            res = await self._client.post(
+                endpoint,
+                json=body,
+            )
+        except MilestoneClientError as exc:
+            self._handle_milestone_error("creation", endpoint, exc, camera_id=camera_id)
+        except Exception as exc:
+            logger.error("[MilestoneProvider] create_bookmark unexpected error: %s", exc)
+            raise
+
+        res_data = res.get("result", res) if isinstance(res, dict) else {}
+        relations = res_data.get("relations") if isinstance(res_data.get("relations"), dict) else {}
+        self_rel = relations.get("self") if isinstance(relations.get("self"), dict) else {}
+        bookmark_id = str(self_rel.get("id") or res_data.get("id") or "")
+        ref_num = str(res_data.get("reference") or "")
+
+        return {
+            "id": bookmark_id,
+            "reference": ref_num,
+            "header": res_data.get("header") or header,
+            "description": res_data.get("description") or description,
+            "time_begin": res_data.get("timeBegin") or self._milestone_timestamp(time_begin),
+            "time_end": res_data.get("timeEnd") or self._milestone_timestamp(time_end),
+            "time_triggered": res_data.get("timeTriggered") or self._milestone_timestamp(time_triggered),
+            "camera_id": camera_id,
+            "user": user or res_data.get("user"),
+        }
+
+    async def update_bookmark(
+        self,
+        bookmark_id: str,
+        camera_id: str,
+        header: str,
+        description: str,
+        time_begin: datetime,
+        time_end: datetime,
+        time_triggered: datetime,
+    ) -> dict:
+        """
+        Update a bookmark in Milestone XProtect.
+        Calls: PATCH /api/rest/{v}/bookmarks/{bookmark_id}
+        """
+        endpoint = f"{self._client.endpoint('bookmarks')}/{bookmark_id}"
+        body = {
+            "header": header,
+            "description": description,
+            "timeBegin": self._milestone_timestamp(time_begin),
+            "timeEnd": self._milestone_timestamp(time_end),
+            "timeTriggered": self._milestone_timestamp(time_triggered),
+            "devicePath": {"type": "cameras", "id": camera_id},
+        }
+        try:
+            res = await self._client.patch(
+                endpoint,
+                json=body,
+            )
+        except MilestoneClientError as exc:
+            self._handle_milestone_error("update", endpoint, exc, camera_id=camera_id)
+        except Exception as exc:
+            logger.error("[MilestoneProvider] update_bookmark unexpected error: %s", exc)
+            raise
+
+        res_data = res.get("result", res) if isinstance(res, dict) else {}
+        return {
+            "id": bookmark_id,
+            "reference": str(res_data.get("reference") or ""),
+            "header": res_data.get("header") or header,
+            "description": res_data.get("description") or description,
+            "time_begin": res_data.get("timeBegin") or self._milestone_timestamp(time_begin),
+            "time_end": res_data.get("timeEnd") or self._milestone_timestamp(time_end),
+            "time_triggered": res_data.get("timeTriggered") or self._milestone_timestamp(time_triggered),
+            "camera_id": camera_id,
+        }
+
+    async def delete_bookmark(self, bookmark_id: str) -> None:
+        """
+        Delete a bookmark in Milestone XProtect.
+        Calls: DELETE /api/rest/{v}/bookmarks/{bookmark_id}
+        """
+        endpoint = f"{self._client.endpoint('bookmarks')}/{bookmark_id}"
+        try:
+            await self._client.delete(endpoint)
+        except MilestoneClientError as exc:
+            self._handle_milestone_error("deletion", endpoint, exc)
+        except Exception as exc:
+            logger.error("[MilestoneProvider] delete_bookmark unexpected error: %s", exc)
+            raise
+
+
 
     # ── PTZ ───────────────────────────────────────────────────────────────────
 
@@ -818,35 +1128,119 @@ class MilestoneProvider(VMSProvider):
 
     @staticmethod
     def _map_event(data: dict) -> dict:
-        """Normalise a Milestone alarm / event."""
-        event_id = str(data.get("Id") or data.get("id") or "")
-        state = str(data.get("State") or data.get("state") or "")
-        source = data.get("Source") or data.get("source") or {}
-        camera_id = ""
-        camera_name = ""
-        if isinstance(source, dict):
-            camera_id = str(source.get("Id") or source.get("id") or "")
-            camera_name = str(source.get("Name") or source.get("name") or "")
+        """Normalise a Milestone alarm / event into the standard C2 event dict."""
+        event_id = str(data.get("id") or data.get("Id") or data.get("localId") or "")
 
-        # Map Milestone priority / state to generic severity
-        priority = str(data.get("Priority") or data.get("priority") or "").lower()
-        _SEVERITY_MAP = {
-            "critical": "CRITICAL",
-            "high": "HIGH",
-            "medium": "MEDIUM",
-            "low": "LOW",
-            "": "INFO",
-        }
-        severity = _SEVERITY_MAP.get(priority, "INFO")
+        # 1. State & Acknowledged
+        state_val = data.get("state") or data.get("State") or {}
+        if isinstance(state_val, dict):
+            state_name = str(state_val.get("name") or "").lower()
+        else:
+            state_name = str(state_val).lower()
+        acknowledged = state_name in ("acknowledged", "closed")
+
+        # 2. Camera ID & Camera Name
+        # Milestone alarms provide cameraId and sourceName directly on the item,
+        # or source as "cameras/{guid}", or in sources list.
+        camera_id = str(data.get("cameraId") or data.get("CameraId") or data.get("sourceId") or data.get("source_id") or "")
+        camera_name = str(data.get("sourceName") or data.get("SourceName") or data.get("cameraName") or data.get("camera_name") or "")
+
+        source = data.get("source") or data.get("Source")
+        if isinstance(source, dict):
+            if not camera_id:
+                camera_id = str(source.get("id") or source.get("Id") or source.get("item", {}).get("id") or "")
+            if not camera_name:
+                camera_name = str(source.get("name") or source.get("Name") or source.get("item", {}).get("name") or "")
+        elif isinstance(source, str) and not camera_id:
+            if "/" in source:
+                camera_id = source.split("/")[-1]
+            else:
+                camera_id = source
+
+        sources = data.get("sources") or data.get("Sources")
+        if isinstance(sources, list) and sources and not camera_id:
+            first_src = sources[0]
+            if isinstance(first_src, dict):
+                camera_id = str(first_src.get("id") or first_src.get("Id") or "")
+                if not camera_name:
+                    camera_name = str(first_src.get("name") or first_src.get("Name") or "")
+            elif isinstance(first_src, str):
+                camera_id = first_src.split("/")[-1]
+
+        camera_id = camera_id.replace("cameras/", "").replace("{", "").replace("}", "").strip()
+
+        # 3. Title & Event Type
+        # Milestone alarms often use name="Alarm Definition" while message contains the real event
+        # (e.g. "IntrusionStart", "MotionDetected").
+        name = str(data.get("name") or data.get("Name") or "").strip()
+        message = str(data.get("message") or data.get("Message") or "").strip()
+        legacy_type = str(data.get("legacyType") or data.get("LegacyType") or "").strip()
+
+        if message and name.lower() in ("alarm definition", "alarm", "system alarm", ""):
+            title = message
+            event_type = message.lower()
+        elif message and message.lower() != name.lower():
+            title = message if len(message) < 60 else name
+            event_type = (data.get("type") or data.get("Type") or message).lower()
+        elif name and name.lower() not in ("alarm definition", "alarm", ""):
+            title = name
+            event_type = (data.get("type") or data.get("Type") or name).lower()
+        elif legacy_type:
+            title = legacy_type
+            event_type = legacy_type.lower()
+        else:
+            title = "Security Alarm"
+            event_type = "alarm"
+
+        # 4. Severity
+        # Milestone priority is usually an object: {"id": "...", "level": 1, "name": "High"} or string in severity/priority
+        priority_val = data.get("priority") or data.get("Priority") or data.get("severity") or data.get("Severity")
+        if isinstance(priority_val, dict):
+            priority_name = str(priority_val.get("name") or "").lower()
+            priority_level = priority_val.get("level")
+        else:
+            priority_name = str(priority_val or "").lower()
+            priority_level = None
+
+        if "crit" in priority_name or (priority_level is not None and priority_level >= 3):
+            severity = "CRITICAL"
+        elif "high" in priority_name or priority_level in (1, 2):
+            severity = "HIGH"
+        elif "med" in priority_name:
+            severity = "MEDIUM"
+        elif "low" in priority_name:
+            severity = "LOW"
+        else:
+            severity = "INFO"
+
+        # 5. Timestamp (Milestone uses "time", e.g. "2026-09-11T09:53:00.577Z")
+        timestamp = (
+            data.get("time")
+            or data.get("Time")
+            or data.get("timestamp")
+            or data.get("Timestamp")
+            or data.get("lastUpdatedTime")
+            or ""
+        )
 
         return {
             "id": event_id,
-            "type": data.get("Type") or data.get("type") or "alarm",
-            "title": data.get("Name") or data.get("name") or data.get("Message") or "Alarm",
+            "provider_event_id": event_id,
+            "type": event_type,
+            "event_type": event_type,
+            "title": title,
             "severity": severity,
             "camera_id": camera_id,
+            "provider_camera_id": camera_id,
             "camera_name": camera_name,
-            "location": "",
-            "timestamp": data.get("Timestamp") or data.get("timestamp") or "",
-            "acknowledged": state.lower() in ("acknowledged", "closed"),
+            "source_provider": "milestone",
+            "location": data.get("location") or "",
+            "timestamp": timestamp,
+            "acknowledged": acknowledged,
+            "payload": {
+                "localId": data.get("localId"),
+                "message": message,
+                "raw_name": name,
+                "rules": data.get("data", {}).get("rules") if isinstance(data.get("data"), dict) else None,
+            },
         }

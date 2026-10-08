@@ -2,11 +2,13 @@ import api from "./axios";
 
 export interface FloodLightGatewayRecord {
   id: string;
+  asset_id?: string;
   site_id: string;
   gateway_id: string;
   name: string;
   status: "online" | "offline" | "unknown";
   uptime_s?: number;
+  channel_count?: number;
   num_lights?: number;
   num_groups?: number;
   telemetry_format?: number;
@@ -25,7 +27,8 @@ export interface FloodLightGatewayRecord {
 }
 
 export interface FloodLightRecord {
-  id: string;
+    id: string;
+  asset_id?: string;
   gateway_id: string;
   light_id: string;
   name: string;
@@ -42,6 +45,7 @@ export interface FloodLightRecord {
   last_telemetry_at?: string;
   created_at?: string;
   updated_at?: string;
+
   // UI helper fields (lat, lon, zone)
   lat?: number;
   lon?: number;
@@ -109,6 +113,32 @@ export interface CommandIssuedResponse {
   message: string;
 }
 
+export interface FloodLightGatewayCreatePayload {
+  site_id: string;
+  gateway_id: string;
+  name?: string;
+  asset_id?: string;
+  channel_count?: number;
+}
+
+export interface FloodLightGatewayUpdatePayload {
+  name?: string;
+  site_id?: string;
+  gateway_id?: string;
+  channel_count?: number;
+}
+
+export interface FloodLightCreatePayload {
+  gateway_id: string;
+  light_id: string;
+  name?: string;
+  asset_id?: string;
+}
+
+export interface FloodLightUpdatePayload {
+  name?: string;
+}
+
 // ── API Functions ─────────────────────────────────────────────────────────────
 
 export async function getGateways(siteId?: string): Promise<FloodLightGatewayRecord[]> {
@@ -120,6 +150,21 @@ export async function getGateways(siteId?: string): Promise<FloodLightGatewayRec
 
 export async function getGateway(id: string): Promise<FloodLightGatewayRecord> {
   const res = await api.get(`/api/flood-light/gateways/${id}`);
+  return res.data;
+}
+
+export async function createGateway(payload: FloodLightGatewayCreatePayload): Promise<FloodLightGatewayRecord> {
+  const res = await api.post("/api/flood-light/gateways", payload);
+  return res.data;
+}
+
+export async function updateGateway(id: string, payload: FloodLightGatewayUpdatePayload): Promise<FloodLightGatewayRecord> {
+  const res = await api.patch(`/api/flood-light/gateways/${id}`, payload);
+  return res.data;
+}
+
+export async function deleteGateway(id: string): Promise<{ deleted: boolean }> {
+  const res = await api.delete(`/api/flood-light/gateways/${id}`);
   return res.data;
 }
 
@@ -136,6 +181,21 @@ export async function getLights(gatewayId?: string, faultOnly = false): Promise<
 
 export async function getLight(id: string): Promise<FloodLightRecord> {
   const res = await api.get(`/api/flood-light/lights/${id}`);
+  return res.data;
+}
+
+export async function createLight(payload: FloodLightCreatePayload): Promise<FloodLightRecord> {
+  const res = await api.post("/api/flood-light/lights", payload);
+  return res.data;
+}
+
+export async function updateLight(id: string, payload: FloodLightUpdatePayload): Promise<FloodLightRecord> {
+  const res = await api.patch(`/api/flood-light/lights/${id}`, payload);
+  return res.data;
+}
+
+export async function deleteLight(id: string): Promise<{ deleted: boolean }> {
+  const res = await api.delete(`/api/flood-light/lights/${id}`);
   return res.data;
 }
 

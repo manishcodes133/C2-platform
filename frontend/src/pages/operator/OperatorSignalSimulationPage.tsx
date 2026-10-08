@@ -2,12 +2,12 @@
 // to keep the implementation preserved while ensuring the app continues to build.
 // The original implementation is preserved below in a block comment.
 
-import React from "react";
+// import React from "react";
 
-export default function OperatorSignalSimulationPage() {
-  // Minimal stub kept so imports still resolve; page is intentionally disabled.
-  return null;
-}
+// export default function OperatorSignalSimulationPage() {
+//   // Minimal stub kept so imports still resolve; page is intentionally disabled.
+//   return null;
+// }
 
 /*
 import { useEffect, useMemo, useState } from "react";

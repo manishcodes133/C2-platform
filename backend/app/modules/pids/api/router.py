@@ -17,7 +17,6 @@ import logging
 from datetime import datetime
 from typing import Any
 from uuid import UUID
-from app.config import BASE_DIR
 from fastapi import (
     APIRouter,
     Depends,
@@ -143,6 +142,19 @@ async def list_devices(
         zone_id=zone_id,
         unit_ids=unit_ids,
     )
+
+
+@router.post("/sync")
+async def trigger_pids_sync(
+    asset_ids: list[UUID] | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _claims=Depends(_READ),
+) -> dict:
+    from ..runtime import _manager
+    count = 0
+    if _manager is not None:
+        count = await _manager.poll_devices(asset_ids)
+    return {"status": "ok", "polled_runtimes": count}
 
 
 @router.get("/devices/{device_id}", response_model=DeviceDetail)
@@ -403,8 +415,6 @@ async def update_configuration(
 
 
 # ── Map Configuration ────────────────────────────────────────────────────────
-
-TRACE_FILE = BASE_DIR / "trace.json"
 
 @router.get("/map-config", response_model=MapConfigSummary)
 async def get_map_config(

@@ -161,6 +161,9 @@ export default function AssetsManagementPage() {
     jammerProfileByAssetId,
     electricFenceProfileByAssetId,
     vehicleProfileByAssetId,
+    sandBoxOptions,
+    sandBoxProfileByAssetId,
+    lightProfileByAssetId,
     loadAssets,
     executeCreateAsset,
     executeUpdateAsset,
@@ -210,6 +213,9 @@ export default function AssetsManagementPage() {
   const isSignalAnalyzerSelected = assetType === "SIGNAL_ANALYZER";
   const isElectricFenceSelected = assetType === "ELECTRIC_FENCE";
   const isPidsSelected = assetType === "PIDS_NODE";
+  const isSandBoxSelected = assetType === "SAND_BOX";
+  const isLightSelected = assetType === "LIGHT";
+  const isCameraSelected = assetType === "CAMERA";
 
   // Signal Analyzer specific fields
   const [signalSource, setSignalSource] = useState("Streamer");
@@ -235,7 +241,8 @@ export default function AssetsManagementPage() {
   const [electricFenceLongitude, setElectricFenceLongitude] = useState("");
   const [electricFenceIpAddress, setElectricFenceIpAddress] = useState("");
   const [electricFencePort, setElectricFencePort] = useState("");
-  const [electricFenceFirmware, setElectricFenceFirmware] = useState("new");
+  // const [electricFenceFirmware, setElectricFenceFirmware] = useState("new");
+  const [electricFenceFirmware, setElectricFenceFirmware] = useState("");
 
   // Direction Finder fields
   const [dfManufacturer, setDfManufacturer] = useState("");
@@ -302,6 +309,20 @@ export default function AssetsManagementPage() {
   const [newZonePointLat, setNewZonePointLat] = useState("");
   const [newZonePointLon, setNewZonePointLon] = useState("");
   const [deletingZoneNumber, setDeletingZoneNumber] = useState<number | null>(null);
+
+  
+  // Sand Box fields
+  // const [sandBoxIpAddress, setSandBoxIpAddress] = useState("");
+  const [sandBoxSiteId, setSandBoxSiteId] = useState("");
+  // const [sandBoxPort, setSandBoxPort] = useState("");
+  const [sandBoxGatewayId, setSandBoxGatewayId] = useState("");
+  const [sandBoxChannelCount, setSandBoxChannelCount] = useState("");
+
+  // Light fields
+  // const [lightSandboxId, setLightSandboxId] = useState("");
+  const [lightId, setLightId] = useState("");
+  const [lightSandboxId, setLightSandboxId] = useState("");
+  const [lightSandboxName, setLightSandboxName] = useState("");
 
   // Vehicle fields
   const [vehicleNumber, setVehicleNumber] = useState("");
@@ -384,6 +405,17 @@ export default function AssetsManagementPage() {
   const [editingPidsExcelFile, setEditingPidsExcelFile] = useState<File | null>(
     null,
   );
+
+  
+  // const [editingSandBoxIpAddress, setEditingSandBoxIpAddress] = useState("");
+  const [editingSandBoxSiteId, setEditingSandBoxSiteId] = useState("");
+  // const [editingSandBoxPort, setEditingSandBoxPort] = useState("");
+  const [editingSandBoxGatewayId, setEditingSandBoxGatewayId] = useState("");
+  const [editingSandBoxChannelCount, setEditingSandBoxChannelCount] = useState("");
+  // const [editingLightSandboxId, setEditingLightSandboxId] = useState("");
+  const [editingLightId, setEditingLightId] = useState("");
+  const [editingLightSandboxId, setEditingLightSandboxId] = useState("");
+  const [editingLightSandboxName, setEditingLightSandboxName] = useState("");
 
   const [savingAssetId, setSavingAssetId] = useState<string | null>(null);
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
@@ -906,7 +938,8 @@ const handleFlyToLocation = (
     // setElectricFenceRangeM("");
     setElectricFenceIpAddress("");
     setElectricFencePort("");
-    setElectricFenceFirmware("new");
+    // setElectricFenceFirmware("new");
+    setElectricFenceFirmware("");
 
     setDfManufacturer("");
     setdfNetworkNodeId("");
@@ -948,6 +981,15 @@ const handleFlyToLocation = (
     setVehicleMaxSpeed("");
     setVehicleImei("");
     setVehicleSim("");
+
+    // setSandBoxIpAddress("");
+    setSandBoxSiteId("");
+    // setSandBoxPort("");
+    setSandBoxGatewayId("");
+    setSandBoxChannelCount("");
+    // setLightSandboxId("");
+    setLightId("");
+    setLightSandboxId("");
   };
 
   const openAddModal = () => {
@@ -1027,7 +1069,7 @@ const handleFlyToLocation = (
      * - Signal Analyzer
      * - Electric Fence
      */
-    if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected && !isVehicleSelected) {
+    if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected) {
       requiredNumber("rangeM", rangeM, "Circle Range (km) is required.");
 
       if (rangeM !== null && rangeM !== undefined && String(rangeM).trim() !== "") {
@@ -1143,7 +1185,16 @@ const handleFlyToLocation = (
         "IP Address is required.",
       );
 
-      required("electricFencePort", electricFencePort, "Port is required.");
+      required(
+        "electricFencePort", 
+        electricFencePort, 
+        "Port is required.");
+
+      required(
+        "electricFenceFirmware",
+        electricFenceFirmware,
+        "Please select a Firmware version.",
+      );
 
       if (electricFencePort !== null && electricFencePort !== undefined && String(electricFencePort).trim() !== "") {
         const parsedPort = Number(electricFencePort);
@@ -1330,6 +1381,18 @@ const handleFlyToLocation = (
         pidsPort,
         pidsUnitId,
         pidsExcelFile,
+        // Sand Box fields
+        // sandBoxIpAddress,
+        // sandBoxPort,
+        // sandBoxChannelCount,
+        // // Light fields
+        // lightSandboxId,
+        sandBoxSiteId,
+        sandBoxGatewayId,
+        sandBoxChannelCount,
+        // Light fields
+        lightId,
+        lightSandboxId,
       };
 
       if (isVehicleSelected) {
@@ -1433,6 +1496,9 @@ const handleFlyToLocation = (
 
     const electricFenceProfile = electricFenceProfileByAssetId[asset.id];
 
+    const sandBoxProfile = sandBoxProfileByAssetId[asset.id];
+    const lightProfile = lightProfileByAssetId[asset.id];
+
     setEditingAssetId(asset.id);
     setEditingName(asset.name);
     setEditingLatitude(String(asset.latitude ?? ""));
@@ -1507,12 +1573,15 @@ const handleFlyToLocation = (
         ? String(electricFenceProfile.port)
         : "",
     );
+    // setEditingElectricFenceFirmware(
+    //   electricFenceProfile?.firmware_version ?? "new",
+    // );
     setEditingElectricFenceFirmware(
-      electricFenceProfile?.firmware_version ?? "new",
+      electricFenceProfile?.firmware_version ?? "",
     );
 
     setEditVehicleNumber(vehicleProfile?.vehicle_number ?? "");
-    setEditVehicleSubType(vehicleProfile?.vehicle_type ?? asset.type ?? "VEHICLE_PATROL");
+    setEditVehicleSubType(vehicleProfile?.vehicle_sub_type ?? asset.type ?? "VEHICLE_PATROL");
     setEditVehicleManufacturer(vehicleProfile?.manufacturer ?? "");
     setEditVehicleModel(vehicleProfile?.model ?? "");
     setEditVehicleFuelType(vehicleProfile?.fuel_type ?? "");
@@ -1528,6 +1597,26 @@ const handleFlyToLocation = (
     );
     setEditVehicleImei(vehicleProfile?.imei_number ?? "");
     setEditVehicleSim(vehicleProfile?.sim_number ?? "");
+
+    // setEditingSandBoxIpAddress(sandBoxProfile?.ip_address ?? "");
+    // setEditingSandBoxPort(
+    //   sandBoxProfile?.port !== undefined && sandBoxProfile?.port !== null
+    //     ? String(sandBoxProfile.port)
+    //     : "",
+    // );
+    setEditingSandBoxSiteId(sandBoxProfile?.site_id ?? "");
+    setEditingSandBoxGatewayId(sandBoxProfile?.gateway_id ?? "");
+
+    setEditingSandBoxChannelCount(
+      sandBoxProfile?.channel_count !== undefined && sandBoxProfile?.channel_count !== null
+        ? String(sandBoxProfile.channel_count)
+        : "",
+    );
+    // setEditingLightSandboxId(lightProfile?.sandbox_asset_id ?? "");
+    setEditingLightId(lightProfile?.light_id ?? "");
+    setEditingLightSandboxId(lightProfile?.sandbox_asset_id ?? "");
+
+    setEditingLightSandboxName(lightProfile?.sandbox_name ?? "");
 
     if (asset.type === "PIDS_NODE") {
       setEditingPidsIpAddress(asset.ip_address ?? "");
@@ -1597,6 +1686,16 @@ const handleFlyToLocation = (
     setEditVehicleMaxSpeed("");
     setEditVehicleImei("");
     setEditVehicleSim("");
+
+    // setEditingSandBoxIpAddress("");
+    setEditingSandBoxSiteId("");
+    // setEditingSandBoxPort("");
+    setEditingSandBoxGatewayId("");
+    setEditingSandBoxChannelCount("");
+    // setEditingLightSandboxId("");
+    setEditingLightId("");
+    setEditingLightSandboxId("");
+    setEditingLightSandboxName("");
 
     setError(null);
     setEditError(null);
@@ -1777,7 +1876,7 @@ const handleFlyToLocation = (
      * - Electric Fence -> not required
      * - Everything else -> required
      */
-    if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected && !isVehicleSelected) {
+    if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected) {
       required("rangeM", editingRangeM, "Circle Range (km) is required.");
 
       if (editingRangeM !== null && editingRangeM !== undefined && String(editingRangeM).trim() !== "") {
@@ -1919,6 +2018,12 @@ const handleFlyToLocation = (
         "electricFencePort",
         editingElectricFencePort,
         "Port is required.",
+      );
+
+      required(
+        "electricFenceFirmware",
+        editingElectricFenceFirmware,
+        "Please select a Firmware version.",
       );
 
       if (editingElectricFencePort !== null && editingElectricFencePort !== undefined && String(editingElectricFencePort).trim() !== "") {
@@ -2083,6 +2188,18 @@ const handleFlyToLocation = (
         editVehicleMaxSpeed,
         editVehicleImei,
         editVehicleSim,
+        // Sand Box fields
+        // editingSandBoxIpAddress,
+        // editingSandBoxPort,
+        // editingSandBoxChannelCount,
+        // // Light fields
+        // editingLightSandboxId,
+        editingSandBoxSiteId,
+        editingSandBoxGatewayId,
+        editingSandBoxChannelCount,
+        // Light fields
+        editingLightId,
+        editingLightSandboxId,
       };
 
       await executeUpdateAsset(assetId, assetType, commonFields, assetSpecificPayload);
@@ -2317,7 +2434,9 @@ const handleFlyToLocation = (
       !isPidsSelected &&
       !isSignalAnalyzerSelected &&
       !isElectricFenceSelected &&
-      !isVehicleSelected
+      !isVehicleSelected &&
+      !isSandBoxSelected &&
+      !isLightSelected
     ) {
       if (!validateRequired([rangeM])) {
         errors.rangeM = "Circle Range is required.";
@@ -2434,7 +2553,17 @@ const handleFlyToLocation = (
         "IP Address is required.",
       );
 
-      required("electricFencePort", electricFencePort, "Port is required.");
+      required(
+        "electricFencePort",
+        electricFencePort,
+        "Port is required."
+      );
+
+      required(
+        "electricFenceFirmware",
+        electricFenceFirmware,
+        "Please select a Firmware version."
+      );
 
       if (electricFencePort !== null && electricFencePort !== undefined && String(electricFencePort).trim() !== "") {
         const parsedPort = Number(electricFencePort);
@@ -3181,8 +3310,69 @@ const handleFlyToLocation = (
                       setVehicleImei={setVehicleImei}
                       vehicleSim={vehicleSim}
                       setVehicleSim={setVehicleSim}
+                      // sandBoxIpAddress={sandBoxIpAddress}
+                      // setSandBoxIpAddress={setSandBoxIpAddress}
+                      // sandBoxPort={sandBoxPort}
+                      // setSandBoxPort={setSandBoxPort}
+                      sandBoxSiteId={sandBoxSiteId}
+                      setSandBoxSiteId={setSandBoxSiteId}
+                      sandBoxGatewayId={sandBoxGatewayId}
+                      setSandBoxGatewayId={setSandBoxGatewayId}
+
+                      sandBoxChannelCount={sandBoxChannelCount}
+                      setSandBoxChannelCount={setSandBoxChannelCount}
+                      // lightSandboxId={lightSandboxId}
+                      lightId={lightId}
+                      setLightId={setLightId}
+                      lightSandboxId={lightSandboxId}
+
+                      setLightSandboxId={setLightSandboxId}
+                      sandBoxOptions={sandBoxOptions}
                       onCreate={handleCreateAsset}
                     />
+
+                    
+                              </div>
+
+                              { (
+                                <div className="asset-management-modal-location">
+                                  {/* <div className="asset-management-modal-location-title">
+                                
+                                  </div> */}
+                                  <LocationPicker
+                                    latitude={latitude === "" ? null : Number(latitude)}
+                                    longitude={longitude === "" ? null : Number(longitude)}
+                                    theme={theme}
+                                    onLocationChange={(lat, lng) => {
+                                      if (lat !== null && lat !== undefined) {
+                                        setLatitude(lat.toString());
+                                      }
+                                      if (lng !== null && lng !== undefined) {
+                                        setLongitude(lng.toString());
+                                      }
+                                    }}
+                                  />
+                                  <div className="asset-management-modal-coordinates">
+                                    <div className="asset-management-modal-coordinate">
+                                      <span className="asset-management-modal-coordinate-label">Latitude</span>
+                                      <span className="asset-management-modal-coordinate-value">
+                                        {latitude || "Not selected"}
+                                      </span>
+                                    </div>
+                                    <div className="asset-management-modal-coordinate">
+                                      <span className="asset-management-modal-coordinate-label">Longitude</span>
+                                      <span className="asset-management-modal-coordinate-value">
+                                        {longitude || "Not selected"}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {isElectricFenceSelected && (
                       <div className="asset-management-config-actions">
@@ -3214,6 +3404,13 @@ const handleFlyToLocation = (
                             className="asset-management-config-action-button"
                             onClick={() => openPathModal("view")}
                             disabled={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId]}
+                            title={
+                              !selectedFenceAssetId
+                                ? "Select a fence device from the table first"
+                                : !fencePathsByAssetId[selectedFenceAssetId]
+                                  ? "This device has no fence path yet"
+                                  : "View fence path points"
+                            }
                           >
                             <Eye size={14} /> View Path
                           </button>
@@ -3222,6 +3419,13 @@ const handleFlyToLocation = (
                             className="asset-management-config-action-button primary"
                             onClick={() => openPathModal("edit")}
                             disabled={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId]}
+                            title={
+                              !selectedFenceAssetId
+                                ? "Select a fence device from the table first"
+                                : !fencePathsByAssetId[selectedFenceAssetId]
+                                  ? "This device has no fence path yet"
+                                  : "Edit fence path points"
+                            }
                           >
                             <Pencil size={14} /> Edit Path
                           </button>
@@ -3230,6 +3434,13 @@ const handleFlyToLocation = (
                             className="asset-management-config-action-button"
                             onClick={openCreatePathModal}
                             disabled={!selectedFenceAssetId || !!fencePathsByAssetId[selectedFenceAssetId]}
+                            title={
+                              !selectedFenceAssetId
+                                ? "Select a fence device from the table first"
+                                : fencePathsByAssetId[selectedFenceAssetId]
+                                  ? "This device already has a fence path"
+                                  : "Create a new fence path"
+                            }
                           >
                             <Plus size={14} /> Create Path
                           </button>
@@ -3270,6 +3481,13 @@ const handleFlyToLocation = (
                             className="asset-management-config-action-button"
                             onClick={() => openZoneModal("view")}
                             disabled={!selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0}
+                            title={
+                              !selectedPidsAssetId
+                                ? "Select a PIDS device from the table first"
+                                : (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0
+                                  ? "This device has no PIDS zones yet"
+                                  : "View zone points"
+                            }
                           >
                             <Eye size={14} /> View Zones
                           </button>
@@ -3278,6 +3496,13 @@ const handleFlyToLocation = (
                             className="asset-management-config-action-button primary"
                             onClick={() => openZoneModal("edit")}
                             disabled={!selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0}
+                            title={
+                              !selectedPidsAssetId
+                                ? "Select a PIDS device from the table first"
+                                : (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0
+                                  ? "This device has no PIDS zones yet"
+                                  : "Edit zone points"
+                            }
                           >
                             <Pencil size={14} /> Edit Zones
                           </button>
@@ -3286,6 +3511,11 @@ const handleFlyToLocation = (
                             className="asset-management-config-action-button"
                             onClick={() => setCreateZoneModalOpen(true)}
                             disabled={!selectedPidsAssetId}
+                            title={
+                              !selectedPidsAssetId
+                                ? "Select a PIDS device from the table first"
+                                : "Create a new PIDS zone"
+                            }
                           >
                             <Plus size={14} /> Create Zone
                           </button>
@@ -3293,47 +3523,6 @@ const handleFlyToLocation = (
                         {pidsZonesUploadMessage && (
                           <div className="asset-management-config-actions-subtitle">{pidsZonesUploadMessage}</div>
                         )}
-                      </div>
-                    )}
-                              </div>
-
-                              {assetType !== "CAMERA" && (
-                                <div className="asset-management-modal-location">
-                                  {/* <div className="asset-management-modal-location-title">
-                                
-                                  </div> */}
-                                  <LocationPicker
-                                    latitude={latitude === "" ? null : Number(latitude)}
-                                    longitude={longitude === "" ? null : Number(longitude)}
-                                    theme={theme}
-                                    onLocationChange={(lat, lng) => {
-                                      if (lat !== null && lat !== undefined) {
-                                        setLatitude(lat.toString());
-                                      }
-                                      if (lng !== null && lng !== undefined) {
-                                        setLongitude(lng.toString());
-                                      }
-                                    }}
-                                  />
-                                  <div className="asset-management-modal-coordinates">
-                                    <div className="asset-management-modal-coordinate">
-                                      <span className="asset-management-modal-coordinate-label">Latitude</span>
-                                      <span className="asset-management-modal-coordinate-value">
-                                        {latitude || "Not selected"}
-                                      </span>
-                                    </div>
-                                    <div className="asset-management-modal-coordinate">
-                                      <span className="asset-management-modal-coordinate-label">Longitude</span>
-                                      <span className="asset-management-modal-coordinate-value">
-                                        {longitude || "Not selected"}
-                                      </span>
-                                    </div>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
                       </div>
                     )}
 
@@ -3381,11 +3570,13 @@ const handleFlyToLocation = (
                       jammerProfileByAssetId={jammerProfileByAssetId}
                       vehicleProfileByAssetId={vehicleProfileByAssetId}
                       electricFenceProfileByAssetId={electricFenceProfileByAssetId}
+                      sandBoxProfileByAssetId={sandBoxProfileByAssetId}
+                      lightProfileByAssetId={lightProfileByAssetId}
                       onStartEdit={startEdit}
                       onDeleteAsset={handleDeleteAsset}
                       onSelectFenceAsset={(id) => setSelectedFenceAssetId(id)}
-                      onFlyToLocation={handleFlyToLocation}
                       onSelectPidsAsset={(id) => setSelectedPidsAssetId(id)}
+                      onFlyToLocation={handleFlyToLocation}
                       />
                     </div>
 
@@ -3507,6 +3698,24 @@ const handleFlyToLocation = (
                         setEditVehicleImei={setEditVehicleImei}
                         editVehicleSim={editVehicleSim}
                         setEditVehicleSim={setEditVehicleSim}
+                        // editingSandBoxIpAddress={editingSandBoxIpAddress}
+                        // setEditingSandBoxIpAddress={setEditingSandBoxIpAddress}
+                        // editingSandBoxPort={editingSandBoxPort}
+                        // setEditingSandBoxPort={setEditingSandBoxPort}
+                        editingSandBoxSiteId={editingSandBoxSiteId}
+                        setEditingSandBoxSiteId={setEditingSandBoxSiteId}
+                        editingSandBoxGatewayId={editingSandBoxGatewayId}
+                        setEditingSandBoxGatewayId={setEditingSandBoxGatewayId}
+
+                        editingSandBoxChannelCount={editingSandBoxChannelCount}
+                        setEditingSandBoxChannelCount={setEditingSandBoxChannelCount}
+                        // editingLightSandboxId={editingLightSandboxId}
+                        editingLightId={editingLightId}
+                        setEditingLightId={setEditingLightId}
+                        editingLightSandboxId={editingLightSandboxId}
+                        
+                        setEditingLightSandboxId={setEditingLightSandboxId}
+                        sandBoxOptions={sandBoxOptions}
                         onSave={handleSaveAsset}
                         onCancel={cancelEdit}
                       />

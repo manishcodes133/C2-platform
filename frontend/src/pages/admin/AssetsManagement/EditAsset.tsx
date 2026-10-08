@@ -1,6 +1,7 @@
 import React, { useState, createContext, useContext } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import { type AssetTypeOption } from "../assetsManagementUtils";
+import { Edit } from "lucide-react";
 
 const FloatingInput = ({
   label,
@@ -232,6 +233,31 @@ interface EditAssetProps {
   setEditVehicleImei: (v: string) => void;
   editVehicleSim: string;
   setEditVehicleSim: (v: string) => void;
+  // // SandBox fields
+  // editingSandBoxIpAddress: string;
+  // setEditingSandBoxIpAddress: (v: string) => void;
+  // editingSandBoxPort: string;
+  // setEditingSandBoxPort: (v: string) => void;
+  // editingSandBoxChannelCount: string;
+  // setEditingSandBoxChannelCount: (v: string) => void;
+  // // Light fields
+  // editingLightSandboxId: string;
+  // setEditingLightSandboxId: (v: string) => void;
+  // sandBoxOptions: { id: string; name: string }[];
+  // SandBox fields
+  editingSandBoxSiteId: string;
+  setEditingSandBoxSiteId: (v: string) => void;
+  editingSandBoxGatewayId: string;
+  setEditingSandBoxGatewayId: (v: string) => void;
+  editingSandBoxChannelCount: string;
+  setEditingSandBoxChannelCount: (v: string) => void;
+  // Light fields
+  editingLightId: string;
+  setEditingLightId: (v: string) => void;
+  editingLightSandboxId: string;
+  setEditingLightSandboxId: (v: string) => void;
+  sandBoxOptions: { id: string; name: string }[];
+
   // Callbacks
   onSave: (assetId: string) => void;
   onCancel: () => void;
@@ -352,6 +378,27 @@ export default function EditAsset({
   setEditVehicleImei,
   editVehicleSim,
   setEditVehicleSim,
+  // editingSandBoxIpAddress,
+  // setEditingSandBoxIpAddress,
+  // editingSandBoxPort,
+  // setEditingSandBoxPort,
+  // editingSandBoxChannelCount,
+  // setEditingSandBoxChannelCount,
+  // editingLightSandboxId,
+  // setEditingLightSandboxId,
+  // sandBoxOptions = [],
+  editingSandBoxSiteId,
+  setEditingSandBoxSiteId,
+  editingSandBoxGatewayId,
+  setEditingSandBoxGatewayId,
+  editingSandBoxChannelCount,
+  setEditingSandBoxChannelCount,
+  editingLightId,
+  setEditingLightId,
+  editingLightSandboxId,
+  setEditingLightSandboxId,
+  sandBoxOptions = [],
+  
   onSave,
   onCancel,
 }: EditAssetProps) {
@@ -365,6 +412,8 @@ export default function EditAsset({
   const isSignalAnalyzerSelected = assetType === "SIGNAL_ANALYZER";
   const isElectricFenceSelected = assetType === "ELECTRIC_FENCE";
   const isPidsSelected = assetType === "PIDS_NODE";
+  const isSandBoxSelected = assetType === "SAND_BOX";
+  const isLightSelected = assetType === "LIGHT";
 
   const formGrid: React.CSSProperties = {
     display: "grid",
@@ -553,7 +602,7 @@ export default function EditAsset({
                 />
               </EditField>
 
-              {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && (
+              {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && (
                 <EditField field="rangeM">
                   <FloatingInput
                     value={editingRangeM}
@@ -1070,6 +1119,7 @@ export default function EditAsset({
                     />
                   </EditField>
 
+                  <EditField field="electricFenceFirmware">
                   <div
                     style={{
                       minWidth: 0,
@@ -1081,13 +1131,18 @@ export default function EditAsset({
                   >
                     <select
                       value={editingElectricFenceFirmware}
-                      onChange={(e) => setEditingElectricFenceFirmware(e.target.value)}
+                      onChange={(e) => {
+                        setEditingElectricFenceFirmware(e.target.value);
+                        clearEditFieldError("electricFenceFirmware");
+                      }}
                       style={selectStyle}
                     >
+                      <option value="">Select Firmware</option>
                       <option value="new">New Firmware</option>
                       <option value="old">Old Firmware</option>
                     </select>
                   </div>
+                  </EditField>
                 </>
               )}
 
@@ -1192,6 +1247,106 @@ export default function EditAsset({
                     value={editVehicleSim}
                     onChange={(e: any) => setEditVehicleSim(e.target.value)}
                   />
+                </>
+              )}
+
+              {/* ============================================================
+            // SAND BOX — Edit Asset Configuration
+            // ============================================================ */}
+              {isSandBoxSelected && (
+                <>
+                  <EditField field="sandBoxSiteId">
+                    <FloatingInput
+                      label="Site ID*"
+                      value={editingSandBoxSiteId}
+                      onChange={(e: any) => {
+                        setEditingSandBoxSiteId(e.target.value);
+                        clearEditFieldError("sandBoxSiteId");
+                      }}
+                    />
+                  </EditField>
+
+                  <EditField field="sandBoxGatewayId">
+                    <FloatingInput
+                      label="Gateway ID*"
+                      value={editingSandBoxGatewayId}
+                      onChange={(e: any) => {
+                        setEditingSandBoxGatewayId(e.target.value);
+                        clearEditFieldError("sandBoxGatewayId");
+                      }}
+                    />
+                  </EditField>
+
+                  <EditField field="sandBoxChannelCount">
+                    <FloatingInput
+                      type="number"
+                      label="Channel Count*"
+                      value={editingSandBoxChannelCount}
+                      onChange={(e: any) => {
+                        setEditingSandBoxChannelCount(e.target.value);
+                        clearEditFieldError("sandBoxChannelCount");
+                      }}
+                    />
+                  </EditField>
+                </>
+              )}
+
+              {/* ============================================================
+            // LIGHT — Edit Asset Configuration
+            // ============================================================ */}
+              {isLightSelected && (
+                <>
+                  <EditField field="lightId">
+                    <FloatingInput
+                      label="Light ID*"
+                      value={editingLightId}
+                      onChange={(e: any) => {
+                        setEditingLightId(e.target.value);
+                        clearEditFieldError("lightId");
+                      }}
+                    />
+                  </EditField>
+
+                  {sandBoxOptions.length === 0 ? (
+                    <div
+                      style={{
+                        gridColumn: "1 / -1",
+                        fontSize: "13px",
+                        color: theme.colors.danger,
+                        padding: "10px 12px",
+                        border: `1px solid ${theme.colors.danger}`,
+                        borderRadius: theme.radius.md,
+                      }}
+                    >
+                      No Sand Box asset found. Please add at least one Sand Box asset before editing a Light.
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        minWidth: 0,
+                        width: "100%",
+                        paddingTop: "14px",
+                        display: "flex",
+                        flexDirection: "column",
+                      }}
+                    >
+                      <select
+                        value={editingLightSandboxId}
+                        onChange={(e) => {
+                          setEditingLightSandboxId(e.target.value);
+                          clearEditFieldError("lightSandboxId");
+                        }}
+                        style={selectStyle}
+                      >
+                        <option value="">Select Sandbox</option>
+                        {sandBoxOptions.map((sb) => (
+                          <option key={sb.id} value={sb.id}>
+                            {sb.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </>
               )}
             </div>

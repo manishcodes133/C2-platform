@@ -193,7 +193,8 @@ async def process_decoded_message(
 
     if power is not None and power > power_threshold:
         db.add(
-            _build_alert(
+            await _build_alert(
+                db=db,
                 alert_name="CRFS Signal Power Threshold",
                 alert_type="CRFS_SIGNAL_POWER",
                 severity="HIGH",
@@ -209,7 +210,8 @@ async def process_decoded_message(
 
     if event_type == "MASK_BREAK":
         db.add(
-            _build_alert(
+            await _build_alert(
+                db=db,
                 alert_name="CRFS Mask Break",
                 alert_type="CRFS_MASK_BREAK",
                 severity="HIGH",
@@ -227,7 +229,8 @@ async def process_decoded_message(
             delta = _bearing_delta(previous, aoa_bearing)
             if delta >= aoa_delta_threshold_deg:
                 db.add(
-                    _build_alert(
+                    await _build_alert(
+                        db=db,
                         alert_name="CRFS AOA Bearing Change",
                         alert_type="CRFS_AOA_DELTA",
                         severity="MEDIUM",
@@ -248,7 +251,8 @@ async def process_decoded_message(
         if normalized_classification not in seen:
             seen.add(normalized_classification)
             db.add(
-                _build_alert(
+                await _build_alert(
+                    db=db,
                     alert_name="CRFS New Classification",
                     alert_type="CRFS_NEW_CLASSIFICATION",
                     severity="MEDIUM",
@@ -319,7 +323,8 @@ async def _upsert_stream(db: AsyncSession, stream_guid: str, stream_name: str | 
         stream.updated_at = _now_utc()
 
 
-def _build_alert(
+async def _build_alert(
+    db: AsyncSession,
     alert_name: str,
     alert_type: str,
     severity: str,
@@ -327,6 +332,13 @@ def _build_alert(
     latitude: float | None,
     longitude: float | None,
 ) -> Alert:
+    from app.services.alert_management_service import resolve_alert_severity
+    resolved_sev = await resolve_alert_severity(
+        db=db,
+        module_id="SIGNAL_ANALYZER",
+        alert_type=alert_type,
+        fallback_severity=severity,
+    )
     location = None
     if latitude is not None and longitude is not None:
         location = WKTElement(f"POINT({longitude} {latitude})", srid=4326)
@@ -334,7 +346,7 @@ def _build_alert(
     return Alert(
         alert_name=alert_name,
         alert_type=alert_type,
-        severity=severity,
+        severity=resolved_sev,
         status="NEW",
         description=description,
         location=location,

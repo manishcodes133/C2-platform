@@ -1,6 +1,7 @@
 import api from "./axios";
 
 export type AlertRecord = {
+  timestamp: string | null | undefined;
   id: string;
   asset_id?: string | null;
   alert_name?: string | null;
@@ -17,7 +18,9 @@ export type AlertRecord = {
 };
 
 export const getAlerts = (status?: string) =>
-  api.get<AlertRecord[]>("/alerts", { params: status ? { status } : undefined });
+  api.get<AlertRecord[]>("/alerts", {
+    params: status ? { status } : undefined,
+  });
 
 export const acknowledgeAlert = (alertId: string, userId: string) =>
   api.post(`/alerts/${alertId}/ack`, { user_id: userId });
@@ -32,3 +35,24 @@ export const simulateAlerts = (count = 50) =>
   api.post<{ created: number; event: string }>("/alerts/simulate", undefined, {
     params: { count },
   });
+
+
+export type AssignAlertRequest = {
+  user_id: string;
+};
+
+export type AssignAlertResponse = {
+  message: string;
+  alert_id: string;
+  assigned_to: string;
+  username: string;
+};
+
+export const assignAlert = (
+  alertId: string,
+  data: AssignAlertRequest
+) =>
+  api.post<AssignAlertResponse>(
+    `/alerts/${alertId}/assign`,
+    data
+  );

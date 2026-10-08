@@ -243,18 +243,73 @@ export const vmsRecordings = (cameraId: string, start?: string, end?: string) =>
 
 export type VMSPlaybackResponse = {
   camera_id: string;
-  playback_url: string;
+  playback_url?: string;
   start: string;
   end: string;
-  session_id?: number | null;
+  session_id?: string | number | null;
   seek_time_seconds?: number | null;
   duration_minutes?: number | null;
+  provider?: string;
+  protocol?: string;
+  offer_sdp?: string;
+  ice_servers?: RTCIceServer[];
+  playback_time?: string;
 };
 
-export const vmsPlaybackUrl = (cameraId: string, start: string, end: string) =>
+export const vmsPlaybackUrl = (cameraId: string, start: string, end: string, speed?: number) =>
   axios.post<VMSPlaybackResponse>(`/api/vms/cameras/${cameraId}/playback`, null, {
-    params: { start, end },
+    params: { start, end, ...(speed != null ? { speed } : {}) },
   });
+
+// ─── Bookmarks ───────────────────────────────────────────────────────────────
+
+export type VMSBookmark = {
+  id: string;
+  reference?: string;
+  header: string;
+  description?: string;
+  time_begin: string;
+  time_end: string;
+  time_triggered: string;
+  camera_id?: string;
+  camera_name?: string;
+  user?: string;
+};
+
+export type VMSBookmarkCreateRequest = {
+  camera_id: string;
+  header: string;
+  description?: string;
+  time_begin: string;
+  time_end: string;
+  time_triggered: string;
+};
+
+export type VMSBookmarkUpdateRequest = {
+  camera_id: string;
+  header: string;
+  description?: string;
+  time_begin: string;
+  time_end: string;
+  time_triggered: string;
+};
+
+export const vmsGetBookmarks = (params?: {
+  hours?: number;
+  camera_id?: string;
+  query?: string;
+  time_begin?: string;
+  time_end?: string;
+}) => axios.get<VMSBookmark[]>("/api/vms/bookmarks", { params });
+
+export const vmsCreateBookmark = (data: VMSBookmarkCreateRequest) =>
+  axios.post<VMSBookmark>("/api/vms/bookmarks", data);
+
+export const vmsUpdateBookmark = (bookmarkId: string, data: VMSBookmarkUpdateRequest) =>
+  axios.put<VMSBookmark>(`/api/vms/bookmarks/${encodeURIComponent(bookmarkId)}`, data);
+
+export const vmsDeleteBookmark = (bookmarkId: string) =>
+  axios.delete<{ ok: boolean; id: string }>(`/api/vms/bookmarks/${encodeURIComponent(bookmarkId)}`);
 
 // ─── Export ──────────────────────────────────────────────────────────────────
 
