@@ -574,12 +574,6 @@ class VMSService:
         from app.modules.vms.services.event_service import EventService
         from app.modules.vms.schemas.event import EventFilter, EventLegacyResponse
 
-        # Pull fresh alarms from enabled pull-based providers (e.g. Milestone) before returning unified events
-        try:
-            await self.sync_events_from_provider(config_id=config_id, limit=limit)
-        except Exception as exc:
-            logger.warning("[VMSService] get_events sync_events_from_provider non-fatal error: %s", exc)
-
         event_service = EventService(self.db)
         db_events = await event_service.get_events(EventFilter(limit=limit, vms_config_id=config_id))
         return [EventLegacyResponse.from_event_response(e).model_dump() for e in db_events]

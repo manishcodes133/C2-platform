@@ -62,21 +62,52 @@ type FenceCommandAction = "fence" | "ack" | "gd1" | "gd2";
 const INITIAL_DEVICES: FenceDevice[] = [];
 
 // ---- Left: device list ----
-function DeviceListPanel({ devices, selectedId, onSelect }: { devices: FenceDevice[]; selectedId: string; onSelect: (id: string) => void }) {
+function DeviceListPanel({
+  devices,
+  selectedId,
+  onSelect,
+  onShowAll,
+}: {
+  devices: FenceDevice[];
+  selectedId: string;
+  onSelect: (id: string) => void;
+  onShowAll?: () => void;
+}) {
   const { theme } = useTheme();
   return (
     <Card style={{ display: "grid", gap: theme.spacing.sm, height: "100%", overflow: "hidden" }}>
-      <div style={{ fontWeight: 700 }}>Fence Devices</div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ fontWeight: 700 }}>Fence Devices</div>
+        {devices.length > 0 && onShowAll && (
+          <button
+            type="button"
+            onClick={onShowAll}
+            title="Show all fence devices on map"
+            style={{
+              fontSize: "11px",
+              padding: "2px 8px",
+              background: theme.colors.surfaceAlt,
+              border: `1px solid ${theme.colors.border}`,
+              color: theme.colors.primary,
+              borderRadius: theme.radius.sm,
+              cursor: "pointer",
+              fontWeight: 600,
+            }}
+          >
+            Show All
+          </button>
+        )}
+      </div>
       <div style={{ display: "grid", gap: 6, overflowY: "auto" }}>
         {devices.map((device) => {
           const selected = device.id === selectedId;
           const dotColor = !device.online
             ? "#334155"
             : device.raw.Intr === 1
-            ? theme.colors.danger
-            : device.raw.Fence === 1
-            ? theme.colors.success
-            : "#64748b";
+              ? theme.colors.danger
+              : device.raw.Fence === 1
+                ? theme.colors.success
+                : "#64748b";
           return (
             <button
               key={device.id}
@@ -353,13 +384,23 @@ export default function ElectricFencePage() {
   const blinkTimerRef = useRef<number | null>(null);
 
   const [fencePathsByAssetId, setFencePathsByAssetId] = useState<Record<string, ElectricFencePathRecord>>({});
+  const [focusLocation, setFocusLocation] = useState<{ lat: number; lng: number; zoom?: number } | null>(null);
 
   const selectedDevice = useMemo(() => devices.find((d) => d.id === selectedId) ?? devices[0], [devices, selectedId]);
 
-  const focusLocation = useMemo(() => {
-    if (!selectedDevice || !selectedDevice.lat || !selectedDevice.lon) return null;
-    return { lat: selectedDevice.lat, lng: selectedDevice.lon, zoom: 16 };
-  }, [selectedDevice]);
+  const handleSelectDevice = (id: string, flyTo = true) => {
+    setSelectedId(id);
+    if (flyTo) {
+      const dev = devices.find((d) => d.id === id);
+      if (dev && dev.lat && dev.lon) {
+        setFocusLocation({ lat: dev.lat, lng: dev.lon, zoom: 16 });
+      }
+    }
+  };
+
+  const handleShowAllFences = () => {
+    setFocusLocation(null);
+  };
 
   useEffect(() => {
     void loadRealDevices();
@@ -531,14 +572,20 @@ export default function ElectricFencePage() {
     if (!device) return;
 
     const previousFence = device.raw.Fence;
+    const previousVOut = device.raw.VOut;
+    const previousVRet = device.raw.VRet;
     const nextFence: 0 | 1 = previousFence === 1 ? 0 : 1;
 
     fenceCommandLockRef.current[id] = true;
 
     // Update the visible state FIRST. React now immediately renders the opposite
-    // action text (Turn Fence OFF / Turn Fence ON) and the new map/path state.
-    acceptStatusRequestsAfterRef.current[id] = Number.POSITIVE_INFINITY;
-    updateRaw(id, { Fence: nextFence });
+    // action text (Turn Fence OFF / Turn Fence ON), map/path state, and telemetry voltages.
+    acceptStatusRequestsAfterRef.current[id] = Date.now() + 2000;
+    updateRaw(id, {
+      Fence: nextFence,
+      VOut: nextFence === 1 ? (previousVOut > 0 ? previousVOut : 8200) : 0,
+      VRet: nextFence === 1 ? (previousVRet > 0 ? previousVRet : 7800) : 0,
+    });
     showNotification(`${device.name}: Fence ${nextFence === 1 ? "ON" : "OFF"}.`);
 
     if (isDummy(id)) {
@@ -550,14 +597,13 @@ export default function ElectricFencePage() {
     // Fire-and-forget. No React busy state is set for the fence button.
     void sendElectricFenceCommand(id, "fence")
       .then(() => {
-        acceptStatusRequestsAfterRef.current[id] = Date.now();
         delete fenceCommandLockRef.current[id];
         scheduleStatusVerification(id);
       })
       .catch((error) => {
         delete fenceCommandLockRef.current[id];
         delete acceptStatusRequestsAfterRef.current[id];
-        updateRaw(id, { Fence: previousFence });
+        updateRaw(id, { Fence: previousFence, VOut: previousVOut, VRet: previousVRet });
         console.error("Electric fence command failed", error);
         showNotification(`${device.name}: Fence command failed. Previous state restored.`, 500);
       });
@@ -570,7 +616,12 @@ export default function ElectricFencePage() {
     if (!device) return;
 
     const previousIntrusion = device.raw.Intr;
-    updateRaw(id, { Intr: 0 });
+    const previousSen1 = device.raw.Sen1;
+    const previousSen2 = device.raw.Sen2;
+    const previousSen3 = device.raw.Sen3;
+    const previousSen4 = device.raw.Sen4;
+
+    updateRaw(id, { Intr: 0, Sen1: 0, Sen2: 0, Sen3: 0, Sen4: 0 });
     setBlinkingDeviceId(id);
 
     if (blinkTimerRef.current !== null) {
@@ -587,17 +638,22 @@ export default function ElectricFencePage() {
     }
 
     setCommandBusy(id, "ack");
-    acceptStatusRequestsAfterRef.current[id] = Number.POSITIVE_INFINITY;
-    showNotification(`${device.name}: Acknowledging alarm...`, 2500);
+    acceptStatusRequestsAfterRef.current[id] = Date.now() + 2000;
+    showNotification(`${device.name}: Acknowledging alarm...`, 2000);
 
     try {
       await sendElectricFenceCommand(id, "ack");
-      acceptStatusRequestsAfterRef.current[id] = Date.now();
       showNotification(`Device "${device.name}" alarm acknowledged.`);
       scheduleStatusVerification(id);
     } catch (error) {
       delete acceptStatusRequestsAfterRef.current[id];
-      updateRaw(id, { Intr: previousIntrusion });
+      updateRaw(id, {
+        Intr: previousIntrusion,
+        Sen1: previousSen1,
+        Sen2: previousSen2,
+        Sen3: previousSen3,
+        Sen4: previousSen4,
+      });
       console.error("Electric fence alarm acknowledgement failed", error);
       showNotification(`${device.name}: Alarm acknowledgement failed.`, 500);
     } finally {
@@ -621,11 +677,10 @@ export default function ElectricFencePage() {
     }
 
     setCommandBusy(id, "gd1");
-    acceptStatusRequestsAfterRef.current[id] = Number.POSITIVE_INFINITY;
+    acceptStatusRequestsAfterRef.current[id] = Date.now() + 2000;
 
     try {
       await sendElectricFenceCommand(id, "gd1");
-      acceptStatusRequestsAfterRef.current[id] = Date.now();
       showNotification(`${device.name}: Gadget-1 ${next === 1 ? "ON" : "OFF"} command accepted.`);
       scheduleStatusVerification(id);
     } catch (error) {
@@ -654,11 +709,10 @@ export default function ElectricFencePage() {
     }
 
     setCommandBusy(id, "gd2");
-    acceptStatusRequestsAfterRef.current[id] = Number.POSITIVE_INFINITY;
+    acceptStatusRequestsAfterRef.current[id] = Date.now() + 2000;
 
     try {
       await sendElectricFenceCommand(id, "gd2");
-      acceptStatusRequestsAfterRef.current[id] = Date.now();
       showNotification(`${device.name}: Gadget-2 ${next === 1 ? "ON" : "OFF"} command accepted.`);
       scheduleStatusVerification(id);
     } catch (error) {
@@ -671,22 +725,22 @@ export default function ElectricFencePage() {
     }
   };
 
-const fenceAssets = useMemo(
-  () =>
-    devices.map((d) => ({
-      id: d.id,
-      name: d.name,
-      type: "FENCE",
-      status: d.online ? "online" : "offline",
-      latitude: d.lat,
-      longitude: d.lon,
-      location: {
-        latitude: d.lat,
-        longitude: d.lon,
-      },
-    })),
-  [devices]
-);
+  const fenceAssets = useMemo(
+    () =>
+      devices
+        .filter((d) => Number.isFinite(d.lat) && Number.isFinite(d.lon) && (d.lat !== 0 || d.lon !== 0))
+        .map((d) => ({
+          id: d.id,
+          name: d.name,
+          type: "ELECTRIC_FENCE",
+          status: d.online ? "online" : "offline",
+          latitude: d.lat,
+          longitude: d.lon,
+          location: { latitude: d.lat, longitude: d.lon },
+        })),
+    [devices]
+  );
+
   const fenceMapPaths = useMemo(() => {
     return devices
       .map((d) => {
@@ -696,10 +750,10 @@ const fenceAssets = useMemo(
         const state: "armed" | "disarmed" | "alarm" | "offline" = !d.online
           ? "offline"
           : d.raw.Intr === 1
-          ? "alarm"
-          : d.raw.Fence === 1
-          ? "armed"
-          : "disarmed";
+            ? "alarm"
+            : d.raw.Fence === 1
+              ? "armed"
+              : "disarmed";
 
         return {
           assetId: d.id,
@@ -774,7 +828,12 @@ const fenceAssets = useMemo(
           ) : (
             <div style={{ display: "grid", gridTemplateColumns: "220px 1fr 280px", gap: theme.spacing.lg, alignItems: "start" }}>
               <div style={{ height: "38vh" }}>
-                <DeviceListPanel devices={devices} selectedId={selectedDevice?.id ?? ""} onSelect={setSelectedId} />
+                <DeviceListPanel
+                  devices={devices}
+                  selectedId={selectedDevice?.id ?? ""}
+                  onSelect={(id) => handleSelectDevice(id, true)}
+                  onShowAll={handleShowAllFences}
+                />
               </div>
               <div style={{ height: "38vh" }}>
                 <DeviceOverviewPanel device={selectedDevice} />
@@ -791,7 +850,7 @@ const fenceAssets = useMemo(
               </div>
             </div>
           )}
-          
+
           {notification && (
             <div
               style={{

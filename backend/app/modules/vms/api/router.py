@@ -862,6 +862,66 @@ async def playback_stream_proxy(
         raise HTTPException(status_code=500, detail="Proxy error")
 
 
+@router.get("/image-proxy")
+async def image_proxy(
+    request: Request,
+    url: str = Query(..., description="Original snapshot or evidence image URL"),
+):
+    """Proxy for camera snapshots and alert evidence images.
+
+    Translates stale IPs (e.g. 192.168.1.17, 127.0.0.1, localhost) to the active
+    VMS / MQTT host (settings.MQTT_BROKER_HOST / 192.168.1.19) and streams the image
+    to the frontend without CORS or Mixed-Content issues.
+    """
+    if not url:
+        raise HTTPException(status_code=400, detail="Missing url parameter")
+
+    from app.config import settings
+    active_host = settings.MQTT_BROKER_HOST or "192.168.1.19"
+
+    target_url = url.strip()
+
+    # Handle relative paths like /CSnap/...
+    if target_url.startswith("/"):
+        target_url = f"http://{active_host}:8732{target_url}"
+    else:
+        # Replace stale/internal hostnames
+        for old_host in ("192.168.1.17", "127.0.0.1", "localhost", "0.0.0.0"):
+            if f"://{old_host}" in target_url:
+                target_url = target_url.replace(f"://{old_host}", f"://{active_host}")
+
+    logger.debug("[IMAGE-PROXY] Fetching: %s (original: %s)", target_url, url)
+
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=5.0), verify=False) as client:
+            resp = await client.get(target_url)
+            if resp.status_code != 200:
+                logger.warning("[IMAGE-PROXY] Upstream returned %d for %s", resp.status_code, target_url)
+                raise HTTPException(status_code=resp.status_code, detail="Image not found on upstream server")
+
+            content_type = resp.headers.get("content-type", "image/jpeg")
+            return Response(
+                content=resp.content,
+                media_type=content_type,
+                headers={
+                    "Cache-Control": "public, max-age=86400",
+                    "Access-Control-Allow-Origin": "*",
+                },
+            )
+    except httpx.ConnectError as e:
+        logger.error("[IMAGE-PROXY] Connection failed for %s: %s", target_url, e)
+        raise HTTPException(status_code=502, detail="Cannot reach image server")
+    except httpx.TimeoutException:
+        logger.error("[IMAGE-PROXY] Timeout fetching %s", target_url)
+        raise HTTPException(status_code=504, detail="Image server timeout")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("[IMAGE-PROXY] Unexpected error: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Image proxy error")
+
+
+
 # @router.post("/exports")
 # async def create_export(
 #     camera_id: str = Query(...),

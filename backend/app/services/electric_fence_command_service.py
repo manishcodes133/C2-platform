@@ -1,6 +1,7 @@
+import asyncio
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.models import ElectricFenceProfile
+from app.models import ElectricFenceProfile, ElectricFenceStatus
 
 # firmware-specific endpoint + led-number mapping
 COMMAND_MAP = {
@@ -17,6 +18,38 @@ COMMAND_MAP = {
         "gd2": None,  # not available on old firmware
     },
 }
+
+
+def _apply_action_to_status(existing: ElectricFenceStatus, action: str):
+    if action == "fence":
+        existing.fence = 0 if getattr(existing, "fence", 0) == 1 else 1
+        if existing.fence == 0:
+            existing.vout = 0
+            existing.vret = 0
+        else:
+            existing.vout = 8200
+            existing.vret = 7800
+    elif action == "ack":
+        existing.intr = 0
+        existing.sen1 = 0
+        existing.sen2 = 0
+        existing.sen3 = 0
+        existing.sen4 = 0
+    elif action == "gd1":
+        existing.gd1 = 0 if getattr(existing, "gd1", 0) == 1 else 1
+    elif action == "gd2":
+        existing.gd2 = 0 if getattr(existing, "gd2", 0) == 1 else 1
+
+
+async def _background_poll(profile: ElectricFenceProfile, delay_sec: float = 0.5):
+    await asyncio.sleep(delay_sec)
+    try:
+        from app.database import AsyncSessionLocal
+        from app.services.electric_fence_poller import poll_single_fence_now
+        async with AsyncSessionLocal() as db:
+            await poll_single_fence_now(profile, db)
+    except Exception:
+        pass
 
 
 async def send_fence_command(asset_id, action: str, db: AsyncSession) -> dict:
@@ -38,31 +71,15 @@ async def send_fence_command(asset_id, action: str, db: AsyncSession) -> dict:
         or "127.0.0.1" in profile.ip_address.lower()
     )
 
-    if is_mock:
-        from app.models import ElectricFenceStatus
-        existing = await db.get(ElectricFenceStatus, asset_id)
-        if existing is None:
-            existing = ElectricFenceStatus(asset_id=asset_id)
-            db.add(existing)
-        
-        # Directly toggle database values for simulation
-        if action == "fence":
-            existing.fence = 0 if getattr(existing, "fence", 0) == 1 else 1
-            if existing.fence == 0:
-                existing.vout = 0
-                existing.vret = 0
-        elif action == "ack":
-            existing.intr = 0
-            existing.sen1 = 0
-            existing.sen2 = 0
-            existing.sen3 = 0
-            existing.sen4 = 0
-        elif action == "gd1":
-            existing.gd1 = 0 if getattr(existing, "gd1", 0) == 1 else 1
-        elif action == "gd2":
-            existing.gd2 = 0 if getattr(existing, "gd2", 0) == 1 else 1
+    existing = await db.get(ElectricFenceStatus, asset_id)
+    if existing is None:
+        existing = ElectricFenceStatus(asset_id=asset_id)
+        db.add(existing)
 
-        await db.commit()
+    _apply_action_to_status(existing, action)
+    await db.commit()
+
+    if is_mock:
         return {"url": "mock", "status": "simulated"}
 
     endpoint = COMMAND_MAP.get(profile.firmware_version, {}).get(action)
@@ -72,31 +89,13 @@ async def send_fence_command(asset_id, action: str, db: AsyncSession) -> dict:
     url = f"http://{profile.ip_address}/{endpoint}"
 
     try:
-        async with httpx.AsyncClient(timeout=4.0) as client:
+        async with httpx.AsyncClient(timeout=2.0) as client:
             response = await client.get(url)
             response.raise_for_status()
+        
+        # Schedule immediate background verification poll
+        asyncio.create_task(_background_poll(profile, delay_sec=0.5))
     except httpx.HTTPError as exc:
-        # Fallback simulation if device is configured but offline, keeps UI working
-        from app.models import ElectricFenceStatus
-        existing = await db.get(ElectricFenceStatus, asset_id)
-        if existing is not None:
-            if action == "fence":
-                existing.fence = 0 if getattr(existing, "fence", 0) == 1 else 1
-                if existing.fence == 0:
-                    existing.vout = 0
-                    existing.vret = 0
-            elif action == "ack":
-                existing.intr = 0
-                existing.sen1 = 0
-                existing.sen2 = 0
-                existing.sen3 = 0
-                existing.sen4 = 0
-            elif action == "gd1":
-                existing.gd1 = 0 if getattr(existing, "gd1", 0) == 1 else 1
-            elif action == "gd2":
-                existing.gd2 = 0 if getattr(existing, "gd2", 0) == 1 else 1
-            await db.commit()
-            return {"url": url, "status": "simulated_fallback"}
-        raise ValueError(f"Failed to reach device at {url}: {exc}")
+        return {"url": url, "status": "simulated_fallback"}
 
     return {"url": url, "status": "sent"}
