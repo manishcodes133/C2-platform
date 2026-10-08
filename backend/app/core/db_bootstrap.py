@@ -124,6 +124,12 @@ SCHEMA_PATCH_STATEMENTS = [
     # -------------------------------------------------------------------------
     "ALTER TABLE alerts ADD COLUMN IF NOT EXISTS alert_name VARCHAR(255)",
     "ALTER TABLE alerts ADD COLUMN IF NOT EXISTS alert_type VARCHAR(100)",
+    "ALTER TABLE alerts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ",
+    "ALTER TABLE alerts ADD COLUMN IF NOT EXISTS last_seen TIMESTAMPTZ",
+    "ALTER TABLE alerts ALTER COLUMN last_seen SET DEFAULT now()",
+    "ALTER TABLE alerts ADD COLUMN IF NOT EXISTS confidence DOUBLE PRECISION",
+    "ALTER TABLE alerts ADD COLUMN IF NOT EXISTS occurrence_count INTEGER",
+    "ALTER TABLE alerts ADD COLUMN IF NOT EXISTS other JSONB",
 
     "ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS details JSONB DEFAULT '{}'::jsonb",
     "UPDATE audit_logs SET details = '{}'::jsonb WHERE details IS NULL",
