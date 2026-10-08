@@ -267,20 +267,21 @@ async def update_module_alert(
     latitude: float | None = None,
     longitude: float | None = None,
 ):
-    async with db.begin():
-        result = await db.execute(
-            select(Alert).where(Alert.id == alert_id).with_for_update()
-        )
-        alert = result.scalar_one_or_none()
+    result = await db.execute(
+        select(Alert).where(Alert.id == alert_id).with_for_update()
+    )
+    alert = result.scalar_one_or_none()
 
-        if not alert:
-            return None
+    if not alert:
+        return None
 
-        if severity is not None:
-            alert.severity = normalize_severity(severity)
-        
-        if latitude is not None and longitude is not None:
-            alert.location = build_point(latitude, longitude)
+    if severity is not None:
+        alert.severity = normalize_severity(severity)
+
+    if latitude is not None and longitude is not None:
+        alert.location = build_point(latitude, longitude)
+
+    await db.commit()
 
     alert_data = await get_alert_by_id(db, alert_id)
 

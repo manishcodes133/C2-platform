@@ -58,46 +58,69 @@ export default function PIDSWorkspacePage() {
     };
   }, [dropdownOpen]);
 
+  // 1. Discover assets once on mount
   useEffect(() => {
-    async function init() {
+    let cancelled = false;
+    async function loadAssets() {
       try {
         const { default: api } = await import("../../../api/axios");
         const assetsResp = await api.get("/assets");
+        if (cancelled) return;
 
         const allNodes = assetsResp.data.filter((a: any) => a.type === "PIDS_NODE");
-        setAllPidsAssets(allNodes);  // Keep all for display
-        // Only ACTIVE assets are selectable and drive the workspace
+        setAllPidsAssets(allNodes);
         const nodes = allNodes.filter((a: any) => a.status === "ACTIVE");
         setPidsAssets(nodes);
 
-        let currentAssetIds = selectedPidsAssetIds.filter(id => nodes.some((n: any) => n.id === id));
-        if (nodes.length > 0 && currentAssetIds.length === 0) {
-          currentAssetIds = nodes.map((n: any) => n.id);
-          setSelectedPidsAssetIds(currentAssetIds);
-        } else if (currentAssetIds.length !== selectedPidsAssetIds.length) {
-          setSelectedPidsAssetIds(currentAssetIds);
+        const activeIds: string[] = nodes.map((n: any) => n.id);
+        const validSelected = selectedPidsAssetIds.filter((id: string) => activeIds.includes(id));
+        if (validSelected.length === 0 && activeIds.length > 0) {
+          setSelectedPidsAssetIds(activeIds);
+        } else if (validSelected.length !== selectedPidsAssetIds.length) {
+          setSelectedPidsAssetIds(validSelected);
         }
-
-        if (currentAssetIds.length > 0) {
-          const [activeResp, historyResp] = await Promise.all([
-            pidsAlarms({ limit: 500, status: "ACTIVE", asset_ids: currentAssetIds }),
-            pidsRecentAlarmHistory(100, currentAssetIds),
-          ]);
-          setLiveAlarms(activeResp.data.items);
-          setTimelineEvents(historyResp.data);
-        } else {
-          setLiveAlarms([]);
-          setTimelineEvents([]);
-        }
-
       } catch (err) {
-        console.error("Failed to initialize PIDS workspace:", err);
+        console.error("Failed to initialize PIDS assets:", err);
       } finally {
-        setIsInitialized(true);
+        if (!cancelled) setIsInitialized(true);
       }
     }
-    init();
-  }, [setTimelineEvents, setLiveAlarms, selectedPidsAssetIds, setSelectedPidsAssetIds]);
+    loadAssets();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // 2. Fetch live alarms & timeline events when selected assets change
+  const selectedIdsKey = selectedPidsAssetIds.slice().sort().join(",");
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadAlarms() {
+      if (!isInitialized) return;
+      if (selectedPidsAssetIds.length > 0) {
+        try {
+          const [activeResp, historyResp] = await Promise.all([
+            pidsAlarms({ limit: 500, status: "ACTIVE", asset_ids: selectedPidsAssetIds }),
+            pidsRecentAlarmHistory(100, selectedPidsAssetIds),
+          ]);
+          if (!cancelled) {
+            setLiveAlarms(activeResp.data.items);
+            setTimelineEvents(historyResp.data);
+          }
+        } catch (err) {
+          console.error("Failed to load PIDS alarms:", err);
+        }
+      } else {
+        setLiveAlarms([]);
+        setTimelineEvents([]);
+      }
+    }
+    loadAlarms();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedIdsKey, isInitialized, setLiveAlarms, setTimelineEvents]);
 
   // Single WebSocket connection for the whole workspace.
   // Wait until initial state is fetched to avoid race conditions.

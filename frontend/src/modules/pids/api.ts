@@ -85,6 +85,8 @@ export interface PIDSAlarm {
   device_name: string;
   device_family: string;
   device_model: string;
+  network_manager_id?: number;
+  asset_id?: string;
   zone_id: string | null;
   zone_name: string | null;
   point: number;
@@ -124,6 +126,10 @@ export interface PIDSRecentHistoryEvent {
   at: string;
   device_id: string;
   device_name: string;
+  device_model?: string;
+  device_family?: string;
+  network_manager_id?: number;
+  asset_id?: string;
   point: number;
   category: string;
   alarm_type: string;
@@ -249,6 +255,12 @@ export interface PIDSConnectionConfig {
 // ─── Endpoints ───────────────────────────────────────────────────────────────
 
 export const pidsDashboard = (asset_id?: string) => axios.get<PIDSDashboard>("/api/pids/dashboard", { params: { asset_id } });
+
+export const pidsSync = (asset_ids?: string[]) =>
+  axios.post<{ status: string; polled_runtimes: number }>("/api/pids/sync", null, {
+    params: { asset_ids },
+    paramsSerializer: { indexes: null },
+  });
 
 export const pidsDevices = (params?: {
   limit?: number;
