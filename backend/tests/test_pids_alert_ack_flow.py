@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, patch, MagicMock
 
-from app.modules.pids.models.alarm import PIDSAlarm
+from app.modules.pids.models.alarm import PIDSAlarm, PIDSAlarmHistory
 from app.modules.pids.models.device import PIDSDevice
 from app.modules.pids.schemas.alarm import AlarmAcknowledge
 from app.modules.pids.services.alarm_service import AlarmService
@@ -15,7 +15,7 @@ def test_pids_alarm_creation_and_physical_clear_separation():
     """Verify that physical CLEAR sets cleared_at without modifying acknowledged_at or auto-acking."""
     async def _impl():
         processor = EventProcessor(network_manager_id=1, asset_id=None)
-        
+
         mock_db = AsyncMock()
         device_id = uuid.uuid4()
         mock_device = PIDSDevice(
@@ -29,12 +29,12 @@ def test_pids_alarm_creation_and_physical_clear_separation():
             longitude=77.2090,
             zone_id=None,
         )
-        
+
         with patch("app.services.alert_service.create_module_alert", new_callable=AsyncMock) as mock_create_alert:
             mock_res = MagicMock()
             mock_res.scalar_one_or_none.return_value = None
             mock_db.execute.return_value = mock_res
-            
+
             event_time = datetime(2026, 9, 24, 12, 0, 0, tzinfo=timezone.utc)
             alarm, history = await processor._raise_or_update_alarm(
                 mock_db,
@@ -48,7 +48,7 @@ def test_pids_alarm_creation_and_physical_clear_separation():
                 payload={"locations": [{"latitude": 28.6140, "longitude": 77.2095}]},
                 at=event_time,
             )
-            
+
             # Initial state: ACTIVE, unacknowledged
             assert alarm.status == "ACTIVE"
             assert alarm.cleared_at is None
@@ -69,10 +69,10 @@ def test_pids_alarm_creation_and_physical_clear_separation():
                 cleared_at=clear_time,
                 point=3,
             )
-            
+
             assert len(cleared_rows) == 1
             cleared_alarm, cleared_hist = cleared_rows[0]
-            
+
             # Physical clear MUST record cleared_at
             assert cleared_alarm.cleared_at == clear_time
             # Physical clear MUST NOT populate acknowledged_at!
@@ -597,3 +597,481 @@ def test_diagnostic_alarm_rail_fault_mapping():
             assert call_kwargs["severity"] == "CRITICAL"
 
     asyncio.run(_impl())
+
+
+def test_dynamic_device_identity_update_and_resolution():
+    """Verify that when a device changes model/family (e.g. FlexZone -> FiberPatrol), identity updates dynamically."""
+    async def _impl():
+        processor = EventProcessor(network_manager_id=1, asset_id=None)
+        mock_db = AsyncMock()
+        mock_db.__aenter__.return_value = mock_db
+        mock_db.__aexit__.return_value = None
+
+        device_id = uuid.uuid4()
+        existing_device = PIDSDevice(
+            id=device_id,
+            network_manager_id=1,
+            address=1,
+            name="FlexZone-4 #1",
+            device_type_code=0x20D,
+            family="silver",
+            model="FlexZone-4",
+            latitude=None,
+            longitude=None,
+            zone_id=None,
+        )
+
+        from app.modules.pids.events import DeviceObserved, PointDescriptionReceived
+
+        t0 = datetime(2026, 10, 1, 10, 0, 0, tzinfo=timezone.utc)
+        # Event indicating node 1 is now FiberPatrol SU (0x700)
+        fiber_obs = DeviceObserved(
+            address=1,
+            device_type_code=0x700,
+            diag_alarm_count=10,
+            sensor_alarm_count=2,
+            control_point_count=0,
+            observed_at=t0,
+        )
+
+        with patch.object(processor, "_get_device_by_address", new_callable=AsyncMock) as mock_gda, \
+             patch("app.modules.pids.websocket.broadcaster.broadcast", new_callable=AsyncMock) as mock_broadcast, \
+             patch("app.modules.pids.services.event_processor.AsyncSessionLocal", return_value=mock_db):
+
+            mock_gda.return_value = existing_device
+
+            updated = await processor._upsert_device(mock_db, fiber_obs)
+
+            assert updated.device_type_code == 0x700
+            assert updated.family == "fiberpatrol"
+            assert updated.model == "FiberPatrol SU"
+            assert updated.name == "FiberPatrol SU #1"
+
+            # Test device description override (NM_DT_DEVICE = 1)
+            desc_event = PointDescriptionReceived(
+                address=1,
+                point_index=0,
+                desc_type=1,
+                is_user_desc=True,
+                description="North Perimeter FiberPatrol",
+                observed_at=t0,
+            )
+            await processor.on_point_description_received(desc_event)
+            assert existing_device.name == "North Perimeter FiberPatrol"
+
+    asyncio.run(_impl())
+
+
+def test_flexzone4_to_flexzone20_dynamic_switch_and_custom_name_preservation():
+    """Verify that FlexZone-4 -> FlexZone-20 updates model and name, but preserves custom NM_DT_DEVICE name."""
+    async def _impl():
+        processor = EventProcessor(network_manager_id=1, asset_id=None)
+        mock_db = AsyncMock()
+        mock_db.__aenter__.return_value = mock_db
+        mock_db.__aexit__.return_value = None
+
+        device_id = uuid.uuid4()
+        # 1. Start with FlexZone-4
+        device = PIDSDevice(
+            id=device_id,
+            network_manager_id=1,
+            address=1,
+            name="FlexZone-4 #1",
+            device_type_code=0x20D,
+            family="silver",
+            model="FlexZone-4",
+            extra_data={},
+        )
+
+        from app.modules.pids.events import DeviceObserved, PointDescriptionReceived
+
+        t0 = datetime(2026, 10, 5, 10, 0, 0, tzinfo=timezone.utc)
+
+        # 2. Switch to FlexZone-20 (0x20B)
+        fz20_obs = DeviceObserved(
+            address=1,
+            device_type_code=0x20B,
+            diag_alarm_count=16,
+            sensor_alarm_count=20,
+            control_point_count=0,
+            observed_at=t0,
+        )
+
+        with patch.object(processor, "_get_device_by_address", new_callable=AsyncMock) as mock_gda:
+            mock_gda.return_value = device
+
+            # Upsert without custom name -> name updates to FlexZone-20 #1
+            updated = await processor._upsert_device(mock_db, fz20_obs)
+            assert updated.device_type_code == 0x20B
+            assert updated.model == "FlexZone-20"
+            assert updated.family == "silver"
+            assert updated.name == "FlexZone-20 #1"
+
+            # 3. Apply custom name "Gate Node A"
+            desc_event = PointDescriptionReceived(
+                address=1,
+                point_index=0,
+                desc_type=1,
+                is_user_desc=True,
+                description="Gate Node A",
+                observed_at=t0,
+            )
+            with patch("app.modules.pids.services.event_processor.AsyncSessionLocal", return_value=mock_db):
+                await processor.on_point_description_received(desc_event)
+            assert device.name == "Gate Node A"
+            assert device.extra_data.get("has_custom_name") is True
+
+            # 4. Switch device type to OmniTrax (0x201) -> custom name preserved!
+            omni_obs = DeviceObserved(
+                address=1,
+                device_type_code=0x201,
+                diag_alarm_count=8,
+                sensor_alarm_count=2,
+                control_point_count=0,
+                observed_at=t0,
+            )
+            updated2 = await processor._upsert_device(mock_db, omni_obs)
+            assert updated2.device_type_code == 0x201
+            assert updated2.model == "OmniTrax"
+            assert updated2.name == "Gate Node A"  # Custom name preserved!
+
+    asyncio.run(_impl())
+
+
+def test_nmi_client_periodic_and_manual_poll():
+    """Verify that poll_devices sends request_devc_type and request_comm_stat."""
+    async def _impl():
+        from app.modules.pids.client import NMIClient, NMIClientState
+        from app.modules.pids.config import PIDSSettings
+        from app.modules.pids.protocol.constants import MessageType
+
+        processor = MagicMock()
+        settings = PIDSSettings(enabled=True, host="127.0.0.1", port=850, unit_id=1)
+        client = NMIClient(settings, processor)
+
+        client._state = NMIClientState.CONNECTED
+        mock_writer = MagicMock()
+        mock_writer.drain = AsyncMock()
+        client._writer = mock_writer
+
+        with patch.object(client, "_send_frame", new_callable=AsyncMock) as mock_send:
+            await client.poll_devices(include_version=True)
+            assert mock_send.call_count == 3
+            # Check labels
+            labels = [call[1].get("label") for call in mock_send.call_args_list]
+            assert "VERSION" in labels
+            assert "DEVC_TYPE(all)" in labels
+            assert "COMM_STAT(all)" in labels
+
+    asyncio.run(_impl())
+
+
+def test_pids_manager_poll_devices():
+    """Verify that PIDSManager.poll_devices triggers all connected runtimes."""
+    async def _impl():
+        from app.modules.pids.runtime import PIDSManager, PIDSRuntime
+        from app.modules.pids.client import NMIClientState
+
+        manager = PIDSManager()
+        asset_id = uuid.uuid4()
+        mock_runtime = MagicMock()
+        mock_runtime.asset_id = asset_id
+        mock_runtime.client.state = MagicMock(value="connected")
+        mock_runtime.client.poll_devices = AsyncMock()
+        manager.runtimes[asset_id] = mock_runtime
+
+        count = await manager.poll_devices([asset_id])
+        assert count == 1
+        mock_runtime.client.poll_devices.assert_awaited_once()
+
+    asyncio.run(_impl())
+
+
+def test_stale_name_reconciliation_with_identical_type_code():
+    """Verify that if DB has device_type_code=0x20B, model=FlexZone-20 but stale name='FlexZone-4 #1',
+    incoming DEVC_TYPE for 0x20B successfully reconciles the name to 'FlexZone-20 #1' and marks identity_changed."""
+    async def _impl():
+        processor = EventProcessor(network_manager_id=1, asset_id=None)
+        mock_db = AsyncMock()
+        mock_db.__aenter__.return_value = mock_db
+        mock_db.__aexit__.return_value = None
+
+        device_id = uuid.uuid4()
+        # Stale state: code and model are 0x20B / FlexZone-20, but name is stale FlexZone-4 #1
+        device = PIDSDevice(
+            id=device_id,
+            network_manager_id=1,
+            address=1,
+            name="FlexZone-4 #1",
+            device_type_code=0x20B,
+            family="silver",
+            model="FlexZone-20",
+            extra_data={},
+        )
+
+        from app.modules.pids.events import DeviceObserved
+
+        t0 = datetime(2026, 10, 5, 11, 45, 0, tzinfo=timezone.utc)
+        fz20_obs = DeviceObserved(
+            address=1,
+            device_type_code=0x20B,
+            diag_alarm_count=16,
+            sensor_alarm_count=20,
+            control_point_count=0,
+            observed_at=t0,
+        )
+
+        with patch.object(processor, "_get_device_by_address", new_callable=AsyncMock) as mock_gda:
+            mock_gda.return_value = device
+
+            # 1. Test _upsert_device reconciliation
+            updated = await processor._upsert_device(mock_db, fz20_obs)
+            assert updated.name == "FlexZone-20 #1"
+            assert updated._identity_changed is True
+
+            # 2. Test second pass when already consistent -> identity_changed is False
+            updated_again = await processor._upsert_device(mock_db, fz20_obs)
+            assert updated_again.name == "FlexZone-20 #1"
+            assert updated_again._identity_changed is False
+
+    asyncio.run(_impl())
+
+
+def test_on_device_observed_reconciles_stale_db_and_broadcasts():
+    """Verify that on_device_observed reconciles stale DB name and broadcasts pids.device.updated."""
+    async def _impl():
+        processor = EventProcessor(network_manager_id=1, asset_id=None)
+        mock_db = AsyncMock()
+        mock_db.__aenter__.return_value = mock_db
+        mock_db.__aexit__.return_value = None
+
+        device_id = uuid.uuid4()
+        device = PIDSDevice(
+            id=device_id,
+            network_manager_id=1,
+            address=1,
+            name="FlexZone-4 #1",
+            device_type_code=0x20B,
+            family="silver",
+            model="FlexZone-20",
+            status="healthy",
+            extra_data={},
+        )
+
+        from app.modules.pids.events import DeviceObserved
+
+        t0 = datetime(2026, 10, 5, 11, 45, 0, tzinfo=timezone.utc)
+        fz20_obs = DeviceObserved(
+            address=1,
+            device_type_code=0x20B,
+            diag_alarm_count=16,
+            sensor_alarm_count=20,
+            control_point_count=0,
+            observed_at=t0,
+        )
+
+        # Pre-set _last_state as if it was previously cached with same state
+        key = processor._key(1, "CONFIG", 0)
+        from app.modules.pids.services.event_processor import _last_state
+        _last_state[key] = (0x20B, 16, 20, 0)
+
+        with patch.object(processor, "_get_device_by_address", new_callable=AsyncMock) as mock_gda, \
+             patch("app.modules.pids.services.event_processor.AsyncSessionLocal", return_value=mock_db), \
+             patch("app.modules.pids.websocket.broadcaster.broadcast", new_callable=AsyncMock) as mock_broadcast:
+
+            mock_gda.return_value = device
+
+            await processor.on_device_observed(fz20_obs)
+
+            # DB should have been updated and committed
+            assert device.name == "FlexZone-20 #1"
+            mock_db.commit.assert_awaited()
+
+            # Broadcasts should have been sent
+            assert mock_broadcast.call_count == 2
+            event_names = [call[0][0] for call in mock_broadcast.call_args_list]
+            assert "pids.device.registered" in event_names
+            assert "pids.device.updated" in event_names
+
+            payload = mock_broadcast.call_args_list[1][0][1]
+            assert payload["name"] == "FlexZone-20 #1"
+            assert payload["model"] == "FlexZone-20"
+
+    asyncio.run(_impl())
+
+
+def test_alarm_payload_includes_source_metadata():
+    """Verify _alarm_payload and _history_payload expose network_manager_id and asset_id."""
+    asset_id = uuid.uuid4()
+    processor = EventProcessor(network_manager_id=3, asset_id=asset_id)
+    device = PIDSDevice(
+        id=uuid.uuid4(),
+        network_manager_id=3,
+        asset_id=asset_id,
+        address=1,
+        name="FiberPatrol FP400 #1",
+        model="FiberPatrol FP400",
+        family="silver",
+        device_type_code=0x213,
+        status="alarm",
+    )
+    alarm = PIDSAlarm(
+        id=uuid.uuid4(),
+        device_id=device.id,
+        point=6,
+        category="DIAGNOSTIC",
+        severity="WARNING",
+        status="ACTIVE",
+        alarm_type="3V Rail Fault",
+        is_tamper=False,
+        payload={"sdk_message_type": "DIAG_ALARM"},
+        raised_at=datetime(2026, 10, 5, 12, 0, 0, tzinfo=timezone.utc),
+    )
+    history = PIDSAlarmHistory(
+        id=uuid.uuid4(),
+        alarm_id=alarm.id,
+        event_type="RAISED",
+        at=datetime(2026, 10, 5, 12, 0, 0, tzinfo=timezone.utc),
+        detail={},
+    )
+
+    payload = processor._alarm_payload(alarm, device)
+    assert payload["network_manager_id"] == 3
+    assert payload["asset_id"] == str(asset_id)
+    assert payload["device_model"] == "FiberPatrol FP400"
+    assert payload["device_name"] == "FiberPatrol FP400 #1"
+
+    hist_payload = processor._history_payload(history, alarm, device)
+    assert hist_payload["network_manager_id"] == 3
+    assert hist_payload["asset_id"] == str(asset_id)
+    assert hist_payload["device_model"] == "FiberPatrol FP400"
+
+
+def test_historical_alarm_snapshot_preservation():
+    """Verify _to_list_item uses immutable device_snapshot if present."""
+    from app.modules.pids.services.alarm_service import _to_list_item
+
+    device = PIDSDevice(
+        id=uuid.uuid4(),
+        network_manager_id=3,
+        address=1,
+        name="FiberPatrol FP400 #1",
+        model="FiberPatrol FP400",
+        family="silver",
+        device_type_code=0x213,
+    )
+    # Historical alarm raised when node was FlexZone-4
+    alarm = PIDSAlarm(
+        id=uuid.uuid4(),
+        device_id=device.id,
+        point=1,
+        category="DIAGNOSTIC",
+        severity="WARNING",
+        status="CLEARED",
+        alarm_type="Enclosure Tamper",
+        is_tamper=False,
+        payload={
+            "device_snapshot": {
+                "name": "FlexZone-4 #1",
+                "model": "FlexZone-4",
+                "family": "silver",
+                "network_manager_id": 3,
+                "address": 1,
+            }
+        },
+        raised_at=datetime(2026, 10, 1, 10, 0, 0, tzinfo=timezone.utc),
+    )
+    alarm.device = device
+
+    item = _to_list_item(alarm)
+    assert item.device_name == "FlexZone-4 #1"
+    assert item.device_model == "FlexZone-4"
+    assert item.network_manager_id == 3
+
+
+def test_failed_db_operation_rolls_back_and_allows_subsequent_events():
+    """Verify that a failed DB operation rolls back without poisoning subsequent events."""
+    async def _impl():
+        processor = EventProcessor(network_manager_id=1, asset_id=None)
+        mock_db = AsyncMock()
+        mock_db.__aenter__.return_value = mock_db
+        mock_db.__aexit__.return_value = None
+
+        device_id = uuid.uuid4()
+        mock_device = PIDSDevice(
+            id=device_id,
+            network_manager_id=1,
+            address=5,
+            name="Silver Sensor #5",
+            family="silver",
+            model="Silver",
+            status="healthy",
+        )
+
+        from app.modules.pids.events import DiagAlarmChanged
+        event1 = DiagAlarmChanged(address=5, point=1, active=True, observed_at=datetime.now(timezone.utc))
+        event2 = DiagAlarmChanged(address=5, point=2, active=True, observed_at=datetime.now(timezone.utc))
+
+        with patch.object(processor, "_get_device_by_address", new_callable=AsyncMock) as mock_get_dev, \
+             patch("app.modules.pids.services.event_processor.AsyncSessionLocal", return_value=mock_db), \
+             patch("app.modules.pids.websocket.broadcaster.broadcast", new_callable=AsyncMock) as mock_broadcast:
+
+            mock_get_dev.return_value = mock_device
+
+            # First event fails during _raise_or_update_alarm
+            with patch.object(processor, "_raise_or_update_alarm", side_effect=Exception("DB constraint error")):
+                await processor.on_diag_alarm(event1)
+                assert mock_db.rollback.called
+                # Must NOT broadcast on failure
+                assert not mock_broadcast.called
+
+            mock_db.rollback.reset_mock()
+            mock_broadcast.reset_mock()
+
+            # Second event succeeds
+            mock_alarm = PIDSAlarm(
+                id=uuid.uuid4(),
+                device_id=device_id,
+                point=2,
+                category="DIAGNOSTIC",
+                severity="CRITICAL",
+                status="ACTIVE",
+                alarm_type="Program Flash Error",
+                device=mock_device,
+                payload={},
+                raised_at=datetime.now(timezone.utc),
+            )
+            with patch.object(processor, "_raise_or_update_alarm", new_callable=AsyncMock) as mock_raise, \
+                 patch.object(processor, "_recompute_device_status", new_callable=AsyncMock), \
+                 patch.object(processor, "_safe_commit", return_value=True):
+                mock_raise.return_value = (mock_alarm, None)
+                await processor.on_diag_alarm(event2)
+                # Successful event broadcasts
+                assert mock_broadcast.called
+
+    asyncio.run(_impl())
+
+
+def test_nmi_client_tag_and_multi_asset_isolation():
+    """Verify NMIClient generates distinct tags and maintains independent state per asset."""
+    from app.modules.pids.config import PIDSSettings
+    from app.modules.pids.client.nmi_client import NMIClient, NMIClientState
+
+    asset1_id = uuid.uuid4()
+    asset2_id = uuid.uuid4()
+
+    settings1 = PIDSSettings(host="127.0.0.1", port=851, unit_id=2, enabled=True)
+    settings2 = PIDSSettings(host="192.168.1.157", port=852, unit_id=3, enabled=True)
+
+    proc1 = EventProcessor(network_manager_id=2, asset_id=asset1_id)
+    proc2 = EventProcessor(network_manager_id=3, asset_id=asset2_id)
+
+    client1 = NMIClient(settings1, proc1, asset_id=asset1_id)
+    client2 = NMIClient(settings2, proc2, asset_id=asset2_id)
+
+    assert str(asset1_id) in client1._tag
+    assert "851" in client1._tag
+    assert str(asset2_id) in client2._tag
+    assert "852" in client2._tag
+    assert client1.state == NMIClientState.DISCONNECTED
+    assert client2.state == NMIClientState.DISCONNECTED

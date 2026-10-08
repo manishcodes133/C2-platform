@@ -6,9 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.config import settings
 from app.core.security import hash_password
 from app.database import Base
+import app.models  # ensure all models are registered on Base.metadata
 
 
 SCHEMA_PATCH_STATEMENTS = [
+    "ALTER TABLE alerts ADD COLUMN IF NOT EXISTS assigned_to UUID REFERENCES users(id)",
     "ALTER TABLE roles ADD COLUMN IF NOT EXISTS level INTEGER DEFAULT 1",
     "UPDATE roles SET level = 10 WHERE name = 'ADMIN' AND (level IS NULL OR level = 1)",
     "UPDATE roles SET level = 5 WHERE name = 'OPERATOR' AND (level IS NULL OR level = 1)",

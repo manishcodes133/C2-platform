@@ -16,9 +16,13 @@ export type PIDSWebSocketEventType =
   | "pids.alarm.cleared"
   | "pids.alarm.acknowledged"
   | "pids.alarm.history"
+  | "pids.device.comm_stat"
   | "pids.communication.changed"
   | "pids.device.registered"
+  | "pids.device.updated"
   | "pids.device.db_version"
+  | "pids.device.devc_smry"
+  | "pids.device.devc_type"
   | "pids.nm.connected"
   | "pids.nm.disconnected";
 

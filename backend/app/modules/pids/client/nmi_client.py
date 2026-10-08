@@ -56,7 +56,6 @@ from ..protocol.messages import (
     DeviceTypeMessage,
     DiagAlarmMessage,
     DiagAlarmsMessage,
-    MessageParseError,
     SensorAlarmMessage,
     SensorAlarmsMessage,
     SensorTroubleMessage,
@@ -98,17 +97,26 @@ class _Stats:
 class NMIClient:
     """Persistent NMI TCP client."""
 
-    def __init__(self, settings: PIDSSettings, processor: EventProcessor) -> None:
+    def __init__(self, settings: PIDSSettings, processor: EventProcessor, asset_id: Optional[Any] = None) -> None:
         self._settings = settings
         self._processor = processor
+        self._asset_id = asset_id
         self._state: NMIClientState = NMIClientState.DISABLED if not settings.enabled else NMIClientState.DISCONNECTED
         self._stats = _Stats()
         self._reader: Optional[asyncio.StreamReader] = None
         self._writer: Optional[asyncio.StreamWriter] = None
         self._task: Optional[asyncio.Task] = None
         self._heartbeat_task: Optional[asyncio.Task] = None
+        self._periodic_sync_task: Optional[asyncio.Task] = None
+        self._query_lock = asyncio.Lock()
+        self._send_lock = asyncio.Lock()
         self._stop = asyncio.Event()
         self._last_heartbeat_seq: int = 0
+
+    @property
+    def _tag(self) -> str:
+        aid = str(self._asset_id) if self._asset_id else "-"
+        return f"[PIDS][asset={aid}][host={self._settings.host}][port={self._settings.port}]"
 
     # ── Public control surface ───────────────────────────────────────────
 
@@ -136,7 +144,7 @@ class NMIClient:
 
     async def start(self) -> None:
         if not self._settings.enabled:
-            logger.info("pids.client.disabled")
+            logger.info("%s Client disabled by configuration", self._tag)
             return
         if self._task is not None and not self._task.done():
             return
@@ -146,10 +154,10 @@ class NMIClient:
     async def stop(self) -> None:
         self._stop.set()
         if self._writer is not None:
-            self._writer.close()
             try:
+                self._writer.close()
                 await self._writer.wait_closed()
-                logger.info("Socket Closed")
+                logger.info("%s Socket Closed", self._tag)
             except Exception:
                 pass
             self._writer = None
@@ -161,7 +169,7 @@ class NMIClient:
             except asyncio.CancelledError:
                 pass
             except Exception as exc:                        # noqa: BLE001
-                logger.error("pids.client.stop_error error=%s", exc)
+                logger.error("%s stop_error: %s", self._tag, exc)
         self._task = None
         self._state = (
             NMIClientState.DISABLED
@@ -175,6 +183,7 @@ class NMIClient:
         delay = self._settings.reconnect_min_seconds
         while not self._stop.is_set():
             self._state = NMIClientState.CONNECTING
+            logger.info("%s CONNECTING", self._tag)
             try:
                 await self._connect_once()
                 # If we reach here connection ended cleanly (EOF or heartbeat
@@ -185,12 +194,12 @@ class NMIClient:
             except (ConnectionError, ConnectionResetError, ConnectionAbortedError, OSError) as exc:
                 # Expected network errors — log once at WARNING, no traceback
                 self._stats.last_error = f"{type(exc).__name__}: {exc}"
-                logger.warning("NM Disconnected: %s", self._stats.last_error)
-                logger.debug("pids.client.session_error error=%s", self._stats.last_error, exc_info=True)
+                logger.warning("%s DISCONNECTED: %s", self._tag, self._stats.last_error)
+                logger.debug("%s session_error error=%s", self._tag, self._stats.last_error, exc_info=True)
             except Exception as exc:                        # noqa: BLE001
                 # Unexpected errors — full traceback at ERROR (once)
                 self._stats.last_error = f"{type(exc).__name__}: {exc}"
-                logger.error("pids.client.session_error error=%s", self._stats.last_error, exc_info=True)
+                logger.error("%s session_error error=%s", self._tag, self._stats.last_error, exc_info=True)
 
             if self._stop.is_set():
                 break
@@ -202,7 +211,7 @@ class NMIClient:
             jitter = random.uniform(0.0, delay * 0.2)
             wait = min(delay + jitter, self._settings.reconnect_max_seconds)
             
-            logger.info("Reconnect Started (Attempt %d in %.2fs)", self._stats.reconnect_attempts, wait)
+            logger.info("%s RECONNECTING (Attempt %d in %.2fs)", self._tag, self._stats.reconnect_attempts, wait)
             try:
                 await asyncio.wait_for(self._stop.wait(), timeout=wait)
                 break
@@ -219,15 +228,12 @@ class NMIClient:
     async def _connect_once(self) -> None:
         host = self._settings.host
         port = self._settings.port
-        logger.info("pids.client.connecting host=%s port=%d unit=%d",
-                    host, port, self._settings.unit_id)
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(host=host, port=port),
                 timeout=self._settings.connect_timeout_seconds,
             )
         except (asyncio.TimeoutError, OSError) as exc:
-            logger.warning("Reconnect Failed: %s", exc)
             raise ConnectionError(f"connect to {host}:{port} failed: {exc}") from exc
 
         self._reader = reader
@@ -236,33 +242,36 @@ class NMIClient:
         self._stats.connected_since = _now()
         self._stats.last_error = None
         self._stats.reconnect_attempts = 0
-        logger.info("NM Connected: %s:%d", host, port)
-        if self._stats.reconnect_attempts > 0:
-            logger.info("Reconnect Success")
+        logger.info("%s CONNECTED", self._tag)
         await self._processor.on_nm_connected()
 
-        # Kick off heartbeat coroutine
+        # Kick off heartbeat and periodic sync coroutines
         heartbeat_task = asyncio.create_task(
             self._heartbeat_loop(), name="pids-nmi-heartbeat"
         )
         self._heartbeat_task = heartbeat_task
 
+        sync_task = asyncio.create_task(
+            self._periodic_sync_loop(), name="pids-nmi-periodic-sync"
+        )
+        self._periodic_sync_task = sync_task
+
         try:
             # Prime the state: version, all devices, all comm stats.
             await asyncio.sleep(self._settings.initial_devc_query_delay_seconds)
-            await self._send_frame(queries.request_version(), label="VERSION")
-            await self._send_frame(queries.request_devc_type(None), label="DEVC_TYPE(all)")
-            await self._send_frame(queries.request_comm_stat(None), label="COMM_STAT(all)")
+            await self.poll_devices(include_version=True)
 
             await self._read_loop()
         finally:
             heartbeat_task.cancel()
-            try:
-                await heartbeat_task
-            except asyncio.CancelledError:
-                pass
-            except Exception as exc:                        # noqa: BLE001
-                logger.debug("pids.client.heartbeat_end_error error=%s", exc)
+            sync_task.cancel()
+            for t in (heartbeat_task, sync_task):
+                try:
+                    await t
+                except asyncio.CancelledError:
+                    pass
+                except Exception as exc:                        # noqa: BLE001
+                    logger.debug("pids.client.task_end_error error=%s", exc)
             try:
                 writer.close()
                 await writer.wait_closed()
@@ -274,20 +283,21 @@ class NMIClient:
     # ── Frame I/O ────────────────────────────────────────────────────────
 
     async def _send_frame(self, frame: bytes, label: str = "") -> None:
-        writer = self._writer
-        if writer is None:
-            raise ConnectionError("not connected")
-        logger.info("pids.client.frame.tx label=%s bytes=%s", label or "-", frame.hex(" "))
-        writer.write(frame)
-        try:
-            await writer.drain()
-        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, OSError) as exc:
-            logger.error(
-                "pids.client.send_failed label=%s bytes=%s error=%s: %s",
-                label or "-", frame.hex(" "), type(exc).__name__, exc,
-            )
-            raise
-        self._stats.frames_sent += 1
+        async with self._send_lock:
+            writer = self._writer
+            if writer is None:
+                raise ConnectionError("not connected")
+            logger.info("pids.client.frame.tx label=%s bytes=%s", label or "-", frame.hex(" "))
+            writer.write(frame)
+            try:
+                await writer.drain()
+            except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, OSError) as exc:
+                logger.error(
+                    "pids.client.send_failed label=%s bytes=%s error=%s: %s",
+                    label or "-", frame.hex(" "), type(exc).__name__, exc,
+                )
+                raise
+            self._stats.frames_sent += 1
 
     async def _read_loop(self) -> None:
         assert self._reader is not None
@@ -388,6 +398,33 @@ class NMIClient:
             # sending anything (including heartbeat echoes), the read()
             # will still eventually raise. We do surface an approximate
             # "last ack" from any successful LOOPBACK reply below.
+
+    # ── Discovery & Sync ──────────────────────────────────────────────────
+
+    async def poll_devices(self, include_version: bool = False) -> None:
+        """Query NMS for device configuration and communication statuses."""
+        if self._writer is None or self._state != NMIClientState.CONNECTED:
+            return
+        async with self._query_lock:
+            try:
+                if include_version:
+                    await self._send_frame(queries.request_version(), label="VERSION")
+                await self._send_frame(queries.request_devc_type(None), label="DEVC_TYPE(all)")
+                await self._send_frame(queries.request_comm_stat(None), label="COMM_STAT(all)")
+            except Exception as exc:                        # noqa: BLE001
+                logger.debug("pids.client.poll_devices_failed err=%s", exc)
+
+    async def _periodic_sync_loop(self) -> None:
+        """Periodically re-queries NMS device configuration (every 10s) to detect live simulator changes."""
+        interval = 10.0
+        while not self._stop.is_set():
+            try:
+                await asyncio.sleep(interval)
+            except asyncio.CancelledError:
+                return
+            if self._writer is None or self._state != NMIClientState.CONNECTED:
+                continue
+            await self.poll_devices()
 
     # ── Dispatch ─────────────────────────────────────────────────────────
 

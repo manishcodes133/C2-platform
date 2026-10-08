@@ -5,18 +5,14 @@
  * `focusedDeviceId` becomes available (e.g. after clicking an alarm).
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import L, { LatLngExpression } from "leaflet";
-import {
-  Marker,
-  Popup,
-  useMap,
-} from "react-leaflet";
+import { useEffect, useMemo, useState } from "react";
+import L from "leaflet";
+import { useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 
 import MapView from "../../../components/MapView";
 
-import type { PIDSDevice, PIDSAlarm } from "../api";
+import type { PIDSDevice, PIDSAlarm, MapConfigSummary } from "../api";
 import { useZoneConfiguration } from "../hooks/useZoneConfiguration";
 import ZoneRenderer from "./layers/ZoneRenderer";
 import PointRenderer, { type MergedPointData } from "./layers/PointRenderer";
@@ -28,11 +24,8 @@ import type { AssetRecord } from "../../../api/assets";
 
 import { usePIDSStore } from "../store/pidsStore";
 
-const DEFAULT_CENTER: LatLngExpression = [28.6139, 77.209];
+const DEFAULT_CENTER: [number, number] = [28.6139, 77.209];
 const DEFAULT_ZOOM = 13;
-
-const BASEMAP =
-  "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
 
 
 function MapViewportController({
@@ -132,6 +125,7 @@ interface Props {
   focusedDevice: PIDSDevice | null;
   onSelectDevice?: (id: string) => void;
   debugOptions?: TopologyDebugOptions;
+  config?: MapConfigSummary | null;
 }
 
 export default function PerimeterMap({
@@ -142,11 +136,16 @@ export default function PerimeterMap({
   focusedDevice,
   onSelectDevice,
   debugOptions: propDebugOptions,
+  config: propConfig,
 }: Props) {
   const { alarmUI, setAlarmUI, mapResetTrigger } = usePIDSStore();
 
   const selectedPidsAssetIds = usePIDSStore((s) => s.selectedPidsAssetIds);
-  const { config, isLoading: isConfigLoading } = useZoneConfiguration(selectedPidsAssetIds);
+  const { config: fallbackConfig, isLoading: isFallbackLoading } = useZoneConfiguration(
+    propConfig === undefined ? selectedPidsAssetIds : []
+  );
+  const config = propConfig !== undefined ? propConfig : fallbackConfig;
+  const isConfigLoading = propConfig === undefined ? isFallbackLoading : false;
 
   const [localDebugOptions] = useState<TopologyDebugOptions>({
     showPoints: true,
@@ -168,7 +167,7 @@ export default function PerimeterMap({
   const enrichedAlarms = useMemo(() => {
     return alarms.map(alarm => {
       const device = devices.find(d => d.id === alarm.device_id);
-      return enrichAlarmWithTopologyCoords(alarm, config, device?.asset_id);
+      return enrichAlarmWithTopologyCoords(alarm, config, device?.asset_id || alarm.asset_id, device);
     });
   }, [alarms, config, devices]);
 
@@ -188,7 +187,8 @@ export default function PerimeterMap({
       const match = matchAlarmToTopology(
         focusedAlarm,
         config,
-        device?.asset_id
+        device?.asset_id || focusedAlarm.asset_id,
+        device
       );
 
       return match;

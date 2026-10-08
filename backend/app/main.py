@@ -1012,12 +1012,12 @@ async def startup_services() -> None:
     signal_stream_hub.loop = asyncio.get_running_loop()
 
     # 🔥 Database bootstrap with graceful error handling
-    # try:
-    #     async with engine.begin() as conn:
-    #         await bootstrap_database(conn)
-    # except Exception as exc:
-    #     print(f"[STARTUP] [WARNING] Database bootstrap failed: {exc}")
-    #     print(f"[STARTUP] Application will continue without database - some features may be unavailable")
+    try:
+        async with engine.begin() as conn:
+            await bootstrap_database(conn)
+    except Exception as exc:
+        print(f"[STARTUP] [WARNING] Database bootstrap failed: {exc}")
+        print(f"[STARTUP] Application will continue without database - some features may be unavailable")
 
     # ── Step 3: seed Jammer EW defaults ──────────────────────────────────────
     # from app.database import AsyncSessionLocal
@@ -1035,23 +1035,6 @@ async def startup_services() -> None:
             await load_radar_cache(session)
     except Exception as exc:
         print(f"[STARTUP] [WARNING] Failed to load radar cache: {exc}")
-
-    try:
-        from app.modules.pids.services.map_config import MapConfigService
-        from app.modules.pids.api.router import TRACE_FILE
-        async def dump_map_config():
-            try:
-                async with AsyncSessionLocal() as session:
-                    summary = await MapConfigService(session).get_summary()
-                    with open(TRACE_FILE, "w") as f:
-                        f.write(summary.model_dump_json(indent=2))
-            except Exception as inner_e:
-                with open(TRACE_FILE, "w") as f:
-                    f.write(f"INNER ERROR: {inner_e}")
-        asyncio.create_task(dump_map_config())
-    except Exception as exc:
-        with open(TRACE_FILE, "w") as f:
-            f.write(f"OUTER ERROR: {exc}")
 
     try:
         await initialize_runtime_services(app)
@@ -1115,10 +1098,9 @@ async def startup_services() -> None:
 
     # PIDS — Senstar Network Manager Interface TCP client
     try:
-        pids_rt = get_pids_runtime()
-        if pids_rt is not None:
-            await pids_rt.start()
-            print("[STARTUP] PIDS runtime started")
+        from app.modules.pids.runtime import start_runtime as start_pids_runtime
+        await start_pids_runtime()
+        print("[STARTUP] PIDS runtime started")
     except Exception as exc:
         print(f"[STARTUP] PIDS runtime start failed: {exc}")
 
@@ -1196,9 +1178,9 @@ async def shutdown_services() -> None:
     stop_writer()
     stop_simulator_client()
     try:
-        pids_rt = get_pids_runtime()
-        if pids_rt is not None:
-            await pids_rt.stop()
+        from app.modules.pids.runtime import stop_runtime as stop_pids_runtime
+        await stop_pids_runtime()
+        print("[SHUTDOWN] PIDS runtime stopped")
     except Exception as exc:                                # noqa: BLE001
         print(f"[SHUTDOWN] PIDS runtime stop failed: {exc}")
     try:

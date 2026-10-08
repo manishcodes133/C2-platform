@@ -19,6 +19,8 @@ class AlarmListItem(BaseModel):
     device_name: str
     device_family: str | None = None
     device_model: str
+    network_manager_id: int | None = None
+    asset_id: UUID | None = None
     zone_id: UUID | None = None
     zone_name: str | None = None
     point: int
@@ -74,6 +76,10 @@ class GlobalAlarmEventRead(BaseModel):
     at: datetime
     device_id: UUID
     device_name: str
+    device_model: str | None = None
+    device_family: str | None = None
+    network_manager_id: int | None = None
+    asset_id: UUID | None = None
     point: int
     category: str
     alarm_type: str

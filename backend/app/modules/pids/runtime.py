@@ -8,14 +8,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import gc
 from typing import Optional
 
 from .client import NMIClient
 from .config import PIDSSettings, load_settings
 from .services.event_processor import EventProcessor
 
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.database import AsyncSessionLocal
 import uuid
@@ -31,7 +29,7 @@ class PIDSRuntime:
         self._settings = settings
         self.asset_id = asset_id
         self._processor = EventProcessor(network_manager_id=self._settings.unit_id, asset_id=self.asset_id)
-        self._client = NMIClient(self._settings, self._processor)
+        self._client = NMIClient(self._settings, self._processor, asset_id=self.asset_id)
 
     @property
     def settings(self) -> PIDSSettings:
@@ -66,21 +64,44 @@ class PIDSManager:
 
     def __init__(self):
         self.runtimes: dict[uuid.UUID, PIDSRuntime] = {}
+        self.default_settings = load_settings()
 
     async def start_all(self):
         """Discovers ACTIVE PIDS_NODE assets from DB and starts a runtime for each.
 
         Only assets with status='ACTIVE' get a TCP connection.
         INACTIVE assets are intentionally skipped — no TCP socket is opened.
+        If no PIDS_NODE asset exists in the DB, a default active PIDS Node asset is created
+        so that live NMS Simulator connection on host:port is established out-of-the-box.
         """
         async with AsyncSessionLocal() as db:
             result = await db.execute(
                 select(Asset).where(
                     Asset.type == "PIDS_NODE",
-                    Asset.status == "ACTIVE",
                 )
             )
-            assets = result.scalars().all()
+            all_pids_assets = result.scalars().all()
+
+            if not all_pids_assets and self.default_settings.enabled:
+                default_asset = Asset(
+                    id=uuid.uuid4(),
+                    name="PIDS Node 1",
+                    type="PIDS_NODE",
+                    status="ACTIVE",
+                    ip_address=self.default_settings.host,
+                    port=self.default_settings.port,
+                )
+                db.add(default_asset)
+                try:
+                    await db.commit()
+                    await db.refresh(default_asset)
+                    assets = [default_asset]
+                except Exception as exc:
+                    await db.rollback()
+                    logger.warning("Could not create default PIDS_NODE asset: %s", exc)
+                    assets = []
+            else:
+                assets = [a for a in all_pids_assets if getattr(a, "status", "ACTIVE") == "ACTIVE"]
 
         for asset in assets:
             if asset.ip_address and asset.port:
@@ -106,9 +127,10 @@ class PIDSManager:
             return
 
         unit_id = asset.port - 849 if asset.port else 1
+        host = str(asset.ip_address).strip() if asset.ip_address else "127.0.0.1"
         settings = PIDSSettings(
             enabled=True,
-            host=asset.ip_address,
+            host=host,
             port=asset.port,
             unit_id=unit_id,
         )
@@ -128,6 +150,17 @@ class PIDSManager:
 
     def get_runtime(self, asset_id: uuid.UUID) -> Optional[PIDSRuntime]:
         return self.runtimes.get(asset_id)
+
+    async def poll_devices(self, asset_ids: list[uuid.UUID] | None = None) -> int:
+        """Triggers manual/on-demand device discovery across matching active runtimes."""
+        runtimes = [r for id, r in self.runtimes.items() if not asset_ids or id in asset_ids]
+        count = 0
+        for r in runtimes:
+            state_val = getattr(r.client.state, "value", r.client.state)
+            if r.client and state_val == "connected":
+                await r.client.poll_devices()
+                count += 1
+        return count
 
 
 _manager: Optional[PIDSManager] = None

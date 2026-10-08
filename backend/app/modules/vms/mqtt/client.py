@@ -169,9 +169,6 @@ class MQTTClient:
         username = self.config.username
         password = self.config.password
 
-        # print(f"MQTTClient: Building client with host={self.config.broker_host}, port={self.config.broker_port}, client_id={self.config.client_id}")
-        print(f"username: {username}, password: {password}")
-
         return aiomqtt.Client(
             hostname=self.config.broker_host,
             port=self.config.broker_port,
