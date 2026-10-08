@@ -8,6 +8,13 @@ services:
       - c2_machine_agent
   frontend:
     image: c2-frontend:lrq-20260915
+    # This image serves built assets through Nginx, not the Vite dev server.
+    build: !reset null
+    command: ["nginx", "-g", "daemon off;"]
+    ports: !override
+      - "3000:80"
+    volumes: !reset []
 secrets:
   c2_machine_agent:
     file: ./.machine-binding/agent.key
+
