@@ -84,8 +84,9 @@ def revoke_access_token(token: str) -> None:
         try:
             redis_client.setex(_revoked_token_key(str(jti)), ttl_seconds, "1")
         except RedisError:
-            # Keep local in-memory fallback active even if Redis write fails.
-            pass
+            raise RuntimeError("Session revocation service unavailable") from None
+    else:
+        raise RuntimeError("Session revocation service unavailable")
 
 
 def _cleanup_revoked_tokens() -> None:
@@ -130,7 +131,7 @@ def _is_token_revoked(jti: str) -> bool:
         except RedisError:
             # Fall through to in-memory fallback.
             pass
-    return False
+    raise JWTError("Session revocation service unavailable")
 
 
 def generate_password_reset_token() -> str:

@@ -1,4 +1,6 @@
 import { Suspense, lazy } from "react";
+import { LicenseProvider, LicenseBoundary, useLicense } from "./context/LicenseContext";
+import LicensePage from "./pages/LicensePage";
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
 import ProtectedRoute from "./routes/ProtectedRoute";
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -104,9 +106,14 @@ function FallbackRedirect() {
 
 import { useAlertSocket } from "./features/alertPanel/hooks/useAlertSocket";
 
-function GlobalAlertSocketListener() {
+function ActiveAlertSocketListener() {
   useAlertSocket();
   return null;
+}
+
+function GlobalAlertSocketListener() {
+  const { canFeature } = useLicense();
+  return canFeature("alerts") ? <ActiveAlertSocketListener /> : null;
 }
 
 // ─── App ─────────────────────────────────────────────────────────────────────
@@ -114,6 +121,7 @@ function GlobalAlertSocketListener() {
 export default function App() {
   return (
     <AuthProvider>
+      <LicenseProvider>
       <BrowserRouter>
         <GlobalAlertSocketListener />
           {/* Toast notifications — available on every route */}
@@ -129,7 +137,8 @@ export default function App() {
         <Suspense fallback={null}></Suspense>
 
         <Suspense fallback={<RouteFallback />}>
-          <Routes>
+          <LicenseBoundary><Routes>
+            <Route path="/license" element={<LicensePage />} />
             {/* ── Public routes (no layout) ── */}
             <Route path="/" element={<Navigate to="/login" replace />} />
             <Route path="/login" element={<LoginPage />} />
@@ -146,6 +155,7 @@ export default function App() {
             {/* ── Layout routes — AppLayout stays mounted, only content swaps ── */}
             <Route element={<AppLayoutRoute />}>
               {/* Admin routes */}
+              <Route path="/admin/license" element={<ProtectedRoute requiredRoles={["ADMIN"]}><LicensePage /></ProtectedRoute>} />
               <Route
                 path="/admin"
                 element={
@@ -535,9 +545,10 @@ export default function App() {
 
             {/* Catch-all */}
             <Route path="*" element={<FallbackRedirect />} />
-          </Routes>
+          </Routes></LicenseBoundary>
         </Suspense>
       </BrowserRouter>
+      </LicenseProvider>
     </AuthProvider>
   );
 }

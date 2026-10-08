@@ -1,3 +1,4 @@
+import api from "../../../api/axios";
 
 /**
  * useWebRTC.ts
@@ -113,10 +114,13 @@ async function connectWHEP(
 
   console.log("Sending offer...");
 
+  const mediaPath = new URL(whepUrl, window.location.href).pathname.replace(/^\//, "").replace(/\/whep$/, "");
+  const ticket = await api.post("/api/vms/media-ticket", {path: mediaPath});
   const response = await fetch(whepUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/sdp",
+      "Authorization": `Bearer ${ticket.data.token}`,
     },
     body: pc.localDescription?.sdp,
     signal,

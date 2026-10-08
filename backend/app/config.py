@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     # Core
     # -----------------------------------------------------------------------
 
+    # Installation licensing: verification keys only; never configure private keys here.
+    LICENSE_ORGANIZATION_ID: str = ""
+    LICENSE_PUBLIC_KEYS: dict[str, str] = Field(default_factory=dict)
+    LICENSE_MACHINE_AGENT_URL: str = "http://host.docker.internal:8766/identity"
+    LICENSE_MACHINE_AGENT_SECRET_FILE: str = "/run/secrets/c2_machine_agent"
+
     APP_NAME: str = "C2 Platform"
     ENVIRONMENT: str = "development"
     DEBUG: bool = False
@@ -86,7 +92,7 @@ class Settings(BaseSettings):
     #   "http://localhost:5173"
     # ]
     #
-    BACKEND_CORS_ORIGINS: List[str] = []
+    BACKEND_CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     #
     # Automatically allow ANY HTTP/HTTPS hostname or IP address.
@@ -113,7 +119,7 @@ class Settings(BaseSettings):
     #   - HTTP
     #   - HTTPS
     #
-    BACKEND_CORS_ORIGIN_REGEX: str = r"^https?://[^/]+$"
+    BACKEND_CORS_ORIGIN_REGEX: str = r"(?!)"
 
     # -----------------------------------------------------------------------
     # Rate limiting
@@ -246,6 +252,11 @@ class Settings(BaseSettings):
     def apply_defaults_and_validate(self):
 
         is_dev = self.ENVIRONMENT.lower() == "development"
+        # Credentialed CORS must never accept arbitrary deployment origins.
+        self.BACKEND_CORS_ORIGIN_REGEX = r"(?!)"
+        self.PASSWORD_RESET_EXPOSE_TOKEN_IN_DEV = False
+        if not is_dev and (len(self.SECRET_KEY) < 32 or self.ACCESS_TOKEN_COOKIE_SECURE is False):
+            raise ValueError("Production requires a strong session secret and secure cookies")
 
         # -------------------------------------------------------------------
         # Secure cookie defaults
@@ -259,7 +270,7 @@ class Settings(BaseSettings):
         # -------------------------------------------------------------------
 
         if self.PASSWORD_RESET_EXPOSE_TOKEN_IN_DEV is None:
-            self.PASSWORD_RESET_EXPOSE_TOKEN_IN_DEV = is_dev
+            self.PASSWORD_RESET_EXPOSE_TOKEN_IN_DEV = False
 
         # -------------------------------------------------------------------
         # Redis required outside development
@@ -328,23 +339,4 @@ settings = Settings()
 # Startup debug output
 # ---------------------------------------------------------------------------
 
-print(f"[config] APP_NAME        : {settings.APP_NAME}")
-print(f"[config] ENVIRONMENT     : {settings.ENVIRONMENT}")
-print(f"[config] DEBUG           : {settings.DEBUG}")
-
-print(f"[config] DATABASE_URL    : {settings.DATABASE_URL}")
-
-print(
-    "[config] SYNC_DB_URL     : "
-    f"{settings.SYNC_DATABASE_URL or '(will be derived from DATABASE_URL)'}"
-)
-
-print(
-    "[config] REDIS_URL       : "
-    f"{settings.REDIS_URL or '(not set)'}"
-)
-
-print(
-    "[config] CORS_REGEX      : "
-    f"{settings.BACKEND_CORS_ORIGIN_REGEX}"
-)
+# Connection settings must never be logged (URLs may contain credentials).

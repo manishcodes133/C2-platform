@@ -1,3 +1,4 @@
+import json
 import uuid
 
 from sqlalchemy import text
@@ -7,24 +8,64 @@ from app.config import settings
 from app.core.security import hash_password
 from app.database import Base
 
+# Important:
+# Register Access Control models on Base.metadata before Base.metadata.create_all()
+# is executed. Without importing the model package, SQLAlchemy may not know that
+# these Access Control tables exist.
+import app.modules.access_control.models  # noqa: F401
+
 
 SCHEMA_PATCH_STATEMENTS = [
     "ALTER TABLE roles ADD COLUMN IF NOT EXISTS level INTEGER DEFAULT 1",
     "UPDATE roles SET level = 10 WHERE name = 'ADMIN' AND (level IS NULL OR level = 1)",
     "UPDATE roles SET level = 5 WHERE name = 'OPERATOR' AND (level IS NULL OR level = 1)",
+
     "ALTER TABLE rf_signals ADD COLUMN IF NOT EXISTS modulation VARCHAR(50) DEFAULT 'UNKNOWN'",
     "ALTER TABLE rf_signals ADD COLUMN IF NOT EXISTS bandwidth_hz DOUBLE PRECISION",
     "ALTER TABLE rf_signals ADD COLUMN IF NOT EXISTS confidence DOUBLE PRECISION DEFAULT 0.5",
     "ALTER TABLE rf_signals ADD COLUMN IF NOT EXISTS doa_deg DOUBLE PRECISION",
+
+    # -------------------------------------------------------------------------
+    # Assets schema patches
+    # -------------------------------------------------------------------------
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS height_m DOUBLE PRECISION",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS range_m DOUBLE PRECISION",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS bearing_deg DOUBLE PRECISION",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS fov_deg DOUBLE PRECISION",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS device_code VARCHAR(100)",
-    # Ensure the proper full UNIQUE constraint exists (not a partial index).
-    # ON CONFLICT (device_code) requires a full constraint, not a partial index.
-    "ALTER TABLE assets ADD CONSTRAINT IF NOT EXISTS uq_assets_device_code UNIQUE (device_code)",
-    # Add port column to direction_finder_profiles (was missing from original migration)
+
+    # Columns required by the current Asset SQLAlchemy model.
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS signal_source VARCHAR",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS frequency DOUBLE PRECISION",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS port INTEGER",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS operator_id INTEGER",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS ip_address VARCHAR",
+
+    # PostgreSQL does NOT support:
+    #
+    # ALTER TABLE assets
+    # ADD CONSTRAINT IF NOT EXISTS ...
+    #
+    # Therefore check pg_constraint explicitly.
+    """
+    DO $$
+    BEGIN
+        IF NOT EXISTS (
+            SELECT 1
+            FROM pg_constraint
+            WHERE conname = 'uq_assets_device_code'
+              AND conrelid = 'assets'::regclass
+        ) THEN
+            ALTER TABLE assets
+            ADD CONSTRAINT uq_assets_device_code
+            UNIQUE (device_code);
+        END IF;
+    END $$;
+    """,
+
+    # -------------------------------------------------------------------------
+    # Direction Finder
+    # -------------------------------------------------------------------------
     "ALTER TABLE direction_finder_profiles ADD COLUMN IF NOT EXISTS port INTEGER",
     "ALTER TABLE direction_finder_profiles ALTER COLUMN manufacturer DROP NOT NULL",
     "ALTER TABLE direction_finder_profiles ALTER COLUMN model_number DROP NOT NULL",
@@ -34,111 +75,390 @@ SCHEMA_PATCH_STATEMENTS = [
     "ALTER TABLE direction_finder_profiles ALTER COLUMN mission_domain DROP NOT NULL",
     "ALTER TABLE direction_finder_profiles ALTER COLUMN antenna_array_type DROP NOT NULL",
     "ALTER TABLE direction_finder_profiles ALTER COLUMN security_classification DROP NOT NULL",
+
+    # -------------------------------------------------------------------------
+    # Jammer
+    # -------------------------------------------------------------------------
     "ALTER TABLE jammer_profiles ADD COLUMN IF NOT EXISTS ip_address VARCHAR(64)",
     "ALTER TABLE jammer_profiles ADD COLUMN IF NOT EXISTS port INTEGER",
     "UPDATE jammer_profiles SET ip_address = '127.0.0.1' WHERE ip_address IS NULL OR trim(ip_address) = ''",
     "UPDATE jammer_profiles SET port = 5001 WHERE port IS NULL",
     "ALTER TABLE jammer_profiles ALTER COLUMN ip_address SET NOT NULL",
     "ALTER TABLE jammer_profiles ALTER COLUMN port SET NOT NULL",
+
+    # -------------------------------------------------------------------------
+    # Normalize Asset type values
+    # -------------------------------------------------------------------------
     """
     UPDATE assets
     SET type = CASE
-        WHEN replace(upper(regexp_replace(trim(type), '[\\s-]+', '_', 'g')), '_', '') IN ('DF', 'DIRECTIONFINDER') THEN 'DIRECTION_FINDER'
-        WHEN replace(upper(regexp_replace(trim(type), '[\\s-]+', '_', 'g')), '_', '') IN ('C2', 'C2NODE') THEN 'C2_NODE'
-        WHEN replace(upper(regexp_replace(trim(type), '[\\s-]+', '_', 'g')), '_', '') = 'JAMMER' THEN 'JAMMER'
+        WHEN replace(
+            upper(regexp_replace(trim(type), '[\\s-]+', '_', 'g')),
+            '_',
+            ''
+        ) IN ('DF', 'DIRECTIONFINDER')
+            THEN 'DIRECTION_FINDER'
+
+        WHEN replace(
+            upper(regexp_replace(trim(type), '[\\s-]+', '_', 'g')),
+            '_',
+            ''
+        ) IN ('C2', 'C2NODE')
+            THEN 'C2_NODE'
+
+        WHEN replace(
+            upper(regexp_replace(trim(type), '[\\s-]+', '_', 'g')),
+            '_',
+            ''
+        ) = 'JAMMER'
+            THEN 'JAMMER'
+
         ELSE upper(regexp_replace(trim(type), '[\\s-]+', '_', 'g'))
     END
-    WHERE type IS NOT NULL AND trim(type) <> ''
+    WHERE type IS NOT NULL
+      AND trim(type) <> ''
     """,
+
+    # -------------------------------------------------------------------------
+    # Alerts / Audit / Geospatial
+    # -------------------------------------------------------------------------
     "ALTER TABLE alerts ADD COLUMN IF NOT EXISTS alert_name VARCHAR(255)",
     "ALTER TABLE alerts ADD COLUMN IF NOT EXISTS alert_type VARCHAR(100)",
+
     "ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS details JSONB DEFAULT '{}'::jsonb",
     "UPDATE audit_logs SET details = '{}'::jsonb WHERE details IS NULL",
+
     "ALTER TABLE geospatial_ingestion_sources ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE",
     "UPDATE geospatial_ingestion_sources SET is_active = TRUE WHERE is_active IS NULL",
-    "UPDATE users SET role_id = COALESCE((SELECT id FROM roles WHERE name = 'OPERATOR' LIMIT 1), (SELECT id FROM roles WHERE name = 'ADMIN' LIMIT 1)) WHERE role_id IS NULL",
+
+    # -------------------------------------------------------------------------
+    # User role repair
+    # -------------------------------------------------------------------------
+    """
+    UPDATE users
+    SET role_id = COALESCE(
+        (SELECT id FROM roles WHERE name = 'OPERATOR' LIMIT 1),
+        (SELECT id FROM roles WHERE name = 'ADMIN' LIMIT 1)
+    )
+    WHERE role_id IS NULL
+    """,
+
     "ALTER TABLE users ALTER COLUMN role_id SET NOT NULL",
+
+    # -------------------------------------------------------------------------
+    # Permissions
+    # -------------------------------------------------------------------------
     "INSERT INTO permissions (resource, action, scope) VALUES ('assets','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('assets','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
+
     "INSERT INTO permissions (resource, action, scope) VALUES ('rf','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('rf','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
+
     "INSERT INTO permissions (resource, action, scope) VALUES ('sms','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('sms','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
+
     "INSERT INTO permissions (resource, action, scope) VALUES ('sms_threat','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('sms_threat','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
-    "UPDATE pids_zone_upload_meta SET asset_id = (SELECT id FROM assets WHERE type = 'PIDS_NODE' AND name ILIKE '%fiber%' LIMIT 1) WHERE asset_id IS NULL AND EXISTS (SELECT 1 FROM assets WHERE type = 'PIDS_NODE' AND name ILIKE '%fiber%')",
+
+    """
+    UPDATE pids_zone_upload_meta
+    SET asset_id = (
+        SELECT id
+        FROM assets
+        WHERE type = 'PIDS_NODE'
+          AND name ILIKE '%fiber%'
+        LIMIT 1
+    )
+    WHERE asset_id IS NULL
+      AND EXISTS (
+        SELECT 1
+        FROM assets
+        WHERE type = 'PIDS_NODE'
+          AND name ILIKE '%fiber%'
+    )
+    """,
+
     "INSERT INTO permissions (resource, action, scope) VALUES ('tcp_listener','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('tcp_listener','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
+
     "INSERT INTO permissions (resource, action, scope) VALUES ('telecom','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('telecom','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
+
     "INSERT INTO permissions (resource, action, scope) VALUES ('users','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('users','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
+
     "INSERT INTO permissions (resource, action, scope) VALUES ('roles','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('roles','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
+
     "INSERT INTO permissions (resource, action, scope) VALUES ('permissions','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('permissions','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
-    "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'ADMIN' AND (p.resource, p.action) IN (('assets','read'),('assets','write'),('rf','read'),('rf','write'),('sms','read'),('sms','write'),('sms_threat','read'),('sms_threat','write'),('tcp_listener','read'),('tcp_listener','write'),('telecom','read'),('telecom','write'),('users','read'),('users','write'),('roles','read'),('roles','write'),('permissions','read'),('permissions','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
-    "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'OPERATOR' AND (p.resource, p.action) IN (('assets','read'),('rf','read'),('sms','read'),('sms','write'),('sms_threat','read'),('sms_threat','write'),('tcp_listener','read'),('tcp_listener','write'),('telecom','read')) ON CONFLICT (role_id, permission_id) DO NOTHING",
+
+    """
+    INSERT INTO role_permissions (role_id, permission_id)
+    SELECT r.id, p.id
+    FROM roles r
+    JOIN permissions p
+      ON r.name = 'ADMIN'
+     AND (p.resource, p.action) IN (
+        ('assets','read'),
+        ('assets','write'),
+        ('rf','read'),
+        ('rf','write'),
+        ('sms','read'),
+        ('sms','write'),
+        ('sms_threat','read'),
+        ('sms_threat','write'),
+        ('tcp_listener','read'),
+        ('tcp_listener','write'),
+        ('telecom','read'),
+        ('telecom','write'),
+        ('users','read'),
+        ('users','write'),
+        ('roles','read'),
+        ('roles','write'),
+        ('permissions','read'),
+        ('permissions','write')
+     )
+    ON CONFLICT (role_id, permission_id) DO NOTHING
+    """,
+
+    """
+    INSERT INTO role_permissions (role_id, permission_id)
+    SELECT r.id, p.id
+    FROM roles r
+    JOIN permissions p
+      ON r.name = 'OPERATOR'
+     AND (p.resource, p.action) IN (
+        ('assets','read'),
+        ('rf','read'),
+        ('sms','read'),
+        ('sms','write'),
+        ('sms_threat','read'),
+        ('sms_threat','write'),
+        ('tcp_listener','read'),
+        ('tcp_listener','write'),
+        ('telecom','read')
+     )
+    ON CONFLICT (role_id, permission_id) DO NOTHING
+    """,
+
+    # -------------------------------------------------------------------------
+    # Tracking permissions
+    # -------------------------------------------------------------------------
     "INSERT INTO permissions (resource, action, scope) VALUES ('tracking','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('tracking','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
-    "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'ADMIN' AND (p.resource, p.action) IN (('tracking','read'),('tracking','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
-    "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'OPERATOR' AND (p.resource, p.action) IN (('tracking','read'),('tracking','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
+
+    """
+    INSERT INTO role_permissions (role_id, permission_id)
+    SELECT r.id, p.id
+    FROM roles r
+    JOIN permissions p
+      ON r.name = 'ADMIN'
+     AND (p.resource, p.action) IN (
+        ('tracking','read'),
+        ('tracking','write')
+     )
+    ON CONFLICT (role_id, permission_id) DO NOTHING
+    """,
+
+    """
+    INSERT INTO role_permissions (role_id, permission_id)
+    SELECT r.id, p.id
+    FROM roles r
+    JOIN permissions p
+      ON r.name = 'OPERATOR'
+     AND (p.resource, p.action) IN (
+        ('tracking','read'),
+        ('tracking','write')
+     )
+    ON CONFLICT (role_id, permission_id) DO NOTHING
+    """,
+
+    # -------------------------------------------------------------------------
+    # Spectrum permissions
+    # -------------------------------------------------------------------------
     "INSERT INTO permissions (resource, action, scope) VALUES ('spectrum','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('spectrum','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
-    "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'ADMIN' AND (p.resource, p.action) IN (('spectrum','read'),('spectrum','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
-    "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'OPERATOR' AND (p.resource, p.action) IN (('spectrum','read'),('spectrum','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
+
+    """
+    INSERT INTO role_permissions (role_id, permission_id)
+    SELECT r.id, p.id
+    FROM roles r
+    JOIN permissions p
+      ON r.name = 'ADMIN'
+     AND (p.resource, p.action) IN (
+        ('spectrum','read'),
+        ('spectrum','write')
+     )
+    ON CONFLICT (role_id, permission_id) DO NOTHING
+    """,
+
+    """
+    INSERT INTO role_permissions (role_id, permission_id)
+    SELECT r.id, p.id
+    FROM roles r
+    JOIN permissions p
+      ON r.name = 'OPERATOR'
+     AND (p.resource, p.action) IN (
+        ('spectrum','read'),
+        ('spectrum','write')
+     )
+    ON CONFLICT (role_id, permission_id) DO NOTHING
+    """,
+
+    # -------------------------------------------------------------------------
+    # VMS
+    # -------------------------------------------------------------------------
     "ALTER TABLE vms_incidents ADD COLUMN IF NOT EXISTS occurrence_count INTEGER",
     "UPDATE vms_incidents SET occurrence_count = 1 WHERE occurrence_count IS NULL",
     "ALTER TABLE vms_incidents ALTER COLUMN occurrence_count SET DEFAULT 1",
     "ALTER TABLE vms_incidents ALTER COLUMN occurrence_count SET NOT NULL",
+
+    "ALTER TABLE vms_cameras ADD COLUMN IF NOT EXISTS is_selected BOOLEAN NOT NULL DEFAULT FALSE",
+
+    # -------------------------------------------------------------------------
+    # Receivers
+    # -------------------------------------------------------------------------
     "ALTER TABLE receivers ADD COLUMN IF NOT EXISTS device_id INTEGER",
+
+    # -------------------------------------------------------------------------
+    # Electric Fence permissions
+    # -------------------------------------------------------------------------
     "INSERT INTO permissions (resource, action, scope) VALUES ('electric_fence','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('electric_fence','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
-    "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'ADMIN' AND (p.resource, p.action) IN (('electric_fence','read'),('electric_fence','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
-    "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'OPERATOR' AND (p.resource, p.action) IN (('electric_fence','read'),('electric_fence','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
+
+    """
+    INSERT INTO role_permissions (role_id, permission_id)
+    SELECT r.id, p.id
+    FROM roles r
+    JOIN permissions p
+      ON r.name = 'ADMIN'
+     AND (p.resource, p.action) IN (
+        ('electric_fence','read'),
+        ('electric_fence','write')
+     )
+    ON CONFLICT (role_id, permission_id) DO NOTHING
+    """,
+
+    """
+    INSERT INTO role_permissions (role_id, permission_id)
+    SELECT r.id, p.id
+    FROM roles r
+    JOIN permissions p
+      ON r.name = 'OPERATOR'
+     AND (p.resource, p.action) IN (
+        ('electric_fence','read'),
+        ('electric_fence','write')
+     )
+    ON CONFLICT (role_id, permission_id) DO NOTHING
+    """,
+
     "INSERT INTO permissions (resource, action, scope) VALUES ('electric_fence_path','read','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
     "INSERT INTO permissions (resource, action, scope) VALUES ('electric_fence_path','write','GLOBAL') ON CONFLICT (resource, action) DO NOTHING",
-    "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'ADMIN' AND (p.resource, p.action) IN (('electric_fence_path','read'),('electric_fence_path','write')) ON CONFLICT (role_id, permission_id) DO NOTHING",
-    "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r JOIN permissions p ON r.name = 'OPERATOR' AND (p.resource, p.action) IN (('electric_fence_path','read')) ON CONFLICT (role_id, permission_id) DO NOTHING",
-    "ALTER TABLE pids_zone_upload_meta ADD COLUMN IF NOT EXISTS asset_id UUID REFERENCES assets(id) ON DELETE CASCADE",
+
+    """
+    INSERT INTO role_permissions (role_id, permission_id)
+    SELECT r.id, p.id
+    FROM roles r
+    JOIN permissions p
+      ON r.name = 'ADMIN'
+     AND (p.resource, p.action) IN (
+        ('electric_fence_path','read'),
+        ('electric_fence_path','write')
+     )
+    ON CONFLICT (role_id, permission_id) DO NOTHING
+    """,
+
+    """
+    INSERT INTO role_permissions (role_id, permission_id)
+    SELECT r.id, p.id
+    FROM roles r
+    JOIN permissions p
+      ON r.name = 'OPERATOR'
+     AND (p.resource, p.action) IN (
+        ('electric_fence_path','read')
+     )
+    ON CONFLICT (role_id, permission_id) DO NOTHING
+    """,
+
+    # -------------------------------------------------------------------------
+    # PIDS
+    # -------------------------------------------------------------------------
+    """
+    ALTER TABLE pids_zone_upload_meta
+    ADD COLUMN IF NOT EXISTS asset_id UUID
+    REFERENCES assets(id)
+    ON DELETE CASCADE
+    """,
+
+    # -------------------------------------------------------------------------
+    # Access Control
+    # -------------------------------------------------------------------------
     "ALTER TABLE access_doors ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
     "ALTER TABLE access_doors ADD COLUMN IF NOT EXISTS sync_status VARCHAR(64) DEFAULT 'synced'",
     "ALTER TABLE access_doors ADD COLUMN IF NOT EXISTS synced_at TIMESTAMP WITH TIME ZONE",
     "ALTER TABLE access_doors ADD COLUMN IF NOT EXISTS admin_asset_id UUID",
+
     "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS is_orphaned BOOLEAN NOT NULL DEFAULT FALSE",
     "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS capture_method VARCHAR(50)",
     "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS device_picture_url TEXT",
     "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS device_picture TEXT",
     "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS device_picture_base64 TEXT",
     "ALTER TABLE access_events ADD COLUMN IF NOT EXISTS enrolled_picture_base64 TEXT",
+
     "ALTER TABLE access_buildings ADD COLUMN IF NOT EXISTS coordinates JSONB",
-    "ALTER TABLE vms_cameras ADD COLUMN IF NOT EXISTS is_selected BOOLEAN NOT NULL DEFAULT FALSE",
+
+    # -------------------------------------------------------------------------
+    # Repair Electric Fence asset foreign keys
+    # -------------------------------------------------------------------------
     """
     DO $$
     DECLARE
-        rec RECORD;
-        fk_tables TEXT[] := ARRAY['electric_fence_paths', 'electric_fence_profiles', 'electric_fence_status'];
+        fk_tables TEXT[] := ARRAY[
+            'electric_fence_paths',
+            'electric_fence_profiles',
+            'electric_fence_status'
+        ];
         tbl TEXT;
         constraint_name_var TEXT;
     BEGIN
         FOREACH tbl IN ARRAY fk_tables LOOP
-            SELECT tc.constraint_name INTO constraint_name_var
+
+            -- Skip tables which are not present.
+            IF to_regclass('public.' || tbl) IS NULL THEN
+                CONTINUE;
+            END IF;
+
+            constraint_name_var := NULL;
+
+            SELECT tc.constraint_name
+            INTO constraint_name_var
             FROM information_schema.table_constraints tc
             JOIN information_schema.key_column_usage kcu
               ON tc.constraint_name = kcu.constraint_name
-            WHERE tc.table_name = tbl
+             AND tc.table_schema = kcu.table_schema
+            WHERE tc.table_schema = 'public'
+              AND tc.table_name = tbl
               AND tc.constraint_type = 'FOREIGN KEY'
               AND kcu.column_name = 'asset_id'
             LIMIT 1;
 
             IF constraint_name_var IS NOT NULL THEN
-                EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', tbl, constraint_name_var);
+                EXECUTE format(
+                    'ALTER TABLE %I DROP CONSTRAINT %I',
+                    tbl,
+                    constraint_name_var
+                );
             END IF;
 
             EXECUTE format(
-                'ALTER TABLE %I ADD CONSTRAINT %I FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE',
-                tbl, tbl || '_asset_id_fkey'
+                'ALTER TABLE %I ADD CONSTRAINT %I '
+                'FOREIGN KEY (asset_id) '
+                'REFERENCES assets(id) ON DELETE CASCADE',
+                tbl,
+                tbl || '_asset_id_fkey'
             );
+
         END LOOP;
     END $$;
     """,
@@ -146,59 +466,96 @@ SCHEMA_PATCH_STATEMENTS = [
 
 
 async def bootstrap_database(conn: AsyncConnection) -> None:
-    # await conn.run_sync(Base.metadata.create_all)
+    """
+    Bring the database schema into a usable state and seed essential data.
+
+    Base.metadata.create_all() creates tables registered on SQLAlchemy Base
+    which do not already exist. It does not drop existing tables or columns.
+    """
+
+    # Create tables that are present in SQLAlchemy metadata but absent from DB.
+    await conn.run_sync(Base.metadata.create_all)
+
+    # Apply safe/idempotent schema patches for existing deployments.
     try:
         await _apply_schema_patches(conn)
     except Exception as exc:
         print(f"[bootstrap] Schema patches had errors (non-fatal): {exc}")
+
     await _validate_critical_constraints(conn)
+
     await _bootstrap_base_roles(conn)
     await _bootstrap_admin_user(conn)
     await _bootstrap_operator_user(conn)
+
     try:
         await _bootstrap_default_receivers(conn)
     except Exception as exc:
         print(f"[bootstrap] Receiver bootstrap failed (non-fatal): {exc}")
+
     try:
         await _bootstrap_default_flood_lights(conn)
     except Exception as exc:
         print(f"[bootstrap] Floodlight bootstrap failed (non-fatal): {exc}")
 
 
-
 async def _apply_schema_patches(conn: AsyncConnection) -> None:
+    """
+    Execute schema patches individually.
+
+    Each patch receives its own savepoint so an optional/legacy table being
+    absent does not cause the complete bootstrap transaction to fail.
+    """
+
     for statement in SCHEMA_PATCH_STATEMENTS:
         try:
-            # Use a savepoint so one failure doesn't abort the entire transaction
             await conn.execute(text("SAVEPOINT patch_sp"))
             await conn.execute(text(statement))
             await conn.execute(text("RELEASE SAVEPOINT patch_sp"))
+
         except Exception as exc:
-            await conn.execute(text("ROLLBACK TO SAVEPOINT patch_sp"))
-            print(f"[bootstrap] SKIP patch (non-fatal): {str(exc)[:150]}")
+            try:
+                await conn.execute(text("ROLLBACK TO SAVEPOINT patch_sp"))
+                await conn.execute(text("RELEASE SAVEPOINT patch_sp"))
+            except Exception:
+                pass
+
+            print(
+                f"[bootstrap] SKIP patch (non-fatal): "
+                f"{str(exc)[:300]}"
+            )
 
 
 async def _validate_critical_constraints(conn: AsyncConnection) -> None:
     """
     Log whether critical DB constraints exist at startup.
-    Catches schema drift early — visible in uvicorn logs.
+
+    This makes important schema drift immediately visible in Uvicorn logs.
     """
+
     checks = [
         (
             "uq_assets_device_code",
             """
-            SELECT 1 FROM information_schema.table_constraints
-            WHERE table_name = 'assets'
+            SELECT 1
+            FROM information_schema.table_constraints
+            WHERE table_schema = 'public'
+              AND table_name = 'assets'
               AND constraint_name = 'uq_assets_device_code'
               AND constraint_type = 'UNIQUE'
             """,
-            "assets.device_code UNIQUE constraint — required for ON CONFLICT (device_code)",
+            (
+                "assets.device_code UNIQUE constraint — "
+                "required for ON CONFLICT (device_code)"
+            ),
         ),
         (
             "direction_finder_profiles.port",
             """
-            SELECT 1 FROM information_schema.columns
-            WHERE table_name = 'direction_finder_profiles'
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'direction_finder_profiles'
               AND column_name = 'port'
             """,
             "direction_finder_profiles.port column",
@@ -206,26 +563,43 @@ async def _validate_critical_constraints(conn: AsyncConnection) -> None:
     ]
 
     all_ok = True
+
     for name, query, description in checks:
         try:
-            r = await conn.execute(text(query))
-            exists = r.fetchone() is not None
+            result = await conn.execute(text(query))
+            exists = result.fetchone() is not None
+
             status = "OK" if exists else "MISSING"
+
             if not exists:
                 all_ok = False
-            print(f"[bootstrap] constraint check [{status}] {description}")
+
+            print(
+                f"[bootstrap] constraint check [{status}] "
+                f"{description}"
+            )
+
         except Exception as exc:
-            print(f"[bootstrap] constraint check [ERROR] {description}: {exc}")
+            print(
+                f"[bootstrap] constraint check [ERROR] "
+                f"{description}: {exc}"
+            )
             all_ok = False
 
     if all_ok:
         print("[bootstrap] All critical constraints verified OK.")
     else:
-        print("[bootstrap] WARNING: Some constraints are missing — "
-              "run fix_device_code_constraint.py to repair.")
+        print(
+            "[bootstrap] WARNING: Some critical constraints "
+            "or columns are missing."
+        )
 
 
 async def _bootstrap_admin_user(conn: AsyncConnection) -> None:
+    """
+    Create the configured bootstrap ADMIN account if it does not already exist.
+    """
+
     username = (settings.ADMIN_BOOTSTRAP_USERNAME or "").strip()
     password = settings.ADMIN_BOOTSTRAP_PASSWORD or ""
     email = (settings.ADMIN_BOOTSTRAP_EMAIL or "").strip()
@@ -236,8 +610,19 @@ async def _bootstrap_admin_user(conn: AsyncConnection) -> None:
     if not email:
         email = f"{username}@c2.local"
 
-    admin_role_row = await conn.execute(text("SELECT id FROM roles WHERE name = 'ADMIN' LIMIT 1"))
+    admin_role_row = await conn.execute(
+        text(
+            """
+            SELECT id
+            FROM roles
+            WHERE name = 'ADMIN'
+            LIMIT 1
+            """
+        )
+    )
+
     admin_role_id = admin_role_row.scalar_one_or_none()
+
     if admin_role_id is None:
         return
 
@@ -246,20 +631,37 @@ async def _bootstrap_admin_user(conn: AsyncConnection) -> None:
             """
             SELECT id
             FROM users
-            WHERE username = :username OR email = :email
+            WHERE username = :username
+               OR email = :email
             LIMIT 1
             """
         ),
-        {"username": username, "email": email},
+        {
+            "username": username,
+            "email": email,
+        },
     )
+
     if existing_user_row.scalar_one_or_none() is not None:
         return
 
     await conn.execute(
         text(
             """
-            INSERT INTO users (id, username, email, hashed_password, role_id)
-            VALUES (:id, :username, :email, :hashed_password, :role_id)
+            INSERT INTO users (
+                id,
+                username,
+                email,
+                hashed_password,
+                role_id
+            )
+            VALUES (
+                :id,
+                :username,
+                :email,
+                :hashed_password,
+                :role_id
+            )
             """
         ),
         {
@@ -271,31 +673,80 @@ async def _bootstrap_admin_user(conn: AsyncConnection) -> None:
         },
     )
 
+    print(
+        f"[bootstrap] Created bootstrap ADMIN user: {username}"
+    )
+
 
 async def _bootstrap_base_roles(conn: AsyncConnection) -> None:
-    await conn.execute(
-        text("INSERT INTO roles (name) VALUES ('ADMIN') ON CONFLICT (name) DO NOTHING")
-    )
+    """
+    Ensure the application's base roles exist.
+    """
+
     await conn.execute(
         text(
-            "INSERT INTO roles (name) VALUES ('OPERATOR') ON CONFLICT (name) DO NOTHING"
+            """
+            INSERT INTO roles (name)
+            VALUES ('ADMIN')
+            ON CONFLICT (name) DO NOTHING
+            """
+        )
+    )
+
+    await conn.execute(
+        text(
+            """
+            INSERT INTO roles (name)
+            VALUES ('OPERATOR')
+            ON CONFLICT (name) DO NOTHING
+            """
         )
     )
 
 
 async def _bootstrap_operator_user(conn: AsyncConnection) -> None:
-    username = (settings.OPERATOR_BOOTSTRAP_USERNAME or "").strip() or "operator"
-    password = settings.OPERATOR_BOOTSTRAP_PASSWORD or "password"
-    email = (settings.OPERATOR_BOOTSTRAP_EMAIL or "").strip() or "operator@c2.local"
+    """
+    Create the development bootstrap OPERATOR account if configured.
+    """
 
-    is_development = (settings.ENVIRONMENT or "").lower() == "development"
-    if not is_development and settings.OPERATOR_BOOTSTRAP_PASSWORD is None:
+    username = (
+        (settings.OPERATOR_BOOTSTRAP_USERNAME or "").strip()
+        or "operator"
+    )
+
+    password = (
+        settings.OPERATOR_BOOTSTRAP_PASSWORD
+        or "password"
+    )
+
+    email = (
+        (settings.OPERATOR_BOOTSTRAP_EMAIL or "").strip()
+        or "operator@c2.local"
+    )
+
+    is_development = (
+        (settings.ENVIRONMENT or "").lower() == "development"
+    )
+
+    if (
+        not is_development
+        and settings.OPERATOR_BOOTSTRAP_PASSWORD is None
+    ):
         return
 
     operator_role_row = await conn.execute(
-        text("SELECT id FROM roles WHERE name = 'OPERATOR' LIMIT 1")
+        text(
+            """
+            SELECT id
+            FROM roles
+            WHERE name = 'OPERATOR'
+            LIMIT 1
+            """
+        )
     )
+
     operator_role_id = operator_role_row.scalar_one_or_none()
+
     if operator_role_id is None:
         return
 
@@ -304,20 +755,37 @@ async def _bootstrap_operator_user(conn: AsyncConnection) -> None:
             """
             SELECT id
             FROM users
-            WHERE username = :username OR email = :email
+            WHERE username = :username
+               OR email = :email
             LIMIT 1
             """
         ),
-        {"username": username, "email": email},
+        {
+            "username": username,
+            "email": email,
+        },
     )
+
     if existing_user_row.scalar_one_or_none() is not None:
         return
 
     await conn.execute(
         text(
             """
-            INSERT INTO users (id, username, email, hashed_password, role_id)
-            VALUES (:id, :username, :email, :hashed_password, :role_id)
+            INSERT INTO users (
+                id,
+                username,
+                email,
+                hashed_password,
+                role_id
+            )
+            VALUES (
+                :id,
+                :username,
+                :email,
+                :hashed_password,
+                :role_id
+            )
             """
         ),
         {
@@ -329,12 +797,23 @@ async def _bootstrap_operator_user(conn: AsyncConnection) -> None:
         },
     )
 
+    print(
+        f"[bootstrap] Created bootstrap OPERATOR user: {username}"
+    )
 
-async def _bootstrap_default_receivers(conn: AsyncConnection) -> None:
-    # 5 standard static receivers to keep consistent UUID values across runs
+
+async def _bootstrap_default_receivers(
+    conn: AsyncConnection,
+) -> None:
+    """
+    Seed five standard static Direction Finder receiver locations.
+    """
+
     receivers_to_seed = [
         {
-            "id": uuid.UUID("00000000-0000-0000-0000-000000000001"),
+            "id": uuid.UUID(
+                "00000000-0000-0000-0000-000000000001"
+            ),
             "name": "ITANAGAR",
             "latitude": 27.0848,
             "longitude": 93.6050,
@@ -343,10 +822,14 @@ async def _bootstrap_default_receivers(conn: AsyncConnection) -> None:
             "connection_status": "ONLINE",
             "receiver_type": "DF_RECEIVER",
             "ip_address": "192.168.10.11",
-            "description": "Itanagar Base DF Receiver Station"
+            "description": (
+                "Itanagar Base DF Receiver Station"
+            ),
         },
         {
-            "id": uuid.UUID("00000000-0000-0000-0000-000000000002"),
+            "id": uuid.UUID(
+                "00000000-0000-0000-0000-000000000002"
+            ),
             "name": "ALONG",
             "latitude": 28.0000,
             "longitude": 95.0000,
@@ -355,10 +838,14 @@ async def _bootstrap_default_receivers(conn: AsyncConnection) -> None:
             "connection_status": "ONLINE",
             "receiver_type": "DF_RECEIVER",
             "ip_address": "192.168.10.12",
-            "description": "Along Outpost DF Receiver"
+            "description": (
+                "Along Outpost DF Receiver"
+            ),
         },
         {
-            "id": uuid.UUID("00000000-0000-0000-0000-000000000003"),
+            "id": uuid.UUID(
+                "00000000-0000-0000-0000-000000000003"
+            ),
             "name": "TEZU",
             "latitude": 27.9167,
             "longitude": 96.1667,
@@ -367,10 +854,14 @@ async def _bootstrap_default_receivers(conn: AsyncConnection) -> None:
             "connection_status": "OFFLINE",
             "receiver_type": "DF_RECEIVER",
             "ip_address": "192.168.10.13",
-            "description": "Tezu Valley DF Receiver"
+            "description": (
+                "Tezu Valley DF Receiver"
+            ),
         },
         {
-            "id": uuid.UUID("00000000-0000-0000-0000-000000000004"),
+            "id": uuid.UUID(
+                "00000000-0000-0000-0000-000000000004"
+            ),
             "name": "WALONG",
             "latitude": 27.9000,
             "longitude": 96.1833,
@@ -379,10 +870,14 @@ async def _bootstrap_default_receivers(conn: AsyncConnection) -> None:
             "connection_status": "ONLINE",
             "receiver_type": "DF_RECEIVER",
             "ip_address": "192.168.10.14",
-            "description": "Walong Northern Sector DF Receiver"
+            "description": (
+                "Walong Northern Sector DF Receiver"
+            ),
         },
         {
-            "id": uuid.UUID("00000000-0000-0000-0000-000000000005"),
+            "id": uuid.UUID(
+                "00000000-0000-0000-0000-000000000005"
+            ),
             "name": "RONGLI",
             "latitude": 27.6000,
             "longitude": 95.0000,
@@ -391,178 +886,674 @@ async def _bootstrap_default_receivers(conn: AsyncConnection) -> None:
             "connection_status": "ONLINE",
             "receiver_type": "DF_RECEIVER",
             "ip_address": "192.168.10.15",
-            "description": "Rongli Pass DF Receiver"
-        }
+            "description": (
+                "Rongli Pass DF Receiver"
+            ),
+        },
     ]
 
-    for rec in receivers_to_seed:
-        # Check if table exists first (if migrations have not run yet, skip silently)
-        try:
-            tbl_check = await conn.execute(
-                text("SELECT 1 FROM information_schema.tables WHERE table_name = 'receivers'")
+    # Check once before iterating.
+    try:
+        table_check = await conn.execute(
+            text(
+                """
+                SELECT 1
+                FROM information_schema.tables
+                WHERE table_schema = 'public'
+                  AND table_name = 'receivers'
+                """
             )
-            if tbl_check.fetchone() is None:
-                print("[bootstrap] receivers table does not exist yet. Skipping seed.")
-                return
-        except Exception:
+        )
+
+        if table_check.fetchone() is None:
+            print(
+                "[bootstrap] receivers table does not exist yet. "
+                "Skipping seed."
+            )
             return
 
+    except Exception:
+        return
+
+    for receiver in receivers_to_seed:
         exists_row = await conn.execute(
-            text("SELECT id FROM receivers WHERE name = :name OR id = :id LIMIT 1"),
-            {"name": rec["name"], "id": rec["id"]}
+            text(
+                """
+                SELECT id
+                FROM receivers
+                WHERE name = :name
+                   OR id = :id
+                LIMIT 1
+                """
+            ),
+            {
+                "name": receiver["name"],
+                "id": receiver["id"],
+            },
         )
+
         if exists_row.fetchone() is not None:
             continue
 
         await conn.execute(
             text(
                 """
-                INSERT INTO receivers (id, name, receiver_type, latitude, longitude, altitude, status, connection_status, ip_address, description, heartbeat_timestamp, last_seen)
-                VALUES (:id, :name, :receiver_type, :latitude, :longitude, :altitude, :status, :connection_status, :ip_address, :description, NOW(), NOW())
+                INSERT INTO receivers (
+                    id,
+                    name,
+                    receiver_type,
+                    latitude,
+                    longitude,
+                    altitude,
+                    status,
+                    connection_status,
+                    ip_address,
+                    description,
+                    heartbeat_timestamp,
+                    last_seen
+                )
+                VALUES (
+                    :id,
+                    :name,
+                    :receiver_type,
+                    :latitude,
+                    :longitude,
+                    :altitude,
+                    :status,
+                    :connection_status,
+                    :ip_address,
+                    :description,
+                    NOW(),
+                    NOW()
+                )
                 """
             ),
-            rec
+            receiver,
         )
-        print(f"[bootstrap] Seeded default receiver location: {rec['name']}")
+
+        print(
+            "[bootstrap] Seeded default receiver location: "
+            f"{receiver['name']}"
+        )
 
 
-async def _bootstrap_default_flood_lights(conn: AsyncConnection) -> None:
+async def _bootstrap_default_flood_lights(
+    conn: AsyncConnection,
+) -> None:
     """
-    Seed default Flood Light Gateway, 24 perimeter lights, and 6 zones into the database.
+    Seed default Flood Light Gateway, 24 perimeter lights,
+    and six perimeter zones.
     """
+
     try:
-        tbl_check = await conn.execute(
-            text("SELECT 1 FROM information_schema.tables WHERE table_name = 'flood_light_gateways'")
+        table_check = await conn.execute(
+            text(
+                """
+                SELECT 1
+                FROM information_schema.tables
+                WHERE table_schema = 'public'
+                  AND table_name = 'flood_light_gateways'
+                """
+            )
         )
-        if tbl_check.fetchone() is None:
+
+        if table_check.fetchone() is None:
             return
+
     except Exception:
         return
 
+    # ---------------------------------------------------------------------
     # 1. Gateway
-    gw_row = await conn.execute(
-        text("SELECT id FROM flood_light_gateways WHERE gateway_id = 'GW-01' LIMIT 1")
+    # ---------------------------------------------------------------------
+    gateway_row = await conn.execute(
+        text(
+            """
+            SELECT id
+            FROM flood_light_gateways
+            WHERE gateway_id = 'GW-01'
+            LIMIT 1
+            """
+        )
     )
-    gw_id = gw_row.scalar_one_or_none()
-    if gw_id is None:
-        gw_id = uuid.uuid4()
+
+    gateway_id = gateway_row.scalar_one_or_none()
+
+    if gateway_id is None:
+        gateway_id = uuid.uuid4()
+
+        reporting_config = {
+            "fmt": 0,
+            "co": 1,
+            "chg_pct": 5,
+            "lp_ms": 60000,
+            "gw_ms": 60000,
+            "grp_ms": 120000,
+        }
+
+        # Do not place JSON containing ":" directly inside sqlalchemy.text().
+        # SQLAlchemy interprets ":value" as bind placeholders.
         await conn.execute(
             text(
                 """
-                INSERT INTO flood_light_gateways (id, site_id, gateway_id, name, status, auto_registered, reporting_config, created_at, updated_at)
-                VALUES (:id, 'SITE-01', 'GW-01', 'ModEdge Gateway', 'ONLINE', TRUE, '{"fmt":0,"co":1,"chg_pct":5,"lp_ms":60000,"gw_ms":60000,"grp_ms":120000}', NOW(), NOW())
+                INSERT INTO flood_light_gateways (
+                    id,
+                    site_id,
+                    gateway_id,
+                    name,
+                    status,
+                    auto_registered,
+                    reporting_config,
+                    created_at,
+                    updated_at
+                )
+                VALUES (
+                    :id,
+                    'SITE-01',
+                    'GW-01',
+                    'ModEdge Gateway',
+                    'ONLINE',
+                    TRUE,
+                    CAST(:reporting_config AS jsonb),
+                    NOW(),
+                    NOW()
+                )
                 """
             ),
-            {"id": gw_id},
+            {
+                "id": gateway_id,
+                "reporting_config": json.dumps(
+                    reporting_config
+                ),
+            },
         )
-        print("[bootstrap] Seeded default Flood Light Gateway: GW-01")
 
+        print(
+            "[bootstrap] Seeded default Flood Light Gateway: "
+            "GW-01"
+        )
+
+    # ---------------------------------------------------------------------
     # 2. 24 Perimeter Lights
+    # ---------------------------------------------------------------------
     lights_data = [
         # Zone 1
-        ("1", "North Perimeter Light 01", True, 100, 0, True, False, False, False, False),
-        ("2", "North Perimeter Light 02", True, 90, 0, True, False, False, False, False),
-        ("3", "North Perimeter Light 03", True, 85, 0, True, False, False, False, False),
-        ("4", "North Perimeter Light 04", False, 0, 0, True, False, False, False, False),
+        (
+            "1",
+            "North Perimeter Light 01",
+            True,
+            100,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+        (
+            "2",
+            "North Perimeter Light 02",
+            True,
+            90,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+        (
+            "3",
+            "North Perimeter Light 03",
+            True,
+            85,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+        (
+            "4",
+            "North Perimeter Light 04",
+            False,
+            0,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+
         # Zone 2
-        ("5", "East Perimeter Light 01", True, 80, 0, True, False, False, False, False),
-        ("6", "East Perimeter Light 02", True, 75, 0, True, False, False, False, False),
-        ("7", "East Perimeter Light 03", True, 90, 0, True, True, True, False, False),
-        ("8", "East Perimeter Light 04", True, 85, 0, True, False, False, False, False),
-        ("9", "East Perimeter Light 05", False, 0, 0, True, False, False, False, False),
-        ("10", "East Perimeter Light 06", False, 0, 0, True, False, False, False, False),
-        ("11", "East Perimeter Light 07", True, 80, 0, True, False, False, False, False),
+        (
+            "5",
+            "East Perimeter Light 01",
+            True,
+            80,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+        (
+            "6",
+            "East Perimeter Light 02",
+            True,
+            75,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+        (
+            "7",
+            "East Perimeter Light 03",
+            True,
+            90,
+            0,
+            True,
+            True,
+            True,
+            False,
+            False,
+        ),
+        (
+            "8",
+            "East Perimeter Light 04",
+            True,
+            85,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+        (
+            "9",
+            "East Perimeter Light 05",
+            False,
+            0,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+        (
+            "10",
+            "East Perimeter Light 06",
+            False,
+            0,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+        (
+            "11",
+            "East Perimeter Light 07",
+            True,
+            80,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+
         # Zone 3
-        ("12", "South Perimeter Light 01", True, 100, 0, True, False, False, False, False),
-        ("13", "South Perimeter Light 02", True, 90, 0, True, False, False, False, False),
-        ("14", "South Perimeter Light 03", True, 80, 0, True, False, False, False, False),
-        ("15", "South Perimeter Light 04", True, 85, 0, True, False, False, False, False),
+        (
+            "12",
+            "South Perimeter Light 01",
+            True,
+            100,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+        (
+            "13",
+            "South Perimeter Light 02",
+            True,
+            90,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+        (
+            "14",
+            "South Perimeter Light 03",
+            True,
+            80,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+        (
+            "15",
+            "South Perimeter Light 04",
+            True,
+            85,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+
         # Zone 4
-        ("16", "West Perimeter Light 01", True, 70, 0, True, False, False, False, False),
-        ("17", "West Perimeter Light 02", False, 0, 0, True, False, False, False, True),
-        ("18", "West Perimeter Light 03", True, 85, 0, True, False, False, False, False),
-        ("19", "West Perimeter Light 04", False, 0, 0, True, False, False, False, False),
+        (
+            "16",
+            "West Perimeter Light 01",
+            True,
+            70,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+        (
+            "17",
+            "West Perimeter Light 02",
+            False,
+            0,
+            0,
+            True,
+            False,
+            False,
+            False,
+            True,
+        ),
+        (
+            "18",
+            "West Perimeter Light 03",
+            True,
+            85,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+        (
+            "19",
+            "West Perimeter Light 04",
+            False,
+            0,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+
         # Zone 5
-        ("20", "Inner Area Light 01", True, 95, 0, True, False, False, False, False),
-        ("21", "Inner Area Light 02", True, 90, 0, True, False, False, False, False),
-        ("22", "Inner Area Light 03", True, 80, 0, True, False, False, False, False),
+        (
+            "20",
+            "Inner Area Light 01",
+            True,
+            95,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+        (
+            "21",
+            "Inner Area Light 02",
+            True,
+            90,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+        (
+            "22",
+            "Inner Area Light 03",
+            True,
+            80,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+
         # Zone 6
-        ("23", "Watch Tower Light 01", True, 100, 0, True, False, False, False, False),
-        ("24", "Watch Tower Light 02", True, 100, 0, True, False, False, False, False),
+        (
+            "23",
+            "Watch Tower Light 01",
+            True,
+            100,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
+        (
+            "24",
+            "Watch Tower Light 02",
+            True,
+            100,
+            0,
+            True,
+            False,
+            False,
+            False,
+            False,
+        ),
     ]
 
-    for lid, name, pwr, b_pct, mode_val, f_en, f_tr, m_det, occ, flt in lights_data:
-        exists_light = await conn.execute(
-            text("SELECT id FROM flood_lights WHERE gateway_id = :gw_id AND light_id = :lid LIMIT 1"),
-            {"gw_id": gw_id, "lid": lid},
-        )
-        if exists_light.fetchone() is None:
-            await conn.execute(
-                text(
-                    """
-                    INSERT INTO flood_lights (
-                        id, gateway_id, light_id, name, power, brightness_pct, mode,
-                        fencing_enabled, fencing_triggered, motion_detected, occupancy, fault,
-                        created_at, updated_at
-                    )
-                    VALUES (
-                        :id, :gw_id, :lid, :name, :pwr, :b_pct, :mode_val,
-                        :f_en, :f_tr, :m_det, :occ, :flt, NOW(), NOW()
-                    )
-                    """
-                ),
-                {
-                    "id": uuid.uuid4(),
-                    "gw_id": gw_id,
-                    "lid": lid,
-                    "name": name,
-                    "pwr": pwr,
-                    "b_pct": b_pct,
-                    "mode_val": mode_val,
-                    "f_en": f_en,
-                    "f_tr": f_tr,
-                    "m_det": m_det,
-                    "occ": occ,
-                    "flt": flt,
-                },
-            )
+    for (
+        light_id,
+        name,
+        power,
+        brightness_pct,
+        mode_value,
+        fencing_enabled,
+        fencing_triggered,
+        motion_detected,
+        occupancy,
+        fault,
+    ) in lights_data:
 
-    # 3. 6 Perimeter Zones / Groups
+        existing_light = await conn.execute(
+            text(
+                """
+                SELECT id
+                FROM flood_lights
+                WHERE gateway_id = :gateway_id
+                  AND light_id = :light_id
+                LIMIT 1
+                """
+            ),
+            {
+                "gateway_id": gateway_id,
+                "light_id": light_id,
+            },
+        )
+
+        if existing_light.fetchone() is not None:
+            continue
+
+        await conn.execute(
+            text(
+                """
+                INSERT INTO flood_lights (
+                    id,
+                    gateway_id,
+                    light_id,
+                    name,
+                    power,
+                    brightness_pct,
+                    mode,
+                    fencing_enabled,
+                    fencing_triggered,
+                    motion_detected,
+                    occupancy,
+                    fault,
+                    created_at,
+                    updated_at
+                )
+                VALUES (
+                    :id,
+                    :gateway_id,
+                    :light_id,
+                    :name,
+                    :power,
+                    :brightness_pct,
+                    :mode_value,
+                    :fencing_enabled,
+                    :fencing_triggered,
+                    :motion_detected,
+                    :occupancy,
+                    :fault,
+                    NOW(),
+                    NOW()
+                )
+                """
+            ),
+            {
+                "id": uuid.uuid4(),
+                "gateway_id": gateway_id,
+                "light_id": light_id,
+                "name": name,
+                "power": power,
+                "brightness_pct": brightness_pct,
+                "mode_value": mode_value,
+                "fencing_enabled": fencing_enabled,
+                "fencing_triggered": fencing_triggered,
+                "motion_detected": motion_detected,
+                "occupancy": occupancy,
+                "fault": fault,
+            },
+        )
+
+    # ---------------------------------------------------------------------
+    # 3. Six Perimeter Zones / Groups
+    # ---------------------------------------------------------------------
     zones_data = [
-        ("zone-1", "North Perimeter", ["1", "2", "3", "4"]),
-        ("zone-2", "East Perimeter", ["5", "6", "7", "8", "9", "10", "11"]),
-        ("zone-3", "South Perimeter", ["12", "13", "14", "15"]),
-        ("zone-4", "West Perimeter", ["16", "17", "18", "19"]),
-        ("zone-5", "Inner Area", ["20", "21", "22"]),
-        ("zone-6", "Watch Tower", ["23", "24"]),
+        (
+            "zone-1",
+            "North Perimeter",
+            ["1", "2", "3", "4"],
+        ),
+        (
+            "zone-2",
+            "East Perimeter",
+            ["5", "6", "7", "8", "9", "10", "11"],
+        ),
+        (
+            "zone-3",
+            "South Perimeter",
+            ["12", "13", "14", "15"],
+        ),
+        (
+            "zone-4",
+            "West Perimeter",
+            ["16", "17", "18", "19"],
+        ),
+        (
+            "zone-5",
+            "Inner Area",
+            ["20", "21", "22"],
+        ),
+        (
+            "zone-6",
+            "Watch Tower",
+            ["23", "24"],
+        ),
     ]
 
-    import json
-    for gid, gname, members in zones_data:
-        exists_grp = await conn.execute(
-            text("SELECT id FROM flood_light_groups WHERE gateway_id = :gw_id AND group_id = :gid LIMIT 1"),
-            {"gw_id": gw_id, "gid": gid},
+    for group_id, group_name, members in zones_data:
+
+        existing_group = await conn.execute(
+            text(
+                """
+                SELECT id
+                FROM flood_light_groups
+                WHERE gateway_id = :gateway_id
+                  AND group_id = :group_id
+                LIMIT 1
+                """
+            ),
+            {
+                "gateway_id": gateway_id,
+                "group_id": group_id,
+            },
         )
-        if exists_grp.fetchone() is None:
-            await conn.execute(
-                text(
-                    """
-                    INSERT INTO flood_light_groups (
-                        id, gateway_id, group_id, name, members, provisioning_status, created_at, updated_at
-                    )
-                    VALUES (
-                        :id, :gw_id, :gid, :gname, CAST(:members AS jsonb), 'provisioned', NOW(), NOW()
-                    )
-                    """
-                ),
-                {
-                    "id": uuid.uuid4(),
-                    "gw_id": gw_id,
-                    "gid": gid,
-                    "gname": gname,
-                    "members": json.dumps(members),
-                },
-            )
 
-    print("[bootstrap] Seeded default 24 Flood Lights and 6 Zones.")
+        if existing_group.fetchone() is not None:
+            continue
 
+        await conn.execute(
+            text(
+                """
+                INSERT INTO flood_light_groups (
+                    id,
+                    gateway_id,
+                    group_id,
+                    name,
+                    members,
+                    provisioning_status,
+                    created_at,
+                    updated_at
+                )
+                VALUES (
+                    :id,
+                    :gateway_id,
+                    :group_id,
+                    :group_name,
+                    CAST(:members AS jsonb),
+                    'provisioned',
+                    NOW(),
+                    NOW()
+                )
+                """
+            ),
+            {
+                "id": uuid.uuid4(),
+                "gateway_id": gateway_id,
+                "group_id": group_id,
+                "group_name": group_name,
+                "members": json.dumps(members),
+            },
+        )
+
+    print(
+        "[bootstrap] Seeded default 24 Flood Lights and 6 Zones."
+    )

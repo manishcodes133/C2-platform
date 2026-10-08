@@ -1,4 +1,5 @@
 import axios from "axios";
+import toast from "react-hot-toast";
 
 const resolveApiBaseUrl = () => {
   const configuredBaseUrl = (import.meta as any).env?.VITE_API_BASE_URL as string | undefined;
@@ -18,11 +19,21 @@ const api = axios.create({
   withCredentials: true,
 });
 
+api.interceptors.request.use((config) => {
+  const csrf = document.cookie.split("; ").find(value => value.startsWith("csrf_token="))?.split("=")[1];
+  if (csrf) config.headers.set("X-CSRF-Token", decodeURIComponent(csrf));
+  return config;
+});
+
 let _redirectingToLogin = false;
 
 api.interceptors.response.use(
   (response) => response,
   (error) => {
+    if (String(error?.response?.data?.code || "").startsWith("LICENSE_")) {
+      toast.error(error.response.data.detail || "License access denied", { id: "license-error" });
+      if (!String(error.config?.url || "").startsWith("/licensing/")) window.dispatchEvent(new Event("license-denied"));
+    }
     if (
       error?.response?.status === 401 &&
       !_redirectingToLogin &&

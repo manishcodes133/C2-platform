@@ -1,0 +1,13 @@
+services:
+  backend:
+    image: c2-backend:machine-binding-staged-20260915
+    environment:
+      LICENSE_MACHINE_AGENT_URL: http://host.docker.internal:8766/identity
+      LICENSE_MACHINE_AGENT_SECRET_FILE: /run/secrets/c2_machine_agent
+    secrets:
+      - c2_machine_agent
+  frontend:
+    image: c2-frontend:lrq-20260915
+secrets:
+  c2_machine_agent:
+    file: ./.machine-binding/agent.key

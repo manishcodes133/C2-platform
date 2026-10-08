@@ -1,3 +1,4 @@
+import { installBrowserSecurity } from "./api/browserSecurity";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import L from "leaflet";
@@ -7,6 +8,8 @@ import markerShadow from "leaflet/dist/images/marker-shadow.png";
 import App from "./App";
 import "./index.css";
 import { ThemeProvider } from "./context/ThemeContext";
+
+installBrowserSecurity();
 
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: markerIcon2x,

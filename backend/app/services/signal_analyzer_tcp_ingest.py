@@ -49,6 +49,8 @@ def _handle_client(conn: socket.socket, addr: tuple[str, int]) -> None:
 
             signal_bytes = _recv_exact(conn, chunk_size * FLOAT32_BYTES)
 
+            from app.licensing.runtime import require_sync_capabilities
+            require_sync_capabilities("signal_analyzer")
             # Convert float32 little-endian bytes to list[float] for JSON transport.
             # (Python numpy `.tobytes()` defaults to native endian; on x86 that's little.)
             fmt = f"<{chunk_size}f"

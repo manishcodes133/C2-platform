@@ -23,6 +23,8 @@ from app.core.security import (
     verify_password,
 )
 from app.config import settings
+from app.core.session_guard import password_stamp, csrf_for_token
+from app.core.password_recovery import deliver_reset_token, require_recovery_delivery
 from app.deps import get_current_user_claims
 from app.services.role_service import get_effective_permissions
 from app.core.websocket_manager import manager
@@ -80,7 +82,7 @@ async def _build_login_response(user: User, db: AsyncSession) -> LoginResponse:
     permission_rows = await get_effective_permissions(user.role_id, db) if user.role_id else []
     permissions = [f"{row['resource']}:{row['action']}" for row in permission_rows]
     token = create_access_token(
-        {"sub": str(user.id), "role": user.role.name, "permissions": permissions}
+        {"sub": str(user.id), "role": user.role.name, "permissions": permissions, "auth_stamp": password_stamp(user.hashed_password)}
     )
 
     return LoginResponse(
@@ -95,6 +97,7 @@ async def _build_login_response(user: User, db: AsyncSession) -> LoginResponse:
 
 
 def _set_access_cookie(response: Response, token: str) -> None:
+    response.set_cookie("csrf_token", csrf_for_token(token), httponly=False, secure=settings.ACCESS_TOKEN_COOKIE_SECURE, samesite="strict", path="/", max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60)
     response.set_cookie(
         key=settings.ACCESS_TOKEN_COOKIE_NAME,
         value=token,
@@ -108,6 +111,7 @@ def _set_access_cookie(response: Response, token: str) -> None:
 
 def _clear_access_cookie(response: Response) -> None:
     response.delete_cookie(key=settings.ACCESS_TOKEN_COOKIE_NAME, path="/")
+    response.delete_cookie(key="csrf_token", path="/")
 
 
 def _extract_request_token(request: Request) -> str | None:
@@ -171,9 +175,9 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
     )
     user = result.scalar_one_or_none()
 
-    print("data!!!!!!!!!!!!!!!!!", data)
 
-    if not user.is_active:
+
+    if user is None or not user.is_active:
         _record_login_failure(data.username)
         raise HTTPException(status_code=401, detail="User is inactive or does not exist")
 
@@ -188,7 +192,7 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
 
    
 
-    print(f" data imei: {data.imei_number} ,, user imei: {user.imei_number} ")
+
 
     if  user.is_mobile_user:
         if user.imei_number != data.imei_number:
@@ -217,8 +221,8 @@ async def get_current_session(
         .where(User.id == user_id)
     )
     user = result.scalar_one_or_none()
-    if user is None:
-        raise HTTPException(status_code=404, detail="User not found")
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=401, detail="Active user required")
 
     session_response = await _build_login_response(user, db)
     session_response.token = None
@@ -240,6 +244,8 @@ async def logout(request: Request, response: Response):
             raw_jti = payload.get("jti")
             token_jti = str(raw_jti) if raw_jti else None
             revoke_access_token(token)
+        except RuntimeError:
+            raise HTTPException(503, "Session revocation service unavailable")
         except JWTError:
             # Invalid/expired tokens are effectively unusable and can be ignored here.
             pass
@@ -269,8 +275,8 @@ async def change_password(
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
 
-    if user is None:
-        raise HTTPException(status_code=404, detail="User not found")
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=401, detail="Active user required")
 
     if not verify_password(payload.current_password, user.hashed_password):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
@@ -293,6 +299,7 @@ async def request_password_reset(
     payload: PasswordResetRequestStart,
     db: AsyncSession = Depends(get_db),
 ):
+    require_recovery_delivery()
     identifier = payload.identifier.strip()
     if not identifier:
         raise HTTPException(status_code=400, detail="Identifier is required")
@@ -324,10 +331,9 @@ async def request_password_reset(
         )
         await db.commit()
 
-    response_payload: dict[str, str] = {"message": "If the account exists, a reset token has been issued."}
-    if raw_token and settings.PASSWORD_RESET_EXPOSE_TOKEN_IN_DEV and settings.ENVIRONMENT.lower() == "development":
-        response_payload["reset_token"] = raw_token
-    return response_payload
+    if raw_token:
+        await deliver_reset_token(user.email, raw_token)
+    return {"message": "If the account exists, recovery instructions have been sent."}
 
 
 @router.post("/password-reset/confirm")
@@ -343,7 +349,7 @@ async def confirm_password_reset(
     result = await db.execute(
         select(PasswordResetToken)
         .options(selectinload(PasswordResetToken.user))
-        .where(PasswordResetToken.token_hash == token_hash)
+        .where(PasswordResetToken.token_hash == token_hash).with_for_update()
     )
     reset_token = result.scalar_one_or_none()
 
