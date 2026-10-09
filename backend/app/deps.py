@@ -4,7 +4,7 @@ from typing import Any
 
 from fastapi import Cookie, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError
+from jwt import InvalidTokenError as JWTError
 
 from app.config import settings
 from app.core.security import decode_access_token

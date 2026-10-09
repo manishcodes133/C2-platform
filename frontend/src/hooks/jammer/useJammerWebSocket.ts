@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../api/endpoints";
 /**
  * useJammerWebSocket.ts
  * Connects to /ws/jammer/live and streams live telemetry.
@@ -41,7 +42,7 @@ export interface JammerTelemetry {
  * Resolve the WebSocket base URL.
  *
  * Priority:
- *  1. VITE_WS_URL env var  (e.g. "ws://localhost:8000")
+ *  1. VITE_WS_URL env var  (e.g. getWsBaseUrl())
  *  2. In development (Vite port 5173 / 3000): rewrite to :8000
  *  3. In production (same origin): use window.location.host as-is
  */
@@ -57,7 +58,7 @@ function resolveWsUrl(): string {
   const devPorts = ["3000", "5173", "4173"];
   const currentPort = window.location.port;
   if (devPorts.includes(currentPort)) {
-    return `${proto}://${window.location.hostname}:8000/ws/jammer/live`;
+    return `${getWsBaseUrl()}/ws/jammer/live`;
   }
 
   // Production: same origin (reverse proxy forwards /ws/* to backend)

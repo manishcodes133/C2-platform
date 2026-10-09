@@ -1,15 +1,15 @@
-from typing import List, Optional
+from typing import List, Optional, Literal
 from pydantic import BaseModel, Field
 
 
 class ChatMessageHistoryItem(BaseModel):
-    role: str = Field(..., description="Role: 'user' or 'assistant'")
-    content: str = Field(..., description="Message text content")
+    role: Literal["user", "assistant"] = Field(..., description="Role: 'user' or 'assistant'")
+    content: str = Field(..., max_length=4000, description="Message text content")
 
 
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000, description="Natural language question for INTELL-I Search")
-    history: Optional[List[ChatMessageHistoryItem]] = Field(default_factory=list, description="Recent conversation history for multi-turn context resolution")
+    history: Optional[List[ChatMessageHistoryItem]] = Field(default_factory=list, max_length=20, description="Recent conversation history for multi-turn context resolution")
 
 
 class SourceInfo(BaseModel):

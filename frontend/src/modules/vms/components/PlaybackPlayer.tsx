@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from "../../../api/endpoints";
 /**
  * PlaybackPlayer Component
  * ========================
@@ -150,7 +151,7 @@ function resolvePlaybackUrl(url: string): string {
   if (url.startsWith('http://') || url.startsWith('https://')) return url;
   const apiBase = (import.meta as any).env?.VITE_API_BASE_URL
     || (import.meta as any).env?.VITE_API_URL
-    || `${window.location.protocol}//${window.location.hostname}:8000`;
+    || getApiBaseUrl();
   return `${apiBase}${url}`;
 }
 

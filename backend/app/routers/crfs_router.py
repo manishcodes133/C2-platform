@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from jose import JWTError
+from jwt import InvalidTokenError as JWTError
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from sqlalchemy.ext.asyncio import AsyncSession

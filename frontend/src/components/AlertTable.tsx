@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../api/endpoints";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { acknowledgeAlert, clearAlert, getAlerts, progressAlert, type AlertRecord } from "../api/alerts";
 import { getAssets } from "../api/assets";
@@ -31,10 +32,10 @@ type SortDirection = "asc" | "desc";
 
 const resolveAlertsWsUrl = () => {
   if (typeof window === "undefined") {
-    return "ws://localhost:8000/ws/alerts";
+    return `${getWsBaseUrl()}/ws/alerts`;
   }
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${wsProtocol}//${window.location.hostname}:8000/ws/alerts`;
+  return `${getWsBaseUrl()}/ws/alerts`;
 };
 
 let pdfDepsPromise: Promise<[any, any]> | null = null;

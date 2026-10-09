@@ -137,5 +137,24 @@ class LicenseRouteTests(unittest.TestCase):
         self.assertIsNone(middleware.route_feature(scope))
 
 
+
+
+class VmsPageRouteTests(LicenseRouteTests):
+    def test_dedicated_vms_apis_require_page_grants(self):
+        async def vms_endpoint():
+            return {'ok': True}
+        vms_endpoint.__module__ = 'app.modules.vms.api.router'
+        for path in ('/api/vms/bookmarks', '/api/vms/cameras/camera1/playback', '/api/vms/cameras/camera1/recordings', '/api/vms/exports', '/api/vms/download', '/api/vms/playback-stream'):
+            self.app.add_api_route(path, vms_endpoint)
+            for suffix in ('', '/'):
+                self.load.return_value = {'features': ['vms'], 'pages': ['/vms']}
+                response = self.client.get(path + suffix)
+                self.assertEqual(response.status_code, 403, path)
+                self.assertEqual(response.json()['code'], 'LICENSE_PAGE_DENIED')
+                required = '/vms/bookmarks' if 'bookmarks' in path else '/vms/playback'
+                self.load.return_value = {'features': ['vms'], 'pages': [required]}
+                self.assertEqual(self.client.get(path + suffix).status_code, 200, path)
+
+
 if __name__ == '__main__':
     unittest.main()

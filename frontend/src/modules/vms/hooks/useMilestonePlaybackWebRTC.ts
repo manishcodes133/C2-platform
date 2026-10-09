@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from "../../../api/endpoints";
 /**
  * useMilestonePlaybackWebRTC.ts
  * =============================
@@ -26,7 +27,7 @@ export type MilestonePlaybackStatus =
   | "closed";
 
 const env = (import.meta as unknown as { env?: Record<string, string> }).env;
-const API = env?.VITE_API_URL ?? env?.VITE_API_BASE_URL ?? `${window.location.protocol}//${window.location.hostname}:8000`;
+const API = env?.VITE_API_URL ?? env?.VITE_API_BASE_URL ?? getApiBaseUrl();
 
 async function patchAnswer(
   cameraId: string,

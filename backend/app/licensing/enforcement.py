@@ -38,6 +38,21 @@ async def database_exception_handler(request, exc):
     return JSONResponse({'detail': 'Database operation failed.'}, status_code=500)
 
 
+def vms_page_for_api(path):
+    """Gate dedicated VMS operations after resolving the real endpoint feature.
+
+    Camera catalogs, events and other shared APIs retain the catalog's any-page
+    policy. A client-supplied navigation header can never grant access.
+    """
+    if re.fullmatch(r'/api/vms/bookmarks(?:/[^/]+)?', path):
+        return ('/vms/bookmarks',)
+    if (re.fullmatch(r'/api/vms/cameras/[^/]+/(?:recordings|playback)', path)
+            or re.fullmatch(r'/api/vms/exports(?:/[^/]+)?', path)
+            or path in ('/api/vms/playback-stream', '/api/vms/download')):
+        return ('/vms/playback',)
+    return ()
+
+
 class LicenseMiddleware:
     recheck_seconds = 5
     def __init__(self, app, owner):
@@ -81,6 +96,10 @@ class LicenseMiddleware:
             feature = self.route_feature(scope)
         if not feature or not permitted(payload, feature):
             raise LicenseError('LICENSE_FEATURE_DENIED', 'This feature or its pages are not included in the license.')
+        if feature == 'vms':
+            required = vms_page_for_api(path)
+            if required and not set(required).intersection(payload['pages']):
+                raise LicenseError('LICENSE_PAGE_DENIED', 'This VMS page is not included in the license.')
         return payload
 
     async def __call__(self, scope, receive, send):

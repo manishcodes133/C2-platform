@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import api from '../api/axios';
+import { licensedPageAllowed } from '../licensing/pageGrants';
 import { useAuth } from './AuthContext';
 
 export type InstallationLicense = {
@@ -30,7 +31,7 @@ export function LicenseProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
   // Local time only improves display; the server/database remain authoritative.
   const active = !!user && state.valid && !!state.license && Date.now() >= Date.parse(state.license.starts_at) && Date.now() < Date.parse(state.license.expires_at);
-  const canPage = (page: string) => ['/license', '/admin/license'].includes(page.replace(/\/$/, '')) || !!(active && state.license?.pages.includes(page.replace(/\/$/, '') || '/'));
+  const canPage = (page: string) => ['/license', '/admin/license'].includes(page.replace(/\/$/, '')) || !!(active && licensedPageAllowed(state.license, page));
   const canFeature = (feature: string) => !!(active && state.license?.features.includes(feature));
   return <LicenseContext.Provider value={{ state, loading, refresh, canPage, canFeature }}>{children}</LicenseContext.Provider>;
 }

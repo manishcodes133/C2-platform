@@ -1,4 +1,5 @@
-﻿import React, { useState } from "react";
+import { getWsBaseUrl } from "../../../api/endpoints";
+import React, { useState } from "react";
 
 const C = { bg: "var(--ad-panel)", border: "var(--ad-border)", red: "#ef4444", muted: "var(--ad-text-muted)" };
 const FREQS = [
@@ -22,7 +23,7 @@ export default function JammerPanel({ jammerActive, jammerFreq, onActivate, onSt
     // Live mode: send command to backend
     if (mode === "LIVE") {
       try {
-        const ws = new WebSocket("ws://localhost:8000/ws/rf");
+        const ws = new WebSocket(`${getWsBaseUrl()}/ws/rf`);
         ws.onopen = () => {
           ws.send(JSON.stringify({ action: "jam", frequency: selectedFreq, power }));
           console.log("[JAMMER] Sent jam command:", selectedFreq, "power:", power);

@@ -7,6 +7,8 @@ PAGE_FEATURES = {
     '/admin/users': ['users', 'roles', 'permissions'], '/admin/assets': ['assets', 'vehicle', 'direction_finder'],
     '/admin/geospatial': ['geospatial'], '/admin/geofences': ['tactical', 'geospatial'],
     '/admin/alerts': ['alerts', 'sop'], '/admin/reporting': ['reports'], '/admin/reporting/create': ['reports'],
+    '/vms': ['vms', 'assets'], '/vms/bookmarks': ['vms'],
+    '/operator/intelli-search': ['intelli_search'],
     '/vms/dashboard': ['vms', 'assets'], '/vms/playback': ['vms'], '/vms/diagnostics': ['vms'],
     '/pids': ['pids', 'assets'], '/operator': ['dashboard'],
     '/operator/command-center': ['dashboard', 'assets', 'alerts', 'tracking'],
@@ -43,8 +45,10 @@ def feature_for_endpoint(endpoint, path):
     for name in ('vms', 'pids', 'flood_light', 'access_control'):
         if f'.modules.{name}.' in module:
             return name
+    if module == 'app.features.intelli_search.router':
+        return 'intelli_search'
     name = module.rsplit('.', 1)[-1]
-    aliases = {'websocket_router': {'/ws/alerts': 'alerts', '/ws/assets': 'assets',
+    aliases = {'df_intelligence_router': 'direction_finder', 'websocket_router': {'/ws/alerts': 'alerts', '/ws/assets': 'assets',
                '/ws/rf': 'rf', '/ws/rf-data': 'rf', '/ws/vehicles': 'vehicle'}.get(path),
                'ws_gateway': ('radar' if path.startswith('/ws/radar/') else
                               'rf' if path == '/ws/rf/signals' else 'system' if path == '/ws/system' else None),

@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y \
 
 COPY requirements.txt .
 
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --upgrade pip==26.2.1 && pip install --no-cache-dir -r requirements.txt && pip check
 
 COPY ./app ./app
 # Provider signing tools are intentionally excluded from the customer image.
@@ -18,6 +18,10 @@ COPY ./app ./app
 # Alembic
 COPY ./alembic.ini ./alembic.ini
 COPY ./alembic ./alembic
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN useradd --uid 10001 --create-home c2runtime && mkdir -p /app/logs && chown 10001:10001 /app/logs
+USER 10001
 
 EXPOSE 8000
 

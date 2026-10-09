@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from "../../../api/endpoints";
 // import { useLocation, useNavigate } from "react-router-dom";
 // import type {
 //   CreateReportPayload,
@@ -347,7 +348,7 @@ export default function ReportSuccessPage() {
 
   const handleDownload = async () => {
     try {
-      const response = await fetch("http://localhost:8000/reports/generate-download", {
+      const response = await fetch(`${getApiBaseUrl()}/reports/generate-download`, {
         method: "POST",
         credentials: "include",
         headers: {

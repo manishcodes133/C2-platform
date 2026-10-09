@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../../api/endpoints";
 /**
  * useEventSocket
  * Connects to the radar event stream and merges with demo logs.
@@ -56,8 +57,8 @@ export interface UnifiedEvent {
 const MAX_EVENTS = 200;
 
 const WS_BASE = (typeof window !== "undefined" && window.location.hostname !== "localhost")
-  ? `ws://${window.location.host}`
-  : "ws://localhost:8000";
+  ? getWsBaseUrl()
+  : getWsBaseUrl();
 
 // ── Severity mapping ──────────────────────────────────────────────────────────
 function severityFromThreat(threat?: string): Severity {

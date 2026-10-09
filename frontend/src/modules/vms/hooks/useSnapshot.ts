@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from "../../../api/endpoints";
 /**
  * useSnapshot Hook
  * ================
@@ -54,7 +55,7 @@ function resolveApiUrl(path: string): string {
   const configuredBase = (import.meta as any).env?.VITE_API_BASE_URL as string | undefined;
   const base = configuredBase && configuredBase.trim().length > 0
     ? configuredBase
-    : `${window.location.protocol}//${window.location.hostname}:8000`;
+    : getApiBaseUrl();
 
   return `${base}${path.startsWith('/') ? '' : '/'}${path}`;
 }

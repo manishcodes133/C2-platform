@@ -6,7 +6,7 @@ from geoalchemy2 import Geography
 from app.database import Base
 from sqlalchemy.sql import func
 
-from sqlalchemy import text
+from sqlalchemy import text, CheckConstraint
 
 
 
@@ -55,6 +55,16 @@ class User(Base):
     username = Column(String, unique=True)
     email = Column(String, unique=True)
     hashed_password = Column(Text)
+    auth_provider = Column(String(16), nullable=False, default="local", server_default="local")
+    directory_dn = Column(Text, nullable=True)
+    __table_args__ = (
+        CheckConstraint("(auth_provider = 'local' AND directory_dn IS NULL) OR "
+                        "(auth_provider = 'ldap' AND directory_dn IS NOT NULL "
+                        "AND length(btrim(directory_dn)) BETWEEN 1 AND 2048)",
+                        name="ck_users_auth_provider"),
+        Index("uq_users_directory_dn", func.lower(func.btrim(directory_dn)),
+              unique=True, postgresql_where=directory_dn.isnot(None)),
+    )
     is_active = Column(Boolean, default=True)
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
 

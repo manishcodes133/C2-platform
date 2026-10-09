@@ -155,7 +155,7 @@ class RegisteredRouteTests(unittest.TestCase):
         with patch.object(media_security,'require_capabilities',new=AsyncMock(return_value={})):
             # Licensing middleware is intentionally left active: missing license blocks minting.
             self.assertEqual(self.client.post('/api/vms/media-ticket',json={'path':'camera_1'}).status_code,403)
-            from jose import jwt
+            import jwt
             from app.config import settings
             claims=jwt.decode(token,settings.SECRET_KEY,algorithms=[settings.ALGORITHM])
             claims.update(token_use='media',media_path='camera_1',media_action='read')

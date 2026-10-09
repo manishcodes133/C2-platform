@@ -6,6 +6,8 @@ from app.database import get_db
 from app.deps import require_admin_role
 from app.schemas import UserCreate, UserRead, UserUpdate
 from app.models import User
+from app.config import settings
+from app.services.user_directory_service import user_read
 from app.services.user_service import create_user, update_user, delete_user
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -13,23 +15,30 @@ router = APIRouter(prefix="/users", tags=["users"])
 
 @router.post("/", response_model=UserRead)
 async def create(data: UserCreate, db: AsyncSession = Depends(get_db), _claims: dict = Depends(require_admin_role)):
-    return await create_user(data, db)
+    return user_read(await create_user(data, db))
 
 
 # @router.get("/", response_model=list[UserRead])
 # async def list_users(db: AsyncSession = Depends(get_db), _claims: dict = Depends(require_admin_role)):
 #     result = await db.execute(select(User))
-#     return result.scalars().all()
+#     return [user_read(user) for user in result.scalars().all()]
 
 @router.get("/", response_model=list[UserRead])
-async def list_users(db: AsyncSession = Depends(get_db)):
+async def list_users(db: AsyncSession = Depends(get_db), _claims: dict = Depends(require_admin_role)):
     result = await db.execute(select(User))
-    return result.scalars().all()
+    return [user_read(user) for user in result.scalars().all()]
+
+
+@router.get("/directory-status")
+async def directory_status(_claims: dict = Depends(require_admin_role)):
+    return {"enabled": settings.LDAP_ENABLED,
+            "configured": bool(settings.LDAP_HOST),
+            "transport": "StartTLS" if settings.LDAP_USE_STARTTLS else "LDAPS"}
 
 
 @router.put("/{user_id}", response_model=UserRead)
 async def update(user_id: uuid.UUID, data: UserUpdate, db: AsyncSession = Depends(get_db), _claims: dict = Depends(require_admin_role)):
-    return await update_user(user_id, data, db)
+    return user_read(await update_user(user_id, data, db, actor_id=_claims.get("sub")))
 
 
 @router.delete("/{user_id}")

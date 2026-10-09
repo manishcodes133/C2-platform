@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from "../../../api/endpoints";
 /**
  * Playback Drawer
  * ===============
@@ -174,7 +175,7 @@ startTime,
 
    if (data.status.toLowerCase() === "success" && data.export_url) {
   const downloadUrl =
-    `http://localhost:8000/api/vms/download?url=` +
+    `${getApiBaseUrl()}/api/vms/download?url=` +
     encodeURIComponent(data.export_url);
 
   window.location.href = downloadUrl;

@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../../api/endpoints";
 /**
  * useRadarTracks
  * Connects to /ws/radar/tracks — continuous radar track stream.
@@ -26,8 +27,8 @@ export interface RadarTrackMsg {
 export type WsStatus = "offline" | "connecting" | "live" | "error";
 
 const WS_BASE = (typeof window !== "undefined" && window.location.hostname !== "localhost")
-  ? `ws://${window.location.host}`
-  : "ws://localhost:8000";
+  ? getWsBaseUrl()
+  : getWsBaseUrl();
 
 export function useRadarTracks(enabled = true) {
   const [tracks, setTracks] = useState<Map<string, RadarTrackMsg>>(new Map());

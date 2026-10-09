@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../api/endpoints";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AxiosError } from "axios";
 import { ChevronLeft } from "lucide-react";
@@ -218,18 +219,18 @@ function extractApiErrorMessage(error: unknown, fallback: string): string {
 
 const resolveAlertsWsUrl = () => {
   if (typeof window === "undefined") {
-    return "ws://localhost:8000/ws/alerts";
+    return `${getWsBaseUrl()}/ws/alerts`;
   }
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${wsProtocol}//${window.location.hostname}:8000/ws/alerts`;
+  return `${getWsBaseUrl()}/ws/alerts`;
 };
 
 const resolveAssetsWsUrl = () => {
   if (typeof window === "undefined") {
-    return "ws://localhost:8000/ws/assets";
+    return `${getWsBaseUrl()}/ws/assets`;
   }
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${wsProtocol}//${window.location.hostname}:8000/ws/assets`;
+  return `${getWsBaseUrl()}/ws/assets`;
 };
 
 /**
@@ -237,10 +238,10 @@ const resolveAssetsWsUrl = () => {
  */
 const resolveDfWsUrl = () => {
   if (typeof window === "undefined") {
-    return "ws://localhost:8000/ws/rf";
+    return `${getWsBaseUrl()}/ws/rf`;
   }
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${wsProtocol}//${window.location.hostname}:8000/ws/rf`;
+  return `${getWsBaseUrl()}/ws/rf`;
 };
 
 // ============================================================================

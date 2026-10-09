@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../../api/endpoints";
 import { Alert } from "../types/alert.types";
 import { useAlertStore } from "../store/alertStore";
 import { resolveAlertTitle } from "../../../utils/alertTitle";
@@ -12,10 +13,10 @@ const resolveAlertsWsUrl = () => {
       : "";
   const query = token ? `?token=${encodeURIComponent(token)}` : "";
   if (typeof window === "undefined") {
-    return `ws://localhost:8000/ws/alerts${query}`;
+    return `${getWsBaseUrl()}/ws/alerts${query}`;
   }
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${wsProtocol}//${window.location.hostname}:8000/ws/alerts${query}`;
+  return `${getWsBaseUrl()}/ws/alerts${query}`;
 };
 
 export const connectAlertSocket = (onMessage: (a: Alert) => void) => {

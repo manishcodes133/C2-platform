@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../api/endpoints";
 // import { useMemo } from "react";
 // import {
 //   Area,
@@ -251,10 +252,10 @@ type WaterfallHistoryViewProps = {
 
 const resolveRfWsUrl = () => {
   if (typeof window === "undefined") {
-    return "ws://localhost:8000/ws/rf";
+    return `${getWsBaseUrl()}/ws/rf`;
   }
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${wsProtocol}//${window.location.hostname}:8000/ws/rf`;
+  return `${getWsBaseUrl()}/ws/rf`;
 };
 
 export default function WaterfallHistoryView({ loading = false }: WaterfallHistoryViewProps) {

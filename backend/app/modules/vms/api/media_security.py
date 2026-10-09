@@ -5,7 +5,7 @@ import os
 import time
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from jose import jwt
+import jwt
 from app.config import settings
 from app.deps import get_current_user_claims
 from app.core.session_guard import live_claims, allowed

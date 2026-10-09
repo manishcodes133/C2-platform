@@ -1,7 +1,8 @@
+import { getApiBaseUrl } from "./endpoints";
 /** Attach browser credentials only to the configured C2 API authority. */
 export function installBrowserSecurity() {
   const original = window.fetch.bind(window);
-  const configured = (import.meta as any).env?.VITE_API_BASE_URL || `${window.location.protocol}//${window.location.hostname}:8000`;
+  const configured = (import.meta as any).env?.VITE_API_BASE_URL || getApiBaseUrl();
   const apiOrigin = new URL(configured, window.location.origin).origin;
   window.fetch = (input, init) => {
     const request = new Request(input, init);

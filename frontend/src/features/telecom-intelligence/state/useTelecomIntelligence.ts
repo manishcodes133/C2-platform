@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../../api/endpoints";
 import { useCallback, useMemo, useRef, useState, useEffect } from "react";
 import type {
   DataMode,
@@ -54,9 +55,9 @@ const DEFAULT_FILTERS: TelecomFilters = {
 const PAGE_SIZE = 50;
 
 function resolveWsUrl(): string {
-  if (typeof window === "undefined") return "ws://localhost:8000/telecom/ws/live";
+  if (typeof window === "undefined") return `${getWsBaseUrl()}/telecom/ws/live`;
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.hostname}:8000/telecom/ws/live`;
+  return `${getWsBaseUrl()}/telecom/ws/live`;
 }
 
 // ── Core filter function (pure, used by useMemo) ──────────────────────────────

@@ -1,114 +1,7 @@
-// import { useEffect, useState } from "react";
-// import { createUser } from "../../api/users";
-// import { getRoles, type Role } from "../../api/roles";
-// import UsersTable from "../../components/users/UsersTable";
-// import { useTheme } from "../../context/ThemeContext";
-
-// export default function UsersPage() {
-// 	const { theme } = useTheme();
-// 	const [username, setUsername] = useState("");
-// 	const [email, setEmail] = useState("");
-// 	const [password, setPassword] = useState("");
-// 	const [roleId, setRoleId] = useState(1);
-// 	const [roles, setRoles] = useState<Role[]>([]);
-// 	const [submitting, setSubmitting] = useState(false);
-// 	const [error, setError] = useState<string | null>(null);
-// 	const [success, setSuccess] = useState<string | null>(null);
-// 	const [refreshToken, setRefreshToken] = useState(0);
-
-// 	useEffect(() => {
-// 		const loadRoles = async () => {
-// 			try {
-// 				const response = await getRoles();
-// 				setRoles(response.data);
-// 				if (response.data.length > 0) {
-// 					setRoleId(response.data[0].id);
-// 				}
-// 			} catch {
-// 				setError("Failed to load roles.");
-// 			}
-// 		};
-
-// 		loadRoles();
-// 	}, []);
-
-// 	const handleCreate = async () => {
-// 		try {
-// 			if (!username.trim() || !email.trim() || !password.trim()) {
-// 				setError("Username, email, and password are required.");
-// 				return;
-// 			}
-
-// 			setSubmitting(true);
-// 			setError(null);
-// 			setSuccess(null);
-// 			await createUser({ username, email, password, role_id: roleId });
-// 			setUsername("");
-// 			setEmail("");
-// 			setPassword("");
-// 			setSuccess("User created successfully.");
-// 			setRefreshToken((value) => value + 1);
-// 		} catch (err: any) {
-// 			const detail = err?.response?.data?.detail;
-// 			setError(typeof detail === "string" ? detail : "Failed to create user.");
-// 		} finally {
-// 			setSubmitting(false);
-// 		}
-// 	};
-
-// 	return (
-// 		<div style={{ display: "grid", gap: 16 }}>
-// 			<div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
-// 				<input
-// 					placeholder="Username"
-// 					value={username}
-// 					onChange={(e) => setUsername(e.target.value)}
-// 					style={{ padding: theme.spacing.sm, border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surfaceAlt, color: theme.colors.textPrimary }}
-// 				/>
-// 				<input
-// 					placeholder="Email"
-// 					value={email}
-// 					onChange={(e) => setEmail(e.target.value)}
-// 					style={{ padding: theme.spacing.sm, border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surfaceAlt, color: theme.colors.textPrimary }}
-// 				/>
-// 				<input
-// 					placeholder="Password"
-// 					type="password"
-// 					value={password}
-// 					onChange={(e) => setPassword(e.target.value)}
-// 					style={{ padding: theme.spacing.sm, border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surfaceAlt, color: theme.colors.textPrimary }}
-// 				/>
-// 				<select
-// 					value={roleId}
-// 					onChange={(e) => setRoleId(Number(e.target.value))}
-// 					style={{ padding: theme.spacing.sm, border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surfaceAlt, color: theme.colors.textPrimary }}
-// 				>
-// 					{roles.map((role) => (
-// 						<option key={role.id} value={role.id}>
-// 							{role.name}
-// 						</option>
-// 					))}
-// 				</select>
-// 			</div>
-// 			<button
-// 				disabled={submitting}
-// 				onClick={handleCreate}
-// 				style={{ width: "fit-content", padding: `${theme.spacing.sm} ${theme.spacing.md}`, border: "none", borderRadius: theme.radius.md, background: theme.colors.primary, color: "#fff", cursor: "pointer" }}
-// 			>
-// 				{submitting ? "Creating..." : "Create User"}
-// 			</button>
-// 			{error && <div style={{ color: theme.colors.danger }}>{error}</div>}
-// 			{success && <div style={{ color: theme.colors.success }}>{success}</div>}
-// 			<UsersTable refreshToken={refreshToken} />
-// 		</div>
-// 	);
-// }
-
-//BY Pallavi
-//
 import { useEffect, useState } from "react";
-import { createUser } from "../../api/users";
+import { createUser, getDirectoryStatus, type DirectoryStatus } from "../../api/users";
 import { getRoles, type Role } from "../../api/roles";
+import SignInFields, { type SignInMethod } from "../../components/users/SignInFields";
 import UsersTable from "../../components/users/UsersTable";
 import { useTheme } from "../../context/ThemeContext";
 import { FaPlus } from "react-icons/fa";
@@ -116,6 +9,10 @@ import { FaPlus } from "react-icons/fa";
 export default function UsersPage() {
   const { theme } = useTheme();
 
+  const [method, setMethod] = useState<SignInMethod>("local");
+  const [directoryDn, setDirectoryDn] = useState("");
+  const [directory, setDirectory] = useState<DirectoryStatus | null>(null);
+  const [directoryMessage, setDirectoryMessage] = useState("Checking directory setup…");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -130,6 +27,11 @@ export default function UsersPage() {
 
   useEffect(() => {
     loadRoles();
+    getDirectoryStatus().then(({ data }) => {
+      setDirectory(data);
+      setDirectoryMessage(data.enabled ? "Directory sign-in is enabled. Connectivity is checked at login."
+        : "Directory sign-in is disabled. You can prepare linked accounts, but they cannot sign in until a directory is configured.");
+    }).catch(() => setDirectoryMessage("Directory setup is unavailable. Refresh after the backend is updated. Local accounts remain available."));
   }, []);
 
   const loadRoles = async () => {
@@ -172,8 +74,8 @@ export default function UsersPage() {
 
   // 🚀 Create User
   const handleCreate = async () => {
-    if (!username.trim() || !email.trim() || !password.trim()) {
-      setError("All fields required");
+    if (!username.trim() || !email.trim() || (method === "local" ? password.length < 12 : !directory || !directoryDn.trim())) {
+      setError(method === "local" ? "Enter username, email and a password of at least 12 characters." : "Enter username, email and a full directory account name.");
       return;
     }
 
@@ -185,7 +87,9 @@ export default function UsersPage() {
       await createUser({
         username,
         email,
-        password,
+        ...(method === "local" ? { password } : {}),
+        auth_provider: method,
+        directory_dn: method === "ldap" ? directoryDn.trim() : null,
         role_id: roleId,
         is_mobile_user: isMobileUser,
         imei_number: isMobileUser ? imeiNumber.trim() || null : null,
@@ -194,13 +98,15 @@ export default function UsersPage() {
       setUsername("");
       setEmail("");
       setPassword("");
+      setDirectoryDn("");
       setIsMobileUser(false);
       setImeiNumber("");
 
-      setSuccess("User created successfully");
+      setSuccess(method === "ldap" && !directory?.enabled ? "Directory account saved. Sign-in will be available after your directory is configured." : "User created successfully");
       setRefreshToken((v) => v + 1);
     } catch (err: any) {
-      setError(err?.response?.data?.detail || "Failed to create user");
+      const detail = err?.response?.data?.detail;
+      setError(typeof detail === "string" ? detail : "Failed to create user. Check the form fields.");
     } finally {
       setSubmitting(false);
     }
@@ -208,7 +114,14 @@ export default function UsersPage() {
 
   return (
   // <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-  <>  
+  <div style={{ display: "grid", gap: 16 }}>
+      <div role="status" style={{ padding: 14, border: `1px solid ${theme.colors.border}`, borderRadius: 10, background: theme.colors.surfaceAlt }}>
+        <strong>Active Directory / LDAP</strong>
+        <p style={{ margin: "6px 0 0", color: theme.colors.textSecondary }}>{directoryMessage}</p>
+      </div>
+      <SignInFields method={method} onMethodChange={value => { setMethod(value); setPassword(""); }}
+        directoryDn={directoryDn} onDirectoryDnChange={setDirectoryDn} password={password}
+        onPasswordChange={setPassword} needsPassword directoryAvailable={directory !== null} disabled={submitting} />
       {/* 🔥 CREATE USER */}
       <div
         style={{
@@ -220,7 +133,7 @@ export default function UsersPage() {
         }}
       >
         {/* INPUTS */}
-        <div style={{ display: "flex", gap: 10, flex: 1 }}>
+        <div style={{ display: "flex", gap: 10, flex: 1, flexWrap: "wrap" }}>
           <input
             type="text"
             placeholder="Username"
@@ -237,13 +150,7 @@ export default function UsersPage() {
             style={{ ...input, flex: 1 }}
           />
 
-          <input
-            type="password"
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            style={{ ...input, flex: 1 }}
-          />
+
 
           <select
             value={roleId}
@@ -322,12 +229,12 @@ export default function UsersPage() {
       >
         {/* ADD BUTTON */}
         <button
-          style={iconBtn}
+          style={{ ...iconBtn, width: "auto", padding: "0 14px", gap: 8 }}
           onClick={handleCreate}
           disabled={submitting}
           title="Add User"
         >
-          <FaPlus />
+          <FaPlus /> {submitting ? "Saving…" : "Add user"}
         </button>
       </div>
 
@@ -349,10 +256,10 @@ export default function UsersPage() {
           overflow: "hidden",
         }}
       >
-        <UsersTable refreshToken={refreshToken} />
+        <UsersTable refreshToken={refreshToken} directoryAvailable={directory !== null} directoryEnabled={directory?.enabled ?? false} />
       </div>
   {/* </div> */}
 
-  </>
+  </div>
   );
 }

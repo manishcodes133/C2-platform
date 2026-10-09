@@ -6,7 +6,8 @@ import threading
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from jose import JWTError, jwt
+import jwt
+from jwt import InvalidTokenError as JWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update, or_, func
 from sqlalchemy.orm import selectinload
@@ -23,7 +24,8 @@ from app.core.security import (
     verify_password,
 )
 from app.config import settings
-from app.core.session_guard import password_stamp, csrf_for_token
+from app.core.session_guard import user_auth_stamp, csrf_for_token
+from app.core.directory_auth import authenticate_directory, directory_dn, DirectoryUnavailable
 from app.core.password_recovery import deliver_reset_token, require_recovery_delivery
 from app.deps import get_current_user_claims
 from app.services.role_service import get_effective_permissions
@@ -82,7 +84,9 @@ async def _build_login_response(user: User, db: AsyncSession) -> LoginResponse:
     permission_rows = await get_effective_permissions(user.role_id, db) if user.role_id else []
     permissions = [f"{row['resource']}:{row['action']}" for row in permission_rows]
     token = create_access_token(
-        {"sub": str(user.id), "role": user.role.name, "permissions": permissions, "auth_stamp": password_stamp(user.hashed_password)}
+        {"sub": str(user.id), "role": user.role.name, "permissions": permissions, "auth_stamp": user_auth_stamp(user)},
+        expires_minutes=(min(settings.LDAP_SESSION_MAX_MINUTES, settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+                         if directory_dn(user, settings) is not None else None),
     )
 
     return LoginResponse(
@@ -189,9 +193,14 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
         _record_login_failure(username_clean)
         raise HTTPException(status_code=401, detail="User is inactive or does not exist")
 
-    if not verify_password(
-        data.password, user.hashed_password
-    ):
+    if directory_dn(user, settings) is not None:
+        try:
+            password_valid = await authenticate_directory(user, data.password, settings)
+        except DirectoryUnavailable:
+            raise HTTPException(status_code=503, detail="Directory authentication unavailable") from None
+    else:
+        password_valid = verify_password(data.password, user.hashed_password)
+    if not password_valid:
         _record_login_failure(username_clean)
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
@@ -286,6 +295,9 @@ async def change_password(
     if user is None or not user.is_active:
         raise HTTPException(status_code=401, detail="Active user required")
 
+    if directory_dn(user, settings) is not None:
+        raise HTTPException(status_code=400, detail="Change your password through your organization directory")
+
     if not verify_password(payload.current_password, user.hashed_password):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
 
@@ -321,7 +333,7 @@ async def request_password_reset(
     user = result.scalar_one_or_none()
 
     raw_token: str | None = None
-    if user is not None:
+    if user is not None and directory_dn(user, settings) is None:
         now = datetime.now(timezone.utc)
         await db.execute(
             update(PasswordResetToken)
@@ -368,6 +380,7 @@ async def confirm_password_reset(
         or reset_token.expires_at <= now
         or reset_token.user is None
         or not reset_token.user.is_active
+        or directory_dn(reset_token.user, settings) is not None
     ):
         raise HTTPException(status_code=400, detail="Invalid or expired reset token")
 

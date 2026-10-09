@@ -780,145 +780,15 @@ async def get_playback_url(
 
 
 @router.get("/playback-stream")
-async def playback_stream_proxy(
-    request: Request,
-    url: str = Query(..., description="Original i2V recording URL (may contain credentials)"),
-):
-    """Proxy for i2V recording playback streams.
-
-    Browsers reject fetch() requests to URLs containing embedded credentials
-    (http://user:pass@host/path) per the Fetch specification. This endpoint
-    acts as a transparent streaming proxy: the backend authenticates with i2V
-    and streams the .ts recording data back to the browser.
-
-    Supports HTTP Range requests for seeking within recordings.
-    """
-    if not url:
-        raise HTTPException(status_code=400, detail="Missing url parameter")
-
-    logger.info("[PLAYBACK-PROXY] Streaming: %s", url.split("@")[-1] if "@" in url else url)
-
-    try:
-        req_headers = {}
-        if "range" in request.headers:
-            req_headers["Range"] = request.headers["range"]
-
-        client = httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=10.0), follow_redirects=True)
-        req = client.build_request("GET", url, headers=req_headers)
-        response = await client.send(req, stream=True)
-
-        if response.status_code not in (200, 206):
-            await response.aclose()
-            await client.aclose()
-            raise HTTPException(
-                status_code=response.status_code,
-                detail=f"Recording server returned {response.status_code}",
-            )
-
-        # Determine content type from response or default to MPEG-TS
-        content_type = response.headers.get("content-type", "video/mp2t")
-
-        headers: dict[str, str] = {
-            "Content-Type": content_type,
-            "Accept-Ranges": "bytes",
-            "Access-Control-Allow-Origin": "*",
-        }
-
-        # Forward content-length if available
-        content_length = response.headers.get("content-length")
-        if content_length:
-            headers["Content-Length"] = content_length
-
-        # Forward content-range for partial content responses
-        content_range = response.headers.get("content-range")
-        if content_range:
-            headers["Content-Range"] = content_range
-
-        async def stream_response():
-            try:
-                async for chunk in response.aiter_bytes(chunk_size=65536):
-                    yield chunk
-            finally:
-                await response.aclose()
-                await client.aclose()
-
-        return StreamingResponse(
-            stream_response(),
-            status_code=response.status_code,
-            headers=headers,
-            media_type=content_type,
-        )
-
-    except httpx.ConnectError as e:
-        logger.error("[PLAYBACK-PROXY] Connection failed: %s", e)
-        raise HTTPException(status_code=502, detail="Cannot reach recording server")
-    except httpx.TimeoutException:
-        logger.error("[PLAYBACK-PROXY] Timeout")
-        raise HTTPException(status_code=504, detail="Recording server timeout")
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("[PLAYBACK-PROXY] Unexpected error: %s", e)
-        raise HTTPException(status_code=500, detail="Proxy error")
+async def playback_stream_proxy(request: Request, url: str = Query(..., max_length=4096)):
+    from .proxy_security import video_response
+    return await video_response(url, range_header=request.headers.get("range"))
 
 
 @router.get("/image-proxy")
-async def image_proxy(
-    request: Request,
-    url: str = Query(..., description="Original snapshot or evidence image URL"),
-):
-    """Proxy for camera snapshots and alert evidence images.
-
-    Translates stale IPs (e.g. 192.168.1.17, 127.0.0.1, localhost) to the active
-    VMS / MQTT host (settings.MQTT_BROKER_HOST / 192.168.1.19) and streams the image
-    to the frontend without CORS or Mixed-Content issues.
-    """
-    if not url:
-        raise HTTPException(status_code=400, detail="Missing url parameter")
-
-    from app.config import settings
-    active_host = settings.MQTT_BROKER_HOST or "192.168.1.19"
-
-    target_url = url.strip()
-
-    # Handle relative paths like /CSnap/...
-    if target_url.startswith("/"):
-        target_url = f"http://{active_host}:8732{target_url}"
-    else:
-        # Replace stale/internal hostnames
-        for old_host in ("192.168.1.17", "127.0.0.1", "localhost", "0.0.0.0"):
-            if f"://{old_host}" in target_url:
-                target_url = target_url.replace(f"://{old_host}", f"://{active_host}")
-
-    logger.debug("[IMAGE-PROXY] Fetching: %s (original: %s)", target_url, url)
-
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=5.0), verify=False) as client:
-            resp = await client.get(target_url)
-            if resp.status_code != 200:
-                logger.warning("[IMAGE-PROXY] Upstream returned %d for %s", resp.status_code, target_url)
-                raise HTTPException(status_code=resp.status_code, detail="Image not found on upstream server")
-
-            content_type = resp.headers.get("content-type", "image/jpeg")
-            return Response(
-                content=resp.content,
-                media_type=content_type,
-                headers={
-                    "Cache-Control": "public, max-age=86400",
-                    "Access-Control-Allow-Origin": "*",
-                },
-            )
-    except httpx.ConnectError as e:
-        logger.error("[IMAGE-PROXY] Connection failed for %s: %s", target_url, e)
-        raise HTTPException(status_code=502, detail="Cannot reach image server")
-    except httpx.TimeoutException:
-        logger.error("[IMAGE-PROXY] Timeout fetching %s", target_url)
-        raise HTTPException(status_code=504, detail="Image server timeout")
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("[IMAGE-PROXY] Unexpected error: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail="Image proxy error")
+async def image_proxy(request: Request, url: str = Query(..., max_length=4096)):
+    from .proxy_security import image_response
+    return await image_response(url)
 
 
 
@@ -1007,88 +877,9 @@ async def create_export(
 
 
 @router.get("/download")
-async def download_export(url: str = Query(..., description="Export video URL from provider")):
-    """Download an exported video file.
-
-    Proxies the download from the provider's export URL to the browser as a
-    streaming attachment. This handles cases where the provider server is only
-    reachable from the backend network.
-
-    Does NOT forward Content-Length from upstream to avoid mismatch errors
-    when the provider uses chunked transfer encoding.
-    """
-    if not url:
-        raise HTTPException(status_code=400, detail="Missing url parameter")
-
-    logger.info("[EXPORT-DOWNLOAD] Streaming: %s", url.split("@")[-1] if "@" in url else url)
-
-    try:
-        # Use verify=False for self-signed certs common in enterprise VMS setups
-        client = httpx.AsyncClient(
-            timeout=httpx.Timeout(300.0, connect=15.0),
-            follow_redirects=True,
-            verify=False,
-        )
-        req = client.build_request("GET", url)
-        response = await client.send(req, stream=True)
-
-        if response.status_code not in (200, 206):
-            body = await response.aread()
-            await response.aclose()
-            await client.aclose()
-            logger.error(
-                "[EXPORT-DOWNLOAD] Provider returned %d: %s",
-                response.status_code, body[:500],
-            )
-            raise HTTPException(
-                status_code=response.status_code,
-                detail=f"Export server returned {response.status_code}",
-            )
-
-        # Extract filename from URL path
-        from urllib.parse import urlparse
-        path = urlparse(url).path
-        filename = path.split("/")[-1] if path else "export.mp4"
-        if not filename or "." not in filename:
-            filename = "export.mp4"
-
-        content_type = response.headers.get("content-type", "video/mp4")
-
-        # Intentionally omit Content-Length — the upstream may use chunked
-        # encoding or report an inaccurate length. The browser handles
-        # streaming downloads without it.
-        headers: dict[str, str] = {
-            "Content-Disposition": f'attachment; filename="{filename}"',
-            "Access-Control-Allow-Origin": "*",
-            "Cache-Control": "no-cache",
-        }
-
-        async def stream_response():
-            try:
-                async for chunk in response.aiter_bytes(chunk_size=65536):
-                    yield chunk
-            finally:
-                await response.aclose()
-                await client.aclose()
-
-        return StreamingResponse(
-            stream_response(),
-            status_code=200,
-            headers=headers,
-            media_type=content_type,
-        )
-
-    except httpx.ConnectError as e:
-        logger.error("[EXPORT-DOWNLOAD] Connection failed: %s", e)
-        raise HTTPException(status_code=502, detail="Cannot reach export server")
-    except httpx.TimeoutException:
-        logger.error("[EXPORT-DOWNLOAD] Timeout")
-        raise HTTPException(status_code=504, detail="Export server timeout")
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("[EXPORT-DOWNLOAD] Unexpected error: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail="Download proxy error")
+async def download_export(url: str = Query(..., max_length=4096)):
+    from .proxy_security import video_response
+    return await video_response(url, download=True)
 
 @router.get("/exports/{export_id}")
 async def get_export_status(

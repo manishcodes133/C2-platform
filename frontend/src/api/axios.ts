@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from "./endpoints";
 import axios from "axios";
 import toast from "react-hot-toast";
 
@@ -8,10 +9,10 @@ const resolveApiBaseUrl = () => {
   }
 
   if (typeof window !== "undefined") {
-    return `${window.location.protocol}//${window.location.hostname}:8000`;
+    return getApiBaseUrl();
   }
 
-  return "http://localhost:8000";
+  return getApiBaseUrl();
 };
 
 const api = axios.create({

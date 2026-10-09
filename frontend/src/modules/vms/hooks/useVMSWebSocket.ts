@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../../api/endpoints";
 /**
  * useVMSWebSocket Hook
  * ====================
@@ -92,7 +93,7 @@ export function useVMSWebSocket(
         : '';
     const query = token ? `?token=${encodeURIComponent(token)}` : '';
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/api/vms/ws/events${query}`;
+    const wsUrl = `${getWsBaseUrl()}/api/vms/ws/events${query}`;
     
     try {
       const ws = new WebSocket(wsUrl);

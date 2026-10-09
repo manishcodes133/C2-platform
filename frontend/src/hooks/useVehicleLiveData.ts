@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../api/endpoints";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { VehicleRecord, getLiveVehicles } from "../api/vehicles";
 
@@ -25,9 +26,9 @@ function resolveWsUrl(): string {
   }
   if (typeof window !== "undefined") {
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
-    return `${proto}://${window.location.hostname}:8000/ws/vehicles`;
+    return `${getWsBaseUrl()}/ws/vehicles`;
   }
-  return "ws://localhost:8000/ws/vehicles";
+  return `${getWsBaseUrl()}/ws/vehicles`;
 }
 
 // ✅ distance filter

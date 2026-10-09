@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../api/endpoints";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isAxiosError } from "axios";
 import api from "../../api/axios";
@@ -674,7 +675,7 @@ export default function OperatorSignalAnalyzerPage() {
       setWsStatus("connecting");
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
       const host = window.location.hostname || "localhost";
-      const wsUrl = `${protocol}//${host}:8000/ws/signal-analyzer/live?bypass_auth=true`;
+      const wsUrl = `${getWsBaseUrl()}/ws/signal-analyzer/live`;
 
       console.log(`[SignalAnalyzer] Connecting to live WebSocket: ${wsUrl}`);
       const ws = new WebSocket(wsUrl);

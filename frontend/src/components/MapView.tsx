@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../api/endpoints";
 import {
   Fragment,
   useCallback,
@@ -2092,7 +2093,7 @@ export default function MapView({
 
 
     const ws = new WebSocket(
-      "ws://localhost:8000/ws/rf"
+      `${getWsBaseUrl()}/ws/rf`
     );
 
     ws.onopen = () => {

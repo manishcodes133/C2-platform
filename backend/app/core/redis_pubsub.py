@@ -57,7 +57,7 @@ async def _get_redis() -> Any:
         url = settings.REDIS_URL or "redis://localhost:6379/0"
         _redis_client = aioredis.from_url(url, decode_responses=True, socket_timeout=5)
         await _redis_client.ping()
-        logger.info("Redis PubSub connected: %s", url)
+        logger.info("Redis PubSub connected")
     except Exception as exc:
         logger.warning("Redis unavailable — PubSub disabled: %s", exc)
         _redis_client = None
