@@ -75,7 +75,10 @@ interface UseMilestoneWebRTCResult {
 }
 
 const env = (import.meta as unknown as { env?: Record<string, string> }).env;
-const API = env?.VITE_API_URL ?? env?.VITE_API_BASE_URL ?? `${window.location.protocol}//${window.location.hostname}:8000`;
+const API =
+  env?.VITE_API_URL ??
+  env?.VITE_API_BASE_URL ??
+  `${window.location.protocol}//${window.location.hostname}:8000`;
 
 // ─── Signalling helpers ───────────────────────────────────────────────────────
 
@@ -199,7 +202,11 @@ export function useMilestoneWebRTC(
     if (iceTimerRef.current) clearTimeout(iceTimerRef.current);
 
     if (commandChannelRef.current) {
-      commandChannelRef.current.close();
+      try {
+        commandChannelRef.current.close();
+      } catch {
+        // ignore
+      }
       if (milestonePtzChannels.get(cameraId) === commandChannelRef.current) {
         milestonePtzChannels.delete(cameraId);
       }
@@ -213,7 +220,7 @@ export function useMilestoneWebRTC(
     pendingIce.current = [];
 
     setStream(null);
-  }, []);
+  }, [cameraId]);
 
   const connect = useCallback(async () => {
     if (status === "connecting" || status === "connected") return;
@@ -252,20 +259,21 @@ export function useMilestoneWebRTC(
       milestonePtzChannels.set(cameraId, commandChannel);
 
       commandChannel.onopen = () => {
-        console.log("PTZ command channel open");
         const pendingDirection = milestonePendingDirections.get(cameraId);
         if (pendingDirection) {
           try {
             commandChannel.send(buildPtzCommand(pendingDirection));
-          } catch {
-            // Keep starter behavior: best-effort flush on open.
+          } catch (err) {
+            console.warn(`[MilestoneWebRTC] Error flushing pending direction for camera ${cameraId}:`, err);
           }
           milestonePendingDirections.delete(cameraId);
         }
       };
-      commandChannel.onerror = () => {
-        console.warn("PTZ command channel error");
+
+      commandChannel.onerror = (err) => {
+        console.warn(`[MilestoneWebRTC] PTZ command channel error for camera ${cameraId}:`, err);
       };
+
       commandChannel.onclose = () => {
         if (milestonePtzChannels.get(cameraId) === commandChannel) {
           milestonePtzChannels.delete(cameraId);
@@ -306,7 +314,6 @@ export function useMilestoneWebRTC(
       });
 
       pc.onconnectionstatechange = () => {
-        console.log("[MilestoneWebRTC] Connection state:", pc.connectionState);
         switch (pc.connectionState) {
           case "connected":
             setStatus("connected");

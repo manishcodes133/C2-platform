@@ -1,9 +1,10 @@
 /**
  * PTZ Control Panel
  * =================
- * Floating panel for PTZ camera control — direction pad, zoom/focus/iris,
- * presets, patrol toggle. Positioned near the bottom of the live grid area.
- * Now uses usePTZ hook for real API calls.
+ * Floating panel for PTZ camera control — direction pad, zoom,
+ * presets, and patrol toggle.
+ * Supports continuous movement on press-and-hold (pointerdown / pointerup /
+ * pointerleave / pointercancel) with touch device support.
  */
 
 import { useState, useEffect } from "react";
@@ -14,11 +15,7 @@ import {
   ChevronRight,
   ZoomIn,
   ZoomOut,
-  Focus,
-  Aperture,
-  RotateCw,
   Save,
-  X,
   Home,
 } from "lucide-react";
 import { useTheme } from "../../../context/ThemeContext";
@@ -30,24 +27,24 @@ export default function PTZPanel({
   onClose,
 }: {
   camera: VMSCamera;
-  onClose: () => void;
+  onClose?: () => void;
 }) {
   const { theme } = useTheme();
-  const [zoom, setZoom] = useState(50);
-  const [focus, setFocus] = useState(50);
-  const [iris, setIris] = useState(50);
   const [selectedPreset, setSelectedPreset] = useState<string>("");
   const [patrol, setPatrol] = useState(false);
 
-  // Use the PTZ hook for real API calls
+  // PTZ hook with continuous press-and-hold movement
   const {
-    move,
-    stop,
-    zoom: ptzZoom,
-    zoomStop,
+    startContinuousMove,
+    stopContinuousMove,
+    startContinuousZoom,
+    stopContinuousZoom,
     home,
     goToPreset,
     presets,
+    activeDirection,
+    activeZoom,
+    isMoving,
     loading,
     error,
   } = usePTZ(camera.id, camera.provider);
@@ -58,31 +55,6 @@ export default function PTZPanel({
       setSelectedPreset(presets[0].id);
     }
   }, [presets, selectedPreset]);
-
-  const handleMove = async (direction: PTZDirection) => {
-    console.log(`PTZ move ${direction} requested`);
-    try {
-      await move(direction);
-    } catch (err) {
-      console.error(`PTZ ${direction} failed:`, err);
-    }
-  };
-
-  const handleStop = async () => {
-    try {
-      await stop();
-    } catch (err) {
-      console.error("PTZ stop failed:", err);
-    }
-  };
-
-  const handleZoom = async (direction: "in" | "out") => {
-    try {
-      await ptzZoom(direction);
-    } catch (err) {
-      console.error(`PTZ zoom ${direction} failed:`, err);
-    }
-  };
 
   const handleHome = async () => {
     try {
@@ -103,70 +75,114 @@ export default function PTZPanel({
 
   const dirBtn = (
     icon: React.ReactNode,
-    direction: PTZDirection | "home" | "stop",
-    style?: React.CSSProperties,
-  ) => (
-    <button
-      // onClick={() => {
-      //    alert("clicked2");
-      //   console.log(`PTZ button clicked: ${direction}`);
-      //   if (direction === 'home') {
-      //     handleHome();
-      //   } else if (direction === 'stop') {
-      //     handleStop();
-      //   } else {
-      //     handleMove(direction as PTZDirection);
-      //   }
-      // }}
-      onMouseDown={() => {
-        // alert("MOUSEDOWN " + direction);
+    direction: PTZDirection | "home",
+    style?: React.CSSProperties
+  ) => {
+    const isHome = direction === "home";
+    const isActive = !isHome && activeDirection === direction;
 
-        if (direction === "home") {
-          handleHome();
-        } else if (direction !== "stop") {
-          handleMove(direction as PTZDirection);
-        }
-      }}
-      onMouseUp={handleStop}
-      disabled={loading}
-      style={{
-        width: 42,
-        height: 42,
-        borderRadius: "50%",
-        background: "rgba(255,255,255,0.08)",
-        border: "1px solid rgba(255,255,255,.15)",
-        backdropFilter: "blur(12px)",
-        transition: "all .2s",
-        boxShadow: "0 4px 12px rgba(0,229,255,.15)",
-        color: "#00E5FF",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        cursor: loading ? "wait" : "pointer",
-        opacity: loading ? 0.6 : 1,
-        ...style,
-      }}
-    >
-      {icon}
-    </button>
-  );
+    return (
+      <button
+        type="button"
+        onPointerDown={(e) => {
+          if (e.button !== 0) return; // Only primary mouse button or touch
+          e.preventDefault();
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // pointer capture may not be supported
+          }
+          if (isHome) {
+            handleHome();
+          } else {
+            startContinuousMove(direction, "pointerdown");
+          }
+        }}
+        onPointerUp={(e) => {
+          if (!isHome) {
+            stopContinuousMove("pointerup");
+          }
+          try {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            }
+          } catch {
+            // ignore
+          }
+        }}
+        onPointerLeave={(e) => {
+          if (!isHome) {
+            // If pointer capture is active on this element, the pointer is captured
+            // and pointerup will fire even outside the button.
+            // Only stop if pointer capture is NOT active.
+            try {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                return;
+              }
+            } catch {
+              // ignore
+            }
+            stopContinuousMove("pointerleave");
+          }
+        }}
+        onPointerCancel={() => {
+          if (!isHome) {
+            stopContinuousMove("pointercancel");
+          }
+        }}
+        onLostPointerCapture={() => {
+          if (!isHome) {
+            stopContinuousMove("lostpointercapture");
+          }
+        }}
+        onContextMenu={(e) => e.preventDefault()}
+        disabled={loading && !isMoving}
+        style={{
+          width: 42,
+          height: 42,
+          borderRadius: "50%",
+          background: isActive
+            ? "rgba(0,229,255,0.35)"
+            : "rgba(255,255,255,0.08)",
+          border: isActive
+            ? "1px solid #00E5FF"
+            : "1px solid rgba(255,255,255,.15)",
+          backdropFilter: "blur(12px)",
+          WebkitBackdropFilter: "blur(12px)",
+          transition: "all .15s ease",
+          boxShadow: isActive
+            ? "0 0 18px rgba(0,229,255,.6), inset 0 0 10px rgba(0,229,255,.3)"
+            : "0 4px 12px rgba(0,229,255,.15)",
+          color: isActive ? "#FFFFFF" : "#00E5FF",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          cursor: loading && !isMoving ? "wait" : "pointer",
+          touchAction: "none",
+          userSelect: "none",
+          WebkitUserSelect: "none",
+          transform: isActive ? "scale(0.93)" : "scale(1)",
+          ...style,
+        }}
+      >
+        {icon}
+      </button>
+    );
+  };
 
   return (
     <div
       style={{
         width: "100%",
         height: "100%",
-
         display: "flex",
         flexDirection: "column",
-
         padding: 14,
-
         overflowY: "auto",
-
         boxSizing: "border-box",
-
         background: "transparent",
+        userSelect: "none",
+        WebkitUserSelect: "none",
       }}
     >
       {/* Header */}
@@ -206,8 +222,8 @@ export default function PTZPanel({
           background: "rgba(255,255,255,.06)",
           border: "1px solid rgba(255,255,255,.12)",
           color: "#fff",
-          marginTop: 20,
-          marginBottom: 24,
+          marginTop: 10,
+          marginBottom: 18,
         }}
       >
         <option value={camera.id}>{camera.name}</option>
@@ -220,7 +236,8 @@ export default function PTZPanel({
           width: "100%",
           maxWidth: 180,
           aspectRatio: "1",
-          margin: "20px auto",
+          margin: "10px auto 20px auto",
+          touchAction: "none",
         }}
       >
         {/* Up Left */}
@@ -233,7 +250,7 @@ export default function PTZPanel({
         >
           {dirBtn(
             <ChevronUp size={16} style={{ transform: "rotate(-45deg)" }} />,
-            "up-left",
+            "up-left"
           )}
         </div>
 
@@ -259,7 +276,7 @@ export default function PTZPanel({
         >
           {dirBtn(
             <ChevronUp size={16} style={{ transform: "rotate(45deg)" }} />,
-            "up-right",
+            "up-right"
           )}
         </div>
 
@@ -317,7 +334,7 @@ export default function PTZPanel({
         >
           {dirBtn(
             <ChevronDown size={16} style={{ transform: "rotate(45deg)" }} />,
-            "down-left",
+            "down-left"
           )}
         </div>
 
@@ -343,7 +360,7 @@ export default function PTZPanel({
         >
           {dirBtn(
             <ChevronDown size={16} style={{ transform: "rotate(-45deg)" }} />,
-            "down-right",
+            "down-right"
           )}
         </div>
       </div>
@@ -354,94 +371,158 @@ export default function PTZPanel({
           display: "flex",
           justifyContent: "center",
           gap: 20,
-          marginTop: 20,
-          marginBottom: 24,
+          marginTop: 10,
+          marginBottom: 20,
         }}
       >
         {/* Zoom Out */}
         <button
-          onMouseDown={() => handleZoom("out")}
-          onMouseUp={zoomStop}
-          onMouseLeave={zoomStop}
-          disabled={loading}
+          type="button"
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // ignore
+            }
+            startContinuousZoom("out", "pointerdown");
+          }}
+          onPointerUp={(e) => {
+            stopContinuousZoom("pointerup");
+            try {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              }
+            } catch {
+              // ignore
+            }
+          }}
+          onPointerLeave={(e) => {
+            try {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                return;
+              }
+            } catch {
+              // ignore
+            }
+            stopContinuousZoom("pointerleave");
+          }}
+          onPointerCancel={() => stopContinuousZoom("pointercancel")}
+          onLostPointerCapture={() => stopContinuousZoom("lostpointercapture")}
+          onContextMenu={(e) => e.preventDefault()}
+          disabled={loading && !isMoving}
+          title="Zoom Out (Hold to zoom continuously)"
           style={{
             width: 48,
             height: 48,
             borderRadius: "50%",
-
-            background: "rgba(255,255,255,0.08)",
+            background:
+              activeZoom === "out"
+                ? "rgba(0,229,255,0.35)"
+                : "rgba(255,255,255,0.08)",
             backdropFilter: "blur(18px)",
             WebkitBackdropFilter: "blur(18px)",
-
-            border: "1px solid rgba(255,255,255,0.15)",
-
-            color: "#00E5FF",
-
+            border:
+              activeZoom === "out"
+                ? "1px solid #00E5FF"
+                : "1px solid rgba(255,255,255,0.15)",
+            color: activeZoom === "out" ? "#FFFFFF" : "#00E5FF",
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
-
             gap: 6,
-
-            cursor: loading ? "wait" : "pointer",
-
+            cursor: loading && !isMoving ? "wait" : "pointer",
             fontSize: 11,
             fontWeight: 600,
-
+            touchAction: "none",
+            userSelect: "none",
+            WebkitUserSelect: "none",
             boxShadow:
-              "0 8px 25px rgba(0,0,0,.30), 0 0 18px rgba(0,229,255,.15)",
-
-            transition: "all .2s ease",
-
-            opacity: loading ? 0.6 : 1,
+              activeZoom === "out"
+                ? "0 0 18px rgba(0,229,255,.6)"
+                : "0 8px 25px rgba(0,0,0,.30), 0 0 18px rgba(0,229,255,.15)",
+            transition: "all .15s ease",
+            transform: activeZoom === "out" ? "scale(0.93)" : "scale(1)",
           }}
         >
           <ZoomOut size={16} />
-          {/* <span>OUT</span> */}
         </button>
 
         {/* Zoom In */}
         <button
-          onMouseDown={() => handleZoom("in")}
-          onMouseUp={zoomStop}
-          onMouseLeave={zoomStop}
-          disabled={loading}
+          type="button"
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // ignore
+            }
+            startContinuousZoom("in", "pointerdown");
+          }}
+          onPointerUp={(e) => {
+            stopContinuousZoom("pointerup");
+            try {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              }
+            } catch {
+              // ignore
+            }
+          }}
+          onPointerLeave={(e) => {
+            try {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                return;
+              }
+            } catch {
+              // ignore
+            }
+            stopContinuousZoom("pointerleave");
+          }}
+          onPointerCancel={() => stopContinuousZoom("pointercancel")}
+          onLostPointerCapture={() => stopContinuousZoom("lostpointercapture")}
+          onContextMenu={(e) => e.preventDefault()}
+          disabled={loading && !isMoving}
+          title="Zoom In (Hold to zoom continuously)"
           style={{
             width: 48,
             height: 48,
             borderRadius: "50%",
-
-            background: "rgba(255,255,255,0.08)",
+            background:
+              activeZoom === "in"
+                ? "rgba(0,229,255,0.35)"
+                : "rgba(255,255,255,0.08)",
             backdropFilter: "blur(18px)",
             WebkitBackdropFilter: "blur(18px)",
-
-            border: "1px solid rgba(255,255,255,0.15)",
-
-            color: "#00E5FF",
-
+            border:
+              activeZoom === "in"
+                ? "1px solid #00E5FF"
+                : "1px solid rgba(255,255,255,0.15)",
+            color: activeZoom === "in" ? "#FFFFFF" : "#00E5FF",
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
-
             gap: 6,
-
-            cursor: loading ? "wait" : "pointer",
-
+            cursor: loading && !isMoving ? "wait" : "pointer",
             fontSize: 11,
             fontWeight: 600,
-
+            touchAction: "none",
+            userSelect: "none",
+            WebkitUserSelect: "none",
             boxShadow:
-              "0 8px 25px rgba(0,0,0,.30), 0 0 18px rgba(0,229,255,.15)",
-
-            transition: "all .2s ease",
-
-            opacity: loading ? 0.6 : 1,
+              activeZoom === "in"
+                ? "0 0 18px rgba(0,229,255,.6)"
+                : "0 8px 25px rgba(0,0,0,.30), 0 0 18px rgba(0,229,255,.15)",
+            transition: "all .15s ease",
+            transform: activeZoom === "in" ? "scale(0.93)" : "scale(1)",
           }}
         >
           <ZoomIn size={16} />
-          {/* <span>IN</span> */}
         </button>
       </div>
 
@@ -506,7 +587,7 @@ export default function PTZPanel({
         </button>
         <button
           title="Save current position as preset"
-          disabled={true} // TODO: Implement save preset
+          disabled={true}
           style={{
             padding: "6px 8px",
             borderRadius: 6,
@@ -527,17 +608,13 @@ export default function PTZPanel({
           marginTop: 18,
           padding: "14px 18px",
           borderRadius: 18,
-
           background: "rgba(255,255,255,0.06)",
           backdropFilter: "blur(18px)",
           WebkitBackdropFilter: "blur(18px)",
-
           border: "1px solid rgba(255,255,255,0.12)",
-
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-
           boxShadow:
             "0 8px 20px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.08)",
         }}
@@ -569,7 +646,6 @@ export default function PTZPanel({
           checked={patrol}
           onChange={(e) => {
             setPatrol(e.target.checked);
-            // TODO: Implement patrol start/stop when API supports it
           }}
           style={{
             width: 20,
