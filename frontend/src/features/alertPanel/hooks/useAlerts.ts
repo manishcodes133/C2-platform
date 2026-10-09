@@ -6,10 +6,9 @@ export const useAlerts = () => {
   const setAlerts = useAlertStore((s) => s.setAlerts);
 
   useEffect(() => {
-    getAlerts()
+    getAlerts({ limit: 50, offset: 0 })
       .then((data) => {
-        console.log("🔥 STORE SET ALERTS:", data);
-        setAlerts(data);
+        setAlerts(data.items);
       })
       .catch((err) => {
         console.error("❌ ERROR FETCHING ALERTS:", err);
