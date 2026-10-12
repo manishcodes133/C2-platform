@@ -72,6 +72,20 @@ class Settings(BaseSettings):
     LDAP_SESSION_MAX_MINUTES: int = Field(default=15, ge=1, le=60)
     LDAP_USER_DNS: dict[str, str] = Field(default_factory=dict)
 
+    # Browser SSO links map existing C2 UUIDs to immutable provider identities.
+    SSO_PUBLIC_API_URL: str = ""
+    SSO_FRONTEND_URL: str = ""
+    SSO_SESSION_MAX_MINUTES: int = Field(default=15, ge=1, le=60)
+    ENTRA_ENABLED: bool = False
+    ENTRA_TENANT_ID: str = ""
+    ENTRA_CLIENT_ID: str = ""
+    ENTRA_CLIENT_SECRET_FILE: str | None = None
+    ENTRA_USER_OBJECT_IDS: dict[str, str] = Field(default_factory=dict)
+    WINDOWS_SSO_ENABLED: bool = False
+    WINDOWS_SERVICE_PRINCIPAL: str = ""
+    WINDOWS_KEYTAB_FILE: str | None = None
+    WINDOWS_USER_PRINCIPALS: dict[str, str] = Field(default_factory=dict)
+
     PASSWORD_RESET_TOKEN_TTL_MINUTES: int = 15
     PASSWORD_RESET_EXPOSE_TOKEN_IN_DEV: bool | None = None
 
@@ -278,6 +292,9 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def apply_defaults_and_validate(self):
+
+        from app.core.sso_config import validate_sso_config
+        validate_sso_config(self)
 
         normalized_dns = {}
         for user_id, dn in self.LDAP_USER_DNS.items():

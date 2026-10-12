@@ -23,7 +23,7 @@ from app.core.security import (
     revoke_access_token,
     verify_password,
 )
-from app.config import settings
+from app.core.auth_configuration import auth_settings as settings
 from app.core.session_guard import user_auth_stamp, csrf_for_token
 from app.core.directory_auth import authenticate_directory, directory_dn, DirectoryUnavailable
 from app.core.password_recovery import deliver_reset_token, require_recovery_delivery
@@ -66,7 +66,7 @@ async def get_db():
         yield session
 
 
-async def _build_login_response(user: User, db: AsyncSession) -> LoginResponse:
+async def _build_login_response(user: User, db: AsyncSession, *, auth_method: str = 'password') -> LoginResponse:
     if user.role is None or user.role_id is None:
         raise HTTPException(status_code=403, detail="User role misconfigured")
 
@@ -84,8 +84,11 @@ async def _build_login_response(user: User, db: AsyncSession) -> LoginResponse:
     permission_rows = await get_effective_permissions(user.role_id, db) if user.role_id else []
     permissions = [f"{row['resource']}:{row['action']}" for row in permission_rows]
     token = create_access_token(
-        {"sub": str(user.id), "role": user.role.name, "permissions": permissions, "auth_stamp": user_auth_stamp(user)},
-        expires_minutes=(min(settings.LDAP_SESSION_MAX_MINUTES, settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+        {"sub": str(user.id), "role": user.role.name, "permissions": permissions, "auth_stamp": user_auth_stamp(user),
+         "auth_method": auth_method},
+        expires_minutes=(min(settings.SSO_SESSION_MAX_MINUTES, settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+                         if auth_method in ('entra', 'windows') else
+                         min(settings.LDAP_SESSION_MAX_MINUTES, settings.ACCESS_TOKEN_EXPIRE_MINUTES)
                          if directory_dn(user, settings) is not None else None),
     )
 

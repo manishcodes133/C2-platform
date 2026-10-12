@@ -15,7 +15,9 @@ from .service import load_license, verify_token, LOCK_ID
 
 # Exact recovery endpoints, not broad prefixes. Registration remains licensed.
 RECOVERY = {'/api/vms/media-authorize', '/licensing/authorize/tracking', '/auth/login', '/auth/me', '/auth/logout', '/auth/change-password',
-            '/auth/password-reset/request', '/auth/password-reset/confirm',
+            '/auth/password-reset/request', '/auth/password-reset/confirm', '/auth/providers',
+            '/auth/sso/entra/start', '/auth/sso/entra/callback',
+            '/auth/sso/windows/start', '/auth/sso/windows/callback',
             '/licensing/stage', '/licensing/revocations/import', '/licensing/status', '/licensing/machine', '/licensing/catalog', '/licensing/validate', '/licensing/import'}
 HEALTH = {'/healthz', '/readyz', '/health'}
 

@@ -17,7 +17,8 @@ def config(**overrides):
     values = dict(LDAP_ENABLED=True, LDAP_HOST='dc.example.test', LDAP_PORT=636,
                   LDAP_USE_STARTTLS=False, LDAP_CA_CERT_FILE=None,
                   LDAP_TIMEOUT_SECONDS=5, LDAP_SESSION_MAX_MINUTES=15,
-                  LDAP_USER_DNS={str(USER_ID): 'CN=Alice,OU=People,DC=example,DC=test'})
+                  LDAP_USER_DNS={str(USER_ID): 'CN=Alice,OU=People,DC=example,DC=test'},
+                  ENTRA_USER_OBJECT_IDS={}, WINDOWS_USER_PRINCIPALS={})
     values.update(overrides)
     return SimpleNamespace(**values)
 

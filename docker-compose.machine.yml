@@ -7,9 +7,11 @@ services:
   ollama:
     ports: !reset []
   backend:
-    image: c2-backend:vapt-secure-20261009
+    image: c2-backend:asset-appearance-20261010
     user: '10001:10001'
     read_only: true
+    volumes:
+      - auth_configuration:/app/auth-config
     tmpfs:
       - /tmp
       - /app/logs:uid=10001,gid=10001
@@ -38,7 +40,7 @@ services:
       SECRET_KEY: ""
       SECRET_KEY_FILE: /run/secrets/c2_session_key
       ACCESS_TOKEN_COOKIE_SECURE: "true"
-      BACKEND_CORS_ORIGINS: '["https://ashish:3443"]'
+      BACKEND_CORS_ORIGINS: '["https://ashish:3443","http://localhost:3000","http://127.0.0.1:3000"]'
       OLLAMA_BASE_URL: http://ollama:11434
       BACKEND_CORS_ORIGIN_REGEX: "^https?://[^/]+$"
       RADAR_SIM_ENABLED: "false"
@@ -51,7 +53,7 @@ services:
       - c2_redis_password
       - c2_session_key
   frontend:
-    image: c2-frontend:vapt-secure-20261009
+    image: c2-frontend:asset-appearance-20261010
     # This image serves built assets through Nginx, not the Vite dev server.
     build: !reset null
     command: ["nginx", "-g", "daemon off;"]
@@ -81,3 +83,5 @@ secrets:
     file: C:/ProgramData/C2/secrets/session_key.txt
   c2_redis_acl:
     file: C:/ProgramData/C2/secrets/redis.acl
+volumes:
+  auth_configuration:

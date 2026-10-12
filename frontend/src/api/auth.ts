@@ -1,5 +1,11 @@
 import api from "./axios";
 
+export type ProviderStatus = { enabled: boolean; configured: boolean };
+export type SignInProviders = Record<"entra" | "windows" | "ldap", ProviderStatus>;
+export const getSignInProviders = () => api.get<SignInProviders>("/auth/providers", { timeout: 10000 });
+export const organizationSignInUrl = (provider: "entra" | "windows") =>
+  `${String(api.defaults.baseURL || "").replace(/\/$/, "")}/auth/sso/${provider}/start`;
+
 export type ChangePasswordRequest = {
   current_password: string;
   new_password: string;

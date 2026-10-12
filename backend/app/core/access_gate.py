@@ -18,7 +18,9 @@ from app.licensing.catalog import feature_for_endpoint
 
 PUBLIC = {('/api/vms/media-authorize', 'POST'), ('/health', 'GET'), ('/healthz', 'GET'), ('/readyz', 'GET'),
           ('/auth/login', 'POST'), ('/auth/password-reset/request', 'POST'),
-          ('/auth/password-reset/confirm', 'POST')}
+          ('/auth/password-reset/confirm', 'POST'), ('/auth/providers', 'GET'),
+          ('/auth/sso/entra/start', 'GET'), ('/auth/sso/entra/callback', 'GET'),
+          ('/auth/sso/windows/start', 'GET'), ('/auth/sso/windows/callback', 'GET')}
 USER_RECOVERY = {'/auth/me', '/auth/logout', '/auth/change-password', '/licensing/status'}
 
 

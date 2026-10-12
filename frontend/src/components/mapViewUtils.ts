@@ -178,7 +178,7 @@ function buildVehicleIcon(
   });
 }
 
-export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom: number, assetType?: string | null, heading?: number): L.Icon | L.DivIcon {
+export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom: number, assetType?: string | null, heading?: number, customColor?: string | null): L.Icon | L.DivIcon {
   const normalizedStatus = String(status).toUpperCase();
   const isJamming = normalizedStatus === "JAMMING";
   const isActive = normalizedStatus === "ACTIVE" || normalizedStatus === "JAMMING";
@@ -194,7 +194,7 @@ export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom
     const height = Math.round(56 * zoomScale);
     const svg = getMilitaryCameraSvg(status, zoom);
     return L.divIcon({
-      html: svg,
+      html: customColor ? `<div style="border:3px solid ${customColor};border-radius:8px">${svg}</div>` : svg,
       className: "leaflet-camera-icon",
       iconSize: [width, height],
       iconAnchor: [width / 2, Math.round(height * 0.844)],

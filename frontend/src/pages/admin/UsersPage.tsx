@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { createUser, getDirectoryStatus, type DirectoryStatus } from "../../api/users";
 import { getRoles, type Role } from "../../api/roles";
 import SignInFields, { type SignInMethod } from "../../components/users/SignInFields";
@@ -115,10 +116,25 @@ export default function UsersPage() {
   return (
   // <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
   <div style={{ display: "grid", gap: 16 }}>
-      <div role="status" style={{ padding: 14, border: `1px solid ${theme.colors.border}`, borderRadius: 10, background: theme.colors.surfaceAlt }}>
-        <strong>Active Directory / LDAP</strong>
+      <details style={{ padding: 14, border: `1px solid ${theme.colors.border}`, borderRadius: 10, background: theme.colors.surfaceAlt }}>
+        <summary style={{cursor: "pointer", fontWeight: 600}}>Organization sign-in status</summary>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 10 }}>
+          {([['entra', 'Microsoft Entra ID'], ['windows', 'Windows integrated sign-in'], ['ldap', 'Active Directory / LDAP']] as const).map(([key, label]) => {
+            const provider = directory?.providers?.[key];
+            return <div key={key} style={{ flex: "1 1 180px", padding: 12, border: `1px solid ${theme.colors.border}`, borderRadius: 8 }}>
+              <strong>{label}</strong>
+              <div style={{ marginTop: 6, color: theme.colors.textSecondary }}>
+                {!provider ? 'Status unavailable' : provider.enabled ? 'Enabled' : provider.configured ? 'Configured · disabled' : 'Not configured'}
+              </div>
+              {key !== 'ldap' && <small>{directory?.linked_accounts?.[key] ?? 0} linked accounts</small>}
+              <div style={{ marginTop: 12 }}><Link to={`/admin/users?view=sign-in&provider=${key}`} style={{ color: '#69a7ff' }}>Configure →</Link></div>
+            </div>;
+          })}
+        </div>
         <p style={{ margin: "6px 0 0", color: theme.colors.textSecondary }}>{directoryMessage}</p>
-      </div>
+        <p style={{ margin: "6px 0 0", color: theme.colors.textSecondary }}>Configure each provider to manage sign-in settings and account links. Linked users keep the roles and active status assigned here.</p>
+      </details>
+      <details className="admin-panel"><summary style={{cursor: "pointer", fontWeight: 600, marginBottom: 12}}>Create a user</summary>
       <SignInFields method={method} onMethodChange={value => { setMethod(value); setPassword(""); }}
         directoryDn={directoryDn} onDirectoryDnChange={setDirectoryDn} password={password}
         onPasswordChange={setPassword} needsPassword directoryAvailable={directory !== null} disabled={submitting} />
@@ -136,6 +152,7 @@ export default function UsersPage() {
         <div style={{ display: "flex", gap: 10, flex: 1, flexWrap: "wrap" }}>
           <input
             type="text"
+            aria-label="Username"
             placeholder="Username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
@@ -144,6 +161,7 @@ export default function UsersPage() {
 
           <input
             type="email"
+            aria-label="Email"
             placeholder="Email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -153,6 +171,7 @@ export default function UsersPage() {
 
 
           <select
+            aria-label="Role"
             value={roleId}
             onChange={(e) => setRoleId(Number(e.target.value))}
             style={{
@@ -239,6 +258,7 @@ export default function UsersPage() {
       </div>
 
       {/* 🔥 STATUS */}
+      </details>
       {(error || success) && (
         <div style={{ fontSize: 13 }}>
           {error && <div style={{ color: theme.colors.danger }}>{error}</div>}
@@ -253,7 +273,7 @@ export default function UsersPage() {
         style={{
           border: `1px solid ${theme.colors.border}`,
           borderRadius: 12,
-          overflow: "hidden",
+          overflowX: "auto",
         }}
       >
         <UsersTable refreshToken={refreshToken} directoryAvailable={directory !== null} directoryEnabled={directory?.enabled ?? false} />

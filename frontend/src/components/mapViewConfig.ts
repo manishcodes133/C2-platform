@@ -161,7 +161,7 @@ export const BASE_MAP_OPTIONS: BaseMapOption[] = [
   {
     id: "osm",
     label: "OpenStreetMap",
-    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     attribution: "&copy; OpenStreetMap contributors",
     subdomains: ["a", "b", "c"],
     maxZoom: 19,
@@ -205,13 +205,11 @@ export const BASE_MAP_OPTIONS: BaseMapOption[] = [
     requiresQuadKey: true,
   },
   {
-    id: "carto",
-    label: "Carto Positron",
-    url: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
-    darkUrl: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-    attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
-    subdomains: ["a", "b", "c", "d"],
-    maxZoom: 20,
+    id: 'arcgis-imagery',
+    label: 'Esri ArcGIS World Imagery',
+    url: 'https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Powered by Esri | Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+    maxZoom: 19,
   },
   {
     id: "offline-local",

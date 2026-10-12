@@ -1,4 +1,5 @@
 import React from "react";
+import AssetAppearanceCells from './AssetAppearanceCells';
 import { Pencil, Trash2, Loader2 } from "lucide-react";
 import { useTheme } from "../../../context/ThemeContext";
 import { type AssetRecord, type JammerProfileRecord } from "../../../api/assets";
@@ -131,6 +132,8 @@ export default function AssetTable({
           <thead style={{ background: theme.colors.surface }}>
             <tr>
               <th style={thStyle(theme)}>Name</th>
+              <th style={thStyle(theme)}>Icon</th>
+              <th style={thStyle(theme)}>Color</th>
               <th style={thStyle(theme)}>Lat</th>
               <th style={thStyle(theme)}>Long</th>
               {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && (
@@ -240,6 +243,7 @@ export default function AssetTable({
                 }}
               >
                 <td style={tdStyle(theme)}>{asset.name}</td>
+                <AssetAppearanceCells asset={asset} />
                 <td style={tdStyle(theme)}>{asset.latitude}</td>
                 <td style={tdStyle(theme)}>{asset.longitude}</td>
                 {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && (

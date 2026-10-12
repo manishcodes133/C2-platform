@@ -6,6 +6,7 @@ import { useTheme } from "../../context/ThemeContext";
 import { FaEdit, FaTrash, FaSave, FaTimes } from "react-icons/fa";
 
 type UserRow = {
+  sso_methods?: ("entra" | "windows")[];
   auth_provider?: SignInMethod;
   directory_dn?: string | null;
   auth_managed_by?: "users" | "deployment";
@@ -232,6 +233,9 @@ export default function UsersTable({ refreshToken = 0, directoryAvailable = fals
 
                 <td style={{ padding: 12 }}>
                   <strong>{u.auth_provider === "ldap" ? "AD / LDAP" : "Local"}</strong>
+                  {u.sso_methods?.map(method => <div key={method} style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+                    {method === 'entra' ? 'Microsoft Entra ID' : 'Windows SSO'} · linked
+                  </div>)}
                   {u.auth_provider === "ldap" && <div style={{ maxWidth: 250, overflowWrap: "anywhere", color: theme.colors.textSecondary, fontSize: 12 }}>
                     {u.directory_dn}{!directoryEnabled && <div>Directory sign-in disabled</div>}
                   </div>}

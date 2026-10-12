@@ -1,0 +1,3 @@
+# Apply the route compatibility fix to the currently deployed, hardened image.
+FROM c2-backend:vapt-secure-20261009
+COPY app/routers/users_router.py app/routers/roles_router.py app/routers/permissions_router.py /app/app/routers/

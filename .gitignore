@@ -34,3 +34,5 @@ backend/trace.json
 
 # Local host-agent authentication secret (never build or commit).
 .machine-binding/
+docker/sso.env
+docker/sso-secrets/

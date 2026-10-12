@@ -5,6 +5,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y \
     gcc \
     libpq-dev \
+    libkrb5-dev \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
@@ -20,7 +21,7 @@ COPY ./alembic.ini ./alembic.ini
 COPY ./alembic ./alembic
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-RUN useradd --uid 10001 --create-home c2runtime && mkdir -p /app/logs && chown 10001:10001 /app/logs
+RUN useradd --uid 10001 --create-home c2runtime && mkdir -p /app/logs /app/auth-config && chown 10001:10001 /app/logs /app/auth-config && chmod 700 /app/auth-config
 USER 10001
 
 EXPOSE 8000

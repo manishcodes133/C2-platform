@@ -10,6 +10,8 @@ export type AssetLocation = {
 };
 
 export type AssetRecord = {
+  marker_color?: string | null;
+  marker_icon?: string | null;
   id: string;
   name: string;
   type?: string | null;

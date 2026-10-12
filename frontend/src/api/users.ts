@@ -1,6 +1,8 @@
 import api from "./axios";
+import type { SignInProviders } from "./auth";
 
 export type UserRecord = {
+    sso_methods?: ("entra" | "windows")[];
 	auth_provider?: "local" | "ldap";
 	directory_dn?: string | null;
 	auth_managed_by?: "users" | "deployment";
@@ -42,5 +44,6 @@ export const createUser = (data: CreateUserRequest) => api.post<UserRecord>("/us
 export const updateUser = (userId: string, data: UpdateUserRequest) => api.put<UserRecord>(`/users/${userId}`, data);
 export const deleteUser = (userId: string) => api.delete(`/users/${userId}`);
 
-export type DirectoryStatus = { enabled: boolean; configured: boolean; transport: string };
+export type DirectoryStatus = { enabled: boolean; configured: boolean; transport: string;
+  providers?: SignInProviders; linked_accounts?: { entra: number; windows: number } };
 export const getDirectoryStatus = () => api.get<DirectoryStatus>("/users/directory-status");

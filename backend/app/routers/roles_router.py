@@ -18,12 +18,14 @@ from app.services.role_service import (
 router = APIRouter(prefix="/roles", tags=["roles"])
 
 
-@router.get("/", response_model=list[RoleRead])
+@router.get("", response_model=list[RoleRead])
+@router.get("/", response_model=list[RoleRead], include_in_schema=False)
 async def list_roles(db: AsyncSession = Depends(get_db), _claims: dict = Depends(require_admin_role)):
     return await list_roles_service(db)
 
 
-@router.post("/", response_model=RoleRead)
+@router.post("", response_model=RoleRead)
+@router.post("/", response_model=RoleRead, include_in_schema=False)
 async def create_role(payload: RoleCreate, db: AsyncSession = Depends(get_db), _claims: dict = Depends(require_admin_role)):
     return await create_role_service(payload.name, payload.level, db)
 

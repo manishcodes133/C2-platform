@@ -2,7 +2,7 @@
 import secrets
 
 from fastapi import HTTPException
-from app.config import settings
+from app.core.auth_configuration import auth_settings as settings
 from app.core.directory_auth import directory_dn
 from app.core.security import hash_password
 from app.schemas import UserRead
@@ -10,6 +10,9 @@ from app.schemas import UserRead
 
 def user_read(user):
     result = UserRead.model_validate(user)
+    result.sso_methods = [name for name, links in (
+        ('entra', settings.ENTRA_USER_OBJECT_IDS), ('windows', settings.WINDOWS_USER_PRINCIPALS))
+        if str(user.id) in links]
     dn = directory_dn(user, settings)
     result.auth_provider = 'ldap' if dn is not None else 'local'
     result.directory_dn = dn

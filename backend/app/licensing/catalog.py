@@ -55,6 +55,8 @@ def feature_for_endpoint(endpoint, path):
                'signal_stream_router': 'signal_analyzer',
                'radar_api': 'radar', 'radar_debug_router': 'radar',
                'signal_analyzer_auth': 'signal_analyzer'}
+    if name == 'auth_configuration_router':
+        return 'users'
     if name in aliases:
         return aliases[name]
     for prefix in ('electric_fence', 'jammer', 'signal_analyzer', 'receiver_location'):

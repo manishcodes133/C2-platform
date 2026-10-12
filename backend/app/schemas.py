@@ -85,6 +85,7 @@ class UserUpdate(BaseModel):
 
 
 class UserRead(BaseModel):
+    sso_methods: list[Literal["entra", "windows"]] = Field(default_factory=list)
     auth_provider: Literal["local", "ldap"] = "local"
     directory_dn: str | None = None
     auth_managed_by: Literal["users", "deployment"] = "users"
@@ -302,6 +303,8 @@ class AssetUpdate(BaseModel):
 
 
 class AssetRead(BaseModel):
+    marker_color: str | None = None
+    marker_icon: str | None = None
     id: uuid.UUID
     name: str
     type: str | None = None

@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from jwt import InvalidTokenError as JWTError
 from sqlalchemy import select
 
-from app.config import settings
+from app.core.auth_configuration import auth_settings as settings
 from app.core.security import decode_access_token
 
 
@@ -20,6 +20,10 @@ def password_stamp(password_hash):
 
 def user_auth_stamp(user):
     key = directory_session_key(user, settings)
+    from app.core.sso import sso_session_key
+    sso_key = sso_session_key(user, settings)
+    if sso_key is not None:
+        return password_stamp('sso-v1:' + sso_key + ':' + (key or '') + ':' + (user.hashed_password or ''))
     if key is None:
         return password_stamp(user.hashed_password or '')
     return password_stamp('directory-v1:' + key + ':' + (user.hashed_password or ''))
@@ -60,7 +64,9 @@ async def live_claims(token, purpose="session"):
         user, role = row
         if not hmac.compare_digest(str(claims.get('auth_stamp', '')), user_auth_stamp(user)):
             raise HTTPException(401, 'Session changed; sign in again')
-        validate_directory_session(user, claims)
+        from app.core.sso import validate_sso_session
+        if not validate_sso_session(user, claims, settings):
+            validate_directory_session(user, claims)
         permissions = await get_effective_permissions(user.role_id, db)
     return {**claims, 'role': role.upper(),
             'permissions': [f"{p['resource']}:{p['action']}" for p in permissions]}

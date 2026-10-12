@@ -12,7 +12,8 @@ from app.core.directory_auth import directory_dn, directory_session_key
 class UserDirectoryManagementTests(unittest.TestCase):
     def setUp(self):
         self.user = SimpleNamespace(id=uuid4(), auth_provider='local', directory_dn=None, hashed_password='old-hash')
-        self.cfg = SimpleNamespace(LDAP_USER_DNS={}, LDAP_ENABLED=False, LDAP_HOST='', LDAP_PORT=636, LDAP_USE_STARTTLS=False)
+        self.cfg = SimpleNamespace(LDAP_USER_DNS={}, LDAP_ENABLED=False, LDAP_HOST='', LDAP_PORT=636, LDAP_USE_STARTTLS=False,
+                                   ENTRA_USER_OBJECT_IDS={}, WINDOWS_USER_PRINCIPALS={})
         self.patches = [patch.object(service, 'settings', self.cfg),
                         patch.object(service, 'hash_password', side_effect=lambda value: 'hashed:' + value)]
         for p in self.patches:

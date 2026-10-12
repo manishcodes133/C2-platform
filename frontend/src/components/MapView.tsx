@@ -1,4 +1,5 @@
 import { getWsBaseUrl } from "../api/endpoints";
+import { getOfflineMaps, type OfflineMapConfig } from '../api/offlineMaps';
 import {
   Fragment,
   useCallback,
@@ -57,6 +58,7 @@ import {
   MAX_JAMMER_POPUP_ALPHA,
   MIN_JAMMER_POPUP_ALPHA,
   MODULE_ID_OPTIONS,
+  OFFLINE_GRID_TILE_DATA_URI,
   TCP_DF_LINE_DISTANCE_METERS,
   type AssetTypeSettings,
   type BaseMapOption,
@@ -212,6 +214,7 @@ type Props = {
   isDfIntelligence?: boolean;
   isFullscreen?: boolean;
   disableSavedView?: boolean;
+  externalDrawing?: boolean;
   disableAutoCenter?: boolean;
 };
 
@@ -1561,6 +1564,15 @@ type DFSystemRecord = {
   lastUpdate?: number;
 };
 
+function customAssetIcon(source: string, color: string) {
+  const marker = document.createElement('div');
+  Object.assign(marker.style, {width:'36px', height:'36px', borderRadius:'50%', background:'var(--panel-bg)', border:`3px solid ${color}`, display:'grid', placeItems:'center'});
+  const image = document.createElement('img');
+  image.src = source; image.alt = ''; image.width = 26; image.height = 26;
+  image.style.objectFit = 'contain'; marker.appendChild(image);
+  return L.divIcon({html:marker,className:'asset-custom-icon',iconSize:[36,36],iconAnchor:[18,18],popupAnchor:[0,-18]});
+}
+
 export default function MapView({
   assets = [],
   alerts = [],
@@ -1593,6 +1605,7 @@ export default function MapView({
   blinkingAssetId = null,
   isFullscreen = false,
   disableSavedView = false,
+  externalDrawing = false,
   disableAutoCenter = false,
 }: Props) {
 
@@ -2001,11 +2014,23 @@ export default function MapView({
       const raw = localStorage.getItem(MAP_SAVED_VIEW_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (typeof parsed.baseMapId === "string") return parsed.baseMapId;
+        if (BASE_MAP_OPTIONS.some(option => option.id === parsed.baseMapId)) return parsed.baseMapId;
       }
     } catch { /* ignore */ }
     return "osm";
   });
+  const [offlineMapConfig, setOfflineMapConfig] = useState<OfflineMapConfig>();
+  useEffect(() => {
+    let cancelled = false;
+    getOfflineMaps().then(response => { if (!cancelled) setOfflineMapConfig(response.data); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+  const availableBaseMaps = BASE_MAP_OPTIONS.filter(option => option.id !== 'offline-local' || offlineMapConfig?.enabled)
+    .filter(option => option.id !== 'arcgis-imagery' || (offlineMapConfig?.arcgis_enabled && offlineMapConfig.arcgis_api_key))
+    .map(option => option.id === 'arcgis-imagery' ? {...option, url: `${option.url}?token=${encodeURIComponent(offlineMapConfig?.arcgis_api_key ?? '')}`} : option)
+    .map(option => option.id === 'offline-local' && offlineMapConfig ? {
+      ...option, url: offlineMapConfig.url, attribution: offlineMapConfig.attribution, maxZoom: offlineMapConfig.max_zoom,
+    } : option);
   const [showBaseMapSelector, setShowBaseMapSelector] = useState(false);
   const [baseMapTileErrors, setBaseMapTileErrors] = useState(0);
   const [baseMapTileLoads, setBaseMapTileLoads] = useState(0);
@@ -2494,7 +2519,8 @@ export default function MapView({
   useEffect(() => {
     if (!savedView) return;
     if (savedView.baseMapId) {
-      setBaseMapId(savedView.baseMapId);
+      setBaseMapId(BASE_MAP_OPTIONS.some(option => option.id === savedView.baseMapId)
+        ? savedView.baseMapId : "osm");
     }
     if (typeof savedView.showAssets === "boolean") {
       setShowAssets(savedView.showAssets);
@@ -3152,8 +3178,8 @@ export default function MapView({
   })();
   const initialMapZoom = hasSavedView ? (savedView as SavedMapView).zoom : 13;
   const selectedBaseMap =
-    BASE_MAP_OPTIONS.find((option) => option.id === baseMapId) ??
-    BASE_MAP_OPTIONS[0];
+    availableBaseMaps.find((option) => option.id === baseMapId) ??
+    (baseMapId === 'offline-local' ? BASE_MAP_OPTIONS.find(option => option.id === 'offline-blank')! : BASE_MAP_OPTIONS[0]);
   const selectedBaseMapUrl =
     mode === "dark" && selectedBaseMap.darkUrl
       ? selectedBaseMap.darkUrl
@@ -3293,45 +3319,48 @@ export default function MapView({
   }, [isOfflineBaseMap, baseMapTileLoads]);
 
   useEffect(() => {
-    if (isOfflineBaseMap || baseMapTileLoads > 0) {
+    if (baseMapId === "offline-blank" || baseMapTileLoads > 0) {
       return;
     }
 
     const timer = window.setTimeout(() => {
       setBaseMapId((current) => {
-        if (current === "offline-local" || current === "offline-blank") {
+        if (current === "offline-blank") {
           return current;
         }
         setAutoOfflineFallbackActive(true);
-        return "offline-local";
+        return current !== "offline-local" && offlineMapConfig?.enabled ? "offline-local" : "offline-blank";
       });
     }, 12000);
 
     return () => {
       window.clearTimeout(timer);
     };
-  }, [isOfflineBaseMap, baseMapTileLoads]);
+  }, [baseMapId, baseMapTileLoads, offlineMapConfig?.enabled]);
 
   useEffect(() => {
-    if (!autoOfflineFallbackActive || !isOfflineBaseMap || !navigator.onLine) {
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      setBaseMapId("osm");
-    }, 15000);
-
-    return () => {
-      window.clearTimeout(timer);
+    // A connected LAN does not imply internet access. Keep the fallback until
+    // the operator selects another source instead of repeatedly blanking it.
+    const handleOffline = () => {
+      if (isOfflineBaseMap) return;
+      setAutoOfflineFallbackActive(true);
+      setBaseMapId(offlineMapConfig?.enabled ? "offline-local" : "offline-blank");
     };
-  }, [autoOfflineFallbackActive, isOfflineBaseMap]);
+    if (!navigator.onLine) handleOffline();
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [isOfflineBaseMap, offlineMapConfig?.enabled]);
 
   useEffect(() => {
     if (baseMapTileErrors < 2 || baseMapId === "offline-blank") {
       return;
     }
 
-    if (baseMapId !== "offline-local") {
+    // Do not carry failures from the previous provider into the local layer.
+    setBaseMapTileErrors(0);
+    if (baseMapId !== "offline-local" && offlineMapConfig?.enabled) {
       setAutoOfflineFallbackActive(true);
       setBaseMapId("offline-local");
       return;
@@ -3339,7 +3368,7 @@ export default function MapView({
 
     setAutoOfflineFallbackActive(true);
     setBaseMapId("offline-blank");
-  }, [baseMapId, baseMapTileErrors]);
+  }, [baseMapId, baseMapTileErrors, offlineMapConfig?.enabled]);
   const resetFitPoints: Array<[number, number]> = useMemo(() => {
     const points: Array<[number, number]> = [];
 
@@ -4097,16 +4126,23 @@ if (
         <MapViewportTracker onViewChange={setCurrentView} />
         <AttributionPrefixController />
         <MapRefCapture mapRef={mapRef} />
-        <DrawMeasureControl
+        {!externalDrawing && <DrawMeasureControl
           polygonColor={polygonColor}
           polylineColor={polylineColor}
           circleColor={circleColor}
           showNodeLabels={showNodeLabels}
           onActiveShapeChange={handleActiveShapeChange}
           onDrawControlReady={handleDrawControlReady}
-        />
+        />}
         <ScaleControl position="bottomleft" />
 
+        {/* Always available beneath tiles, including during network timeouts
+            and outside the coverage of a local dataset. */}
+        <TileLayer
+          url={OFFLINE_GRID_TILE_DATA_URI}
+          maxZoom={22}
+          zIndex={0}
+        />
         {selectedBaseMap.requiresQuadKey ? (
           <BingTileLayer
             key={`${selectedBaseMap.id}-${mode}`}
@@ -4121,8 +4157,11 @@ if (
             key={`${selectedBaseMap.id}-${mode}`}
             attribution={selectedBaseMap.attribution}
             url={selectedBaseMapUrl}
+              referrerPolicy="strict-origin-when-cross-origin"
             subdomains={selectedBaseMap.subdomains}
             maxZoom={selectedBaseMap.maxZoom}
+              minZoom={selectedBaseMap.id === 'offline-local' ? offlineMapConfig?.min_zoom : undefined}
+              tms={selectedBaseMap.id === 'offline-local' && offlineMapConfig?.tms}
             className={selectedBaseMapClassName}
             eventHandlers={{
               tileerror: handleBaseMapTileError,
@@ -4170,7 +4209,7 @@ if (
             const assetSettings = {
               ...baseAssetSettings,
               markerColor:
-                overrideColor ??
+                asset.marker_color ?? overrideColor ??
                 (assetTypeKey === "DIRECTION_FINDER"
                   ? dfRangeColor
                   : baseAssetSettings.markerColor),
@@ -4185,7 +4224,7 @@ if (
                 <Marker
                   key={asset.id}
                   position={[asset.latitude, asset.longitude]}
-                  icon={buildAssetIcon(assetSettings, markerStatus, mapZoom, asset.type, asset.bearing_deg ?? undefined)}
+                  icon={asset.marker_icon ? customAssetIcon(asset.marker_icon, assetSettings.markerColor) : buildAssetIcon(assetSettings, markerStatus, mapZoom, asset.type, asset.bearing_deg ?? undefined, asset.marker_color)}
                   zIndexOffset={highlightedAssetId === asset.id ? 1000 : 0}
                 >
                   <Popup className={isJammer ? "jammer-flash-popup" : undefined}>
@@ -6241,7 +6280,7 @@ if (
                 >
                   Base Map
                 </div>
-                {BASE_MAP_OPTIONS.map((opt) => {
+                {availableBaseMaps.map((opt) => {
                   const isSelected = baseMapId === opt.id;
                   return (
                     <button
@@ -6401,7 +6440,7 @@ if (
             { icon: MapPin, title: "Place Marker", tool: "marker" },
             { icon: Edit2, title: "Edit Shapes", tool: "edit" },
             { icon: Trash2, title: "Delete Shapes", tool: "delete" },
-          ].map(({ icon: Icon, title, tool }) => (
+          ].filter(() => !externalDrawing).map(({ icon: Icon, title, tool }) => (
             <button
               key={tool}
               type="button"
