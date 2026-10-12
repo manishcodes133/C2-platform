@@ -199,6 +199,20 @@ class SopStepCompleteRequest(BaseModel):
 
 class SopStepNoteRequest(BaseModel):
     note: str
+
+
+
+class SopAttachmentRead(BaseModel):
+    id: uuid.UUID
+    step_id: uuid.UUID
+    uploaded_by: uuid.UUID
+    original_filename: str
+    media_type: str
+    content_type: str
+    size_bytes: int
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
     
 class GeospatialSourceRegisterRequest(BaseModel):
     source_name: str

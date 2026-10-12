@@ -31,3 +31,4 @@ frontend1.tar
 microservices/.venv
 
 backend/trace.json
+backend/uploads/

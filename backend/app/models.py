@@ -7,7 +7,7 @@ from app.database import Base
 from sqlalchemy.sql import func
 
 from sqlalchemy import text
-
+from sqlalchemy.orm import Mapped, mapped_column
 
 
 role_permissions = Table(
@@ -234,6 +234,70 @@ class SopStepInstance(Base):
     note = Column(Text, nullable=True)
 
     sop = relationship("SopInstance", back_populates="steps")
+
+
+
+
+class SopAttachment(Base):
+    __tablename__ = "sop_attachments"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    # Assumes your SOP step primary key is a UUID.
+    # Match this type and FK target to your existing SOP step model.
+    step_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sop_step_instances.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    uploaded_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id"),
+        nullable=False,
+    )
+
+    original_filename: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+    )
+
+    stored_filename: Mapped[str] = mapped_column(
+        String(255),
+        unique=True,
+        nullable=False,
+    )
+
+    storage_path: Mapped[str] = mapped_column(
+        String(500),
+        nullable=False,
+    )
+
+    media_type: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+    )
+
+    content_type: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    size_bytes: Mapped[int] = mapped_column(
+        BigInteger,
+        nullable=False,
+    )
+
+    created_at: Mapped[DateTime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
 
 
     
