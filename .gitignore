@@ -36,3 +36,6 @@ backend/trace.json
 .machine-binding/
 docker/sso.env
 docker/sso-secrets/
+
+
+backend/uploads/sop_attachments/
