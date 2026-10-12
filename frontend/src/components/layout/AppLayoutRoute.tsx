@@ -10,13 +10,14 @@
 import { Suspense, memo } from "react";
 import { Outlet } from "react-router-dom";
 import AppLayout from "./AppLayout";
+import AdminWorkspace from './AdminWorkspace';
 import RouteLoadingFallback from "../RouteLoadingFallback";
 
 function AppLayoutRoute() {
   return (
     <AppLayout>
       <Suspense fallback={<RouteLoadingFallback />}>
-        <Outlet />
+        <AdminWorkspace><Outlet /></AdminWorkspace>
       </Suspense>
     </AppLayout>
   );

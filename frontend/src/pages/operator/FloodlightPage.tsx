@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../api/endpoints";
 import React, { useEffect, useState, useMemo, useRef } from "react";
 import {
   Lightbulb,
@@ -306,9 +307,7 @@ export default function FloodlightPage() {
 
   // WebSocket Live Subscription to /api/flood-light/ws
   useEffect(() => {
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const host = window.location.hostname === "localhost" ? "localhost:8000" : `${window.location.hostname}:8000`;
-    const wsUrl = `${protocol}//${host}/api/flood-light/ws`;
+    const wsUrl = `${getWsBaseUrl()}/api/flood-light/ws`;
 
     let ws: WebSocket | null = null;
     let reconnectTimeout: any = null;

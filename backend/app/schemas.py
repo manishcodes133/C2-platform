@@ -64,13 +64,18 @@ class RoleUpdate(BaseModel):
 class UserCreate(BaseModel):
     username: str
     email: str
-    password: str
+    password: str | None = None
+    auth_provider: Literal["local", "ldap"] = "local"
+    directory_dn: str | None = Field(default=None, max_length=2048)
     role_id: int | None = None
     is_mobile_user: bool = False
     imei_number: str | None = None
 
 
 class UserUpdate(BaseModel):
+    auth_provider: Literal["local", "ldap"] | None = None
+    directory_dn: str | None = Field(default=None, max_length=2048)
+    new_local_password: str | None = None
     username: str
     email: str
     role_id: int | None = None
@@ -80,6 +85,10 @@ class UserUpdate(BaseModel):
 
 
 class UserRead(BaseModel):
+    sso_methods: list[Literal["entra", "windows"]] = Field(default_factory=list)
+    auth_provider: Literal["local", "ldap"] = "local"
+    directory_dn: str | None = None
+    auth_managed_by: Literal["users", "deployment"] = "users"
     id: uuid.UUID
     username: str
     email: str | None = None
@@ -263,7 +272,7 @@ class CoordinateConvertResponse(BaseModel):
 class AssetCreate(BaseModel):
     name: str
     type: str | None = None
-    status: str = "INACTIVE"
+    status: str = Field(default='INACTIVE', pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
 
     # SIGNAL_ANALYZER specific fields
     signal_source: str | None = None
@@ -302,7 +311,7 @@ class AssetUpdate(BaseModel):
     name: str
 
     type: str | None = None
-    status: str = "ACTIVE"
+    status: str = Field(default='ACTIVE', pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
 
     # SIGNAL_ANALYZER specific fields
     signal_source: str | None = None
@@ -323,6 +332,8 @@ class AssetUpdate(BaseModel):
 
 
 class AssetRead(BaseModel):
+    marker_color: str | None = None
+    marker_icon: str | None = None
     id: uuid.UUID
     name: str
     type: str | None = None

@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from "../../../api/endpoints";
 import { useEffect, useState } from "react";
 
 import CalendarHeader from "./CalendarHeader";
@@ -12,7 +13,7 @@ type ViewMode =
   | "year";
 
 const API_BASE =
-  "http://localhost:8000";
+  getApiBaseUrl();
 
 export default function AlertTimeHeatmap() {
   const [view, setView] =

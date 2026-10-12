@@ -265,6 +265,8 @@ def _ingest_track(
 async def start_multi_simulator_client(
     nodes: list[dict[str, Any]] | None = None,
 ) -> None:
+    from app.licensing.runtime import require_capabilities
+    await require_capabilities('radar','simulator','mode')
     global _running, _tasks
 
     if _running and _tasks:

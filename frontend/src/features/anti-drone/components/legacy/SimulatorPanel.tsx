@@ -1,3 +1,4 @@
+import { getApiBaseUrl, getWsBaseUrl } from "../../../../api/endpoints";
 /**
  * SimulatorPanel — External Radar Simulator Status Panel
  * Military-grade C4I interface for monitoring the external simulator (TCP :9100).
@@ -16,12 +17,10 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 const WS_BASE = (typeof window !== "undefined" && window.location.hostname !== "localhost")
-  ? `ws://${window.location.host}`
-  : "ws://localhost:8000";
+  ? getWsBaseUrl()
+  : getWsBaseUrl();
 
-const API_BASE = (typeof window !== "undefined" && window.location.hostname !== "localhost")
-  ? ""
-  : "http://localhost:8000";
+const API_BASE = getApiBaseUrl();
 
 interface SimClientStatus {
   connected: boolean;

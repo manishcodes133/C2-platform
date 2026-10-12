@@ -1,0 +1,4 @@
+FROM c2-backend:offline-maps-20261010
+COPY app/core/asset_appearance.py /app/app/core/
+COPY app/routers/assets_router.py /app/app/routers/
+COPY app/schemas.py /app/app/

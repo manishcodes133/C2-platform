@@ -108,6 +108,8 @@ class PIDSManager:
                 await self.start_runtime(asset)
 
     async def start_runtime(self, asset: Asset):
+        from app.licensing.runtime import require_capabilities
+        await require_capabilities("pids")
         """Starts (or restarts) a runtime for a single asset.
 
         If the asset status is INACTIVE the existing runtime is stopped and

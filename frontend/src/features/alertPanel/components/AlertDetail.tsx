@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from "../../../api/endpoints";
 import { useContext, useMemo, useState, CSSProperties, useEffect } from "react";
 import { ThemeContext } from "../../../context/ThemeContext";
 import { Alert } from "../types/alert.types";
@@ -383,7 +384,7 @@ export default function AlertDetail({
       const configuredBase = (import.meta as any).env?.VITE_API_BASE_URL as string | undefined;
       const base = configuredBase && configuredBase.trim().length > 0
         ? configuredBase
-        : `${window.location.protocol}//${window.location.hostname}:8000`;
+        : getApiBaseUrl();
 
       if (trimmed.startsWith("/api/")) {
         return `${base}${trimmed}`;

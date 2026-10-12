@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../api/endpoints";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isAxiosError } from "axios";
 import axios from "../../api/axios";
@@ -110,9 +111,9 @@ function isDirectionFinderAsset(asset: AssetRecord): boolean {
 }
 
 function resolveAlertsWsUrl(): string {
-  if (typeof window === "undefined") return "ws://localhost:8000/ws/alerts";
+  if (typeof window === "undefined") return `${getWsBaseUrl()}/ws/alerts`;
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${protocol}//${window.location.hostname}:8000/ws/alerts`;
+  return `${getWsBaseUrl()}/ws/alerts`;
 }
 
 function dfAssetsToSensors(dfAssets: AssetRecord[]): DfSensorConfig[] {
@@ -892,7 +893,7 @@ export default function OperatorUnifiedDashboardPage() {
   }, [canReadSms, simulationMode, refreshTelemetry]);
 
   useEffect(() => {
-    const ws = new WebSocket("ws://localhost:8000/ws/rf");
+    const ws = new WebSocket(`${getWsBaseUrl()}/ws/rf`);
     ws.onopen = () => console.log("✅ RF WebSocket Connected");
     ws.onmessage = (event) => {
       try {

@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../../api/endpoints";
 /**
  * DFContext — single WebSocket connection + global state for DF Intelligence.
  * One WS, one store, all panels subscribe here.
@@ -92,7 +93,7 @@ interface DFState {
 const DFContext = createContext<DFState | null>(null);
 
 const MAX_PER_SYSTEM = 200;
-const WS_URL = "ws://localhost:8000/ws/rf";
+const WS_URL = `${getWsBaseUrl()}/ws/rf`;
 const RF_STALE_TIMEOUT_MS = 2000;
 
 // ── Provider ──────────────────────────────────────────────────────────────────

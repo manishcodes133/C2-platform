@@ -1,5 +1,5 @@
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from jose import JWTError
+from jwt import InvalidTokenError as JWTError
 
 from app.core.security import decode_access_token
 from app.core.signal_stream_hub import signal_stream_hub

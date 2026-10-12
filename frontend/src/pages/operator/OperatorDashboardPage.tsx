@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../api/endpoints";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import AppLayout from "../../components/layout/AppLayout";
@@ -78,11 +79,11 @@ function isDirectionFinderAsset(asset: AssetRecord): boolean {
 
 function resolveAlertsWsUrl(): string {
   if (typeof window === "undefined") {
-    return "ws://localhost:8000/ws/alerts";
+    return `${getWsBaseUrl()}/ws/alerts`;
   }
 
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${protocol}//${window.location.hostname}:8000/ws/alerts`;
+  return `${getWsBaseUrl()}/ws/alerts`;
 }
 
 export default function OperatorDashboardPage() {

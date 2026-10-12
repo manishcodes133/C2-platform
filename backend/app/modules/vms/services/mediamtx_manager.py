@@ -20,6 +20,7 @@ MediaMTX API:
 """
 
 import logging
+import os
 from typing import Any, Optional
 from dataclasses import dataclass
 
@@ -93,6 +94,7 @@ class MediaMTXManager:
         if self._client is None or self._client.is_closed:
             self._client = httpx.AsyncClient(
                 base_url=self.config.api_url,
+                auth=("c2-api", os.environ.get("MEDIAMTX_API_SECRET", "")),
                 timeout=10.0,
             )
         return self._client
@@ -138,7 +140,7 @@ class MediaMTXManager:
                 "source": source,
                 "sourceProtocol": "tcp",
                 # "sourceOnDemand": source_on_demand,
-                "sourceOnDemand": False,
+                "sourceOnDemand": True,
             }
             
             # Add authentication if configured
@@ -146,7 +148,7 @@ class MediaMTXManager:
                 path_config["readUser"] = self.config.read_user
                 path_config["readPass"] = self.config.read_pass
 
-            logger.info("Registering MediaMTX path: name=%s source=%s", name, sanitize_stream_url(source))
+            logger.info("Registering MediaMTX path: name=%s", name)
 
             response = await client.post(
                 f"/v3/config/paths/add/{name}",
@@ -155,7 +157,7 @@ class MediaMTXManager:
             
             logger.info("MediaMTX add_path response: name=%s status_code=%s", name, response.status_code)
             if response.status_code in (200, 201):
-                logger.info("MediaMTX path added successfully: %s -> %s", name, sanitize_stream_url(source))
+                logger.info("MediaMTX path added: %s", name)
                 return True
             elif response.status_code == 400 and "already exists" in response.text.lower():
                 # Path already exists, try to update

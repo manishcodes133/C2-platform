@@ -343,6 +343,9 @@ def _signal_to_confidence(signal_dbm: float | None) -> float:
 
 
 async def start_radar_tcp_server() -> None:
+    from app.licensing.runtime import require_capabilities
+    await require_capabilities('radar','mode')
+
     """Start the async radar TCP server. Call from FastAPI startup."""
     global _server
     _stats["started_at"] = datetime.now(timezone.utc).isoformat()

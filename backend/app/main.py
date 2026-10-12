@@ -76,7 +76,6 @@ from app.core.app_lifecycle import (
     initialize_runtime_services,
     shutdown_runtime_services,
 )
-from app.core.db_bootstrap import bootstrap_database
 from app.core.rate_limiter import limiter
 from app.core.websocket_manager import manager
 from app.core.signal_stream_hub import signal_stream_hub
@@ -187,6 +186,8 @@ class SignalAnalyzerAccessLogFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         log_msg = record.getMessage()
         for path in (
+            "/auth/sso/entra/callback",
+            "/auth/sso/windows/callback",
             "/api/signal-analyzer",
             "/api/receiver-locations",
             "/ws/signal-analyzer",
@@ -203,6 +204,8 @@ from fastapi.responses import JSONResponse
 from app.modules.vms.adapters.factory import VMSProviderError
 
 app = FastAPI(title="C2 Platform")
+from app.modules.vms.api.media_security import router as media_security_router
+app.include_router(media_security_router)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -221,6 +224,17 @@ from app.core.mode_manager import set_app_instance
 set_app_instance(app)
 app.add_middleware(SlowAPIMiddleware)
 
+from app.licensing.api import router as licensing_router
+from app.licensing.codec import LicenseError
+from app.licensing.enforcement import LicenseMiddleware, license_exception_handler, database_exception_handler
+from sqlalchemy.exc import DBAPIError
+app.include_router(licensing_router)
+app.add_exception_handler(LicenseError, license_exception_handler)
+app.add_exception_handler(DBAPIError, database_exception_handler)
+app.add_middleware(LicenseMiddleware, owner=app)
+from app.core.access_gate import AccessGate
+app.add_middleware(AccessGate, owner=app)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.BACKEND_CORS_ORIGINS,
@@ -232,6 +246,10 @@ app.add_middleware(
 )
 
 app.include_router(auth_router.router)
+from app.routers.sso_router import router as sso_router
+app.include_router(sso_router)
+from app.routers.auth_configuration_router import router as auth_configuration_router
+app.include_router(auth_configuration_router)
 app.include_router(alerts_router.router)
 app.include_router(alert_management_router.router)
 app.include_router(sop_router.router)
@@ -447,7 +465,7 @@ async def jammer_ws_live(websocket: WebSocket):
 
 from app.config import settings
 
-print(settings.DATABASE_URL)
+
 app.include_router(tracking_router.router)
 
 app.include_router(radar_router.router)
@@ -470,6 +488,7 @@ def _background_task_done(task: asyncio.Task, name: str) -> None:
 def _start_background_task(coro: asyncio.coroutines, name: str) -> None:
     task = asyncio.create_task(coro, name=name)
     task.add_done_callback(lambda t: _background_task_done(t, name))
+    return task
 
 
 @app.get("/healthz")
@@ -981,9 +1000,14 @@ async def readyz() -> dict[str, object]:
     try:
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
+            from app.licensing.readiness import check_schema
+            await check_schema(conn)
+            if settings.ENVIRONMENT.lower() != "development":
+                from app.licensing.readiness import check_runtime_role
+                await check_runtime_role(conn)
         checks["database"] = "ok"
     except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"Database not ready: {exc}")
+        raise HTTPException(status_code=503, detail="Database readiness checks failed")
 
     tcp_listener_service = getattr(app.state, "tcp_listener_service", None)
     if tcp_listener_service is not None and tcp_listener_service.enabled:
@@ -1008,151 +1032,61 @@ async def readyz() -> dict[str, object]:
 
 @app.on_event("startup")
 async def startup_services() -> None:
+    # Schema and bootstrap accounts are explicit deployment steps, never runtime DDL.
+    from app.licensing.runtime import register, register_worker
+    from app.services.electric_fence_poller import electric_fence_poll_loop
     manager.loop = asyncio.get_running_loop()
     signal_stream_hub.loop = asyncio.get_running_loop()
-
-    # 🔥 Database bootstrap with graceful error handling
-    try:
-        async with engine.begin() as conn:
-            await bootstrap_database(conn)
-    except Exception as exc:
-        print(f"[STARTUP] [WARNING] Database bootstrap failed: {exc}")
-        print(f"[STARTUP] Application will continue without database - some features may be unavailable")
-
-    # ── Step 3: seed Jammer EW defaults ──────────────────────────────────────
-    # from app.database import AsyncSessionLocal
-    # from app.services.jammer_ew_service import seed_jammer_ew_defaults
-
-    # try:
-    #     async with AsyncSessionLocal() as _seed_db:
-    #         await seed_jammer_ew_defaults(_seed_db)
-    # except Exception as exc:
-    #     print(f"[STARTUP] seed_jammer_ew_defaults failed (non-fatal): {exc}")
-
-
-    try :
-        async with AsyncSessionLocal() as session:
-            await load_radar_cache(session)
-    except Exception as exc:
-        print(f"[STARTUP] [WARNING] Failed to load radar cache: {exc}")
-
-    try:
-        await initialize_runtime_services(app)
-    except Exception as exc:
-        print(f"[STARTUP] [WARNING] Runtime service initialization failed: {exc}")
-
-    # 🔥 START TCP servers as daemon threads (non-blocking)
-    try:
-        threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
-    except Exception as exc:
-        print(f"[STARTUP] [WARNING] Signal analyzer TCP server failed to start: {exc}")
-
-    try:
-        threading.Thread(target=start_vehicle_tcp_server, daemon=True).start()
-    except Exception as exc:
-        print(f"[STARTUP] [WARNING] Vehicle TCP server failed to start: {exc}")
-
-
-    # async with AsyncSessionLocal() as session:
-        # service = CameraService(session)
-
-        # result = await perform_camera_sync(service)
-
-        # print("Initial camera sync:", result)
-
-    from app.services.electric_fence_poller import electric_fence_poll_loop
-
-
-    # 🔥 START background tasks (continue even if some fail)
-    _start_background_task(kafka_listener(), "kafka_listener")
-    _start_background_task(fusion_broadcast_loop(), "fusion_broadcast_loop")
-    _start_background_task(radar_stream_processor(), "radar_stream_processor")
-    _start_background_task(channel_manager.heartbeat_loop(), "channel_manager_heartbeat")
-    _start_background_task(redis_consumer_loop(), "redis_consumer_loop")
-    _start_background_task(health_monitor_loop(), "health_monitor_loop")
-    _start_background_task(db_writer_loop(), "db_writer_loop")
-    _start_background_task(electric_fence_poll_loop(), "electric_fence_poll_loop")
-
-    try:
-        from app.services.radar.radar_repository import radar_repository
-        await radar_repository.ensure_schema()
-        print("[STARTUP] radar_tracks schema verified (radar_id, source)")
-    except Exception as exc:
-        print(f"[STARTUP] radar schema ensure failed: {exc}")
-
-    # Auto-start SIMULATOR mode — connect to external simulators on 9100-9103
-    try:
-        from app.core.mode_manager import set_mode as _set_mode
-        result = await _set_mode("SIMULATOR")
-        print(f"[STARTUP] Auto-started SIMULATOR mode: {result.get('status')}")
-    except Exception as exc:
-        print(f"[STARTUP] Auto-start SIMULATOR mode failed: {exc}")
-        # Fallback: start ingestion directly
-        try:
-            from app.services.radar.radar_ingestion_service import radar_ingestion
-
-            await radar_ingestion.start()
-            print("[STARTUP] Fallback: radar ingestion started directly")
-        except Exception as exc2:
-            print(f"[STARTUP] Fallback ingestion start failed: {exc2}")
-
-    # PIDS — Senstar Network Manager Interface TCP client
-    try:
-        from app.modules.pids.runtime import start_runtime as start_pids_runtime
-        await start_pids_runtime()
-        print("[STARTUP] PIDS runtime started")
-    except Exception as exc:
-        print(f"[STARTUP] PIDS runtime start failed: {exc}")
-
-    # VMS MQTT Service Startup
-    try:
-        from app.modules.vms.mqtt.service import MQTTService
-        mqtt_service = MQTTService()
-        app.state.mqtt_service = mqtt_service
-        await mqtt_service.start()
-        print("[STARTUP] VMS MQTT Service started")
-    except Exception as exc:
-        print(f"[STARTUP] VMS MQTT Service failed to start: {exc}")
-
-    # Flood Light MQTT Service Startup
-    try:
-        from app.modules.flood_light.mqtt.service import FloodLightMQTTService
-        fl_mqtt_service = FloodLightMQTTService()
-        app.state.fl_mqtt_service = fl_mqtt_service
-        await fl_mqtt_service.start()
-        print("[STARTUP] Flood Light MQTT Service started")
-    except Exception as exc:
-        print(f"[STARTUP] Flood Light MQTT Service failed to start: {exc}")
-
-    # Access Control — FaceChk AMS punch poller
-    try:
-        from app.modules.access_control.runtime import (
-            start_runtime as start_access_control_runtime,
-        )
-        await start_access_control_runtime()
-        print("[STARTUP] Access Control runtime started")
-    except Exception as exc:
-        print(f"[STARTUP] Access Control runtime start failed: {exc}")
-
-
-# @app.on_event("startup")
-# async def startup_services() -> None:
-#     manager.loop = asyncio.get_running_loop()
-
-#     async with engine.begin() as conn:
-#         await bootstrap_database(conn)
-
-#     await initialize_runtime_services(app)
-
-#     # 🔥 START DB WORKER (MANDATORY)
-#     asyncio.create_task(db_worker())
-
-#     # 🔥 START TCP SERVER
-#     threading.Thread(target=start_tcp_server, daemon=True).start()
+    async with AsyncSessionLocal() as session:
+        from app.licensing.readiness import check_schema
+        await check_schema(session)
+        if settings.ENVIRONMENT.lower() != "development":
+            from app.licensing.readiness import check_runtime_role
+            await check_runtime_role(session)
+        await load_radar_cache(session)
+    await initialize_runtime_services(app)
+    from app.modules.vms.services.media_watchdog import run as media_watchdog
+    app.state.media_watchdog = _start_background_task(media_watchdog(), 'media_license_watchdog')
+    # Native listeners verify signed capabilities before processing each packet.
+    threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
+    threading.Thread(target=start_vehicle_tcp_server, daemon=True).start()
+    for name, features, factory in (
+        ('kafka_listener', ('tracking',), kafka_listener),
+        ('fusion_broadcast', ('tracking', 'radar', 'rf', 'vms'), fusion_broadcast_loop),
+        ('radar_processor', ('radar',), radar_stream_processor),
+        ('redis_consumer', ('tracking',), redis_consumer_loop),
+        ('radar_db_writer', ('radar',), db_writer_loop),
+        ('electric_fence_poller', ('electric_fence',), electric_fence_poll_loop),
+    ):
+        await register_worker(name, features, factory)
+    _start_background_task(channel_manager.heartbeat_loop(), 'channel_manager_heartbeat')
+    _start_background_task(health_monitor_loop(), 'health_monitor_loop')
+    from app.core.mode_manager import set_mode, _stop_all_sources
+    from app.services.radar.radar_ingestion_service import radar_ingestion
+    async def observe_radar():
+        pass
+    await register('radar_sources', ('radar', 'mode'), observe_radar, _stop_all_sources)
+    async def start_simulator():
+        await set_mode('SIMULATOR')
+    await register('radar_ingestion', ('radar', 'simulator', 'mode'), start_simulator, _stop_all_sources)
+    from app.modules.vms.mqtt.service import MQTTService
+    from app.modules.flood_light.mqtt.service import FloodLightMQTTService
+    for name, feature, factory in (('mqtt_service', 'vms', MQTTService), ('fl_mqtt_service', 'flood_light', FloodLightMQTTService)):
+        service = factory()
+        setattr(app.state, name, service)
+        await register(name, (feature,), service.start, service.stop)
+    from app.modules.access_control.runtime import start_runtime, stop_runtime
+    await register('access_control', ('access_control',), start_runtime, stop_runtime)
 
 
 @app.on_event("shutdown")
 async def shutdown_services() -> None:
+    from app.licensing.runtime import stop_all
+    await stop_all()
+    task = getattr(app.state, "media_watchdog", None)
+    if task:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
     # VMS MQTT Service Shutdown
     mqtt_service = getattr(app.state, "mqtt_service", None)
     if mqtt_service:

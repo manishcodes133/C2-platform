@@ -1,5 +1,4 @@
-
-
+import { useLocation } from 'react-router-dom';
 export default function PageContainer({
   title,
   children,
@@ -7,6 +6,7 @@ export default function PageContainer({
   title: string;
   children: React.ReactNode;
 }) {
+  const isAdmin = useLocation().pathname.startsWith('/admin');
   return (
     <section
       style={{
@@ -17,7 +17,7 @@ export default function PageContainer({
       }}
     >
       {/* Accessible hidden title (unchanged functionality) */}
-      <h1
+      {!isAdmin && <h1
         style={{
           position: "absolute",
           width: 1,
@@ -31,7 +31,7 @@ export default function PageContainer({
         }}
       >
         {title}
-      </h1>
+      </h1>}
 
       {/* Visible content wrapper */}
       <div

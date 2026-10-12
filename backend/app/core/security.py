@@ -4,8 +4,8 @@ import threading
 import time
 import uuid
 from datetime import datetime, timedelta
-from jose import jwt
-from jose import JWTError
+import jwt
+from jwt import InvalidTokenError as JWTError
 from passlib.context import CryptContext
 from redis import Redis
 from redis.exceptions import RedisError
@@ -29,10 +29,10 @@ def verify_password(password: str, hashed: str):
     return pwd_context.verify(password, hashed)
 
 
-def create_access_token(data: dict):
+def create_access_token(data: dict, *, expires_minutes: int | None = None):
     to_encode = data.copy()
     expire = datetime.utcnow() + timedelta(
-        minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
+        minutes=(settings.ACCESS_TOKEN_EXPIRE_MINUTES if expires_minutes is None else expires_minutes)
     )
     to_encode.update({
         "exp": expire,
@@ -84,8 +84,9 @@ def revoke_access_token(token: str) -> None:
         try:
             redis_client.setex(_revoked_token_key(str(jti)), ttl_seconds, "1")
         except RedisError:
-            # Keep local in-memory fallback active even if Redis write fails.
-            pass
+            raise RuntimeError("Session revocation service unavailable") from None
+    else:
+        raise RuntimeError("Session revocation service unavailable")
 
 
 def _cleanup_revoked_tokens() -> None:
@@ -130,7 +131,7 @@ def _is_token_revoked(jti: str) -> bool:
         except RedisError:
             # Fall through to in-memory fallback.
             pass
-    return False
+    raise JWTError("Session revocation service unavailable")
 
 
 def generate_password_reset_token() -> str:

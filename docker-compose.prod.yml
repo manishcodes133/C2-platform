@@ -1,73 +1,43 @@
-version: "3.9"
-
 services:
+
   postgres:
     image: postgis/postgis:15-3.4
     container_name: c2_postgres
-    restart: always
+    restart: unless-stopped
+
     env_file:
       - ./docker/.env
+
     ports:
-      - "5435:5432"
+      - "127.0.0.1:5432:5432"
+
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql
       - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql
+
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U c2user -d c2db"]
       interval: 5s
       timeout: 5s
-      retries: 4
+      retries: 10
+
 
   redis:
     image: redis:7-alpine
     container_name: c2_redis
-    restart: always
-    ports:
-      - "6379:6379"
-
-
-  ollama:
-    image: ollama/ollama:latest
-    container_name: c2_ollama
-    restart: always
-    ports:
-      - "11434:11434"
-    volumes:
-      - ollama_data:/root/.ollama
-    # Uncomment if you have GPU support
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: 1
-    #           capabilities: [gpu]
-
-  zookeeper:
-    image: confluentinc/cp-zookeeper:7.5.0
-    restart: always
-
-    env_file:
-      - ./docker/.env
+    restart: unless-stopped
 
     ports:
-      - "2181:2181"
+      - "127.0.0.1:6379:6379"
 
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U c2user -d c2db"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
 
   backend:
-    image: ${REGISTRY}/${IMAGE_NAMESPACE}/c2-platform-backend:${IMAGE_TAG}
-
+    image: c2-backend:machine-binding-staged-20260915
+    secrets:
+      - c2_machine_agent
     container_name: c2_backend
-    restart: always
+    restart: unless-stopped
 
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -76,10 +46,21 @@ services:
       - ./docker/.env
 
     environment:
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      RADAR_SIM_ENABLED: ${RADAR_SIM_ENABLED:-false}
-      RADAR_SIM_HOST: ${RADAR_SIM_HOST:-host.docker.internal}
+      DATABASE_URL: ${C2_DATABASE_URL:?Set the restricted async runtime database URL}
+      SYNC_DATABASE_URL: ${C2_SYNC_DATABASE_URL:?Set the restricted sync runtime database URL}
+
+      REDIS_URL: redis://redis:6379/0
+
+      RUNNING_IN_DOCKER: "true"
+      ENVIRONMENT: production
+      SECRET_KEY: ${C2_SESSION_SECRET:?Set a new random session secret of at least 32 characters}
+      MEDIAMTX_API_SECRET: ${MEDIAMTX_API_SECRET:?Set a separate random media control secret of at least 32 characters}
+
+      RADAR_SIM_ENABLED: ${RADAR_SIM_ENABLED:-true}
+      RADAR_SIM_HOST: host.docker.internal
       RADAR_SIM_PORT: ${RADAR_SIM_PORT:-9100}
+
+      MEDIAMTX_API_URL: http://mediamtx:9997
 
     ports:
       - "8000:8000"
@@ -91,21 +72,51 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
       redis:
         condition: service_started
 
     command: >
-      uvicorn app.main:app --host 0.0.0.0 --port 8000
+      uvicorn app.main:app
+      --host 0.0.0.0
+      --port 8000
+
+
+  trackfit-db:
+    image: timescale/timescaledb:latest-pg16
+    container_name: trackfit_db
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: trackfit
+      POSTGRES_PASSWORD: ${TRACKFIT_OWNER_PASSWORD:?Set the TrackFit database owner password}
+      POSTGRES_DB: trackfit
+
+    ports:
+      - "127.0.0.1:5433:5432"
+
+    volumes:
+      - trackfit_pgdata:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trackfit -d trackfit"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
 
   trackfit:
-    image: ${REGISTRY}/${IMAGE_NAMESPACE}/c2-platform-trackfit:${IMAGE_TAG}
-
+    image: c2-microservices:license-release-20260917
     container_name: c2_trackfit
-    restart: always
+    restart: unless-stopped
 
     env_file:
       - ./microservices/src/microservices/.env.docker
+
+    environment:
+      TRACKFIT_DATABASE_URL: ${TRACKFIT_DATABASE_URL:?Set the restricted TrackFit runtime database URL}
+      C2_AUTHORIZATION_URL: ${C2_AUTHORIZATION_URL:?Set the HTTPS C2 tracking authorization URL}
+      ENVIRONMENT: production
 
     ports:
       - "8001:8001"
@@ -115,11 +126,20 @@ services:
         condition: service_healthy
 
 
-  frontend:
-    image: ${REGISTRY}/${IMAGE_NAMESPACE}/c2-platform-frontend:${IMAGE_TAG}
+  trackfit-migrate:
+    image: c2-microservices:license-release-20260917
+    profiles: [setup]
+    environment:
+      TRACKFIT_DATABASE_URL: ${TRACKFIT_MIGRATION_DATABASE_URL:?Set the TrackFit migration owner database URL}
+    command: [alembic, -c, /app/src/microservices/trackfit/alembic.ini, upgrade, head]
+    depends_on:
+      trackfit-db:
+        condition: service_healthy
 
+  frontend:
+    image: c2-frontend:license-enterprise-20260930
     container_name: c2_frontend
-    restart: always
+    restart: unless-stopped
 
     ports:
       - "3100:80"
@@ -128,12 +148,31 @@ services:
       - backend
 
 
+  ollama:
+    image: ollama/ollama:latest
+    container_name: c2_ollama
+    restart: unless-stopped
+
+    ports:
+      - "11434:11434"
+
+    volumes:
+      - ollama_data:/root/.ollama
+
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: c2_zookeeper
+    restart: unless-stopped
+
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
 
 
   kafka:
     image: confluentinc/cp-kafka:7.5.0
     container_name: c2_kafka
-    restart: always
+    restart: unless-stopped
 
     depends_on:
       - zookeeper
@@ -158,15 +197,15 @@ services:
 
 
   mediamtx:
-    image: bluenviron/mediamtx:latest
+    image: bluenviron/mediamtx:1.21.0@sha256:19fddade8d6110a3d718ac0045681fbeba344ae563a066205fe5929a87f7582f
     container_name: c2_mediamtx
-    restart: always
+    restart: unless-stopped
 
     ports:
       - "8554:8554"
       - "8889:8889"
       - "8189:8189/udp"
-      - "9997:9997"
+      - "127.0.0.1:9997:9997"
       - "8888:8888"
 
     volumes:
@@ -197,6 +236,12 @@ services:
 
 
 volumes:
+
   postgres_data:
+
   trackfit_pgdata:
+
   ollama_data:
+secrets:
+  c2_machine_agent:
+    file: ./.machine-binding/agent.key

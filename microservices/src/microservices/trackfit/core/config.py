@@ -10,7 +10,9 @@ ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 class Settings(BaseSettings):
     TRACKFIT_DATABASE_URL: str
 
-    JWT_SECRET_KEY: str
+    C2_AUTHORIZATION_URL: str = "http://backend:8000/licensing/authorize/tracking"
+
+    JWT_SECRET_KEY: str = ""
     JWT_ALGORITHM: str = "HS256"
 
     ENVIRONMENT: str = "development"

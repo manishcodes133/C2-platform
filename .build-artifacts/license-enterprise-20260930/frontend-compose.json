@@ -1,0 +1,27 @@
+{
+  "services": {
+    "frontend": {
+      "container_name": "c2_frontend",
+      "image": "c2-frontend:license-enterprise-20260930",
+      "networks": {
+        "default": null
+      },
+      "ports": [
+        {
+          "mode": "ingress",
+          "protocol": "tcp",
+          "published": "3000",
+          "target": 80
+        }
+      ],
+      "restart": "unless-stopped"
+    }
+  },
+  "networks": {
+    "default": {
+      "name": "c2-platform-1_default",
+      "external": true
+    }
+  },
+  "name": "c2-platform-1"
+}

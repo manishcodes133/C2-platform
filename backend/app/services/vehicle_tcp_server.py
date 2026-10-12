@@ -428,6 +428,8 @@ def _check_geofences(db, asset_id: str, lat: float, lon: float, asset_name: str)
 # ---------------------------------------------------------------------------
 
 def _process_packet(line: str) -> None:
+    from app.licensing.runtime import require_sync_capabilities
+    require_sync_capabilities("vehicle")
     # ── Parse JSON ────────────────────────────────────────────────────────
     try:
         payload = json.loads(line)

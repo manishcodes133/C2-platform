@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from "../../../api/endpoints";
 /**
  * usePIDSWebSocket
  * ================
@@ -56,9 +57,9 @@ function buildWsUrl(): string {
   if (configuredBaseUrl && configuredBaseUrl.trim().length > 0) {
     httpBase = configuredBaseUrl;
   } else if (typeof window !== "undefined") {
-    httpBase = `${window.location.protocol}//${window.location.hostname}:8000`;
+    httpBase = getApiBaseUrl();
   } else {
-    httpBase = "http://localhost:8000";
+    httpBase = getApiBaseUrl();
   }
 
   const wsProto = httpBase.startsWith("https") ? "wss" : "ws";

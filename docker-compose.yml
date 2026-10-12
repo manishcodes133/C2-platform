@@ -1,4 +1,4 @@
-version: "3.9"
+# version: "3.9"
 
 services:
   redis:
@@ -27,7 +27,6 @@ services:
       retries: 4
 
   # backend:
-  #   build: ./backend
   #   container_name: c2_backend
   #   restart: always
   #   extra_hosts:
@@ -50,8 +49,6 @@ services:
   #       condition: service_healthy
   #     redis:
   #       condition: service_started
-  #   volumes:
-  #     - ./backend/app:/app/app
   #   command: >
   #     uvicorn app.main:app --host 0.0.0.0 --port 8000
 
@@ -154,14 +151,14 @@ services:
     #     KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
 
   mediamtx:
-    image: bluenviron/mediamtx:latest
+    image: bluenviron/mediamtx:1.21.0@sha256:19fddade8d6110a3d718ac0045681fbeba344ae563a066205fe5929a87f7582f
     container_name: c2_mediamtx
     restart: always
     ports:
       - "8554:8554" # RTSP
       - "8889:8889" # WebRTC HTTP/WHEP
       - "8189:8189/udp" # WebRTC ICE
-      - "9997:9997"
+      - "127.0.0.1:9997:9997"
       - "8888:8888" # HLS
     volumes:
       - ./mediamtx/mediamtx.yml:/mediamtx.yml
@@ -194,3 +191,4 @@ volumes:
   ollama_data:
   frontend_node_modules:
   trackfit_pgdata:
+

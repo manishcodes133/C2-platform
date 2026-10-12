@@ -1,9 +1,10 @@
+import { getApiBaseUrl } from "../../../api/endpoints";
     import {
   DashboardFilters,
   ReportingDashboardResponse,
 } from "../types/reporting.types";
  
-const API_BASE_URL = "http://localhost:8000";
+const API_BASE_URL = getApiBaseUrl();
  
 /* ================= AUTH HEADERS ================= */
  
@@ -367,7 +368,7 @@ export async function getReportHistory() {
 
 export async function getAssetCount() {
   const res = await fetch(
-    "http://localhost:8000/assets/count",
+    `${getApiBaseUrl()}/assets/count`,
     {
       method: "GET",
       headers: getAuthHeaders(),

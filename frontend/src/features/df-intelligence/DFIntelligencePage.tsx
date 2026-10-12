@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../api/endpoints";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { Minimize, CheckSquare, Square, Maximize } from "lucide-react";
 import { DFProvider, useDFContext } from "./context/DFContext";
@@ -13,10 +14,10 @@ import { mapVehicleToAsset } from "../vehicle-tracking/utils";
 
 const resolveAssetsWsUrl = () => {
   if (typeof window === "undefined") {
-    return "ws://localhost:8000/ws/assets";
+    return `${getWsBaseUrl()}/ws/assets`;
   }
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${wsProtocol}//${window.location.hostname}:8000/ws/assets`;
+  return `${getWsBaseUrl()}/ws/assets`;
 };
 
 function Dashboard() {

@@ -1,0 +1,11 @@
+# Use with --env-file docker/sso.env after filling in the deployment details.
+services:
+  backend:
+    env_file:
+      - ./docker/sso.env
+    environment:
+      LDAP_ENABLED: ${LDAP_ENABLED:-false}
+    volumes:
+      - ./docker/sso-secrets:/run/sso:ro
+    # Kerberos replay protection needs the existing writable /tmp tmpfs.
+    # Do not disable the replay cache or forward unverified user headers.

@@ -4,7 +4,7 @@ from typing import Any
 
 from fastapi import Cookie, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError
+from jwt import InvalidTokenError as JWTError
 
 from app.config import settings
 from app.core.security import decode_access_token
@@ -23,6 +23,9 @@ async def get_current_user_claims(
 	credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 	cookie_token: str | None = Cookie(default=None, alias=settings.ACCESS_TOKEN_COOKIE_NAME),
 ) -> dict[str, Any]:
+	cached = getattr(request.state, "live_claims", None)
+	if cached is not None:
+		return cached
 	token = credentials.credentials if credentials else cookie_token
 	if not token:
 		raise HTTPException(
@@ -30,7 +33,8 @@ async def get_current_user_claims(
 			detail="Authentication required",
 		)
 	try:
-		payload = decode_access_token(token)
+		from app.core.session_guard import live_claims
+		payload = await live_claims(token)
 	except JWTError:
 		raise HTTPException(
 			status_code=status.HTTP_401_UNAUTHORIZED,
@@ -83,7 +87,7 @@ def require_permission(resource: str, action: str):
 
 		async with AsyncSessionLocal() as session:
 			user = (
-				await session.execute(select(User.id, User.role_id).where(User.id == user_id))
+				await session.execute(select(User.id, User.role_id).where(User.id == user_id, User.is_active.is_(True)))
 			).one_or_none()
 
 			if user is None:

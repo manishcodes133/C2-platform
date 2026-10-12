@@ -9,6 +9,7 @@ No lru_cache — avoids stale config across hot-reloads and test overrides.
 
 from pathlib import Path
 from typing import List
+from uuid import UUID
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -27,6 +28,20 @@ class Settings(BaseSettings):
     # Core
     # -----------------------------------------------------------------------
 
+    # Installation licensing: verification keys only; never configure private keys here.
+    LICENSE_ORGANIZATION_ID: str = ""
+    LICENSE_PUBLIC_KEYS: dict[str, str] = Field(default_factory=dict)
+    LICENSE_MACHINE_AGENT_URL: str = "http://host.docker.internal:8766/identity"
+    LICENSE_MACHINE_AGENT_SECRET_FILE: str = "/run/secrets/c2_machine_agent"
+
+    # Explicit origins plus pinned destination addresses; empty means deny proxying.
+    VMS_PROXY_ALLOWED_ORIGINS: list[str] = Field(default_factory=list)
+    VMS_PROXY_ALLOWED_IPS: list[str] = Field(default_factory=list)
+    VMS_PROXY_CA_CERT_FILE: str | None = None
+
+    DATABASE_PASSWORD_FILE: str | None = None
+    REDIS_PASSWORD_FILE: str | None = None
+
     APP_NAME: str = "C2 Platform"
     ENVIRONMENT: str = "development"
     DEBUG: bool = False
@@ -35,7 +50,8 @@ class Settings(BaseSettings):
     # Security
     # -----------------------------------------------------------------------
 
-    SECRET_KEY: str = Field(...)
+    SECRET_KEY: str = ""
+    SECRET_KEY_FILE: str | None = None
 
     ALGORITHM: str = "HS256"
 
@@ -44,6 +60,31 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_COOKIE_NAME: str = "access_token"
     ACCESS_TOKEN_COOKIE_SAMESITE: str = "lax"
     ACCESS_TOKEN_COOKIE_SECURE: bool | None = None
+
+    # Optional directory authentication. Keys are existing C2 user UUIDs.
+    # Keep mappings when disabling LDAP so linked accounts fail closed.
+    LDAP_ENABLED: bool = False
+    LDAP_HOST: str = ""
+    LDAP_PORT: int = Field(default=636, ge=1, le=65535)
+    LDAP_USE_STARTTLS: bool = False
+    LDAP_CA_CERT_FILE: str | None = None
+    LDAP_TIMEOUT_SECONDS: int = Field(default=5, ge=1, le=30)
+    LDAP_SESSION_MAX_MINUTES: int = Field(default=15, ge=1, le=60)
+    LDAP_USER_DNS: dict[str, str] = Field(default_factory=dict)
+
+    # Browser SSO links map existing C2 UUIDs to immutable provider identities.
+    SSO_PUBLIC_API_URL: str = ""
+    SSO_FRONTEND_URL: str = ""
+    SSO_SESSION_MAX_MINUTES: int = Field(default=15, ge=1, le=60)
+    ENTRA_ENABLED: bool = False
+    ENTRA_TENANT_ID: str = ""
+    ENTRA_CLIENT_ID: str = ""
+    ENTRA_CLIENT_SECRET_FILE: str | None = None
+    ENTRA_USER_OBJECT_IDS: dict[str, str] = Field(default_factory=dict)
+    WINDOWS_SSO_ENABLED: bool = False
+    WINDOWS_SERVICE_PRINCIPAL: str = ""
+    WINDOWS_KEYTAB_FILE: str | None = None
+    WINDOWS_USER_PRINCIPALS: dict[str, str] = Field(default_factory=dict)
 
     PASSWORD_RESET_TOKEN_TTL_MINUTES: int = 15
     PASSWORD_RESET_EXPOSE_TOKEN_IN_DEV: bool | None = None
@@ -86,7 +127,7 @@ class Settings(BaseSettings):
     #   "http://localhost:5173"
     # ]
     #
-    BACKEND_CORS_ORIGINS: List[str] = []
+    BACKEND_CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     #
     # Automatically allow ANY HTTP/HTTPS hostname or IP address.
@@ -113,7 +154,7 @@ class Settings(BaseSettings):
     #   - HTTP
     #   - HTTPS
     #
-    BACKEND_CORS_ORIGIN_REGEX: str = r"^https?://[^/]+$"
+    BACKEND_CORS_ORIGIN_REGEX: str = r"(?!)"
 
     # -----------------------------------------------------------------------
     # Rate limiting
@@ -252,7 +293,54 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def apply_defaults_and_validate(self):
 
+        from app.core.sso_config import validate_sso_config
+        validate_sso_config(self)
+
+        normalized_dns = {}
+        for user_id, dn in self.LDAP_USER_DNS.items():
+            key = str(UUID(user_id))
+            if key in normalized_dns or not dn.strip() or "\x00" in dn:
+                raise ValueError("LDAP_USER_DNS requires unique UUID keys and nonempty DNs")
+            normalized_dns[key] = dn.strip()
+        if len({dn.casefold() for dn in normalized_dns.values()}) != len(normalized_dns):
+            raise ValueError("Each directory DN must link to only one C2 user")
+        self.LDAP_USER_DNS = normalized_dns
+        self.LDAP_HOST = self.LDAP_HOST.strip()
+        if self.LDAP_ENABLED and not self.LDAP_HOST:
+            raise ValueError("LDAP_ENABLED requires LDAP_HOST")
+        if self.LDAP_HOST and any(c in self.LDAP_HOST for c in "/:@ "):
+            raise ValueError("LDAP_HOST must be a DNS hostname, without scheme or port")
+        if self.LDAP_ENABLED and self.LDAP_CA_CERT_FILE and not Path(self.LDAP_CA_CERT_FILE).is_file():
+            raise ValueError("LDAP_CA_CERT_FILE must be a readable mounted CA certificate file")
+
+        if self.SECRET_KEY_FILE:
+            self.SECRET_KEY = Path(self.SECRET_KEY_FILE).read_text(encoding='utf-8').strip()
+        if not self.SECRET_KEY:
+            raise ValueError('A session secret or secret file is required')
+        # Secret mounts keep runtime credentials out of image layers and Compose values.
+        if self.DATABASE_PASSWORD_FILE:
+            from sqlalchemy.engine import make_url
+            password = Path(self.DATABASE_PASSWORD_FILE).read_text(encoding='utf-8').strip()
+            if not password:
+                raise ValueError('Database password file is empty')
+            self.DATABASE_URL = make_url(self.DATABASE_URL).set(password=password).render_as_string(hide_password=False)
+            if self.SYNC_DATABASE_URL:
+                self.SYNC_DATABASE_URL = make_url(self.SYNC_DATABASE_URL).set(password=password).render_as_string(hide_password=False)
+        if self.REDIS_PASSWORD_FILE:
+            from urllib.parse import urlsplit, urlunsplit, quote
+            password = Path(self.REDIS_PASSWORD_FILE).read_text(encoding='utf-8').strip()
+            if not password:
+                raise ValueError('Redis password file is empty')
+            url = urlsplit(self.REDIS_URL)
+            host = '[' + url.hostname + ']' if ':' in url.hostname else url.hostname
+            self.REDIS_URL = urlunsplit((url.scheme, 'c2_app:' + quote(password, safe='') + '@' + host + ':' + str(url.port or 6379), url.path, '', ''))
+
         is_dev = self.ENVIRONMENT.lower() == "development"
+        # Credentialed CORS must never accept arbitrary deployment origins.
+        self.BACKEND_CORS_ORIGIN_REGEX = r"(?!)"
+        self.PASSWORD_RESET_EXPOSE_TOKEN_IN_DEV = False
+        if not is_dev and (len(self.SECRET_KEY) < 32 or self.ACCESS_TOKEN_COOKIE_SECURE is False):
+            raise ValueError("Production requires a strong session secret and secure cookies")
 
         # -------------------------------------------------------------------
         # Secure cookie defaults
@@ -266,7 +354,7 @@ class Settings(BaseSettings):
         # -------------------------------------------------------------------
 
         if self.PASSWORD_RESET_EXPOSE_TOKEN_IN_DEV is None:
-            self.PASSWORD_RESET_EXPOSE_TOKEN_IN_DEV = is_dev
+            self.PASSWORD_RESET_EXPOSE_TOKEN_IN_DEV = False
 
         # -------------------------------------------------------------------
         # Redis required outside development
@@ -335,23 +423,4 @@ settings = Settings()
 # Startup debug output
 # ---------------------------------------------------------------------------
 
-print(f"[config] APP_NAME        : {settings.APP_NAME}")
-print(f"[config] ENVIRONMENT     : {settings.ENVIRONMENT}")
-print(f"[config] DEBUG           : {settings.DEBUG}")
-
-print(f"[config] DATABASE_URL    : {settings.DATABASE_URL}")
-
-print(
-    "[config] SYNC_DB_URL     : "
-    f"{settings.SYNC_DATABASE_URL or '(will be derived from DATABASE_URL)'}"
-)
-
-print(
-    "[config] REDIS_URL       : "
-    f"{settings.REDIS_URL or '(not set)'}"
-)
-
-print(
-    "[config] CORS_REGEX      : "
-    f"{settings.BACKEND_CORS_ORIGIN_REGEX}"
-)
+# Connection settings must never be logged (URLs may contain credentials).

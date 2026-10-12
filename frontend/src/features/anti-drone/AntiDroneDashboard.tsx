@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from "../../api/endpoints";
 /**
  * AntiDroneDashboard — MILITARY RADAR SYSTEM
  * Full-screen tactical radar command center.
@@ -522,9 +523,7 @@ function SystemHealth() {
   const [error, setError] = useState(false);
 
   useEffect(() => {
-    const API = (typeof window !== "undefined" && window.location.hostname !== "localhost")
-      ? ""
-      : "http://localhost:8000";
+    const API = getApiBaseUrl();
 
     const poll = async () => {
       try {
