@@ -9,7 +9,8 @@ from app.repositories.sop_attachment_repository import (
     SopAttachmentRepository,
 )
 
-UPLOAD_DIR = Path("uploads/sop_attachments").resolve()
+# UPLOAD_DIR = Path("uploads/sop_attachments").resolve()
+UPLOAD_DIR = Path("F:/SOP_attachments").resolve()
 MAX_FILE_SIZE = 100 * 1024 * 1024  # 100 MB per file
 
 ALLOWED_TYPES = {
