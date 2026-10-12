@@ -838,7 +838,7 @@ async def simulate_alerts_batch(db: AsyncSession, count: int = 50):
         }
 
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 from sqlalchemy import text
 from app.database_sync import SessionLocal
 
@@ -1258,3 +1258,23 @@ async def create_df_intersection_alert(db: AsyncSession, payload):
         "alert": alert_data,
     })
     return alert_data
+
+
+
+#aditya
+
+from app.models import Alert
+from app.repositories.alert_repository import AlertRepository
+
+
+class AlertService:
+    def __init__(self, alert_repository: AlertRepository):
+        self.alert_repository = alert_repository
+
+    async def get_my_assigned_alerts(
+        self,
+        user_id: UUID,
+    ) -> list[Alert]:
+        return await self.alert_repository.get_assigned_to_user(
+            user_id=user_id
+        )

@@ -1,12 +1,14 @@
 # from http.client import HTTPException
 from uuid import UUID
 
+from app.api.debs import get_alert_service
 from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import AsyncSessionLocal
 from app.models import Alert, User
 from app.services.alert_service import (
+    AlertService,
     acknowledge_alert,
     progress_alert,
     clear_alert,
@@ -160,3 +162,30 @@ async def assign_alert(
         "assigned_to": user.id,
         "username": user.username,
     }
+
+
+
+
+@router.get(
+    "/assigned-to-me",
+    response_model=list[AlertRead],
+)
+async def get_my_assigned_alerts(
+    claims: dict = Depends(get_current_user_claims),
+    alert_service: AlertService = Depends(get_alert_service),
+):
+    # Get the identity from the validated JWT, never from user input.
+    try:
+        user_id = UUID(str(claims["sub"]))
+    except (KeyError, ValueError, TypeError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authentication token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    alerts = await alert_service.get_my_assigned_alerts(
+        user_id=user_id
+    )
+
+    return alerts
