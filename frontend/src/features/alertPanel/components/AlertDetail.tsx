@@ -273,8 +273,8 @@ export default function AlertDetail({
 
           setAlertStatus("RESOLVED");
 
-          const alerts = await getAlerts();
-          setAlerts(alerts);
+          const res = await getAlerts();
+          setAlerts(res.items);
 
           return;
         }
@@ -659,8 +659,8 @@ export default function AlertDetail({
       setIsActionLoading(true);
       await acknowledgeAlert(selectedAlert.id);
 
-      const alerts = await getAlerts();
-      setAlerts(alerts);
+      const res = await getAlerts();
+      setAlerts(res.items);
 
       setAlertStatus("ACKNOWLEDGED");
       setSopLaunched(false);
@@ -685,8 +685,8 @@ export default function AlertDetail({
       // Update FastAPI status
       await progressAlert(selectedAlert.id);
 
-      const alerts = await getAlerts();
-      setAlerts(alerts);
+      const res = await getAlerts();
+      setAlerts(res.items);
       await onUpdated?.();
 
       // Update React state
@@ -712,8 +712,8 @@ export default function AlertDetail({
       setIsActionLoading(true);
       await resolveAlert(selectedAlert.id);
 
-      const alerts = await getAlerts();
-      setAlerts(alerts);
+      const res = await getAlerts();
+      setAlerts(res.items);
 
       setAlertStatus("RESOLVED");
 

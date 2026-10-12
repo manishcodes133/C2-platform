@@ -39,3 +39,4 @@ docker/sso-secrets/
 
 
 backend/uploads/sop_attachments/
+backend/uploads/

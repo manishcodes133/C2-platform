@@ -1,5 +1,6 @@
+import asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, null, or_
+from sqlalchemy import select, func, null, or_, case, cast, String, text
 from sqlalchemy.orm.attributes import flag_modified
 from fastapi import HTTPException
 from datetime import datetime
@@ -10,8 +11,6 @@ from geoalchemy2.elements import WKTElement
 
 from app.models import Alert, User, VMSCamera
 from app.core.websocket_manager import manager
-
-from sqlalchemy import text
 
 
 VALID_TRANSITIONS = {
@@ -30,8 +29,10 @@ def normalize_severity(severity: str | None) -> str:
 
 def normalize_status(status: str | None) -> str:
     allowed = {"NEW", "ACKNOWLEDGED", "IN_PROGRESS", "RESOLVED"}
-    value = (status or "NEW").upper()
-    return value if value in allowed else "NEW"
+    val = (status or "NEW").upper().replace("-", "_").replace(" ", "_")
+    if val == "ACK":
+        val = "ACKNOWLEDGED"
+    return val if val in allowed else "NEW"
 
 
 def build_point(latitude: float | None, longitude: float | None):
@@ -105,7 +106,17 @@ async def get_alert_by_id(db: AsyncSession, alert_id):
     return serialize_alert_row(row)
 
 
-async def list_alerts(db: AsyncSession, status: str | None = None):
+async def list_alerts(
+    db: AsyncSession,
+    status: str | None = None,
+    severity: str | None = None,
+    search: str | None = None,
+    sort_by: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+):
+    base_filter = or_(VMSCamera.id.is_(None), VMSCamera.is_selected.is_(True))
+
     query = (
         select(
             Alert.id,
@@ -129,20 +140,137 @@ async def list_alerts(db: AsyncSession, status: str | None = None):
         )
         .outerjoin(User, User.id == Alert.acknowledged_by)
         .outerjoin(VMSCamera, VMSCamera.asset_id == Alert.asset_id)
-        # A deselected camera is hidden from the operator (Live View only ever
-        # lists is_selected=True cameras) — its alerts must not surface here
-        # either. Alerts not tied to any VMS camera are unaffected.
-        .where(or_(VMSCamera.id.is_(None), VMSCamera.is_selected.is_(True)))
-        .order_by(Alert.created_at.desc())
+        .where(base_filter)
     )
 
-    if status:
+    if status and status.upper() != "ALL":
         query = query.where(Alert.status == normalize_status(status))
 
+    if severity and severity.upper() != "ALL":
+        query = query.where(Alert.severity == normalize_severity(severity))
+
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        query = query.where(
+            or_(
+                Alert.alert_name.ilike(term),
+                Alert.alert_type.ilike(term),
+                Alert.description.ilike(term),
+                cast(Alert.id, String).ilike(term),
+                cast(Alert.asset_id, String).ilike(term),
+            )
+        )
+
+    # Legacy unpaginated behavior when limit is None
+    if limit is None:
+        query = query.order_by(Alert.created_at.desc())
+        result = await db.execute(query)
+        rows = result.all()
+        return [serialize_alert_row(row) for row in rows]
+
+    # Total count query with current filters
+    count_query = (
+        select(func.count(Alert.id))
+        .outerjoin(VMSCamera, VMSCamera.asset_id == Alert.asset_id)
+        .where(base_filter)
+    )
+    if status and status.upper() != "ALL":
+        count_query = count_query.where(Alert.status == normalize_status(status))
+    if severity and severity.upper() != "ALL":
+        count_query = count_query.where(Alert.severity == normalize_severity(severity))
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        count_query = count_query.where(
+            or_(
+                Alert.alert_name.ilike(term),
+                Alert.alert_type.ilike(term),
+                Alert.description.ilike(term),
+                cast(Alert.id, String).ilike(term),
+                cast(Alert.asset_id, String).ilike(term),
+            )
+        )
+
+    total_res = await db.execute(count_query)
+    total = total_res.scalar() or 0
+
+    # Status tab counts & severity tab counts across all alerts
+    status_counts_stmt = (
+        select(Alert.status, func.count(Alert.id))
+        .outerjoin(VMSCamera, VMSCamera.asset_id == Alert.asset_id)
+        .where(base_filter)
+        .group_by(Alert.status)
+    )
+    sev_counts_stmt = (
+        select(Alert.severity, func.count(Alert.id))
+        .outerjoin(VMSCamera, VMSCamera.asset_id == Alert.asset_id)
+        .where(base_filter)
+        .group_by(Alert.severity)
+    )
+    st_res, sev_res = await asyncio.gather(
+        db.execute(status_counts_stmt),
+        db.execute(sev_counts_stmt),
+    )
+    st_map = {str(r[0]).upper(): int(r[1]) for r in st_res.all()}
+    sev_map = {str(r[0]).upper(): int(r[1]) for r in sev_res.all()}
+    all_total = sum(st_map.values())
+
+    tab_counts = {
+        "ALL": all_total,
+        "NEW": st_map.get("NEW", 0),
+        "ACK": st_map.get("ACKNOWLEDGED", 0),
+        "IN PROGRESS": st_map.get("IN_PROGRESS", 0),
+        "RESOLVED": st_map.get("RESOLVED", 0),
+    }
+
+    severity_counts = {
+        "ALL": all_total,
+        "CRITICAL": sev_map.get("CRITICAL", 0),
+        "HIGH": sev_map.get("HIGH", 0),
+        "MEDIUM": sev_map.get("MEDIUM", 0),
+        "LOW": sev_map.get("LOW", 0),
+    }
+
+    # Deterministic sorting
+    status_rank = case(
+        (Alert.status == "NEW", 4),
+        (Alert.status == "ACKNOWLEDGED", 3),
+        (Alert.status == "IN_PROGRESS", 2),
+        (Alert.status == "RESOLVED", 1),
+        else_=0,
+    )
+    severity_rank = case(
+        (Alert.severity == "CRITICAL", 4),
+        (Alert.severity == "HIGH", 3),
+        (Alert.severity == "MEDIUM", 2),
+        (Alert.severity == "LOW", 1),
+        else_=0,
+    )
+
+    if sort_by == "priority":
+        query = query.order_by(status_rank.desc(), severity_rank.desc(), Alert.created_at.desc(), Alert.id.desc())
+    elif sort_by == "severity":
+        query = query.order_by(severity_rank.desc(), status_rank.desc(), Alert.created_at.desc(), Alert.id.desc())
+    else:  # time / default
+        query = query.order_by(Alert.created_at.desc(), Alert.id.desc())
+
+    query = query.limit(limit).offset(offset)
     result = await db.execute(query)
     rows = result.all()
 
-    return [serialize_alert_row(row) for row in rows]
+    page = (offset // limit) + 1 if limit else 1
+    has_more = (offset + len(rows)) < total
+
+    return {
+        "items": [serialize_alert_row(row) for row in rows],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "has_more": has_more,
+        "page": page,
+        "page_size": limit,
+        "tab_counts": tab_counts,
+        "severity_counts": severity_counts,
+    }
 
 
 def _infer_module_id(module_id: str | None, asset_id, alert_type: str, other: dict | None) -> str | None:
@@ -710,7 +838,7 @@ async def simulate_alerts_batch(db: AsyncSession, count: int = 50):
         }
 
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 from sqlalchemy import text
 from app.database_sync import SessionLocal
 
@@ -1130,3 +1258,23 @@ async def create_df_intersection_alert(db: AsyncSession, payload):
         "alert": alert_data,
     })
     return alert_data
+
+
+
+#aditya
+
+from app.models import Alert
+from app.repositories.alert_repository import AlertRepository
+
+
+class AlertService:
+    def __init__(self, alert_repository: AlertRepository):
+        self.alert_repository = alert_repository
+
+    async def get_my_assigned_alerts(
+        self,
+        user_id: UUID,
+    ) -> list[Alert]:
+        return await self.alert_repository.get_assigned_to_user(
+            user_id=user_id
+        )
