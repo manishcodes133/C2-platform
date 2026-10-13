@@ -161,7 +161,6 @@ function buildVehicleIcon(
   heading?: number,
 ): L.DivIcon {
   const rawShape = getRawIconSvg(typeKey) ?? getRawIconSvg("VEHICLE_PATROL") ?? "";
-  // Andar ka <svg> wrapper hata ke sirf content nikaalna
   const innerMatch = rawShape.match(/<svg[^>]*>([\s\S]*)<\/svg>/);
   const paths = (innerMatch ? innerMatch[1] : rawShape).replace(/\{\{COLOR\}\}/g, color);
 
@@ -190,7 +189,6 @@ function buildVehicleIcon(
   });
 }
 
-// export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom: number, assetType?: string | null, heading?: number): L.Icon | L.DivIcon {
 export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom: number, assetType?: string | null, heading?: number, iconKey?: string | null): L.Icon | L.DivIcon {
   const normalizedStatus = String(status).toUpperCase();
   const isJamming = normalizedStatus === "JAMMING";
@@ -199,11 +197,9 @@ export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom
   const size = Math.max(20, Math.round(settings.markerSize * getZoomScale(zoom)));
 
   // ── Camera markers get custom military CCTV/PTZ icons ─────────────────────
-  // const normalizedType = (assetType ?? "").trim().toUpperCase();
   const chosenIcon = (iconKey ?? "").trim().toUpperCase();
-  const normalizedType = chosenIcon && getRawIconSvg(chosenIcon)
-    ? chosenIcon
-    : (assetType ?? "").trim().toUpperCase();
+  const normalizedType = chosenIcon && getRawIconSvg(chosenIcon) ? chosenIcon : "";
+
   if (normalizedType === "CAMERA") {
     const scale = 0.75 + (zoom - 10) * 0.07;
     const zoomScale = Math.max(0.7, Math.min(1.35, scale));
