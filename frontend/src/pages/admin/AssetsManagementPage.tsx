@@ -150,6 +150,9 @@ export default function AssetsManagementPage() {
 
   const [name, setName] = useState("");
 
+  const [icon, setIcon] = useState("");
+  const [editingIcon, setEditingIcon] = useState("");
+
   const {
     assets,
     loading,
@@ -918,6 +921,7 @@ const handleFlyToLocation = (
 
   const clearCreateForm = () => {
     setName("");
+    setIcon("");
     setLatitude("");
     setLongitude("");
     setC2Status("ACTIVE");
@@ -1323,6 +1327,7 @@ const handleFlyToLocation = (
 
       const commonFields = { name, latitude, longitude, rangeM };
       const assetSpecificPayload = {
+        icon,
         // Vehicle fields
         vehicleNumber,
         vehicleSubType,
@@ -1500,6 +1505,7 @@ const handleFlyToLocation = (
 
     setEditingAssetId(asset.id);
     setEditingName(asset.name);
+    setEditingIcon((asset as any).icon ?? "");
     setEditingLatitude(String(asset.latitude ?? ""));
     setEditingLongitude(String(asset.longitude ?? ""));
     setEditingC2Status(asset.status ?? "ACTIVE");
@@ -1633,6 +1639,7 @@ const handleFlyToLocation = (
   const cancelEdit = () => {
     setEditingAssetId(null);
     setEditingName("");
+    setEditingIcon("");
     setEditingLatitude("");
     setEditingLongitude("");
     setEditingC2Status("ACTIVE");
@@ -2130,6 +2137,7 @@ const handleFlyToLocation = (
       };
 
       const assetSpecificPayload = {
+        editingIcon,
         // C2/Radar fields
         editingC2Status,
         editingHeightM,
@@ -3203,6 +3211,8 @@ const handleFlyToLocation = (
                       clearFieldError={clearFieldError}
                       name={name}
                       setName={setName}
+                      icon={icon}
+                      setIcon={setIcon}
                       latitude={latitude}
                       setLatitude={setLatitude}
                       longitude={longitude}
@@ -3557,6 +3567,8 @@ const handleFlyToLocation = (
                         editError={editError}
                         editingName={editingName}
                         setEditingName={setEditingName}
+                        editingIcon={editingIcon}
+                        setEditingIcon={setEditingIcon}
                         editingLatitude={editingLatitude}
                         setEditingLatitude={setEditingLatitude}
                         editingLongitude={editingLongitude}

@@ -232,6 +232,7 @@ class AssetCreate(BaseModel):
     name: str
     type: str | None = None
     status: str = "INACTIVE"
+    icon: str | None = None
 
     # SIGNAL_ANALYZER specific fields
     signal_source: str | None = None
@@ -271,6 +272,7 @@ class AssetUpdate(BaseModel):
 
     type: str | None = None
     status: str = "ACTIVE"
+    icon: str | None = None
 
     # SIGNAL_ANALYZER specific fields
     signal_source: str | None = None
@@ -295,6 +297,7 @@ class AssetRead(BaseModel):
     name: str
     type: str | None = None
     status: str
+    icon: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

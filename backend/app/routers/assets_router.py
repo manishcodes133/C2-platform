@@ -23,6 +23,7 @@ def _to_asset_read(row):
 		name=row.name,
 		type=row.type,
 		status=row.status,
+        icon=getattr(row, "icon", None),
 		latitude=float(row.latitude) if row.latitude is not None else None,
 		longitude=float(row.longitude) if row.longitude is not None else None,
 		height_m=row.height_m,
