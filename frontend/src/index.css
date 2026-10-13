@@ -137,33 +137,47 @@ body,
   --ad-glow-cyan: 0 0 8px rgba(0, 229, 255, 0.4);
   --ad-radar-line: #00ff88;
   --ad-radar-bg: #020810;
+  --radar-bg: #020810;
+  --radar-bg-outer: #040d18;
+  --radar-grid: #123044;
+  --radar-grid-major: #1d5068;
+  --radar-axis: #1e5268;
+  --radar-label: #75a8bd;
+  --radar-border: #1d5368;
   --ad-cctv-bg: linear-gradient(135deg, #0a1a0a, #020802);
   --ad-cctv-hud: rgba(0, 255, 80, 0.65);
   --ad-fft-bg: #020810;
   --ad-fft-noise: rgba(0, 229, 255, 0.25);
 }
 
-/* Light mode — daylight command center */
+/* Light mode — daylight military C2 command center */
 .ad-light {
-  --ad-bg: #dce8f0;
-  --ad-panel: #f0f6fa;
-  --ad-panel-alt: #e2edf5;
-  --ad-border: #b0c8dc;
-  --ad-border-soft: #c5d8e8;
-  --ad-text: #0b1e2d;
-  --ad-text-muted: #3a5a78;
-  --ad-text-dim: #6a8aa8;
-  --ad-accent: #0077aa;
-  --ad-header-bg: rgba(0, 100, 160, 0.06);
-  --ad-row-alt: rgba(180, 210, 230, 0.35);
-  --ad-shadow: 0 2px 8px rgba(0, 40, 80, 0.15);
-  --ad-glow-cyan: 0 0 6px rgba(0, 100, 160, 0.25);
-  --ad-radar-line: #005588;
-  --ad-radar-bg: #e8f2f8;
-  --ad-cctv-bg: linear-gradient(135deg, #d8e8f0, #c8dce8);
-  --ad-cctv-hud: rgba(0, 60, 120, 0.75);
-  --ad-fft-bg: #e8f2f8;
-  --ad-fft-noise: rgba(0, 100, 160, 0.3);
+  --ad-bg: #e2e8f0;
+  --ad-panel: #ffffff;
+  --ad-panel-alt: #f1f5f9;
+  --ad-border: #94a3b8;
+  --ad-border-soft: #cbd5e1;
+  --ad-text: #0f172a;
+  --ad-text-muted: #334155;
+  --ad-text-dim: #64748b;
+  --ad-accent: #0284c7;
+  --ad-header-bg: rgba(2, 132, 199, 0.08);
+  --ad-row-alt: rgba(241, 245, 249, 0.85);
+  --ad-shadow: 0 1px 4px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.08);
+  --ad-glow-cyan: 0 0 6px rgba(2, 132, 199, 0.35);
+  --ad-radar-line: #0284c7;
+  --ad-radar-bg: #f4f8fa;
+  --radar-bg: #f4f8fa;
+  --radar-bg-outer: #e8eff4;
+  --radar-grid: #c5d3de;
+  --radar-grid-major: #8ea3b5;
+  --radar-axis: #9aaebd;
+  --radar-label: #334b5c;
+  --radar-border: #94a3b8;
+  --ad-cctv-bg: linear-gradient(135deg, #0a1a0a, #020802);
+  --ad-cctv-hud: rgba(0, 255, 80, 0.75);
+  --ad-fft-bg: #07101c;
+  --ad-fft-noise: rgba(2, 132, 199, 0.3);
 }
 
 /* Smooth theme transition */

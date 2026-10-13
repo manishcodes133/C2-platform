@@ -224,6 +224,21 @@ async def _clear_system_state() -> None:
     except Exception as exc:
         logger.warning("mode_manager", extra={"event": "clear_tracks_failed", "error": str(exc)})
     
+    # Clear radar TCP manager in-memory tracks
+    try:
+        from app.radar.radar_tcp_manager import radar_tcp_manager
+        radar_tcp_manager.clear_all_tracks()
+    except Exception as exc:
+        logger.warning("mode_manager", extra={"event": "clear_tcp_tracks_failed", "error": str(exc)})
+
+    # Purge PostgreSQL simulation tracks and events
+    try:
+        from app.services.radar.radar_repository import radar_repository
+        await radar_repository.purge_simulation_tracks()
+        await radar_repository.purge_stale_tracks(stale_seconds=0)
+    except Exception as exc:
+        logger.warning("mode_manager", extra={"event": "purge_db_tracks_failed", "error": str(exc)})
+
     # 🔥 Clear fusion engine tracks (removes stale demo/live/simulator data)
     try:
         from app.services.fusion_service import fusion_engine
@@ -235,6 +250,19 @@ async def _clear_system_state() -> None:
     except Exception as exc:
         logger.warning("mode_manager", extra={"event": "clear_fusion_failed", "error": str(exc)})
     
+    # Broadcast TARGETS_CLEARED event over WebSocket
+    try:
+        from app.core.websocket_manager import manager as ws_manager
+        await ws_manager.broadcast({
+            "type": "TARGETS_CLEARED",
+            "event": "TARGETS_CLEARED",
+            "source_type": "ALL",
+            "reason": "MODE_SWITCH",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        })
+    except Exception:
+        pass
+
     logger.info("mode_manager", extra={"event": "system_state_cleared"})
 
 

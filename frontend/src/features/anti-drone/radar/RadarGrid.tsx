@@ -33,6 +33,7 @@ export interface RadarGridProps {
   rangeKm: number;
   onRangeChange: (r: number) => void;
   isDark: boolean;
+  pageStatus?: "initializing" | "loading" | "ready" | "degraded" | "error";
 }
 
 interface GridLayout {
@@ -114,6 +115,7 @@ export default React.memo(function RadarGrid({
   rangeKm,
   onRangeChange,
   isDark,
+  pageStatus = "ready",
 }: RadarGridProps) {
   const layout = useMemo(
     () => calculateLayout(selectedRadarIds),
@@ -147,6 +149,48 @@ export default React.memo(function RadarGrid({
     }
     return "ad-radar-cell";
   };
+
+  if (radarsList.length === 0) {
+    if (pageStatus === "initializing" || pageStatus === "loading") {
+      return (
+        <div style={{
+          display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+          height: "100%", width: "100%", background: "#0a0e17", color: "#00E5FF",
+          fontFamily: "'Roboto Mono', monospace", gap: 16, padding: 32, borderRadius: 8,
+          border: "1px solid rgba(0, 229, 255, 0.2)",
+        }}>
+          <div style={{
+            width: 44, height: 44, borderRadius: "50%",
+            border: "3px solid rgba(0, 229, 255, 0.15)",
+            borderTopColor: "#00E5FF",
+            animation: "spin 1s linear infinite",
+          }} />
+          <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: "1px" }}>
+            RADAR SYSTEM INITIALIZING...
+          </div>
+          <div style={{ fontSize: 11, color: "#64748b" }}>
+            Loading radar snapshot & synchronizing telemetry streams
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div style={{
+        display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+        height: "100%", width: "100%", background: "#0a0e17", color: "#94a3b8",
+        fontFamily: "'Inter', sans-serif", gap: 12, padding: 32, borderRadius: 8,
+        border: "1px solid rgba(148, 163, 184, 0.15)", textAlign: "center",
+      }}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: "#f8fafc", letterSpacing: "0.5px" }}>
+          NO RADAR SYSTEMS CONFIGURED
+        </div>
+        <div style={{ fontSize: 12, color: "#64748b", maxWidth: 360 }}>
+          No active radar assets found. Configure Radar Assets in Admin Settings or verify TCP ports.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

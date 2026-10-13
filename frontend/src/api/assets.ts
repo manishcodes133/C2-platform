@@ -34,15 +34,10 @@ export type AssetRecord = {
   frequency?: number | null;
   ip_address?: string | null;
   port?: number | null;
-  operator_id?: number | null;
-<<<<<<< HEAD
   tcp_port?: number | null;
   connection_status?: string | null;
   health_status?: string | null;
   last_seen_at?: string | null;
-=======
-
->>>>>>> 9ac356ab665fefd5e1164200ef67b6141c739ea6
   created_at?: string | null;
   updated_at?: string | null;
 };
@@ -125,34 +120,15 @@ export const getAssets = (
         }
       : undefined,
   });
-<<<<<<< HEAD
 export const getAsset = (assetId: string) => api.get<AssetRecord>(`/assets/${assetId}`);
-export const createAsset = (data: AssetUpsertRequest) => api.post<AssetRecord>("/assets", data);
-export const updateAsset = (assetId: string, data: AssetUpsertRequest) => api.put<AssetRecord>(`/assets/${assetId}`, data);
-export const deleteAsset = (assetId: string) => api.delete(`/assets/${assetId}`);
-=======
->>>>>>> 9ac356ab665fefd5e1164200ef67b6141c739ea6
 
-
-export const createAsset = (
-  data: AssetUpsertRequest
-) =>
+export const createAsset = (data: AssetUpsertRequest) =>
   api.post<AssetRecord>("/assets", data);
 
+export const updateAsset = (assetId: string, data: AssetUpsertRequest) =>
+  api.put<AssetRecord>(`/assets/${assetId}`, data);
 
-export const updateAsset = (
-  assetId: string,
-  data: AssetUpsertRequest
-) =>
-  api.put<AssetRecord>(
-    `/assets/${assetId}`,
-    data
-  );
-
-
-export const deleteAsset = (
-  assetId: string
-) =>
+export const deleteAsset = (assetId: string) =>
   api.delete(`/assets/${assetId}`);
 
 

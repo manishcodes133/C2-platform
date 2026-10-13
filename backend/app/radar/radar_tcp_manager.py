@@ -33,7 +33,8 @@ from sqlalchemy import select, func, update
 from app.database import AsyncSessionLocal
 from app.models import Asset
 from app.core.websocket_manager import manager as ws_manager
-from app.services.radar.db_writer import buffer_simulator_track
+from app.services.radar.db_writer import buffer_simulator_track, buffer_event
+from app.core.geo_utils import extract_lat_lon, polar_to_geodesic, validate_coordinates
 
 logger = logging.getLogger("radar_tcp")
 
@@ -49,14 +50,21 @@ class RadarAssetConfig:
     asset_name: str
     ip_address: str = "0.0.0.0"
     tcp_port: int = 5001
-    latitude: float = 28.6139
-    longitude: float = 77.2090
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
     circle_range_km: float = 50.0
     range_m: float = 50_000.0
     bearing_deg: float = 0.0
     fov_deg: float = 120.0
     height_m: float = 10.0
     status: str = "ACTIVE"
+    has_valid_coords: bool = False
+
+    def __post_init__(self):
+        if self.latitude is not None and self.longitude is not None:
+            self.has_valid_coords = validate_coordinates(self.latitude, self.longitude)
+        else:
+            self.has_valid_coords = False
 
 
 @dataclass
@@ -190,17 +198,98 @@ class RadarTarget:
         return d
 
 
+@dataclass
+class RadarState:
+    radar_id: str = "RADAR"
+    host: str = "127.0.0.1"
+    port: int = 5001
+    status: str = "DISCONNECTED"
+    connected: bool = False
+
+
+def format_target_identity(raw_target_id: Any, radar_name: str, radar_id: str) -> tuple[str, str, str]:
+    """
+    Authoritative deterministic mapping of radar detections into stable target identities.
+    
+    Returns:
+        (source_target_id, track_id, display_id)
+        - source_target_id: Raw sensor target number/string (e.g. "4", "SIM_0001")
+        - track_id: Unique, radar-scoped system track ID (e.g. "Radar_1_TRK_0004")
+        - display_id: Human-readable operator display ID (e.g. "TGT-004", "TGT-001")
+    """
+    raw_str = str(raw_target_id if raw_target_id is not None else "0").strip()
+    source_target_id = raw_str
+
+    # 1. Derive display ID (TGT-001, TGT-002, TGT-004)
+    if raw_str.isdigit():
+        display_id = f"TGT-{int(raw_str):03d}"
+    elif raw_str.upper().startswith("SIM_") and raw_str[4:].isdigit():
+        display_id = f"TGT-{int(raw_str[4:]):03d}"
+    elif raw_str.upper().startswith("TGT_") and raw_str[4:].isdigit():
+        display_id = f"TGT-{int(raw_str[4:]):03d}"
+    elif raw_str.upper().startswith("TGT-") and raw_str[4:].isdigit():
+        display_id = f"TGT-{int(raw_str[4:]):03d}"
+    elif raw_str.upper().startswith("TGT-"):
+        display_id = raw_str.upper()
+    else:
+        display_id = f"TGT-{raw_str}"
+
+    # 2. Derive unique radar-scoped track ID
+    clean_radar = (radar_name or radar_id or "RADAR").replace(" ", "_").replace("-", "_")
+    if raw_str.isdigit():
+        num_suffix = f"{int(raw_str):04d}"
+    elif raw_str.upper().startswith("SIM_") and raw_str[4:].isdigit():
+        num_suffix = f"{int(raw_str[4:]):04d}"
+    elif raw_str.upper().startswith("TGT_") and raw_str[4:].isdigit():
+        num_suffix = f"{int(raw_str[4:]):04d}"
+    elif raw_str.upper().startswith("TGT-") and raw_str[4:].isdigit():
+        num_suffix = f"{int(raw_str[4:]):04d}"
+    else:
+        num_suffix = raw_str
+
+    track_id = f"{clean_radar}_TRK_{num_suffix}".replace(" ", "_")
+    return source_target_id, track_id, display_id
+
+
+def polar_to_geodesic(lat0: float, lon0: float, range_m: float, bearing_deg: float) -> tuple[float, float]:
+    """
+    Computes geodesic destination point given radar origin (lat0, lon0),
+    range in meters, and bearing in degrees clockwise from North.
+    Uses spherical Earth model (WGS-84 mean radius R = 6,371,000 m).
+    """
+    if range_m <= 0:
+        return round(lat0, 6), round(lon0, 6)
+    R = 6371000.0
+    d_div_r = range_m / R
+    bearing_rad = math.radians(bearing_deg % 360.0)
+    lat0_rad = math.radians(lat0)
+    lon0_rad = math.radians(lon0)
+
+    lat_rad = math.asin(
+        math.sin(lat0_rad) * math.cos(d_div_r) +
+        math.cos(lat0_rad) * math.sin(d_div_r) * math.cos(bearing_rad)
+    )
+    lon_rad = lon0_rad + math.atan2(
+        math.sin(bearing_rad) * math.sin(d_div_r) * math.cos(lat0_rad),
+        math.cos(d_div_r) - math.sin(lat0_rad) * math.sin(lat_rad)
+    )
+    lat = math.degrees(lat_rad)
+    lon = (math.degrees(lon_rad) + 540.0) % 360.0 - 180.0
+    return round(lat, 6), round(lon, 6)
+
+
 class RadarNormalizer:
     """Calculates geographic projections and track normalization relative to a Radar Asset."""
     def __init__(
         self,
-        asset_id: str,
-        asset_name: str,
-        asset_lat: float,
-        asset_lon: float,
-        tcp_port: int,
+        asset_id: str = "RADAR",
+        asset_name: str = "Radar",
+        asset_lat: Optional[float] = None,
+        asset_lon: Optional[float] = None,
+        tcp_port: int = 5001,
         height_m: float = 10.0,
         circle_range_km: float = 50.0,
+        has_valid_coords: Optional[bool] = None,
     ):
         self.asset_id = asset_id
         self.asset_name = asset_name
@@ -209,6 +298,10 @@ class RadarNormalizer:
         self.tcp_port = tcp_port
         self.height_m = height_m
         self.circle_range_km = circle_range_km
+        if has_valid_coords is not None:
+            self.has_valid_coords = has_valid_coords
+        else:
+            self.has_valid_coords = validate_coordinates(asset_lat, asset_lon)
 
     def normalize(self, frame: dict[str, Any]) -> list[dict[str, Any]]:
         raw_targets = frame.get("targets") or frame.get("tracks") or []
@@ -226,15 +319,18 @@ class RadarNormalizer:
         for t in raw_targets:
             if not isinstance(t, dict):
                 continue
-            tid = t.get("target_id") or t.get("id") or t.get("track_id")
+            tid = t.get("target_id") if t.get("target_id") is not None else (t.get("id") if t.get("id") is not None else t.get("track_id"))
             if tid is None:
                 continue
+
+            source_target_id, track_id, display_id = format_target_identity(tid, self.asset_name, self.asset_id)
 
             pos_x = float(t.get("position_x_m") or t.get("position_x") or 0.0)
             pos_y = float(t.get("position_y_m") or t.get("position_y") or 0.0)
             vel = float(t.get("velocity_mps") or (float(t.get("speed_kmh", 0.0)) / 3.6) or t.get("speed") or 0.0)
             hdg = float(t.get("heading_deg") or t.get("heading") or t.get("azimuth_deg") or t.get("bearing") or 0.0) % 360.0
             angle = float(t.get("azimuth_deg") or t.get("bearing_deg") or t.get("bearing") or t.get("angle_deg") or t.get("doa") or hdg) % 360.0
+            # Target range/distance calculations
             rng = float(t.get("range_m") or t.get("distance_m") or (float(t.get("range_km", 0.0)) * 1000.0) or math.sqrt(pos_x**2 + pos_y**2))
 
             if pos_x == 0.0 and pos_y == 0.0 and rng > 0:
@@ -243,31 +339,93 @@ class RadarNormalizer:
                 pos_y = rng * math.cos(rad)
 
             # Geographic projection or explicit coordinates
-            if t.get("lat") is not None and t.get("lon") is not None:
-                lat = float(t["lat"])
-                lon = float(t["lon"])
-                if rng <= 0:
+            explicit_lat = t.get("lat")
+            explicit_lon = t.get("lon")
+            has_explicit_coords = (
+                explicit_lat is not None and explicit_lon is not None and
+                validate_coordinates(explicit_lat, explicit_lon)
+            )
+
+            if (explicit_lat is not None or explicit_lon is not None) and not has_explicit_coords:
+                print(f"[TARGET_VALIDATION_ERROR] target_id={display_id} field=explicit_coordinates reason=INVALID_COORDINATES lat={explicit_lat} lon={explicit_lon}")
+                continue
+
+            if has_explicit_coords:
+                lat = round(float(explicit_lat), 6)
+                lon = round(float(explicit_lon), 6)
+                if self.has_valid_coords and base_lat is not None and base_lon is not None:
                     d_lat = (lat - base_lat) * M_PER_DEG_LAT
                     d_lon = (lon - base_lon) * (M_PER_DEG_LAT * math.cos(math.radians(base_lat)))
-                    rng = math.sqrt(d_lat**2 + d_lon**2)
+                    if rng <= 0:
+                        rng = math.sqrt(d_lat**2 + d_lon**2)
+            elif not self.has_valid_coords or base_lat is None or base_lon is None:
+                # Radar origin missing or invalid: do NOT fabricate Delhi or any coordinates!
+                print(f"[RADAR_CONFIG_WARNING] radar_id={self.asset_id} radar_name={self.asset_name} missing valid coordinates. Polar target {display_id} rejected to avoid fabricating location.")
+                continue
+            elif rng > 0:
+                # Primary: Geodesic calculation from radar origin using range + azimuth
+                lat, lon = polar_to_geodesic(base_lat, base_lon, rng, angle)
             else:
-                lat = round(base_lat + (pos_y / M_PER_DEG_LAT), 6)
-                lon = round(base_lon + (pos_x / (M_PER_DEG_LAT * math.cos(math.radians(lat)))), 6)
+                lat, lon = round(base_lat, 6), round(base_lon, 6)
+
+            # Coordinate system validation
+            if not validate_coordinates(lat, lon):
+                print(f"[TARGET_VALIDATION_ERROR] target_id={display_id} field=coordinates reason=INVALID_COORDINATES lat={lat} lon={lon}")
+                continue
+
+            target_dist_km = round(rng / 1000.0, 3)
+            print(f"[TARGET GEO] radar_id={self.asset_id} radar_name={self.asset_name} target_id={display_id} radar_lat={base_lat} radar_lon={base_lon} range_km={target_dist_km} azimuth_deg={angle} target_lat={lat} target_lon={lon}")
 
             sig = float(t.get("signal_strength") or t.get("signal_dbm") or -75.0)
             elev = float(t.get("elevation_deg") or t.get("elevation") or 0.0)
-            drone_type = str(t.get("classification") or t.get("drone_type") or "UNKNOWN")
-            status_val = str(t.get("status") or "TRACKED")
+            
+            raw_cls = str(t.get("classification") or t.get("drone_type") or t.get("class") or t.get("target_type") or "").strip().upper()
+            if not raw_cls or raw_cls in ("UNKNOWN", "NONE", "NULL", ""):
+                drone_type = "UNKNOWN"
+            elif any(d in raw_cls for d in ("DRONE", "QUADCOPTER", "OCTOCOPTER", "HEXACOPTER", "DJI", "MAVIC", "UAV")):
+                drone_type = "DRONE"
+            elif any(a in raw_cls for a in ("AIRCRAFT", "AIRPLANE", "PLANE", "HELICOPTER", "JET")):
+                drone_type = "AIRCRAFT"
+            elif any(v in raw_cls for v in ("VEHICLE", "CAR", "TRUCK", "AUTO")):
+                drone_type = "VEHICLE"
+            elif any(p in raw_cls for p in ("PERSON", "HUMAN", "PEDESTRIAN")):
+                drone_type = "PERSON"
+            else:
+                drone_type = raw_cls
+
+            # Strict range validation against authoritative circle_range_km
+            target_dist_km = round(rng / 1000.0, 3)
+            is_out_of_range = (rng > max_dist_m) or (rng < 0.0)
+
+            status_val = str(t.get("status") or "TRACKING").upper()
+            if is_out_of_range:
+                status_val = "OUT_OF_RANGE"
+            elif status_val in ("TRACKED", "TRACKING"):
+                status_val = "TRACKING"
+            elif status_val in ("DETECTED", "NEW"):
+                status_val = "DETECTED"
+            elif status_val == "STALE":
+                status_val = "STALE"
+            elif status_val == "LOST":
+                status_val = "LOST"
+            else:
+                status_val = "TRACKING"
+
             ts_str = str(t.get("timestamp_utc") or t.get("timestamp") or datetime.now(timezone.utc).isoformat())
+            conf = float(t.get("confidence") if t.get("confidence") is not None else 0.85)
 
             enriched = {
-                "track_id": f"{self.asset_name}_{tid}".replace(" ", "_"),
-                "raw_track_id": str(tid),
-                "target_id": tid,
+                "id": track_id,
+                "track_id": track_id,
+                "display_id": display_id,
+                "source_target_id": source_target_id,
+                "raw_track_id": source_target_id,
+                "target_id": display_id,
                 "asset_id": self.asset_id,
                 "asset_name": self.asset_name,
                 "tcp_port": self.tcp_port,
-                "radar_id": self.asset_name,
+                "radar_id": self.asset_id,
+                "radar_name": self.asset_name,
                 "position_x": pos_x,
                 "position_y": pos_y,
                 "position_x_m": pos_x,
@@ -287,11 +445,18 @@ class RadarNormalizer:
                 "angle_deg": round(angle, 1),
                 "distance_m": round(rng, 1),
                 "range_m": round(rng, 1),
-                "range_km": round(rng / 1000.0, 2),
+                "distance_km": target_dist_km,
+                "range_km": target_dist_km,
+                "raw_distance_km": target_dist_km,
+                "raw_distance_m": round(rng, 1),
+                "max_detection_range_km": self.circle_range_km,
+                "circle_range_km": self.circle_range_km,
+                "out_of_range": is_out_of_range,
                 "signal_strength": sig,
                 "signal_dbm": sig,
                 "drone_type": drone_type,
                 "classification": drone_type,
+                "confidence": conf,
                 "status": status_val,
                 "threat_level": str(t.get("threat_level") or t.get("threat") or "UNKNOWN"),
                 "timestamp": ts_str,
@@ -304,7 +469,7 @@ class RadarNormalizer:
 
     def normalize_frame(self, frame: dict[str, Any], radar_id: Optional[str] = None) -> list[RadarTarget]:
         enriched = self.normalize(frame)
-        rid = radar_id or self.asset_id
+        rid = radar_id or self.asset_name or self.asset_id
         targets: list[RadarTarget] = []
         for e in enriched:
             rt = RadarTarget(
@@ -361,6 +526,8 @@ class RadarConnectionInstance:
         self._stop_event = asyncio.Event()
         self._ready_event = asyncio.Event()
         self._msg_times: list[float] = []
+        self._track_states: dict[str, dict[str, Any]] = {}
+        self._alert_cooldowns: dict[str, float] = {}
 
     async def start(self) -> None:
         self._stop_event.clear()
@@ -614,25 +781,230 @@ class RadarConnectionInstance:
         self._msg_times.append(now)
         cutoff = now - 5.0
         self._msg_times = [t for t in self._msg_times if t > cutoff]
-        self.status.message_rate_hz = round(len(self._msg_times) / 5.0, 1)
-
+        print(f"[RADAR_RX] radar_id={self.config.asset_id} bytes={len(raw_line)}")
         enriched_targets = self.normalizer.normalize(payload)
         self.status.target_count = len(enriched_targets)
         self.status.targets_received += len(enriched_targets)
+        print(f"[RADAR_PARSE] radar_id={self.config.asset_id} targets={len(enriched_targets)}")
+
+        self._sequence_counter = getattr(self, "_sequence_counter", 0) + 1
+        seq = self._sequence_counter
 
         for enriched in enriched_targets:
+            track_id = str(enriched["track_id"])
+            source_id = str(enriched["source_target_id"])
+            display_id = str(enriched["display_id"])
+
+            is_new = track_id not in self._track_states
+            action = "CREATE" if is_new else "UPDATE"
+
+            if is_new:
+                enriched["first_seen"] = now_iso
+                enriched["update_count"] = 1
+            else:
+                prev = self._track_states[track_id]
+                enriched["first_seen"] = prev.get("first_seen", now_iso)
+                enriched["update_count"] = prev.get("update_count", 0) + 1
+
+            enriched["last_seen"] = now_iso
+            enriched["last_seen_monotonic"] = now
+            enriched["sequence"] = seq
+            enriched["source_type"] = "SIMULATION" if (
+                "SIM_" in track_id or
+                payload.get("source") == "simulator" or
+                payload.get("source_type") == "SIMULATION"
+            ) else "LIVE"
+            enriched["simulation_session_id"] = payload.get("simulation_session_id")
+            self._track_states[track_id] = enriched
+
+            print(f"[TARGET_NORMALIZED] track_id={track_id} display_id={display_id} radar_id={self.config.asset_id} source_type={enriched['source_type']}")
+            print(f"[TARGET_STATE] action={action} track_id={track_id}")
+
+            # Authoritative radar_target_update event
+            tgt_update_event = {
+                "event": "radar_target_update",
+                "type": "radar_target_update",
+                "timestamp": now_iso,
+                "sequence": seq,
+                "radar_id": self.config.asset_id,
+                "radar_name": self.config.asset_name,
+                "asset_id": self.config.asset_id,
+                "asset_name": self.config.asset_name,
+                "source_type": enriched["source_type"],
+                "simulation_session_id": enriched["simulation_session_id"],
+                "target": {
+                    "id": track_id,
+                    "track_id": track_id,
+                    "display_id": display_id,
+                    "source_target_id": source_id,
+                    "target_id": display_id,
+                    "raw_id": display_id,
+                    "radar_id": self.config.asset_id,
+                    "radar_name": self.config.asset_name,
+                    "source_type": enriched["source_type"],
+                    "simulation_session_id": enriched["simulation_session_id"],
+                    "range_km": enriched["range_km"],
+                    "distance_km": enriched["distance_km"],
+                    "raw_distance_km": enriched["raw_distance_km"],
+                    "distance_m": enriched["distance_m"],
+                    "range_m": enriched["range_m"],
+                    "max_detection_range_km": self.config.circle_range_km,
+                    "circle_range_km": self.config.circle_range_km,
+                    "out_of_range": enriched.get("out_of_range", False),
+                    "azimuth_deg": enriched["azimuth_deg"],
+                    "elevation_deg": enriched.get("elevation_deg", 0.0),
+                    "speed_mps": enriched["velocity_mps"],
+                    "speed_kmh": enriched["speed_kmh"],
+                    "heading_deg": enriched["heading_deg"],
+                    "rcs": enriched.get("rcs"),
+                    "signal_strength": enriched["signal_strength"],
+                    "classification": enriched["classification"],
+                    "confidence": enriched.get("confidence", 0.85),
+                    "status": enriched["status"],
+                    "lat": enriched["lat"],
+                    "lon": enriched["lon"],
+                    "altitude": enriched["altitude"],
+                    "first_seen": enriched["first_seen"],
+                    "last_seen": enriched["last_seen"],
+                },
+            }
+            def _safe_create_task(coro):
+                try:
+                    loop = asyncio.get_running_loop()
+                    return loop.create_task(coro)
+                except RuntimeError:
+                    return None
+
+            _safe_create_task(ws_manager.broadcast(tgt_update_event))
+
+            # Alert Engine Evaluation — only evaluate active in-range detections
+            if enriched.get("out_of_range") or enriched.get("status") == "OUT_OF_RANGE":
+                continue
+
+            cls = enriched["classification"]
+            alert_type = None
+            severity = "LOW"
+            msg_text = ""
+
+            if cls == "DRONE":
+                alert_type = "DRONE_DETECTED"
+                severity = "HIGH"
+                msg_text = f"Drone detected by {self.config.asset_name}"
+            elif cls == "UNKNOWN":
+                alert_type = "UNKNOWN_TARGET_DETECTED"
+                severity = "MEDIUM"
+                msg_text = f"Unknown target detected by {self.config.asset_name}"
+            elif enriched.get("speed_kmh", 0) > 120 or enriched.get("velocity_mps", 0) > 33.3:
+                alert_type = "HIGH_SPEED_TARGET"
+                severity = "HIGH"
+                msg_text = f"High-speed target detected by {self.config.asset_name}"
+            elif enriched.get("distance_m", 99999) < 1500:
+                alert_type = "PROXIMITY_ALERT"
+                severity = "CRITICAL"
+                msg_text = f"Target close proximity to {self.config.asset_name}"
+
+            if alert_type:
+                cooldown_key = f"{self.config.asset_id}:{track_id}:{alert_type}"
+                last_fired = self._alert_cooldowns.get(cooldown_key, 0.0)
+                if now - last_fired >= 30.0:
+                    self._alert_cooldowns[cooldown_key] = now
+                    alert_id = f"ALT-{uuid.uuid4().hex[:6].upper()}"
+                    alert_event = {
+                        "event": "radar_alert",
+                        "type": "radar_alert",
+                        "alert_id": alert_id,
+                        "timestamp": now_iso,
+                        "severity": severity,
+                        "alert_type": alert_type,
+                        "radar_id": self.config.asset_id,
+                        "radar_name": self.config.asset_name,
+                        "target_id": display_id,
+                        "target_track_id": track_id,
+                        "track_id": track_id,
+                        "source_type": enriched["source_type"],
+                        "simulation_session_id": enriched["simulation_session_id"],
+                        "message": msg_text,
+                        "acknowledged": False,
+                        "data": {
+                            "track_id": track_id,
+                            "display_id": display_id,
+                            "range_km": enriched["range_km"],
+                            "classification": enriched["classification"],
+                            "speed_kmh": enriched["speed_kmh"],
+                            "azimuth_deg": enriched["azimuth_deg"],
+                        },
+                    }
+                    print(f"[ALERT] type={alert_type} target_id={display_id}")
+                    buffer_event(alert_event)
+                    _safe_create_task(ws_manager.broadcast(alert_event))
+
             try:
                 buffer_simulator_track(enriched)
             except Exception:
                 pass
 
-        asyncio.create_task(self._broadcast_targets(enriched_targets))
+        _safe_create_task(self._broadcast_targets(enriched_targets))
+
+    def clear_tracks(self, source_type: Optional[str] = None, session_id: Optional[str] = None) -> int:
+        """Clear tracks matching criteria or all tracks if source_type is None."""
+        to_del = []
+        for tid, t in self._track_states.items():
+            t_src = t.get("source_type", "LIVE")
+            t_sid = t.get("simulation_session_id")
+            if source_type and t_src != source_type:
+                continue
+            if session_id and t_sid and t_sid != session_id:
+                continue
+            to_del.append(tid)
+
+        for tid in to_del:
+            self._track_states.pop(tid, None)
+
+        self.status.target_count = len(self._track_states)
+        print(f"[RADAR_TRACKS_CLEARED] radar_id={self.config.asset_id} cleared={len(to_del)} remaining={self.status.target_count}")
+
+        # Broadcast update with current targets
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(self._broadcast_targets(list(self._track_states.values())))
+        except RuntimeError:
+            pass
+
+        return len(to_del)
 
     async def _watchdog_loop(self) -> None:
-        """Periodic watchdog for stale data detection and health monitoring."""
+        """Periodic watchdog for stale data detection, target TTL cleanup, and health monitoring."""
         while not self._stop_event.is_set():
             try:
-                await asyncio.sleep(3.0)
+                await asyncio.sleep(2.0)
+                now_mono = time.time()
+                now_iso = datetime.now(timezone.utc).isoformat()
+
+                # 1. Evaluate target TTL in _track_states
+                stale_threshold = 10.0
+                purge_threshold = 20.0
+                to_purge = []
+                has_changed = False
+
+                for tid, t in list(self._track_states.items()):
+                    last_seen = t.get("last_seen_monotonic", 0.0)
+                    age = now_mono - last_seen
+                    if age > purge_threshold or self.status.connection_status in ("DISCONNECTED", "ERROR"):
+                        to_purge.append(tid)
+                        has_changed = True
+                    elif age > stale_threshold and t.get("status") in ("TRACKING", "DETECTED"):
+                        t["status"] = "STALE"
+                        has_changed = True
+
+                for tid in to_purge:
+                    self._track_states.pop(tid, None)
+                    print(f"[TARGET_PURGE] radar_id={self.config.asset_id} track_id={tid} reason=TTL_EXPIRED")
+
+                if has_changed:
+                    self.status.target_count = len(self._track_states)
+                    await self._broadcast_targets(list(self._track_states.values()))
+
+                # 2. Connection stale detection
                 if self.status.connection_status == "CONNECTED" and self.status.last_message_at:
                     try:
                         last_dt = datetime.fromisoformat(self.status.last_message_at)
@@ -707,7 +1079,7 @@ class RadarConnectionInstance:
             "status": self.status.connection_status,
             "connection_status": self.status.connection_status,
             "health_status": self.status.health_status,
-            "timestamp": self.status.last_message_at,
+            "timestamp": self.status.last_message_at or datetime.now(timezone.utc).isoformat(),
             "message_rate_hz": self.status.message_rate_hz,
             "target_count": len(targets),
             "targets": targets,
@@ -791,6 +1163,16 @@ class RadarTcpListenerManager:
         for c in conns:
             await c.stop()
         print("[RADAR TCP MANAGER] All radar TCP connections stopped cleanly.")
+
+    def clear_all_tracks(self, source_type: Optional[str] = None, session_id: Optional[str] = None) -> int:
+        """Authoritatively clears tracks from all active radar connections."""
+        total_cleared = 0
+        all_insts = list(self._connections.values())
+        for inst in all_insts:
+            total_cleared += inst.clear_tracks(source_type=source_type, session_id=session_id)
+
+        print(f"[RADAR_TCP_MANAGER] Total tracks cleared: {total_cleared} (source_type={source_type})")
+        return total_cleared
 
     async def start_connection(self, asset: RadarAssetConfig | Asset | Any) -> None:
         """Start or replace TCP connection for a Radar Asset."""
@@ -894,21 +1276,144 @@ class RadarTcpListenerManager:
             "radars": radars_health,
         }
 
-    @staticmethod
-    def _asset_to_config(asset: Any) -> RadarAssetConfig:
-        from geoalchemy2.shape import to_shape
-        lat = 28.6139
-        lon = 77.2090
+    async def get_overview_snapshot(self) -> dict[str, Any]:
+        """
+        Returns an authoritative, production-grade snapshot of all configured radars,
+        active tracked targets, recent alerts, and system health.
+        Used by the frontend on initial page load (REST snapshot + WebSocket streaming architecture).
+        """
+        from app.core.mode_manager import get_mode
+        from app.services.radar.radar_repository import radar_repository
+
+        # 1. Radars from database & active listeners
+        radars_list: list[dict[str, Any]] = []
         try:
-            if hasattr(asset, "location") and asset.location is not None:
-                pt = to_shape(asset.location)
-                lat = float(pt.y)
-                lon = float(pt.x)
-            elif hasattr(asset, "latitude") and asset.latitude is not None:
-                lat = float(asset.latitude)
-                lon = float(asset.longitude)
+            async with AsyncSessionLocal() as session:
+                query = select(Asset).where(
+                    func.upper(Asset.type) == "RADAR",
+                    Asset.status != "DELETED",
+                ).order_by(Asset.name)
+                res = await session.execute(query)
+                assets = res.scalars().all()
+
+                for a in assets:
+                    cfg = self._asset_to_config(a)
+                    inst = self._connections.get(str(cfg.asset_id)) or self._listeners.get(cfg.tcp_port)
+                    conn_status = inst.status.connection_status if inst else (a.connection_status or "DISCONNECTED")
+                    health_status = inst.status.health_status if inst else (a.health_status or "HEALTHY")
+                    last_seen = inst.status.last_seen_at if inst else (a.last_seen_at.isoformat() if a.last_seen_at else None)
+
+                    radars_list.append({
+                        "id": str(a.id),
+                        "asset_id": str(a.id),
+                        "name": str(a.name).strip() if (getattr(a, "name", None) and str(a.name).strip()) else "Unnamed Radar",
+                        "status": "LIVE" if conn_status in ("CONNECTED", "RECEIVING") else (a.status or "STANDBY"),
+                        "connection_status": conn_status,
+                        "health_status": health_status,
+                        "tcp_port": a.tcp_port or cfg.tcp_port,
+                        "ip_address": a.ip_address or cfg.ip_address,
+                        "latitude": cfg.latitude,
+                        "longitude": cfg.longitude,
+                        "circle_range_km": cfg.circle_range_km,
+                        "range_m": cfg.range_m,
+                        "bearing_deg": cfg.bearing_deg,
+                        "fov_deg": cfg.fov_deg,
+                        "height_m": cfg.height_m,
+                        "last_seen_at": last_seen,
+                    })
+        except Exception as exc:
+            print(f"[RADAR_API] Error fetching radar assets for overview: {exc}")
+
+        # Fallback to in-memory active connection instances if DB returned no radars
+        if not radars_list:
+            for aid, inst in self._connections.items():
+                radars_list.append({
+                    "id": str(inst.config.asset_id),
+                    "asset_id": str(inst.config.asset_id),
+                    "name": str(inst.config.asset_name).strip() if (getattr(inst.config, "asset_name", None) and str(inst.config.asset_name).strip()) else "Unnamed Radar",
+                    "status": "LIVE" if inst.status.connection_status in ("CONNECTED", "RECEIVING") else "STANDBY",
+                    "connection_status": inst.status.connection_status,
+                    "health_status": inst.status.health_status,
+                    "tcp_port": inst.config.tcp_port,
+                    "ip_address": inst.config.ip_address,
+                    "latitude": inst.config.latitude,
+                    "longitude": inst.config.longitude,
+                    "circle_range_km": inst.config.circle_range_km,
+                    "range_m": inst.config.range_m,
+                    "bearing_deg": inst.config.bearing_deg,
+                    "fov_deg": inst.config.fov_deg,
+                    "height_m": inst.config.height_m,
+                    "last_seen_at": inst.status.last_seen_at,
+                })
+
+        # 2. In-memory active targets by radar (only from active, connected radars within TTL)
+        targets_by_radar: dict[str, list[dict[str, Any]]] = {}
+        now_mono = time.time()
+
+        for r in radars_list:
+            rname = r["name"]
+            aid = r["id"]
+            targets_by_radar[rname] = []
+            targets_by_radar[aid] = []
+
+        for aid, inst in self._connections.items():
+            rname = inst.config.asset_name
+            if inst.status.connection_status in ("CONNECTED", "RECEIVING"):
+                active_tgts = [
+                    t for t in inst._track_states.values()
+                    if (now_mono - t.get("last_seen_monotonic", 0.0)) <= 15.0
+                ]
+                targets_by_radar[rname] = active_tgts
+                targets_by_radar[aid] = active_tgts
+
+        # If all in-memory are empty, query DB buckets (filtered to 15s)
+        has_any_in_memory = any(len(v) > 0 for v in targets_by_radar.values())
+        if not has_any_in_memory:
+            try:
+                db_buckets = await radar_repository.fetch_multi_radar_buckets(stale_seconds=15)
+                for k, v in db_buckets.items():
+                    targets_by_radar[k] = v
+            except Exception:
+                pass
+
+        # 3. Recent alerts from repository
+        alerts_list: list[dict[str, Any]] = []
+        try:
+            alerts_list = await radar_repository.fetch_recent_events(limit=30)
         except Exception:
             pass
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        active_count = sum(1 for r in radars_list if r["connection_status"] in ("CONNECTED", "RECEIVING"))
+
+        return {
+            "success": True,
+            "radars": radars_list,
+            "targets": targets_by_radar,
+            "alerts": alerts_list,
+            "system": {
+                "status": "operational",
+                "mode": get_mode(),
+                "total_radars": len(radars_list),
+                "connected_radars": active_count,
+                "timestamp": now_iso,
+            },
+            "timestamp": now_iso,
+            "sequence": getattr(self, "_global_sequence", 1),
+        }
+
+    @classmethod
+    def _asset_to_config(cls, asset: Any) -> RadarAssetConfig:
+        lat, lon = extract_lat_lon(asset)
+        asset_id = str(getattr(asset, "id", None) or getattr(asset, "asset_id", "RADAR"))
+        asset_name = str(getattr(asset, "name", None) or getattr(asset, "asset_name", "")).strip() or "Unnamed Radar"
+
+        if lat is None or lon is None:
+            logger.warning(
+                "[RADAR_CONFIG_WARNING] radar_id=%s asset_name=%s has missing or invalid coordinates. No fallback coordinates will be fabricated.",
+                asset_id, asset_name,
+            )
+            print(f"[RADAR_CONFIG_WARNING] radar_id={asset_id} asset_name={asset_name} missing or invalid coordinates. No fallback coordinates fabricated.")
 
         circle_km = float(getattr(asset, "circle_range_km", 0.0) or 0.0)
         rng_m = float(getattr(asset, "range_m", 0.0) or 0.0)
@@ -923,8 +1428,8 @@ class RadarTcpListenerManager:
         ip_addr = str(getattr(asset, "ip_address", "127.0.0.1") or "127.0.0.1")
 
         return RadarAssetConfig(
-            asset_id=str(asset.id),
-            asset_name=str(asset.name or "Radar"),
+            asset_id=asset_id,
+            asset_name=asset_name,
             ip_address=ip_addr,
             tcp_port=int(asset.tcp_port) if getattr(asset, "tcp_port", None) is not None else 5001,
             latitude=lat,

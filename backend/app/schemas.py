@@ -1,8 +1,7 @@
 import ipaddress
 import uuid
-from typing import Any
-from typing import Literal
-from datetime import datetime
+from typing import Any, Literal
+from datetime import datetime, timezone
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
@@ -1729,3 +1728,76 @@ class FilterOptionsResponse(BaseModel):
     bands: list[str]
     signal_types: list[str]
     receivers: list[dict[str, Any]]
+
+
+# ============================================================
+# RADAR TARGET & TRACK IDENTITY SCHEMAS
+# ============================================================
+
+class TargetCreate(BaseModel):
+    track_id: str
+    display_id: str
+    radar_id: str
+    source_target_id: str | None = None
+    range_km: float = Field(ge=0)
+    bearing_deg: float = Field(ge=0, lt=360)
+    elevation_deg: float = Field(default=0.0)
+    lat: float = Field(default=0.0, ge=-90, le=90)
+    lon: float = Field(default=0.0, ge=-180, le=180)
+    altitude_m: float = Field(default=0.0, ge=0)
+    speed_kmh: float = Field(default=0.0, ge=0)
+    heading_deg: float = Field(default=0.0, ge=0, lt=360)
+    classification: str = Field(default="UNKNOWN")
+    threat_level: str = Field(default="LOW")
+    status: str = Field(default="TRACKING")
+    out_of_range: bool = Field(default=False)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class TargetUpdate(BaseModel):
+    range_km: float | None = Field(default=None, ge=0)
+    bearing_deg: float | None = Field(default=None, ge=0, lt=360)
+    elevation_deg: float | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    altitude_m: float | None = Field(default=None, ge=0)
+    speed_kmh: float | None = Field(default=None, ge=0)
+    heading_deg: float | None = Field(default=None, ge=0, lt=360)
+    classification: str | None = None
+    threat_level: str | None = None
+    status: str | None = None
+    out_of_range: bool | None = None
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class TargetResponse(BaseModel):
+    track_id: str
+    display_id: str
+    radar_id: str
+    radar_name: str | None = None
+    source_target_id: str | None = None
+    range_km: float
+    bearing_deg: float
+    elevation_deg: float = 0.0
+    lat: float
+    lon: float
+    altitude_m: float = 0.0
+    speed_kmh: float = 0.0
+    heading_deg: float = 0.0
+    classification: str = "UNKNOWN"
+    threat_level: str = "LOW"
+    status: str = "TRACKING"
+    out_of_range: bool = False
+    first_seen: datetime | str
+    last_seen: datetime | str
+
+
+class TargetEvent(BaseModel):
+    event: str = "radar_target_update"
+    type: str = "radar_target_update"
+    timestamp: str
+    sequence: int | None = None
+    radar_id: str
+    radar_name: str | None = None
+    target: dict[str, Any]
+

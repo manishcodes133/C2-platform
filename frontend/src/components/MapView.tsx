@@ -5696,46 +5696,70 @@ if (
 
         {/* ── RADAR TRACKS (live drone positions from multi-radar) ── */}
         {(() => {
-          const radarAssets = visibleAssets.filter(
-            a => (a.type ?? "").toUpperCase() === "RADAR" &&
-              Number.isFinite(a.latitude) &&
-              Number.isFinite(a.longitude) &&
-              (a.range_m ?? 0) > 0
-          );
-
-          const nowTs = Date.now();
-
           return radarTracks
-            .filter(t => {
-              if (!Number.isFinite(t.lat) || !Number.isFinite(t.lon) || t.lat === 0 || t.lon === 0) return false;
-              if (radarAssets.length === 0) return false;
-              return radarAssets.some(radar => {
-                const dx = (t.lon - radar.longitude) * 111320 * Math.cos(radar.latitude * Math.PI / 180);
-                const dy = (t.lat - radar.latitude) * 111320;
-                const dist = Math.sqrt(dx * dx + dy * dy);
-                return dist <= (radar.range_m ?? 0);
-              });
+            .filter((t) => {
+              if (!t) return false;
+              if (!Number.isFinite(t.lat) || !Number.isFinite(t.lon)) {
+                console.warn(`[TARGET_MAP_SKIP] target_id=${(t as any).displayId || (t as any).raw_id || t.id} reason=NON_FINITE_COORDS lat=${t.lat} lon=${t.lon}`);
+                return false;
+              }
+              if (t.lat === 0 && t.lon === 0) {
+                console.warn(`[TARGET_MAP_SKIP] target_id=${(t as any).displayId || (t as any).raw_id || t.id} reason=ZERO_COORDINATES`);
+                return false;
+              }
+              if (t.lat < -90 || t.lat > 90 || t.lon < -180 || t.lon > 180) {
+                console.warn(`[TARGET_MAP_SKIP] target_id=${(t as any).displayId || (t as any).raw_id || t.id} reason=OUT_OF_BOUNDS_COORDINATES lat=${t.lat} lon=${t.lon}`);
+                return false;
+              }
+              if (t.status === "OUT_OF_RANGE") {
+                console.log(`[TARGET_MAP_SKIP] target_id=${(t as any).displayId || (t as any).raw_id || t.id} reason=OUT_OF_RANGE`);
+                return false;
+              }
+              const displayId = (t as any).displayId || (t as any).raw_id || t.id;
+              const rangeVal = t.distance !== undefined ? t.distance : (t as any).range_km;
+              console.log(`[TARGET_MAP_RENDER] target_id=${displayId} lat=${t.lat} lon=${t.lon} range=${rangeVal}km status=${t.status || "TRACKING"}`);
+              return true;
             })
             .map((track) => {
               const threat = (track.threatLevel ?? "LOW").toUpperCase();
               const radarId = (track as any).radarId ?? "RADAR_1";
+              const radarName = (track as any).radarName ?? radarId;
+              const displayId = (track as any).displayId || (track as any).raw_id || track.id;
               const color =
                 threat === "CRITICAL" ? "#ef4444"
                   : threat === "HIGH" ? "#f97316"
                     : threat === "MEDIUM" ? "#eab308"
                       : RADAR_COLORS[radarId] ?? "#00e5ff";
 
+              const rangeDisplay = track.distance !== undefined
+                ? `${Number(track.distance).toFixed(2)} km`
+                : (track as any).range_km !== undefined
+                  ? `${Number((track as any).range_km).toFixed(2)} km`
+                  : (track as any).distance_m !== undefined
+                    ? `${(Number((track as any).distance_m) / 1000).toFixed(2)} km`
+                    : "N/A";
+
+              const bearingDisplay = track.doa !== undefined
+                ? `${Number(track.doa).toFixed(1)}°`
+                : (track as any).azimuth_deg !== undefined
+                  ? `${Number((track as any).azimuth_deg).toFixed(1)}°`
+                  : track.heading !== undefined
+                    ? `${Number(track.heading).toFixed(1)}°`
+                    : "0.0°";
+
+              const classificationDisplay = typeof track.classification === "object"
+                ? (track.classification?.signalType ?? "DRONE")
+                : String(track.classification ?? (track as any).drone_type ?? "DRONE");
+
               // Heading line endpoint
-              const headingRad = ((track.heading ?? 0) - 90) * Math.PI / 180;
+              const headingRad = (((track.heading ?? (track as any).azimuth_deg ?? track.doa ?? 0) - 90) * Math.PI) / 180;
               const lineEnd: [number, number] = [
                 track.lat + Math.cos(headingRad) * 0.0001,
                 track.lon + Math.sin(headingRad) * 0.0001,
               ];
 
-              // Trail — sirf duration window ke andar wale points
+              // Trail — duration window
               const rawPath = (track.path as unknown as [number, number, number][]) ?? [];
-              console.log("[MAPVIEW TRAIL]", track.id, "path:", rawPath.length, "sample:", rawPath[0]);
-
               const nowCheck = Date.now();
               const trailPositions: [number, number][] = radarTrailDurationMs === 0
                 ? []
@@ -5745,11 +5769,9 @@ if (
                     return age >= 0 && age <= radarTrailDurationMs;
                   })
                   .map(([lat, lon]) => [lat, lon] as [number, number]);
-              console.log("[FILTER]", track.id, "total:", rawPath.length, "filtered:", trailPositions.length, "duration:", radarTrailDurationMs, "oldest age:", rawPath.length ? nowCheck - rawPath[0][2] : "N/A");
 
               return (
                 <Fragment key={`radar-track-${track.id}`}>
-
                   <Marker
                     position={[track.lat, track.lon]}
                     icon={L.divIcon({
@@ -5778,24 +5800,28 @@ if (
                   >
                     <Popup>
                       <div style={{
-                        minWidth: 180,
+                        minWidth: 190,
                         color: "#f8fafc",
                         background: "rgba(15,23,42,0.96)",
                         padding: "10px 12px",
                         borderRadius: 8,
                         border: `1px solid ${color}55`,
+                        fontFamily: "'Inter', sans-serif",
                       }}>
-                        <div style={{ fontWeight: 700, color, marginBottom: 6, fontSize: 13 }}>
-                          {track.id}
+                        <div style={{ fontWeight: 800, color, marginBottom: 6, fontSize: 13, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <span>{displayId}</span>
+                          <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: `${color}25`, color }}>{track.status ?? "TRACKING"}</span>
                         </div>
-                        <div style={{ fontSize: 11 }}>Radar: {radarId}</div>
-                        <div style={{ fontSize: 11 }}>Type: {track.classification?.signalType ?? "DRONE"}</div>
-                        <div style={{ fontSize: 11 }}>Threat: {threat}</div>
-                        <div style={{ fontSize: 11 }}>Speed: {track.speed?.toFixed(1)} km/h</div>
-                        <div style={{ fontSize: 11 }}>Alt: {track.altitude?.toFixed(0)} m</div>
-                        <div style={{ fontSize: 11 }}>Confidence: {((track.confidence ?? 0) * 100).toFixed(0)}%</div>
-                        <div style={{ fontSize: 11 }}>Lat: {track.lat.toFixed(5)}</div>
-                        <div style={{ fontSize: 11 }}>Lon: {track.lon.toFixed(5)}</div>
+                        <div style={{ fontSize: 11, marginBottom: 2 }}><strong>Radar:</strong> {radarName}</div>
+                        <div style={{ fontSize: 11, marginBottom: 2 }}><strong>Classification:</strong> {classificationDisplay}</div>
+                        <div style={{ fontSize: 11, marginBottom: 2 }}><strong>Range:</strong> {rangeDisplay}</div>
+                        <div style={{ fontSize: 11, marginBottom: 2 }}><strong>Bearing:</strong> {bearingDisplay}</div>
+                        <div style={{ fontSize: 11, marginBottom: 2 }}><strong>Altitude:</strong> {track.altitude?.toFixed(0) ?? 0} m</div>
+                        <div style={{ fontSize: 11, marginBottom: 2 }}><strong>Speed:</strong> {track.speed?.toFixed(1) ?? 0} km/h</div>
+                        <div style={{ fontSize: 11, marginBottom: 2 }}><strong>Threat:</strong> {threat}</div>
+                        <div style={{ fontSize: 10, color: "#94a3b8", marginTop: 4, fontFamily: "'Roboto Mono', monospace" }}>
+                          {track.lat.toFixed(5)}, {track.lon.toFixed(5)}
+                        </div>
                       </div>
                     </Popup>
                   </CircleMarker>

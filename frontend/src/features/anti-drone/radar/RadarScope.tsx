@@ -14,6 +14,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { DroneTarget, RadarState } from "../useAntiDroneData";
 import { drawRadarScope, type ScopeTarget, type ScopeConfig } from "./RadarCanvas";
 import TargetList from "./TargetList";
+import { getRadarPpiTheme } from "./radarThemeTokens";
 
 const BASE_LAT = 12.9716;
 const BASE_LON = 77.5946;
@@ -78,36 +79,41 @@ export default function RadarScope({ radar, targets, lockedTarget, onLock, isDar
   const sweepRef = useRef(0);
   const lastTsRef = useRef<number | null>(null);
   const targetsRef = useRef<ScopeTarget[]>([]);
- const cfgRef = useRef<ScopeConfig>({
-  maxRangeKm: 15,
-  rings: [2, 5, 10, 15],
-  sweepDeg: 0,
-  isDark,
-  lockedId: lockedTarget,
-  showGrid: true,
-  showRings: true,
-  showTracks: true,
-  showWeather: false,
-});
+
+  const ppiTheme = useMemo(() => getRadarPpiTheme(isDark, "#00e5ff"), [isDark]);
+
+  const cfgRef = useRef<ScopeConfig>({
+    maxRangeKm: 15,
+    rings: [2, 5, 10, 15],
+    sweepDeg: 0,
+    isDark,
+    lockedId: lockedTarget,
+    showGrid: true,
+    showRings: true,
+    showTracks: true,
+    showWeather: false,
+    theme: ppiTheme,
+  });
 
   const [maxRange, setMaxRange] = useState(15);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [canvasSize, setCanvasSize] = useState({ w: 300, h: 300 });
 
   // ── Sync refs with latest props/state ────────────────────────────────────
- useEffect(() => {
-  cfgRef.current = {
-    maxRangeKm: maxRange,
-    rings: RANGE_OPTIONS.filter((r) => r <= maxRange),
-    sweepDeg: sweepRef.current,
-    isDark,
-    lockedId: selectedId ?? lockedTarget,
-    showGrid: true,
-    showRings: true,
-    showTracks: true,
-    showWeather: false,
-  };
-}, [maxRange, isDark, selectedId, lockedTarget]);
+  useEffect(() => {
+    cfgRef.current = {
+      maxRangeKm: maxRange,
+      rings: RANGE_OPTIONS.filter((r) => r <= maxRange),
+      sweepDeg: sweepRef.current,
+      isDark,
+      lockedId: selectedId ?? lockedTarget,
+      showGrid: true,
+      showRings: true,
+      showTracks: true,
+      showWeather: false,
+      theme: ppiTheme,
+    };
+  }, [maxRange, isDark, selectedId, lockedTarget, ppiTheme]);
 
   useEffect(() => {
     targetsRef.current = targets.map((t) => toScopeTarget(t, maxRange));
@@ -159,7 +165,7 @@ export default function RadarScope({ radar, targets, lockedTarget, onLock, isDar
 
       const ctx = canvas.getContext("2d");
       if (ctx) {
-        drawRadarScope(ctx, canvas.width, canvas.height, targetsRef.current, cfgRef.current);
+        drawRadarScope(ctx, canvasSize.w, canvasSize.h, targetsRef.current, cfgRef.current);
       }
 
       rafRef.current = requestAnimationFrame(loop);
@@ -278,7 +284,14 @@ export default function RadarScope({ radar, targets, lockedTarget, onLock, isDar
             width={canvasSize.w}
             height={canvasSize.h}
             onClick={handleCanvasClick}
-            style={{ borderRadius: "50%", border: `1px solid ${isDark ? "rgba(0,229,255,0.2)" : "rgba(0,80,160,0.2)"}`, cursor: "crosshair", display: "block" }}
+            style={{
+              borderRadius: "50%",
+              border: isDark ? "1px solid rgba(0,229,255,0.2)" : `1.5px solid ${ppiTheme.outerRing}`,
+              background: ppiTheme.background,
+              cursor: "crosshair",
+              display: "block",
+              boxShadow: isDark ? "0 0 16px rgba(0,229,255,0.1)" : "0 2px 8px rgba(0, 40, 80, 0.08)",
+            }}
           />
         </div>
 

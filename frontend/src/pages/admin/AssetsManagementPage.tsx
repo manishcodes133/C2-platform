@@ -3585,45 +3585,7 @@ export default function AssetsManagementPage() {
                       )}
                     </div>
 
-                    {assetType !== "CAMERA" && (
-                      <div className="asset-management-modal-location">
-                        {/* <div className="asset-management-modal-location-title">
-                                
-                                  </div> */}
-                        <LocationPicker
-                          latitude={latitude === "" ? null : latitude}
-                          longitude={longitude === "" ? null : longitude}
-                          theme={theme}
-                          onLocationChange={(lat, lng) => {
-                            if (lat !== null && lat !== undefined) {
-                              setLatitude(lat.toString());
-                            }
-                            if (lng !== null && lng !== undefined) {
-                              setLongitude(lng.toString());
-                            }
-                          }}
-                        />
-                        <div className="asset-management-modal-coordinates">
-                          <div className="asset-management-modal-coordinate">
-                            <span className="asset-management-modal-coordinate-label">Latitude</span>
-                            <span className="asset-management-modal-coordinate-value">
-                              {latitude || "Not selected"}
-                            </span>
-                          </div>
-                          <div className="asset-management-modal-coordinate">
-                            <span className="asset-management-modal-coordinate-label">Longitude</span>
-                            <span className="asset-management-modal-coordinate-value">
-                              {longitude || "Not selected"}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-            </div>
-          </div>
-                    )}
+
 
           {/* ================= ASSET LIST ================= */}
           <div className="asset-management-table-card">
@@ -3825,153 +3787,7 @@ export default function AssetsManagementPage() {
           )}
         </div>
 
-        {/* {isElectricFenceSelected && (
-                    <div
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: theme.spacing.sm,
-                        height: "100%",
-                      }}
-                    >
-                      <div
-                        style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
-                      >
-                        <input
-                          ref={fencePathFileInputRef}
-                          type="file"
-                          accept=".csv,.xlsx,.xls"
-                          style={{ display: "none" }}
-                          onChange={handleFencePathFileSelected}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => fencePathFileInputRef.current?.click()}
-                          disabled={uploadingPaths}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 8,
-                            border: `1px solid ${theme.colors.border}`,
-                            borderRadius: theme.radius.md,
-                            background: theme.colors.surfaceAlt,
-                            color: theme.colors.textPrimary,
-                            padding: "8px 14px",
-                            cursor: uploadingPaths ? "not-allowed" : "pointer",
-                            fontWeight: 600,
-                            fontSize: 13,
-                            opacity: uploadingPaths ? 0.6 : 1,
-                          }}
-                        >
-                          <Upload size={14} />
-                          {uploadingPaths
-                            ? "Uploading..."
-                            : "Upload Fence Paths"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openPathModal("view")}
-                          disabled={
-                            !selectedFenceAssetId ||
-                            !fencePathsByAssetId[selectedFenceAssetId]
-                          }
-                          title={
-                            !selectedFenceAssetId ||
-                            !fencePathsByAssetId[selectedFenceAssetId ?? ""]
-                              ? "Select a fence device from the table first"
-                              : "View fence path points"
-                          }
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 8,
-                            border: `1px solid ${theme.colors.border}`,
-                            borderRadius: theme.radius.md,
-                            background: theme.colors.surfaceAlt,
-                            color: theme.colors.textPrimary,
-                            padding: "8px 14px",
-                            cursor:
-                              !selectedFenceAssetId ||
-                              !fencePathsByAssetId[selectedFenceAssetId ?? ""]
-                                ? "not-allowed"
-                                : "pointer",
-                            fontWeight: 600,
-                            fontSize: 13,
-                            opacity:
-                              !selectedFenceAssetId ||
-                              !fencePathsByAssetId[selectedFenceAssetId ?? ""]
-                                ? 0.5
-                                : 1,
-                          }}
-                        >
-                          <Eye size={14} />
-                          View Path
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openPathModal("edit")}
-                          disabled={
-                            !selectedFenceAssetId ||
-                            !fencePathsByAssetId[selectedFenceAssetId]
-                          }
-                          title={
-                            !selectedFenceAssetId ||
-                            !fencePathsByAssetId[selectedFenceAssetId ?? ""]
-                              ? "Select a fence device from the table first"
-                              : "Edit fence path points"
-                          }
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 8,
-                            border: `1px solid ${theme.colors.border}`,
-                            borderRadius: theme.radius.md,
-                            background: theme.colors.primary,
-                            color: "#fff",
-                            padding: "8px 14px",
-                            cursor:
-                              !selectedFenceAssetId ||
-                              !fencePathsByAssetId[selectedFenceAssetId ?? ""]
-                                ? "not-allowed"
-                                : "pointer",
-                            fontWeight: 600,
-                            fontSize: 13,
-                            opacity:
-                              !selectedFenceAssetId ||
-                              !fencePathsByAssetId[selectedFenceAssetId ?? ""]
-                                ? 0.5
-                                : 1,
-                          }}
-                        >
-                          <Pencil size={14} />
-                          Edit Path
-                        </button>
-                      </div>
-                      {pathUploadMessage && (
-                        <div
-                          style={{
-                            fontSize: 12,
-                            color: theme.colors.textSecondary,
-                          }}
-                        >
-                          {pathUploadMessage}
-                        </div>
-                      )} */}
 
-        {/* <div style={{ border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.lg, overflow: "hidden", background: theme.colors.surfaceAlt, flex: 1, minHeight: 0 }}>
-                      <MapView
-                        assets={fenceMapAssets}
-                        selectedAssetId={selectedFenceAssetId ?? undefined}
-                        focusLocation={selectedFenceFocusLocation}
-                        fencePaths={fenceMapPaths}
-                        mapHeight="100%"
-                        initialShowAlerts={false}
-                        initialShowSignals={false}
-                      />
-                    </div> */}
-        {/* </div>
-                  )} */}
-      </div>
 
       {pathModalOpen && selectedFenceAssetId && (
         <div
@@ -4513,10 +4329,6 @@ export default function AssetsManagementPage() {
           </div>
         </div>
       )}
-    </>
-  )
-}
-          </div >
 
 {/* {pidsZoneModalOpen && selectedPidsZoneNumber !== null && (
             <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setPidsZoneModalOpen(false)}>
@@ -4563,8 +4375,7 @@ export default function AssetsManagementPage() {
             </div>
           )} */}
 
-{
-  pidsZoneModalOpen && selectedPidsAssetId && (
+      {pidsZoneModalOpen && selectedPidsAssetId && (
     <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setPidsZoneModalOpen(false)}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(640px, 92vw)", maxHeight: "85vh", display: "grid", gridTemplateRows: "auto 1fr", overflow: "hidden" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
@@ -4669,11 +4480,9 @@ export default function AssetsManagementPage() {
         </div>
       </div>
     </div>
-  )
-}
+  )}
 
-{
-  createZoneModalOpen && selectedPidsAssetId && (
+  {createZoneModalOpen && selectedPidsAssetId && (
     <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setCreateZoneModalOpen(false)}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(560px, 92vw)", maxHeight: "80vh", display: "grid", gridTemplateRows: "auto 1fr auto", overflow: "hidden" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
@@ -4706,8 +4515,7 @@ export default function AssetsManagementPage() {
         </div>
       </div>
     </div>
-  )
-}
+  )}
 
 {/* {assetType !== "CAMERA" && (
             <div
@@ -4736,10 +4544,12 @@ export default function AssetsManagementPage() {
           )} */}
 
 
-          
-        </div >
-      </PageContainer >
-      </AppLayout >
-    </>
+            </>
+          )}
+        </div>
+      </div>
+    </PageContainer>
+  </AppLayout>
+</>
   );
 }

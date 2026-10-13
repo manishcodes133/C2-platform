@@ -23,13 +23,6 @@ export interface RadarPanelDef {
 
 export const RADAR_PANEL_DEFS: RadarPanelDef[] = [
   {
-    id: "map",
-    label: "TACTICAL MAP",
-    description: "Geospatial radar asset positions and live target tracks",
-    defaultVisible: true,
-    accent: "var(--ad-accent)",
-  },
-  {
     id: "targetList",
     label: "TARGET LIST",
     description: "Sortable telemetry list of detected tracks and threats",
@@ -44,35 +37,42 @@ export const RADAR_PANEL_DEFS: RadarPanelDef[] = [
     accent: "var(--ad-accent)",
   },
   {
+    id: "map",
+    label: "TACTICAL MAP",
+    description: "Geospatial radar asset positions and live target tracks",
+    defaultVisible: false,
+    accent: "var(--ad-accent)",
+  },
+  {
     id: "systemInfo",
     label: "SYSTEM INFO",
     description: "Radar operational subsystems and environmental telemetry",
-    defaultVisible: true,
+    defaultVisible: false,
     accent: "#00FF9C",
   },
   {
     id: "systemHealth",
     label: "SYSTEM HEALTH",
     description: "Hardware resource utilization (CPU, RAM, Disk, Network)",
-    defaultVisible: true,
+    defaultVisible: false,
     accent: "#007BFF",
   },
   {
     id: "alerts",
     label: "ALERTS",
     description: "Real-time threat and classification event feed",
-    defaultVisible: true,
+    defaultVisible: false,
     accent: "#FF3B3B",
   },
 ];
 
 export const DEFAULT_RADAR_PANEL_VISIBILITY: RadarPanelVisibility = {
-  map: true,
+  map: false,
   targetList: true,
   radarTelemetry: true,
-  systemInfo: true,
-  systemHealth: true,
-  alerts: true,
+  systemInfo: false,
+  systemHealth: false,
+  alerts: false,
 };
 
 export const RADAR_PANEL_STORAGE_KEY = "radarOperatorPanelVisibility";

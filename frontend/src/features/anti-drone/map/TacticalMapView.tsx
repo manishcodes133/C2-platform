@@ -82,6 +82,37 @@ function FocusController({ focusTrack }: { focusTrack: RadarTrack | null }) {
   return null;
 }
 
+// ── Auto viewport controller (fits bounds to active tracks on load) ────────────
+function AutoViewportController({ tracks }: { tracks: Map<string, RadarTrack> }) {
+  const map = useMap();
+  const hasFittedRef = useRef(false);
+
+  useEffect(() => {
+    if (hasFittedRef.current || tracks.size === 0) return;
+    const validCoords: [number, number][] = [];
+    tracks.forEach((t) => {
+      if (
+        Number.isFinite(t.lat) &&
+        Number.isFinite(t.lon) &&
+        (t.lat !== 0 || t.lon !== 0) &&
+        t.lat >= -90 &&
+        t.lat <= 90 &&
+        t.lon >= -180 &&
+        t.lon <= 180
+      ) {
+        validCoords.push([t.lat, t.lon]);
+      }
+    });
+    if (validCoords.length > 0) {
+      const bounds = L.latLngBounds(validCoords);
+      map.fitBounds(bounds, { padding: [50, 50], maxZoom: 14 });
+      hasFittedRef.current = true;
+    }
+  }, [tracks, map]);
+
+  return null;
+}
+
 // ── Main component ────────────────────────────────────────────────────────────
 export default function TacticalMapView({
   demoTargets,
@@ -238,6 +269,7 @@ export default function TacticalMapView({
           >
           <MapResizer />
           <FocusController focusTrack={focusTrack} />
+          <AutoViewportController tracks={tracks} />
 
           <TileLayer url={tileUrl} />
 

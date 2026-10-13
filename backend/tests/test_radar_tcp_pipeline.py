@@ -110,9 +110,9 @@ class TestRadarTcpPipeline(unittest.TestCase):
         for idx, t in enumerate(targets):
             self.assertIsInstance(t, RadarTarget)
             self.assertEqual(t.radar_id, "RADAR_1")
-            self.assertEqual(t.target_id, idx + 1)
+            self.assertEqual(t.target_id, f"TGT-{idx + 1:03d}")
             d = t.to_dict()
-            self.assertEqual(d["track_id"], f"RADAR_1_{idx + 1}")
+            self.assertEqual(d["track_id"], f"RADAR_1_TGT-{idx + 1:03d}")
             self.assertAlmostEqual(t.range_m, 500.0 + idx * 100, places=2)
             self.assertAlmostEqual(t.angle_deg, 30.0 + idx * 5, places=2)
             self.assertAlmostEqual(t.velocity_mps, 15.0 + idx, places=2)

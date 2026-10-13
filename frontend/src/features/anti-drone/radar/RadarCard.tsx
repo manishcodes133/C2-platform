@@ -1,5 +1,6 @@
 import React from "react";
 import type { RadarNode } from "./useMultiRadar";
+import { getRadarDisplayName } from "./useMultiRadar";
 import type { DroneTarget } from "../useAntiDroneData";
 
 interface RadarCardProps {
@@ -12,56 +13,56 @@ interface RadarCardProps {
 
 const STATUS_THEME: Record<string, { bg: string; text: string; dot: string; pulse: boolean }> = {
   CONNECTED: {
-    bg: "rgba(34, 197, 94, 0.15)",
-    text: "#22c55e",
-    dot: "#22c55e",
+    bg: "rgba(22, 163, 74, 0.15)",
+    text: "#16a34a",
+    dot: "#16a34a",
     pulse: true,
   },
   LIVE: {
-    bg: "rgba(34, 197, 94, 0.15)",
-    text: "#22c55e",
-    dot: "#22c55e",
+    bg: "rgba(22, 163, 74, 0.15)",
+    text: "#16a34a",
+    dot: "#16a34a",
     pulse: true,
   },
   RECONNECTING: {
-    bg: "rgba(234, 179, 8, 0.15)",
-    text: "#eab308",
-    dot: "#eab308",
+    bg: "rgba(217, 119, 6, 0.15)",
+    text: "#d97706",
+    dot: "#d97706",
     pulse: true,
   },
   CONNECTING: {
-    bg: "rgba(0, 229, 255, 0.15)",
-    text: "#00E5FF",
-    dot: "#00E5FF",
+    bg: "rgba(2, 132, 199, 0.15)",
+    text: "#0284c7",
+    dot: "#0284c7",
     pulse: true,
   },
   STALE: {
-    bg: "rgba(249, 115, 22, 0.15)",
-    text: "#f97316",
-    dot: "#f97316",
+    bg: "rgba(234, 88, 12, 0.15)",
+    text: "#ea580c",
+    dot: "#ea580c",
     pulse: false,
   },
   OFFLINE: {
-    bg: "rgba(239, 68, 68, 0.15)",
-    text: "#ef4444",
-    dot: "#ef4444",
+    bg: "rgba(220, 38, 38, 0.15)",
+    text: "#dc2626",
+    dot: "#dc2626",
     pulse: false,
   },
   DISCONNECTED: {
-    bg: "rgba(239, 68, 68, 0.15)",
-    text: "#ef4444",
-    dot: "#ef4444",
+    bg: "rgba(220, 38, 38, 0.15)",
+    text: "#dc2626",
+    dot: "#dc2626",
     pulse: false,
   },
   ERROR: {
-    bg: "rgba(239, 68, 68, 0.2)",
-    text: "#ef4444",
-    dot: "#ef4444",
+    bg: "rgba(220, 38, 38, 0.2)",
+    text: "#dc2626",
+    dot: "#dc2626",
     pulse: false,
   },
 };
 
-export const RadarCard: React.FC<RadarCardProps> = ({
+export const RadarCard: React.FC<RadarCardProps> = React.memo(({
   radar,
   targets = [],
   isSelected = false,
@@ -72,6 +73,11 @@ export const RadarCard: React.FC<RadarCardProps> = ({
   const theme = STATUS_THEME[connStatus] || STATUS_THEME.DISCONNECTED;
   const rangeKm = radar.circle_range_km ?? (radar.range_m ? radar.range_m / 1000 : 5);
   const color = radar.color || "#00E5FF";
+  const displayName = getRadarDisplayName(radar.name);
+  const tcpLink = `${radar.ip_address || "0.0.0.0"}:${radar.port || "N/A"}`;
+  const rangeStr = rangeKm < 10 ? `${rangeKm.toFixed(2)} km` : `${rangeKm.toFixed(1)} km`;
+  const bearingFovStr = `${radar.bearing_deg ?? 0}° / ${radar.fov_deg ?? 360}°`;
+  const positionStr = `${radar.latitude !== undefined && radar.latitude !== null ? radar.latitude.toFixed(4) : "0.0000"}° N, ${radar.longitude !== undefined && radar.longitude !== null ? radar.longitude.toFixed(4) : "0.0000"}° E`;
 
   return (
     <div
@@ -80,10 +86,14 @@ export const RadarCard: React.FC<RadarCardProps> = ({
         background: "var(--ad-panel, #0b1926)",
         border: `1px solid ${isSelected ? color : "var(--ad-border, #1a3248)"}`,
         borderRadius: 8,
-        padding: "10px 14px",
+        padding: "10px 12px",
         cursor: onSelect ? "pointer" : "default",
-        transition: "all 0.2s ease",
-        boxShadow: isSelected ? `0 0 10px ${color}33` : "none",
+        transition: "border-color 0.2s ease, box-shadow 0.2s ease",
+        boxShadow: isSelected ? `0 0 12px ${color}40` : "var(--ad-shadow, none)",
+        boxSizing: "border-box",
+        width: "100%",
+        minWidth: 0,
+        flexShrink: 0,
         ...style,
       }}
     >
@@ -94,9 +104,11 @@ export const RadarCard: React.FC<RadarCardProps> = ({
           alignItems: "center",
           justifyContent: "space-between",
           marginBottom: 8,
+          gap: 8,
+          minWidth: 0,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: "1 1 auto", overflow: "hidden" }}>
           <div
             style={{
               width: 8,
@@ -104,33 +116,41 @@ export const RadarCard: React.FC<RadarCardProps> = ({
               borderRadius: "50%",
               backgroundColor: theme.dot,
               boxShadow: theme.pulse ? `0 0 8px ${theme.dot}` : "none",
+              flexShrink: 0,
             }}
           />
           <span
+            title={displayName}
             style={{
-              fontWeight: 700,
+              fontWeight: 800,
               fontSize: 13,
               color: "var(--ad-text, #e2e8f0)",
               letterSpacing: "0.5px",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
             }}
           >
-            {radar.name}
+            {displayName}
           </span>
         </div>
 
         <span
           style={{
             fontSize: 10,
-            fontWeight: 700,
-            padding: "2px 8px",
+            fontWeight: 800,
+            padding: "2px 7px",
             borderRadius: 4,
             backgroundColor: theme.bg,
             color: theme.text,
-            letterSpacing: "0.5px",
-            border: `1px solid ${theme.text}40`,
+            letterSpacing: "0.6px",
+            border: `1px solid ${theme.text}50`,
+            textTransform: "uppercase",
+            flexShrink: 0,
+            whiteSpace: "nowrap",
           }}
         >
-          {connStatus}
+          ● {connStatus}
         </span>
       </div>
 
@@ -138,55 +158,74 @@ export const RadarCard: React.FC<RadarCardProps> = ({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(2, 1fr)",
+          gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+          gridAutoRows: "minmax(34px, auto)",
           gap: "6px 12px",
-          fontSize: 11,
+          fontSize: 12,
           fontFamily: "'Roboto Mono', monospace",
           color: "var(--ad-text-muted, #94a3b8)",
+          boxSizing: "border-box",
         }}
       >
-        <div>
-          <span style={{ opacity: 0.7 }}>TCP: </span>
-          <span style={{ color: "var(--ad-text, #f1f5f9)", fontWeight: 600 }}>
-            {radar.ip_address || "0.0.0.0"}:{radar.port || "N/A"}
-          </span>
+        <div style={{ minWidth: 0, overflow: "hidden" }}>
+          <div style={{ fontSize: 9, color: "var(--ad-text-muted, #94a3b8)", textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700 }}>TCP Link</div>
+          <div
+            style={{ color: "var(--ad-text, #f1f5f9)", fontWeight: 700, fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+            title={tcpLink}
+          >
+            {tcpLink}
+          </div>
         </div>
 
-        <div>
-          <span style={{ opacity: 0.7 }}>Range: </span>
-          <span style={{ color: color, fontWeight: 700 }}>
-            {rangeKm.toFixed(1)} km
-          </span>
+        <div style={{ minWidth: 0, overflow: "hidden" }}>
+          <div style={{ fontSize: 9, color: "var(--ad-text-muted, #94a3b8)", textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700 }}>Range</div>
+          <div
+            style={{ color: color, fontWeight: 800, fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+            title={rangeStr}
+          >
+            {rangeStr}
+          </div>
         </div>
 
-        <div>
-          <span style={{ opacity: 0.7 }}>Bearing / FOV: </span>
-          <span style={{ color: "var(--ad-text, #f1f5f9)" }}>
-            {radar.bearing_deg ?? 0}° / {radar.fov_deg ?? 360}°
-          </span>
+        <div style={{ minWidth: 0, overflow: "hidden" }}>
+          <div style={{ fontSize: 9, color: "var(--ad-text-muted, #94a3b8)", textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700 }}>Bearing / FOV</div>
+          <div
+            style={{ color: "var(--ad-text, #f1f5f9)", fontWeight: 700, fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+            title={bearingFovStr}
+          >
+            {bearingFovStr}
+          </div>
         </div>
 
-        <div>
-          <span style={{ opacity: 0.7 }}>Tracks: </span>
-          <span
+        <div style={{ minWidth: 0, overflow: "hidden" }}>
+          <div style={{ fontSize: 9, color: "var(--ad-text-muted, #94a3b8)", textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700 }}>Tracks</div>
+          <div
             style={{
-              color: targets.length > 0 ? "#22c55e" : "var(--ad-text-muted, #94a3b8)",
-              fontWeight: 700,
+              color: targets.length > 0 ? theme.text : "var(--ad-text-muted, #94a3b8)",
+              fontWeight: 800,
+              fontSize: 12,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
             }}
+            title={`${targets.length} Active Tracks`}
           >
             {targets.length} Active
-          </span>
+          </div>
         </div>
 
-        <div style={{ gridColumn: "1 / -1" }}>
-          <span style={{ opacity: 0.7 }}>Position: </span>
-          <span style={{ color: "var(--ad-text, #f1f5f9)" }}>
-            {radar.latitude?.toFixed(4) ?? "0.0000"}°, {radar.longitude?.toFixed(4) ?? "0.0000"}°
+        <div style={{ gridColumn: "1 / -1", borderTop: "1px solid var(--ad-border, #1a3248)", paddingTop: 4, marginTop: 2, minWidth: 0, overflow: "hidden", display: "flex", alignItems: "center" }}>
+          <span style={{ fontSize: 9, color: "var(--ad-text-muted, #94a3b8)", textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700, flexShrink: 0, marginRight: 4 }}>Position: </span>
+          <span
+            style={{ color: "var(--ad-text, #f1f5f9)", fontSize: 11, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+            title={positionStr}
+          >
+            {positionStr}
           </span>
         </div>
       </div>
     </div>
   );
-};
+});
 
 export default RadarCard;

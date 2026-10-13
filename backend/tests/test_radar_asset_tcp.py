@@ -147,8 +147,9 @@ class TestRadarNormalizer(unittest.TestCase):
         self.assertEqual(t1["asset_id"], "asset-test-1")
         self.assertEqual(t1["asset_name"], "Radar Alpha")
         self.assertEqual(t1["tcp_port"], 9101)
-        self.assertEqual(t1["track_id"], "Radar_Alpha_1")
-        self.assertEqual(t1["target_id"], 1)
+        self.assertEqual(t1["track_id"], "Radar_Alpha_TRK_0001")
+        self.assertEqual(t1["display_id"], "TGT-001")
+        self.assertEqual(t1["source_target_id"], "1")
 
         # Latitude should be offset from asset_lat (y = 200m north)
         self.assertGreater(t1["lat"], asset_lat)

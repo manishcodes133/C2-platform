@@ -85,6 +85,26 @@ async def get_health() -> dict[str, Any]:
     }
 
 
+@router.get("/overview")
+async def get_overview() -> dict[str, Any]:
+    """
+    Authoritative snapshot of all radars, targets, alerts, and system status.
+    Ensures the frontend Operator Radar page initializes immediately without waiting for WebSockets.
+    """
+    from app.radar.radar_tcp_manager import radar_tcp_manager
+    print("[RADAR_API] overview request")
+    snapshot = await radar_tcp_manager.get_overview_snapshot()
+    print(f"[RADAR_API] overview response radars={len(snapshot.get('radars', []))} targets_buckets={len(snapshot.get('targets', {}))}")
+    return snapshot
+
+
+@router.get("/alerts")
+async def get_alerts(limit: int = 50) -> list[dict[str, Any]]:
+    """Fetch recent radar alerts/events."""
+    from app.services.radar.radar_repository import radar_repository
+    return await radar_repository.fetch_recent_events(limit=limit)
+
+
 @router.get("/radar-health")
 async def get_radar_health() -> dict[str, Any]:
     """
@@ -439,28 +459,35 @@ def update_multi_radar_state(radar_id: str, targets: list[dict]) -> None:
 @router.websocket("/ws/multi-radar")
 async def ws_multi_radar(websocket: WebSocket) -> None:
     """
-    DB-backed multi-radar stream — reads radar_tracks from PostgreSQL every 500ms.
-
-    Message format:
-    {
-      "type": "multi_radar_update",
-      "db_backed": true,
-      "data": { "RADAR_1": [...], ... },
-      "total_targets": N
-    }
+    DB-backed multi-radar stream — reads radar_tracks from PostgreSQL every 500ms
+    and also receives real-time broadcast events (radar_target_update, radar_alert, etc.)
+    via manager.connect().
     """
     from app.services.radar.radar_repository import radar_repository
     from app.services.radar.multi_radar_fusion import log_fusion_metrics
 
-    await websocket.accept()
+    await manager.connect(websocket)
     send_lock = asyncio.Lock()
 
-    try:
-        while True:
-            # Check client state before querying
-            if websocket.client_state != WebSocketState.CONNECTED:
-                break
+    async def client_reader():
+        try:
+            while websocket.client_state == WebSocketState.CONNECTED:
+                text = await websocket.receive_text()
+                try:
+                    data = json.loads(text)
+                    if data.get("type") == "ping":
+                        async with send_lock:
+                            if websocket.client_state == WebSocketState.CONNECTED:
+                                await websocket.send_json({"type": "pong", "ts": datetime.now(timezone.utc).isoformat()})
+                except Exception:
+                    pass
+        except Exception:
+            pass
 
+    reader_task = asyncio.create_task(client_reader())
+
+    try:
+        while websocket.client_state == WebSocketState.CONNECTED:
             buckets = await radar_repository.fetch_multi_radar_buckets()
             recent_events = await radar_repository.fetch_recent_events(limit=25)
             total = sum(len(v) for v in buckets.values())
@@ -497,6 +524,8 @@ async def ws_multi_radar(websocket: WebSocket) -> None:
     except Exception as exc:
         print(f"[RADAR WS] Client session ended: {exc}")
     finally:
+        reader_task.cancel()
+        manager.disconnect(websocket)
         try:
             if websocket.client_state == WebSocketState.CONNECTED:
                 await websocket.close()

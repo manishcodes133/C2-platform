@@ -1,14 +1,14 @@
 /**
- * useMultiRadar — DB-backed multi-radar selection + data fusion
+ * useMultiRadar — DB-backed multi-radar selection + real-time data fusion
  *
- * Data path (mandatory):
- *   PostgreSQL → /anti-drone/ws/multi-radar (db_backed: true) → radar panels
- *
- * Does NOT use in-memory bypass or fusion WebSocket for per-radar scopes.
+ * Data path:
+ *   Radar TCP / Simulator → Backend Ingestion → WebSocket (radar_target_update, radar_alert, multi_radar_update)
+ *   → Centralized Target & Alert Store → Radar PPI, Tactical Map, Target List, Alerts UI
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DroneTarget } from "../useAntiDroneData";
 import { getAssets } from "../../../api/assets";
+import { radarApi } from "../../../api/radar";
 
 const WS_BASE = typeof window !== "undefined"
   ? `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1" ? `${window.location.hostname}:8000` : window.location.host}`
@@ -28,6 +28,20 @@ export const RADAR_COLORS: Record<string, string> = {
 export type RadarStatus = "LIVE" | "OFFLINE" | "STANDBY" | "CONNECTING";
 
 export type RadarConnectionStatus = "CONNECTED" | "DISCONNECTED" | "RECONNECTING" | "STALE" | "ERROR";
+
+export type RadarPageStatus = "initializing" | "loading" | "ready" | "degraded" | "error";
+
+export const isUuid = (val?: unknown): boolean =>
+  typeof val === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
+
+export function getRadarDisplayName(name?: unknown, fallback = "Unnamed Radar"): string {
+  if (typeof name !== "string") return fallback;
+  const trimmed = name.trim();
+  if (!trimmed || isUuid(trimmed) || trimmed === "null" || trimmed === "undefined" || trimmed === "[object Object]") {
+    return fallback;
+  }
+  return trimmed;
+}
 
 export interface RadarNode {
   id: string;
@@ -49,21 +63,25 @@ export interface RadarNode {
 
 export type SelectionMode = "SINGLE" | "MULTI" | "ALL";
 
-export interface RadarBackendEvent {
-  event_id: string;
-  event_type: string;
-  track_id?: string;
-  severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
-  description: string;
-  detail?: string;
-  lat?: number;
-  lon?: number;
-  altitude?: number;
-  speed_kmh?: number;
-  drone_type?: string;
-  threat_level?: string;
-  distance_m?: number;
-  occurred_at: string;
+export interface NormalizedAlert {
+  alert_id: string;
+  timestamp: string;
+  severity: "INFO" | "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  alert_type: string;
+  radar_id: string;
+  radar_name: string;
+  target_id: string;
+  message: string;
+  acknowledged: boolean;
+  data?: {
+    range_km?: number;
+    azimuth_deg?: number;
+    elevation_deg?: number;
+    classification?: string;
+    speed_kmh?: number;
+    speed_mps?: number;
+    [key: string]: unknown;
+  };
 }
 
 export function polarToGeo(
@@ -129,76 +147,179 @@ export function findRadarNode(
   });
 }
 
+export function formatTargetIdentity(
+  rawTargetId: unknown,
+  radarName: string,
+  radarId: string,
+  rawTrackId?: unknown,
+  rawDisplayId?: unknown,
+): { sourceTargetId: string; trackId: string; displayId: string } {
+  if (rawTrackId && rawDisplayId) {
+    const rawStr = String(rawTargetId ?? "").trim() || String(rawDisplayId).replace("TGT-", "");
+    return {
+      sourceTargetId: String(rawTargetId ?? rawStr),
+      trackId: String(rawTrackId),
+      displayId: String(rawDisplayId),
+    };
+  }
+
+  const rawStr = String(rawTargetId !== undefined && rawTargetId !== null ? rawTargetId : "0").trim();
+  const sourceTargetId = rawStr;
+
+  let displayId = "";
+  if (/^\d+$/.test(rawStr)) {
+    displayId = `TGT-${parseInt(rawStr, 10).toString().padStart(3, "0")}`;
+  } else if (/^SIM_\d+$/i.test(rawStr)) {
+    displayId = `TGT-${parseInt(rawStr.slice(4), 10).toString().padStart(3, "0")}`;
+  } else if (/^TGT_\d+$/i.test(rawStr)) {
+    displayId = `TGT-${parseInt(rawStr.slice(4), 10).toString().padStart(3, "0")}`;
+  } else if (/^TGT-\d+$/i.test(rawStr)) {
+    displayId = `TGT-${parseInt(rawStr.slice(4), 10).toString().padStart(3, "0")}`;
+  } else if (/^TGT-/i.test(rawStr)) {
+    displayId = rawStr.toUpperCase();
+  } else {
+    displayId = `TGT-${rawStr}`;
+  }
+
+  const cleanRadar = ((radarName && !isUuid(radarName) ? radarName : "") || (radarId && !isUuid(radarId) ? radarId : "") || "RADAR").replace(/[\s-]+/g, "_");
+  let numSuffix = rawStr;
+  if (/^\d+$/.test(rawStr)) {
+    numSuffix = parseInt(rawStr, 10).toString().padStart(4, "0");
+  } else if (/^SIM_\d+$/i.test(rawStr)) {
+    numSuffix = parseInt(rawStr.slice(4), 10).toString().padStart(4, "0");
+  } else if (/^TGT_\d+$/i.test(rawStr)) {
+    numSuffix = parseInt(rawStr.slice(4), 10).toString().padStart(4, "0");
+  } else if (/^TGT-\d+$/i.test(rawStr)) {
+    numSuffix = parseInt(rawStr.slice(4), 10).toString().padStart(4, "0");
+  }
+
+  const trackId = `${cleanRadar}_TRK_${numSuffix}`.replace(/[\s-]+/g, "_");
+  return { sourceTargetId, trackId, displayId };
+}
+
 function normalizeDbTrack(
   t: Record<string, unknown>,
   rid: string,
   rname?: string,
   radarNode?: RadarNode,
-): DroneTarget & { radarId: string; radarName: string } {
-  const distVal = t.distance_m ?? t.range_m ?? t.range ?? 0;
+): DroneTarget & {
+  radarId: string;
+  radarName: string;
+  raw_id: string;
+  elevation_deg: number;
+  speed_mps: number;
+  trackId: string;
+  displayId: string;
+  sourceTargetId: string;
+  raw_distance_km?: number;
+  seq?: number;
+} {
+  const distVal = t.distance_m ?? t.range_m ?? (t.range_km ? Number(t.range_km) * 1000 : undefined) ?? t.range ?? 0;
   let distM = Number(distVal);
-  const speedVal = t.speed_kmh ?? t.speed ?? 0;
+  const speedVal = t.speed_kmh ?? (t.speed_mps ? Number(t.speed_mps) * 3.6 : undefined) ?? t.speed ?? 0;
   const speedKmh = Number(speedVal);
+  const speedMps = Number(t.speed_mps ?? (speedKmh / 3.6));
   let lat = Number(t.lat ?? 0);
   let lon = Number(t.lon ?? 0);
-  const altitude = Number(t.altitude ?? 0);
-  const heading = Number(t.heading ?? 0);
-  const rawSignalDbm = t.signal_dbm ?? t.power_dbm ?? -80;
+  const altitude = Number(t.altitude ?? t.altitude_m ?? 0);
+  const heading = Number(t.heading_deg ?? t.heading ?? 0);
+  const elevationDeg = Number(t.elevation_deg ?? t.elevation ?? 0);
+  const rawSignalDbm = t.signal_strength ?? t.signal_dbm ?? t.power_dbm ?? -75;
   const signalDbm = Number(rawSignalDbm);
-  const rawConfidence = t.confidence ?? 0.75;
+  const rawConfidence = t.confidence ?? 0.85;
   const confidence = Number(rawConfidence);
-  const status = ((t.status as string) ?? "TRACKING") as DroneTarget["status"];
+
+  const maxRangeKm = Number(radarNode?.circle_range_km ?? t.circle_range_km ?? t.max_detection_range_km ?? 50.0);
+  const distKm = Number.isFinite(distM) ? distM / 1000.0 : 0;
+  const isOutOfRange = Boolean(
+    t.out_of_range === true ||
+    t.status === "OUT_OF_RANGE" ||
+    (maxRangeKm > 0 && distKm > maxRangeKm * 1.001)
+  );
+
+  let statusStr = String(t.status ?? "TRACKING").toUpperCase();
+  if (isOutOfRange) {
+    statusStr = "OUT_OF_RANGE";
+  } else if (statusStr === "TRACKED") {
+    statusStr = "TRACKING";
+  } else if (!["TRACKING", "LOCKED", "NEUTRALIZED", "DETECTED", "STALE", "LOST", "OUT_OF_RANGE"].includes(statusStr)) {
+    statusStr = "TRACKING";
+  }
+  const status = statusStr as DroneTarget["status"];
   const threatLevel = ((t.threat_level as string) ?? "LOW") as DroneTarget["threatLevel"];
 
-  let doa = Number(t.azimuth_deg ?? t.azimuth ?? t.bearing ?? heading ?? 0);
+  let doa = Number(t.azimuth_deg ?? t.azimuth ?? t.bearing ?? t.doa ?? heading ?? 0);
 
   // If radar coordinates exist, ensure polar <-> geographic consistency
   if (radarNode && Number.isFinite(radarNode.latitude) && Number.isFinite(radarNode.longitude)) {
     const rLat = radarNode.latitude!;
     const rLon = radarNode.longitude!;
 
-    // Case 1: Target has polar coordinates but no valid absolute lat/lon
-    if ((!lat || !lon || (lat === 0 && lon === 0)) && distM > 0) {
+    const dLat = (lat - rLat) * 111.32;
+    const dLon = (lon - rLon) * 111.32 * Math.cos((rLat * Math.PI) / 180);
+    const currDistKm = Math.sqrt(dLat * dLat + dLon * dLon);
+
+    if ((!lat || !lon || (lat === 0 && lon === 0) || currDistKm > Math.max(maxRangeKm * 2, 20)) && distM > 0) {
       const geo = polarToGeo(rLat, rLon, distM / 1000, doa);
       lat = geo.lat;
       lon = geo.lon;
-    }
-    // Case 2: Target has lat/lon but missing distance
-    else if (lat !== 0 && lon !== 0 && (!distM || distM <= 0)) {
+    } else if (lat !== 0 && lon !== 0 && (!distM || distM <= 0)) {
       const polar = geoToPolar(rLat, rLon, lat, lon);
       distM = polar.distKm * 1000;
       if (!doa) doa = polar.azimuthDeg;
-    }
-    // Case 3: Both exist - calculate accurate azimuth from radar origin
-    else if (lat !== 0 && lon !== 0) {
+    } else if (lat !== 0 && lon !== 0) {
       const polar = geoToPolar(rLat, rLon, lat, lon);
       doa = polar.azimuthDeg;
       if (!distM) distM = polar.distKm * 1000;
     }
   }
 
-  const resolvedName = rname || radarNode?.name || rid;
+  const resolvedName = getRadarDisplayName(rname || radarNode?.name);
+  const rawTid = t.source_target_id ?? t.raw_track_id ?? t.target_id ?? t.id ?? t.track_id ?? "0";
+  const { sourceTargetId, trackId, displayId } = formatTargetIdentity(
+    rawTid,
+    resolvedName,
+    radarNode?.id || rid,
+    t.track_id,
+    t.display_id,
+  );
+
+  const rawCls = String(t.classification ?? t.drone_type ?? "UNKNOWN").toUpperCase();
+  let signalType: "DRONE" | "WIFI" | "BLUETOOTH" | "UNKNOWN" = "UNKNOWN";
+  if (rawCls.includes("DRONE") || rawCls.includes("DJI") || rawCls.includes("QUAD") || rawCls.includes("UAV") || rawCls.includes("OCTO")) {
+    signalType = "DRONE";
+  } else if (rawCls.includes("WIFI")) {
+    signalType = "WIFI";
+  } else if (rawCls.includes("BLUETOOTH")) {
+    signalType = "BLUETOOTH";
+  }
 
   return {
-    id: (t.track_id as string) ?? "UNKNOWN",
+    id: trackId,
+    trackId: trackId,
+    displayId: displayId,
+    sourceTargetId: sourceTargetId,
+    raw_id: displayId,
     lat: Number.isFinite(lat) ? lat : 0,
     lon: Number.isFinite(lon) ? lon : 0,
     speed: Number.isFinite(speedKmh) ? speedKmh : 0,
+    speed_mps: Number.isFinite(speedMps) ? speedMps : 0,
     heading: Number.isFinite(heading) ? heading : 0,
     altitude: Number.isFinite(altitude) ? altitude : 0,
+    elevation_deg: Number.isFinite(elevationDeg) ? elevationDeg : 0,
     frequency: "2.4GHz",
-    signalDbm: Number.isFinite(signalDbm) ? signalDbm : -80,
+    signalDbm: Number.isFinite(signalDbm) ? signalDbm : -75,
     doa: ((doa % 360) + 360) % 360,
     doaDelta: 0,
-    confidence: Number.isFinite(confidence) ? confidence : 0.75,
+    confidence: Number.isFinite(confidence) ? confidence : 0.85,
     sources: ["radar"],
-    distance: Number.isFinite(distM) ? distM / 1000 : 0,
+    distance: distKm,
     status,
     path: [],
     classification: {
-      signalType: ((t.drone_type as string) ?? "DRONE") as "DRONE" | "WIFI" | "BLUETOOTH" | "UNKNOWN",
-      isThreat: threatLevel === "HIGH" || threatLevel === "CRITICAL",
-      confidence: Number.isFinite(confidence) ? confidence : 0.75,
+      signalType,
+      isThreat: threatLevel === "HIGH" || threatLevel === "CRITICAL" || signalType === "DRONE",
+      confidence: Number.isFinite(confidence) ? confidence : 0.85,
       reason: threatLevel,
     },
     hopCount: Number.isFinite(Number(t.hop_count ?? 0)) ? Number(t.hop_count ?? 0) : 0,
@@ -208,7 +329,14 @@ function normalizeDbTrack(
     threatScore: threatLevel === "CRITICAL" ? 90 : threatLevel === "HIGH" ? 70 : threatLevel === "MEDIUM" ? 45 : 15,
     radarId: radarNode?.id || rid,
     radarName: resolvedName,
-  } as DroneTarget & { radarId: string; radarName: string };
+    maxDetectionRangeKm: maxRangeKm,
+    circle_range_km: maxRangeKm,
+    out_of_range: isOutOfRange,
+    raw_distance_km: distKm,
+    seq: typeof t.seq === "number" ? t.seq : undefined,
+    first_seen: typeof t.first_seen === "string" ? t.first_seen : undefined,
+    last_seen: typeof t.last_seen === "string" ? t.last_seen : undefined,
+  };
 }
 
 export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, onData?: () => void) {
@@ -216,7 +344,9 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selMode, setSelMode] = useState<SelectionMode>("ALL");
   const [dbConnected, setDbConnected] = useState(false);
-  const [multiRadarStatus, setMultiRadarStatus] = useState<"idle" | "connecting" | "connected" | "error">("idle");
+  const [multiRadarStatus, setMultiRadarStatus] = useState<"idle" | "connecting" | "connected" | "error" | "disconnected">("idle");
+  const [pageStatus, setPageStatus] = useState<RadarPageStatus>("initializing");
+  const [alerts, setAlerts] = useState<NormalizedAlert[]>([]);
 
   const radarsRef = useRef<RadarNode[]>([]);
   useEffect(() => {
@@ -224,7 +354,7 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
   }, [radars]);
 
   const radarDataRef = useRef<Record<string, DroneTarget[]>>({});
-
+  const alertsByIdRef = useRef<Record<string, NormalizedAlert>>({});
   const pathHistoryRef = useRef<Record<string, [number, number, number][]>>({});
 
   const [radarDataVersion, setRadarDataVersion] = useState(0);
@@ -234,68 +364,174 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
   const reconnectDelayRef = useRef(1000);
   const manualCloseRef = useRef(false);
 
-  // ── Load dynamic radar assets from DB ────────────────────────────────────
-  useEffect(() => {
-    let cancelled = false;
-    const fetchRadarAssets = async () => {
-      try {
-        const res = await getAssets();
-        if (cancelled) return;
-        const radarAssets = res.data.filter(
-          (a) => (a.type ?? "").toUpperCase() === "RADAR" && a.status !== "DELETED"
-        );
-        if (radarAssets.length > 0) {
-          console.log(`[RADAR] RADAR_LIST_RECEIVED count=${radarAssets.length}`);
-          const PALETTE = ["#00E5FF", "#FFD700", "#FF3B3B", "#00FF9C", "#B388FF", "#FF9100"];
-          setRadars((prev) => {
-            return radarAssets.map((asset, index) => {
-              const prevNode = prev.find((p) => p.id === asset.id || p.name === asset.name);
-              const color = PALETTE[index % PALETTE.length];
-              RADAR_COLORS[asset.id] = color;
-              RADAR_COLORS[asset.name] = color;
-              const connStatus = (asset.connection_status as RadarConnectionStatus) || (asset.status === "ACTIVE" ? "DISCONNECTED" : "DISCONNECTED");
-              return {
-                id: asset.id,
-                name: asset.name,
-                status: (connStatus === "CONNECTED" ? "LIVE" : prevNode?.status ?? (asset.status === "ACTIVE" ? "STANDBY" : "OFFLINE")),
-                connection_status: connStatus,
-                health_status: asset.health_status ?? "OK",
-                color,
-                port: asset.tcp_port ?? 0,
-                ip_address: asset.ip_address ?? undefined,
-                circle_range_km: asset.circle_range_km ?? (asset.range_m ? asset.range_m / 1000 : 5.0),
-                latitude: asset.latitude,
-                longitude: asset.longitude,
-                range_m: asset.circle_range_km ? asset.circle_range_km * 1000 : (asset.range_m ?? undefined),
-                bearing_deg: asset.bearing_deg ?? undefined,
-                fov_deg: asset.fov_deg ?? undefined,
-                last_seen_at: asset.last_seen_at ?? undefined,
-              };
-            });
-          });
-          setSelectedIds((prev) => {
-            if (prev.size === 0 && radarAssets.length > 0) {
-              return new Set(radarAssets.map((a) => a.id));
+  // ── 1. Initial REST Snapshot & Periodic Sync ──────────────────────────────
+  const loadSnapshot = useCallback(async () => {
+    console.log("[RADAR_PAGE] loading radar snapshot");
+    try {
+      const snapshot = await radarApi.getOverview();
+      if (snapshot && snapshot.success) {
+        const PALETTE = ["#00E5FF", "#FFD700", "#FF3B3B", "#00FF9C", "#B388FF", "#FF9100"];
+        const nodes: RadarNode[] = (snapshot.radars || []).map((asset, index) => {
+          const color = PALETTE[index % PALETTE.length];
+          const safeName = getRadarDisplayName(asset.name);
+          RADAR_COLORS[asset.id] = color;
+          RADAR_COLORS[safeName] = color;
+          const connStatus = (asset.connection_status as RadarConnectionStatus) || (asset.status === "ACTIVE" ? "DISCONNECTED" : "DISCONNECTED");
+          return {
+            id: asset.id,
+            name: safeName,
+            status: connStatus === "CONNECTED" ? "LIVE" : (asset.status === "ACTIVE" ? "STANDBY" : "OFFLINE"),
+            connection_status: connStatus,
+            health_status: asset.health_status ?? "OK",
+            color,
+            port: asset.tcp_port ?? 0,
+            ip_address: asset.ip_address ?? undefined,
+            circle_range_km: asset.circle_range_km ?? (asset.range_m ? asset.range_m / 1000 : 5.0),
+            latitude: asset.latitude,
+            longitude: asset.longitude,
+            range_m: asset.circle_range_km ? asset.circle_range_km * 1000 : (asset.range_m ?? undefined),
+            bearing_deg: asset.bearing_deg ?? undefined,
+            fov_deg: asset.fov_deg ?? undefined,
+            last_seen_at: asset.last_seen_at ?? undefined,
+          };
+        });
+
+        setRadars(nodes);
+        setSelectedIds((prev) => (prev.size === 0 && nodes.length > 0 ? new Set(nodes.map((a) => a.id)) : prev));
+        console.log(`[RADAR_PAGE] radar snapshot received count=${nodes.length}`);
+
+        // Populate initial target state from snapshot
+        let totalTgts = 0;
+        const nextData: Record<string, DroneTarget[]> = {};
+        
+        // Initialize all known radars with empty target lists
+        nodes.forEach((r) => {
+          nextData[r.id] = [];
+          nextData[r.name] = [];
+        });
+
+        if (snapshot.targets && typeof snapshot.targets === "object") {
+          for (const [key, tracks] of Object.entries(snapshot.targets)) {
+            if (Array.isArray(tracks) && tracks.length > 0) {
+              const matched = nodes.find((r) => r.id === key || r.name === key);
+              const rId = matched ? matched.id : key;
+              const rName = matched ? matched.name : key;
+
+              const normalizedTracks = tracks.map((t) => {
+                const normalized = normalizeDbTrack(t, rId, rName, matched);
+                const history = pathHistoryRef.current[normalized.id] ?? [];
+                const now = Date.now();
+                const last = history[history.length - 1];
+                if (!last || last[0] !== normalized.lat || last[1] !== normalized.lon) {
+                  pathHistoryRef.current[normalized.id] = ([...history, [normalized.lat, normalized.lon, now]] as [number, number, number][]).slice(-600) as [number, number, number][];
+                }
+                normalized.path = pathHistoryRef.current[normalized.id] as any;
+                return normalized;
+              });
+
+              nextData[key] = normalizedTracks;
+              nextData[rId] = normalizedTracks;
+              if (rName) nextData[rName] = normalizedTracks;
+              totalTgts += normalizedTracks.length;
             }
-            return prev;
-          });
+          }
         }
-      } catch {
-        // Fallback: keep existing radars if api call fails
+        radarDataRef.current = nextData;
+        console.log(`[RADAR_PAGE] target snapshot received count=${totalTgts}`);
+
+        // If no targets exist in snapshot, clean up path history
+        if (totalTgts === 0) {
+          pathHistoryRef.current = {};
+        }
+
+        // Populate initial alerts state from snapshot
+        alertsByIdRef.current = {};
+        if (Array.isArray(snapshot.alerts) && snapshot.alerts.length > 0) {
+          for (const ev of snapshot.alerts) {
+            const evId = String(ev.event_id ?? ev.alert_id ?? `ALT-${Date.now()}`);
+            if (!alertsByIdRef.current[evId]) {
+              const matched = nodes.find((r) => r.id === ev.radar_id || r.name === ev.radar_id);
+              alertsByIdRef.current[evId] = {
+                alert_id: evId,
+                timestamp: String(ev.occurred_at ?? ev.timestamp ?? new Date().toISOString()),
+                severity: (ev.severity as NormalizedAlert["severity"]) ?? "MEDIUM",
+                alert_type: String(ev.event_type ?? ev.alert_type ?? "ALERT"),
+                radar_id: matched ? matched.id : String(ev.radar_id ?? ""),
+                radar_name: matched ? matched.name : String(ev.radar_id ?? "Radar"),
+                target_id: String(ev.track_id ?? ev.target_id ?? ""),
+                message: String(ev.description ?? ev.message ?? ev.detail ?? "Alert"),
+                acknowledged: false,
+                data: {
+                  range_km: ev.distance_m ? Number((ev.distance_m / 1000).toFixed(2)) : undefined,
+                  classification: ev.drone_type,
+                  speed_kmh: ev.speed_kmh,
+                },
+              };
+            }
+          }
+          setAlerts(Object.values(alertsByIdRef.current).sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()));
+          console.log(`[RADAR_PAGE] alert snapshot received count=${snapshot.alerts.length}`);
+        } else {
+          setAlerts([]);
+        }
+
+        setDbConnected(true);
+        setPageStatus("ready");
+        setRadarDataVersion((v) => v + 1);
+        return;
       }
-    };
+    } catch (err) {
+      console.warn("[RADAR_PAGE] Overview snapshot failed, trying assets API:", err);
+    }
 
-    fetchRadarAssets();
-    const timer = setInterval(fetchRadarAssets, 8000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
+    // Fallback: load assets directly if snapshot endpoint failed
+    try {
+      const res = await getAssets();
+      const radarAssets = res.data.filter(
+        (a) => (a.type ?? "").toUpperCase() === "RADAR" && a.status !== "DELETED"
+      );
+      if (radarAssets.length > 0) {
+        const PALETTE = ["#00E5FF", "#FFD700", "#FF3B3B", "#00FF9C", "#B388FF", "#FF9100"];
+        const nodes: RadarNode[] = radarAssets.map((asset, index) => {
+          const color = PALETTE[index % PALETTE.length];
+          const safeName = getRadarDisplayName(asset.name);
+          RADAR_COLORS[asset.id] = color;
+          RADAR_COLORS[safeName] = color;
+          const connStatus = (asset.connection_status as RadarConnectionStatus) || (asset.status === "ACTIVE" ? "DISCONNECTED" : "DISCONNECTED");
+          return {
+            id: asset.id,
+            name: safeName,
+            status: (connStatus === "CONNECTED" ? "LIVE" : (asset.status === "ACTIVE" ? "STANDBY" : "OFFLINE")) as RadarStatus,
+            connection_status: connStatus,
+            health_status: asset.health_status ?? "OK",
+            color,
+            port: asset.tcp_port ?? 0,
+            ip_address: asset.ip_address ?? undefined,
+            circle_range_km: asset.circle_range_km ?? (asset.range_m ? asset.range_m / 1000 : 5.0),
+            latitude: asset.latitude,
+            longitude: asset.longitude,
+            range_m: asset.circle_range_km ? asset.circle_range_km * 1000 : (asset.range_m ?? undefined),
+            bearing_deg: asset.bearing_deg ?? undefined,
+            fov_deg: asset.fov_deg ?? undefined,
+            last_seen_at: asset.last_seen_at ?? undefined,
+          };
+        });
+        setRadars(nodes);
+        setSelectedIds((prev) => (prev.size === 0 ? new Set(nodes.map((a) => a.id)) : prev));
+        setPageStatus("ready");
+      } else {
+        setPageStatus("ready");
+      }
+    } catch {
+      setPageStatus("degraded");
+    }
   }, []);
 
-  const updateFallbackTargets = useCallback(() => {
-    // NO-OP: fallback data disabled — only real simulator tracks from PostgreSQL
-  }, []);
+  useEffect(() => {
+    loadSnapshot();
+    const interval = setInterval(loadSnapshot, 10000);
+    return () => clearInterval(interval);
+  }, [loadSnapshot]);
 
   useEffect(() => {
     const cleanupHeartbeat = () => {
@@ -368,18 +604,49 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
         try {
           const msg = JSON.parse(ev.data as string);
 
+          // ── Authoritative Simulation Stopped / Targets Cleared Event ──────
+          if (
+            msg.type === "TARGETS_CLEARED" ||
+            msg.event === "TARGETS_CLEARED" ||
+            msg.event === "SIMULATION_STOPPED" ||
+            (msg.type === "simulation_status" && (msg.running === false || msg.clear_targets === true))
+          ) {
+            console.log("[WS EVENT] Authoritative Targets Cleared:", msg);
+            radarDataRef.current = {};
+            pathHistoryRef.current = {};
+            alertsByIdRef.current = {};
+            setAlerts([]);
+            setRadars((prev) => prev.map((r) => ({ ...r, status: "STANDBY" })));
+            setRadarDataVersion((v) => v + 1);
+            onData?.();
+            return;
+          }
+
           // Connection status events
-          if (msg.type === "radar_connection_status") {
+          if (msg.type === "radar_connection_status" || msg.event === "radar_connection_status") {
             const assetId = msg.asset_id;
             const connStatus = (msg.connection_status as RadarConnectionStatus) ?? "DISCONNECTED";
             const health = msg.health_status;
             const lastSeen = msg.last_seen_at;
             const tcpPort = msg.tcp_port;
+            
+            // If radar is disconnected, immediately wipe its targets
+            if (connStatus === "DISCONNECTED") {
+              const nextData = { ...radarDataRef.current };
+              delete nextData[assetId];
+              if (msg.asset_name) delete nextData[msg.asset_name];
+              if (tcpPort) delete nextData[String(tcpPort)];
+              radarDataRef.current = nextData;
+              setRadarDataVersion((v) => v + 1);
+            }
+
+            const safeNewName = msg.asset_name && !isUuid(msg.asset_name) ? String(msg.asset_name).trim() : undefined;
             setRadars((prev) =>
               prev.map((r) =>
                 r.id === assetId || (tcpPort && r.port === tcpPort)
                   ? {
                       ...r,
+                      name: safeNewName ?? r.name,
                       connection_status: connStatus,
                       health_status: health ?? r.health_status,
                       last_seen_at: lastSeen ?? r.last_seen_at,
@@ -407,6 +674,15 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
           if (msg.type === "radar_client_disconnected") {
             const assetId = msg.asset_id;
             const tcpPort = msg.tcp_port;
+            
+            // Immediately clear disconnected radar targets
+            const nextData = { ...radarDataRef.current };
+            delete nextData[assetId];
+            if (msg.asset_name) delete nextData[msg.asset_name];
+            if (tcpPort) delete nextData[String(tcpPort)];
+            radarDataRef.current = nextData;
+            setRadarDataVersion((v) => v + 1);
+
             setRadars((prev) =>
               prev.map((r) =>
                 r.id === assetId || (tcpPort && r.port === tcpPort)
@@ -417,44 +693,101 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
             return;
           }
 
-          // Single radar track
-          if (msg.type === "radar_track" && msg.track) {
-            const rawTrack = msg.track as Record<string, unknown>;
-            const rawTrackId = String(rawTrack.track_id ?? "UNKNOWN");
-            const rawRadarId = String(rawTrack.radar_id ?? msg.asset_id ?? msg.radar_id ?? "");
+          // Authoritative radar_target_update event
+          if (msg.type === "radar_target_update" || msg.event === "radar_target_update" || (msg.type === "radar_track" && msg.track)) {
+            const rawRadarId = String(msg.radar_id ?? msg.asset_id ?? "");
+            const rawRadarName = String(msg.radar_name ?? msg.asset_name ?? "");
             const currentRadars = radarsRef.current.length > 0 ? radarsRef.current : radars;
-            const matched = currentRadars.find((r) => r.id === rawRadarId || r.name === rawRadarId || String(r.port) === String(rawTrack.port));
-            const rawRid = matched ? matched.id : (rawRadarId || "RADAR_1");
+            const matched = currentRadars.find(
+              (r) => r.id === rawRadarId || r.name === rawRadarName || r.name === rawRadarId || r.id === rawRadarName
+            );
+            const targetRadarId = matched ? matched.id : (rawRadarId || "RADAR_1");
+            const targetRadarName = matched ? matched.name : (rawRadarName || targetRadarId);
 
-            const normalizedRt = normalizeDbTrack(rawTrack, rawRid);
-            const rtHistory = pathHistoryRef.current[rawTrackId] ?? [];
-            const rtNow = Date.now();
-            const rtLast = rtHistory[rtHistory.length - 1];
-            if (!rtLast || rtLast[0] !== normalizedRt.lat || rtLast[1] !== normalizedRt.lon) {
-             const rtUpdated: [number, number, number][] = [
-  ...rtHistory,
-  [normalizedRt.lat, normalizedRt.lon, rtNow] as [number, number, number],
-].slice(-600);
-              pathHistoryRef.current[rawTrackId] = rtUpdated;
+            const tObj = (msg.target ?? msg.track ?? msg) as Record<string, unknown>;
+            const normalized = normalizeDbTrack(tObj, targetRadarId, targetRadarName, matched);
+            const tid = normalized.id;
+
+            console.log(`[WS TARGET] ${tid} | ${targetRadarName} | ${normalized.classification.signalType} | ${normalized.distance.toFixed(2)}km | ${normalized.doa.toFixed(1)}°`);
+
+            const hist = pathHistoryRef.current[tid] ?? [];
+            const now = Date.now();
+            const last = hist[hist.length - 1];
+            if (!last || last[0] !== normalized.lat || last[1] !== normalized.lon) {
+              pathHistoryRef.current[tid] = ([...hist, [normalized.lat, normalized.lon, now]] as [number, number, number][]).slice(-600) as [number, number, number][];
             }
-            normalizedRt.path = pathHistoryRef.current[rawTrackId] as any;
-            
-            const rtList = [...(radarDataRef.current[rawRid] ?? [])];
-            const rtIdx = rtList.findIndex(x => x.id === rawTrackId);
-            if (rtIdx >= 0) rtList[rtIdx] = normalizedRt;
-            else rtList.push(normalizedRt);
-            radarDataRef.current = { ...radarDataRef.current, [rawRid]: rtList };
+            normalized.path = pathHistoryRef.current[tid] as any;
 
-            setRadarDataVersion(v => v + 1);
+            const updateList = (existingList: DroneTarget[] = []) => {
+              const copy = [...existingList];
+              const idx = copy.findIndex((x) => x.id === tid || (x as any).trackId === tid);
+              if (idx >= 0) {
+                const existing = copy[idx];
+                if (normalized.seq !== undefined && existing.seq !== undefined && normalized.seq < existing.seq) {
+                  return copy;
+                }
+                copy[idx] = normalized;
+              } else {
+                copy.push(normalized);
+              }
+              return copy;
+            };
+
+            const nextData = { ...radarDataRef.current };
+            nextData[targetRadarId] = updateList(nextData[targetRadarId]);
+            if (targetRadarName && targetRadarName !== targetRadarId) {
+              nextData[targetRadarName] = updateList(nextData[targetRadarName]);
+            }
+            radarDataRef.current = nextData;
+
+            setDbConnected(true);
+            setRadarDataVersion((v) => v + 1);
             onData?.();
+            return;
+          }
+
+          // Authoritative radar_alert event
+          if (msg.type === "radar_alert" || msg.event === "radar_alert") {
+            const alertId = String(msg.alert_id ?? msg.id ?? `ALT-${Date.now()}`);
+            const rawRadarId = String(msg.radar_id ?? msg.asset_id ?? "");
+            const rawRadarName = String(msg.radar_name ?? msg.asset_name ?? "");
+            const currentRadars = radarsRef.current.length > 0 ? radarsRef.current : radars;
+            const matched = currentRadars.find(
+              (r) => r.id === rawRadarId || r.name === rawRadarName || r.name === rawRadarId || r.id === rawRadarName
+            );
+            const targetRadarName = matched ? matched.name : (rawRadarName || "Radar");
+
+            const alertObj: NormalizedAlert = {
+              alert_id: alertId,
+              timestamp: String(msg.timestamp ?? new Date().toISOString()),
+              severity: (msg.severity as NormalizedAlert["severity"]) ?? "HIGH",
+              alert_type: String(msg.alert_type ?? msg.type ?? "ALERT"),
+              radar_id: matched ? matched.id : rawRadarId,
+              radar_name: targetRadarName,
+              target_id: String(msg.target_id ?? ""),
+              message: String(msg.message ?? msg.description ?? "Radar Alert"),
+              acknowledged: Boolean(msg.acknowledged ?? false),
+              data: (msg.data as NormalizedAlert["data"]) ?? {},
+            };
+
+            console.log(`[WS ALERT] ${alertObj.alert_id} | ${alertObj.severity} | ${alertObj.message}`);
+
+            alertsByIdRef.current = {
+              ...alertsByIdRef.current,
+              [alertId]: {
+                ...(alertsByIdRef.current[alertId] ?? {}),
+                ...alertObj,
+              },
+            };
+            setAlerts(Object.values(alertsByIdRef.current).sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()));
             return;
           }
 
           // Dynamic radar_update event from RadarTcpListenerManager
           if (msg.type === "radar_update") {
             const targetsList = Array.isArray(msg.targets) ? msg.targets : [];
-            const assetId = String(msg.asset_id ?? "");
-            const assetName = String(msg.asset_name ?? "");
+            const assetId = String(msg.asset_id ?? msg.radar_id ?? "");
+            const assetName = String(msg.asset_name ?? msg.radar_name ?? "");
             const tcpPort = msg.tcp_port ? Number(msg.tcp_port) : undefined;
 
             const currentRadars = radarsRef.current.length > 0 ? radarsRef.current : radars;
@@ -462,26 +795,17 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
               (r) => r.id === assetId || r.name === assetName || (tcpPort && r.port === tcpPort)
             );
             const targetRadarId = matched ? matched.id : assetId;
+            const targetRadarName = matched ? matched.name : assetName;
 
             const seenIds = new Set<string>();
             const normalizedList = targetsList.map((t: Record<string, unknown>) => {
-              const norm = normalizeDbTrack(t, targetRadarId);
+              const norm = normalizeDbTrack(t, targetRadarId, targetRadarName, matched);
               seenIds.add(norm.id);
               const hist = pathHistoryRef.current[norm.id] ?? [];
               const now = Date.now();
-<<<<<<< HEAD
               const last = hist[hist.length - 1];
               if (!last || last[0] !== norm.lat || last[1] !== norm.lon) {
-                pathHistoryRef.current[norm.id] = [...hist, [norm.lat, norm.lon, now]].slice(-600);
-=======
-              const last = history[history.length - 1];
-              if (!last || last[0] !== normalized.lat || last[1] !== normalized.lon) {
-               const updated: [number, number, number][] = [
-  ...history,
-  [normalized.lat, normalized.lon, now] as [number, number, number],
-].slice(-600);
-                pathHistoryRef.current[normalized.id] = updated;
->>>>>>> 9ac356ab665fefd5e1164200ef67b6141c739ea6
+                pathHistoryRef.current[norm.id] = ([...hist, [norm.lat, norm.lon, now]] as [number, number, number][]).slice(-600) as [number, number, number][];
               }
               norm.path = pathHistoryRef.current[norm.id] as any;
               return norm;
@@ -490,6 +814,7 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
             radarDataRef.current = {
               ...radarDataRef.current,
               [targetRadarId]: normalizedList,
+              ...(targetRadarName ? { [targetRadarName]: normalizedList } : {}),
             };
 
             setDbConnected(true);
@@ -514,30 +839,69 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
 
             const data = msg.data as Record<string, Record<string, unknown>[]>;
             const seenIds = new Set<string>();
+            const currentRadars = radarsRef.current.length > 0 ? radarsRef.current : radars;
 
-            const normalize = (tracks: Record<string, unknown>[], rid: string): DroneTarget[] =>
-              tracks.map((t) => {
-                const normalized = normalizeDbTrack(t, rid);
-                seenIds.add(normalized.id);
+            const nextData: Record<string, DroneTarget[]> = {};
+            // Initialize each known radar with empty array
+            currentRadars.forEach((r) => {
+              nextData[r.id] = [];
+              nextData[r.name] = [];
+            });
 
-                const history = pathHistoryRef.current[normalized.id] ?? [];
-                const now = Date.now();
-                const last = history[history.length - 1];
-                if (!last || last[0] !== normalized.lat || last[1] !== normalized.lon) {
-                  const updated: [number, number, number][] = [...history, [normalized.lat, normalized.lon, now]].slice(-600);
-                  pathHistoryRef.current[normalized.id] = updated;
-                }
-                normalized.path = pathHistoryRef.current[normalized.id] as any;
-                return normalized;
-              });
-
-            const nextData: Record<string, DroneTarget[]> = { ...radarDataRef.current };
             for (const [key, tracks] of Object.entries(data)) {
               if (Array.isArray(tracks)) {
-                nextData[key] = normalize(tracks, key);
+                const matched = currentRadars.find((r) => r.id === key || r.name === key);
+                const rId = matched ? matched.id : key;
+                const rName = matched ? matched.name : key;
+
+                const normalizedTracks = tracks.map((t) => {
+                  const normalized = normalizeDbTrack(t, rId, rName, matched);
+                  seenIds.add(normalized.id);
+
+                  const history = pathHistoryRef.current[normalized.id] ?? [];
+                  const now = Date.now();
+                  const last = history[history.length - 1];
+                  if (!last || last[0] !== normalized.lat || last[1] !== normalized.lon) {
+                    const updated: [number, number, number][] = ([...history, [normalized.lat, normalized.lon, now]] as [number, number, number][]).slice(-600) as [number, number, number][];
+                    pathHistoryRef.current[normalized.id] = updated;
+                  }
+                  normalized.path = pathHistoryRef.current[normalized.id] as any;
+                  return normalized;
+                });
+
+                nextData[key] = normalizedTracks;
+                nextData[rId] = normalizedTracks;
+                if (rName) nextData[rName] = normalizedTracks;
               }
             }
             radarDataRef.current = nextData;
+
+            // Ingest recent alerts/events
+            if (Array.isArray(msg.events) && msg.events.length > 0) {
+              for (const ev of msg.events) {
+                const evId = String(ev.event_id ?? ev.alert_id ?? `ALT-${Date.now()}`);
+                if (!alertsByIdRef.current[evId]) {
+                  const matched = currentRadars.find((r) => r.id === ev.radar_id || r.name === ev.radar_id);
+                  alertsByIdRef.current[evId] = {
+                    alert_id: evId,
+                    timestamp: String(ev.occurred_at ?? ev.timestamp ?? new Date().toISOString()),
+                    severity: (ev.severity as NormalizedAlert["severity"]) ?? "MEDIUM",
+                    alert_type: String(ev.event_type ?? ev.alert_type ?? "ALERT"),
+                    radar_id: matched ? matched.id : String(ev.radar_id ?? ""),
+                    radar_name: matched ? matched.name : String(ev.radar_id ?? "Radar"),
+                    target_id: String(ev.track_id ?? ev.target_id ?? ""),
+                    message: String(ev.description ?? ev.message ?? ev.detail ?? "Alert"),
+                    acknowledged: false,
+                    data: {
+                      range_km: ev.distance_m ? Number((ev.distance_m / 1000).toFixed(2)) : undefined,
+                      classification: ev.drone_type,
+                      speed_kmh: ev.speed_kmh,
+                    },
+                  };
+                }
+              }
+              setAlerts(Object.values(alertsByIdRef.current).sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()));
+            }
 
             // Clear lost tracks
             Object.keys(pathHistoryRef.current).forEach((trackId) => {
@@ -556,9 +920,15 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
                 return { ...r, status: count > 0 ? "LIVE" : "STANDBY" };
               })
             );
+            return;
           }
-        } catch {
-          // Message parse error handled silently
+
+          // Unrecognized event logging in development
+          if ((import.meta as any).env?.DEV) {
+            console.log(`[WS] Unknown event type:`, msg.type || msg.event);
+          }
+        } catch (err) {
+          console.warn("[WS] Message parse error:", err);
         }
       };
 
@@ -626,17 +996,84 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
     }
   }, [radars]);
 
-  const mergedTargets = useMemo(() => {
-    const activeIds = selMode === "ALL"
-      ? new Set(radars.map((r) => r.id))
-      : selectedIds;
+  const acknowledgeAlert = useCallback((alertId: string) => {
+    if (alertsByIdRef.current[alertId]) {
+      alertsByIdRef.current = {
+        ...alertsByIdRef.current,
+        [alertId]: {
+          ...alertsByIdRef.current[alertId],
+          acknowledged: true,
+        },
+      };
+      setAlerts(Object.values(alertsByIdRef.current).sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()));
+    }
+  }, []);
 
-    return [...activeIds].flatMap((rid) =>
-      (radarDataRef.current[rid] ?? []).map((t) => ({
-        ...t,
-        radarId: rid,
-      })),
-    ) as (DroneTarget & { radarId: string })[];
+  const clearAlerts = useCallback(() => {
+    alertsByIdRef.current = {};
+    setAlerts([]);
+  }, []);
+
+  const mergedTargets = useMemo(() => {
+    const currentRadars = radarsRef.current.length > 0 ? radarsRef.current : radars;
+    const activeRadars = selMode === "ALL"
+      ? currentRadars
+      : currentRadars.filter((r) => selectedIds.has(r.id) || selectedIds.has(r.name));
+
+    const seenTrackKeys = new Set<string>();
+    const merged: (DroneTarget & {
+      radarId: string;
+      radarName: string;
+      raw_id: string;
+      elevation_deg: number;
+      speed_mps: number;
+      trackId: string;
+      displayId: string;
+      sourceTargetId: string;
+    })[] = [];
+
+    for (const radar of activeRadars) {
+      const tracks = radarDataRef.current[radar.id]
+        ?? radarDataRef.current[radar.name]
+        ?? (radar.port ? radarDataRef.current[String(radar.port)] : undefined)
+        ?? [];
+
+      for (const t of tracks) {
+        const trackKey = (t as any).trackId || t.id;
+        if (!seenTrackKeys.has(trackKey)) {
+          seenTrackKeys.add(trackKey);
+          merged.push({
+            ...t,
+            id: trackKey,
+            trackId: trackKey,
+            displayId: (t as any).displayId || (t as any).raw_id || trackKey,
+            sourceTargetId: (t as any).sourceTargetId || (t as any).raw_id || trackKey,
+            raw_id: (t as any).displayId || (t as any).raw_id || trackKey,
+            radarId: radar.id,
+            radarName: getRadarDisplayName(radar.name || (t as any).radarName),
+            elevation_deg: (t as any).elevation_deg ?? 0,
+            speed_mps: (t as any).speed_mps ?? (t.speed / 3.6),
+          });
+        }
+      }
+    }
+
+    const STATUS_PRIORITY: Record<string, number> = {
+      TRACKING: 1,
+      LOCKED: 1,
+      DETECTED: 2,
+      STALE: 3,
+      LOST: 4,
+      OUT_OF_RANGE: 5,
+    };
+
+    return merged.sort((a, b) => {
+      const pa = STATUS_PRIORITY[a.status] ?? 99;
+      const pb = STATUS_PRIORITY[b.status] ?? 99;
+      if (pa !== pb) return pa - pb;
+      if (Math.abs(a.distance - b.distance) > 0.05) return a.distance - b.distance;
+      return (a.displayId || a.id).localeCompare(b.displayId || b.id);
+    });
   }, [selectedIds, selMode, radarDataVersion, radars]);
 
   return {
@@ -649,6 +1086,13 @@ export function useMultiRadar(_liveTargets: DroneTarget[], activeMode?: string, 
     setMode,
     mergedTargets,
     radarData: radarDataRef.current,
+    alerts,
+    alertsById: alertsByIdRef.current,
+    acknowledgeAlert,
+    clearAlerts,
     dbConnected,
+    pageStatus,
+    multiRadarStatus,
+    refetchSnapshot: loadSnapshot,
   };
 }

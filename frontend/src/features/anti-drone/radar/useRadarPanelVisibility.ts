@@ -23,13 +23,18 @@ function loadSavedVisibility(): RadarPanelVisibility {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return DEFAULT_RADAR_PANEL_VISIBILITY;
 
+    // Migrate from v1 if not explicitly tagged with _v2
+    if (!parsed._v2) {
+      return DEFAULT_RADAR_PANEL_VISIBILITY;
+    }
+
     return {
-      map: typeof parsed.map === "boolean" ? parsed.map : true,
+      map: typeof parsed.map === "boolean" ? parsed.map : false,
       targetList: typeof parsed.targetList === "boolean" ? parsed.targetList : true,
       radarTelemetry: typeof parsed.radarTelemetry === "boolean" ? parsed.radarTelemetry : true,
-      systemInfo: typeof parsed.systemInfo === "boolean" ? parsed.systemInfo : true,
-      systemHealth: typeof parsed.systemHealth === "boolean" ? parsed.systemHealth : true,
-      alerts: typeof parsed.alerts === "boolean" ? parsed.alerts : true,
+      systemInfo: typeof parsed.systemInfo === "boolean" ? parsed.systemInfo : false,
+      systemHealth: typeof parsed.systemHealth === "boolean" ? parsed.systemHealth : false,
+      alerts: typeof parsed.alerts === "boolean" ? parsed.alerts : false,
     };
   } catch (err) {
     console.warn("[RADAR_PANELS] Failed to load panel visibility from localStorage:", err);
@@ -40,7 +45,7 @@ function loadSavedVisibility(): RadarPanelVisibility {
 function saveVisibility(vis: RadarPanelVisibility): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(RADAR_PANEL_STORAGE_KEY, JSON.stringify(vis));
+    window.localStorage.setItem(RADAR_PANEL_STORAGE_KEY, JSON.stringify({ ...vis, _v2: true }));
   } catch (err) {
     console.warn("[RADAR_PANELS] Failed to persist panel visibility to localStorage:", err);
   }

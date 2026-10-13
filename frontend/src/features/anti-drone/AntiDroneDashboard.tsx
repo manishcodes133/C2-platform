@@ -10,33 +10,44 @@ import React, {
 import { useAntiDroneData, type DroneTarget, type EventLog } from "./useAntiDroneData";
 import { drawRadarScope, type ScopeTarget } from "./radar/RadarCanvas";
 import { useRadarHistory } from "./radar/useRadarHistory";
-import { useRadarFilter, RANGE_OPTIONS } from "./radar/useRadarFilter";
-import { useMultiRadar, RADAR_COLORS } from "./radar/useMultiRadar";
+import { useRadarFilter, formatRangeKm, STATUS_OPTIONS, type RangeFilterValue } from "./radar/useRadarFilter";
+import { useMultiRadar, RADAR_COLORS, type NormalizedAlert, type RadarNode, getRadarDisplayName, isUuid } from "./radar/useMultiRadar";
+import Radar3D from "./radar/Radar3D";
 import { useRadarHealth } from "./radar/useRadarHealth";
 import RadarSelector from "./radar/RadarSelector";
 import RadarGrid from "./radar/RadarGrid";
 import { AdThemeProvider, useAdTheme } from "./AntiDroneThemeContext";
 import RadarCard from "./radar/RadarCard";
+import { RadarDetectionHistoryPanel } from "./radar/history/RadarDetectionHistoryPanel";
+import { getRadarPpiTheme } from "./radar/radarThemeTokens";
 import MapView from "../../components/MapView";
 import { getAssets, type AssetRecord } from "../../api/assets";
 import { Minus } from "lucide-react";
 import RadarPanelControls from "./radar/RadarPanelControls";
 import { useRadarPanelVisibility } from "./radar/useRadarPanelVisibility";
+import type { RadarPanelVisibility } from "./radar/radarPanelTypes";
+import RadarTopBar from "./radar/RadarTopBar";
+import "./radar/radar-grid.css";
 
 // ── Design tokens — driven by CSS variables so theme switch is instant ────────
 const C = {
   bg: "var(--ad-bg)",
   panel: "var(--ad-panel)",
+  panelAlt: "var(--ad-panel-alt)",
   border: "var(--ad-border)",
+  borderSoft: "var(--ad-border-soft)",
   cyan: "var(--ad-accent)",
-  blue: "#007BFF",
+  blue: "#0284c7",
   text: "var(--ad-text)",
   muted: "var(--ad-text-muted)",
-  friendly: "#00FF9C",
-  unknown: "#FFD700",
-  hostile: "#FF3B3B",
+  dim: "var(--ad-text-dim)",
+  friendly: "#10b981",
+  unknown: "#f59e0b",
+  hostile: "#ef4444",
   glow: (col: string, r = 8) => `0 0 ${r}px ${col}`,
 };
+
+const RANGE_OPTIONS = [5, 10, 15, 25, 50];
 
 const THREAT_C: Record<string, string> = {
   LOW: C.friendly, MEDIUM: C.unknown, HIGH: "#FF8C00", CRITICAL: C.hostile,
@@ -54,12 +65,12 @@ const BASE_LON = 77.5946;
 const SWEEP_MS = 4000; // full rotation
 
 // ── Shared primitives ─────────────────────────────────────────────────────────
-function Panel({ children, style }: { children: React.ReactNode; style?: React.CSSProperties }) {
+function Panel({ children, style, className }: { children: React.ReactNode; style?: React.CSSProperties; className?: string }) {
   return (
-    <div style={{
+    <div className={className} style={{
       background: C.panel, border: `1px solid ${C.border}`, borderRadius: 8,
       display: "flex", flexDirection: "column", overflow: "hidden",
-      boxShadow: `inset 0 0 24px rgba(0,229,255,0.03)`,
+      boxShadow: "var(--ad-shadow, none)",
       ...style,
     }}>{children}</div>
   );
@@ -71,12 +82,13 @@ function PanelHead({ title, accent, right, onHide }: {
   const a = accent ?? C.cyan;
   return (
     <div style={{
-      padding: "6px 12px", borderBottom: `1px solid ${C.border}`,
-      background: "rgba(0,229,255,0.04)",
-      display: "flex", alignItems: "center", gap: 8, flexShrink: 0,
+      padding: "8px 14px", borderBottom: `1px solid ${C.border}`,
+      background: "var(--ad-header-bg, rgba(0,229,255,0.06))",
+      display: "flex", alignItems: "center", gap: 9, flexShrink: 0,
+      minHeight: 38,
     }}>
-      <div style={{ width: 6, height: 6, borderRadius: "50%", background: a, boxShadow: C.glow(a, 6) }} />
-      <span style={{ fontSize: 10, fontWeight: 700, color: C.text, letterSpacing: "1.2px" }}>{title}</span>
+      <div style={{ width: 8, height: 8, borderRadius: "50%", background: a, boxShadow: C.glow(a, 6), flexShrink: 0 }} />
+      <span style={{ fontSize: 13, fontWeight: 800, color: C.text, letterSpacing: "1px", textTransform: "uppercase" }}>{title}</span>
       <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
         {right}
         {onHide && (
@@ -91,12 +103,12 @@ function PanelHead({ title, accent, right, onHide }: {
               display: "inline-flex",
               alignItems: "center",
               justifyContent: "center",
-              width: 18,
-              height: 18,
+              width: 20,
+              height: 20,
               padding: 0,
               background: "transparent",
               border: `1px solid ${C.border}`,
-              borderRadius: 3,
+              borderRadius: 4,
               color: C.muted,
               cursor: "pointer",
               transition: "all 0.15s ease",
@@ -110,7 +122,7 @@ function PanelHead({ title, accent, right, onHide }: {
               e.currentTarget.style.borderColor = C.border;
             }}
           >
-            <Minus size={11} />
+            <Minus size={13} />
           </button>
         )}
       </div>
@@ -124,13 +136,13 @@ function NeonSlider({ label, value, min, max, unit, onChange }: {
 }) {
   const pct = ((value - min) / (max - min)) * 100;
   return (
-    <div style={{ marginBottom: 10 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
-        <span style={{ fontSize: 9, color: C.muted }}>{label}</span>
-        <span style={{ fontSize: 9, color: C.cyan, fontFamily: "monospace", fontWeight: 700 }}>{value}{unit}</span>
+    <div style={{ marginBottom: 12 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+        <span style={{ fontSize: 11, color: C.muted, textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700 }}>{label}</span>
+        <span style={{ fontSize: 12, color: C.cyan, fontFamily: "'Roboto Mono', monospace", fontWeight: 700 }}>{value}{unit}</span>
       </div>
-      <div style={{ position: "relative", height: 4, borderRadius: 2, background: "#0d2a40" }}>
-        <div style={{ position: "absolute", left: 0, top: 0, height: "100%", width: `${pct}%`, borderRadius: 2, background: `linear-gradient(90deg,${C.blue},${C.cyan})`, boxShadow: C.glow(C.cyan, 4) }} />
+      <div style={{ position: "relative", height: 5, borderRadius: 3, background: "var(--ad-border-soft, #0d2a40)" }}>
+        <div style={{ position: "absolute", left: 0, top: 0, height: "100%", width: `${pct}%`, borderRadius: 3, background: `linear-gradient(90deg,${C.blue},${C.cyan})`, boxShadow: C.glow(C.cyan, 4) }} />
         <input type="range" min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))}
           style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer", margin: 0 }} />
       </div>
@@ -140,212 +152,20 @@ function NeonSlider({ label, value, min, max, unit, onChange }: {
 
 function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-      <span style={{ fontSize: 9, color: C.muted }}>{label}</span>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+      <span style={{ fontSize: 11, color: C.muted, letterSpacing: "0.4px", fontWeight: 600 }}>{label}</span>
       <div onClick={() => onChange(!value)} style={{
-        width: 32, height: 16, borderRadius: 8, cursor: "pointer",
-        background: value ? C.cyan : "#0d2a40", border: `1px solid ${value ? C.cyan : C.border}`,
+        width: 34, height: 18, borderRadius: 9, cursor: "pointer",
+        background: value ? C.cyan : "var(--ad-border-soft, #0d2a40)", border: `1px solid ${value ? C.cyan : C.border}`,
         boxShadow: value ? C.glow(C.cyan, 6) : "none", position: "relative", transition: "all 0.2s",
       }}>
-        <div style={{ position: "absolute", top: 2, left: value ? 16 : 2, width: 10, height: 10, borderRadius: "50%", background: value ? "#061726" : C.muted, transition: "left 0.2s" }} />
+        <div style={{ position: "absolute", top: 2, left: value ? 18 : 2, width: 12, height: 12, borderRadius: "50%", background: value ? "var(--ad-panel, #061726)" : C.muted, transition: "left 0.2s" }} />
       </div>
     </div>
   );
 }
 
-function useUtcClock() {
-  const [d, setD] = useState(() => new Date());
-  useEffect(() => { const id = setInterval(() => setD(new Date()), 1000); return () => clearInterval(id); }, []);
-  return d;
-}
-function p2(n: number) { return String(n).padStart(2, "0"); }
 
-// ── TOP BAR ───────────────────────────────────────────────────────────────────
-function TopBar({
-  targets,
-  threat,
-  mode,
-  onMode,
-  panelControlsSlot,
-  alertsHidden,
-  alertCount,
-}: {
-  targets: DroneTarget[];
-  threat: { level: string; score: number };
-  mode: string;
-  onMode: (m: "LIVE" | "SIMULATOR") => void;
-  panelControlsSlot?: React.ReactNode;
-  alertsHidden?: boolean;
-  alertCount?: number;
-}) {
-  const now = useUtcClock();
-  const tc = THREAT_C[threat.level] ?? C.cyan;
-  const drones = targets.filter((t) => t.classification.signalType === "DRONE").length;
-  const { isDark, toggle: toggleTheme } = useAdTheme();
-
-  const radarHealth = useRadarHealth(2000);
-
-  return (
-    <div style={{
-      gridColumn: "1 / -1", height: 70, display: "flex", alignItems: "center",
-      padding: "0 20px", gap: 16, background: C.panel,
-      borderBottom: `1px solid ${C.border}`,
-      boxShadow: `0 2px 20px rgba(0,229,255,0.06)`,
-    }}>
-      {/* Identity */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 200 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <div style={{ width: 8, height: 8, borderRadius: "50%", background: C.friendly, boxShadow: C.glow(C.friendly), animation: "tacBlink 1.4s ease-in-out infinite" }} />
-          <span style={{ fontSize: 13, fontWeight: 800, color: C.cyan, letterSpacing: "1.5px" }}>
-            <span style={{ fontWeight: 900 }}>(i)</span>Radar
-          </span>
-        </div>
-        <span style={{ fontSize: 9, color: C.muted, letterSpacing: "1.5px", paddingLeft: 16 }}>Military radar system</span>
-      </div>
-
-      {/* Radar TCP Status Indicator (Req 17) */}
-      <div style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 8,
-        padding: "4px 10px",
-        borderRadius: 6,
-        background: radarHealth.status === "CONNECTED" ? "rgba(0, 255, 156, 0.08)" : "rgba(255, 59, 59, 0.08)",
-        border: `1px solid ${radarHealth.status === "CONNECTED" ? "rgba(0, 255, 156, 0.3)" : "rgba(255, 59, 59, 0.3)"}`,
-      }}>
-        <div style={{
-          width: 8,
-          height: 8,
-          borderRadius: "50%",
-          background: radarHealth.status === "CONNECTED" ? C.friendly : C.hostile,
-          boxShadow: C.glow(radarHealth.status === "CONNECTED" ? C.friendly : C.hostile, 6),
-          animation: radarHealth.status === "CONNECTED" ? "tacBlink 1.4s ease-in-out infinite" : "none",
-        }} />
-        <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{
-              fontSize: 10,
-              fontWeight: 800,
-              color: radarHealth.status === "CONNECTED" ? C.friendly : C.hostile,
-              letterSpacing: "0.5px",
-              fontFamily: "monospace",
-            }}>
-              RADAR TCP: {radarHealth.status}
-            </span>
-            <span style={{ fontSize: 9, color: C.muted, fontFamily: "monospace" }}>
-              {radarHealth.connection}
-            </span>
-          </div>
-          <div style={{ display: "flex", gap: 6, fontSize: 8, color: C.muted, fontFamily: "monospace" }}>
-            <span style={{ color: C.text, fontWeight: 700 }}>{radarHealth.targetCount} Targets</span>
-            <span>•</span>
-            <span style={{ color: C.cyan, fontWeight: 700 }}>{radarHealth.updateRateHz.toFixed(1)} Hz</span>
-            {radarHealth.lastPacket && (
-              <>
-                <span>•</span>
-                <span>Last: {new Date(radarHealth.lastPacket).toLocaleTimeString()}</span>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Center metrics */}
-      <div style={{ flex: 1, display: "flex", justifyContent: "center", gap: 24 }}>
-        <div style={{ textAlign: "center" }}>
-          <div style={{ fontSize: 9, color: C.muted, letterSpacing: "0.8px" }}>OPERATOR</div>
-          <div style={{ fontSize: 11, color: C.text, fontFamily: "monospace", fontWeight: 700 }}>OPR-001</div>
-        </div>
-        <div style={{ textAlign: "center" }}>
-          <div style={{ fontSize: 9, color: C.muted, letterSpacing: "0.8px" }}>LOCATION</div>
-          <div style={{ fontSize: 10, color: C.text, fontFamily: "monospace" }}>{BASE_LAT.toFixed(4)}°N {BASE_LON.toFixed(4)}°E</div>
-        </div>
-        <div style={{ textAlign: "center" }}>
-          <div style={{ fontSize: 9, color: C.muted, letterSpacing: "0.8px" }}>UTC TIME</div>
-          <div style={{ fontSize: 14, color: C.cyan, fontFamily: "monospace", fontWeight: 700, letterSpacing: "1px" }}>
-            {p2(now.getUTCHours())}:{p2(now.getUTCMinutes())}:{p2(now.getUTCSeconds())} UTC
-          </div>
-        </div>
-        <div style={{ textAlign: "center" }}>
-          <div style={{ fontSize: 9, color: C.muted, letterSpacing: "0.8px" }}>DATE</div>
-          <div style={{ fontSize: 10, color: C.text, fontFamily: "monospace" }}>{now.toUTCString().slice(0, 16)}</div>
-        </div>
-      </div>
-
-      {/* KPIs */}
-      <div style={{ display: "flex", gap: 16 }}>
-        {[
-          { l: "TRACKS", v: targets.length, c: C.cyan },
-          { l: "DRONES", v: drones, c: C.hostile },
-          { l: "THREAT", v: threat.level, c: tc },
-          { l: "SCORE", v: threat.score, c: tc },
-        ].map(({ l, v, c }) => (
-          <div key={l} style={{ textAlign: "center" }}>
-            <div style={{ fontSize: 16, fontWeight: 800, color: c, lineHeight: 1, fontFamily: "monospace" }}>{v}</div>
-            <div style={{ fontSize: 8, color: C.muted, marginTop: 2, letterSpacing: "0.5px" }}>{l}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* Mode selector */}
-      <div style={{ display: "flex", gap: 4 }}>
-        {(["LIVE", "SIMULATOR"] as const).map((m) => (
-          <button key={m} onClick={() => onMode(m)} style={{
-            padding: "5px 12px", borderRadius: 5, fontSize: 9, fontWeight: 700, cursor: "pointer",
-            border: `1px solid ${mode === m ? C.cyan + "80" : C.border}`,
-            background: mode === m ? "rgba(0,229,255,0.12)" : "transparent",
-            color: mode === m ? C.cyan : C.muted,
-            boxShadow: mode === m ? C.glow(C.cyan, 4) : "none",
-          }}>{m}</button>
-        ))}
-      </div>
-
-      {/* Status */}
-      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <div style={{ width: 7, height: 7, borderRadius: "50%", background: C.friendly, boxShadow: C.glow(C.friendly), animation: "tacBlink 1.4s ease-in-out infinite" }} />
-        <span style={{ fontSize: 9, color: C.friendly, fontWeight: 700, letterSpacing: "0.5px" }}>OPERATIONAL</span>
-      </div>
-
-      {/* Global alert indicator when Alerts panel is hidden and alerts exist */}
-      {alertsHidden && (alertCount ?? 0) > 0 && (
-        <div
-          title={`${alertCount} events logged while Alerts panel is hidden`}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 5,
-            padding: "4px 9px",
-            borderRadius: 5,
-            fontSize: 9,
-            fontWeight: 800,
-            background: "rgba(255, 59, 59, 0.15)",
-            border: "1px solid rgba(255, 59, 59, 0.4)",
-            color: C.hostile,
-            fontFamily: "monospace",
-            boxShadow: "0 0 10px rgba(255, 59, 59, 0.2)",
-          }}
-        >
-          <div style={{ width: 6, height: 6, borderRadius: "50%", background: C.hostile, animation: "tacBlink 1s infinite" }} />
-          <span>ALERTS {alertCount}</span>
-        </div>
-      )}
-
-      {/* Panel visibility controls */}
-      {panelControlsSlot}
-
-      {/* Theme toggle */}
-      <button
-        onClick={() => { toggleTheme(); console.log("Current theme:", isDark ? "light" : "dark"); }}
-        title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
-        style={{
-          padding: "4px 10px", borderRadius: 5, fontSize: 11, cursor: "pointer",
-          border: `1px solid ${C.border}`, background: "transparent",
-          color: C.muted, lineHeight: 1, flexShrink: 0,
-        }}
-      >{isDark ? "☀ LIGHT" : "🌙 DARK"}</button>
-    </div>
-  );
-}
 
 // ── LEFT CONTROL PANEL ────────────────────────────────────────────────────────
 interface ControlPanelProps {
@@ -370,8 +190,8 @@ function ControlPanel({ radarSelectorSlot }: ControlPanelProps) {
         <div style={{ padding: "8px 8px 0" }}>{radarSelectorSlot}</div>
       )}
       <PanelHead title="RADAR CONTROL" accent={C.blue} />
-      <div style={{ padding: "12px 14px", flex: 1, overflowY: "auto" }}>
-        <div style={{ fontSize: 8, color: C.muted, letterSpacing: "1px", marginBottom: 10, borderBottom: `1px solid ${C.border}`, paddingBottom: 6 }}>SIGNAL PARAMETERS</div>
+      <div style={{ padding: "14px 16px", flex: 1, overflowY: "auto" }}>
+        <div style={{ fontSize: 10, color: C.muted, letterSpacing: "1px", fontWeight: 700, marginBottom: 12, borderBottom: `1px solid ${C.border}`, paddingBottom: 6 }}>SIGNAL PARAMETERS</div>
         <NeonSlider label="GAIN" value={gain} min={0} max={100} unit="%" onChange={setGain} />
         <NeonSlider label="RANGE" value={range} min={1} max={250} unit=" km" onChange={setRange} />
         <NeonSlider label="FREQUENCY" value={freq} min={1} max={18} unit=" GHz" onChange={setFreq} />
@@ -379,16 +199,17 @@ function ControlPanel({ radarSelectorSlot }: ControlPanelProps) {
         <NeonSlider label="BEAM WIDTH" value={beam} min={1} max={10} unit="°" onChange={setBeam} />
         <NeonSlider label="PULSE LEN" value={pulse} min={1} max={20} unit=" μs" onChange={setPulse} />
 
-        <div style={{ fontSize: 8, color: C.muted, letterSpacing: "1px", margin: "14px 0 10px", borderBottom: `1px solid ${C.border}`, paddingBottom: 6 }}>ADVANCED PROCESSING</div>
+        <div style={{ fontSize: 10, color: C.muted, letterSpacing: "1px", fontWeight: 700, margin: "16px 0 12px", borderBottom: `1px solid ${C.border}`, paddingBottom: 6 }}>ADVANCED PROCESSING</div>
         <Toggle label="SIGNAL PROCESSING → ENHANCED" value={sigProc} onChange={setSigProc} />
         <Toggle label="NOISE FILTER → ADAPTIVE" value={noise} onChange={setNoise} />
         <Toggle label="CLUTTER SUPPRESSION" value={clutter} onChange={setClutter} />
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 14 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 16 }}>
           {["AUTO CALIBRATION", "MANUAL TUNE", "SYSTEM DIAGNOSTICS"].map((btn) => (
             <button key={btn} style={{
-              padding: "7px 0", borderRadius: 5, fontSize: 9, fontWeight: 700, cursor: "pointer",
-              border: `1px solid ${C.border}`, background: "rgba(0,229,255,0.05)", color: C.cyan,
+              padding: "9px 0", borderRadius: 5, fontSize: 11, fontWeight: 700, cursor: "pointer",
+              border: `1px solid ${C.border}`, background: "rgba(0,229,255,0.06)", color: C.cyan,
+              letterSpacing: "0.5px",
             }}
               onMouseEnter={(e) => (e.currentTarget.style.boxShadow = C.glow(C.cyan, 6))}
               onMouseLeave={(e) => (e.currentTarget.style.boxShadow = "none")}
@@ -421,14 +242,17 @@ function RadarScopePanel({ targets, lockedTarget, onLock, display, mode, rangeKm
   const rafRef = useRef<number | null>(null);
   const sweepRef = useRef(0);
   const lastTsRef = useRef<number | null>(null);
+  const { isDark } = useAdTheme();
+  const ppiTheme = useMemo(() => getRadarPpiTheme(isDark, "#00e5ff"), [isDark]);
   const targetsRef = useRef<ScopeTarget[]>([]);
+
   const cfgRef = useRef({
-    maxRangeKm: rangeKm, rings: [5, 10, 15], sweepDeg: 0, isDark: true, lockedId: lockedTarget,
+    maxRangeKm: rangeKm, rings: [5, 10, 15], sweepDeg: 0, isDark, lockedId: lockedTarget,
     showGrid: true, showRings: true, showTracks: true, showWeather: false,
+    theme: ppiTheme,
   });
   const [size, setSize] = useState(400);
   const [hoverId, setHoverId] = useState<string | null>(null);
-  const { isDark } = useAdTheme();
 
   // ── Convert DroneTarget → ScopeTarget ─────────────────────────────────────
   // targets are already filtered by rangeKm from the parent — just convert
@@ -447,14 +271,15 @@ function RadarScopePanel({ targets, lockedTarget, onLock, display, mode, rangeKm
       maxRangeKm: rangeKm,
       rings: RANGE_OPTIONS.filter((r) => r <= rangeKm),
       sweepDeg: sweepRef.current,
-      isDark: isDark,
+      isDark,
       lockedId: hoverId ?? lockedTarget,
       showGrid: display.grid,
       showRings: display.rings,
       showTracks: display.tracks,
       showWeather: display.weather,
+      theme: ppiTheme,
     };
-  }, [rangeKm, hoverId, lockedTarget, display]);
+  }, [rangeKm, hoverId, lockedTarget, display, isDark, ppiTheme]);
 
   // ── ResizeObserver ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -565,7 +390,18 @@ function RadarScopePanel({ targets, lockedTarget, onLock, display, mode, rangeKm
           onClick={(e) => { const id = hitTest(e); if (id) onLock(id); }}
           onMouseMove={(e) => setHoverId(hitTest(e))}
           onMouseLeave={() => setHoverId(null)}
-          style={{ borderRadius: "50%", border: "1px solid rgba(0,229,255,0.25)", cursor: "crosshair", display: display.is3D ? "none" : "block", maxWidth: "100%", maxHeight: "100%", boxShadow: "0 0 40px rgba(0,229,255,0.12), 0 0 80px rgba(0,229,255,0.04)" }}
+          style={{
+            borderRadius: "50%",
+            border: isDark ? "1px solid rgba(0,229,255,0.25)" : `1.5px solid ${ppiTheme.outerRing}`,
+            background: ppiTheme.background,
+            cursor: "crosshair",
+            display: display.is3D ? "none" : "block",
+            maxWidth: "100%",
+            maxHeight: "100%",
+            boxShadow: isDark
+              ? "0 0 40px rgba(0,229,255,0.12), 0 0 80px rgba(0,229,255,0.04)"
+              : "0 2px 12px rgba(0,40,80,0.08)",
+          }}
         />
       </div>
     </Panel>
@@ -576,47 +412,399 @@ function RadarScopePanel({ targets, lockedTarget, onLock, display, mode, rangeKm
 
 
 // ── TARGET LIST ───────────────────────────────────────────────────────────────
-function TargetList({ targets, lockedTarget, onLock, rangeKm, onHide }: {
-  targets: DroneTarget[]; lockedTarget: string | null; onLock: (id: string) => void;
-  rangeKm: number; onHide?: () => void;
+const TargetList = React.memo(function TargetList({
+  targets,
+  totalCount,
+  visibleCount,
+  lockedTarget,
+  onLock,
+  rangeFilter,
+  onRangeFilterChange,
+  statusFilter,
+  onStatusFilterChange,
+  rangeOptions,
+  radarMaxRangeKm,
+  radars,
+  onHide,
+}: {
+  targets: (DroneTarget & { radarId?: string; radarName?: string; raw_id?: string; elevation_deg?: number; speed_mps?: number })[];
+  totalCount: number;
+  visibleCount: number;
+  lockedTarget: string | null;
+  onLock: (id: string) => void;
+  rangeFilter: RangeFilterValue;
+  onRangeFilterChange: (val: RangeFilterValue) => void;
+  statusFilter: string;
+  onStatusFilterChange: (val: string) => void;
+  rangeOptions: number[];
+  radarMaxRangeKm: number;
+  radars?: RadarNode[];
+  onHide?: () => void;
 }) {
-  const TH: React.CSSProperties = { padding: "5px 8px", fontSize: 8, fontWeight: 700, color: C.muted, textAlign: "left", letterSpacing: "0.5px", borderBottom: `1px solid ${C.border}`, background: "rgba(0,229,255,0.04)", position: "sticky", top: 0, zIndex: 2, whiteSpace: "nowrap" };
-  const TD: React.CSSProperties = { padding: "5px 8px", fontSize: 10, color: C.text, borderBottom: `1px solid rgba(30,58,95,0.5)`, whiteSpace: "nowrap", fontFamily: "monospace" };
+  const TH: React.CSSProperties = {
+    padding: "6px 8px",
+    fontSize: 10,
+    fontWeight: 800,
+    color: C.text,
+    textAlign: "left",
+    letterSpacing: "0.6px",
+    borderBottom: `1px solid ${C.border}`,
+    background: "var(--ad-panel-alt, rgba(6,13,26,0.95))",
+    position: "sticky",
+    top: 0,
+    zIndex: 2,
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    textTransform: "uppercase",
+  };
+  const TD: React.CSSProperties = {
+    padding: "6px 8px",
+    fontSize: 11,
+    color: C.text,
+    borderBottom: `1px solid var(--ad-border-soft, rgba(30,58,95,0.4))`,
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    fontFamily: "'Roboto Mono', monospace",
+  };
+
+  const isFiltered = rangeFilter !== "all" || statusFilter !== "ACTIVE_SURVEILLANCE";
 
   return (
-    <Panel style={{ height: "100%", overflow: "hidden" }}>
-      <PanelHead title="TARGET LIST" accent={C.unknown}
-        right={<span style={{ fontSize: 9, color: C.muted }}>{targets.length} within {rangeKm}km</span>}
-        onHide={onHide}
-      />
-      <div style={{ flex: 1, overflowY: "auto", minHeight: 80 }}>
-        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+    <Panel
+      className="target-list-panel"
+      style={{
+        height: "100%",
+        width: "100%",
+        minHeight: 0,
+        minWidth: 0,
+        overflow: "hidden",
+        display: "flex",
+        flexDirection: "column",
+        boxSizing: "border-box",
+      }}
+    >
+      <div style={{ flex: "0 0 auto" }}>
+        <PanelHead
+          title="TARGET LIST"
+          accent={C.unknown}
+          right={
+            <span style={{ fontSize: 11, color: C.cyan, fontWeight: 800, fontFamily: "'Roboto Mono', monospace" }}>
+              {isFiltered ? `${visibleCount} / ${totalCount} TARGETS` : `${totalCount} TARGETS`}
+            </span>
+          }
+          onHide={onHide}
+        />
+      </div>
+
+      {/* Military/C2 Range & Status Filter Bar */}
+      <div
+        style={{
+          flex: "0 0 auto",
+          display: "flex",
+          gap: 12,
+          alignItems: "center",
+          flexWrap: "wrap",
+          padding: "6px 12px",
+          background: "var(--ad-panel-alt, rgba(6,13,26,0.7))",
+          borderBottom: `1px solid var(--ad-border-soft, rgba(30,58,95,0.5))`,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ fontSize: 10, fontWeight: 800, color: C.muted, textTransform: "uppercase", letterSpacing: "0.5px" }}>
+            RANGE:
+          </span>
+          <select
+            value={rangeFilter}
+            onChange={(e) => onRangeFilterChange(e.target.value === "all" ? "all" : Number(e.target.value))}
+            style={{
+              background: "var(--ad-panel, rgba(11,34,57,0.85))",
+              color: C.cyan,
+              border: `1px solid var(--ad-border, rgba(0,229,255,0.3))`,
+              borderRadius: 4,
+              padding: "3px 8px",
+              fontSize: 11,
+              fontWeight: 800,
+              fontFamily: "'Roboto Mono', monospace",
+              outline: "none",
+              cursor: "pointer",
+            }}
+          >
+            <option value="all">ALL (≤ {formatRangeKm(radarMaxRangeKm)})</option>
+            {rangeOptions.map((r) => (
+              <option key={r} value={r}>
+                ≤ {formatRangeKm(r)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ fontSize: 10, fontWeight: 800, color: C.muted, textTransform: "uppercase", letterSpacing: "0.5px" }}>
+            STATUS:
+          </span>
+          <select
+            value={statusFilter}
+            onChange={(e) => onStatusFilterChange(e.target.value)}
+            style={{
+              background: "var(--ad-panel, rgba(11,34,57,0.85))",
+              color: C.text,
+              border: `1px solid var(--ad-border, rgba(30,58,95,0.8))`,
+              borderRadius: 4,
+              padding: "3px 8px",
+              fontSize: 11,
+              fontWeight: 800,
+              fontFamily: "'Roboto Mono', monospace",
+              outline: "none",
+              cursor: "pointer",
+            }}
+          >
+            {STATUS_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div
+        className="target-list-content"
+        style={{
+          flex: "1 1 0%",
+          minHeight: 0,
+          minWidth: 0,
+          overflowY: "auto",
+          overflowX: "auto",
+        }}
+      >
+        <table
+          className="target-list-table"
+          style={{
+            width: "100%",
+            minWidth: "100%",
+            tableLayout: "fixed",
+            borderCollapse: "collapse",
+          }}
+        >
+          <colgroup>
+            <col style={{ width: "17%" }} />
+            <col style={{ width: "15%" }} />
+            <col style={{ width: "12%" }} />
+            <col style={{ width: "10%" }} />
+            <col style={{ width: "8%" }} />
+            <col style={{ width: "8%" }} />
+            <col style={{ width: "11%" }} />
+            <col style={{ width: "8%" }} />
+            <col style={{ width: "11%" }} />
+          </colgroup>
           <thead>
-            <tr>{["ID", "TYPE", "RANGE", "BRG", "SPD", "ALT", "STATUS"].map((h) => <th key={h} style={TH}>{h}</th>)}</tr>
+            <tr>
+              {["TARGET ID", "RADAR", "CLASS", "RANGE", "AZIMUTH", "ELEVATION", "SPEED", "HEADING", "STATUS"].map((h) => (
+                <th key={h} style={TH} title={h}>
+                  {h}
+                </th>
+              ))}
+            </tr>
           </thead>
           <tbody>
-            {targets.length === 0 && <tr><td colSpan={7} style={{ ...TD, textAlign: "center", color: C.muted, padding: 20 }}>NO TARGETS WITHIN {rangeKm}km</td></tr>}
-            {targets.map((t, i) => {
-              const sc = STATUS_C[t.status] ?? C.muted;
-              const tc = THREAT_C[t.threatLevel] ?? C.muted;
-              const locked = t.id === lockedTarget;
-              return (
-                <tr key={t.id} onClick={() => onLock(t.id)} style={{ cursor: "pointer", background: locked ? "rgba(0,229,255,0.08)" : i % 2 === 0 ? "rgba(11,34,57,0.5)" : "transparent", outline: locked ? `1px solid ${C.cyan}40` : "none" }}>
-                  <td style={{ ...TD, color: tc, fontWeight: 700 }}>{t.id}</td>
-                  <td style={{ ...TD, color: t.classification.signalType === "DRONE" ? C.hostile : C.unknown }}>{t.classification.signalType}</td>
-                  <td style={TD}>{t.distance.toFixed(1)}km</td>
-                  <td style={TD}>{t.doa.toFixed(0)}°</td>
-                  <td style={TD}>{t.speed.toFixed(0)}</td>
-                  <td style={TD}>{t.altitude.toFixed(0)}m</td>
-                  <td style={TD}><span style={{ fontSize: 8, fontWeight: 700, color: sc, background: sc + "18", border: `1px solid ${sc}30`, padding: "1px 5px", borderRadius: 3 }}>{t.status}</span></td>
-                </tr>
-              );
-            })}
+            {targets.length === 0 ? (
+              <tr>
+                <td colSpan={9} style={{ ...TD, textAlign: "center", color: C.muted, padding: "32px 16px" }}>
+                  <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.5px", color: C.muted }}>
+                    No matching targets detected.
+                  </div>
+                  <div style={{ fontSize: 11, opacity: 0.8, marginTop: 4, color: C.muted }}>
+                    {totalCount > 0 ? "Adjust range or status filter above." : "Waiting for radar telemetry data..."}
+                  </div>
+                </td>
+              </tr>
+            ) : (
+              targets.map((t, i) => {
+                const sc = STATUS_C[t.status] ?? (t.status === "DETECTED" ? C.unknown : t.status === "OUT_OF_RANGE" ? "#FF8C00" : C.muted);
+                const tc = THREAT_C[t.threatLevel] ?? C.muted;
+                const effectiveId = t.trackId || t.id;
+                const locked = effectiveId === lockedTarget || t.id === lockedTarget;
+                const classification = t.classification?.signalType || "UNKNOWN";
+                const matchedRadar = radars?.find((r) => r.id === t.radarId || r.name === t.radarName || r.id === t.radarName);
+                const radarDisplayName = getRadarDisplayName(matchedRadar?.name || t.radarName);
+                const targetDisplayId = t.displayId || t.raw_id || t.id;
+
+                return (
+                  <tr
+                    key={effectiveId}
+                    onClick={() => onLock(effectiveId)}
+                    style={{
+                      cursor: "pointer",
+                      background: locked
+                        ? "rgba(0,229,255,0.16)"
+                        : i % 2 === 0
+                        ? "var(--ad-row-alt, rgba(11,34,57,0.4))"
+                        : "transparent",
+                      outline: locked ? `1px solid ${C.cyan}` : "none",
+                      transition: "background 0.15s ease",
+                    }}
+                  >
+                    <td style={{ ...TD, color: tc, fontWeight: 900 }} title={String(targetDisplayId)}>{targetDisplayId}</td>
+                    <td style={{ ...TD, color: C.cyan, fontWeight: 700 }} title={radarDisplayName}>{radarDisplayName}</td>
+                    <td
+                      style={{
+                        ...TD,
+                        color: classification === "DRONE" ? C.hostile : classification === "UNKNOWN" ? C.unknown : C.friendly,
+                        fontWeight: 800,
+                      }}
+                      title={classification}
+                    >
+                      {classification}
+                    </td>
+                    <td style={{ ...TD, fontWeight: 800, color: C.text }} title={formatRangeKm(t.distance)}>{formatRangeKm(t.distance)}</td>
+                    <td style={{ ...TD, fontWeight: 600 }} title={`${t.doa.toFixed(1)}°`}>{t.doa.toFixed(1)}°</td>
+                    <td style={{ ...TD, fontWeight: 600 }} title={`${(t.elevation_deg ?? 0).toFixed(1)}°`}>{(t.elevation_deg ?? 0).toFixed(1)}°</td>
+                    <td style={{ ...TD, fontWeight: 600 }} title={`${t.speed.toFixed(1)} km/h`}>{t.speed.toFixed(1)} km/h</td>
+                    <td style={{ ...TD, fontWeight: 600 }} title={`${t.heading.toFixed(1)}°`}>{t.heading.toFixed(1)}°</td>
+                    <td style={TD} title={t.status}>
+                      <span
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 800,
+                          color: sc,
+                          background: `${sc}18`,
+                          border: `1px solid ${sc}50`,
+                          padding: "2px 7px",
+                          borderRadius: 4,
+                          textTransform: "uppercase",
+                          letterSpacing: "0.5px",
+                        }}
+                      >
+                        ● {t.status}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
           </tbody>
         </table>
       </div>
     </Panel>
   );
+});
+
+// ── RADAR TELEMETRY SECTION ──────────────────────────────────────────────────
+const RadarTelemetrySection = React.memo(function RadarTelemetrySection({
+  radars,
+  radarData,
+  selectedIds,
+  toggleRadar,
+  onHide,
+}: {
+  radars: RadarNode[];
+  radarData: Record<string, DroneTarget[]>;
+  selectedIds: Set<string>;
+  toggleRadar: (id: string) => void;
+  onHide?: () => void;
+}) {
+  return (
+    <Panel
+      className="radar-telemetry-panel"
+      style={{
+        height: "100%",
+        width: "100%",
+        minHeight: 0,
+        minWidth: 0,
+        overflow: "hidden",
+        display: "flex",
+        flexDirection: "column",
+        boxSizing: "border-box",
+      }}
+    >
+      <div style={{ flex: "0 0 auto" }}>
+        <PanelHead
+          title="RADAR TELEMETRY"
+          accent={C.cyan}
+          right={
+            <span style={{ fontSize: 11, color: C.cyan, fontWeight: 800, fontFamily: "'Roboto Mono', monospace" }}>
+              {radars.length} {radars.length === 1 ? "RADAR" : "RADARS"}
+            </span>
+          }
+          onHide={onHide}
+        />
+      </div>
+
+      <div
+        className="radar-telemetry-content"
+        style={{
+          flex: "1 1 0%",
+          minHeight: 0,
+          minWidth: 0,
+          overflowY: "auto",
+          overflowX: "hidden",
+          padding: "8px 10px",
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+        }}
+      >
+        {radars.length === 0 ? (
+          <div style={{ padding: "24px 16px", textAlign: "center", color: C.muted }}>
+            <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.5px" }}>
+              No radar telemetry available.
+            </div>
+            <div style={{ fontSize: 11, opacity: 0.8, marginTop: 4 }}>
+              Connecting to radar TCP endpoints...
+            </div>
+          </div>
+        ) : (
+          radars.map((r) => (
+            <RadarCard
+              key={r.id}
+              radar={r}
+              targets={radarData[r.id] ?? radarData[r.name] ?? []}
+              isSelected={selectedIds.has(r.id)}
+              onSelect={() => toggleRadar(r.id)}
+            />
+          ))
+        )}
+      </div>
+    </Panel>
+  );
+});
+
+// Helper to determine right column grid track rows based on panel visibility
+function getRightColumnGridRows(vis: RadarPanelVisibility): string {
+  const hasTargetList = vis.targetList;
+  const hasTelemetry = vis.radarTelemetry;
+  const hasMap = vis.map;
+  const hasSysInfo = vis.systemInfo;
+  const hasSysHealth = vis.systemHealth;
+  const hasAlerts = vis.alerts;
+
+  // Standard case: Only Target List & Telemetry (exact requirement from specification)
+  if (hasTargetList && hasTelemetry && !hasMap && !hasSysInfo && !hasSysHealth && !hasAlerts) {
+    return "minmax(0, 1fr) minmax(180px, 30%)";
+  }
+
+  // If only Target List
+  if (hasTargetList && !hasTelemetry && !hasMap && !hasSysInfo && !hasSysHealth && !hasAlerts) {
+    return "minmax(0, 1fr)";
+  }
+
+  // If only Telemetry
+  if (!hasTargetList && hasTelemetry && !hasMap && !hasSysInfo && !hasSysHealth && !hasAlerts) {
+    return "minmax(0, 1fr)";
+  }
+
+  // If secondary panels are enabled along with Target List & Telemetry
+  const rows: string[] = [];
+  if (hasTargetList) rows.push("minmax(0, 1fr)");
+  if (hasTelemetry) rows.push("minmax(180px, 28%)");
+  if (hasMap) rows.push("minmax(180px, 220px)");
+  if (hasSysInfo) rows.push("minmax(130px, 140px)");
+  if (hasSysHealth) rows.push("minmax(130px, 140px)");
+  if (hasAlerts) rows.push("minmax(140px, 160px)");
+
+  return rows.length > 0 ? rows.join(" ") : "1fr";
 }
 
 // ── SYSTEM INFO ───────────────────────────────────────────────────────────────
@@ -636,9 +824,9 @@ function SystemInfo({ onHide }: { onHide?: () => void }) {
       <PanelHead title="SYSTEM INFO" accent={C.friendly} onHide={onHide} />
       <div style={{ padding: "12px 16px", flex: 1, overflowY: "auto" }}>
         {rows.map(({ l, v, c }) => (
-          <div key={l} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 0", borderBottom: `1px solid rgba(30,58,95,0.4)` }}>
-            <span style={{ fontSize: 11, color: C.muted }}>{l}</span>
-            <span style={{ fontSize: 13, color: c, fontFamily: "monospace", fontWeight: 700 }}>{v}</span>
+          <div key={l} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "7px 0", borderBottom: `1px solid var(--ad-border-soft, rgba(30,58,95,0.3))` }}>
+            <span style={{ fontSize: 11, color: C.muted, textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700 }}>{l}</span>
+            <span style={{ fontSize: 13, color: c, fontFamily: "'Roboto Mono', monospace", fontWeight: 800 }}>{v}</span>
           </div>
         ))}
       </div>
@@ -686,17 +874,17 @@ function SystemHealth({ onHide }: { onHide?: () => void }) {
   return (
     <Panel style={{ flex: 1, height: "100%" }}>
       <PanelHead title="SYSTEM HEALTH" accent={C.blue}
-        right={error ? <span style={{ fontSize: 8, color: C.hostile }}>OFFLINE</span> : undefined}
+        right={error ? <span style={{ fontSize: 10, fontWeight: 800, color: C.hostile, fontFamily: "'Roboto Mono', monospace" }}>OFFLINE</span> : undefined}
         onHide={onHide}
       />
-      <div style={{ padding: "12px 16px", flex: 1 }}>
+      <div style={{ padding: "14px 16px", flex: 1 }}>
         {bars.map(({ l, v, c }) => (
           <div key={l} style={{ marginBottom: 12 }}>
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-              <span style={{ fontSize: 11, color: C.muted }}>{l}</span>
-              <span style={{ fontSize: 13, color: c, fontFamily: "monospace", fontWeight: 700 }}>{v.toFixed(1)}%</span>
+              <span style={{ fontSize: 11, color: C.muted, fontWeight: 700, letterSpacing: "0.5px" }}>{l}</span>
+              <span style={{ fontSize: 13, color: c, fontFamily: "'Roboto Mono', monospace", fontWeight: 800 }}>{v.toFixed(1)}%</span>
             </div>
-            <div style={{ height: 6, borderRadius: 3, background: "#0d2a40", overflow: "hidden" }}>
+            <div style={{ height: 7, borderRadius: 3, background: "var(--ad-border-soft, #0d2a40)", overflow: "hidden" }}>
               <div style={{ height: "100%", width: `${v}%`, borderRadius: 3, background: `linear-gradient(90deg,${c}80,${c})`, boxShadow: C.glow(c, 4), transition: "width 0.6s ease" }} />
             </div>
           </div>
@@ -707,28 +895,132 @@ function SystemHealth({ onHide }: { onHide?: () => void }) {
 }
 
 // ── ALERTS ────────────────────────────────────────────────────────────────────
-function AlertsPanel({ logs, onHide }: { logs: EventLog[]; onHide?: () => void }) {
+function AlertsPanel({
+  alerts = [],
+  logs = [],
+  onAcknowledge,
+  onHide,
+}: {
+  alerts?: NormalizedAlert[];
+  logs?: EventLog[];
+  onAcknowledge?: (id: string) => void;
+  onHide?: () => void;
+}) {
+  const combinedAlerts = useMemo(() => {
+    const list: (NormalizedAlert | (EventLog & { isLegacy?: boolean }))[] = [...alerts];
+    if (list.length === 0 && logs.length > 0) {
+      logs.forEach((l) => list.push({ ...l, isLegacy: true }));
+    }
+    return list;
+  }, [alerts, logs]);
+
+  const SEV_COLOR: Record<string, string> = {
+    CRITICAL: C.hostile,
+    HIGH: "#FF8C00",
+    MEDIUM: C.unknown,
+    LOW: C.cyan,
+    INFO: C.blue,
+  };
+
   return (
     <Panel style={{ height: "100%", overflow: "hidden" }}>
-      <PanelHead title="ALERTS" accent={C.hostile}
-        right={<span style={{ fontSize: 8, color: C.muted }}>{logs.length} EVENTS</span>}
+      <PanelHead
+        title="ALERTS"
+        accent={C.hostile}
+        right={
+          <span style={{ fontSize: 11, color: combinedAlerts.length > 0 ? C.hostile : C.muted, fontWeight: 800, fontFamily: "'Roboto Mono', monospace" }}>
+            {combinedAlerts.length} ALERTS
+          </span>
+        }
         onHide={onHide}
       />
-      <div style={{ flex: 1, overflowY: "auto", minHeight: 80 }}>
-        {logs.length === 0 && <div style={{ padding: 16, textAlign: "center", color: C.muted, fontSize: 10 }}>No alerts</div>}
-        {logs.map((log) => {
-          const col = ALERT_C[log.type] ?? C.muted;
-          return (
-            <div key={log.id} style={{ padding: "7px 12px", borderBottom: `1px solid rgba(30,58,95,0.4)`, display: "flex", gap: 8, alignItems: "flex-start" }}>
-              <div style={{ width: 5, height: 5, borderRadius: "50%", background: col, boxShadow: C.glow(col, 4), marginTop: 4, flexShrink: 0 }} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 9, color: col, fontWeight: 700 }}>{log.type}</div>
-                <div style={{ fontSize: 10, color: C.text, marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{log.message}</div>
+      <div style={{ flex: 1, overflowY: "auto", minHeight: 90 }}>
+        {combinedAlerts.length === 0 ? (
+          <div style={{ padding: "32px 16px", textAlign: "center", color: C.muted }}>
+            <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.5px" }}>No active alerts.</div>
+            <div style={{ fontSize: 11, opacity: 0.8, marginTop: 4 }}>System surveillance monitoring active...</div>
+          </div>
+        ) : (
+          combinedAlerts.map((item) => {
+            const isNorm = "alert_id" in item;
+            const id = isNorm ? item.alert_id : item.id;
+            const sev = isNorm ? item.severity : "HIGH";
+            const col = SEV_COLOR[sev] ?? C.hostile;
+            const msg = isNorm ? item.message : item.message;
+            const timeStr = isNorm
+              ? new Date(item.timestamp).toLocaleTimeString()
+              : item.time;
+            const ack = isNorm ? item.acknowledged : false;
+            const rName = isNorm ? item.radar_name : undefined;
+            const tgtId = isNorm ? item.target_id : (item as any).targetId;
+            const rngKm = isNorm ? item.data?.range_km : undefined;
+            const azDeg = isNorm ? item.data?.azimuth_deg : undefined;
+
+            return (
+              <div
+                key={id}
+                style={{
+                  padding: "10px 14px",
+                  borderBottom: `1px solid var(--ad-border-soft, rgba(30,58,95,0.4))`,
+                  display: "flex",
+                  gap: 12,
+                  alignItems: "flex-start",
+                  background: ack ? "var(--ad-row-alt, rgba(11,34,57,0.2))" : "rgba(255,59,59,0.06)",
+                  transition: "background 0.2s",
+                }}
+              >
+                <div
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: "50%",
+                    background: col,
+                    boxShadow: C.glow(col, 6),
+                    marginTop: 4,
+                    flexShrink: 0,
+                  }}
+                />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, justifyContent: "space-between" }}>
+                    <span style={{ fontSize: 11, color: col, fontWeight: 800, letterSpacing: "0.6px", textTransform: "uppercase" }}>
+                      ● {sev} {isNorm ? `— ${item.alert_type}` : ""}
+                    </span>
+                    <span style={{ fontSize: 10, color: C.muted, fontFamily: "'Roboto Mono', monospace", fontWeight: 600 }}>{timeStr}</span>
+                  </div>
+                  <div style={{ fontSize: 12, color: C.text, marginTop: 3, fontWeight: 700, lineHeight: 1.3 }}>{msg}</div>
+                  {(rName || tgtId || rngKm !== undefined || azDeg !== undefined) && (
+                    <div style={{ fontSize: 10, color: C.muted, marginTop: 4, fontFamily: "'Roboto Mono', monospace", display: "flex", gap: 10, flexWrap: "wrap", fontWeight: 600 }}>
+                      {rName && <span>Radar: <strong style={{ color: C.cyan }}>{rName}</strong></span>}
+                      {tgtId && <span>Target: <strong style={{ color: C.text }}>{tgtId}</strong></span>}
+                      {rngKm !== undefined && <span>Range: {rngKm} km</span>}
+                      {azDeg !== undefined && <span>Azimuth: {azDeg}°</span>}
+                    </div>
+                  )}
+                </div>
+                {isNorm && onAcknowledge && (
+                  <button
+                    onClick={() => onAcknowledge(item.alert_id)}
+                    disabled={ack}
+                    style={{
+                      padding: "3px 8px",
+                      borderRadius: 4,
+                      fontSize: 10,
+                      fontWeight: 800,
+                      cursor: ack ? "default" : "pointer",
+                      border: `1px solid ${ack ? C.border : col}`,
+                      background: ack ? "transparent" : `${col}25`,
+                      color: ack ? C.muted : col,
+                      flexShrink: 0,
+                      letterSpacing: "0.5px",
+                    }}
+                  >
+                    {ack ? "ACK'D" : "ACK"}
+                  </button>
+                )}
               </div>
-              <span style={{ fontSize: 8, color: C.muted, fontFamily: "monospace", flexShrink: 0 }}>{log.time}</span>
-            </div>
-          );
-        })}
+            );
+          })
+        )}
       </div>
     </Panel>
   );
@@ -740,9 +1032,10 @@ interface DisplayState {
   weather: boolean; is3D: boolean; history: boolean;
 }
 
-function BottomBar({ display, onToggle }: {
+function BottomBar({ display, onToggle, wsStatus }: {
   display: DisplayState;
   onToggle: (k: keyof DisplayState) => void;
+  wsStatus?: string;
 }) {
   const LABELS: { key: keyof DisplayState; label: string }[] = [
     { key: "grid", label: "GRID" },
@@ -752,19 +1045,23 @@ function BottomBar({ display, onToggle }: {
     { key: "is3D", label: "3D VIEW" },
     { key: "history", label: "HISTORY" },
   ];
+  const isConn = wsStatus === "connected";
+  const statusColor = isConn ? C.friendly : wsStatus === "connecting" ? "#f59e0b" : C.muted;
+  const statusText = isConn ? "LIVE CONNECTION: CONNECTED" : wsStatus === "connecting" ? "LIVE CONNECTION: CONNECTING" : "LIVE CONNECTION: DISCONNECTED";
+
   return (
     <div style={{ gridColumn: "1 / -1", height: 44, display: "flex", alignItems: "center", padding: "0 20px", gap: 8, background: C.panel, borderTop: `1px solid ${C.border}` }}>
-      <span style={{ fontSize: 9, color: C.muted, letterSpacing: "0.8px", marginRight: 8 }}>DISPLAY:</span>
+      <span style={{ fontSize: 11, color: C.muted, letterSpacing: "0.8px", marginRight: 8, fontWeight: 800 }}>DISPLAY:</span>
       {LABELS.map(({ key, label }) => {
         const v = display[key];
         return (
-          <button key={key} onClick={() => onToggle(key)} style={{ padding: "4px 12px", borderRadius: 4, fontSize: 9, fontWeight: 700, cursor: "pointer", border: `1px solid ${v ? C.cyan + "60" : C.border}`, background: v ? "rgba(0,229,255,0.1)" : "transparent", color: v ? C.cyan : C.muted, boxShadow: v ? C.glow(C.cyan, 3) : "none" }}>{label}</button>
+          <button key={key} onClick={() => onToggle(key)} style={{ padding: "5px 12px", borderRadius: 4, fontSize: 11, fontWeight: 800, cursor: "pointer", border: `1px solid ${v ? C.cyan + "80" : C.border}`, background: v ? "var(--ad-header-bg, rgba(0,229,255,0.12))" : "transparent", color: v ? C.cyan : C.muted, boxShadow: v ? C.glow(C.cyan, 3) : "none" }}>{label}</button>
         );
       })}
-      <div style={{ marginLeft: "auto", display: "flex", gap: 12, alignItems: "center" }}>
-        <span style={{ fontSize: 8, color: C.muted }}>COORD SYS: WGS-84</span>
-        <span style={{ fontSize: 8, color: C.muted }}>DATUM: EGM96</span>
-        <span style={{ fontSize: 8, color: C.friendly, fontWeight: 700 }}>● SYSTEM NOMINAL</span>
+      <div style={{ marginLeft: "auto", display: "flex", gap: 14, alignItems: "center" }}>
+        <span style={{ fontSize: 10, color: C.muted, fontFamily: "'Roboto Mono', monospace", fontWeight: 600 }}>COORD: WGS-84</span>
+        <span style={{ fontSize: 10, color: C.muted, fontFamily: "'Roboto Mono', monospace", fontWeight: 600 }}>DATUM: EGM96</span>
+        <span style={{ fontSize: 11, color: statusColor, fontWeight: 800, letterSpacing: "0.5px" }}>● {statusText}</span>
       </div>
     </div>
   );
@@ -788,12 +1085,12 @@ function DashboardInner() {
   const {
     radars, selectedIds, selMode,
     toggleRadar, selectAll, clearAll, setMode: setRadarMode,
-    mergedTargets, radarData,
+    mergedTargets, radarData, alerts, acknowledgeAlert,
+    pageStatus, multiRadarStatus,
   } = useMultiRadar(targets, mode, updateLastDataTimestamp);
 
-    // ── Radar-only assets for the embedded map
+  // ── Radar-only assets for the embedded map
   const [radarOnlyAssets, setRadarOnlyAssets] = useState<AssetRecord[]>([]);
-  const [showToolbarBox, setShowToolbarBox] = useState(true);
   useEffect(() => {
     let cancelled = false;
     const loadRadarAssets = () => {
@@ -801,11 +1098,16 @@ function DashboardInner() {
         .then((res) => {
           if (cancelled) return;
           setRadarOnlyAssets(
-            res.data.filter((a) => (a.type ?? "").toUpperCase() === "RADAR"),
+            res.data
+              .filter((a) => (a.type ?? "").toUpperCase() === "RADAR")
+              .map((a) => ({
+                ...a,
+                range_m: a.circle_range_km ? a.circle_range_km * 1000 : (a.range_m ?? 50000),
+                circle_range_km: a.circle_range_km ?? ((a.range_m ?? 50000) / 1000),
+              })),
           );
         })
-        .catch(() => {
-        });
+        .catch(() => {});
     };
     loadRadarAssets();
     const id = setInterval(loadRadarAssets, 10000);
@@ -814,17 +1116,43 @@ function DashboardInner() {
       clearInterval(id);
     };
   }, []);
-  
 
-  // ── Single source of truth for range filtering ────────────────────────────
-  // mergedTargets replaces raw targets — only selected radars contribute
-  const { filteredTargets, rangeKm, setRangeKm } = useRadarFilter(mergedTargets);
+  // ── Calculate active radar detection range (authoritative single source of truth)
+  const activeRadarMaxRangeKm = useMemo(() => {
+    const currentRadars = radars;
+    const activeRadars = selMode === "ALL"
+      ? currentRadars
+      : currentRadars.filter((r) => selectedIds.has(r.id) || selectedIds.has(r.name));
+    if (activeRadars.length === 1 && activeRadars[0].circle_range_km) {
+      return activeRadars[0].circle_range_km;
+    }
+    if (activeRadars.length > 1) {
+      const ranges = activeRadars.map((r) => r.circle_range_km || 50.0);
+      return Math.max(...ranges);
+    }
+    return 50.0;
+  }, [radars, selectedIds, selMode]);
+
+  // ── Single source of truth for range & status filtering ────────────────────
+  const {
+    filteredTargets,
+    rangeFilter,
+    setRangeFilter,
+    statusFilter,
+    setStatusFilter,
+    rangeOptions,
+    totalCount,
+    visibleCount,
+    rangeKm,
+    setRangeKm,
+  } = useRadarFilter(mergedTargets, activeRadarMaxRangeKm);
 
   // ── Display state (wired to bottom bar + radar rendering) ─────────────────
   const [display, setDisplay] = useState<DisplayState>({
     grid: true, rings: true, tracks: true,
     weather: false, is3D: false, history: false,
   });
+  const [historyViewMode, setHistoryViewMode] = useState<"split" | "full">("split");
 
   // ── TRACKS toggle: gate all target-dependent modules from one place ────────
   const visibleTargets = useMemo(() => {
@@ -840,13 +1168,17 @@ function DashboardInner() {
     return logs;
   }, [logs, display.tracks]);
 
+  const unackAlertCount = useMemo(() => {
+    if (alerts && alerts.length > 0) {
+      return alerts.filter((a) => !a.acknowledged).length;
+    }
+    return visibleLogs.length;
+  }, [alerts, visibleLogs]);
+
   const toggleDisplay = useCallback((key: keyof DisplayState) => {
     setDisplay((prev) => {
       const next = { ...prev, [key]: !prev[key] };
       console.log(`[RADAR] ${key}:`, next[key]);
-      if (key === "tracks") {
-        console.log("Tracks enabled:", next.tracks);
-      }
       return next;
     });
   }, []);
@@ -857,26 +1189,30 @@ function DashboardInner() {
     showAll,
     hideAll,
     resetDefaults,
-    visibleCount,
-    totalCount,
+    visibleCount: visPanelCount,
+    totalCount: totPanelCount,
     allPanelsHidden,
   } = useRadarPanelVisibility();
 
   return (
-    <div style={{
-      width: "100%", height: "100%",
-      flex: 1, minHeight: 0,
-      display: "grid",
-      gridTemplateColumns: allPanelsHidden ? "260px 1fr" : "260px 2.4fr 1.5fr",
-      gridTemplateRows: "70px 1fr 44px",
-      background: C.bg,
-      fontFamily: "'Inter', 'Roboto Mono', system-ui, sans-serif",
-      overflow: "hidden", color: C.text,
-      gap: 0,
-      transition: "grid-template-columns 0.3s ease",
-    }}>
-      {/* Row 1: Top bar (full width) */}
-      <TopBar
+    <div
+      className={allPanelsHidden ? "radar-dashboard-grid radar-dashboard-grid--all-hidden" : "radar-dashboard-grid"}
+      style={{
+        width: "100%", height: "100%",
+        flex: "1 1 0%", minHeight: 0, minWidth: 0,
+        display: "grid",
+        gridTemplateColumns: allPanelsHidden ? "var(--radar-left-sidebar-width, 250px) minmax(0, 1fr)" : "var(--radar-left-sidebar-width, 250px) minmax(0, 1fr) var(--radar-right-sidebar-width, clamp(420px, 29vw, 560px))",
+        gridTemplateRows: "70px minmax(0, 1fr) 44px",
+        background: C.bg,
+        fontFamily: "'Inter', 'Roboto Mono', system-ui, sans-serif",
+        overflow: "hidden", color: C.text,
+        gap: 0,
+        boxSizing: "border-box",
+        transition: "grid-template-columns 0.3s ease",
+      }}
+    >
+      {/* Row 1: Military-Grade C2 Radar Command Top Bar (full width) */}
+      <RadarTopBar
         targets={visibleTargets}
         threat={threat}
         mode={mode}
@@ -888,12 +1224,17 @@ function DashboardInner() {
             onShowAll={showAll}
             onHideAll={hideAll}
             onResetDefaults={resetDefaults}
-            visibleCount={visibleCount}
-            totalCount={totalCount}
+            visibleCount={visPanelCount}
+            totalCount={totPanelCount}
           />
         }
         alertsHidden={!panelVisibility.alerts}
-        alertCount={visibleLogs.length}
+        alertCount={unackAlertCount}
+        radars={radars}
+        multiRadarStatus={multiRadarStatus}
+        onOpenAlerts={() => {
+          if (!panelVisibility.alerts) togglePanel("alerts");
+        }}
       />
 
       {/* Row 2 Col 1: Control panel + Radar selector */}
@@ -910,101 +1251,170 @@ function DashboardInner() {
         />
       } />
 
-      {/* Row 2 Col 2: Multi-Radar Grid */}
-      <RadarGrid
-        selectedRadarIds={selectedIds}
-        radars={radars}
-        targets={visibleTargets}
-        lockedTarget={lockedTarget}
-        onLock={lockTarget}
-        display={display}
-        mode={mode}
-        rangeKm={rangeKm}
-        onRangeChange={setRangeKm}
-        isDark={isDark}
-        radarData={radarData}
-      />
+      {/* Row 2 Col 2: Multi-Radar Grid & Detection History Panel */}
+      <div
+        className="radar-center-column"
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          height: "100%",
+          minHeight: 0,
+          minWidth: 0,
+          overflow: "hidden",
+          gap: display.history ? 8 : 0,
+          padding: display.history ? 8 : 0,
+          boxSizing: "border-box",
+        }}
+      >
+        {(!display.history || historyViewMode === "split") && (
+          <div
+            style={{
+              flex: display.history ? "0 0 clamp(240px, 36vh, 360px)" : "1 1 0%",
+              minHeight: display.history ? 220 : 0,
+              minWidth: 0,
+              height: display.history ? undefined : "100%",
+              overflow: "hidden",
+              transition: "all 0.25s ease",
+            }}
+          >
+            <RadarGrid
+              selectedRadarIds={selectedIds}
+              radars={radars}
+              targets={visibleTargets}
+              lockedTarget={lockedTarget}
+              onLock={lockTarget}
+              display={display}
+              mode={mode}
+              rangeKm={rangeKm}
+              onRangeChange={setRangeKm}
+              isDark={isDark}
+              radarData={radarData}
+              pageStatus={pageStatus}
+            />
+          </div>
+        )}
 
-      {/* Row 2 Col 3: Right panel — all sections stacked, scrollable (hidden if all panels disabled) */}
+        {display.history && (
+          <div
+            style={{
+              flex: "1 1 0%",
+              minHeight: 0,
+              minWidth: 0,
+              overflow: "hidden",
+              transition: "all 0.25s ease",
+            }}
+          >
+            <RadarDetectionHistoryPanel
+              onClose={() => toggleDisplay("history")}
+              isDark={isDark}
+              radars={radars.map((r) => ({ id: r.id, name: r.name }))}
+              viewMode={historyViewMode}
+              onToggleViewMode={() =>
+                setHistoryViewMode((m) => (m === "split" ? "full" : "split"))
+              }
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Row 2 Col 3: Right panel — Target List on top, Radar Telemetry below it (hidden if all panels disabled) */}
       {!allPanelsHidden && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 6, minHeight: 0, overflowY: "auto", overflowX: "hidden" }}>
-          {/* Tactical Map — operator's MapView, radar-only assets + radar tracks */}
-          {panelVisibility.map && (
-            <Panel style={{ flexShrink: 0, height: 260, overflow: "hidden", borderRadius: 8 }}>
-              <PanelHead title="TACTICAL MAP" accent={C.cyan} onHide={() => togglePanel("map")} />
-              <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-                <MapView
-                  assets={radarOnlyAssets}
-                  radarTracks={visibleTargets}
-                  mapHeight="100%"
-                  initialShowAlerts={false}
-                  initialShowSignals={false}
-                />
-              </div>
-            </Panel>
-          )}
-
-          {/* Target List */}
+        <div
+          className="radar-right-column radar-right-sidebar"
+          style={{
+            display: "grid",
+            gridTemplateRows: getRightColumnGridRows(panelVisibility),
+            minWidth: 0,
+            minHeight: 0,
+            height: "100%",
+            overflow: "hidden",
+            boxSizing: "border-box",
+            gap: 8,
+            padding: 8,
+          }}
+        >
+          {/* Target List (Primary Top Panel) */}
           {panelVisibility.targetList && (
-            <div style={{ flexShrink: 0, minHeight: 160, overflow: "hidden" }}>
+            <div className="target-list-panel" style={{ minWidth: 0, minHeight: 0, height: "100%", overflow: "hidden", boxSizing: "border-box" }}>
               <TargetList
                 targets={visibleTargets}
+                totalCount={totalCount}
+                visibleCount={visibleCount}
                 lockedTarget={lockedTarget}
                 onLock={lockTarget}
-                rangeKm={rangeKm}
+                rangeFilter={rangeFilter}
+                onRangeFilterChange={setRangeFilter}
+                statusFilter={statusFilter}
+                onStatusFilterChange={setStatusFilter}
+                rangeOptions={rangeOptions}
+                radarMaxRangeKm={activeRadarMaxRangeKm}
+                radars={radars}
                 onHide={() => togglePanel("targetList")}
               />
             </div>
           )}
 
-          {/* Radar Telemetry Cards */}
-          {panelVisibility.radarTelemetry && radars.length > 0 && (
-            <Panel style={{ flexShrink: 0, minHeight: 100 }}>
-              <PanelHead title="RADAR TELEMETRY" accent={C.cyan} onHide={() => togglePanel("radarTelemetry")} />
-              <div style={{ padding: "8px 10px", display: "flex", flexDirection: "column", gap: 6 }}>
-                {radars.map((r) => (
-                  <RadarCard
-                    key={r.id}
-                    radar={r}
-                    targets={radarData[r.id] ?? []}
-                    isSelected={selectedIds.has(r.id)}
-                    onSelect={() => toggleRadar(r.id)}
-                  />
-                ))}
-              </div>
-            </Panel>
+          {/* Radar Telemetry (Primary Bottom Panel) */}
+          {panelVisibility.radarTelemetry && (
+            <div className="radar-telemetry-panel" style={{ minWidth: 0, minHeight: 0, height: "100%", overflow: "hidden", boxSizing: "border-box" }}>
+              <RadarTelemetrySection
+                radars={radars}
+                radarData={radarData}
+                selectedIds={selectedIds}
+                toggleRadar={toggleRadar}
+                onHide={() => togglePanel("radarTelemetry")}
+              />
+            </div>
           )}
 
-          {/* System Info */}
+          {/* Tactical Map — operator's MapView (Optional secondary panel) */}
+          {panelVisibility.map && (
+            <div style={{ minWidth: 0, minHeight: 0, height: "100%", overflow: "hidden", boxSizing: "border-box" }}>
+              <Panel style={{ height: "100%", overflow: "hidden", borderRadius: 8 }}>
+                <PanelHead title="TACTICAL MAP" accent={C.cyan} onHide={() => togglePanel("map")} />
+                <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+                  <MapView
+                    assets={radarOnlyAssets}
+                    radarTracks={visibleTargets}
+                    mapHeight="100%"
+                    initialShowAlerts={false}
+                    initialShowSignals={false}
+                  />
+                </div>
+              </Panel>
+            </div>
+          )}
+
+          {/* System Info (Optional secondary panel) */}
           {panelVisibility.systemInfo && (
-            <div style={{ flexShrink: 0, minHeight: 140, overflow: "hidden" }}>
+            <div style={{ minWidth: 0, minHeight: 0, height: "100%", overflow: "hidden", boxSizing: "border-box" }}>
               <SystemInfo onHide={() => togglePanel("systemInfo")} />
             </div>
           )}
 
-          {/* System Health */}
+          {/* System Health (Optional secondary panel) */}
           {panelVisibility.systemHealth && (
-            <div style={{ flexShrink: 0, minHeight: 140, overflow: "hidden" }}>
+            <div style={{ minWidth: 0, minHeight: 0, height: "100%", overflow: "hidden", boxSizing: "border-box" }}>
               <SystemHealth onHide={() => togglePanel("systemHealth")} />
             </div>
           )}
 
-          {/* Alerts */}
+          {/* Alerts (Optional secondary panel) */}
           {panelVisibility.alerts && (
-            <div style={{ flexShrink: 0, minHeight: 160, overflow: "hidden" }}>
-              <AlertsPanel logs={visibleLogs} onHide={() => togglePanel("alerts")} />
+            <div style={{ minWidth: 0, minHeight: 0, height: "100%", overflow: "hidden", boxSizing: "border-box" }}>
+              <AlertsPanel alerts={alerts} logs={visibleLogs} onAcknowledge={acknowledgeAlert} onHide={() => togglePanel("alerts")} />
             </div>
           )}
         </div>
       )}
 
       {/* Row 3: Bottom bar (full width) */}
-      <BottomBar display={display} onToggle={toggleDisplay} />
+      <BottomBar display={display} onToggle={toggleDisplay} wsStatus={multiRadarStatus} />
 
       <style>{`
         @keyframes tacBlink { 0%,100%{opacity:1} 50%{opacity:0.15} }
         *{box-sizing:border-box;}
-        ::-webkit-scrollbar{width:4px;height:4px;}
+        ::-webkit-scrollbar{width:5px;height:5px;}
         ::-webkit-scrollbar-track{background:var(--ad-bg);}
         ::-webkit-scrollbar-thumb{background:var(--ad-accent);border-radius:4px;}
         ::-webkit-scrollbar-thumb:hover{background:var(--ad-accent)cc;}

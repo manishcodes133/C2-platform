@@ -18,8 +18,6 @@ interface AssetTableProps {
 
   selectedFenceAssetId: string | null;
 
-  selectedPidsAssetId: string | null;
-
   // onSelectPidsAsset: (id: string) => void;
 
   // selectedPidsAssetId: string | null;
@@ -61,20 +59,13 @@ lightProfileByAssetId: Record<
   onDeleteAsset: (assetId: string, assetName: string) => void;
 
   onSelectFenceAsset: (assetId: string) => void;
-<<<<<<< HEAD
   selectedPidsAssetId?: string | null;
-  onFlyToLocation?: (lat: number, lng: number) => void;
-  onSelectPidsAsset?: (assetId: any) => void;
-=======
-  onSelectPidsAsset: (assetId: string) => void;
-
-  // ADD THIS
-onFlyToLocation: (
-  latitude: number,
-  longitude: number,
-  assetName: string
-) => void;
->>>>>>> 9ac356ab665fefd5e1164200ef67b6141c739ea6
+  onSelectPidsAsset?: (assetId: string) => void;
+  onFlyToLocation?: (
+    latitude: number,
+    longitude: number,
+    assetName: string
+  ) => void;
 }
 
 export default function AssetTable({
@@ -239,7 +230,7 @@ export default function AssetTable({
                   isElectricFenceSelected
                     ? () => onSelectFenceAsset(asset.id)
                     : isPidsSelected
-                      ? () => onSelectPidsAsset(asset.id)
+                      ? () => onSelectPidsAsset?.(asset.id)
                       : undefined
                 }
                 style={{

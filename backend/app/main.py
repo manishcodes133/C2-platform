@@ -131,6 +131,7 @@ from app.routers import radar_router
 from app.routers import anti_drone_router
 from app.routers import ws_gateway
 from app.routers import radar_api
+from app.routers import radar_history_router
 from app.routers import simulator_router
 from app.services.fusion_service import fusion_broadcast_loop
 from app.radar.tcp_server import (
@@ -450,6 +451,7 @@ app.include_router(radar_router.router)
 app.include_router(anti_drone_router.router)
 app.include_router(ws_gateway.router)
 app.include_router(radar_api.router)
+app.include_router(radar_history_router.router)
 app.include_router(simulator_router.router)
 app.include_router(mode_router.router)
 
@@ -1235,7 +1237,13 @@ async def shutdown_services() -> None:
     stop_processor()
     stop_monitor()
     stop_writer()
-    stop_simulator_client()
+    try:
+        from app.services.simulator_service import stop_simulator, _state
+        if _state.running or _state.task:
+            await stop_simulator()
+            print("[SHUTDOWN] Radar Simulator stopped")
+    except Exception as exc:
+        print(f"[SHUTDOWN] Radar Simulator stop failed: {exc}")
     try:
         pids_rt = get_pids_runtime()
         if pids_rt is not None:

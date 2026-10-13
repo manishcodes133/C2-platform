@@ -1364,3 +1364,49 @@ class VMSConfiguration(Base):
         if self.stream_port:
             return f"rtsp://{self.host}:{self.stream_port}"
         return f"rtsp://{self.host}"
+
+
+# Ensure VMS models are registered with SQLAlchemy mappers across all execution contexts
+try:
+    import app.modules.vms.models  # noqa: F401
+except Exception:
+    pass
+
+
+class RadarDetectionEvent(Base):
+    """
+    Persistent Radar Detection Event Log.
+    Records every individual valid target detection with source telemetry,
+    radar association, timestamping, kinematics, and signal quality.
+    """
+    __tablename__ = "radar_detection_events"
+
+    event_id = Column(String(64), primary_key=True, index=True)
+    radar_id = Column(String(64), nullable=False, index=True)
+    radar_name = Column(String(128), nullable=False, default="Unnamed Radar")
+    target_id = Column(String(128), nullable=False, index=True)
+    classification = Column(String(64), nullable=False, default="UNKNOWN", index=True)
+    range_km = Column(Float, nullable=False, default=0.0)
+    range_m = Column(Float, nullable=False, default=0.0)
+    speed_kmh = Column(Float, nullable=False, default=0.0)
+    speed_mps = Column(Float, nullable=False, default=0.0)
+    bearing_deg = Column(Float, nullable=False, default=0.0)
+    elevation_deg = Column(Float, nullable=True, default=0.0)
+    heading_deg = Column(Float, nullable=True, default=0.0)
+    lat = Column(Float, nullable=True)
+    lon = Column(Float, nullable=True)
+    altitude_m = Column(Float, nullable=True, default=0.0)
+    confidence = Column(Float, nullable=True, default=0.85)
+    signal_dbm = Column(Float, nullable=True)
+    track_status = Column(String(32), nullable=False, default="ACTIVE", index=True)
+    source_timestamp = Column(TIMESTAMP(timezone=True), nullable=False, index=True)
+    ingested_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+    last_seen = Column(TIMESTAMP(timezone=True), nullable=True)
+    raw_payload = Column(JSONB, nullable=True, default=dict)
+
+    __table_args__ = (
+        Index("ix_radar_det_ev_radar_ts", "radar_id", "source_timestamp"),
+        Index("ix_radar_det_ev_target_ts", "target_id", "source_timestamp"),
+    )
+
+

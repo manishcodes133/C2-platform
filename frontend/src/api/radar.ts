@@ -114,6 +114,10 @@ export const radarApi = {
   getHealth: () =>
     axios.get("/api/v1/radar/health").then((r) => r.data),
 
+  /** GET /anti-drone/overview */
+  getOverview: () =>
+    axios.get<RadarOverviewSnapshot>("/anti-drone/overview").then((r) => r.data),
+
   /** POST /api/v1/radar/tracks/:id/lock */
   lockTrack: (trackId: string) =>
     axios.post(`/api/v1/radar/tracks/${trackId}/lock`).then((r) => r.data),
@@ -122,6 +126,39 @@ export const radarApi = {
   unlockTrack: (trackId: string) =>
     axios.post(`/api/v1/radar/tracks/${trackId}/unlock`).then((r) => r.data),
 };
+
+export interface RadarOverviewSnapshot {
+  success: boolean;
+  radars: {
+    id: string;
+    asset_id: string;
+    name: string;
+    status: string;
+    connection_status: string;
+    health_status: string;
+    tcp_port: number;
+    ip_address?: string;
+    latitude?: number;
+    longitude?: number;
+    circle_range_km?: number;
+    range_m?: number;
+    bearing_deg?: number;
+    fov_deg?: number;
+    height_m?: number;
+    last_seen_at?: string;
+  }[];
+  targets: Record<string, any[]>;
+  alerts: any[];
+  system: {
+    status: string;
+    mode: string;
+    total_radars: number;
+    connected_radars: number;
+    timestamp: string;
+  };
+  timestamp: string;
+  sequence: number;
+}
 
 // ── Mode Control API ──────────────────────────────────────────────────────────
 

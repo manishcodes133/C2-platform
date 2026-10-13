@@ -13,7 +13,7 @@ from sqlalchemy import text
 from app.database import AsyncSessionLocal
 from app.logging_config import logger
 
-STALE_TRACK_SECONDS = 30  # tracks updated within last 30s are considered active
+STALE_TRACK_SECONDS = 15  # tracks updated within last 15s are considered active
 
 
 class RadarRepository:
@@ -169,6 +169,49 @@ class RadarRepository:
                 except Exception:
                     pass  # partition may already exist
 
+                # ── Create radar_detection_events ──────────────────────────
+                await session.execute(text("""
+                    CREATE TABLE IF NOT EXISTS radar_detection_events (
+                        event_id            VARCHAR(64) PRIMARY KEY,
+                        radar_id            VARCHAR(64) NOT NULL,
+                        radar_name          VARCHAR(128) NOT NULL DEFAULT 'Unnamed Radar',
+                        target_id           VARCHAR(128) NOT NULL,
+                        classification      VARCHAR(64) NOT NULL DEFAULT 'UNKNOWN',
+                        range_km            DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                        range_m             DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                        speed_kmh           DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                        speed_mps           DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                        bearing_deg         DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                        elevation_deg       DOUBLE PRECISION DEFAULT 0.0,
+                        heading_deg         DOUBLE PRECISION DEFAULT 0.0,
+                        lat                 DOUBLE PRECISION,
+                        lon                 DOUBLE PRECISION,
+                        altitude_m          DOUBLE PRECISION DEFAULT 0.0,
+                        confidence          DOUBLE PRECISION DEFAULT 0.85,
+                        signal_dbm          DOUBLE PRECISION,
+                        track_status        VARCHAR(32) NOT NULL DEFAULT 'ACTIVE',
+                        source_timestamp    TIMESTAMP WITH TIME ZONE NOT NULL,
+                        ingested_at         TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+                        last_seen           TIMESTAMP WITH TIME ZONE,
+                        raw_payload         JSONB DEFAULT '{}'::jsonb
+                    )
+                """))
+                await session.execute(text("""
+                    CREATE INDEX IF NOT EXISTS ix_radar_det_ev_radar_id ON radar_detection_events(radar_id)
+                """))
+                await session.execute(text("""
+                    CREATE INDEX IF NOT EXISTS ix_radar_det_ev_target_id ON radar_detection_events(target_id)
+                """))
+                await session.execute(text("""
+                    CREATE INDEX IF NOT EXISTS ix_radar_det_ev_source_timestamp ON radar_detection_events(source_timestamp DESC)
+                """))
+                await session.execute(text("""
+                    CREATE INDEX IF NOT EXISTS ix_radar_det_ev_radar_ts ON radar_detection_events(radar_id, source_timestamp DESC)
+                """))
+                await session.execute(text("""
+                    CREATE INDEX IF NOT EXISTS ix_radar_det_ev_target_ts ON radar_detection_events(target_id, source_timestamp DESC)
+                """))
+
     async def upsert_tracks_batch(self, rows: list[dict[str, Any]]) -> int:
         if not rows:
             return 0
@@ -246,6 +289,259 @@ class RadarRepository:
             log_db_error(exc, "insert_history_batch")
             raise
 
+    async def insert_detection_events_batch(self, rows: list[dict[str, Any]]) -> int:
+        """Persist individual detection event records to radar_detection_events."""
+        if not rows:
+            return 0
+
+        insert_sql = text("""
+            INSERT INTO radar_detection_events (
+                event_id, radar_id, radar_name, target_id, classification,
+                range_km, range_m, speed_kmh, speed_mps, bearing_deg,
+                elevation_deg, heading_deg, lat, lon, altitude_m,
+                confidence, signal_dbm, track_status, source_timestamp,
+                ingested_at, last_seen, raw_payload
+            ) VALUES (
+                :event_id, :radar_id, :radar_name, :target_id, :classification,
+                :range_km, :range_m, :speed_kmh, :speed_mps, :bearing_deg,
+                :elevation_deg, :heading_deg, :lat, :lon, :altitude_m,
+                :confidence, :signal_dbm, :track_status, :source_timestamp,
+                :ingested_at, :last_seen, CAST(:raw_payload AS jsonb)
+            )
+            ON CONFLICT (event_id) DO NOTHING
+        """)
+
+        try:
+            async with AsyncSessionLocal() as session:
+                async with session.begin():
+                    for row in rows:
+                        await session.execute(insert_sql, row)
+            return len(rows)
+        except Exception as exc:
+            logger.exception("radar_repository.insert_detection_events_batch failed")
+            return 0
+
+    async def fetch_detection_events(
+        self,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        radar_id: str | None = None,
+        target_id: str | None = None,
+        classification: str | None = None,
+        track_status: str | None = None,
+        min_range_km: float | None = None,
+        max_range_km: float | None = None,
+        min_speed_kmh: float | None = None,
+        max_speed_kmh: float | None = None,
+        sort_by: str = "timestamp",
+        sort_dir: str = "desc",
+        page: int = 1,
+        page_size: int = 25,
+    ) -> dict[str, Any]:
+        """Fetch paginated radar detection events with multi-criteria filtering and stable sorting."""
+        conditions = []
+        params: dict[str, Any] = {}
+
+        if start_time:
+            conditions.append("source_timestamp >= :start_time")
+            params["start_time"] = start_time
+        if end_time:
+            conditions.append("source_timestamp <= :end_time")
+            params["end_time"] = end_time
+        if radar_id and radar_id.strip() and radar_id.upper() != "ALL":
+            conditions.append("radar_id = :radar_id")
+            params["radar_id"] = radar_id.strip()
+        if target_id and target_id.strip():
+            conditions.append("target_id ILIKE :target_id")
+            params["target_id"] = f"%{target_id.strip()}%"
+        if classification and classification.strip() and classification.upper() != "ALL":
+            conditions.append("classification = :classification")
+            params["classification"] = classification.strip().upper()
+        if track_status and track_status.strip() and track_status.upper() != "ALL":
+            conditions.append("track_status = :track_status")
+            params["track_status"] = track_status.strip().upper()
+        if min_range_km is not None:
+            conditions.append("range_km >= :min_range_km")
+            params["min_range_km"] = float(min_range_km)
+        if max_range_km is not None:
+            conditions.append("range_km <= :max_range_km")
+            params["max_range_km"] = float(max_range_km)
+        if min_speed_kmh is not None:
+            conditions.append("speed_kmh >= :min_speed_kmh")
+            params["min_speed_kmh"] = float(min_speed_kmh)
+        if max_speed_kmh is not None:
+            conditions.append("speed_kmh <= :max_speed_kmh")
+            params["max_speed_kmh"] = float(max_speed_kmh)
+
+        where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+
+        sort_col_map = {
+            "timestamp": "source_timestamp",
+            "source_timestamp": "source_timestamp",
+            "radar_name": "radar_name",
+            "radar_id": "radar_id",
+            "target_id": "target_id",
+            "classification": "classification",
+            "range": "range_km",
+            "range_km": "range_km",
+            "speed": "speed_kmh",
+            "speed_kmh": "speed_kmh",
+            "bearing": "bearing_deg",
+            "bearing_deg": "bearing_deg",
+            "elevation": "elevation_deg",
+            "elevation_deg": "elevation_deg",
+            "confidence": "confidence",
+            "track_status": "track_status",
+            "last_seen": "last_seen",
+        }
+        order_col = sort_col_map.get(sort_by.lower(), "source_timestamp")
+        direction = "ASC" if sort_dir.lower() == "asc" else "DESC"
+
+        limit = max(1, min(page_size, 500))
+        offset = max(0, (page - 1) * limit)
+        params["limit"] = limit
+        params["offset"] = offset
+
+        count_sql = text(f"SELECT COUNT(*) FROM radar_detection_events {where_clause}")
+        query_sql = text(f"""
+            SELECT
+                event_id, radar_id, radar_name, target_id, classification,
+                range_km, range_m, speed_kmh, speed_mps, bearing_deg,
+                elevation_deg, heading_deg, lat, lon, altitude_m,
+                confidence, signal_dbm, track_status, source_timestamp,
+                ingested_at, last_seen
+            FROM radar_detection_events
+            {where_clause}
+            ORDER BY {order_col} {direction}, event_id DESC
+            LIMIT :limit OFFSET :offset
+        """)
+
+        async with AsyncSessionLocal() as session:
+            count_res = await session.execute(count_sql, params)
+            total = count_res.scalar() or 0
+
+            res = await session.execute(query_sql, params)
+            cols = res.keys()
+            items = []
+            for r in res.fetchall():
+                row_dict = dict(zip(cols, r))
+                if row_dict.get("source_timestamp"):
+                    row_dict["source_timestamp"] = row_dict["source_timestamp"].isoformat()
+                if row_dict.get("ingested_at"):
+                    row_dict["ingested_at"] = row_dict["ingested_at"].isoformat()
+                if row_dict.get("last_seen"):
+                    row_dict["last_seen"] = row_dict["last_seen"].isoformat()
+                items.append(row_dict)
+
+        total_pages = (total + limit - 1) // limit if limit > 0 else 1
+        return {
+            "items": items,
+            "total": total,
+            "page": page,
+            "page_size": limit,
+            "total_pages": total_pages,
+        }
+
+    async def fetch_detection_summary(
+        self,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        radar_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Aggregate detection statistics across radars and per reporting radar."""
+        conditions = []
+        params: dict[str, Any] = {}
+
+        if start_time:
+            conditions.append("source_timestamp >= :start_time")
+            params["start_time"] = start_time
+        if end_time:
+            conditions.append("source_timestamp <= :end_time")
+            params["end_time"] = end_time
+        if radar_id and radar_id.strip() and radar_id.upper() != "ALL":
+            conditions.append("radar_id = :radar_id")
+            params["radar_id"] = radar_id.strip()
+
+        where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+
+        overall_sql = text(f"""
+            SELECT
+                COUNT(*) AS total_events,
+                COUNT(DISTINCT target_id) AS unique_targets,
+                COUNT(DISTINCT radar_id) AS reporting_radars,
+                COUNT(DISTINCT CASE WHEN track_status IN ('ACTIVE', 'TRACKED') THEN target_id END) AS active_tracks
+            FROM radar_detection_events
+            {where_clause}
+        """)
+
+        per_radar_sql = text(f"""
+            SELECT
+                radar_id,
+                radar_name,
+                COUNT(*) AS detection_events,
+                COUNT(DISTINCT target_id) AS unique_targets,
+                COUNT(DISTINCT CASE WHEN track_status IN ('ACTIVE', 'TRACKED') THEN target_id END) AS active_tracks,
+                MAX(source_timestamp) AS last_detection
+            FROM radar_detection_events
+            {where_clause}
+            GROUP BY radar_id, radar_name
+            ORDER BY detection_events DESC
+        """)
+
+        async with AsyncSessionLocal() as session:
+            ov_res = await session.execute(overall_sql, params)
+            ov_row = ov_res.mappings().first() or {}
+
+            pr_res = await session.execute(per_radar_sql, params)
+            per_radar = []
+            for r in pr_res.mappings().all():
+                d = dict(r)
+                if d.get("last_detection"):
+                    d["last_detection"] = d["last_detection"].isoformat()
+                per_radar.append(d)
+
+        return {
+            "total_events": int(ov_row.get("total_events") or 0),
+            "unique_targets": int(ov_row.get("unique_targets") or 0),
+            "active_tracks": int(ov_row.get("active_tracks") or 0),
+            "reporting_radars": int(ov_row.get("reporting_radars") or 0),
+            "per_radar": per_radar,
+        }
+
+    async def fetch_target_history(
+        self,
+        target_id: str,
+        limit: int = 500,
+    ) -> list[dict[str, Any]]:
+        """Fetch chronological detection history observations for a specific target."""
+        query = text("""
+            SELECT
+                event_id, radar_id, radar_name, target_id, classification,
+                range_km, range_m, speed_kmh, speed_mps, bearing_deg,
+                elevation_deg, heading_deg, lat, lon, altitude_m,
+                confidence, signal_dbm, track_status, source_timestamp,
+                ingested_at, last_seen
+            FROM radar_detection_events
+            WHERE target_id = :target_id
+            ORDER BY source_timestamp ASC, ingested_at ASC
+            LIMIT :limit
+        """)
+
+        async with AsyncSessionLocal() as session:
+            res = await session.execute(query, {"target_id": target_id, "limit": limit})
+            cols = res.keys()
+            out = []
+            for r in res.fetchall():
+                d = dict(zip(cols, r))
+                if d.get("source_timestamp"):
+                    d["source_timestamp"] = d["source_timestamp"].isoformat()
+                if d.get("ingested_at"):
+                    d["ingested_at"] = d["ingested_at"].isoformat()
+                if d.get("last_seen"):
+                    d["last_seen"] = d["last_seen"].isoformat()
+                out.append(d)
+            return out
+
     async def fetch_multi_radar_buckets(
         self,
         stale_seconds: int = STALE_TRACK_SECONDS,
@@ -294,7 +590,7 @@ class RadarRepository:
     async def fetch_recent_tracks(self, limit: int = 50) -> list[dict[str, Any]]:
         query = text("""
             SELECT track_id, radar_id, source_port, lat, lon, speed_kmh, heading,
-                   threat_level, status, last_updated
+                    threat_level, status, last_updated
             FROM radar_tracks
             ORDER BY last_updated DESC
             LIMIT :limit
@@ -314,8 +610,8 @@ class RadarRepository:
         """Fetch latest alerts/events from radar_events table for WebSocket broadcast."""
         query = text("""
             SELECT event_id, event_type, track_id, severity, description, detail,
-                   lat, lon, altitude, speed_kmh, drone_type, threat_level,
-                   distance_m, occurred_at
+                    lat, lon, altitude, speed_kmh, drone_type, threat_level,
+                    distance_m, occurred_at
             FROM radar_events
             ORDER BY occurred_at DESC
             LIMIT :limit
@@ -334,7 +630,7 @@ class RadarRepository:
         except Exception:
             return []
 
-    async def purge_stale_tracks(self, stale_seconds: int = 60) -> int:
+    async def purge_stale_tracks(self, stale_seconds: int = 15) -> int:
         """Remove tracks not updated recently (keeps DB lean)."""
         q = text("""
             DELETE FROM radar_tracks
@@ -344,6 +640,33 @@ class RadarRepository:
             async with session.begin():
                 result = await session.execute(q, {"secs": stale_seconds})
                 return result.rowcount or 0
+
+    async def purge_simulation_tracks(self, session_id: str | None = None) -> int:
+        """Authoritatively purge all simulated tracks and transient simulation events."""
+        q_tracks = text("""
+            DELETE FROM radar_tracks
+            WHERE source = 'simulator'
+               OR track_id LIKE '%SIM%'
+               OR track_id LIKE '%SIMULAT%'
+        """)
+        q_events = text("""
+            DELETE FROM radar_events
+            WHERE event_type = 'SIMULATION'
+               OR drone_type = 'SIMULATION'
+               OR track_id LIKE '%SIM%'
+               OR description LIKE '%Simulation%'
+        """)
+        total_deleted = 0
+        try:
+            async with AsyncSessionLocal() as session:
+                async with session.begin():
+                    res_t = await session.execute(q_tracks)
+                    res_e = await session.execute(q_events)
+                    total_deleted = (res_t.rowcount or 0) + (res_e.rowcount or 0)
+            print(f"[RADAR_DB_PURGE] Purged {total_deleted} simulated tracks/events")
+        except Exception as exc:
+            print(f"[RADAR_DB_PURGE] Error purging simulation tracks: {exc}")
+        return total_deleted
 
 
 def _infer_radar_id(track_id: str) -> str:

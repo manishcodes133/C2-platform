@@ -164,6 +164,7 @@ def _clear_login_failures(username: str) -> None:
 @router.post("/login")
 @limiter.limit(LOGIN_RATE_LIMIT)
 async def login(request: Request, response: Response, data: LoginRequest, db: AsyncSession = Depends(get_db)):
+    t0 = time.perf_counter()
     # Part B: Normalize username (trim leading/trailing whitespace); preserve password whitespace exactly
     username = (data.username or "").strip()
     password = data.password
@@ -180,34 +181,35 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
     )
     user = result.scalar_one_or_none()
 
-<<<<<<< HEAD
     # Part A & C: Check user existence and password validity without exposing user existence (prevent account enumeration)
     if not user or not verify_password(password, user.hashed_password):
         _record_login_failure(username)
-        logger.warning("[AUTH] Authentication failed for username: %s (invalid credentials)", username)
+        duration_ms = (time.perf_counter() - t0) * 1000
+        logger.warning("[AUTH_TIMING] username=%s auth_duration_ms=%.2f status=FAILED reason=INVALID_CREDENTIALS", username, duration_ms)
         raise HTTPException(status_code=401, detail="Invalid username or password")
-=======
->>>>>>> 9ac356ab665fefd5e1164200ef67b6141c739ea6
 
     # Part D: Check active status only after user exists
     if not user.is_active:
         _record_login_failure(username)
-        logger.warning("[AUTH] Authentication rejected for username: %s (account inactive)", username)
+        duration_ms = (time.perf_counter() - t0) * 1000
+        logger.warning("[AUTH_TIMING] username=%s auth_duration_ms=%.2f status=FAILED reason=ACCOUNT_INACTIVE", username, duration_ms)
         raise HTTPException(status_code=403, detail="Your account is inactive")
 
     # Check mobile user IMEI if applicable
     if user.is_mobile_user:
         if user.imei_number != data.imei_number:
             _record_login_failure(username)
-            logger.warning("[AUTH] Invalid IMEI for mobile user: %s", username)
+            duration_ms = (time.perf_counter() - t0) * 1000
+            logger.warning("[AUTH_TIMING] username=%s auth_duration_ms=%.2f status=FAILED reason=INVALID_IMEI", username, duration_ms)
             raise HTTPException(status_code=401, detail="Invalid IMEI number for mobile user")
 
     _clear_login_failures(username)
-    logger.info("[AUTH] Authentication successful for username: %s", username)
-
     login_response = await _build_login_response(user, db)
     if login_response.token:
         _set_access_cookie(response, login_response.token)
+
+    duration_ms = (time.perf_counter() - t0) * 1000
+    logger.info("[AUTH_TIMING] username=%s auth_duration_ms=%.2f status=SUCCESS role=%s", username, duration_ms, login_response.role)
     return login_response
 
 
