@@ -2,6 +2,7 @@
 # Shared APIs can serve multiple pages. A grant permits the API only when at least
 # one of its consuming pages is granted; browser-supplied route headers are ignored.
 PAGE_FEATURES = {
+    '/admin/database': ['system'],
     '/admin': ['dashboard'], '/admin/command-center': ['dashboard', 'assets', 'alerts', 'tracking'],
     '/admin/overview': ['dashboard', 'assets', 'users', 'alerts'],
     '/admin/users': ['users', 'roles', 'permissions'], '/admin/assets': ['assets', 'vehicle', 'direction_finder'],
@@ -57,6 +58,8 @@ def feature_for_endpoint(endpoint, path):
                'signal_analyzer_auth': 'signal_analyzer'}
     if name == 'auth_configuration_router':
         return 'users'
+    if name == 'database_configuration_router':
+        return 'system'
     if name in aliases:
         return aliases[name]
     for prefix in ('electric_fence', 'jammer', 'signal_analyzer', 'receiver_location'):

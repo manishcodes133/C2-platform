@@ -12,6 +12,7 @@ import { GameToast } from "./components/layout/GameToast";
 
 const LoginPage = lazy(() => import("./pages/LoginPage"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
+const DatabaseConfigurationPage = lazy(() => import("./pages/admin/DatabaseConfigurationPage"));
 const AdminCommandCenterPage = lazy(() => import("./pages/admin/AdminCommandCenterPage"));
 const UserManagement = lazy(() => import("./pages/admin/UserManagement"));
 const AssetsManagementPage = lazy(() => import("./pages/admin/AssetsManagementPage"));
@@ -157,6 +158,7 @@ export default function App() {
             <Route element={<AppLayoutRoute />}>
               {/* Admin routes */}
               <Route path="/admin/license" element={<ProtectedRoute requiredRoles={["ADMIN"]}><LicensePage /></ProtectedRoute>} />
+              <Route path="/admin/database" element={<ProtectedRoute requiredRoles={["ADMIN"]}><DatabaseConfigurationPage /></ProtectedRoute>} />
               <Route
                 path="/admin"
                 element={

@@ -1,0 +1,10 @@
+# Preserve the deployed runtime and dependencies while adding database administration.
+FROM c2-backend:asset-appearance-20261010
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client \
+    && rm -rf /var/lib/apt/lists/*
+ENV C2_DATABASE_CONFIG_DIR=/app/auth-config/database
+COPY app/ /app/app/
+COPY tests/test_database_configuration.py /app/tests/test_database_configuration.py
+COPY tests/test_alert_pagination.py tests/test_vms_ptz.py /app/tests/
+USER 10001

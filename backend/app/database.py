@@ -80,7 +80,6 @@ engine = create_async_engine(
         "server_settings": {"search_path": "public"},
         # TCP keepalives prevent the OS from silently dropping idle connections
         # behind a NAT or firewall (common on Windows with Docker Desktop).
-        "ssl": None,   # explicit: no SSL for local Docker PostgreSQL
     },
 )
 

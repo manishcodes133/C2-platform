@@ -48,9 +48,10 @@ export default function LoginPage() {
     }
     } catch (error) {
   if (axios.isAxiosError(error)) {
-    if (error.response?.status === 401) {
+    const detail = error.response?.data?.detail;
+    if (typeof detail === "string" && detail.trim()) {
       setLoginError(
-        error.response.data?.detail || "Invalid credentials"
+        detail
       );
       return;
     }
