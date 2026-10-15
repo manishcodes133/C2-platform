@@ -1,4 +1,5 @@
 import { useContext, useMemo, useRef, useState, useEffect, useCallback } from "react";
+import MapPopupLayer from "../../mapPopup/components/MapPopupLayer";
 import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import { ThemeContext } from "../../../context/ThemeContext";
@@ -1493,6 +1494,7 @@ export default function SOCMapView({ alerts = [] }: Props) {
               </Popup>
             </CircleMarker>
           ))}
+          <MapPopupLayer />
         </MapContainer>
 
         {/* ================= ALERT SEVERITY OVERLAY ================= */}

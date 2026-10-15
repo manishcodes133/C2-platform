@@ -15,6 +15,7 @@ it with the factory; no router change is required.
 
 from __future__ import annotations
 
+from app.deps import require_admin_role
 import logging
 from select import select
 from sqlite3 import IntegrityError
@@ -46,7 +47,8 @@ from datetime import datetime, timezone
 from app.database import get_db
 
 from ..adapters import VMSProviderError
-from app.deps import get_current_user_claims
+from app import audit
+from app.deps import get_current_user_claims, session_user_id
 from ..schemas import (
     BookmarkCreateRequest,
     BookmarkUpdateRequest,
@@ -366,7 +368,7 @@ async def select_camera_from_catalog(
 @router.get("/cameras/{camera_id}")
 async def get_camera(
     camera_id: str,
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Get a single camera by ID."""
     try:
@@ -381,7 +383,7 @@ async def get_camera(
 @router.get("/cameras/{camera_id}/status")
 async def get_camera_status(
     camera_id: str,
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Get real-time status of a camera."""
     try:
@@ -400,6 +402,7 @@ async def get_live_stream(
     camera_id: str,
     service: VMSService = Depends(get_vms_service_dep),
     cameras_service: CameraService = Depends(get_camera_service_dep),
+    claims: dict = Depends(get_current_user_claims),
 ):
     """Return a live stream descriptor for the camera."""
     camera_uuid = _parse_camera_uuid(camera_id)
@@ -432,7 +435,7 @@ async def get_stream_urls(
 async def create_webrtc_session(
     camera_id: str,
     cameras_service: CameraService = Depends(get_camera_service_dep),
-    # claims: dict = Depends(get_current_user_claims),
+    claims: dict = Depends(get_current_user_claims),
 ):
     """Create a WebRTC streaming session."""
     camera_uuid = _parse_camera_uuid(camera_id)
@@ -461,7 +464,7 @@ async def get_stream_health(
 
 
 @router.get("/streams/health")
-async def streams_health():
+async def streams_health(claims: dict = Depends(get_current_user_claims)):
     """Aggregate MediaMTX streaming health."""
     stream_service = get_stream_service()
     return await stream_service.get_all_stream_health()
@@ -485,7 +488,7 @@ async def milestone_patch_webrtc_answer(
     camera_id: str,
     session_id: str = Query(..., description="WebRTC session ID from Milestone"),
     answer_sdp: str = Query(None, description="SDP answer from browser"),
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """
     Forward the browser's SDP answer to the Milestone API Gateway.
@@ -519,7 +522,7 @@ async def milestone_patch_webrtc_answer(
 async def milestone_post_ice_candidates(
     camera_id: str,
     body: dict,
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """
     Forward ICE candidates from the browser to the Milestone API Gateway.
@@ -564,7 +567,7 @@ async def milestone_post_ice_candidates(
 async def milestone_get_ice_candidates(
     camera_id: str,
     session_id: str = Query(..., description="WebRTC session ID from Milestone"),
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """
     Poll Milestone for ICE candidates it has gathered for the session.
@@ -602,7 +605,7 @@ async def get_snapshot(
     camera_id: str,
     format: str = Query(default="url", pattern="^(url|base64|raw)$"),
     service: VMSService = Depends(get_vms_service_dep),
-    cameras_service: CameraService = Depends(get_camera_service_dep),
+    cameras_service: CameraService = Depends(get_camera_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Capture a snapshot from the camera."""
     from uuid import UUID as _UUID
@@ -661,7 +664,7 @@ async def get_recordings(
     camera_id: str,
     start: Optional[str] = Query(default=None, description="ISO 8601 start time"),
     end: Optional[str] = Query(default=None, description="ISO 8601 end time"),
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Recording segments for a camera in a time range (default: last 12h)."""
     now = datetime.now(timezone.utc)
@@ -679,7 +682,7 @@ async def get_playback_url(
     start: str = Query(..., description="ISO 8601 start time"),
     end: str = Query(..., description="ISO 8601 end time"),
     speed: Optional[float] = Query(1.0, description="Playback speed multiplier"),
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Playback URL for a time range.
 
@@ -814,7 +817,7 @@ async def create_export(
     startTime: float = Query(..., description="Start timestamp (seconds or milliseconds since epoch)"),
     EndTime: float = Query(..., description="End timestamp (seconds or milliseconds since epoch)"),
     fileFormat: str = Query(default="mp4", pattern="^(mp4)$"),
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Export a recording clip for a given camera and time range.
 
@@ -877,14 +880,93 @@ async def create_export(
 
 
 @router.get("/download")
-async def download_export(url: str = Query(..., max_length=4096)):
-    from .proxy_security import video_response
-    return await video_response(url, download=True)
+async def download_export(url: str = Query(..., description="Export video URL from provider"), _auth_claims: dict = Depends(get_current_user_claims)):
+    """Download an exported video file.
+
+    Proxies the download from the provider's export URL to the browser as a
+    streaming attachment. This handles cases where the provider server is only
+    reachable from the backend network.
+
+    Does NOT forward Content-Length from upstream to avoid mismatch errors
+    when the provider uses chunked transfer encoding.
+    """
+    if not url:
+        raise HTTPException(status_code=400, detail="Missing url parameter")
+
+    logger.info("[EXPORT-DOWNLOAD] Streaming: %s", url.split("@")[-1] if "@" in url else url)
+
+    try:
+        # Use verify=False for self-signed certs common in enterprise VMS setups
+        client = httpx.AsyncClient(
+            timeout=httpx.Timeout(300.0, connect=15.0),
+            follow_redirects=True,
+            verify=False,
+        )
+        req = client.build_request("GET", url)
+        response = await client.send(req, stream=True)
+
+        if response.status_code not in (200, 206):
+            body = await response.aread()
+            await response.aclose()
+            await client.aclose()
+            logger.error(
+                "[EXPORT-DOWNLOAD] Provider returned %d: %s",
+                response.status_code, body[:500],
+            )
+            raise HTTPException(
+                status_code=response.status_code,
+                detail=f"Export server returned {response.status_code}",
+            )
+
+        # Extract filename from URL path
+        from urllib.parse import urlparse
+        path = urlparse(url).path
+        filename = path.split("/")[-1] if path else "export.mp4"
+        if not filename or "." not in filename:
+            filename = "export.mp4"
+
+        content_type = response.headers.get("content-type", "video/mp4")
+
+        # Intentionally omit Content-Length — the upstream may use chunked
+        # encoding or report an inaccurate length. The browser handles
+        # streaming downloads without it.
+        headers: dict[str, str] = {
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Access-Control-Allow-Origin": "*",
+            "Cache-Control": "no-cache",
+        }
+
+        async def stream_response():
+            try:
+                async for chunk in response.aiter_bytes(chunk_size=65536):
+                    yield chunk
+            finally:
+                await response.aclose()
+                await client.aclose()
+
+        return StreamingResponse(
+            stream_response(),
+            status_code=200,
+            headers=headers,
+            media_type=content_type,
+        )
+
+    except httpx.ConnectError as e:
+        logger.error("[EXPORT-DOWNLOAD] Connection failed: %s", e)
+        raise HTTPException(status_code=502, detail="Cannot reach export server")
+    except httpx.TimeoutException:
+        logger.error("[EXPORT-DOWNLOAD] Timeout")
+        raise HTTPException(status_code=504, detail="Export server timeout")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("[EXPORT-DOWNLOAD] Unexpected error: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Download proxy error")
 
 @router.get("/exports/{export_id}")
 async def get_export_status(
     export_id: str,
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Status of an export job."""
     try:
@@ -896,7 +978,7 @@ async def get_export_status(
 @router.delete("/exports/{export_id}")
 async def cancel_export(
     export_id: str,
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Cancel an export job."""
     try:
@@ -1015,7 +1097,7 @@ async def delete_bookmark(
 async def ptz_control(
     camera_id: str,
     command: PTZCommand,
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """PTZ control with explicit action and parameters."""
     try:
@@ -1040,6 +1122,7 @@ def _ptz_endpoint(action: str):
     async def handler(
         camera_id: str,
         service: VMSService = Depends(get_vms_service_dep),
+        _auth_claims: dict = Depends(get_current_user_claims),
     ):
         try:
             return await service.ptz(camera_id, action)
@@ -1074,7 +1157,7 @@ for _action in (
 @router.get("/cameras/{camera_id}/ptz/presets")
 async def get_ptz_presets(
     camera_id: str,
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Get PTZ presets for a camera."""
     try:
@@ -1087,7 +1170,7 @@ async def get_ptz_presets(
 async def goto_ptz_preset(
     camera_id: str,
     preset_id: str,
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Go to a PTZ preset."""
     try:
@@ -1099,7 +1182,7 @@ async def goto_ptz_preset(
 @router.get("/cameras/{camera_id}/ptz/status")
 async def get_ptz_status(
     camera_id: str,
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Current PTZ status / position."""
     try:
@@ -1121,7 +1204,7 @@ async def list_events(
     severity: Optional[str] = Query(default=None),
     acknowledged: Optional[bool] = Query(default=None),
     config_id: Optional[UUID] = Query(default=None, description="Filter by VMS Configuration ID"),
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Recent VMS events with optional filters."""
     try:
@@ -1156,16 +1239,28 @@ async def sync_events(
 @router.post("/events/{event_id}/acknowledge")
 async def acknowledge_event(
     event_id: str,
-    user_id: str = Query(default="system"),
+    user_id: Optional[str] = Query(default=None),
     service: VMSService = Depends(get_vms_service_dep),
+    claims: dict = Depends(get_current_user_claims),
 ):
-    """Acknowledge an event."""
+    """Acknowledge an event as the authenticated user.
+
+    The ``user_id`` query parameter is accepted for backward compatibility
+    but ignored; a mismatch (other than the legacy default "system") is logged.
+    """
+    session_user = str(session_user_id(claims))
+    if user_id not in (None, "", "system", session_user):
+        logger.warning(
+            "vms.event.acknowledge query user_id ignored event=%s session_user=%s query_user=%s",
+            event_id, session_user, user_id,
+        )
     try:
-        result = await service.acknowledge_event(event_id, user_id)
+        result = await service.acknowledge_event(event_id, session_user)
     except VMSProviderError as exc:
         _raise_provider_unavailable(exc)
     if "error" in result:
         raise HTTPException(status_code=404, detail=result["error"])
+    audit.log("vms.event_acknowledge", "vms_event", event_id, {"event_id": event_id})
     return result
 
 
@@ -1176,7 +1271,7 @@ async def generate_event(
     severity: str = Query(default="INFO"),
     title: str = Query(...),
     message: Optional[str] = Query(default=None),
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(require_admin_role),
 ):
     """Generate or ingest a custom event into the unified alert system."""
     try:
@@ -1323,7 +1418,7 @@ async def reopen_incident(
 
 @router.get("/groups")
 async def list_groups(
-    service: CameraService = Depends(get_camera_service_dep),
+    service: CameraService = Depends(get_camera_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Camera groups stored locally."""
     return await service.get_groups()
@@ -1332,7 +1427,7 @@ async def list_groups(
 @router.get("/hierarchy")
 async def get_camera_hierarchy(
     service: VMSService = Depends(get_vms_service_dep),
-    camera_service: CameraService = Depends(get_camera_service_dep),
+    camera_service: CameraService = Depends(get_camera_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Hierarchical camera structure. Falls back to flat list."""
     try:
@@ -1348,7 +1443,7 @@ async def get_camera_hierarchy(
 
 @router.get("/hierarchy/management-servers")
 async def get_management_servers(
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Cameras grouped by management server."""
     try:
@@ -1359,7 +1454,7 @@ async def get_management_servers(
 
 @router.get("/hierarchy/recording-servers")
 async def get_recording_servers(
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Cameras grouped by recording server."""
     try:
@@ -1375,7 +1470,7 @@ async def get_recording_servers(
 
 @router.get("/dashboard")
 async def dashboard(
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Aggregated VMS dashboard data."""
     try:
@@ -1397,7 +1492,7 @@ async def health(
 
 @router.get("/provider")
 async def get_provider_info(
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(require_admin_role),
 ):
     """Non-sensitive snapshot of the active provider."""
     return await service.provider_info()
@@ -1405,7 +1500,7 @@ async def get_provider_info(
 
 @router.post("/provider/reset")
 async def reset_provider_cache(
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(require_admin_role),
 ):
     """Drop the cached provider so the next call rebuilds it."""
     service.invalidate_cache()
@@ -1528,13 +1623,13 @@ async def sync_cameras(
 
 
 @router.get("/mediamtx/health")
-async def mediamtx_health():
+async def mediamtx_health(_auth_claims: dict = Depends(require_admin_role)):
     """MediaMTX server health."""
     return await get_mediamtx_manager().health_check()
 
 
 @router.get("/mediamtx/paths")
-async def list_mediamtx_paths():
+async def list_mediamtx_paths(_auth_claims: dict = Depends(require_admin_role)):
     """All registered MediaMTX paths."""
     mediamtx = get_mediamtx_manager()
     paths = await mediamtx.list_paths()
@@ -1561,7 +1656,7 @@ async def list_mediamtx_paths():
 async def add_mediamtx_path(
     name: str = Query(...),
     source: str = Query(...),
-    on_demand: bool = Query(default=True),
+    on_demand: bool = Query(default=True), _auth_claims: dict = Depends(require_admin_role),
 ):
     """Register a new stream path with MediaMTX."""
     mediamtx = get_mediamtx_manager()
@@ -1580,7 +1675,7 @@ async def add_mediamtx_path(
 
 
 @router.delete("/mediamtx/paths/{name}")
-async def remove_mediamtx_path(name: str):
+async def remove_mediamtx_path(name: str, _auth_claims: dict = Depends(require_admin_role)):
     """Remove a MediaMTX stream path."""
     mediamtx = get_mediamtx_manager()
     if not mediamtx.enabled:
@@ -1590,7 +1685,7 @@ async def remove_mediamtx_path(name: str):
 
 
 @router.get("/mediamtx/paths/{name}")
-async def get_mediamtx_path(name: str):
+async def get_mediamtx_path(name: str, _auth_claims: dict = Depends(require_admin_role)):
     """Single MediaMTX path details."""
     mediamtx = get_mediamtx_manager()
     if not mediamtx.enabled:
@@ -1611,7 +1706,7 @@ async def get_mediamtx_path(name: str):
 
 
 @router.post("/mediamtx/paths/{name}/test")
-async def test_mediamtx_path(name: str):
+async def test_mediamtx_path(name: str, _auth_claims: dict = Depends(require_admin_role)):
     """Probe a MediaMTX path."""
     mediamtx = get_mediamtx_manager()
     if not mediamtx.enabled:
@@ -1701,14 +1796,14 @@ async def vms_events_websocket(websocket: WebSocket):
 
 @router.get("/configurations", response_model=VMSConfigurationListResponse)
 async def list_configurations(
-    service: VMSConfigurationService = Depends(get_config_service_dep),
+    service: VMSConfigurationService = Depends(get_config_service_dep), _auth_claims: dict = Depends(require_admin_role),
 ):
     """List all VMS configurations (passwords never included)."""
     return await service.list_configurations()
 
 @router.get("/test-connection")
 async def test_provider_connection(
-    service: VMSService = Depends(get_vms_service_dep),
+    service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(require_admin_role),
 ):
     """
     Test connection to the configured VMS provider.
@@ -1750,7 +1845,7 @@ async def test_provider_connection(
 @router.get("/configurations/{config_id}", response_model=VMSConfigurationResponse)
 async def get_configuration(
     config_id: UUID,
-    service: VMSConfigurationService = Depends(get_config_service_dep),
+    service: VMSConfigurationService = Depends(get_config_service_dep), _auth_claims: dict = Depends(require_admin_role),
 ):
     """Get a single configuration."""
     config = await service.get_configuration(config_id)
@@ -1763,7 +1858,7 @@ async def get_configuration(
 async def create_configuration(
     data: VMSConfigurationCreate,
     service: VMSConfigurationService = Depends(get_config_service_dep),
-    vms_service: VMSService = Depends(get_vms_service_dep),
+    vms_service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(require_admin_role),
 ):
     """Create a configuration."""
     try:
@@ -1779,7 +1874,7 @@ async def update_configuration(
     config_id: UUID,
     data: VMSConfigurationUpdate,
     service: VMSConfigurationService = Depends(get_config_service_dep),
-    vms_service: VMSService = Depends(get_vms_service_dep),
+    vms_service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(require_admin_role),
 ):
     """Update a configuration."""
     try:
@@ -1796,7 +1891,7 @@ async def update_configuration(
 async def delete_configuration(
     config_id: UUID,
     service: VMSConfigurationService = Depends(get_config_service_dep),
-    vms_service: VMSService = Depends(get_vms_service_dep),
+    vms_service: VMSService = Depends(get_vms_service_dep), _auth_claims: dict = Depends(require_admin_role),
 ):
     """Delete a configuration."""
     if not await service.delete_configuration(config_id):
@@ -1808,14 +1903,14 @@ async def delete_configuration(
 @router.post("/configurations/{config_id}/test", response_model=VMSConnectionTestResult)
 async def test_configuration(
     config_id: UUID,
-    service: VMSConfigurationService = Depends(get_config_service_dep),
+    service: VMSConfigurationService = Depends(get_config_service_dep), _auth_claims: dict = Depends(require_admin_role),
 ):
     """Run a rich connection test against a configuration."""
     return await service.test_connection(config_id)
 
 
 @router.get("/providers", response_model=list[VMSProviderInfo])
-async def list_providers():
+async def list_providers(_auth_claims: dict = Depends(require_admin_role)):
     """List every VMS provider type the backend can speak to."""
     return SUPPORTED_PROVIDERS
 
@@ -1928,7 +2023,7 @@ from fastapi import HTTPException
 async def update_camera_location(
     camera_id: UUID,
     payload: CameraLocationUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db), _auth_claims: dict = Depends(require_admin_role),
 ):
     try:
         # ---------------------------------------------------------

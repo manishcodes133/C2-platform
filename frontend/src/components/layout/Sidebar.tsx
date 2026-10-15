@@ -7,6 +7,7 @@ import { branding } from "../../theme/branding";
 import { prefetchOnHover } from "../../utils/routePrefetch";
 import {
   LayoutDashboard,
+  ScrollText,
   Users,
   Database,
   Map,
@@ -22,6 +23,7 @@ import {
   Lock,
   Bot,
   Bookmark,
+  Workflow,
 } from "lucide-react";
 
 type SidebarProps = {
@@ -272,6 +274,13 @@ export default function Sidebar({
             {navItem("/admin/geofences", "Geofences", Map)}
             {navItem("/admin/geospatial", "Map Providers", Map)}
             {navItem("/admin/alert-management", "Alert Management", Bell)}
+            {navItem("/admin/rules", "Rule Engine", Workflow)}
+            {navItem("/admin/audit-logs", "Audit Logs", ScrollText)}
+
+            {/* {navItem("/admin/geospatial", "Geospatial", Map)}
+            {navItem("/admin/reporting", "Reporting ", BarChart3)}
+           
+            {navItem("/vms/dashboard", "Video Management", Radio)}  */}
           </>
         )}
 

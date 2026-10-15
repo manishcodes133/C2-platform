@@ -1,3 +1,5 @@
+from app.deps import get_current_user_claims, require_admin_role
+from fastapi import Depends
 import asyncio
 import select
 import selectors
@@ -245,6 +247,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Audit log capture. Added after CORS so it is the outermost middleware and
+# sees the final status code of every request; it never raises or blocks.
+from app.audit.middleware import AuditMiddleware
+
+app.add_middleware(AuditMiddleware)
+
 app.include_router(auth_router.router)
 from app.routers.sso_router import router as sso_router
 app.include_router(sso_router)
@@ -264,6 +272,10 @@ app.include_router(rf_router.router)
 app.include_router(reports_router.router)
 app.include_router(decodio_router.router)
 app.include_router(audit_router.router)
+
+from app.audit.router import router as audit_logs_router
+
+app.include_router(audit_logs_router)
 app.include_router(jammer_router.router)
 app.include_router(jammer_control_router.router)
 app.include_router(direction_finder_router.router)
@@ -328,10 +340,21 @@ app.include_router(buildings_api_router)
 from app.features.intelli_search.router import router as intelli_search_router
 app.include_router(intelli_search_router)
 
+# Rule Engine — visual trigger/condition/action automation rules
+from app.modules.rule_engine import models as _rule_engine_models  # noqa: F401 — register tables
+from app.modules.rule_engine.api.router import router as rule_engine_router
+app.include_router(rule_engine_router)
+
+# Map Pop-up — nearest camera, stream tokens, unacknowledged-alert restore
+from app.modules.map_popup.api.router import cameras_router as map_popup_cameras_router
+from app.modules.map_popup.api.router import popup_router as map_popup_router
+app.include_router(map_popup_cameras_router)
+app.include_router(map_popup_router)
+
 
 @app.get("/api/access-logs/{log_id}/details")
 async def get_access_log_details_alias(
-    log_id: str,
+    log_id: str, _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Direct alias for access log event details."""
     from app.database import AsyncSessionLocal
@@ -509,7 +532,7 @@ async def radar_tcp_health() -> dict:
 
 
 @app.get("/radar-tcp/processor")
-async def radar_processor_stats() -> dict:
+async def radar_processor_stats(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     return get_processor_stats()
 
 
@@ -520,7 +543,7 @@ async def system_health() -> dict:
 
 
 @app.get("/system/metrics/host")
-async def host_metrics() -> dict:
+async def host_metrics(_auth_claims: dict = Depends(get_current_user_claims)) -> dict:
     """Real OS metrics via psutil — CPU, memory, disk, network."""
     import os
     import psutil
@@ -550,26 +573,26 @@ async def host_metrics() -> dict:
 
 
 @app.get("/system/metrics")
-async def system_metrics() -> dict:
+async def system_metrics(_auth_claims: dict = Depends(get_current_user_claims)) -> dict:
     """Full metrics history + alert state."""
     return get_metrics_snapshot()
 
 
 @app.get("/system/dlq")
-async def dead_letter_queue(limit: int = 50) -> dict:
+async def dead_letter_queue(limit: int = 50, _auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Dead letter queue — failed messages for debugging."""
     return {"size": dlq.size(), "entries": dlq.snapshot(limit=limit)}
 
 
 @app.delete("/system/dlq")
-async def clear_dlq() -> dict:
+async def clear_dlq(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Clear the dead letter queue."""
     dlq.clear()
     return {"status": "cleared"}
 
 
 @app.get("/system/circuit-breakers")
-async def circuit_breakers() -> dict:
+async def circuit_breakers(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Circuit breaker states for all downstream services."""
     return {
         "redis": cb_redis.to_dict(),
@@ -579,31 +602,31 @@ async def circuit_breakers() -> dict:
 
 
 @app.get("/system/db-writer")
-async def db_writer_status() -> dict:
+async def db_writer_status(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Batch DB writer stats — buffer depths, flush counts."""
     return get_writer_stats()
 
 
 @app.post("/debug/force-flush")
-async def force_flush() -> dict:
+async def force_flush(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Return DB writer buffer stats (next flush within 500ms)."""
     return {"status": "ok", "writer_stats": get_writer_stats()}
 
 
 @app.get("/system/sim-client")
-async def sim_client_status() -> dict:
+async def sim_client_status(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """External simulator TCP client status."""
     return get_client_status()
 
 
 @app.get("/system/multi-sim")
-async def multi_sim_status() -> dict:
+async def multi_sim_status(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Multi-radar simulator client status — all 4 radar connections."""
     return get_multi_client_status()
 
 
 @app.post("/system/multi-sim/start")
-async def multi_sim_start() -> dict:
+async def multi_sim_start(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Start ingestion clients only (connect to existing simulators on 9100–9103)."""
     from app.services.radar.radar_ingestion_service import radar_ingestion
 
@@ -611,7 +634,7 @@ async def multi_sim_start() -> dict:
 
 
 @app.post("/system/multi-sim/stop")
-async def multi_sim_stop() -> dict:
+async def multi_sim_stop(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Stop ingestion clients (external simulators keep running)."""
     from app.services.radar.radar_ingestion_service import radar_ingestion
 
@@ -619,7 +642,7 @@ async def multi_sim_stop() -> dict:
 
 
 @app.post("/system/sim-client/config")
-async def sim_client_config(host: str, port: int) -> dict:
+async def sim_client_config(host: str, port: int, _auth_claims: dict = Depends(require_admin_role)) -> dict:
     """
     Hot-update simulator host/port (takes effect on next reconnect).
     Example: POST /system/sim-client/config?host=192.168.1.10&port=9100
@@ -1039,46 +1062,187 @@ async def startup_services() -> None:
     from app.services.electric_fence_poller import electric_fence_poll_loop
     manager.loop = asyncio.get_running_loop()
     signal_stream_hub.loop = asyncio.get_running_loop()
-    async with AsyncSessionLocal() as session:
-        from app.licensing.readiness import check_schema
-        await check_schema(session)
-        if settings.ENVIRONMENT.lower() != "development":
-            from app.licensing.readiness import check_runtime_role
-            await check_runtime_role(session)
-        await load_radar_cache(session)
-    await initialize_runtime_services(app)
-    from app.modules.vms.services.media_watchdog import run as media_watchdog
-    app.state.media_watchdog = _start_background_task(media_watchdog(), 'media_license_watchdog')
-    # Native listeners verify signed capabilities before processing each packet.
-    threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
-    threading.Thread(target=start_vehicle_tcp_server, daemon=True).start()
-    for name, features, factory in (
-        ('kafka_listener', ('tracking',), kafka_listener),
-        ('fusion_broadcast', ('tracking', 'radar', 'rf', 'vms'), fusion_broadcast_loop),
-        ('radar_processor', ('radar',), radar_stream_processor),
-        ('redis_consumer', ('tracking',), redis_consumer_loop),
-        ('radar_db_writer', ('radar',), db_writer_loop),
-        ('electric_fence_poller', ('electric_fence',), electric_fence_poll_loop),
-    ):
-        await register_worker(name, features, factory)
-    _start_background_task(channel_manager.heartbeat_loop(), 'channel_manager_heartbeat')
-    _start_background_task(health_monitor_loop(), 'health_monitor_loop')
-    from app.core.mode_manager import set_mode, _stop_all_sources
-    from app.services.radar.radar_ingestion_service import radar_ingestion
-    async def observe_radar():
-        pass
-    await register('radar_sources', ('radar', 'mode'), observe_radar, _stop_all_sources)
-    async def start_simulator():
-        await set_mode('SIMULATOR')
-    await register('radar_ingestion', ('radar', 'simulator', 'mode'), start_simulator, _stop_all_sources)
-    from app.modules.vms.mqtt.service import MQTTService
-    from app.modules.flood_light.mqtt.service import FloodLightMQTTService
-    for name, feature, factory in (('mqtt_service', 'vms', MQTTService), ('fl_mqtt_service', 'flood_light', FloodLightMQTTService)):
-        service = factory()
-        setattr(app.state, name, service)
-        await register(name, (feature,), service.start, service.stop)
-    from app.modules.access_control.runtime import start_runtime, stop_runtime
-    await register('access_control', ('access_control',), start_runtime, stop_runtime)
+
+    # 🔥 Database bootstrap with graceful error handling
+    # try:
+    #     async with engine.begin() as conn:
+    #         await bootstrap_database(conn)
+    # except Exception as exc:
+    #     print(f"[STARTUP] [WARNING] Database bootstrap failed: {exc}")
+    #     print(f"[STARTUP] Application will continue without database - some features may be unavailable")
+
+    # ── Step 3: seed Jammer EW defaults ──────────────────────────────────────
+    # from app.database import AsyncSessionLocal
+    # from app.services.jammer_ew_service import seed_jammer_ew_defaults
+
+    # try:
+    #     async with AsyncSessionLocal() as _seed_db:
+    #         await seed_jammer_ew_defaults(_seed_db)
+    # except Exception as exc:
+    #     print(f"[STARTUP] seed_jammer_ew_defaults failed (non-fatal): {exc}")
+
+
+    try :
+        async with AsyncSessionLocal() as session:
+            await load_radar_cache(session)
+    except Exception as exc:
+        print(f"[STARTUP] [WARNING] Failed to load radar cache: {exc}")
+
+    try:
+        from app.modules.pids.services.map_config import MapConfigService
+        from app.modules.pids.api.router import TRACE_FILE
+        async def dump_map_config():
+            try:
+                async with AsyncSessionLocal() as session:
+                    summary = await MapConfigService(session).get_summary()
+                    with open(TRACE_FILE, "w") as f:
+                        f.write(summary.model_dump_json(indent=2))
+            except Exception as inner_e:
+                with open(TRACE_FILE, "w") as f:
+                    f.write(f"INNER ERROR: {inner_e}")
+        asyncio.create_task(dump_map_config())
+    except Exception as exc:
+        with open(TRACE_FILE, "w") as f:
+            f.write(f"OUTER ERROR: {exc}")
+
+    try:
+        await initialize_runtime_services(app)
+    except Exception as exc:
+        print(f"[STARTUP] [WARNING] Runtime service initialization failed: {exc}")
+
+    # 🔥 START TCP servers as daemon threads (non-blocking)
+    try:
+        threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
+    except Exception as exc:
+        print(f"[STARTUP] [WARNING] Signal analyzer TCP server failed to start: {exc}")
+
+    try:
+        threading.Thread(target=start_vehicle_tcp_server, daemon=True).start()
+    except Exception as exc:
+        print(f"[STARTUP] [WARNING] Vehicle TCP server failed to start: {exc}")
+
+
+    # async with AsyncSessionLocal() as session:
+        # service = CameraService(session)
+
+        # result = await perform_camera_sync(service)
+
+        # print("Initial camera sync:", result)
+
+    from app.services.electric_fence_poller import electric_fence_poll_loop
+
+
+    # 🔥 START background tasks (continue even if some fail)
+    _start_background_task(kafka_listener(), "kafka_listener")
+    _start_background_task(fusion_broadcast_loop(), "fusion_broadcast_loop")
+    _start_background_task(radar_stream_processor(), "radar_stream_processor")
+    _start_background_task(channel_manager.heartbeat_loop(), "channel_manager_heartbeat")
+    _start_background_task(redis_consumer_loop(), "redis_consumer_loop")
+    _start_background_task(health_monitor_loop(), "health_monitor_loop")
+    _start_background_task(db_writer_loop(), "db_writer_loop")
+    _start_background_task(electric_fence_poll_loop(), "electric_fence_poll_loop")
+
+    try:
+        from app.services.radar.radar_repository import radar_repository
+        await radar_repository.ensure_schema()
+        print("[STARTUP] radar_tracks schema verified (radar_id, source)")
+    except Exception as exc:
+        print(f"[STARTUP] radar schema ensure failed: {exc}")
+
+    # Auto-start SIMULATOR mode — connect to external simulators on 9100-9103
+    try:
+        from app.core.mode_manager import set_mode as _set_mode
+        result = await _set_mode("SIMULATOR")
+        print(f"[STARTUP] Auto-started SIMULATOR mode: {result.get('status')}")
+    except Exception as exc:
+        print(f"[STARTUP] Auto-start SIMULATOR mode failed: {exc}")
+        # Fallback: start ingestion directly
+        try:
+            from app.services.radar.radar_ingestion_service import radar_ingestion
+
+            await radar_ingestion.start()
+            print("[STARTUP] Fallback: radar ingestion started directly")
+        except Exception as exc2:
+            print(f"[STARTUP] Fallback ingestion start failed: {exc2}")
+
+    # PIDS — Senstar Network Manager Interface TCP client
+    try:
+        pids_rt = get_pids_runtime()
+        if pids_rt is not None:
+            await pids_rt.start()
+            print("[STARTUP] PIDS runtime started")
+    except Exception as exc:
+        print(f"[STARTUP] PIDS runtime start failed: {exc}")
+
+    # VMS MQTT Service Startup
+    try:
+        from app.modules.vms.mqtt.service import MQTTService
+        mqtt_service = MQTTService()
+        app.state.mqtt_service = mqtt_service
+        await mqtt_service.start()
+        print("[STARTUP] VMS MQTT Service started")
+    except Exception as exc:
+        print(f"[STARTUP] VMS MQTT Service failed to start: {exc}")
+
+    # Flood Light MQTT Service Startup
+    try:
+        from app.modules.flood_light.mqtt.service import FloodLightMQTTService
+        fl_mqtt_service = FloodLightMQTTService()
+        app.state.fl_mqtt_service = fl_mqtt_service
+        await fl_mqtt_service.start()
+        print("[STARTUP] Flood Light MQTT Service started")
+    except Exception as exc:
+        print(f"[STARTUP] Flood Light MQTT Service failed to start: {exc}")
+
+    # Access Control — FaceChk AMS punch poller
+    try:
+        from app.modules.access_control.runtime import (
+            start_runtime as start_access_control_runtime,
+        )
+        await start_access_control_runtime()
+        print("[STARTUP] Access Control runtime started")
+    except Exception as exc:
+        print(f"[STARTUP] Access Control runtime start failed: {exc}")
+
+    # Rule Engine — event dispatcher worker + log retention (no-op unless
+    # RULE_ENGINE_ENABLED=true)
+    try:
+        from app.modules.rule_engine.config import settings as rule_engine_settings
+        from app.modules.rule_engine.runtime import (
+            start_runtime as start_rule_engine_runtime,
+        )
+        await start_rule_engine_runtime()
+        if rule_engine_settings.enabled:
+            print("[STARTUP] Rule Engine runtime started")
+        else:
+            print("[STARTUP] Rule Engine disabled (RULE_ENGINE_ENABLED=false) — set it to true to enable")
+    except Exception as exc:
+        print(f"[STARTUP] Rule Engine runtime start failed: {exc}")
+
+    # Audit log — async writer worker + daily retention prune
+    try:
+        from app.audit.writer import start_runtime as start_audit_runtime
+
+        await start_audit_runtime()
+        print("[STARTUP] Audit log writer started")
+    except Exception as exc:
+        print(f"[STARTUP] Audit log writer start failed: {exc}")
+
+
+# @app.on_event("startup")
+# async def startup_services() -> None:
+#     manager.loop = asyncio.get_running_loop()
+
+#     async with engine.begin() as conn:
+#         await bootstrap_database(conn)
+
+#     await initialize_runtime_services(app)
+
+#     # 🔥 START DB WORKER (MANDATORY)
+#     asyncio.create_task(db_worker())
+
+#     # 🔥 START TCP SERVER
+#     threading.Thread(target=start_tcp_server, daemon=True).start()
 
 
 @app.on_event("shutdown")
@@ -1126,6 +1290,22 @@ async def shutdown_services() -> None:
         await stop_access_control_runtime()
     except Exception as exc:                                # noqa: BLE001
         print(f"[SHUTDOWN] Access Control runtime stop failed: {exc}")
+    try:
+        from app.modules.rule_engine.runtime import (
+            stop_runtime as stop_rule_engine_runtime,
+        )
+        await stop_rule_engine_runtime()
+        print("[SHUTDOWN] Rule Engine runtime stopped")
+    except Exception as exc:                                # noqa: BLE001
+        print(f"[SHUTDOWN] Rule Engine runtime stop failed: {exc}")
+    # Audit last: the rule engine drain above may still emit system entries.
+    try:
+        from app.audit.writer import stop_runtime as stop_audit_runtime
+
+        await stop_audit_runtime()
+        print("[SHUTDOWN] Audit log writer stopped")
+    except Exception as exc:                                # noqa: BLE001
+        print(f"[SHUTDOWN] Audit log writer stop failed: {exc}")
     try:
         from app.modules.pids.protocol.tracer import clear_trace_log
         clear_trace_log()
