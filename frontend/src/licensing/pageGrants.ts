@@ -36,7 +36,7 @@ export const pageFeatures: Record<string, string> = {
   "/operator/simulation-testing": "simulator",
   "/reports": "reports",
   "/planning": "tactical",
-  "/crfs/live": "crfs",
+
   "/jammer/control": "jammer",
   "/cellular/interception": "crfs",
   "/telecom/intelligence": "telecom",

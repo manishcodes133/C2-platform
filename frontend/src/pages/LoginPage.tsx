@@ -6,6 +6,7 @@ import { useNavigate } from "react-router-dom";
 import { useTheme } from "../context/ThemeContext";
 import { confirmPasswordReset, requestPasswordReset } from "../api/auth";
 import OrganizationSignIn from "../components/users/OrganizationSignIn";
+import { CopyrightFooter } from "../components/legal/SoftwareLegal";
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -246,7 +247,7 @@ export default function LoginPage() {
             </a>
           </span>
         </div>
-
+        <CopyrightFooter />
       </div>
     </div>
   );

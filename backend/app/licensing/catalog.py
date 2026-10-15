@@ -23,7 +23,7 @@ PAGE_FEATURES = {
     '/operator/tcp-client': ['tcp_listener'], '/operator/tcpclient': ['tcp_listener'],
     '/operator/signal-analyzer': ['signal_analyzer', 'receiver_location', 'rf', 'signal'],
     '/operator/simulation-testing': ['simulator', 'mode'],
-    '/reports': ['reports'], '/planning': ['tactical'], '/crfs/live': ['crfs'],
+    '/reports': ['reports'], '/planning': ['tactical'],
     '/jammer/control': ['jammer'], '/cellular/interception': ['crfs', 'telecom', 'cdr'],
     '/telecom/intelligence': ['telecom', 'cdr', 'crfs'],
     '/operator/df-intelligence': ['direction_finder', 'rf', 'receiver_location'],

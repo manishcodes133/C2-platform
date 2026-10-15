@@ -21,7 +21,9 @@ PUBLIC = {('/api/vms/media-authorize', 'POST'), ('/health', 'GET'), ('/healthz',
           ('/auth/password-reset/confirm', 'POST'), ('/auth/providers', 'GET'),
           ('/auth/sso/entra/start', 'GET'), ('/auth/sso/entra/callback', 'GET'),
           ('/auth/sso/windows/start', 'GET'), ('/auth/sso/windows/callback', 'GET')}
+PUBLIC.add(('/legal/agreement', 'GET'))
 USER_RECOVERY = {'/auth/me', '/auth/logout', '/auth/change-password', '/licensing/status'}
+AGREEMENT_ENDPOINTS = {('/legal/acceptance', 'GET'), ('/legal/acceptance', 'POST')}
 
 
 def credentials(scope):
@@ -66,6 +68,15 @@ class AccessGate:
         claims = await live_claims(token)
         scope.setdefault('state', {})['live_claims'] = claims
         path = scope['path'].rstrip('/') or '/'
+        if scope['type'] == 'http' and scope.get('method') in ('GET', 'HEAD') and path in {'/docs', '/openapi.json'}:
+            if claims['role'] != 'ADMIN':
+                raise HTTPException(403, 'Administrator role required')
+            return
+        if scope['type'] == 'http' and (path, scope.get('method')) in AGREEMENT_ENDPOINTS:
+            return
+        if path not in USER_RECOVERY:
+            from app.core.software_agreement import require_acceptance
+            await require_acceptance(claims['sub'])
         if path in USER_RECOVERY or path == '/licensing/authorize/tracking':
             return
         if path.startswith('/licensing/') or path == '/auth/register':

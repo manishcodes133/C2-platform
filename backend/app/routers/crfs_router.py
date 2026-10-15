@@ -19,7 +19,7 @@ from app.schemas import (
     CrfsIngestNodeRead,
     CrfsIngestNodeUpdate,
     CrfsLocationRead,
-    CrfsOperatorDashboardRead,
+
     CrfsSignalRead,
     CrfsStreamRead,
 )
@@ -172,31 +172,6 @@ async def get_alerts(
     claims: dict = Depends(require_permission("crfs", "read")),
 ):
     return await list_crfs_alerts(db=db, from_ts=from_ts, to_ts=to_ts, status=status, limit=limit)
-
-
-@router.get("/dashboard/operator", response_model=CrfsOperatorDashboardRead)
-async def operator_dashboard(
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-    claims: dict = Depends(require_permission("crfs", "read")),
-):
-    service = getattr(request.app.state, "crfs_ingest_service", None)
-    realtime_events = service.hub.recent_events(limit=100) if service is not None else []
-
-    streams = await list_crfs_streams(db=db, limit=200)
-    signals = await list_crfs_signals(db=db, limit=500)
-    locations = await list_crfs_locations(db=db, limit=500)
-    events = await list_crfs_events(db=db, limit=500)
-    alerts = await list_crfs_alerts(db=db, limit=500)
-
-    return CrfsOperatorDashboardRead(
-        streams=streams,
-        signals=signals,
-        locations=locations,
-        events=events,
-        alerts=alerts,
-        realtime_events=realtime_events,
-    )
 
 
 @router.get("/nodes", response_model=list[CrfsIngestNodeRead])

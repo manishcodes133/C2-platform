@@ -3,6 +3,7 @@ import AppLayout from "../../components/layout/AppLayout";
 import PageContainer from "../../components/layout/PageContainer";
 import AssetAppearanceCells from './AssetsManagement/AssetAppearanceCells';
 import { useTheme } from "../../context/ThemeContext";
+import { useLicense } from "../../context/LicenseContext";
 import {
   type AssetRecord,
 } from "../../api/assets";
@@ -37,6 +38,7 @@ import { Upload, Eye, Pencil, X, Plus, Trash2, Loader2 } from "lucide-react";
 
 import {
   ASSET_TYPE_OPTIONS,
+  licensedAssetTypeOptions,
   kmInputToMeters,
   mapProfilesByAssetId,
   metersToKmInput,
@@ -147,7 +149,11 @@ function AddZonePointRow({ onAdd }: { onAdd: (lat: number, lon: number) => Promi
 
 export default function AssetsManagementPage() {
   const { theme } = useTheme();
-  const [assetType, setAssetType] = useState<AssetTypeOption>("RADAR");
+  const { canFeature } = useLicense();
+  const allowedAssetTypes = licensedAssetTypeOptions(canFeature);
+  const [selectedAssetType, setAssetType] = useState<AssetTypeOption | null>(null);
+  const assetType = allowedAssetTypes.find(option => option.value === selectedAssetType)?.value
+    ?? allowedAssetTypes[0]?.value;
 
   const [name, setName] = useState("");
 
@@ -2674,6 +2680,14 @@ const handleFlyToLocation = (
     return Object.keys(errors).length === 0;
   };
 
+  useEffect(() => {
+    cancelEdit();
+  }, [assetType]);
+
+  if (!assetType) {
+    return <AppLayout><div role="status" style={{ padding: 24 }}>No asset categories are included in your installation license.</div></AppLayout>;
+  }
+
   return (
     <>
       <style>{`
@@ -3064,7 +3078,7 @@ const handleFlyToLocation = (
                   boxSizing: "border-box",
                 }}
               >
-                {ASSET_TYPE_OPTIONS.map((typeOption) => (
+                {allowedAssetTypes.map((typeOption) => (
                   <option key={typeOption.value} value={typeOption.value}>
                     {typeOption.label}
                   </option>

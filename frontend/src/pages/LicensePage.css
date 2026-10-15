@@ -1,4 +1,4 @@
-.license-page { --license-border: var(--panel-border, #293f53); max-width: 1440px; margin: 0 auto; padding: 32px; color: var(--text-primary, #e0eaf5); }
+.license-page { --license-border: var(--border, #293f53); max-width: 1440px; margin: 0 auto; padding: 32px; color: var(--text-primary, #e0eaf5); }
 .license-page * { box-sizing: border-box; }
 .license-heading,.license-card-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; }
 .license-heading { margin-bottom:28px; }
@@ -11,14 +11,14 @@
 .license-heading p,.license-muted { color:var(--text-secondary,#9baabd); font-size:12px; }
 .license-heading p { margin:0; }
 .license-overview { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin-bottom:24px; }
-.license-metric { position:relative; display:flex; flex-direction:column; gap:10px; padding:20px; border:1px solid var(--license-border); border-radius:12px; background:var(--panel-bg,#11243a); }
+.license-metric { position:relative; display:flex; flex-direction:column; gap:10px; padding:20px; border:1px solid var(--license-border); border-radius:12px; background:var(--surface,#11243a); }
 .license-metric > svg { position:absolute; right:18px; top:19px; color:var(--text-secondary,#9baabd); }
 .license-metric > span { font-size:12px; color:var(--text-secondary,#9baabd); padding-right:25px; }
 .license-metric > strong { font-size:25px; line-height:1.25; letter-spacing:-.6px; }
 .license-metric small { font-size:11px; color:var(--text-secondary,#9baabd); font-weight:400; letter-spacing:0; }
 .license-metric strong small { font-size:14px; }
 .license-workspace { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(340px,1fr); gap:24px; align-items:start; }
-.license-card { padding:26px; border:1px solid var(--license-border); background:var(--panel-bg,#11243a); border-radius:12px; min-width:0; }
+.license-card { padding:26px; border:1px solid var(--license-border); background:var(--surface,#11243a); border-radius:12px; min-width:0; }
 .license-current { grid-column:1; grid-row:1; }
 .license-machine { grid-column:1; }
 .license-import { grid-column:2; grid-row:1 / span 3; }
@@ -29,21 +29,21 @@
 .license-details { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; margin:26px 0; }
 .license-details span { display:block; font-size:11px; color:var(--text-secondary,#9baabd); margin-bottom:8px; }
 .license-details strong { font-size:14px; overflow-wrap:anywhere; }
-.license-binding { overflow-wrap:anywhere; padding:12px; background:var(--panel-secondary,#0c1b2b); border-radius:6px; font-family:monospace; }
+.license-binding { overflow-wrap:anywhere; padding:12px; background:var(--surface-alt,#0c1b2b); border-radius:6px; font-family:monospace; }
 .license-usage { display:grid; grid-template-columns:1fr 1fr; gap:24px; padding:22px 0 12px; border-top:1px solid var(--license-border); }
 .license-usage-label { display:flex; justify-content:space-between; gap:12px; margin-bottom:10px; font-size:12px; }
 .license-usage-label small { color:var(--text-secondary,#9baabd); font-weight:400; }
-.license-page progress { display:block; width:100%; height:6px; accent-color:#28b9c5; border:none; border-radius:8px; overflow:hidden; background:var(--panel-muted,#293f53); }
-.license-page progress::-webkit-progress-bar { background:var(--panel-muted,#293f53); }
+.license-page progress { display:block; width:100%; height:6px; accent-color:#28b9c5; border:none; border-radius:8px; overflow:hidden; background:var(--border,#293f53); }
+.license-page progress::-webkit-progress-bar { background:var(--border,#293f53); }
 .license-page progress::-webkit-progress-value { background:#28b9c5; border-radius:8px; }
 .license-entitlements { border-top:1px solid var(--license-border); padding-top:18px; }
 .license-page summary { cursor:pointer; font-size:13px; line-height:1.6; }
 .license-tags { display:flex; flex-wrap:wrap; gap:8px; margin:18px 0; }
-.license-tags span { padding:6px 10px; background:var(--panel-secondary,#162f43); border:1px solid var(--license-border); border-radius:5px; font-size:11px; text-transform:capitalize; }
+.license-tags span { padding:6px 10px; background:var(--surface-alt,#162f43); border:1px solid var(--license-border); border-radius:5px; font-size:11px; text-transform:capitalize; }
 .license-page ul { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding-left:20px; font-size:12px; overflow-wrap:anywhere; }
 .license-page a { color:var(--text-primary,#e0eaf5); text-underline-offset:3px; }
 .license-id { overflow-wrap:anywhere; margin:20px 0 0; font-family:monospace; font-size:11px!important; }
-.license-button { display:inline-flex; justify-content:center; align-items:center; gap:8px; padding:10px 14px; border-radius:7px; border:1px solid var(--license-border); background:var(--panel-secondary,#162f43); color:inherit; font:inherit; font-size:12px; cursor:pointer; min-height:40px; transition:background .15s,border-color .15s; }
+.license-button { display:inline-flex; justify-content:center; align-items:center; gap:8px; padding:10px 14px; border-radius:7px; border:1px solid var(--license-border); background:var(--surface-alt,#162f43); color:inherit; font:inherit; font-size:12px; cursor:pointer; min-height:40px; transition:background .15s,border-color .15s; }
 .license-button:hover:not(:disabled) { border-color:#28b9c5; }
 .license-button.is-primary { background:#35c4ce; color:#06242b; border-color:#35c4ce; font-weight:700; }
 .license-button:disabled { opacity:.45; cursor:not-allowed; }
@@ -51,16 +51,16 @@
 .license-steps { display:flex; gap:12px; list-style:none; padding:16px 0; margin:20px 0; border-block:1px solid var(--license-border); }
 .license-steps li { display:flex; align-items:center; gap:7px; font-size:10px; flex:1; }
 .license-steps li span { display:grid; place-items:center; width:21px; height:21px; flex-shrink:0; border:1px solid var(--license-border); border-radius:50%; color:var(--text-secondary,#9baabd); }
-.license-file { display:flex; align-items:center; flex-direction:column; gap:12px; padding:24px 16px; border:1px dashed #4c718b; background:var(--panel-overlay-soft,rgba(0,0,0,.1)); border-radius:8px; font-size:13px; text-align:center; }
+.license-file { display:flex; align-items:center; flex-direction:column; gap:12px; padding:24px 16px; border:1px dashed #4c718b; background:var(--surface-alt,rgba(0,0,0,.1)); border-radius:8px; font-size:13px; text-align:center; }
 .license-file > svg { color:#28b9c5; }
 .license-file input { max-width:100%; color:inherit; font-size:12px; }
-.license-file input::file-selector-button { border:1px solid var(--license-border); border-radius:5px; padding:8px; margin-right:10px; background:var(--panel-secondary,#162f43); color:var(--text-primary,#e0eaf5); cursor:pointer; }
+.license-file input::file-selector-button { border:1px solid var(--license-border); border-radius:5px; padding:8px; margin-right:10px; background:var(--surface-alt,#162f43); color:var(--text-primary,#e0eaf5); cursor:pointer; }
 .license-token { display:block; margin:20px 0; font-size:12px; font-weight:600; }
-.license-token textarea { display:block; width:100%; min-height:125px; resize:vertical; margin-top:10px; padding:12px; border:1px solid var(--license-border); border-radius:7px; background:var(--panel-overlay-soft,#0c1b2b); color:inherit; font:12px/1.65 monospace; }
+.license-token textarea { display:block; width:100%; min-height:125px; resize:vertical; margin-top:10px; padding:12px; border:1px solid var(--license-border); border-radius:7px; background:var(--surface-alt,#0c1b2b); color:inherit; font:12px/1.65 monospace; }
 .license-machine textarea { min-height:76px; }
 .license-actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:20px; }
 .license-actions .is-primary { flex:1; }
-.license-notice,.license-preview { padding:14px 16px; border-radius:7px; background:var(--panel-secondary,#0c1b2b); border-left:3px solid #28b9c5; font-size:13px; overflow-wrap:anywhere; }
+.license-notice,.license-preview { padding:14px 16px; border-radius:7px; background:var(--surface-alt,#0c1b2b); border-left:3px solid #28b9c5; font-size:13px; overflow-wrap:anywhere; }
 .license-notice.is-error { border-color:#ef7777; }
 .license-preview { margin-bottom:20px; }
 .license-preview h3 { font-size:14px; margin-top:0; }

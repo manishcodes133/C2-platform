@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
+import { CopyrightFooter } from "../legal/SoftwareLegal";
 import { useTheme } from "../../context/ThemeContext";
 
 const SIDEBAR_VISIBLE_KEY = "ui.sidebar.visible";
@@ -117,6 +118,7 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
         >
           {children}
         </main>
+        <CopyrightFooter />
       </div>
     </div>
   );

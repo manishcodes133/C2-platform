@@ -1,6 +1,8 @@
 """Admin-only connection management and bounded PostgreSQL archive operations."""
+import asyncio
 import logging
 import os
+import signal
 import shutil
 import subprocess
 import tempfile
@@ -14,9 +16,13 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.config import settings
-from app.core.database_configuration import deployment_values, read_saved, write_saved
+from app.core.database_configuration import database_url, deployment_values, read_saved, write_saved
+from app.licensing.readiness import check_runtime_role, check_schema
 from app.deps import require_admin_role
 from app.routers.auth_configuration_router import SafeValidationRoute
 
@@ -24,6 +30,27 @@ router = APIRouter(prefix='/database-configuration', tags=['system'], route_clas
                    dependencies=[Depends(require_admin_role)])
 logger = logging.getLogger(__name__)
 MAX_ARCHIVE = 512 * 1024 * 1024
+
+
+def restart_available():
+    # Only the container's main process may request its own supervisor restart.
+    return os.environ.get('C2_BACKEND_RESTART_ENABLED') == 'true' and os.getpid() == 1
+
+
+def stop_backend():
+    os.kill(os.getpid(), signal.SIGTERM)
+
+
+@router.post('/restart', status_code=202)
+def restart_backend(claims: dict = Depends(require_admin_role)):
+    if not restart_available():
+        raise HTTPException(503, 'Restart is unavailable. Restart backend services through your deployment manager.')
+    test(selected())
+    logger.warning('Backend restart requested by user=%s', claims['sub'])
+    from fastapi.responses import JSONResponse
+    return JSONResponse({'message': 'Backend restart requested. Wait for services to return, then sign in again.'},
+                        status_code=202, headers={'Cache-Control': 'no-store'},
+                        background=BackgroundTask(stop_backend))
 
 
 class Connection(BaseModel):
@@ -70,6 +97,29 @@ def test(values):
             connection.close()
     except Exception:
         raise HTTPException(400, 'Connection failed. Check the host, credentials, database, and SSL settings.') from None
+    # A successful SELECT 1 alone does not mean this database can run C2.
+    asyncio.run(validate_runtime_database(values))
+
+
+async def validate_runtime_database(values):
+    candidate = create_async_engine(database_url(values, 'postgresql+asyncpg'), poolclass=NullPool,
+                                    connect_args={'timeout': 10, 'command_timeout': 10,
+                                                  'server_settings': {'search_path': 'public'}})
+    try:
+        async with candidate.connect() as connection:
+            await connection.execute(text('SET TRANSACTION READ ONLY'))
+            try:
+                await check_runtime_role(connection)
+                await check_schema(connection)
+            except RuntimeError as exc:
+                # These checks return fixed, administrator-actionable messages.
+                raise HTTPException(422, 'Database is not ready for C2: ' + str(exc)) from None
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(422, 'Database is not ready for C2. Check async connectivity, schema migrations, and runtime role permissions.') from None
+    finally:
+        await candidate.dispose()
 
 
 def view():
@@ -77,6 +127,7 @@ def view():
     active = deployment_values(settings)
     return {'values': {k: v for k, v in values.items() if k != 'password'},
             'password_set': bool(values['password']), 'restart_required': values != active,
+            'restart_available': restart_available(),
             'active': {k: active[k] for k in ('host', 'port', 'database')},
             'backup_available': bool(shutil.which('pg_dump')),
             'restore_available': bool(shutil.which('pg_restore'))}
@@ -91,7 +142,7 @@ def read_configuration(response: Response):
 @router.post('/test')
 def test_connection(payload: Connection):
     test(resolve(payload))
-    return {'message': 'Connection successful'}
+    return {'message': 'Connection and C2 database readiness verified'}
 
 
 @router.put('')

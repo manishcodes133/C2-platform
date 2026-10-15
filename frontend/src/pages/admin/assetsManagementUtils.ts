@@ -16,6 +16,26 @@ export const ASSET_TYPE_OPTIONS = [
 
 export type AssetTypeOption = (typeof ASSET_TYPE_OPTIONS)[number]["value"];
 
+// Generic asset access alone must not expose every licensed module.
+export const ASSET_TYPE_FEATURES: Record<AssetTypeOption, string> = {
+  RADAR: "radar",
+  C2_NODE: "tactical",
+  DIRECTION_FINDER: "direction_finder",
+  JAMMER: "jammer",
+  ELECTRIC_FENCE: "electric_fence",
+  VEHICLE: "vehicle",
+  SIGNAL_ANALYZER: "signal_analyzer",
+  VMS: "vms",
+  PIDS_NODE: "pids",
+  CAMERA: "vms",
+  SAND_BOX: "flood_light",
+  LIGHT: "flood_light",
+  ACCESS_CONTROL: "access_control",
+};
+
+export const licensedAssetTypeOptions = (canFeature: (feature: string) => boolean) =>
+  ASSET_TYPE_OPTIONS.filter(option => canFeature(ASSET_TYPE_FEATURES[option.value]));
+
 export const normalizeAssetType = (value: string | null | undefined) => {
   const normalized = (value ?? "").trim().toUpperCase().replace(/[\s-]+/g, "_");
   const condensed = normalized.replace(/_/g, "");
