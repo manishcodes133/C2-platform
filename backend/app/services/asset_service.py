@@ -34,6 +34,7 @@ def _asset_projection():
             Asset.name,
             Asset.type,
             Asset.status,
+            Asset.icon,
             case(
                 (Asset.type == "DIRECTION_FINDER", func.coalesce(Asset.name, DirectionFinderProfile.network_node_id, Asset.signal_source)),
                 else_=Asset.signal_source
@@ -65,6 +66,7 @@ async def create_asset(data, db: AsyncSession):
         name=data.name,
         type=_normalize_asset_type(data.type),
         status=data.status,
+        icon=getattr(data, "icon", None),
         signal_source=data.signal_source,
         frequency=data.frequency,
         ip_address=getattr(data, "ip_address", None),
@@ -95,6 +97,7 @@ async def create_asset(data, db: AsyncSession):
         "id": str(result.id),
         "name": result.name,
         "type": result.type,
+        "icon": result.icon,
         "status": result.status,
         "latitude": result.latitude,
         "longitude": result.longitude,
@@ -130,6 +133,7 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
     asset.name = data.name
     asset.type = _normalize_asset_type(data.type)
     asset.status = data.status
+    asset.icon = getattr(data, "icon", None)
     asset.signal_source = data.signal_source
     asset.frequency = data.frequency
     asset.ip_address = getattr(data, "ip_address", None)
@@ -163,6 +167,7 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
                 "id": str(asset_id),
                 "name": result.name,
                 "type": result.type,
+                "icon": result.icon,
                 "status": result.status,
                 "latitude": result.latitude,
                 "longitude": result.longitude,

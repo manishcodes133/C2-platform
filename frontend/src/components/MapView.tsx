@@ -4224,7 +4224,7 @@ if (
                 <Marker
                   key={asset.id}
                   position={[asset.latitude, asset.longitude]}
-                  icon={asset.marker_icon ? customAssetIcon(asset.marker_icon, assetSettings.markerColor) : buildAssetIcon(assetSettings, markerStatus, mapZoom, asset.type, asset.bearing_deg ?? undefined, asset.marker_color)}
+                  icon={buildAssetIcon(assetSettings, markerStatus, mapZoom, asset.type, asset.bearing_deg ?? undefined, asset.icon)}
                   zIndexOffset={highlightedAssetId === asset.id ? 1000 : 0}
                 >
                   <Popup className={isJammer ? "jammer-flash-popup" : undefined}>

@@ -2,6 +2,7 @@ import React, { useState, createContext, useContext } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import { type AssetTypeOption } from "../assetsManagementUtils";
 import { Edit } from "lucide-react";
+import AssetIconPicker from "./AssetIconPicker";
 
 const FloatingInput = ({
   label,
@@ -120,6 +121,8 @@ interface EditAssetProps {
   // Common edit fields
   editingName: string;
   setEditingName: (v: string) => void;
+  editingIcon: string;
+  setEditingIcon: (v: string) => void;
   editingLatitude: string;
   setEditingLatitude: (v: string) => void;
   editingLongitude: string;
@@ -272,6 +275,8 @@ export default function EditAsset({
   editError,
   editingName,
   setEditingName,
+  editingIcon,
+  setEditingIcon,
   editingLatitude,
   setEditingLatitude,
   editingLongitude,
@@ -577,6 +582,11 @@ export default function EditAsset({
                   label="Name*"
                 />
               </EditField>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 4, gridColumn: "1 / -1" }}>
+                <label style={{ fontSize: 11, color: theme.colors.textSecondary, marginLeft: 4 }}>Icon</label>
+                <AssetIconPicker value={editingIcon} onChange={setEditingIcon} showLabels={false} />
+              </div>
 
               <EditField field="latitude">
                 <FloatingInput

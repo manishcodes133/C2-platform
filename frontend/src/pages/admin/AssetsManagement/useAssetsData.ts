@@ -275,6 +275,7 @@ export function useAssetsData() {
     const assetPayload = {
       name: commonFields.name.trim(),
       type: assetType,
+      icon: assetSpecificPayload.icon || undefined,
       status: isSignalAnalyzerSelected
         ? assetSpecificPayload.signalAnalyzerStatus
         : isC2Selected || isRadarSelected
@@ -528,6 +529,7 @@ export function useAssetsData() {
     await updateAsset(assetId, {
       name: commonFields.editingName.trim(),
       type: assetType,
+      icon: assetSpecificPayload.editingIcon || undefined,
       status: isC2Selected || isRadarSelected || isPidsSelected ? assetSpecificPayload.editingC2Status : "ACTIVE",
       latitude: Number(commonFields.editingLatitude),
       longitude: Number(commonFields.editingLongitude),
