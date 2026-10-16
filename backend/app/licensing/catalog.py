@@ -3,11 +3,9 @@
 # one of its consuming pages is granted; browser-supplied route headers are ignored.
 PAGE_FEATURES = {
     '/admin/database': ['system'],
-    '/admin': ['dashboard'], '/admin/command-center': ['dashboard', 'assets', 'alerts', 'tracking'],
-    '/admin/overview': ['dashboard', 'assets', 'users', 'alerts'],
+    '/admin': ['assets'],
     '/admin/users': ['users', 'roles', 'permissions'], '/admin/assets': ['assets', 'vehicle', 'direction_finder'],
     '/admin/geospatial': ['geospatial'], '/admin/geofences': ['tactical', 'geospatial'],
-    '/admin/alerts': ['alerts', 'sop'], '/admin/reporting': ['reports'], '/admin/reporting/create': ['reports'],
     '/vms': ['vms', 'assets'], '/vms/bookmarks': ['vms'],
     '/operator/intelli-search': ['intelli_search'],
     '/vms/dashboard': ['vms', 'assets'], '/vms/playback': ['vms'], '/vms/diagnostics': ['vms'],
@@ -38,7 +36,6 @@ PAGE_FEATURES = {
     '/operator/tracking': ['tracking'], '/operator/fusion': ['tracking'],
 }
 FEATURES = sorted({f for features in PAGE_FEATURES.values() for f in features} | {'audit', 'system'})
-PAGE_FEATURES['/admin/overview'] += ['audit', 'system']
 
 
 def feature_for_endpoint(endpoint, path):
@@ -83,7 +80,9 @@ def permitted(payload, feature):
 
 def validate_catalog(payload):
     from .codec import fail
-    if set(payload['features']) - set(FEATURES) or set(payload['pages']) - set(PAGE_FEATURES):
+    # Accept historical signed grants for removed pages without re-enabling them.
+    retired_pages = {'/crfs/live', '/admin/command-center', '/admin/overview', '/admin/alerts', '/admin/reporting', '/admin/reporting/create'}
+    if set(payload['features']) - set(FEATURES) or set(payload['pages']) - set(PAGE_FEATURES) - retired_pages:
         fail('LICENSE_ENTITLEMENTS_UNKNOWN', 'License contains unsupported features or pages.')
 
 

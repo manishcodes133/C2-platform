@@ -249,8 +249,8 @@ export default function Topbar({ }: TopbarProps) {
       <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
 
         {/* NOTIFICATIONS */}
-        <div
-          onClick={() => navigate(user?.role === "ADMIN" ? "/admin/alerts" : "/operator/alerts")}
+        {user?.role !== "ADMIN" && <div
+          onClick={() => navigate("/operator/alerts")}
           title="View Alerts & Notifications"
           style={{ ...glassItemStyle, position: "relative", cursor: "pointer" }}
         >
@@ -270,7 +270,7 @@ export default function Topbar({ }: TopbarProps) {
               boxShadow: "0 0 6px #ff4d4f",
             }}
           />
-        </div>
+        </div>}
 
         {/* THEME */}
         <div

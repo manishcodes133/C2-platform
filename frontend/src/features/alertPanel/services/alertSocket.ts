@@ -33,10 +33,6 @@ export const connectAlertSocket = (onMessage: (a: Alert) => void) => {
       console.log("📡 WS event:", data);
 
       //  handle different backend events
-      if (data.event === "alerts_simulated") {
-        // optional: refetch alerts instead
-        return;
-      }
 
       if (data.event === "alert_acknowledged") {
         // you can trigger refetch instead

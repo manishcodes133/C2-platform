@@ -44,23 +44,8 @@ async function getStreamInfo(cameraId: string): Promise<{
   whep_url: string;
   ice_servers?: RTCIceServer[];
 }> {
-  const response = await fetch(
-    `${API}/api/vms/cameras/${cameraId}/stream/webrtc`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error(
-      `Failed to get stream info (${response.status})`
-    );
-  }
-
-  return response.json();
+  const response = await api.post(`/api/vms/cameras/${cameraId}/stream/webrtc`);
+  return response.data;
 }
 
 async function connectWHEP(

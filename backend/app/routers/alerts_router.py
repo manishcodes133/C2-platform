@@ -13,7 +13,6 @@ from app.services.alert_service import (
     progress_alert,
     clear_alert,
     list_alerts,
-    simulate_alerts_batch,
     get_alert_calendar_data,
     create_df_intersection_alert,
 )
@@ -65,15 +64,6 @@ async def create_df_intersection_alert_endpoint(
     _claims: dict = Depends(get_current_user_claims),
 ):
     return await create_df_intersection_alert(db, payload)
-
-
-@router.post("/simulate")
-async def simulate_alerts(
-    count: int = Query(default=50, ge=1, le=200),
-    _claims: dict = Depends(get_current_user_claims),
-    db: AsyncSession = Depends(get_db),
-):
-    return await simulate_alerts_batch(db, count)
 
 
 @router.post("/{alert_id}/ack")

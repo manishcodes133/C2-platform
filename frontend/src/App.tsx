@@ -12,9 +12,7 @@ import { AgreementGate, SoftwareLegalProvider, CopyrightFooter } from "./compone
 // ─── Lazy-loaded page components ─────────────────────────────────────────────
 
 const LoginPage = lazy(() => import("./pages/LoginPage"));
-const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 const DatabaseConfigurationPage = lazy(() => import("./pages/admin/DatabaseConfigurationPage"));
-const AdminCommandCenterPage = lazy(() => import("./pages/admin/AdminCommandCenterPage"));
 const UserManagement = lazy(() => import("./pages/admin/UserManagement"));
 const AssetsManagementPage = lazy(() => import("./pages/admin/AssetsManagementPage"));
 const OperatorUnifiedDashboardPage = lazy(() => import("./pages/operator/OperatorUnifiedDashboardPage"));
@@ -88,7 +86,7 @@ function FallbackRedirect() {
   }
 
   if (user.role === "ADMIN") {
-    return <Navigate to="/admin" replace />;
+    return <Navigate to="/admin/assets" replace />;
   }
 
   if ((user.role as string) === "OPERATOR2") {
@@ -165,23 +163,7 @@ export default function App() {
                 path="/admin"
                 element={
                   <ProtectedRoute requiredRoles={["ADMIN"]}>
-                    <Navigate to="/admin/command-center" replace />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/admin/command-center"
-                element={
-                  <ProtectedRoute requiredRoles={["ADMIN"]}>
-                    <AdminCommandCenterPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/admin/overview"
-                element={
-                  <ProtectedRoute requiredRoles={["ADMIN"]}>
-                    <AdminDashboard />
+                    <Navigate to="/admin/assets" replace />
                   </ProtectedRoute>
                 }
               />
@@ -222,30 +204,6 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredRoles={["ADMIN"]}>
                     <AlertManagementPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/admin/alerts"
-                element={
-                  <ProtectedRoute requiredRoles={["ADMIN"]}>
-                    <AlertDashboard />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/admin/reporting"
-                element={
-                  <ProtectedRoute requiredRoles={["ADMIN"]}>
-                    <ReportingDashboard />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/admin/reporting/create"
-                element={
-                  <ProtectedRoute requiredRoles={["ADMIN"]}>
-                    <CreateReportPage />
                   </ProtectedRoute>
                 }
               />

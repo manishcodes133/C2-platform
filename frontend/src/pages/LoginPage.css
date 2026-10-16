@@ -1,0 +1,18 @@
+﻿.login-screen, .login-screen * { box-sizing: border-box; }
+.login-screen { width: 100%; min-width: 0; }
+.login-card { min-width: 0; }
+.login-card form, .login-card input { min-width: 0; max-width: 100%; }
+.login-card .organization-sign-in { gap: 8px; }
+.login-card .organization-sign-in-button { min-height: 44px; padding: 10px 16px; font-size: 14px; }
+.login-card .software-copyright { padding: 5px 0; background: transparent !important; }
+.login-card .software-copyright small { font-size: 10px; }
+.login-card .software-copyright button { padding: 3px 6px; }
+@media (max-height: 700px) {
+  .login-card { padding: 12px 22px !important; gap: 8px !important; }
+  .login-card img { width: 100px !important; margin-bottom: 2px !important; }
+  .login-card .organization-sign-in-button { min-height: 40px; padding: 8px 14px; }
+  .login-card .local-sign-in-divider { margin: 4px 0 10px !important; }
+}
+@media (max-width: 380px) {
+  .login-card { padding-left: 16px !important; padding-right: 16px !important; }
+}

@@ -69,7 +69,16 @@ async def grant_decodio_read_operator_workflow(
 async def remove_permission(
     role_id: int,
     permission_id: int,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_admin_role)
 ):
     await remove_permission_from_role(role_id, permission_id, db)
     return {"status": "ok"}
+
+@router.get('/{role_id}/direct-permissions')
+async def direct_permissions(role_id: int, db: AsyncSession = Depends(get_db),
+                             _claims: dict = Depends(require_admin_role)):
+    from sqlalchemy import select
+    from app.models import role_permissions
+    result = await db.execute(select(role_permissions.c.permission_id).where(role_permissions.c.role_id == role_id))
+    return list(result.scalars().all())

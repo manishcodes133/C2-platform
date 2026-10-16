@@ -38,7 +38,6 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const isOperatorMapRoute = location.pathname === "/operator/map";
   const isAlertsRoute =
-    location.pathname === "/admin/alerts" ||
     location.pathname === "/operator/alerts";
   const isVmsRoute = location.pathname.startsWith("/vms");
 

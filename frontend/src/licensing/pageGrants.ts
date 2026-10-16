@@ -1,16 +1,11 @@
 // Catalog of primary page features. Keep aligned with backend/app/licensing/catalog.py.
 export const pageFeatures: Record<string, string> = {
-  "/admin": "dashboard",
-  "/admin/command-center": "dashboard",
-  "/admin/overview": "dashboard",
+  "/admin": "assets",
   "/admin/users": "users",
   "/admin/database": "system",
   "/admin/assets": "assets",
   "/admin/geospatial": "geospatial",
   "/admin/geofences": "tactical",
-  "/admin/alerts": "alerts",
-  "/admin/reporting": "reports",
-  "/admin/reporting/create": "reports",
   "/vms": "vms",
   "/vms/bookmarks": "vms",
   "/operator/intelli-search": "intelli_search",
