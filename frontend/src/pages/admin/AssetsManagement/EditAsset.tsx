@@ -258,6 +258,22 @@ interface EditAssetProps {
   setEditingLightSandboxId: (v: string) => void;
   sandBoxOptions: { id: string; name: string }[];
 
+  // APU Configuration fields
+  editingApuConnectionMode: string;
+  setEditingApuConnectionMode: (v: string) => void;
+  editingApuComPort: string;
+  setEditingApuComPort: (v: string) => void;
+  editingApuBaudRate: string;
+  setEditingApuBaudRate: (v: string) => void;
+  editingApuComAddress: string;
+  setEditingApuComAddress: (v: string) => void;
+  editingApuIpAddress: string;
+  setEditingApuIpAddress: (v: string) => void;
+  editingApuPort: string;
+  setEditingApuPort: (v: string) => void;
+  editingApuStatus: string;
+  setEditingApuStatus: (v: string) => void;
+
   // Callbacks
   onSave: (assetId: string) => void;
   onCancel: () => void;
@@ -398,6 +414,21 @@ export default function EditAsset({
   editingLightSandboxId,
   setEditingLightSandboxId,
   sandBoxOptions = [],
+
+  editingApuConnectionMode,
+  setEditingApuConnectionMode,
+  editingApuComPort,
+  setEditingApuComPort,
+  editingApuBaudRate,
+  setEditingApuBaudRate,
+  editingApuComAddress,
+  setEditingApuComAddress,
+  editingApuIpAddress,
+  setEditingApuIpAddress,
+  editingApuPort,
+  setEditingApuPort,
+  editingApuStatus,
+  setEditingApuStatus,
   
   onSave,
   onCancel,
@@ -414,6 +445,7 @@ export default function EditAsset({
   const isPidsSelected = assetType === "PIDS_NODE";
   const isSandBoxSelected = assetType === "SAND_BOX";
   const isLightSelected = assetType === "LIGHT";
+  const isApuSelected = assetType === "APU";
 
   const formGrid: React.CSSProperties = {
     display: "grid",
@@ -1347,6 +1379,134 @@ export default function EditAsset({
                       </select>
                     </div>
                   )}
+                </>
+              )}
+
+              {isApuSelected && (
+                <>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <label style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+                      Connection Mode
+                    </label>
+                    <select
+                      value={editingApuConnectionMode}
+                      onChange={(e) => {
+                        const mode = e.target.value;
+                        setEditingApuConnectionMode(mode);
+                        if (mode === "SERIAL") {
+                          setEditingApuIpAddress("");
+                          setEditingApuPort("");
+                        } else if (mode === "TCP") {
+                          setEditingApuComPort("");
+                          setEditingApuBaudRate("");
+                          setEditingApuComAddress("");
+                        } else {
+                          setEditingApuComPort("");
+                          setEditingApuBaudRate("");
+                          setEditingApuComAddress("");
+                          setEditingApuIpAddress("");
+                          setEditingApuPort("");
+                        }
+                      }}
+                      style={selectStyle}
+                    >
+                      <option value="">Select Connection Mode</option>
+                      <option value="SERIAL">COM Port</option>
+                      <option value="TCP">IP Address</option>
+                    </select>
+                  </div>
+
+                  {editingApuConnectionMode === "SERIAL" && (
+                    <>
+                      <EditField field="editingApuComPort">
+                        <FloatingInput
+                          label="COM Port (e.g. COM1, COM4)"
+                          value={editingApuComPort}
+                          onChange={(e: any) => {
+                            setEditingApuComPort(e.target.value);
+                            clearEditFieldError("editingApuComPort");
+                          }}
+                        />
+                      </EditField>
+
+                      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                        <label style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+                          Baud Rate
+                        </label>
+                        <select
+                          value={editingApuBaudRate}
+                          onChange={(e) => {
+                            setEditingApuBaudRate(e.target.value);
+                            clearEditFieldError("editingApuBaudRate");
+                          }}
+                          style={selectStyle}
+                        >
+                          <option value="">Select Baud Rate</option>
+                          {[
+                            "1200", "2400", "4800", "9600",
+                            "19200", "38400", "57600", "115200",
+                          ].map((rate) => (
+                            <option key={rate} value={rate}>
+                              {rate}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <EditField field="editingApuComAddress">
+                        <FloatingInput
+                          type="number"
+                          label="COM Address / Slave ID"
+                          value={editingApuComAddress}
+                          onChange={(e: any) => {
+                            setEditingApuComAddress(e.target.value);
+                            clearEditFieldError("editingApuComAddress");
+                          }}
+                        />
+                      </EditField>
+                    </>
+                  )}
+
+                  {editingApuConnectionMode === "TCP" && (
+                    <>
+                      <EditField field="editingApuIpAddress">
+                        <FloatingInput
+                          label="IP Address"
+                          value={editingApuIpAddress}
+                          onChange={(e: any) => {
+                            setEditingApuIpAddress(e.target.value);
+                            clearEditFieldError("editingApuIpAddress");
+                          }}
+                        />
+                      </EditField>
+
+                      <EditField field="editingApuPort">
+                        <FloatingInput
+                          type="number"
+                          label="Port"
+                          value={editingApuPort}
+                          onChange={(e: any) => {
+                            setEditingApuPort(e.target.value);
+                            clearEditFieldError("editingApuPort");
+                          }}
+                        />
+                      </EditField>
+                    </>
+                  )}
+
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <label style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+                      Status
+                    </label>
+                    <select
+                      value={editingApuStatus}
+                      onChange={(e) => setEditingApuStatus(e.target.value)}
+                      style={selectStyle}
+                    >
+                      <option value="ACTIVE">ACTIVE</option>
+                      <option value="INACTIVE">INACTIVE</option>
+                    </select>
+                  </div>
                 </>
               )}
             </div>

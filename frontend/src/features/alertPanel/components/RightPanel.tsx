@@ -369,7 +369,7 @@ export default function RightPanel({ selectedAlert }: RightPanelProps) {
 
   const refreshAlerts = async () => {
     const updatedAlerts = await getAlerts();
-    setAlerts(updatedAlerts);
+    setAlerts(updatedAlerts.items);
   };
 
   const handleAcknowledge = async () => {

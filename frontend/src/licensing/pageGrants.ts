@@ -4,6 +4,7 @@ export const pageFeatures: Record<string, string> = {
   "/admin/command-center": "dashboard",
   "/admin/overview": "dashboard",
   "/admin/users": "users",
+  "/admin/database": "system",
   "/admin/assets": "assets",
   "/admin/geospatial": "geospatial",
   "/admin/geofences": "tactical",

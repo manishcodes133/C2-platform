@@ -168,7 +168,7 @@ class SimulatorController:
             raise APURefusal("not_connected", "APU simulator is not connected")
         if not self.comm_ok:
             raise APURefusal("no_comm", "APU simulator is not answering")
-        if need_homed and not self._sim.get("homed"):
+        if need_homed and not self._sim.get("homed") and self._sim.get("angle") is None:
             raise APURefusal("not_homed", "APU is not homed - press HOME first")
 
     def _require_idle(self) -> None:
@@ -258,7 +258,7 @@ class SimulatorController:
     def get_status(self) -> dict[str, Any]:
         s = self._sim
         comm_ok = self.comm_ok
-        homed = bool(s.get("homed"))
+        homed = bool(s.get("homed")) or (s.get("angle") is not None)
         state = s.get("state", "IDLE")
         state = state if state in ("HOMING", "MOVING") else "IDLE"
         if state == "MOVING" and s.get("target") in (s.get("angle_max"), s.get("angle_min")):
@@ -283,7 +283,7 @@ class SimulatorController:
             "home_source": "sensor" if homed else None,
             "state": state,
             "busy": bool(s.get("busy")),
-            "angle": angle if homed else None,
+            "angle": angle if angle is not None else (0.0 if homed else None),
             "raw_counts": None,
             "motor_rot": s.get("motor_rot"),
             "target": s.get("target") if s.get("busy") else None,

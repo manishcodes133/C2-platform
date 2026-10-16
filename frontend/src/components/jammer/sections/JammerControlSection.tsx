@@ -306,7 +306,7 @@ export default function JammerControlSection({ telemetry }: { telemetry: JammerT
         </Panel>
 
         {/* Antenna Control (APU-100KG Physical Hardware & Positioner) */}
-        <Panel title="Antenna Control" accent="#a78bfa" area="antenna">
+        <Panel title="Antenna Control" accent={t.accent} area="antenna">
           <AntennaPositionerControl
             azimuth={antAz}
             elevation={antEl}

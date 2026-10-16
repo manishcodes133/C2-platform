@@ -422,6 +422,8 @@ class Settings(BaseSettings):
 
 # No lru_cache so hot reload / testing can recreate configuration.
 settings = Settings()
+from app.core.database_configuration import apply_saved
+apply_saved(settings)
 
 
 # ---------------------------------------------------------------------------

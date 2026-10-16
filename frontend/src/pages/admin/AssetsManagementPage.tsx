@@ -49,6 +49,7 @@ import VMSConfigurationsSection from "./vms/VMSConfigurationsSection";
 import CamerasManagementPage from "../../modules/cameras/pages/CamerasManagementPage";
 import AccessControlManagementPage from "../../modules/access-control/pages/AccessControlManagementPage";
 import LocationPicker from "../../components/layout/LocationPicker";
+import ApuConfigAdmin from "./AssetsManagement/ApuConfigAdmin";
 import AssetTable from "./AssetsManagement/AssetTable";
 import AddAsset from "./AssetsManagement/AddAsset";
 import EditAsset from "./AssetsManagement/EditAsset";
@@ -150,6 +151,27 @@ export default function AssetsManagementPage() {
   const [assetType, setAssetType] = useState<AssetTypeOption>("RADAR");
 
   const [name, setName] = useState("");
+
+
+  // APU Configuration fields — ADD form
+  const [apuConnectionMode, setApuConnectionMode] = useState("");
+  const [apuComPort, setApuComPort] = useState("");
+  const [apuBaudRate, setApuBaudRate] = useState("");
+  const [apuComAddress, setApuComAddress] = useState("");
+  const [apuIpAddress, setApuIpAddress] = useState("");
+  const [apuPort, setApuPort] = useState("");
+  const [apuStatus, setApuStatus] = useState("ACTIVE");
+
+  // APU Configuration fields — EDIT form
+  const [editingApuConnectionMode, setEditingApuConnectionMode] = useState("");
+  const [editingApuComPort, setEditingApuComPort] = useState("");
+  const [editingApuBaudRate, setEditingApuBaudRate] = useState("");
+  const [editingApuComAddress, setEditingApuComAddress] = useState("");
+  const [editingApuIpAddress, setEditingApuIpAddress] = useState("");
+  const [editingApuPort, setEditingApuPort] = useState("");
+  const [editingApuStatus, setEditingApuStatus] = useState("ACTIVE");
+
+
 
   const {
     assets,
@@ -1006,280 +1028,227 @@ const handleFlyToLocation = (
     setError(null);
   };
 
-  const handleCreateAsset = async () => {
-    /* ============================================================
-     FIELD-LEVEL VALIDATION
-     ============================================================ */
+  const isApuSelected =
+  String(assetType ?? "").trim().toLowerCase() === "apu" ||
+  String(assetType ?? "").trim().toLowerCase() === "apu configuration";
 
-    const errors: Record<string, string> = {};
+const handleCreateAsset = async () => {
+  const errors: Record<string, string> = {};
 
-    const required = (field: string, value: unknown, message: string) => {
-      if (
-        value === null ||
-        value === undefined ||
-        String(value).trim() === ""
-      ) {
-        errors[field] = message;
-      }
-    };
+  // Validate required text fields.
+  const required = (
+    field: string,
+    value: unknown,
+    message: string
+  ) => {
+    if (
+      value === null ||
+      value === undefined ||
+      String(value).trim() === ""
+    ) {
+      errors[field] = message;
+    }
+  };
 
-    const requiredNumber = (field: string, value: unknown, message: string) => {
-      if (
-        value === null ||
-        value === undefined ||
-        String(value).trim() === ""
-      ) {
-        errors[field] = message;
-        return;
-      }
+  // Validate required numeric fields.
+  const requiredNumber = (
+    field: string,
+    value: unknown,
+    message: string
+  ) => {
+    if (
+      value === null ||
+      value === undefined ||
+      String(value).trim() === ""
+    ) {
+      errors[field] = message;
+      return;
+    }
 
-      const parsed = Number(value);
+    if (!Number.isFinite(Number(value))) {
+      errors[field] = message;
+    }
+  };
 
-      if (!Number.isFinite(parsed)) {
-        errors[field] = message;
-      }
-    };
+  // Validate ports.
+  const validatePort = (
+    field: string,
+    value: unknown,
+    min = 1,
+    max = 65535
+  ) => {
+    if (
+      value === null ||
+      value === undefined ||
+      String(value).trim() === ""
+    ) {
+      return;
+    }
 
-    /* ============================================================
-     COMMON FIELDS
-     ============================================================ */
+    const portNumber = Number(value);
+
+    if (
+      !Number.isInteger(portNumber) ||
+      portNumber < min ||
+      portNumber > max
+    ) {
+      errors[field] = `Port must be an integer between ${min} and ${max}.`;
+    }
+  };
+
+  try {
+    console.log("CREATE HANDLER STARTED", { assetType });
+
+    setError(null);
+    setSuccess(null);
+
+    // ============================================================
+    // COMMON FIELDS
+    // ============================================================
 
     required("name", name, "Name is required.");
-
     requiredNumber("latitude", latitude, "Latitude is required.");
-
     requiredNumber("longitude", longitude, "Longitude is required.");
 
-    if (latitude !== null && latitude !== undefined && String(latitude).trim() !== "") {
-      const parsedLat = Number(latitude);
-      if (Number.isFinite(parsedLat) && (parsedLat < -90 || parsedLat > 90)) {
+    if (String(latitude).trim() !== "" && Number.isFinite(Number(latitude))) {
+      const lat = Number(latitude);
+
+      if (lat < -90 || lat > 90) {
         errors.latitude = "Latitude must be between -90 and 90.";
       }
     }
 
-    if (longitude !== null && longitude !== undefined && String(longitude).trim() !== "") {
-      const parsedLng = Number(longitude);
-      if (Number.isFinite(parsedLng) && (parsedLng < -180 || parsedLng > 180)) {
+    if (String(longitude).trim() !== "" && Number.isFinite(Number(longitude))) {
+      const lng = Number(longitude);
+
+      if (lng < -180 || lng > 180) {
         errors.longitude = "Longitude must be between -180 and 180.";
       }
     }
 
-    /*
-     * Circle Range is required unless:
-     * - PIDS
-     * - Signal Analyzer
-     * - Electric Fence
-     */
-    if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected) {
-      requiredNumber("rangeM", rangeM, "Circle Range (km) is required.");
+    // Circle range is not required for these asset types.
+    const rangeNotRequired =
+      isPidsSelected ||
+      isSignalAnalyzerSelected ||
+      isElectricFenceSelected ||
+      isVehicleSelected ||
+      isSandBoxSelected ||
+      isLightSelected;
 
-      if (rangeM !== null && rangeM !== undefined && String(rangeM).trim() !== "") {
-        const parsedRange = Number(rangeM);
-        if (Number.isFinite(parsedRange) && parsedRange <= 0) {
-          errors.rangeM = "Circle Range must be greater than 0.";
-        }
+    if (!rangeNotRequired) {
+      requiredNumber(
+        "rangeM",
+        rangeM,
+        "Circle Range (km) is required."
+      );
+
+      if (
+        String(rangeM).trim() !== "" &&
+        Number.isFinite(Number(rangeM)) &&
+        Number(rangeM) <= 0
+      ) {
+        errors.rangeM = "Circle Range must be greater than 0.";
       }
     }
 
-    /* ============================================================
-     DIRECTION FINDER
-     ============================================================ */
+    // ============================================================
+    // DIRECTION FINDER
+    // ============================================================
 
     if (isDirectionFinderSelected) {
-      required(
-        "dfNetworkNodeId",
-        dfNetworkNodeId,
-        "Network Node ID is required.",
-      );
-
+      required("dfNetworkNodeId", dfNetworkNodeId, "Network Node ID is required.");
       required("dfIpv4", dfIpv4, "IP Address is required.");
-
       required("dfPort", dfPort, "Port is required.");
 
-      if (dfPort !== null && dfPort !== undefined && String(dfPort).trim() !== "") {
-        const parsedPort = Number(dfPort);
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          errors.dfPort = "Port must be a valid integer between 1 and 65535.";
-        }
-      }
+      validatePort("dfPort", dfPort);
 
       requiredNumber("dfRfMinMhz", dfRfMinMhz, "RF Min MHz is required.");
-
       requiredNumber("dfRfMaxMhz", dfRfMaxMhz, "RF Max MHz is required.");
+
+      if (
+        String(dfRfMinMhz).trim() !== "" &&
+        String(dfRfMaxMhz).trim() !== "" &&
+        Number.isFinite(Number(dfRfMinMhz)) &&
+        Number.isFinite(Number(dfRfMaxMhz)) &&
+        Number(dfRfMinMhz) > Number(dfRfMaxMhz)
+      ) {
+        errors.dfRfMaxMhz = "RF Max MHz must be greater than or equal to RF Min MHz.";
+      }
     }
 
-    /* ============================================================
-     JAMMER
-     ============================================================ */
+    // ============================================================
+    // JAMMER
+    // ============================================================
 
     if (isJammerSelected) {
-      required(
-        "jammerManufacturer",
-        jammerManufacturer,
-        "Manufacturer is required.",
-      );
-
-      required(
-        "jammerModelNumber",
-        jammerModelNumber,
-        "Model Number is required.",
-      );
-
-      required(
-        "jammerSerialNumber",
-        jammerSerialNumber,
-        "Serial Number is required.",
-      );
-
+      required("jammerManufacturer", jammerManufacturer, "Manufacturer is required.");
+      required("jammerModelNumber", jammerModelNumber, "Model Number is required.");
+      required("jammerSerialNumber", jammerSerialNumber, "Serial Number is required.");
       required("jammerSubtype", jammerSubtype, "Jammer Subtype is required.");
-
-      required(
-        "jammerMissionDomain",
-        jammerMissionDomain,
-        "Mission Domain is required.",
-      );
-
-      required(
-        "jammerPlatformType",
-        jammerPlatformType,
-        "Platform Type is required.",
-      );
-
+      required("jammerMissionDomain", jammerMissionDomain, "Mission Domain is required.");
+      required("jammerPlatformType", jammerPlatformType, "Platform Type is required.");
       required("jammerIpAddress", jammerIpAddress, "IP Address is required.");
-
       required("jammerPort", jammerPort, "Port is required.");
-
-      if (jammerPort !== null && jammerPort !== undefined && String(jammerPort).trim() !== "") {
-        const parsedPort = Number(jammerPort);
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          errors.jammerPort = "Port must be a valid integer between 1 and 65535.";
-        }
-      }
-
-      requiredNumber(
-        "jammerRfMinMhz",
-        jammerRfMinMhz,
-        "RF Min MHz is required.",
-      );
-
-      requiredNumber(
-        "jammerRfMaxMhz",
-        jammerRfMaxMhz,
-        "RF Max MHz is required.",
-      );
-
+      requiredNumber("jammerRfMinMhz", jammerRfMinMhz, "RF Min MHz is required.");
+      requiredNumber("jammerRfMaxMhz", jammerRfMaxMhz, "RF Max MHz is required.");
       required(
         "jammerSecurityClassification",
         jammerSecurityClassification,
-        "Security Classification is required.",
+        "Security Classification is required."
       );
+
+      validatePort("jammerPort", jammerPort);
+
+      if (
+        String(jammerRfMinMhz).trim() !== "" &&
+        String(jammerRfMaxMhz).trim() !== "" &&
+        Number.isFinite(Number(jammerRfMinMhz)) &&
+        Number.isFinite(Number(jammerRfMaxMhz)) &&
+        Number(jammerRfMinMhz) > Number(jammerRfMaxMhz)
+      ) {
+        errors.jammerRfMaxMhz = "RF Max MHz must be greater than or equal to RF Min MHz.";
+      }
     }
 
-    /* ============================================================
-     ELECTRIC FENCE
-     ============================================================ */
+    // ============================================================
+    // ELECTRIC FENCE
+    // ============================================================
 
     if (isElectricFenceSelected) {
-      required(
-        "electricFenceIpAddress",
-        electricFenceIpAddress,
-        "IP Address is required.",
-      );
-
-      required(
-        "electricFencePort", 
-        electricFencePort, 
-        "Port is required.");
-
+      required("electricFenceIpAddress", electricFenceIpAddress, "IP Address is required.");
+      required("electricFencePort", electricFencePort, "Port is required.");
       required(
         "electricFenceFirmware",
         electricFenceFirmware,
-        "Please select a Firmware version.",
+        "Please select a Firmware version."
       );
 
-      if (electricFencePort !== null && electricFencePort !== undefined && String(electricFencePort).trim() !== "") {
-        const parsedPort = Number(electricFencePort);
-
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          errors.electricFencePort = "Port must be a valid integer between 1 and 65535.";
-        }
-      }
+      validatePort("electricFencePort", electricFencePort);
     }
 
-    /* ============================================================
-     RADAR / C2
-     ============================================================ */
-
-    if (isC2Selected || isRadarSelected) {
-      requiredNumber("heightM", heightM, "Height is required.");
-
-      requiredNumber("bearingDeg", bearingDeg, "Bearing is required.");
-
-      requiredNumber("fovDeg", fovDeg, "FOV is required.");
-
-      if (heightM !== null && heightM !== undefined && String(heightM).trim() !== "") {
-        const parsedHeight = Number(heightM);
-        if (Number.isFinite(parsedHeight) && parsedHeight < 0) {
-          errors.heightM = "Height must be greater than or equal to 0.";
-        }
-      }
-
-      if (bearingDeg !== null && bearingDeg !== undefined && String(bearingDeg).trim() !== "") {
-        const parsedBearing = Number(bearingDeg);
-        if (Number.isFinite(parsedBearing) && (parsedBearing < 0 || parsedBearing >= 360)) {
-          errors.bearingDeg = "Bearing must be between 0 and 360 (not including 360).";
-        }
-      }
-
-      if (fovDeg !== null && fovDeg !== undefined && String(fovDeg).trim() !== "") {
-        const parsedFov = Number(fovDeg);
-        if (Number.isFinite(parsedFov) && (parsedFov <= 0 || parsedFov > 360)) {
-          errors.fovDeg = "FOV must be between 0 (not including 0) and 360.";
-        }
-      }
-    }
-
-    /* ============================================================
-     SIGNAL ANALYZER
-     ============================================================ */
+    // ============================================================
+    // SIGNAL ANALYZER
+    // ============================================================
 
     if (isSignalAnalyzerSelected) {
       required("ipAddress", ipAddress, "IP Address is required.");
-
       required("port", port, "Port is required.");
 
-      if (port !== null && port !== undefined && String(port).trim() !== "") {
-        const parsedPort = Number(port);
-
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          errors.port = "Port must be a valid integer between 1 and 65535.";
-        }
-      }
+      validatePort("port", port);
     }
 
-    /* ============================================================
-     PIDS
-     ============================================================ */
+    // ============================================================
+    // PIDS
+    // ============================================================
 
     if (isPidsSelected) {
       required("pidsIpAddress", pidsIpAddress, "IP Address is required.");
-
       required("pidsPort", pidsPort, "Port is required.");
-
-      if (pidsPort !== null && pidsPort !== undefined && String(pidsPort).trim() !== "") {
-        const parsedPort = Number(pidsPort);
-        if (!Number.isFinite(parsedPort) || parsedPort < 850 || parsedPort > 859 || !Number.isInteger(parsedPort)) {
-          errors.pidsPort = "Port must be a valid integer between 850 and 859.";
-        }
-      }
-
       required("pidsUnitId", pidsUnitId, "Unit ID is required.");
 
-      if (
-        pidsUnitId !== null &&
-        pidsUnitId !== undefined &&
-        String(pidsUnitId).trim() !== ""
-      ) {
+      validatePort("pidsPort", pidsPort, 850, 859);
+
+      if (String(pidsUnitId).trim() !== "") {
         const unitId = Number(pidsUnitId);
 
         if (!Number.isInteger(unitId) || unitId < 1 || unitId > 10) {
@@ -1287,133 +1256,257 @@ const handleFlyToLocation = (
         }
       }
 
-      // if (!pidsExcelFile) {
-      //   errors.pidsExcelFile = "Map Configuration (Excel) is required.";
-      // }
+      if (
+        String(pidsPort).trim() !== "" &&
+        Number.isInteger(Number(pidsPort)) &&
+        Number(pidsPort) >= 850 &&
+        Number(pidsPort) <= 859 &&
+        String(pidsUnitId).trim() !== "" &&
+        Number.isInteger(Number(pidsUnitId)) &&
+        Number(pidsUnitId) !== Number(pidsPort) - 849
+      ) {
+        errors.pidsUnitId = "Unit ID must match the selected port.";
+      }
     }
 
-    /* ============================================================
-     VEHICLE
-     ============================================================ */
+    // ============================================================
+    // RADAR / C2 NODE
+    // ============================================================
+
+    if (isC2Selected || isRadarSelected) {
+      requiredNumber("heightM", heightM, "Height is required.");
+      requiredNumber("bearingDeg", bearingDeg, "Bearing is required.");
+      requiredNumber("fovDeg", fovDeg, "FOV is required.");
+
+      if (
+        String(heightM).trim() !== "" &&
+        Number.isFinite(Number(heightM)) &&
+        Number(heightM) < 0
+      ) {
+        errors.heightM = "Height must be greater than or equal to 0.";
+      }
+
+      if (
+        String(bearingDeg).trim() !== "" &&
+        Number.isFinite(Number(bearingDeg)) &&
+        (Number(bearingDeg) < 0 || Number(bearingDeg) >= 360)
+      ) {
+        errors.bearingDeg = "Bearing must be between 0 and 360 (excluding 360).";
+      }
+
+      if (
+        String(fovDeg).trim() !== "" &&
+        Number.isFinite(Number(fovDeg)) &&
+        (Number(fovDeg) <= 0 || Number(fovDeg) > 360)
+      ) {
+        errors.fovDeg = "FOV must be greater than 0 and at most 360.";
+      }
+    }
+
+    // ============================================================
+    // VEHICLE
+    // ============================================================
 
     if (isVehicleSelected) {
       required("vehicleNumber", vehicleNumber, "Vehicle Number is required.");
     }
 
-    /* ============================================================
-     APPLY FIELD ERRORS
-     ============================================================ */
+    // ============================================================
+    // SANDBOX
+    // ============================================================
+
+    if (isSandBoxSelected) {
+      required("sandBoxSiteId", sandBoxSiteId, "Site ID is required.");
+      required("sandBoxGatewayId", sandBoxGatewayId, "Gateway ID is required.");
+
+      requiredNumber(
+        "sandBoxChannelCount",
+        sandBoxChannelCount,
+        "Channel Count is required."
+      );
+
+      if (
+        String(sandBoxChannelCount).trim() !== "" &&
+        Number.isFinite(Number(sandBoxChannelCount)) &&
+        (!Number.isInteger(Number(sandBoxChannelCount)) ||
+          Number(sandBoxChannelCount) < 1)
+      ) {
+        errors.sandBoxChannelCount = "Channel Count must be a positive integer.";
+      }
+    }
+
+    // ============================================================
+    // LIGHT
+    // ============================================================
+
+    if (isLightSelected) {
+      required("lightId", lightId, "Light ID is required.");
+      required("lightSandboxId", lightSandboxId, "Please select a Sandbox.");
+    }
+
+    // ============================================================
+    // APU — CONNECTION DETAILS ARE OPTIONAL
+    // ============================================================
+
+    if (isApuSelected) {
+      if (apuConnectionMode === "SERIAL") {
+        // Baud rate and COM address are optional.
+        if (
+          String(apuBaudRate).trim() !== "" &&
+          ![
+            "1200",
+            "2400",
+            "4800",
+            "9600",
+            "19200",
+            "38400",
+            "57600",
+            "115200",
+          ].includes(String(apuBaudRate))
+        ) {
+          errors.apuBaudRate = "Select a valid baud rate.";
+        }
+      } else if (apuConnectionMode === "TCP") {
+        // IP address and port are optional.
+        validatePort("apuPort", apuPort);
+      } else if (
+        apuConnectionMode !== "" &&
+        apuConnectionMode !== undefined
+      ) {
+        errors.apuConnectionMode = "Select a valid connection mode.";
+      }
+    }
+
+    // ============================================================
+    // APPLY VALIDATION ERRORS
+    // ============================================================
 
     setFieldErrors(errors);
 
-    /*
-     * Stop submission if ANY required field is missing.
-     */
     if (Object.keys(errors).length > 0) {
-      setError("Please fill all required fields.");
+      console.warn("Asset validation failed:", errors);
+      setError("Please correct the highlighted fields and try again.");
       return;
     }
 
-    /* ============================================================
-     CREATE ASSET
-     ============================================================ */
+    // ============================================================
+    // PREPARE PAYLOAD
+    // ============================================================
 
-    try {
-      setCreating(true);
-      setError(null);
-      setSuccess(null);
+    setCreating(true);
 
-      const commonFields = { name, latitude, longitude, rangeM };
-      const assetSpecificPayload = {
-        // Vehicle fields
-        vehicleNumber,
-        vehicleSubType,
-        vehicleManufacturer,
-        vehicleModel,
-        vehicleFuelType,
-        vehicleCrew,
-        vehicleMaxSpeed,
-        vehicleImei,
-        vehicleSim,
-        // C2/Radar fields
-        c2Status,
-        heightM,
-        bearingDeg,
-        fovDeg,
-        // Direction Finder fields
-        dfManufacturer,
-        dfNetworkNodeId,
-        dfIpv4,
-        dfPort,
-        dfModelNumber,
-        dfSerialNumber,
-        dfPlatformClass,
-        dfMobilityClass,
-        dfMissionDomain,
-        dfAntennaArrayType,
-        dfRfMinMhz,
-        dfRfMaxMhz,
-        dfSecurityClassification,
-        // Jammer fields
-        jammerManufacturer,
-        jammerModelNumber,
-        jammerSerialNumber,
-        jammerSubtype,
-        jammerMissionDomain,
-        jammerPlatformType,
-        jammerIpAddress,
-        jammerPort,
-        jammerRfMinMhz,
-        jammerRfMaxMhz,
-        jammerSecurityClassification,
-        // Electric Fence fields
-        electricFenceIpAddress,
-        electricFencePort,
-        electricFenceFirmware,
-        // Signal Analyzer fields
-        signalSource,
-        frequency,
-        ipAddress,
-        port,
-        signalAnalyzerStatus,
-        operatorId,
-        // PIDS fields
-        pidsIpAddress,
-        pidsPort,
-        pidsUnitId,
-        pidsExcelFile,
-        // Sand Box fields
-        // sandBoxIpAddress,
-        // sandBoxPort,
-        // sandBoxChannelCount,
-        // // Light fields
-        // lightSandboxId,
-        sandBoxSiteId,
-        sandBoxGatewayId,
-        sandBoxChannelCount,
-        // Light fields
-        lightId,
-        lightSandboxId,
-      };
+    const commonFields = {
+      name: name.trim(),
+      latitude: Number(latitude),
+      longitude: Number(longitude),
+      rangeM: rangeNotRequired ? "" : rangeM,
+    };
 
-      if (isVehicleSelected) {
-        await executeCreateAsset(assetType, commonFields, assetSpecificPayload);
+    const assetSpecificPayload = {
+      // Direction Finder
+      dfManufacturer,
+      dfNetworkNodeId,
+      dfIpv4,
+      dfPort,
+      dfModelNumber,
+      dfSerialNumber,
+      dfPlatformClass,
+      dfMobilityClass,
+      dfMissionDomain,
+      dfAntennaArrayType,
+      dfRfMinMhz,
+      dfRfMaxMhz,
+      dfSecurityClassification,
 
-        toast.success("Vehicle added successfully.");
+      // Jammer
+      jammerManufacturer,
+      jammerModelNumber,
+      jammerSerialNumber,
+      jammerSubtype,
+      jammerMissionDomain,
+      jammerPlatformType,
+      jammerIpAddress,
+      jammerPort,
+      jammerRfMinMhz,
+      jammerRfMaxMhz,
+      jammerSecurityClassification,
 
-        clearCreateForm();
+      // Electric Fence
+      electricFenceIpAddress,
+      electricFencePort,
+      electricFenceFirmware,
 
-        setFieldErrors({});
+      // Signal Analyzer
+      signalSource,
+      frequency,
+      ipAddress,
+      port,
+      signalAnalyzerStatus,
+      operatorId,
 
-        setIsAddModalOpen(false);
+      // PIDS
+      pidsIpAddress,
+      pidsPort,
+      pidsUnitId,
+      pidsExcelFile,
 
-        await loadAssets();
+      // Radar / C2
+      c2Status,
+      heightM,
+      bearingDeg,
+      fovDeg,
 
-        return;
-      }
+      // Vehicle
+      vehicleNumber,
+      vehicleSubType,
+      vehicleManufacturer,
+      vehicleModel,
+      vehicleFuelType,
+      vehicleCrew,
+      vehicleMaxSpeed,
+      vehicleImei,
+      vehicleSim,
 
-      await executeCreateAsset(assetType, commonFields, assetSpecificPayload);
+      // Sandbox
+      sandBoxSiteId,
+      sandBoxGatewayId,
+      sandBoxChannelCount,
 
+      // Light
+      lightId,
+      lightSandboxId,
+
+      // APU
+      apuConnectionMode,
+      apuComPort,
+      apuBaudRate,
+      apuComAddress,
+      apuIpAddress,
+      apuPort,
+      apuStatus,
+    };
+
+    console.log("Creating asset:", {
+      assetType,
+      commonFields,
+      assetSpecificPayload,
+    });
+
+    // ============================================================
+    // CREATE ASSET
+    // ============================================================
+
+    await executeCreateAsset(
+      assetType,
+      commonFields,
+      assetSpecificPayload
+    );
+
+    console.log("Asset created successfully:", assetType);
+
+    if (isVehicleSelected) {
+      toast.success("Vehicle added successfully.");
+    } else {
       toast.custom(
         (t) => (
           <GameToast
@@ -1423,30 +1516,35 @@ const handleFlyToLocation = (
             message="Asset added successfully"
           />
         ),
-        {
-          duration: 3500,
-        },
+        { duration: 3500 }
       );
-
-      clearCreateForm();
-
-      setFieldErrors({});
-
-      setIsAddModalOpen(false);
-
-      await loadAssets();
-    } catch (err: any) {
-      const detail = err?.response?.data?.detail;
-
-      setError(
-        typeof detail === "string"
-          ? detail
-          : err?.message || "Failed to add asset.",
-      );
-    } finally {
-      setCreating(false);
     }
-  };
+
+    clearCreateForm();
+    setFieldErrors({});
+    setIsAddModalOpen(false);
+
+    await loadAssets();
+  } catch (err: any) {
+    console.error("Failed to create asset:", err);
+
+    const detail = err?.response?.data?.detail;
+
+    const message =
+      typeof detail === "string"
+        ? detail
+        : Array.isArray(detail)
+          ? detail.map((item: any) => item?.msg ?? String(item)).join(", ")
+          : err?.response?.data?.message ||
+            err?.message ||
+            "Failed to add asset. Check the console for details.";
+
+    setError(message);
+    toast.error(message);
+  } finally {
+    setCreating(false);
+  }
+};
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [editFieldErrors, setEditFieldErrors] = useState<
@@ -1491,6 +1589,21 @@ const handleFlyToLocation = (
       );
     }
 
+    if (assetType === "APU") {
+      const isTcp = Boolean((asset as any).ip_address || (asset as any).port);
+      setEditingApuConnectionMode(isTcp ? "TCP" : "SERIAL");
+      setEditingApuComPort((asset as any).device_code ?? "");
+      setEditingApuBaudRate((asset as any).signal_source ? String((asset as any).signal_source) : "");
+      setEditingApuComAddress(
+        (asset as any).operator_id !== undefined && (asset as any).operator_id !== null
+          ? String((asset as any).operator_id)
+          : ""
+      );
+      setEditingApuIpAddress((asset as any).ip_address ?? "");
+      setEditingApuPort((asset as any).port ? String((asset as any).port) : "");
+      setEditingApuStatus(asset.status ?? "ACTIVE");
+    }
+
     const jammerProfile = jammerProfileByAssetId[asset.id];
 
     const vehicleProfile = vehicleProfileByAssetId[asset.id];
@@ -1499,6 +1612,8 @@ const handleFlyToLocation = (
 
     const sandBoxProfile = sandBoxProfileByAssetId[asset.id];
     const lightProfile = lightProfileByAssetId[asset.id];
+
+
 
     setEditingAssetId(asset.id);
     setEditingName(asset.name);
@@ -2201,6 +2316,14 @@ const handleFlyToLocation = (
         // Light fields
         editingLightId,
         editingLightSandboxId,
+        // APU fields
+        apuConnectionMode: editingApuConnectionMode,
+        apuComPort: editingApuComPort,
+        apuBaudRate: editingApuBaudRate,
+        apuComAddress: editingApuComAddress,
+        apuIpAddress: editingApuIpAddress,
+        apuPort: editingApuPort,
+        apuStatus: editingApuStatus,
       };
 
       await executeUpdateAsset(assetId, assetType, commonFields, assetSpecificPayload);
@@ -3339,7 +3462,23 @@ const handleFlyToLocation = (
 
                       setLightSandboxId={setLightSandboxId}
                       sandBoxOptions={sandBoxOptions}
-                      onCreate={handleCreateAsset}
+// APU Configuration fields
+apuConnectionMode={apuConnectionMode}
+setApuConnectionMode={setApuConnectionMode}
+apuComPort={apuComPort}
+setApuComPort={setApuComPort}
+apuBaudRate={apuBaudRate}
+setApuBaudRate={setApuBaudRate}
+apuComAddress={apuComAddress}
+setApuComAddress={setApuComAddress}
+apuIpAddress={apuIpAddress}
+setApuIpAddress={setApuIpAddress}
+apuPort={apuPort}
+setApuPort={setApuPort}
+apuStatus={apuStatus}
+setApuStatus={setApuStatus}
+
+onCreate={handleCreateAsset}                      
                     />
 
                     
@@ -3727,6 +3866,20 @@ const handleFlyToLocation = (
                         
                         setEditingLightSandboxId={setEditingLightSandboxId}
                         sandBoxOptions={sandBoxOptions}
+                        editingApuConnectionMode={editingApuConnectionMode}
+                        setEditingApuConnectionMode={setEditingApuConnectionMode}
+                        editingApuComPort={editingApuComPort}
+                        setEditingApuComPort={setEditingApuComPort}
+                        editingApuBaudRate={editingApuBaudRate}
+                        setEditingApuBaudRate={setEditingApuBaudRate}
+                        editingApuComAddress={editingApuComAddress}
+                        setEditingApuComAddress={setEditingApuComAddress}
+                        editingApuIpAddress={editingApuIpAddress}
+                        setEditingApuIpAddress={setEditingApuIpAddress}
+                        editingApuPort={editingApuPort}
+                        setEditingApuPort={setEditingApuPort}
+                        editingApuStatus={editingApuStatus}
+                        setEditingApuStatus={setEditingApuStatus}
                         onSave={handleSaveAsset}
                         onCancel={cancelEdit}
                       />

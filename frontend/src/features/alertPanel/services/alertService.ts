@@ -1,9 +1,9 @@
-import { fetchAlerts, postDfIntersectionAlert, DfIntersectionPayload } from "./alertApi";
+import { fetchAlerts, postDfIntersectionAlert, DfIntersectionPayload, type FetchAlertsParams } from "./alertApi";
 import { useAlertStore } from "../store/alertStore";
 import { Alert } from "../types/alert.types";
 
-export const getAlerts = async () => {
-  return await fetchAlerts();
+export const getAlerts = async (params?: FetchAlertsParams) => {
+  return await fetchAlerts(params);
 };
 
 /**

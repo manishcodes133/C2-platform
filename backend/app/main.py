@@ -251,6 +251,8 @@ from app.routers.sso_router import router as sso_router
 app.include_router(sso_router)
 from app.routers.auth_configuration_router import router as auth_configuration_router
 app.include_router(auth_configuration_router)
+from app.routers.database_configuration_router import router as database_configuration_router
+app.include_router(database_configuration_router)
 app.include_router(alerts_router.router)
 app.include_router(alert_management_router.router)
 app.include_router(sop_router.router)

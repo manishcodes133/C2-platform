@@ -84,6 +84,8 @@ import {
 } from "./mapViewUtils";
 import MapOverlaysPanel from "./MapOverlaysPanel";
 import MapFlyTo from "./MapFlyTo";
+import AntennaPositionerControl from "./jammer/AntennaPositionerControl";
+import { apuApi } from "../api/apu";
 import {
   Save,
   RotateCcw,
@@ -2884,6 +2886,12 @@ export default function MapView({
   const directionFinderAssets = visibleAssets.filter(
     (asset) => (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER",
   );
+  const apuAssets = useMemo(() => {
+    return visibleAssets.filter((asset) => {
+      const t = (asset.type ?? "").trim().toUpperCase();
+      return t === "APU" || t.includes("APU") || t.includes("POSITIONER");
+    });
+  }, [visibleAssets]);
   const pointerAnchorAsset =
     directionFinderAssets.find((asset) =>
       asset.name?.toLowerCase().includes("bravo east"),
@@ -4048,6 +4056,146 @@ if (
     return geomMap;
   }, [showAssets, showRangeOverlays, showTriangulationOverlay, directionFinderAssets, COMPASS_DEGREE_HEADINGS, COMPASS_CARDINAL_HEADINGS, mapZoom]);
 
+  const apuCompassGeometry = useMemo(() => {
+    if (!showAssets || !showRangeOverlays || !apuAssets || apuAssets.length === 0) {
+      return new Map();
+    }
+    const geomMap = new Map<string, {
+      visibilityMode: "HIGH" | "MEDIUM" | "LOW";
+      degreeLabels: { heading: number; label: string; pos: [number, number] }[];
+      cardinalLabels: { heading: number; label: string; pos: [number, number] }[];
+      majorTicks: [[number, number], [number, number]][];
+      mediumTicks: [[number, number], [number, number]][];
+      minorTicks: [[number, number], [number, number]][];
+      northPointerPos: [number, number];
+      radiusM: number;
+    }>();
+
+    apuAssets.forEach((asset) => {
+      const radiusM = getAssetCircleRadiusMeters(asset) || 500;
+      const center: [number, number] = [asset.latitude, asset.longitude];
+
+      const latRad = (asset.latitude * Math.PI) / 180;
+      const metersPerPixel = (156543.033928 * Math.cos(latRad)) / Math.pow(2, mapZoom || 13);
+      const radiusInPixels = radiusM / metersPerPixel;
+
+      let visibilityMode: "HIGH" | "MEDIUM" | "LOW" = "HIGH";
+      if (radiusInPixels < 35) {
+        visibilityMode = "LOW";
+      } else if (radiusInPixels < 75) {
+        visibilityMode = "MEDIUM";
+      }
+
+      if (visibilityMode === "LOW") {
+        geomMap.set(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`, {
+          visibilityMode,
+          degreeLabels: [],
+          cardinalLabels: [],
+          majorTicks: [],
+          mediumTicks: [],
+          minorTicks: [],
+          northPointerPos: [0, 0],
+          radiusM,
+        });
+        return;
+      }
+
+      const activeDegreeHeadings =
+        visibilityMode === "MEDIUM"
+          ? COMPASS_DEGREE_HEADINGS.filter((h) => h % 90 === 0)
+          : COMPASS_DEGREE_HEADINGS;
+
+      const degreeLabels = activeDegreeHeadings.map((heading) => {
+        let offsetMultiplier = 0.81;
+        if (heading === 270) {
+          offsetMultiplier = 0.66;
+        } else if (heading % 90 === 0) {
+          offsetMultiplier = 0.71;
+        }
+        return {
+          heading,
+          label: `${heading}°`,
+          pos: destinationPointFromBearing(center, heading, radiusM * offsetMultiplier),
+        };
+      });
+
+      const cardinalLabels = COMPASS_CARDINAL_HEADINGS.map(({ heading, label }) => ({
+        heading,
+        label,
+        pos: destinationPointFromBearing(center, heading, radiusM * 0.88),
+      }));
+
+      const northPointerPos = destinationPointFromBearing(center, 0, radiusM * 1.05);
+
+      const majorTicks: [[number, number], [number, number]][] = [];
+      const mediumTicks: [[number, number], [number, number]][] = [];
+      const minorTicks: [[number, number], [number, number]][] = [];
+
+      for (let deg = 0; deg < 360; deg += 5) {
+        if (deg % 45 === 0) {
+          const pStart = destinationPointFromBearing(center, deg, radiusM * 0.94);
+          const pEnd = destinationPointFromBearing(center, deg, radiusM * 1.00);
+          majorTicks.push([pStart, pEnd]);
+        } else if (deg % 15 === 0) {
+          const pStart = destinationPointFromBearing(center, deg, radiusM * 0.96);
+          const pEnd = destinationPointFromBearing(center, deg, radiusM * 1.00);
+          mediumTicks.push([pStart, pEnd]);
+        } else {
+          if (visibilityMode === "HIGH") {
+            const pStart = destinationPointFromBearing(center, deg, radiusM * 0.975);
+            const pEnd = destinationPointFromBearing(center, deg, radiusM * 1.00);
+            minorTicks.push([pStart, pEnd]);
+          }
+        }
+      }
+
+      geomMap.set(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`, {
+        visibilityMode,
+        degreeLabels,
+        cardinalLabels,
+        majorTicks,
+        mediumTicks,
+        minorTicks,
+        northPointerPos,
+        radiusM,
+      });
+    });
+
+    return geomMap;
+  }, [showAssets, showRangeOverlays, apuAssets, COMPASS_DEGREE_HEADINGS, COMPASS_CARDINAL_HEADINGS, mapZoom]);
+
+  // Real-time APU Positioner angle tracking for the map compass needle
+  const [apuLiveAngle, setApuLiveAngle] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!apuAssets || apuAssets.length === 0) return;
+    let alive = true;
+    let timer: number | undefined;
+
+    const pollApu = async () => {
+      try {
+        const s = await apuApi.status();
+        if (alive && s) {
+          const rawAngle = typeof s.angle === "number" ? s.angle : (typeof s.target === "number" && s.moving ? s.target : null);
+          if (rawAngle !== null) {
+            setApuLiveAngle(((rawAngle % 360) + 360) % 360);
+          }
+        }
+      } catch {
+        // ignore background poll failure
+      }
+      if (alive) {
+        timer = window.setTimeout(pollApu, 250);
+      }
+    };
+
+    pollApu();
+    return () => {
+      alive = false;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [apuAssets]);
+
   console.log("STATIONS:", stations);
   // Merged fullscreen: native browser FS state OR external isFullscreen prop
   const fullscreen = isFs || isFullscreen;
@@ -4198,6 +4346,7 @@ if (
             const jammerLifecycleState =
               jammerLifecycleByAssetId[asset.id] ?? "ACTIVE_SERVICE";
             const isJammer = assetTypeKey === "JAMMER";
+            const isApu = assetTypeKey === "APU" || assetTypeKey.includes("APU") || assetTypeKey.includes("POSITIONER");
             const isJamming = jammerLifecycleState.toUpperCase() === "JAMMING";
             const actionPending = jammerActionInProgressId === asset.id;
             const markerStatus =
@@ -4224,40 +4373,64 @@ if (
                 <Marker
                   key={asset.id}
                   position={[asset.latitude, asset.longitude]}
-                  icon={asset.marker_icon ? customAssetIcon(asset.marker_icon, assetSettings.markerColor) : buildAssetIcon(assetSettings, markerStatus, mapZoom, asset.type, asset.bearing_deg ?? undefined, asset.marker_color)}
+                  icon={asset.marker_icon ? customAssetIcon(asset.marker_icon, assetSettings.markerColor) : buildAssetIcon(assetSettings, markerStatus, mapZoom, asset.type, isApu && apuLiveAngle !== null ? apuLiveAngle : (asset.bearing_deg ?? undefined), asset.marker_color)}
                   zIndexOffset={highlightedAssetId === asset.id ? 1000 : 0}
                 >
-                  <Popup className={isJammer ? "jammer-flash-popup" : undefined}>
+                  <Popup
+                    className={isApu ? "apu-control-popup" : isJammer ? "jammer-flash-popup" : undefined}
+                    maxWidth={isApu ? 380 : isJammer ? 320 : 300}
+                    minWidth={isApu ? 320 : isJammer ? 280 : 200}
+                  >
                     <div
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onTouchStart={(e) => e.stopPropagation()}
+                      onClick={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => e.stopPropagation()}
                       style={{
-                        minWidth: isJammer ? 280 : 200,
-                        color: "#f8fafc",
+                        minWidth: isApu ? 320 : isJammer ? 280 : 200,
+                        maxWidth: isApu ? 380 : undefined,
+                        color: isApu ? "var(--text-primary, #E6F1FF)" : "#f8fafc",
                         fontFamily: "'Inter', 'Segoe UI', sans-serif",
-                        background: "rgba(15, 23, 42, 0.95)", // Deep navy glass effect
-                        padding: "12px",
+                        background: isApu ? "transparent" : "rgba(15, 23, 42, 0.95)",
+                        padding: isApu ? "2px 0" : "12px",
                         borderRadius: "8px",
-                        boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.5)",
-                        border: "1px solid rgba(56, 189, 248, 0.3)",
+                        boxShadow: isApu ? "none" : "0 10px 15px -3px rgba(0, 0, 0, 0.5)",
+                        border: isApu ? "none" : "1px solid rgba(56, 189, 248, 0.3)",
                       }}
                     >
                       {/* Header Section */}
                       <div
                         style={{
                           marginBottom: "10px",
-                          borderBottom: "1px solid rgba(56, 189, 248, 0.2)",
+                          borderBottom: isApu
+                            ? "1px solid var(--accent-border, rgba(0, 229, 255, 0.25))"
+                            : "1px solid rgba(56, 189, 248, 0.2)",
                           paddingBottom: "8px",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
                         }}
                       >
-                        <strong
-                          style={{
-                            color: "#38bdf8",
-                            fontSize: "15px",
-                            letterSpacing: "0.5px",
-                            textTransform: "uppercase",
-                          }}
-                        >
-                          {asset.name}
-                        </strong>
+                        <div style={{ display: "flex", flexDirection: "column" }}>
+                          <strong
+                            style={{
+                              color: isApu ? "var(--cyan, #00E5FF)" : "#38bdf8",
+                              fontSize: "14px",
+                              letterSpacing: "0.5px",
+                              textTransform: "uppercase",
+                              fontFamily: "'Rajdhani', 'Inter', monospace",
+                              fontWeight: 800,
+                            }}
+                          >
+                            {asset.name}
+                          </strong>
+                          {isApu && (
+                            <span style={{ fontSize: "10px", color: "var(--text-secondary, #7FB3D5)", fontWeight: 600 }}>
+                              Antenna Positioner Control
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       {/* Metadata Grid */}
@@ -4269,8 +4442,8 @@ if (
                             justifyContent: "space-between",
                           }}
                         >
-                          <span style={{ color: "#94a3b8" }}>Type:</span>
-                          <span style={{ fontWeight: 500 }}>
+                          <span style={{ color: isApu ? "var(--text-secondary, #7FB3D5)" : "#94a3b8" }}>Type:</span>
+                          <span style={{ fontWeight: 500, color: isApu ? "var(--text-primary, #E6F1FF)" : undefined }}>
                             {asset.type ?? "UNKNOWN"}
                           </span>
                         </div>
@@ -4282,22 +4455,33 @@ if (
                             justifyContent: "space-between",
                           }}
                         >
-                          <span style={{ color: "#94a3b8" }}>Status:</span>
+                          <span style={{ color: isApu ? "var(--text-secondary, #7FB3D5)" : "#94a3b8" }}>Status:</span>
                           <span
                             style={{
                               color:
-                                asset.status === "ACTIVE" ? "#4ade80" : "#fb7185",
+                                asset.status === "ACTIVE" ? "var(--success, #00FF9C)" : "var(--danger, #FF3B3B)",
                               fontWeight: "bold",
                               fontSize: "11px",
                               background:
                                 asset.status === "ACTIVE"
-                                  ? "rgba(74, 222, 128, 0.1)"
-                                  : "rgba(251, 113, 133, 0.1)",
+                                  ? "rgba(0, 255, 156, 0.1)"
+                                  : "rgba(255, 59, 59, 0.1)",
                               padding: "1px 6px",
                               borderRadius: "10px",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
                             }}
                           >
-                            {asset.status}
+                            <span
+                              style={{
+                                width: "5px",
+                                height: "5px",
+                                borderRadius: "50%",
+                                background: asset.status === "ACTIVE" ? "var(--success, #00FF9C)" : "var(--danger, #FF3B3B)",
+                              }}
+                            />
+                            {asset.status === "ACTIVE" ? "ACTIVE (ONLINE)" : "INACTIVE (OFFLINE)"}
                           </span>
                         </div>
 
@@ -4308,35 +4492,33 @@ if (
                             justifyContent: "space-between",
                           }}
                         >
-                          <span style={{ color: "#94a3b8" }}>Profile:</span>
-                          <span style={{ color: "#e2e8f0" }}>
+                          <span style={{ color: isApu ? "var(--text-secondary, #7FB3D5)" : "#94a3b8" }}>Profile:</span>
+                          <span style={{ color: isApu ? "var(--text-primary, #E6F1FF)" : "#e2e8f0" }}>
                             {assetSettings.label}
                           </span>
                         </div>
 
-
                         <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
-                          <span style={{ color: "#94a3b8" }}>Lat:</span>
-                          <span style={{ color: "#e2e8f0" }}>{asset.latitude?.toFixed(6) ?? "—"}</span>
+                          <span style={{ color: isApu ? "var(--text-secondary, #7FB3D5)" : "#94a3b8" }}>Lat:</span>
+                          <span style={{ color: isApu ? "var(--text-primary, #E6F1FF)" : "#e2e8f0" }}>{asset.latitude?.toFixed(6) ?? "—"}</span>
                         </div>
 
                         <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
-                          <span style={{ color: "#94a3b8" }}>Lon:</span>
-                          <span style={{ color: "#e2e8f0" }}>{asset.longitude?.toFixed(6) ?? "—"}</span>
+                          <span style={{ color: isApu ? "var(--text-secondary, #7FB3D5)" : "#94a3b8" }}>Lon:</span>
+                          <span style={{ color: isApu ? "var(--text-primary, #E6F1FF)" : "#e2e8f0" }}>{asset.longitude?.toFixed(6) ?? "—"}</span>
                         </div>
 
                         <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
-                          <span style={{ color: "#94a3b8" }}>FOV:</span>
-                          <span style={{ color: "#e2e8f0" }}>{asset.fov_deg != null ? `${asset.fov_deg}°` : "—"}</span>
+                          <span style={{ color: isApu ? "var(--text-secondary, #7FB3D5)" : "#94a3b8" }}>FOV:</span>
+                          <span style={{ color: isApu ? "var(--text-primary, #E6F1FF)" : "#e2e8f0" }}>{asset.fov_deg != null ? `${asset.fov_deg}°` : "—"}</span>
                         </div>
 
                         <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
-                          <span style={{ color: "#94a3b8" }}>Created:</span>
-                          <span style={{ color: "#e2e8f0" }}>
+                          <span style={{ color: isApu ? "var(--text-secondary, #7FB3D5)" : "#94a3b8" }}>Created:</span>
+                          <span style={{ color: isApu ? "var(--text-primary, #E6F1FF)" : "#e2e8f0" }}>
                             {asset.created_at ? new Date(asset.created_at).toLocaleString() : "—"}
                           </span>
                         </div>
-
 
                         {isJammer && (
                           <div
@@ -4363,6 +4545,24 @@ if (
                           </div>
                         )}
                       </div>
+
+                      {/* Manual Antenna Positioner Control (Connected to backend /apu/*) */}
+                      {isApu && (
+                        <div
+                          style={{
+                            marginTop: 10,
+                            borderTop: "1px solid var(--accent-border, rgba(0, 229, 255, 0.25))",
+                            paddingTop: 10,
+                          }}
+                        >
+                          <AntennaPositionerControl
+                            asset={asset}
+                            compact
+                            showDial={false}
+                            onAzimuthChange={(az) => setApuLiveAngle(az)}
+                          />
+                        </div>
+                      )}
 
                       {/* Controls Section */}
                       {isJammer && onJammerToggle && (
@@ -4646,6 +4846,28 @@ if (
                 }}
               />
             ) : null;
+          })}
+
+        {/* ── APU Compass Outer Range Circles ── */}
+        {showAssets &&
+          showRangeOverlays &&
+          apuAssets.map((asset) => {
+            const compassGeom = apuCompassGeometry.get(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`);
+            const radiusM = compassGeom?.radiusM || getAssetCircleRadiusMeters(asset) || 500;
+            const isLightMode = mode === "light";
+            return (
+              <Circle
+                key={`apu-compass-circle-${asset.id}`}
+                center={[asset.latitude, asset.longitude]}
+                radius={radiusM}
+                pathOptions={{
+                  color: "#38bdf8",
+                  weight: 2,
+                  fillColor: isLightMode ? "#0284c7" : "#000000",
+                  fillOpacity: isLightMode ? 0.22 : 0.28,
+                }}
+              />
+            );
           })}
 
         {showAssets &&
@@ -5654,6 +5876,209 @@ if (
                {compassGeom && compassGeom.degreeLabels.map( ( item: { heading: number; pos: [number, number]; label: string; } ) => ( <Marker key={`compass-deg-${asset.id}-${item.heading}`} position={item.pos} icon={L.divIcon({ className: "", html: ` <div style=" color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center; " > ${item.label} </div> `, iconSize: [30, 18], iconAnchor: [15, 9], })} interactive={false} /> ) )}
 
               {compassGeom && compassGeom.cardinalLabels.map( ( item: { heading: number; pos: [number, number]; label: string; } ) => ( <Marker key={`compass-cardinal-${asset.id}-${item.heading}`} position={item.pos} icon={L.divIcon({ className: "", html: ` <div style=" color: #FF3B30; font-weight: 900; font-size: 18px; white-space: nowrap; text-align: center; font-family: monospace, sans-serif; letter-spacing: 1px; " > ${item.label} </div> `, iconSize: [26, 26], iconAnchor: [13, 13], })} interactive={false} /> ) )}
+              </Fragment>
+            );
+          })}
+
+        {/* ── APU TACTICAL COMPASS OVERLAY (Perimeter ticks, degree labels, cardinal markers, and antenna pointer) ── */}
+        {showAssets &&
+          showRangeOverlays &&
+          apuAssets.map((asset) => {
+            const compassGeom = apuCompassGeometry.get(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`);
+            if (!compassGeom || compassGeom.visibilityMode === "LOW") return null;
+
+            const radiusM = compassGeom.radiusM || 500;
+            const center: [number, number] = [asset.latitude, asset.longitude];
+
+            // 1. North Reference Line (0° True North)
+            const northEnd = destinationPointFromBearing(center, 0, radiusM);
+            const northLabelPos = destinationPointFromBearing(center, 0, radiusM * 0.76);
+
+            // Antenna angle/bearing (live APU angle, or asset.bearing_deg, or 0)
+            const antBearing = apuLiveAngle !== null
+              ? apuLiveAngle
+              : typeof asset.bearing_deg === "number" && !isNaN(asset.bearing_deg)
+                ? ((asset.bearing_deg % 360) + 360) % 360
+                : 0;
+
+            // Angle arc if bearing is available
+            const arcPositions: [number, number][] = [];
+            const arcRadiusM = radiusM * 0.35;
+            if (antBearing !== null) {
+              const steps = Math.max(15, Math.ceil(antBearing / 3));
+              for (let i = 0; i <= steps; i++) {
+                const angle = (i / steps) * antBearing;
+                arcPositions.push(destinationPointFromBearing(center, angle, arcRadiusM));
+              }
+            }
+
+            const midAngleDeg = antBearing !== null ? antBearing / 2 : 0;
+            const labelRadiusM = arcRadiusM * 1.18;
+            const antLabelPos = antBearing !== null
+              ? destinationPointFromBearing(center, midAngleDeg, labelRadiusM)
+              : null;
+
+            const arrowStart = antBearing !== null ? destinationPointFromBearing(center, antBearing, radiusM * 0.04) : null;
+            const arrowEnd = antBearing !== null ? destinationPointFromBearing(center, antBearing, radiusM * 0.94) : null;
+
+            return (
+              <Fragment key={`apu-tactical-compass-${asset.id}`}>
+                {/* North Reference Line */}
+                <Polyline
+                  positions={[center, northEnd]}
+                  pathOptions={{
+                    color: "#38bdf8",
+                    weight: 2,
+                    dashArray: "3 5",
+                    opacity: 0.85,
+                    interactive: false,
+                  }}
+                />
+
+                {/* 0° Label */}
+                <Marker
+                  position={northLabelPos}
+                  icon={L.divIcon({
+                    className: "",
+                    html: `<div style="color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center;">0°</div>`,
+                    iconSize: [26, 18],
+                    iconAnchor: [13, 9],
+                  })}
+                  interactive={false}
+                />
+
+                {/* Antenna Bearing Arc */}
+                {antBearing !== null && arcPositions.length > 1 && (
+                  <Polyline
+                    positions={arcPositions}
+                    pathOptions={{
+                      color: "#38bdf8",
+                      weight: 3,
+                      opacity: 0.95,
+                      lineCap: "round",
+                      lineJoin: "round",
+                      interactive: false,
+                    }}
+                  />
+                )}
+
+                {/* Antenna Degree Label */}
+                {antBearing !== null && antLabelPos && (
+                  <Marker
+                    position={antLabelPos}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<div style="color: #38bdf8; font-weight: 800; font-size: 12px; background: rgba(15, 23, 42, 0.9); padding: 1px 6px; border-radius: 4px; border: 1.5px solid #38bdf8; box-shadow: 0 1px 4px rgba(0,0,0,0.4); white-space: nowrap; text-align: center;">${Math.round(antBearing)}°</div>`,
+                      iconSize: [40, 20],
+                      iconAnchor: [20, 10],
+                    })}
+                    interactive={false}
+                  />
+                )}
+
+                {/* ── VISUAL COMPASS PERIMETER TICKS ── */}
+                {compassGeom.majorTicks && compassGeom.majorTicks.length > 0 && (
+                  <Polyline
+                    positions={compassGeom.majorTicks}
+                    pathOptions={{
+                      color: "#f8fafc",
+                      weight: 2.5,
+                      opacity: 0.9,
+                      interactive: false,
+                    }}
+                  />
+                )}
+                {compassGeom.mediumTicks && compassGeom.mediumTicks.length > 0 && (
+                  <Polyline
+                    positions={compassGeom.mediumTicks}
+                    pathOptions={{
+                      color: "#cbd5e1",
+                      weight: 1.5,
+                      opacity: 0.7,
+                      interactive: false,
+                    }}
+                  />
+                )}
+                {compassGeom.minorTicks && compassGeom.minorTicks.length > 0 && (
+                  <Polyline
+                    positions={compassGeom.minorTicks}
+                    pathOptions={{
+                      color: "#94a3b8",
+                      weight: 1,
+                      opacity: 0.45,
+                      interactive: false,
+                    }}
+                  />
+                )}
+
+                {/* ── TACTICAL NORTH POINTER ABOVE 0° ── */}
+                {compassGeom.northPointerPos && compassGeom.northPointerPos[0] !== 0 && (
+                  <Marker
+                    position={compassGeom.northPointerPos}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<div style="display: flex; align-items: center; justify-content: center; width: 16px; height: 22px;"><svg viewBox="0 0 16 22" width="14" height="20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M7 0L14 11L7 22L0 11L7 0Z" fill="#0284c7" stroke="#38bdf8" stroke-width="1.5"/><path d="M7 4L10 11L7 18L4 11L7 4Z" fill="#f8fafc" opacity="0.6"/></svg></div>`,
+                      iconSize: [16, 22],
+                      iconAnchor: [8, 11],
+                    })}
+                    interactive={false}
+                  />
+                )}
+
+                {/* ── ANTENNA POSITIONER ARROW ── */}
+                {antBearing !== null && arrowStart && arrowEnd && (
+                  <>
+                    <Polyline
+                      positions={[arrowStart, arrowEnd]}
+                      pathOptions={{
+                        color: "#38bdf8",
+                        weight: 3.5,
+                        opacity: 0.95,
+                        interactive: false,
+                      }}
+                    />
+                    <Marker
+                      position={arrowEnd}
+                      icon={L.divIcon({
+                        className: "",
+                        html: `<div style="display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; transform: rotate(${antBearing}deg); transform-origin: center center;"><svg viewBox="0 0 22 22" width="20" height="20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M11 2L18 19L11 15L4 19L11 2Z" fill="#38bdf8" stroke="#0f172a" stroke-width="1.5" stroke-linejoin="round"/></svg></div>`,
+                        iconSize: [22, 22],
+                        iconAnchor: [11, 11],
+                      })}
+                      interactive={false}
+                    />
+                  </>
+                )}
+
+                {/* ── VISUAL COMPASS DEGREE LABELS ── */}
+                {compassGeom.degreeLabels.map((item) => (
+                  <Marker
+                    key={`apu-compass-deg-${asset.id}-${item.heading}`}
+                    position={item.pos}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<div style="color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center;">${item.label}</div>`,
+                      iconSize: [30, 18],
+                      iconAnchor: [15, 9],
+                    })}
+                    interactive={false}
+                  />
+                ))}
+
+                {/* ── VISUAL COMPASS CARDINAL MARKERS (N, E, S, W) ── */}
+                {compassGeom.cardinalLabels.map((item) => (
+                  <Marker
+                    key={`apu-compass-cardinal-${asset.id}-${item.heading}`}
+                    position={item.pos}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<div style="color: ${item.label === "N" ? "#FF3B30" : "#38bdf8"}; font-weight: 900; font-size: 18px; white-space: nowrap; text-align: center; font-family: monospace, sans-serif; letter-spacing: 1px;">${item.label}</div>`,
+                      iconSize: [26, 26],
+                      iconAnchor: [13, 13],
+                    })}
+                    interactive={false}
+                  />
+                ))}
               </Fragment>
             );
           })}

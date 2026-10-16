@@ -20,6 +20,7 @@ c2db_backup.sql
 c2db.sql
 
 backend/logs/
+backend/database-config/
 backend/.env
 backend/.venv
 
@@ -36,3 +37,7 @@ backend/trace.json
 .machine-binding/
 docker/sso.env
 docker/sso-secrets/
+
+
+backend/uploads/sop_attachments/
+backend/uploads/

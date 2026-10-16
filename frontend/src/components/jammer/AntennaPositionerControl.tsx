@@ -12,21 +12,24 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import toast from "react-hot-toast";
 import { useJammerTheme } from "../../context/JammerThemeContext";
-import { Radio, Gauge, RotateCcw, Octagon, Plug, Unplug, AlertTriangle, Compass } from "lucide-react";
-import { apuApi, apuErrorMessage, type ApuMode, type ApuPort, type ApuStatus } from "../../api/apu";
+import { Radio, Gauge, RotateCcw, Octagon, AlertTriangle, Compass } from "lucide-react";
+import { apuApi, apuErrorMessage, type ApuStatus } from "../../api/apu";
+import { getAssets, type AssetRecord } from "../../api/assets";
 
-interface AntennaPositionerControlProps {
-  azimuth: number;
-  elevation: number;
-  polarization: "LINEAR" | "CIRCULAR" | "ELLIPTICAL";
-  onAzimuthChange: (val: number) => void;
-  onElevationChange: (val: number) => void;
-  onPolarizationChange: (val: "LINEAR" | "CIRCULAR" | "ELLIPTICAL") => void;
-  onCommand: (cmd: string, status?: "OK" | "PENDING" | "ERR") => void;
+export interface AntennaPositionerControlProps {
+  asset?: AssetRecord;
+  azimuth?: number;
+  elevation?: number;
+  polarization?: "LINEAR" | "CIRCULAR" | "ELLIPTICAL";
+  onAzimuthChange?: (val: number) => void;
+  onElevationChange?: (val: number) => void;
+  onPolarizationChange?: (val: "LINEAR" | "CIRCULAR" | "ELLIPTICAL") => void;
+  onCommand?: (cmd: string, status?: "OK" | "PENDING" | "ERR") => void;
+  compact?: boolean;
+  showDial?: boolean;
 }
 
 const POLL_MS = 250;
-const BAUD_RATES = [9600, 19200, 38400, 57600, 115200];
 
 const wrap360 = (d: number) => ((d % 360) + 360) % 360;
 const wrap180 = (d: number) => { const w = wrap360(d); return w > 180 ? w - 360 : w; };
@@ -39,28 +42,32 @@ function getCardinalDirection(deg: number): string {
 }
 
 export default function AntennaPositionerControl({
-  elevation,
-  polarization,
+  asset,
+  azimuth: controlledAzimuth,
+  elevation: controlledElevation,
+  polarization: controlledPolarization,
   onAzimuthChange,
   onElevationChange,
   onPolarizationChange,
   onCommand,
+  compact = false,
+  showDial = true,
 }: AntennaPositionerControlProps) {
   const { t } = useJammerTheme();
 
+  const [internalElevation, setInternalElevation] = useState(45);
+  const [internalPolarization, setInternalPolarization] = useState<"LINEAR" | "CIRCULAR" | "ELLIPTICAL">("LINEAR");
+
+  const elevation = controlledElevation !== undefined ? controlledElevation : internalElevation;
+  const polarization = controlledPolarization !== undefined ? controlledPolarization : internalPolarization;
+
   const [status, setStatus] = useState<ApuStatus | null>(null);
+  const [activeApuAsset, setActiveApuAsset] = useState<AssetRecord | null>(asset ?? null);
   const [reachable, setReachable] = useState(true);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [speed, setSpeed] = useState(18.0); // APU degrees per second
   const [inputAng, setInputAng] = useState<string>("0");
   const [azDrag, setAzDrag] = useState<number | null>(null);
-  const [ports, setPorts] = useState<ApuPort[]>([]);
-  const [port, setPort] = useState("");
-  const [baud, setBaud] = useState(9600);
-  const [compassPort, setCompassPort] = useState("");
-  const [connecting, setConnecting] = useState(false);
-  const [linkMode, setLinkMode] = useState<ApuMode>("hardware");
-  const [simUrl, setSimUrl] = useState("");
 
   const svgRef = useRef<SVGSVGElement>(null);
   const isDraggingRef = useRef(false);
@@ -75,9 +82,9 @@ export default function AntennaPositionerControl({
     setStatus(s);
     setReachable(true);
     setStatusError(null);
-    if (s.mode === "hardware") setPort(prev => prev || s.port);
-    setSimUrl(prev => prev || s.sim_url || "");
-    if (s.connected) setLinkMode(s.mode); // follow whichever link is live
+    if (typeof s.angle === "number") {
+      onAzimuthRef.current?.(Math.round(wrap360(s.angle)));
+    }
     // Relay new controller messages (arrivals, limit trips, homing results) into the command queue
     const newest = s.messages.length ? s.messages[s.messages.length - 1].seq : 0;
     const last = lastSeqRef.current;
@@ -85,7 +92,7 @@ export default function AntennaPositionerControl({
       const from = newest < last ? 0 : last; // backend restarted → sequence reset
       s.messages
         .filter(m => m.seq > from)
-        .forEach(m => onCommandRef.current(`APU: ${m.text}`, m.level === "error" ? "ERR" : m.level === "warning" ? "PENDING" : "OK"));
+        .forEach(m => onCommandRef.current?.(`APU: ${m.text}`, m.level === "error" ? "ERR" : m.level === "warning" ? "PENDING" : "OK"));
     }
     lastSeqRef.current = newest;
   }, []);
@@ -110,31 +117,73 @@ export default function AntennaPositionerControl({
     return () => { alive = false; window.clearTimeout(timer); };
   }, [applyStatus]);
 
-  const loadPorts = useCallback(async () => {
-    try {
-      setPorts(await apuApi.ports());
-    } catch {
-      setPorts([]);
-    }
-  }, []);
-  useEffect(() => { loadPorts(); }, [loadPorts]);
+  // Sync with APU Configuration from Assets Management or prop
+  useEffect(() => {
+    let alive = true;
+    const syncApuAsset = async () => {
+      if (asset) {
+        setActiveApuAsset(asset);
+        if (!status?.connected) {
+          try {
+            if (asset.ip_address) {
+              const port = asset.port || 5004;
+              await apuApi.connectSimulator(`${asset.ip_address}:${port}`);
+            } else if (asset.device_code) {
+              const baud = asset.signal_source ? Number(asset.signal_source) : 9600;
+              const slave = asset.operator_id ? Number(asset.operator_id) : 32;
+              await apuApi.connect(asset.device_code, baud, slave);
+            }
+          } catch {
+            // connection attempt in background
+          }
+        }
+        return;
+      }
 
-  const angle = status?.homed ? status.angle : null;
+      try {
+        const res = await getAssets();
+        if (!alive) return;
+        const apu = res.data.find(
+          (a) => (a.type || "").toUpperCase() === "APU" && (a.status === "ACTIVE" || !a.status)
+        );
+        if (apu) {
+          setActiveApuAsset(apu);
+          // If backend controller is currently not connected, automatically connect using APU configuration
+          if (!status?.connected) {
+            if (apu.ip_address) {
+              const port = apu.port || 5004;
+              await apuApi.connectSimulator(`${apu.ip_address}:${port}`);
+            } else if (apu.device_code) {
+              const baud = apu.signal_source ? Number(apu.signal_source) : 9600;
+              const slave = apu.operator_id ? Number(apu.operator_id) : 32;
+              await apuApi.connect(apu.device_code, baud, slave);
+            }
+          }
+        }
+      } catch {
+        // ignore background asset query failure
+      }
+    };
+    syncApuAsset();
+    return () => { alive = false; };
+  }, [asset, status?.connected]);
+
+  const angle = typeof status?.angle === "number" ? status.angle : null;
 
   // Keep the parent's azimuth in sync with the real encoder angle
   useEffect(() => {
-    if (angle !== null) onAzimuthRef.current(Math.round(wrap360(angle)));
+    if (angle !== null) onAzimuthRef.current?.(Math.round(wrap360(angle)));
   }, [angle]);
 
   const run = useCallback(async (label: string, fn: () => Promise<{ status: ApuStatus }>) => {
     try {
       const res = await fn();
       applyStatus(res.status);
-      onCommandRef.current(`APU ${label}`, "OK");
+      onCommandRef.current?.(`APU ${label}`, "OK");
       return true;
     } catch (err) {
       const msg = apuErrorMessage(err);
-      onCommandRef.current(`APU ${label} REFUSED: ${msg}`, "ERR");
+      onCommandRef.current?.(`APU ${label} REFUSED: ${msg}`, "ERR");
       toast.error(msg, { id: "apu-refusal" });
       return false;
     }
@@ -167,23 +216,6 @@ export default function AntennaPositionerControl({
     joggingRef.current = false;
     run("JOG END", apuApi.stop);
   }, [run]);
-
-  const handleConnect = useCallback(async () => {
-    const target = linkMode === "simulator" ? simUrl.trim() : port;
-    if (!target) return;
-    setConnecting(true);
-    if (linkMode === "simulator") await run(`CONNECT SIMULATOR ${target}`, () => apuApi.connectSimulator(target));
-    else await run(`CONNECT ${target} @ ${baud}`, () => apuApi.connect(target, baud));
-    setConnecting(false);
-  }, [run, linkMode, simUrl, port, baud]);
-
-  const handleDisconnect = useCallback(() => { run("DISCONNECT", apuApi.disconnect); }, [run]);
-
-  const compassConnected = !!status?.compass.connected;
-  const handleCompass = useCallback(() => {
-    if (compassConnected) run("COMPASS DISCONNECT", apuApi.compassDisconnect);
-    else if (compassPort) run(`COMPASS CONNECT ${compassPort}`, () => apuApi.compassConnect(compassPort));
-  }, [run, compassConnected, compassPort]);
 
   const handleBrakeToggle = useCallback(() => {
     const engage = !status?.brake_engaged;
@@ -224,8 +256,7 @@ export default function AntennaPositionerControl({
 
   // Derived state
   const connected = !!status?.connected;
-  const isSim = connected ? status?.mode === "simulator" : linkMode === "simulator";
-  const linkTarget = linkMode === "simulator" ? simUrl.trim() : port;
+  const isSim = status?.mode === "simulator" || Boolean(activeApuAsset?.ip_address);
   const online = connected && !!status?.comm_ok;
   const homed = !!status?.homed;
   const busy = !!status?.busy;
@@ -261,28 +292,24 @@ export default function AntennaPositionerControl({
     opacity: enabled ? 1 : 0.4,
     cursor: enabled ? "pointer" : "not-allowed",
   });
-  const selectStyle: React.CSSProperties = {
-    background: t.panelSecondary, color: t.text, border: `1px solid ${t.darkBorder}`,
-    borderRadius: 4, fontSize: 8, fontFamily: "monospace", padding: "2px 4px", outline: "none",
-  };
   const smallBtn: React.CSSProperties = {
-    padding: "3px 8px", borderRadius: 4, fontSize: 8, fontWeight: 800,
+    padding: compact ? "2px 6px" : "3px 8px", borderRadius: 4, fontSize: compact ? 7.5 : 8, fontWeight: 800,
     background: `${t.accent}20`, border: `1px solid ${t.accent}60`, color: t.accent,
     display: "flex", alignItems: "center", gap: 3,
   };
   const toolBtn: React.CSSProperties = {
-    padding: "4px 8px", borderRadius: 6, fontSize: 8, fontWeight: 700,
+    padding: compact ? "3px 6px" : "4px 8px", borderRadius: 6, fontSize: compact ? 7.5 : 8, fontWeight: 700,
     background: `${t.panelSecondary}`, border: `1px solid ${t.darkBorder}`,
     color: t.text, fontFamily: "monospace", touchAction: "none",
   };
 
-  // SVG Dial geometry constants
-  const dialSize = 270;
+  // SVG Dial geometry constants (scaled for compact mode e.g. in map popups)
+  const dialSize = compact ? 220 : 270;
   const cx = dialSize / 2;
   const cy = dialSize / 2;
-  const rOuter = 118;
-  const rInner = 86;
-  const rHub = 45;
+  const rOuter = compact ? 96 : 118;
+  const rInner = compact ? 68 : 86;
+  const rHub = compact ? 36 : 45;
 
   // Precompute degree tick marks
   const tickMarks = useMemo(() => {
@@ -299,11 +326,16 @@ export default function AntennaPositionerControl({
       labelText?: string;
     }> = [];
 
+    const majorLen = compact ? 9 : 11;
+    const medLen = compact ? 6 : 7;
+    const minLen = compact ? 3.5 : 4;
+    const labelOffset = compact ? 16 : 20;
+
     for (let d = 0; d < 360; d += 5) {
       const rad = ((d - 90) * Math.PI) / 180;
       const isMajor = d % 30 === 0;
       const isMedium = d % 10 === 0;
-      const len = isMajor ? 11 : isMedium ? 7 : 4;
+      const len = isMajor ? majorLen : isMedium ? medLen : minLen;
       const r1 = rOuter;
       const r2 = rOuter - len;
 
@@ -317,7 +349,7 @@ export default function AntennaPositionerControl({
       let labelText: string | undefined;
 
       if (isMajor) {
-        const rLabel = rOuter - 20;
+        const rLabel = rOuter - labelOffset;
         labelX = cx + rLabel * Math.cos(rad);
         labelY = cy + rLabel * Math.sin(rad);
         labelText = `${d}°`;
@@ -326,11 +358,11 @@ export default function AntennaPositionerControl({
       ticks.push({ d, x1, y1, x2, y2, isMajor, isMedium, labelX, labelY, labelText });
     }
     return ticks;
-  }, [cx, cy, rOuter]);
+  }, [cx, cy, rOuter, compact]);
 
   // Needle angle in radians (clockwise from 12 o'clock)
   const needleRad = ((currentAngle - 90) * Math.PI) / 180;
-  const needleLength = rOuter - 14;
+  const needleLength = rOuter - (compact ? 12 : 14);
   const needleTipX = cx + needleLength * Math.cos(needleRad);
   const needleTipY = cy + needleLength * Math.sin(needleRad);
   const needleBaseX = cx + rHub * Math.cos(needleRad);
@@ -341,148 +373,93 @@ export default function AntennaPositionerControl({
   const pendingRad = ((pendingAng - 90) * Math.PI) / 180;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      {/* ── 1. Hardware Status Header ── */}
-      <div style={{
-        display: "flex", justifyContent: "space-between", alignItems: "flex-start",
-        padding: "6px 10px", borderRadius: 8,
-        background: `${t.panelSecondary}`, border: `1px solid ${t.darkBorder}`,
-      }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <Radio size={13} color={t.accent} />
-            <span style={{ fontSize: 10, fontWeight: 800, color: t.text, letterSpacing: "0.5px" }}>
-              APU-100KG ({isSim ? "Simulator" : "Physical Hardware"})
-            </span>
+    <div
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      style={{ display: "flex", flexDirection: "column", gap: compact ? 7 : 10 }}
+    >
+      {/* ── APU Live Status Header (hidden in compact popup mode) ── */}
+      {!compact && (
+        <div style={{
+          display: "flex", justifyContent: "space-between", alignItems: "center",
+          padding: "8px 12px", borderRadius: 8,
+          background: `${t.panelSecondary}`, border: `1px solid ${t.darkBorder}`,
+        }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Radio size={14} color={online ? t.accent : t.muted} />
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span style={{ fontSize: 10, fontWeight: 800, color: t.text, letterSpacing: "0.5px" }}>
+                  {activeApuAsset?.name || (isSim ? "APU Simulator" : "APU-100KG Positioner")}
+                </span>
+                <span style={{
+                  fontSize: 7.5, fontWeight: 700, padding: "1px 5px", borderRadius: 10,
+                  background: `${t.accent}15`, border: `1px solid ${t.accent}40`, color: t.accent,
+                }}>
+                  {isSim ? "Simulator" : "Physical Unit"}
+                </span>
+              </div>
+              <div style={{ fontSize: 8, color: t.muted, fontFamily: "monospace" }}>
+                Endpoint: <span style={{ color: t.text, fontWeight: 700 }}>
+                  {isSim
+                    ? (status?.sim_url || (activeApuAsset?.ip_address ? `${activeApuAsset.ip_address}:${activeApuAsset.port || 5004}` : "127.0.0.1:5004"))
+                    : (status?.port || (activeApuAsset as any)?.device_code || "Configured via APU Asset")}
+                </span>
+                {!isSim && status?.baudrate && <> · {status.baudrate} baud</>}
+                {!isSim && status?.slave && <> · Slave: {status.slave}</>}
+                {homed && <span style={{ color: t.green, fontWeight: 700 }}> · Homed</span>}
+                {heading !== null && (
+                  <span style={{ color: t.orange, fontWeight: 700 }}>
+                    {" "}· Compass: {heading.toFixed(1)}° ({getCardinalDirection(heading)})
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
-          <div style={{ fontSize: 8, color: t.muted, fontFamily: "monospace" }}>
-            Endpoint: <span style={{ color: t.text, fontWeight: 700 }}>{status?.port || "--"}</span>
-            {isSim ? (
-              status?.name && <> | Unit: <span style={{ color: t.text, fontWeight: 700 }}>{status.name}</span></>
-            ) : (
-              <>
-                {" "}| Slave: <span style={{ color: t.text, fontWeight: 700 }}>{status?.slave ?? "--"}</span>
-                {connected && <> | <span style={{ color: t.text, fontWeight: 700 }}>{status?.baudrate}</span> baud</>}
-              </>
-            )}
-          </div>
-        </div>
 
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
-          <div style={{ display: "flex", gap: 4 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
             <span style={{
-              display: "inline-flex", alignItems: "center", gap: 4,
-              fontSize: 7.5, fontWeight: 700, padding: "2px 6px", borderRadius: 10,
+              display: "inline-flex", alignItems: "center", gap: 3,
+              fontSize: 8, fontWeight: 800, padding: "3px 8px", borderRadius: 12,
               background: `${online ? t.green : t.red}15`, border: `1px solid ${online ? t.green : t.red}40`,
               color: online ? t.green : t.red,
             }}>
-              <span style={{ width: 5, height: 5, borderRadius: "50%", background: online ? t.green : t.red, boxShadow: `0 0 5px ${online ? t.green : t.red}` }} />
-              {online ? "Online" : "Offline"}
+              <span style={{
+                width: 5, height: 5, borderRadius: "50%", background: online ? t.green : t.red,
+                boxShadow: online ? `0 0 6px ${online ? t.green : t.red}` : "none",
+              }} />
+              {online ? "Connected" : "Offline"}
             </span>
+
             <span style={{
-              display: "inline-flex", alignItems: "center", gap: 4,
-              fontSize: 7.5, fontWeight: 700, padding: "2px 6px", borderRadius: 10,
-              background: `${t.accent}15`, border: `1px solid ${t.accent}40`, color: t.accent,
+              display: "inline-flex", alignItems: "center", gap: 3,
+              fontSize: 8, fontWeight: 800, padding: "3px 8px", borderRadius: 12,
+              background: `${stateColor}15`, border: `1px solid ${stateColor}40`,
+              color: stateColor,
             }}>
-              <span style={{ width: 5, height: 5, borderRadius: "50%", background: t.accent }} />
-              {isSim ? "Simulator" : "Physical Unit"}{homed ? " · Homed" : ""}
+              {stateLabel}
             </span>
           </div>
-          <div style={{ fontSize: 8, color: t.muted, fontFamily: "monospace" }}>
-            Link: <span style={{ color: online ? t.green : t.red, fontWeight: 700 }}>● {online ? "Online" : "Offline"}</span> |{" "}
-            <span style={{ color: stateColor, fontWeight: 700 }}>● {stateLabel}</span>
-          </div>
         </div>
-      </div>
+      )}
 
-      {/* ── 2. Drive & Compass Link ── */}
-      <div style={{
-        display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap",
-        padding: "5px 10px", borderRadius: 8,
-        background: `${t.panelSecondary}`, border: `1px solid ${t.darkBorder}`,
-      }}>
-        {/* Hardware (COM port) or network simulator (IP:port) */}
-        <div style={{ display: "flex", border: `1px solid ${t.darkBorder}`, borderRadius: 4, overflow: "hidden" }}>
-          {(["hardware", "simulator"] as const).map(m => {
-            const active = linkMode === m;
-            return (
-              <button key={m} onClick={() => setLinkMode(m)} disabled={connected}
-                title={m === "hardware" ? "Real drive on a COM port" : "APU simulator on the network"}
-                style={{
-                  padding: "2px 7px", fontSize: 7.5, fontWeight: 800, border: "none",
-                  background: active ? `${t.accent}25` : "transparent",
-                  color: active ? t.accent : t.muted,
-                  cursor: connected ? "not-allowed" : "pointer",
-                  opacity: connected && !active ? 0.4 : 1,
-                }}>
-                {m === "hardware" ? "HW" : "SIM"}
-              </button>
-            );
-          })}
+      {!activeApuAsset && !connected && !compact && (
+        <div style={{
+          padding: "5px 8px", borderRadius: 8, fontSize: 8, fontWeight: 700,
+          background: `${t.accent}12`, border: `1px solid ${t.accent}40`, color: t.accent,
+        }}>
+          No active APU asset configured. Go to Admin &gt; APU Configuration to set up your APU.
         </div>
-
-        {linkMode === "simulator" ? (
-          <input
-            value={simUrl}
-            disabled={connected}
-            onChange={e => setSimUrl(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter" && !connected) handleConnect(); }}
-            placeholder="192.168.1.50:5004"
-            spellCheck={false}
-            style={{ ...selectStyle, width: 130 }}
-          />
-        ) : (
-          <>
-            <select value={port} disabled={connected} onFocus={loadPorts} onChange={e => setPort(e.target.value)} style={selectStyle}>
-              {!ports.some(p => p.device === port) && port && <option value={port}>{port}</option>}
-              {ports.map(p => <option key={p.device} value={p.device}>{p.device}</option>)}
-              {!port && !ports.length && <option value="">No ports</option>}
-            </select>
-            <select value={baud} disabled={connected} onChange={e => setBaud(Number(e.target.value))} style={selectStyle}>
-              {BAUD_RATES.map(b => <option key={b} value={b}>{b}</option>)}
-            </select>
-          </>
-        )}
-        {connected ? (
-          <button onClick={handleDisconnect} disabled={busy} style={{ ...smallBtn, ...btn(!busy) }}>
-            <Unplug size={10} /> Disconnect
-          </button>
-        ) : (
-          <button onClick={handleConnect} disabled={!linkTarget || connecting || !reachable}
-            style={{ ...smallBtn, ...btn(!!linkTarget && !connecting && reachable) }}>
-            <Plug size={10} /> {connecting ? "Connecting…" : "Connect"}
-          </button>
-        )}
-
-        <div style={{ flex: 1 }} />
-
-        {isSim ? (
-          <span style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 8, color: t.muted, fontWeight: 700 }}>
-            <Compass size={11} color={t.muted} /> Simulated compass
-          </span>
-        ) : (
-        <>
-        <Compass size={11} color={t.muted} />
-        <select value={compassConnected ? status?.compass.port ?? "" : compassPort} disabled={compassConnected}
-          onFocus={loadPorts} onChange={e => setCompassPort(e.target.value)} style={selectStyle}>
-          <option value="">Compass port</option>
-          {ports.filter(p => p.device !== status?.port || !connected).map(p => <option key={p.device} value={p.device}>{p.device}</option>)}
-          {compassConnected && status?.compass.port && !ports.some(p => p.device === status.compass.port) &&
-            <option value={status.compass.port}>{status.compass.port}</option>}
-        </select>
-        <button onClick={handleCompass} disabled={!compassConnected && !compassPort}
-          style={{ ...smallBtn, ...btn(compassConnected || !!compassPort) }}>
-          {compassConnected ? "Disconnect" : "Connect"}
-        </button>
-        </>
-        )}
-      </div>
+      )}
 
       {/* ── 3. Alarm / homing notices ── */}
       {hasAlarm && (
         <div style={{
-          display: "flex", alignItems: "center", gap: 6, padding: "5px 10px", borderRadius: 8,
-          background: `${t.red}15`, border: `1px solid ${t.red}50`, color: t.red, fontSize: 8, fontWeight: 700,
+          display: "flex", alignItems: "center", gap: 6, padding: "5px 8px", borderRadius: 8,
+          background: `${t.red}15`, border: `1px solid ${t.red}50`, color: t.red, fontSize: compact ? 7.5 : 8, fontWeight: 700,
         }}>
           <AlertTriangle size={11} />
           <span style={{ flex: 1 }}>{status?.alarms.join(", ") || "Drive fault"}</span>
@@ -493,8 +470,8 @@ export default function AntennaPositionerControl({
       )}
       {!reachable && statusError && (
         <div style={{
-          display: "flex", alignItems: "center", gap: 6, padding: "5px 10px", borderRadius: 8,
-          background: `${t.red}15`, border: `1px solid ${t.red}50`, color: t.red, fontSize: 8, fontWeight: 700,
+          display: "flex", alignItems: "center", gap: 6, padding: "5px 8px", borderRadius: 8,
+          background: `${t.red}15`, border: `1px solid ${t.red}50`, color: t.red, fontSize: compact ? 7.5 : 8, fontWeight: 700,
         }}>
           <AlertTriangle size={11} />
           <span>APU service unavailable: {statusError}</span>
@@ -502,189 +479,191 @@ export default function AntennaPositionerControl({
       )}
       {online && !homed && status?.state !== "HOMING" && (
         <div style={{
-          padding: "5px 10px", borderRadius: 8, fontSize: 8, fontWeight: 700,
+          padding: "5px 8px", borderRadius: 8, fontSize: compact ? 7.5 : 8, fontWeight: 700,
           background: `${t.orange}15`, border: `1px solid ${t.orange}50`, color: t.orange,
         }}>
           Not homed — press Home before moving. The APU will turn + until the home sensor (X1) at {fmtSigned(limits.home_angle)}.
         </div>
       )}
 
-      {/* ── 4. Tactical Dial ── */}
-      <div style={{ display: "flex", justifyContent: "center", position: "relative", userSelect: "none" }}>
-        <svg
-          ref={svgRef}
-          width={dialSize}
-          height={dialSize}
-          viewBox={`0 0 ${dialSize} ${dialSize}`}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          style={{ cursor: "crosshair", overflow: "visible", filter: dialShadow }}
-        >
-          <defs>
-            {/* Outer bezel radial gradient */}
-            <radialGradient id="dialBgGrad" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor={t.panelElevated} />
-              <stop offset="75%" stopColor={t.surface} />
-              <stop offset="100%" stopColor={t.bg} />
-            </radialGradient>
+      {/* ── 4. Tactical Dial & Compass ── */}
+      {showDial && (
+        <div style={{ display: "flex", justifyContent: "center", position: "relative", userSelect: "none" }}>
+          <svg
+            ref={svgRef}
+            width={dialSize}
+            height={dialSize}
+            viewBox={`0 0 ${dialSize} ${dialSize}`}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            style={{ cursor: "crosshair", overflow: "visible", filter: dialShadow }}
+          >
+            <defs>
+              {/* Outer bezel radial gradient */}
+              <radialGradient id="dialBgGrad" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor={t.panelElevated} />
+                <stop offset="75%" stopColor={t.surface} />
+                <stop offset="100%" stopColor={t.bg} />
+              </radialGradient>
 
-            {/* Hub beveled gradient */}
-            <radialGradient id="hubBgGrad" cx="45%" cy="40%" r="60%">
-              <stop offset="0%" stopColor={t.surface} />
-              <stop offset="100%" stopColor={t.panelElevated} />
-            </radialGradient>
+              {/* Hub beveled gradient */}
+              <radialGradient id="hubBgGrad" cx="45%" cy="40%" r="60%">
+                <stop offset="0%" stopColor={t.surface} />
+                <stop offset="100%" stopColor={t.panelElevated} />
+              </radialGradient>
 
-            {/* Needle gradient */}
-            <linearGradient id="needleGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor={t.accent} stopOpacity="0.75" />
-              <stop offset="100%" stopColor={t.accent} />
-            </linearGradient>
+              {/* Needle gradient */}
+              <linearGradient id="needleGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor={t.accent} stopOpacity="0.75" />
+                <stop offset="100%" stopColor={t.accent} />
+              </linearGradient>
 
-            {/* Heading sphere gradient */}
-            <radialGradient id="orangeSphere" cx="35%" cy="35%" r="65%">
-              <stop offset="0%" stopColor={t.orange} stopOpacity="0.7" />
-              <stop offset="100%" stopColor={t.orange} />
-            </radialGradient>
-          </defs>
+              {/* Heading sphere gradient */}
+              <radialGradient id="orangeSphere" cx="35%" cy="35%" r="65%">
+                <stop offset="0%" stopColor={t.orange} stopOpacity="0.7" />
+                <stop offset="100%" stopColor={t.orange} />
+              </radialGradient>
+            </defs>
 
-          {/* Base dial circle */}
-          <circle cx={cx} cy={cy} r={rOuter + 8} fill="url(#dialBgGrad)" stroke={`${t.accent}30`} strokeWidth="1.5" />
-          <circle cx={cx} cy={cy} r={rOuter + 3} fill="none" stroke={`${t.accent}15`} strokeWidth="1" />
+            {/* Base dial circle */}
+            <circle cx={cx} cy={cy} r={rOuter + 8} fill="url(#dialBgGrad)" stroke={`${t.accent}30`} strokeWidth="1.5" />
+            <circle cx={cx} cy={cy} r={rOuter + 3} fill="none" stroke={`${t.accent}15`} strokeWidth="1" />
 
-          {/* Inner track circles */}
-          <circle cx={cx} cy={cy} r={rOuter} fill="none" stroke={`${t.muted}25`} strokeWidth="1" />
-          <circle cx={cx} cy={cy} r={rInner} fill="none" stroke={`${t.accent}20`} strokeWidth="1" strokeDasharray="2 3" />
-          <circle cx={cx} cy={cy} r={rHub + 10} fill="none" stroke={`${t.muted}15`} strokeWidth="1" />
+            {/* Inner track circles */}
+            <circle cx={cx} cy={cy} r={rOuter} fill="none" stroke={`${t.muted}25`} strokeWidth="1" />
+            <circle cx={cx} cy={cy} r={rInner} fill="none" stroke={`${t.accent}20`} strokeWidth="1" strokeDasharray="2 3" />
+            <circle cx={cx} cy={cy} r={rHub + 8} fill="none" stroke={`${t.muted}15`} strokeWidth="1" />
 
-          {/* Ticks and degree labels */}
-          {tickMarks.map(({ d, x1, y1, x2, y2, isMajor, isMedium, labelX, labelY, labelText }) => (
-            <React.Fragment key={`tick-${d}`}>
+            {/* Ticks and degree labels */}
+            {tickMarks.map(({ d, x1, y1, x2, y2, isMajor, isMedium, labelX, labelY, labelText }) => (
+              <React.Fragment key={`tick-${d}`}>
+                <line
+                  x1={x1} y1={y1} x2={x2} y2={y2}
+                  stroke={isMajor ? t.accent : isMedium ? `${t.muted}80` : `${t.muted}40`}
+                  strokeWidth={isMajor ? 1.5 : isMedium ? 1.0 : 0.7}
+                />
+                {labelText && labelX !== undefined && labelY !== undefined && (
+                  <text
+                    x={labelX}
+                    y={labelY}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize={compact ? "6.5" : "7.5"}
+                    fontFamily="monospace"
+                    fontWeight="600"
+                    fill={`${t.muted}`}
+                    transform={`rotate(${d}, ${labelX}, ${labelY})`}
+                    style={{ pointerEvents: "none" }}
+                  >
+                    {labelText}
+                  </text>
+                )}
+              </React.Fragment>
+            ))}
+
+            {/* Cardinal Markers (N, E, S, W) */}
+            <text x={cx} y={cy - rOuter + (compact ? 14 : 16)} textAnchor="middle" dominantBaseline="central" fontSize={compact ? "10" : "12"}
+              fontFamily="monospace" fontWeight="900" fill={t.red}
+              style={{ filter: glow(t.red, 3) }}>
+              N
+            </text>
+            <text x={cx + rOuter - (compact ? 12 : 14)} y={cy} textAnchor="middle" dominantBaseline="central" fontSize={compact ? "9.5" : "11"}
+              fontFamily="monospace" fontWeight="900" fill={t.orange}>
+              E
+            </text>
+            <text x={cx} y={cy + rOuter - (compact ? 12 : 14)} textAnchor="middle" dominantBaseline="central" fontSize={compact ? "9.5" : "11"}
+              fontFamily="monospace" fontWeight="900" fill={t.accent}>
+              S
+            </text>
+            <text x={cx - rOuter + (compact ? 12 : 14)} y={cy} textAnchor="middle" dominantBaseline="central" fontSize={compact ? "9.5" : "11"}
+              fontFamily="monospace" fontWeight="900" fill={t.accent}>
+              W
+            </text>
+
+            {/* Compass heading marker (orange bead), only while the compass answers */}
+            {heading !== null && (
+              <g transform={`rotate(${heading}, ${cx}, ${cy})`}>
+                <circle
+                  cx={cx}
+                  cy={cy - rInner}
+                  r={compact ? "5.5" : "6.5"}
+                  fill="url(#orangeSphere)"
+                  stroke={t.orange}
+                  strokeWidth="1"
+                  style={{ filter: glow(t.orange, 4) }}
+                />
+                <polygon
+                  points={`${cx - 2},${cy - rInner + 6} ${cx + 2},${cy - rInner + 6} ${cx},${cy - rInner + (compact ? 9 : 11)}`}
+                  fill={t.orange}
+                />
+              </g>
+            )}
+
+            {/* Pending Go-To target (picked on the dial or typed) */}
+            {Number.isFinite(pendingAng) && (
               <line
-                x1={x1} y1={y1} x2={x2} y2={y2}
-                stroke={isMajor ? t.accent : isMedium ? `${t.muted}80` : `${t.muted}40`}
-                strokeWidth={isMajor ? 1.6 : isMedium ? 1.1 : 0.7}
+                x1={cx + (rHub + 8) * Math.cos(pendingRad)} y1={cy + (rHub + 8) * Math.sin(pendingRad)}
+                x2={cx + (rInner - 4) * Math.cos(pendingRad)} y2={cy + (rInner - 4) * Math.sin(pendingRad)}
+                stroke={t.accent} strokeWidth="1.5" strokeDasharray="3 3" style={{ pointerEvents: "none" }}
               />
-              {labelText && labelX !== undefined && labelY !== undefined && (
-                <text
-                  x={labelX}
-                  y={labelY}
-                  textAnchor="middle"
-                  dominantBaseline="central"
-                  fontSize="7.5"
-                  fontFamily="monospace"
-                  fontWeight="600"
-                  fill={`${t.muted}`}
-                  transform={`rotate(${d}, ${labelX}, ${labelY})`}
-                  style={{ pointerEvents: "none" }}
-                >
-                  {labelText}
-                </text>
-              )}
-            </React.Fragment>
-          ))}
+            )}
 
-          {/* Cardinal Markers (N, E, S, W) */}
-          <text x={cx} y={cy - rOuter + 16} textAnchor="middle" dominantBaseline="central" fontSize="12"
-            fontFamily="monospace" fontWeight="900" fill={t.red}
-            style={{ filter: glow(t.red, 3) }}>
-            N
-          </text>
-          <text x={cx + rOuter - 14} y={cy} textAnchor="middle" dominantBaseline="central" fontSize="11"
-            fontFamily="monospace" fontWeight="900" fill={t.orange}>
-            E
-          </text>
-          <text x={cx} y={cy + rOuter - 14} textAnchor="middle" dominantBaseline="central" fontSize="11"
-            fontFamily="monospace" fontWeight="900" fill={t.accent}>
-            S
-          </text>
-          <text x={cx - rOuter + 14} y={cy} textAnchor="middle" dominantBaseline="central" fontSize="11"
-            fontFamily="monospace" fontWeight="900" fill={t.accent}>
-            W
-          </text>
-
-          {/* Compass heading marker (orange bead), only while the compass answers */}
-          {heading !== null && (
-            <g transform={`rotate(${heading}, ${cx}, ${cy})`}>
-              <circle
-                cx={cx}
-                cy={cy - rInner}
-                r="6.5"
-                fill="url(#orangeSphere)"
-                stroke={t.orange}
-                strokeWidth="1"
-                style={{ filter: glow(t.orange, 4) }}
+            {/* Antenna Direction Arrow Needle (live encoder angle) */}
+            <g opacity={angle === null ? 0.25 : 1}>
+              <line
+                x1={needleBaseX}
+                y1={needleBaseY}
+                x2={needleTipX}
+                y2={needleTipY}
+                stroke="url(#needleGrad)"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                style={{ filter: glow(t.accent, 5) }}
               />
-              <polygon
-                points={`${cx - 2.5},${cy - rInner + 7} ${cx + 2.5},${cy - rInner + 7} ${cx},${cy - rInner + 11}`}
-                fill={t.orange}
-              />
+              <g transform={`rotate(${currentAngle}, ${needleTipX}, ${needleTipY})`}>
+                <polygon
+                  points={`${needleTipX},${needleTipY - (compact ? 7 : 8)} ${needleTipX - (compact ? 3.5 : 4.5)},${needleTipY + (compact ? 3 : 4)} ${needleTipX + (compact ? 3.5 : 4.5)},${needleTipY + (compact ? 3 : 4)}`}
+                  fill={t.accent}
+                  style={{ filter: glow(t.accent, 4) }}
+                />
+              </g>
             </g>
-          )}
 
-          {/* Pending Go-To target (picked on the dial or typed) */}
-          {Number.isFinite(pendingAng) && (
-            <line
-              x1={cx + (rHub + 12) * Math.cos(pendingRad)} y1={cy + (rHub + 12) * Math.sin(pendingRad)}
-              x2={cx + (rInner - 4) * Math.cos(pendingRad)} y2={cy + (rInner - 4) * Math.sin(pendingRad)}
-              stroke="#a78bfa" strokeWidth="1.5" strokeDasharray="3 3" style={{ pointerEvents: "none" }}
+            {/* Center Hub Bezel */}
+            <circle
+              cx={cx}
+              cy={cy}
+              r={rHub}
+              fill="url(#hubBgGrad)"
+              stroke={`${t.accent}40`}
+              strokeWidth="1.5"
+              style={{ filter: hubShadow }}
             />
-          )}
+            <circle cx={cx} cy={cy} r={rHub - (compact ? 2 : 3)} fill="none" stroke={`${t.accent}20`} strokeWidth="1" />
 
-          {/* Antenna Direction Arrow Needle (live encoder angle) */}
-          <g opacity={angle === null ? 0.25 : 1}>
-            <line
-              x1={needleBaseX}
-              y1={needleBaseY}
-              x2={needleTipX}
-              y2={needleTipY}
-              stroke="url(#needleGrad)"
-              strokeWidth="3.2"
-              strokeLinecap="round"
-              style={{ filter: glow(t.accent, 5) }}
-            />
-            <g transform={`rotate(${currentAngle}, ${needleTipX}, ${needleTipY})`}>
-              <polygon
-                points={`${needleTipX},${needleTipY - 8} ${needleTipX - 4.5},${needleTipY + 4} ${needleTipX + 4.5},${needleTipY + 4}`}
-                fill={t.accent}
-                style={{ filter: glow(t.accent, 4) }}
-              />
-            </g>
-          </g>
-
-          {/* Center Hub Bezel */}
-          <circle
-            cx={cx}
-            cy={cy}
-            r={rHub}
-            fill="url(#hubBgGrad)"
-            stroke={`${t.accent}40`}
-            strokeWidth="1.5"
-            style={{ filter: hubShadow }}
-          />
-          <circle cx={cx} cy={cy} r={rHub - 3} fill="none" stroke={`${t.accent}20`} strokeWidth="1" />
-
-          {/* Center Hub Digital Readouts */}
-          <text x={cx} y={cy - 4} textAnchor="middle" dominantBaseline="central" fontSize="16"
-            fontFamily="monospace" fontWeight="900" fill={t.text} style={{ letterSpacing: "-0.5px" }}>
-            {angle !== null ? fmtSigned(angle) : "--.-°"}
-          </text>
-          <text x={cx} y={cy + 13} textAnchor="middle" dominantBaseline="central" fontSize="7.5"
-            fontFamily="monospace" fontWeight="800" fill={stateColor}>
-            {stateLabel}
-          </text>
-        </svg>
-      </div>
+            {/* Center Hub Digital Readouts */}
+            <text x={cx} y={cy - (compact ? 3 : 4)} textAnchor="middle" dominantBaseline="central" fontSize={compact ? "13" : "16"}
+              fontFamily="monospace" fontWeight="900" fill={t.text} style={{ letterSpacing: "-0.5px" }}>
+              {angle !== null ? fmtSigned(angle) : "--.-°"}
+            </text>
+            <text x={cx} y={cy + (compact ? 10 : 13)} textAnchor="middle" dominantBaseline="central" fontSize={compact ? "6.5" : "7.5"}
+              fontFamily="monospace" fontWeight="800" fill={stateColor}>
+              {stateLabel}
+            </text>
+          </svg>
+        </div>
+      )}
 
       {/* ── 5. Five Telemetry Info Cards ── */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 5 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: compact ? 3 : 5 }}>
         {/* Angle */}
         <div style={{
           background: `${t.panelSecondary}`, border: `1px solid ${t.darkBorder}`,
-          borderRadius: 6, padding: "5px 4px", textAlign: "center",
+          borderRadius: 6, padding: compact ? "4px 2px" : "5px 4px", textAlign: "center",
         }}>
-          <div style={{ fontSize: 7.5, color: t.muted, fontWeight: 700, letterSpacing: "0.5px" }}>ANGLE</div>
-          <div style={{ fontSize: 10, color: t.text, fontWeight: 800, fontFamily: "monospace", marginTop: 2 }}>
+          <div style={{ fontSize: compact ? 6.5 : 7.5, color: t.muted, fontWeight: 700, letterSpacing: "0.5px" }}>ANGLE</div>
+          <div style={{ fontSize: compact ? 8.5 : 10, color: t.text, fontWeight: 800, fontFamily: "monospace", marginTop: 2 }}>
             {angle !== null ? fmtSigned(angle, 2) : "--"}
           </div>
         </div>
@@ -692,10 +671,10 @@ export default function AntennaPositionerControl({
         {/* Target */}
         <div style={{
           background: `${t.panelSecondary}`, border: `1px solid ${t.darkBorder}`,
-          borderRadius: 6, padding: "5px 4px", textAlign: "center",
+          borderRadius: 6, padding: compact ? "4px 2px" : "5px 4px", textAlign: "center",
         }}>
-          <div style={{ fontSize: 7.5, color: t.muted, fontWeight: 700, letterSpacing: "0.5px" }}>TARGET</div>
-          <div style={{ fontSize: 10, color: targetAngle !== null ? t.accent : t.muted, fontWeight: 800, fontFamily: "monospace", marginTop: 2 }}>
+          <div style={{ fontSize: compact ? 6.5 : 7.5, color: t.muted, fontWeight: 700, letterSpacing: "0.5px" }}>TARGET</div>
+          <div style={{ fontSize: compact ? 8.5 : 10, color: targetAngle !== null ? t.accent : t.muted, fontWeight: 800, fontFamily: "monospace", marginTop: 2 }}>
             {targetAngle !== null ? fmtSigned(targetAngle) : "--"}
           </div>
         </div>
@@ -703,25 +682,25 @@ export default function AntennaPositionerControl({
         {/* Heading (compass) */}
         <div style={{
           background: `${t.panelSecondary}`, border: `1px solid ${t.darkBorder}`,
-          borderRadius: 6, padding: "5px 4px", textAlign: "center",
+          borderRadius: 6, padding: compact ? "4px 2px" : "5px 4px", textAlign: "center",
         }}>
-          <div style={{ fontSize: 7.5, color: t.muted, fontWeight: 700, letterSpacing: "0.5px" }}>HEADING</div>
-          <div style={{ fontSize: 10, color: heading !== null ? t.green : t.muted, fontWeight: 800, fontFamily: "monospace", marginTop: 2 }}>
+          <div style={{ fontSize: compact ? 6.5 : 7.5, color: t.muted, fontWeight: 700, letterSpacing: "0.5px" }}>HEADING</div>
+          <div style={{ fontSize: compact ? 8.5 : 10, color: heading !== null ? t.green : t.muted, fontWeight: 800, fontFamily: "monospace", marginTop: 2 }}>
             {heading !== null ? `${heading.toFixed(1)}°` : "--"}
           </div>
-          {heading !== null && <div style={{ fontSize: 6.5, color: t.muted }}>{getCardinalDirection(heading)}</div>}
+          {heading !== null && <div style={{ fontSize: compact ? 6 : 6.5, color: t.muted }}>{getCardinalDirection(heading)}</div>}
         </div>
 
         {/* Velocity */}
         <div style={{
           background: `${t.panelSecondary}`, border: `1px solid ${t.darkBorder}`,
-          borderRadius: 6, padding: "5px 4px", textAlign: "center",
+          borderRadius: 6, padding: compact ? "4px 2px" : "5px 4px", textAlign: "center",
         }}>
-          <div style={{ fontSize: 7.5, color: t.muted, fontWeight: 700, letterSpacing: "0.5px" }}>VELOCITY</div>
-          <div style={{ fontSize: 9, color: moving ? t.orange : t.text, fontWeight: 800, fontFamily: "monospace", marginTop: 2, whiteSpace: "nowrap" }}>
+          <div style={{ fontSize: compact ? 6.5 : 7.5, color: t.muted, fontWeight: 700, letterSpacing: "0.5px" }}>VELOCITY</div>
+          <div style={{ fontSize: compact ? 8 : 9, color: moving ? t.orange : t.text, fontWeight: 800, fontFamily: "monospace", marginTop: 2, whiteSpace: "nowrap" }}>
             {`${velocity.toFixed(1)}°/s`}
           </div>
-          <div style={{ fontSize: 6.5, color: t.muted }}>
+          <div style={{ fontSize: compact ? 5.5 : 6.5, color: t.muted }}>
             {moving ? "(Turning)" : "(Stopped)"}
           </div>
         </div>
@@ -733,12 +712,12 @@ export default function AntennaPositionerControl({
           title="Engage / release the brake (only while idle)"
           style={{
             background: `${t.panelSecondary}`, border: `1px solid ${t.darkBorder}`,
-            borderRadius: 6, padding: "5px 4px", textAlign: "center", ...btn(online && !busy),
+            borderRadius: 6, padding: compact ? "4px 2px" : "5px 4px", textAlign: "center", ...btn(online && !busy),
           }}
         >
-          <div style={{ fontSize: 7.5, color: t.muted, fontWeight: 700, letterSpacing: "0.5px" }}>BRAKE</div>
+          <div style={{ fontSize: compact ? 6.5 : 7.5, color: t.muted, fontWeight: 700, letterSpacing: "0.5px" }}>BRAKE</div>
           <div style={{
-            fontSize: 9.5, fontWeight: 800, fontFamily: "monospace", marginTop: 2,
+            fontSize: compact ? 8 : 9.5, fontWeight: 800, fontFamily: "monospace", marginTop: 2,
             color: brakeEngaged === null ? t.muted : brakeEngaged ? t.green : t.orange,
           }}>
             {brakeEngaged === null ? "--" : brakeEngaged ? "Engaged" : "Released"}
@@ -749,20 +728,20 @@ export default function AntennaPositionerControl({
       {/* ── 6. Speed Control Slider ── */}
       <div style={{
         background: `${t.panelSecondary}`, border: `1px solid ${t.darkBorder}`,
-        borderRadius: 8, padding: "6px 10px", display: "flex", flexDirection: "column", gap: 4,
+        borderRadius: 8, padding: compact ? "4px 8px" : "6px 10px", display: "flex", flexDirection: "column", gap: 3,
       }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-            <Gauge size={12} color={t.accent} />
-            <span style={{ fontSize: 8, fontWeight: 800, color: t.muted, letterSpacing: "1px" }}>SPEED CONTROL</span>
+            <Gauge size={compact ? 11 : 12} color={t.accent} />
+            <span style={{ fontSize: compact ? 7.5 : 8, fontWeight: 800, color: t.muted, letterSpacing: "1px" }}>SPEED CONTROL</span>
           </div>
-          <span style={{ fontSize: 9, fontWeight: 800, color: t.accent, fontFamily: "monospace" }}>
+          <span style={{ fontSize: compact ? 8.5 : 9, fontWeight: 800, color: t.accent, fontFamily: "monospace" }}>
             {speed.toFixed(1)} °/s <span style={{ color: t.muted, fontWeight: 400 }}>({rpmEquivalent} rpm)</span>
           </span>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <span style={{ fontSize: 7, color: t.muted, fontFamily: "monospace" }}>1°/s</span>
+          <span style={{ fontSize: compact ? 6.5 : 7, color: t.muted, fontFamily: "monospace" }}>1°/s</span>
           <input
             type="range"
             min={1.0}
@@ -772,19 +751,19 @@ export default function AntennaPositionerControl({
             onChange={e => setSpeed(Number(e.target.value))}
             style={{ flex: 1, accentColor: t.accent, cursor: "pointer", height: 4 }}
           />
-          <span style={{ fontSize: 7, color: t.muted, fontFamily: "monospace" }}>{maxDps.toFixed(0)}°/s</span>
+          <span style={{ fontSize: compact ? 6.5 : 7, color: t.muted, fontFamily: "monospace" }}>{maxDps.toFixed(0)}°/s</span>
         </div>
       </div>
 
       {/* ── 7. Action Control Toolbar ── */}
-      <div style={{ display: "flex", gap: 5, alignItems: "center", flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: compact ? 4 : 5, alignItems: "center", flexWrap: "wrap" }}>
         {/* ANG Input + Go To */}
         <div style={{
           display: "flex", alignItems: "center", gap: 2,
           background: `${t.panelSecondary}`, border: `1px solid ${t.darkBorder}`,
           borderRadius: 6, padding: "2px 4px",
         }}>
-          <span style={{ fontSize: 8, color: t.muted, fontWeight: 800 }}>ANG</span>
+          <span style={{ fontSize: compact ? 7.5 : 8, color: t.muted, fontWeight: 800 }}>ANG</span>
           <input
             type="number"
             min={limits.min}
@@ -796,16 +775,16 @@ export default function AntennaPositionerControl({
               if (e.key === "Enter" && canMove) handleGoTo(Number(inputAng));
             }}
             style={{
-              width: 44, background: "transparent", border: "none", outline: "none",
-              color: t.text, fontSize: 9, fontWeight: 800, fontFamily: "monospace", textAlign: "right",
+              width: compact ? 38 : 44, background: "transparent", border: "none", outline: "none",
+              color: t.text, fontSize: compact ? 8.5 : 9, fontWeight: 800, fontFamily: "monospace", textAlign: "right",
             }}
           />
-          <span style={{ fontSize: 8, color: t.muted }}>°</span>
+          <span style={{ fontSize: compact ? 7.5 : 8, color: t.muted }}>°</span>
           <button
             onClick={() => handleGoTo(Number(inputAng))}
             disabled={!canMove}
             style={{
-              padding: "4px 8px", borderRadius: 4, fontSize: 8, fontWeight: 800,
+              padding: compact ? "3px 6px" : "4px 8px", borderRadius: 4, fontSize: compact ? 7.5 : 8, fontWeight: 800,
               background: t.accent, color: "#000", border: "none", ...btn(canMove),
             }}
           >
@@ -846,12 +825,12 @@ export default function AntennaPositionerControl({
           onClick={handleHome}
           disabled={!online || busy}
           style={{
-            padding: "4px 9px", borderRadius: 6, fontSize: 8, fontWeight: 800,
+            padding: compact ? "3px 7px" : "4px 9px", borderRadius: 6, fontSize: compact ? 7.5 : 8, fontWeight: 800,
             background: `${t.panelSecondary}`, border: `1px solid ${t.darkBorder}`,
-            color: t.text, display: "flex", alignItems: "center", gap: 4, ...btn(online && !busy),
+            color: t.text, display: "flex", alignItems: "center", gap: 3, ...btn(online && !busy),
           }}
         >
-          <RotateCcw size={10} color={t.muted} />
+          <RotateCcw size={compact ? 9 : 10} color={t.muted} />
           Home
         </button>
 
@@ -860,13 +839,13 @@ export default function AntennaPositionerControl({
           onClick={handleStop}
           disabled={!connected}
           style={{
-            padding: "4px 11px", borderRadius: 6, fontSize: 8, fontWeight: 900,
+            padding: compact ? "3px 8px" : "4px 11px", borderRadius: 6, fontSize: compact ? 8 : 9, fontWeight: 900,
             background: t.red, border: `1px solid ${t.red}`,
             color: "#fff", boxShadow: isDark ? `0 0 10px ${t.red}80` : "none",
             display: "flex", alignItems: "center", gap: 3, ...btn(connected),
           }}
         >
-          <Octagon size={10} />
+          <Octagon size={compact ? 9 : 10} />
           Stop
         </button>
       </div>
@@ -874,13 +853,13 @@ export default function AntennaPositionerControl({
       {/* ── 8. Azimuth, Elevation & Polarization ── */}
       <div style={{
         background: `${t.panelSecondary}`, border: `1px solid ${t.darkBorder}`,
-        borderRadius: 8, padding: "8px 10px", display: "flex", flexDirection: "column", gap: 6,
+        borderRadius: 8, padding: compact ? "6px 8px" : "8px 10px", display: "flex", flexDirection: "column", gap: 5,
       }}>
         {/* Azimuth: drag, then release to send a Go To */}
         <div>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
-            <span style={{ fontSize: 8, color: t.muted, fontWeight: 700 }}>AZIMUTH (APU)</span>
-            <span style={{ fontSize: 9, color: "#a78bfa", fontFamily: "monospace", fontWeight: 800 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 2 }}>
+            <span style={{ fontSize: compact ? 7.5 : 8, color: t.muted, fontWeight: 700 }}>AZIMUTH (APU)</span>
+            <span style={{ fontSize: compact ? 8.5 : 9, color: t.accent, fontFamily: "monospace", fontWeight: 800 }}>
               {azDrag !== null ? `→ ${fmtSigned(azDrag, 0)}` : angle !== null ? fmtSigned(angle, 0) : "--"}
             </span>
           </div>
@@ -891,7 +870,11 @@ export default function AntennaPositionerControl({
             step={1}
             disabled={!canMove}
             value={azDrag ?? Math.round(angle ?? 0)}
-            onChange={e => setAzDrag(Number(e.target.value))}
+            onChange={e => {
+              const val = Number(e.target.value);
+              setAzDrag(val);
+              onAzimuthRef.current?.(Math.round(wrap360(val)));
+            }}
             onPointerUp={() => {
               if (azDrag !== null) handleGoTo(azDrag);
               setAzDrag(null);
@@ -900,15 +883,15 @@ export default function AntennaPositionerControl({
               if (azDrag !== null) handleGoTo(azDrag);
               setAzDrag(null);
             }}
-            style={{ width: "100%", accentColor: "#a78bfa", height: 4, ...btn(canMove) }}
+            style={{ width: "100%", accentColor: t.accent, height: 4, ...btn(canMove) }}
           />
         </div>
 
         {/* Elevation manual slider */}
         <div>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
-            <span style={{ fontSize: 8, color: t.muted, fontWeight: 700 }}>ELEVATION</span>
-            <span style={{ fontSize: 9, color: "#a78bfa", fontFamily: "monospace", fontWeight: 800 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 2 }}>
+            <span style={{ fontSize: compact ? 7.5 : 8, color: t.muted, fontWeight: 700 }}>ELEVATION</span>
+            <span style={{ fontSize: compact ? 8.5 : 9, color: t.accent, fontFamily: "monospace", fontWeight: 800 }}>
               {elevation}°
             </span>
           </div>
@@ -919,16 +902,17 @@ export default function AntennaPositionerControl({
             value={elevation}
             onChange={e => {
               const val = Number(e.target.value);
-              onElevationChange(val);
-              onCommand(`ANT EL ${val}°`, "OK");
+              onElevationChange?.(val);
+              setInternalElevation(val);
+              onCommandRef.current?.(`ANT EL ${val}°`, "OK");
             }}
-            style={{ width: "100%", accentColor: "#a78bfa", cursor: "pointer", height: 4 }}
+            style={{ width: "100%", accentColor: t.accent, cursor: "pointer", height: 4 }}
           />
         </div>
 
         {/* Polarization Buttons */}
         <div>
-          <div style={{ fontSize: 8, color: t.muted, fontWeight: 700, marginBottom: 4 }}>POLARIZATION</div>
+          <div style={{ fontSize: compact ? 7.5 : 8, color: t.muted, fontWeight: 700, marginBottom: 3 }}>POLARIZATION</div>
           <div style={{ display: "flex", gap: 4 }}>
             {(["LINEAR", "CIRCULAR", "ELLIPTICAL"] as const).map(p => {
               const active = polarization === p;
@@ -937,15 +921,16 @@ export default function AntennaPositionerControl({
                 <button
                   key={p}
                   onClick={() => {
-                    onPolarizationChange(p);
-                    onCommand(`POLAR ${p}`, "OK");
+                    onPolarizationChange?.(p);
+                    setInternalPolarization(p);
+                    onCommandRef.current?.(`POLAR ${p}`, "OK");
                   }}
                   style={{
-                    flex: 1, padding: "5px 0", borderRadius: 4, fontSize: 8, fontWeight: 800,
-                    border: `1px solid ${active ? "#a78bfa" : t.darkBorder}`,
-                    background: active ? "#a78bfa25" : "transparent",
-                    color: active ? "#a78bfa" : t.muted,
-                    boxShadow: active ? "0 0 8px rgba(167,139,250,0.3)" : "none",
+                    flex: 1, padding: compact ? "4px 0" : "5px 0", borderRadius: 4, fontSize: compact ? 7.5 : 8, fontWeight: 800,
+                    border: `1px solid ${active ? t.accent : t.darkBorder}`,
+                    background: active ? `${t.accent}25` : "transparent",
+                    color: active ? t.accent : t.muted,
+                    boxShadow: active ? `0 0 8px ${t.accent}40` : "none",
                     cursor: "pointer", transition: "all 0.2s",
                   }}
                 >

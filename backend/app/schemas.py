@@ -148,6 +148,21 @@ class AlertRead(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+
+class PaginatedAlertResponse(BaseModel):
+    items: list[AlertRead]
+    total: int
+    limit: int
+    offset: int
+    has_more: bool
+    page: int | None = None
+    page_size: int | None = None
+    tab_counts: dict[str, int] | None = None
+    severity_counts: dict[str, int] | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class AssignAlertRequest(BaseModel):
     user_id: uuid.UUID
 
@@ -193,6 +208,20 @@ class SopStepCompleteRequest(BaseModel):
 
 class SopStepNoteRequest(BaseModel):
     note: str
+
+
+
+class SopAttachmentRead(BaseModel):
+    id: uuid.UUID
+    step_id: uuid.UUID
+    uploaded_by: uuid.UUID
+    original_filename: str
+    media_type: str
+    content_type: str
+    size_bytes: int
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
     
 class GeospatialSourceRegisterRequest(BaseModel):
     source_name: str
@@ -245,12 +274,13 @@ class AssetCreate(BaseModel):
     type: str | None = None
     status: str = Field(default='INACTIVE', pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
 
-    # SIGNAL_ANALYZER specific fields
+    # SIGNAL_ANALYZER / APU specific fields
     signal_source: str | None = None
     frequency: float | None = Field(default=None, gt=0)
     ip_address: str | None = None
     port: int | None = Field(default=None, ge=1, le=65535)
     operator_id: int | None = None
+    device_code: str | None = None
 
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
@@ -284,12 +314,13 @@ class AssetUpdate(BaseModel):
     type: str | None = None
     status: str = Field(default='ACTIVE', pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
 
-    # SIGNAL_ANALYZER specific fields
+    # SIGNAL_ANALYZER / APU specific fields
     signal_source: str | None = None
     frequency: float | None = Field(default=None, gt=0)
     ip_address: str | None = None
     port: int | None = Field(default=None, ge=1, le=65535)
     operator_id: int | None = None
+    device_code: str | None = None
 
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
@@ -312,12 +343,13 @@ class AssetRead(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-    # SIGNAL_ANALYZER specific fields
+    # SIGNAL_ANALYZER / APU specific fields
     signal_source: str | None = None
     frequency: float | None = None
     ip_address: str | None = None
     port: int | None = None
     operator_id: int | None = None
+    device_code: str | None = None
 
     latitude: float | None = None
     longitude: float | None = None

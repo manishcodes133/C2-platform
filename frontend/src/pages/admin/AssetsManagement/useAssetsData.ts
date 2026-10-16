@@ -244,6 +244,7 @@ export function useAssetsData() {
     const isPidsSelected = assetType === "PIDS_NODE";
     const isSandBoxSelected = assetType === "SAND_BOX";
     const isLightSelected = assetType === "LIGHT";
+    const isApuSelected = assetType === "APU";
 
     /* ============================================================
      // VEHICLE — Create Asset API Logic
@@ -270,7 +271,7 @@ export function useAssetsData() {
     }
 
     /* ============================================================
-     // RADAR / C2 / DIRECTION FINDER / JAMMER / ELECTRIC FENCE / SIGNAL ANALYZER / PIDS — Create Asset API Logic
+     // RADAR / C2 / DIRECTION FINDER / JAMMER / ELECTRIC FENCE / SIGNAL ANALYZER / PIDS / APU — Create Asset API Logic
      // ============================================================ */
     const assetPayload = {
       name: commonFields.name.trim(),
@@ -279,32 +280,61 @@ export function useAssetsData() {
         ? assetSpecificPayload.signalAnalyzerStatus
         : isC2Selected || isRadarSelected
           ? assetSpecificPayload.c2Status
-          : "ACTIVE",
+          : isApuSelected
+            ? (assetSpecificPayload.apuStatus || "ACTIVE")
+            : "ACTIVE",
       latitude: Number(commonFields.latitude),
       longitude: Number(commonFields.longitude),
       height_m: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.heightM) : undefined,
       range_m: isSignalAnalyzerSelected || isElectricFenceSelected || isPidsSelected || isVehicleSelected ? undefined : kmInputToMeters(commonFields.rangeM),
       bearing_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.bearingDeg) : undefined,
       fov_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.fovDeg) : undefined,
-      // ============================================================
-      // SIGNAL ANALYZER — Asset Configuration
-      // ============================================================
-      signal_source: undefined,
+      signal_source: isApuSelected
+        ? (assetSpecificPayload.apuBaudRate ? String(assetSpecificPayload.apuBaudRate) : undefined)
+        : undefined,
       frequency: undefined,
       ip_address: isSignalAnalyzerSelected
         ? assetSpecificPayload.ipAddress
         : isPidsSelected
           ? assetSpecificPayload.pidsIpAddress
-          : undefined,
+          : isApuSelected
+            ? (assetSpecificPayload.apuIpAddress || undefined)
+            : undefined,
       port: isSignalAnalyzerSelected
         ? Number(assetSpecificPayload.port)
         : isPidsSelected
           ? Number(assetSpecificPayload.pidsPort)
-          : undefined,
-      operator_id: undefined,
+          : isApuSelected && assetSpecificPayload.apuPort
+            ? Number(assetSpecificPayload.apuPort)
+            : undefined,
+      operator_id: isApuSelected && assetSpecificPayload.apuComAddress
+        ? Number(assetSpecificPayload.apuComAddress)
+        : undefined,
+      device_code: isApuSelected
+        ? (assetSpecificPayload.apuConnectionMode === "SERIAL"
+            ? (assetSpecificPayload.apuComPort || "COM1")
+            : "TCP")
+        : undefined,
     };
 
-    const createdAsset = await createAsset(assetPayload);
+    const createdAsset = await createAsset(assetPayload as any);
+
+    if (isApuSelected && (assetSpecificPayload.apuStatus || "ACTIVE") === "ACTIVE") {
+      try {
+        const { apuApi } = await import("../../../api/apu");
+        if (assetSpecificPayload.apuConnectionMode === "TCP" && assetSpecificPayload.apuIpAddress) {
+          await apuApi.connectSimulator(`${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`);
+        } else if (assetSpecificPayload.apuConnectionMode === "SERIAL" && assetSpecificPayload.apuComPort) {
+          await apuApi.connect(
+            assetSpecificPayload.apuComPort,
+            assetSpecificPayload.apuBaudRate ? Number(assetSpecificPayload.apuBaudRate) : 9600,
+            assetSpecificPayload.apuComAddress ? Number(assetSpecificPayload.apuComAddress) : 32
+          );
+        }
+      } catch (e) {
+        console.warn("[APU] Could not connect automatically upon asset creation:", e);
+      }
+    }
 
     /* ============================================================
      // DIRECTION FINDER — Create Asset API Logic
@@ -499,6 +529,7 @@ export function useAssetsData() {
     const isPidsSelected = assetType === "PIDS_NODE";
     const isSandBoxSelected = assetType === "SAND_BOX";
     const isLightSelected = assetType === "LIGHT";
+    const isApuSelected = assetType === "APU";
 
     /* ============================================================
      // VEHICLE — Update Asset API Logic
@@ -523,32 +554,69 @@ export function useAssetsData() {
     }
 
     /* ============================================================
-     // RADAR / C2 / DIRECTION FINDER / JAMMER / ELECTRIC FENCE / SIGNAL ANALYZER / PIDS — Update Asset API Logic
+     // RADAR / C2 / DIRECTION FINDER / JAMMER / ELECTRIC FENCE / SIGNAL ANALYZER / PIDS / APU — Update Asset API Logic
      // ============================================================ */
     await updateAsset(assetId, {
       name: commonFields.editingName.trim(),
       type: assetType,
-      status: isC2Selected || isRadarSelected || isPidsSelected ? assetSpecificPayload.editingC2Status : "ACTIVE",
+      status: isC2Selected || isRadarSelected || isPidsSelected
+        ? assetSpecificPayload.editingC2Status
+        : isApuSelected
+          ? (assetSpecificPayload.apuStatus || "ACTIVE")
+          : "ACTIVE",
       latitude: Number(commonFields.editingLatitude),
       longitude: Number(commonFields.editingLongitude),
       height_m: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.editingHeightM) : undefined,
       range_m: isSignalAnalyzerSelected || isPidsSelected || isElectricFenceSelected ? undefined : kmInputToMeters(commonFields.editingRangeM),
       bearing_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.editingBearingDeg) : undefined,
       fov_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.editingFovDeg) : undefined,
-      // ============================================================
-      // SIGNAL ANALYZER — Update Configuration
-      // ============================================================
+      signal_source: isApuSelected
+        ? (assetSpecificPayload.apuBaudRate ? String(assetSpecificPayload.apuBaudRate) : undefined)
+        : undefined,
       ip_address: isSignalAnalyzerSelected
         ? assetSpecificPayload.ipAddress
         : isPidsSelected
           ? assetSpecificPayload.editingPidsIpAddress
-          : undefined,
+          : isApuSelected
+            ? (assetSpecificPayload.apuIpAddress || undefined)
+            : undefined,
       port: isSignalAnalyzerSelected
         ? (assetSpecificPayload.port ? Number(assetSpecificPayload.port) : undefined)
         : isPidsSelected
           ? Number(assetSpecificPayload.editingPidsPort)
-          : undefined,
-    });
+          : isApuSelected && assetSpecificPayload.apuPort
+            ? Number(assetSpecificPayload.apuPort)
+            : undefined,
+      operator_id: isApuSelected && assetSpecificPayload.apuComAddress
+        ? Number(assetSpecificPayload.apuComAddress)
+        : undefined,
+      device_code: isApuSelected
+        ? (assetSpecificPayload.apuConnectionMode === "SERIAL"
+            ? (assetSpecificPayload.apuComPort || "COM1")
+            : "TCP")
+        : undefined,
+    } as any);
+
+    if (isApuSelected) {
+      try {
+        const { apuApi } = await import("../../../api/apu");
+        if ((assetSpecificPayload.apuStatus || "ACTIVE") === "ACTIVE") {
+          if (assetSpecificPayload.apuConnectionMode === "TCP" && assetSpecificPayload.apuIpAddress) {
+            await apuApi.connectSimulator(`${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`);
+          } else if (assetSpecificPayload.apuConnectionMode === "SERIAL" && assetSpecificPayload.apuComPort) {
+            await apuApi.connect(
+              assetSpecificPayload.apuComPort,
+              assetSpecificPayload.apuBaudRate ? Number(assetSpecificPayload.apuBaudRate) : 9600,
+              assetSpecificPayload.apuComAddress ? Number(assetSpecificPayload.apuComAddress) : 32
+            );
+          }
+        } else {
+          await apuApi.disconnect();
+        }
+      } catch (e) {
+        console.warn("[APU] Could not sync connection upon asset update:", e);
+      }
+    }
 
     /* ============================================================
      // PIDS NODE — Update Asset API Logic

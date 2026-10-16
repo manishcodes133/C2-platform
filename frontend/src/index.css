@@ -738,6 +738,66 @@ body,
   border-left: 1px solid rgba(56, 189, 248, 0.2);
 }
 
+/* APU Positioner Control Popup */
+.leaflet-popup.apu-control-popup .leaflet-popup-content-wrapper {
+  background: var(--surface, #081426) !important;
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid var(--accent-border, rgba(0, 229, 255, 0.35)) !important;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75), 0 0 20px var(--cyan-glow, rgba(0, 229, 255, 0.15)) !important;
+  border-radius: 12px !important;
+  color: var(--text-primary, #E6F1FF) !important;
+  max-height: 85vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0 !important;
+}
+
+.leaflet-popup.apu-control-popup .leaflet-popup-content-wrapper::-webkit-scrollbar {
+  width: 5px;
+}
+.leaflet-popup.apu-control-popup .leaflet-popup-content-wrapper::-webkit-scrollbar-track {
+  background: var(--surface-alt, rgba(11, 30, 51, 0.5));
+}
+.leaflet-popup.apu-control-popup .leaflet-popup-content-wrapper::-webkit-scrollbar-thumb {
+  background: var(--cyan, #00E5FF);
+  border-radius: 4px;
+}
+
+.leaflet-popup.apu-control-popup .leaflet-popup-tip {
+  background: var(--surface, #081426) !important;
+  backdrop-filter: blur(16px);
+  border-left: 1px solid var(--accent-border, rgba(0, 229, 255, 0.35)) !important;
+  border-bottom: 1px solid var(--accent-border, rgba(0, 229, 255, 0.35)) !important;
+  box-shadow: none !important;
+}
+
+.leaflet-popup.apu-control-popup .leaflet-popup-content {
+  margin: 10px 12px !important;
+  padding: 0 !important;
+}
+
+.leaflet-popup.apu-control-popup .leaflet-popup-close-button {
+  color: var(--text-secondary, #7FB3D5) !important;
+  top: 8px !important;
+  right: 8px !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  width: 22px !important;
+  height: 22px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border-radius: 4px !important;
+  transition: all 0.2s ease !important;
+  z-index: 1000 !important;
+}
+
+.leaflet-popup.apu-control-popup .leaflet-popup-close-button:hover {
+  color: var(--cyan, #00E5FF) !important;
+  background: var(--accent-soft, rgba(0, 229, 255, 0.15)) !important;
+}
+
 .leaflet-popup-close-button {
   color: #94a3b8 !important;
 }

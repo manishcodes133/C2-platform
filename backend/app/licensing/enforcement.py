@@ -108,7 +108,14 @@ class LicenseMiddleware:
         if scope['type'] not in ('http', 'websocket'):
             return await self.app(scope, receive, send)
         path = scope['path'].rstrip('/') or '/'
-        if scope['type'] == 'http' and (path in RECOVERY or path in HEALTH or scope['method'] == 'OPTIONS'):
+        # Database administration currently does not require a license grant.
+        # AccessGate, CSRF checks, and require_admin_role still protect these APIs.
+        database_admin = (path, scope.get('method')) in {
+            ('/database-configuration', 'GET'), ('/database-configuration', 'PUT'),
+            ('/database-configuration/test', 'POST'), ('/database-configuration/backup', 'POST'),
+            ('/database-configuration/restore', 'POST'),
+        }
+        if scope['type'] == 'http' and (database_admin or path in RECOVERY or path in HEALTH or scope['method'] == 'OPTIONS'):
             return await self.app(scope, receive, send)
         try:
             payload = await self.check(scope)

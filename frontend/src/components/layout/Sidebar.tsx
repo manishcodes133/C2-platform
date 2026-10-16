@@ -267,6 +267,7 @@ export default function Sidebar({
             {navItem("/admin/command-center", "Command Center", LayoutDashboard)}
             {/* {navItem("/admin/alerts", "Alerts", Bell, totalAlertsCount, hasUnreadAlerts)} */}
             {navItem("/admin/users", "Identity & Access", Users)}
+            {navItem("/admin/database", "Database Configuration", Database)}
             {navItem("/admin/assets", "Assets & Systems", Database)}
             {navItem("/admin/geofences", "Geofences", Map)}
             {navItem("/admin/geospatial", "Map Providers", Map)}

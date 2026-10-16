@@ -7,7 +7,7 @@ services:
   ollama:
     ports: !reset []
   backend:
-    image: c2-backend:asset-appearance-20261010
+    image: c2-backend:df28-20261013
     user: '10001:10001'
     read_only: true
     volumes:
@@ -53,7 +53,7 @@ services:
       - c2_redis_password
       - c2_session_key
   frontend:
-    image: c2-frontend:asset-appearance-20261010
+    image: c2-frontend:df28-20261013
     # This image serves built assets through Nginx, not the Vite dev server.
     build: !reset null
     command: ["nginx", "-g", "daemon off;"]
