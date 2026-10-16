@@ -54,6 +54,8 @@ def feature_for_endpoint(endpoint, path):
                               'rf' if path == '/ws/rf/signals' else 'system' if path == '/ws/system' else None),
                'signal_stream_router': 'signal_analyzer',
                'radar_api': 'radar', 'radar_debug_router': 'radar',
+               'apu_router': 'jammer',
+               'alert_management_router': 'alerts',
                'signal_analyzer_auth': 'signal_analyzer'}
     if name == 'auth_configuration_router':
         return 'users'

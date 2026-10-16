@@ -205,6 +205,11 @@ class Settings(BaseSettings):
 
     TCP_LISTENER_ENABLED: bool = True
 
+    # DF stream server: clients connecting here receive DF data as JSON lines
+    DF_STREAM_ENABLED: bool = True
+    DF_STREAM_HOST: str = "0.0.0.0"
+    DF_STREAM_PORT: int = 9500
+
     # ── Direction Finder Resolver Cache ──────────────────────────────────
     DF_ASSET_CACHE_TTL_SECONDS: int = 300
     DF_ASSET_NEGATIVE_CACHE_TTL_SECONDS: int = 30

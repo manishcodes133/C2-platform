@@ -65,5 +65,7 @@ export function licensedPageAllowed(grants: Grants | undefined, path: string): b
   // /vms is the workspace entry. Each tab still requires its own page grant.
   if (page === '/vms') return ['/vms', '/vms/dashboard', '/vms/playback', '/vms/bookmarks'].some(exact);
   if (page === '/vms/dashboard') return exact('/vms') || exact('/vms/dashboard');
+  // Alert configuration is part of the licensed Alerts module (backend: alert_management_router → alerts).
+  if (page === '/admin/alert-management') return exact('/admin/alerts');
   return exact(page);
 }

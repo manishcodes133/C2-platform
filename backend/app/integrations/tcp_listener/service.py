@@ -21,6 +21,7 @@ from app.services.df_resolver import (
 )
 
 from app.integrations.kafka.kafka_producer import send_to_kafka
+from app.integrations.df_stream.service import publish_df_message
 
 
 class TcpListenerService:
@@ -423,6 +424,9 @@ class TcpListenerService:
 
         logger.info("Sending to Kafka: %s", kafka_message)
         print("[TCP LISTENER] Sending to Kafka:", kafka_message)
+
+        # Push to any TCP clients connected to the DF stream port
+        publish_df_message({**payload, **kafka_message})
 
         await asyncio.to_thread(send_to_kafka, kafka_message)
 

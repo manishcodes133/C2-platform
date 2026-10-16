@@ -13,6 +13,7 @@ from app.integrations.crfs.service import CrfsIngestService
 from app.integrations.decodio.service import DecodioIntegrationService
 from app.integrations.sms.stream_worker import SmsStreamWorkerService
 from app.integrations.tcp_listener.service import TcpListenerService
+from app.integrations.df_stream import service as df_stream
 from app.services.decodio_config_service import ensure_decodio_config
 from app.services.jammer_service import ensure_default_jammer
 from app.modules.pids.runtime import start_runtime as start_pids_runtime, stop_runtime as stop_pids_runtime
@@ -127,6 +128,15 @@ async def initialize_runtime_services(app: FastAPI) -> None:
         decodio_service_instance = None
         app.state.decodio_service = None
 
+    # ── DF stream server (pushes DF data to connected TCP clients as JSON) ────
+    df_stream.df_stream_server = df_stream.DfStreamServer(
+        enabled=settings.DF_STREAM_ENABLED,
+        host=settings.DF_STREAM_HOST,
+        port=settings.DF_STREAM_PORT,
+    )
+    app.state.df_stream_server = df_stream.df_stream_server
+    await register('df_stream', ('direction_finder',), df_stream.df_stream_server.start, df_stream.df_stream_server.stop)
+
     # ── Start TCP listeners for DF profiles ───────────────────────────────────
     app.state.tcp_listener_services = []
     for port in set(ports):
@@ -153,6 +163,7 @@ async def shutdown_runtime_services(app: FastAPI) -> None:
     await _stop_state_service(app, "decodio_service")
     for service in getattr(app.state, "tcp_listener_services", []):
         await service.stop()
+    await _stop_state_service(app, "df_stream_server")
     await _stop_state_service(app, "crfs_ingest_service")
     await _stop_state_service(app, "sms_stream_worker_service")
     await stop_pids_runtime()
