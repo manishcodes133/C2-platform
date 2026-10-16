@@ -202,6 +202,27 @@ interface AddAssetProps {
   sandBoxOptions: { id: string; name: string }[];
   // Submission handler
   onCreate: () => void;
+
+  // APU Configuration fields — optional values
+apuConnectionMode: string;
+setApuConnectionMode: (v: string) => void;
+
+apuBaudRate: string;
+setApuBaudRate: (v: string) => void;
+
+apuComAddress: string;
+setApuComAddress: (v: string) => void;
+
+apuIpAddress: string;
+setApuIpAddress: (v: string) => void;
+
+apuPort: string;
+setApuPort: (v: string) => void;
+
+apuStatus: string;
+setApuStatus: (v: string) => void;
+
+
 }
 
 export default function AddAsset({
@@ -323,12 +344,29 @@ export default function AddAsset({
   setSandBoxGatewayId,
   sandBoxChannelCount,
   setSandBoxChannelCount,
+
   lightId,
   setLightId,
   lightSandboxId,
   setLightSandboxId,
   sandBoxOptions = [],
+
+  // APU Configuration fields
+  apuConnectionMode,
+  setApuConnectionMode,
+  apuBaudRate,
+  setApuBaudRate,
+  apuComAddress,
+  setApuComAddress,
+  apuIpAddress,
+  setApuIpAddress,
+  apuPort,
+  setApuPort,
+  apuStatus,
+  setApuStatus,
+
   onCreate,
+
 }: AddAssetProps) {
   const { theme } = useTheme();
 
@@ -342,6 +380,7 @@ export default function AddAsset({
   const isPidsSelected = assetType === "PIDS_NODE";
   const isSandBoxSelected = assetType === "SAND_BOX";
   const isLightSelected = assetType === "LIGHT";
+  const isApuSelected = assetType === "APU";
 
   const inputWithErrorStyle = (field: string): React.CSSProperties => {
     if (fieldErrors[field]) {
@@ -408,8 +447,8 @@ export default function AddAsset({
         }}
       >
         {/* =========================================================
-        COMMON FIELDS
-        ========================================================= */}
+          COMMON FIELDS
+          ========================================================= */}
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <FloatingInput
             label="Name*"
@@ -451,7 +490,7 @@ export default function AddAsset({
           <FieldError field="longitude" />
         </div>
 
-        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && (
+        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && !isApuSelected && (
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <FloatingInput
               type="number"
@@ -468,8 +507,8 @@ export default function AddAsset({
         )}
 
         {/* ============================================================
-        // DIRECTION FINDER — Add Asset Configuration
-        // ============================================================ */}
+          // DIRECTION FINDER — Add Asset Configuration
+          // ============================================================ */}
         {isDirectionFinderSelected && (
           <>
             <FloatingInput
@@ -591,8 +630,8 @@ export default function AddAsset({
         )}
 
         {/* ============================================================
-        // JAMMER — Add Asset Configuration
-        // ============================================================ */}
+          // JAMMER — Add Asset Configuration
+          // ============================================================ */}
         {isJammerSelected && (
           <>
             {[
@@ -711,8 +750,8 @@ export default function AddAsset({
         )}
 
         {/* ============================================================
-        // ELECTRIC FENCE — Add Asset Configuration
-        // ============================================================ */}
+          // ELECTRIC FENCE — Add Asset Configuration
+          // ============================================================ */}
         {isElectricFenceSelected && (
           <>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -769,8 +808,8 @@ export default function AddAsset({
         )}
 
         {/* ============================================================
-        // SIGNAL ANALYZER — Add Asset Configuration
-        // ============================================================ */}
+          // SIGNAL ANALYZER — Add Asset Configuration
+          // ============================================================ */}
         {isSignalAnalyzerSelected && (
           <>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -803,8 +842,8 @@ export default function AddAsset({
         )}
 
         {/* ============================================================
-        // PIDS NODE — Add Asset Configuration
-        // ============================================================ */}
+          // PIDS NODE — Add Asset Configuration
+          // ============================================================ */}
         {isPidsSelected && (
           <>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -861,40 +900,172 @@ export default function AddAsset({
             </div>
 
             {/* <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <label
-                style={{
-                  fontSize: 12,
-                  color: fieldErrors.pidsExcelFile ? "#ff4d6d" : theme.colors.textSecondary,
-                  marginLeft: 12,
-                }}
-              >
-                Map Configuration (Excel)*
-              </label>
-              <input
-                type="file"
-                accept=".xlsx,.xls"
-                onChange={(e) => {
-                  if (e.target.files && e.target.files.length > 0) {
-                    setPidsExcelFile(e.target.files[0]);
-                    clearFieldError("pidsExcelFile");
-                  }
-                }}
-                style={{
-                  padding: "8px 12px",
-                  border: `1px solid ${fieldErrors.pidsExcelFile ? "#ff4d6d" : theme.colors.border}`,
-                  borderRadius: theme.radius.sm,
-                  background: theme.colors.surface,
-                  color: theme.colors.textPrimary,
-                }}
-              />
-              <FieldError field="pidsExcelFile" />
-            </div> */}
+                <label
+                  style={{
+                    fontSize: 12,
+                    color: fieldErrors.pidsExcelFile ? "#ff4d6d" : theme.colors.textSecondary,
+                    marginLeft: 12,
+                  }}
+                >
+                  Map Configuration (Excel)*
+                </label>
+                <input
+                  type="file"
+                  accept=".xlsx,.xls"
+                  onChange={(e) => {
+                    if (e.target.files && e.target.files.length > 0) {
+                      setPidsExcelFile(e.target.files[0]);
+                      clearFieldError("pidsExcelFile");
+                    }
+                  }}
+                  style={{
+                    padding: "8px 12px",
+                    border: `1px solid ${fieldErrors.pidsExcelFile ? "#ff4d6d" : theme.colors.border}`,
+                    borderRadius: theme.radius.sm,
+                    background: theme.colors.surface,
+                    color: theme.colors.textPrimary,
+                  }}
+                />
+                <FieldError field="pidsExcelFile" />
+              </div> */}
           </>
         )}
 
+
+
+
+
         {/* ============================================================
-        // C2 NODE — Add Asset Configuration
-        // ============================================================ */}
+              APU — Add Asset Configuration
+          ============================================================ */}
+
+
+
+       {/* APU — Add Asset Configuration */}
+{isApuSelected && (
+  <>
+    {/* Connection Mode — Optional */}
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <label style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+        Connection Mode
+      </label>
+
+      <select
+        value={apuConnectionMode}
+        onChange={(e) => {
+          const mode = e.target.value;
+          setApuConnectionMode(mode);
+
+          if (mode === "SERIAL") {
+            setApuIpAddress("");
+            setApuPort("");
+          } else if (mode === "TCP") {
+            setApuBaudRate("");
+            setApuComAddress("");
+          } else {
+            setApuBaudRate("");
+            setApuComAddress("");
+            setApuIpAddress("");
+            setApuPort("");
+          }
+        }}
+        style={selectStyle}
+      >
+        <option value="">Select Connection Mode (Optional)</option>
+        <option value="SERIAL">COM Port</option>
+        <option value="TCP">IP Address</option>
+      </select>
+    </div>
+
+    {/* Serial fields — Optional */}
+    {apuConnectionMode === "SERIAL" && (
+      <>
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <label style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+            Baud Rate
+          </label>
+
+          <select
+            value={apuBaudRate}
+            onChange={(e) => setApuBaudRate(e.target.value)}
+            style={selectStyle}
+          >
+            <option value="">Select Baud Rate (Optional)</option>
+            {[
+              "1200", "2400", "4800", "9600",
+              "19200", "38400", "57600", "115200",
+            ].map((rate) => (
+              <option key={rate} value={rate}>
+                {rate}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <FloatingInput
+            type="number"
+            label="COM Address (Optional)"
+            value={apuComAddress}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+              setApuComAddress(e.target.value)
+            }
+          />
+        </div>
+      </>
+    )}
+
+    {/* TCP fields — Optional */}
+    {apuConnectionMode === "TCP" && (
+      <>
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <FloatingInput
+            label="IP Address (Optional)"
+            value={apuIpAddress}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+              setApuIpAddress(e.target.value)
+            }
+          />
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <FloatingInput
+            type="number"
+            label="Port (Optional)"
+            value={apuPort}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+              setApuPort(e.target.value)
+            }
+          />
+        </div>
+      </>
+    )}
+
+    {/* Status — Optional */}
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <label style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+        Status
+      </label>
+
+      <select
+        value={apuStatus}
+        onChange={(e) => setApuStatus(e.target.value)}
+        style={selectStyle}
+      >
+        <option value="ACTIVE">ACTIVE</option>
+        <option value="INACTIVE">INACTIVE</option>
+      </select>
+    </div>
+  </>
+)}
+
+
+
+
+
+        {/* ============================================================
+          // C2 NODE — Add Asset Configuration
+          // ============================================================ */}
         {isC2Selected && (
           <>
             <div
@@ -961,8 +1132,8 @@ export default function AddAsset({
         )}
 
         {/* ============================================================
-        // RADAR — Add Asset Configuration
-        // ============================================================ */}
+          // RADAR — Add Asset Configuration
+          // ============================================================ */}
         {isRadarSelected && (
           <>
             <div
@@ -1029,8 +1200,8 @@ export default function AddAsset({
         )}
 
         {/* ============================================================
-        // VEHICLE — Add Asset Configuration
-        // ============================================================ */}
+          // VEHICLE — Add Asset Configuration
+          // ============================================================ */}
         {isVehicleSelected && (
           <>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -1113,49 +1284,49 @@ export default function AddAsset({
         )}
 
         {/* {isSandBoxSelected && (
-          <>
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                label="IP Address*"
-                value={sandBoxIpAddress}
-                onChange={(e: any) => {
-                  setSandBoxIpAddress(e.target.value);
-                  clearFieldError("sandBoxIpAddress");
-                }}
-                style={inputWithErrorStyle("sandBoxIpAddress")}
-              />
-              <FieldError field="sandBoxIpAddress" />
-            </div>
+            <>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <FloatingInput
+                  label="IP Address*"
+                  value={sandBoxIpAddress}
+                  onChange={(e: any) => {
+                    setSandBoxIpAddress(e.target.value);
+                    clearFieldError("sandBoxIpAddress");
+                  }}
+                  style={inputWithErrorStyle("sandBoxIpAddress")}
+                />
+                <FieldError field="sandBoxIpAddress" />
+              </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                type="number"
-                label="Port*"
-                value={sandBoxPort}
-                onChange={(e: any) => {
-                  setSandBoxPort(e.target.value);
-                  clearFieldError("sandBoxPort");
-                }}
-                style={inputWithErrorStyle("sandBoxPort")}
-              />
-              <FieldError field="sandBoxPort" />
-            </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <FloatingInput
+                  type="number"
+                  label="Port*"
+                  value={sandBoxPort}
+                  onChange={(e: any) => {
+                    setSandBoxPort(e.target.value);
+                    clearFieldError("sandBoxPort");
+                  }}
+                  style={inputWithErrorStyle("sandBoxPort")}
+                />
+                <FieldError field="sandBoxPort" />
+              </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                type="number"
-                label="Channel Count*"
-                value={sandBoxChannelCount}
-                onChange={(e: any) => {
-                  setSandBoxChannelCount(e.target.value);
-                  clearFieldError("sandBoxChannelCount");
-                }}
-                style={inputWithErrorStyle("sandBoxChannelCount")}
-              />
-              <FieldError field="sandBoxChannelCount" />
-            </div>
-          </>
-        )} */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <FloatingInput
+                  type="number"
+                  label="Channel Count*"
+                  value={sandBoxChannelCount}
+                  onChange={(e: any) => {
+                    setSandBoxChannelCount(e.target.value);
+                    clearFieldError("sandBoxChannelCount");
+                  }}
+                  style={inputWithErrorStyle("sandBoxChannelCount")}
+                />
+                <FieldError field="sandBoxChannelCount" />
+              </div>
+            </>
+          )} */}
 
         {isSandBoxSelected && (
           <>
@@ -1202,8 +1373,8 @@ export default function AddAsset({
         )}
 
         {/* {isLightSelected && (
-          <>
-            {sandBoxOptions.length === 0 ? ( */}
+            <>
+              {sandBoxOptions.length === 0 ? ( */}
         {isLightSelected && (
           <>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -1264,32 +1435,40 @@ export default function AddAsset({
         )}
       </div>
 
-      <button
-        onClick={onCreate}
-        disabled={creating}
-        style={{
-          width: "fit-content",
-          cursor: creating ? "not-allowed" : "pointer",
-          border: "none",
-          padding: "10px 18px",
-          borderRadius: 14,
-          fontWeight: 700,
-          color: "#ffffff",
-          transition: "all .3s ease",
-          opacity: creating ? 0.7 : 1,
-          marginTop: theme.spacing.md,
-          background:
-            theme.mode === "dark"
-              ? "linear-gradient(135deg,#00E5FF,#0077FF)"
-              : "linear-gradient(135deg,#2563EB,#3B82F6)",
-          boxShadow:
-            theme.mode === "dark"
-              ? "0 8px 25px rgba(0,229,255,.25)"
-              : "0 8px 25px rgba(37,99,235,.20)",
-        }}
-      >
-        {creating ? "Adding..." : "Add Asset"}
-      </button>
+     <button
+  type="button"
+  onClick={() => {
+    console.log("Add Asset button clicked");
+    console.log("Asset type:", assetType);
+    console.log("Creating:", creating);
+    onCreate();
+  }}
+  disabled={creating}
+  style={{
+    position: "relative",
+    zIndex: 10,
+    width: "fit-content",
+    cursor: creating ? "not-allowed" : "pointer",
+    border: "none",
+    padding: "10px 18px",
+    borderRadius: 14,
+    fontWeight: 700,
+    color: "#ffffff",
+    transition: "all .3s ease",
+    opacity: creating ? 0.7 : 1,
+    marginTop: theme.spacing.md,
+    background:
+      theme.mode === "dark"
+        ? "linear-gradient(135deg,#00E5FF,#0077FF)"
+        : "linear-gradient(135deg,#2563EB,#3B82F6)",
+    boxShadow:
+      theme.mode === "dark"
+        ? "0 8px 25px rgba(0,229,255,.25)"
+        : "0 8px 25px rgba(37,99,235,.20)",
+  }}
+>
+  {creating ? "Adding..." : "Add Asset"}
+</button>
     </div>
   );
 }
