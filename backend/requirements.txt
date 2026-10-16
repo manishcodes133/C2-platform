@@ -1,8 +1,3 @@
-# Backend runtime dependencies, aligned with the deployed Python 3.11 container.
-# Keep exact versions for reproducible installs; validate changes with pip check.
-# System prerequisites (not pip packages):
-#   libkrb5-dev for gssapi/Kerberos; PostgreSQL client tools for backup/restore.
-
 aiokafka==0.13.0
 alembic==1.18.4
 aiomqtt==2.5.1
@@ -19,7 +14,6 @@ charset-normalizer==3.4.7
 click==8.3.3
 colorama==0.4.6
 cryptography==50.0.2
-decorator==5.3.1
 Deprecated==1.3.1
 et_xmlfile==2.0.0
 fastapi==0.136.0
@@ -28,7 +22,6 @@ GeoAlchemy2==0.19.0
 greenlet==3.4.0
 grpcio==1.80.0
 grpcio-tools==1.80.0
-gssapi==1.12.0; sys_platform != "win32"
 h11==0.16.0
 httpcore==1.0.9
 httptools==0.7.1
@@ -36,7 +29,6 @@ httpx==0.28.1
 idna==3.20
 Jinja2==3.1.6
 kafka-python==3.0.11
-ldap3==2.9.1
 limits==5.8.0
 loguru==0.7.3
 Mako==1.4.3
@@ -45,7 +37,6 @@ mgrs==1.5.4
 numpy==2.4.4
 openpyxl==3.1.5
 packaging==26.1
-paho-mqtt==2.1.0
 pandas==3.0.5
 passlib==1.7.4
 pillow==12.3.0
@@ -57,7 +48,6 @@ pycparser==3.0
 pydantic==2.13.3
 pydantic-settings==2.15.0
 pydantic_core==2.46.3
-PyJWT==2.15.1
 pyproj==3.7.2
 python-dateutil==2.9.0.post0
 python-dotenv==1.2.2
@@ -81,3 +71,8 @@ websockets==16.0
 win32_setctime==1.2.0
 wrapt==2.1.2
 xyzservices==2026.3.0
+ 
+ldap3==2.9.1
+gssapi==1.12.0; sys_platform != "win32"
+ 
+PyJWT==2.15.1
