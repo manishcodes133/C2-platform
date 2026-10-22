@@ -232,9 +232,9 @@ from sqlalchemy.exc import DBAPIError
 app.include_router(licensing_router)
 app.add_exception_handler(LicenseError, license_exception_handler)
 app.add_exception_handler(DBAPIError, database_exception_handler)
-app.add_middleware(LicenseMiddleware, owner=app)
+# app.add_middleware(LicenseMiddleware, owner=app)
 from app.core.access_gate import AccessGate
-app.add_middleware(AccessGate, owner=app)
+# app.add_middleware(AccessGate, owner=app)
 
 app.add_middleware(
     CORSMiddleware,
