@@ -274,6 +274,7 @@ class AssetCreate(BaseModel):
     type: str | None = None
     status: str = Field(default='INACTIVE', pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
     icon: str | None = None
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
     # SIGNAL_ANALYZER specific fields
     signal_source: str | None = None
@@ -314,6 +315,7 @@ class AssetUpdate(BaseModel):
     type: str | None = None
     status: str = Field(default='ACTIVE', pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
     icon: str | None = None
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
     # SIGNAL_ANALYZER specific fields
     signal_source: str | None = None
@@ -334,13 +336,14 @@ class AssetUpdate(BaseModel):
 
 
 class AssetRead(BaseModel):
-    marker_color: str | None = None
-    marker_icon: str | None = None
+    # marker_color: str | None = None
+    # marker_icon: str | None = None
     id: uuid.UUID
     name: str
     type: str | None = None
     status: str
     icon: str | None = None
+    color: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

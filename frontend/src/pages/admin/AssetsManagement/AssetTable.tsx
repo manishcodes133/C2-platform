@@ -1,5 +1,5 @@
 import React from "react";
-import AssetAppearanceCells from './AssetAppearanceCells';
+// import AssetAppearanceCells from './AssetAppearanceCells';
 import { Pencil, Trash2, Loader2 } from "lucide-react";
 import { useTheme } from "../../../context/ThemeContext";
 import { type AssetRecord, type JammerProfileRecord } from "../../../api/assets";
@@ -7,6 +7,8 @@ import { type DirectionFinderProfileRecord } from "../../../api/directionFinders
 import { type VehicleListRecord } from "../../../api/vehicles";
 import { type ElectricFenceProfileRecord } from "../../../api/electricFences";
 import { type AssetTypeOption } from "../assetsManagementUtils";
+import { getRawIconSvg } from "../../../components/assetIconRegistry";
+import { DEFAULT_ASSET_COLOR } from "../../../components/mapViewConfig";
 
 interface AssetTableProps {
   filteredAssets: AssetRecord[];
@@ -243,7 +245,42 @@ export default function AssetTable({
                 }}
               >
                 <td style={tdStyle(theme)}>{asset.name}</td>
-                <AssetAppearanceCells asset={asset} />
+                <td style={tdStyle(theme)}>
+                  {(asset as any).icon && getRawIconSvg((asset as any).icon) ? (
+                    <div
+                      style={{ width: 28, height: 28 }}
+                      title={(asset as any).icon.replace(/_/g, " ")}
+                      dangerouslySetInnerHTML={{
+                        __html: (getRawIconSvg((asset as any).icon) as string)
+                          .replace(/\{\{COLOR\}\}/g, theme.colors.textPrimary)
+                          .replace(/\{\{GLOW_COLOR\}\}/g, "#00f5d4")
+                          .replace(/\{\{OPACITY\}\}/g, "1"),
+                      }}
+                    />
+                  ) : (
+                    "-"
+                  )}
+                </td>
+                {/* <td style={tdStyle(theme)}>-</td> */}
+                <td style={tdStyle(theme)}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span
+                      style={{
+                        width: 18,
+                        height: 18,
+                        borderRadius: 4,
+                        flexShrink: 0,
+                        background: (asset as any).color || DEFAULT_ASSET_COLOR,
+                        border: `1px solid ${theme.colors.border}`,
+                      }}
+                    />
+                    {/* <span style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+                      {(asset as any).color || "Default"}
+                    </span> */}
+                  </div>
+                </td>
+                
+                {/* <AssetAppearanceCells asset={asset} /> */}
                 <td style={tdStyle(theme)}>{asset.latitude}</td>
                 <td style={tdStyle(theme)}>{asset.longitude}</td>
                 {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && (

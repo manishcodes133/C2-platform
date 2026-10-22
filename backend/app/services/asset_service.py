@@ -35,6 +35,7 @@ def _asset_projection():
             Asset.type,
             Asset.status,
             Asset.icon,
+            Asset.color,
             case(
                 (Asset.type == "DIRECTION_FINDER", func.coalesce(Asset.name, DirectionFinderProfile.network_node_id, Asset.signal_source)),
                 else_=Asset.signal_source
@@ -67,6 +68,7 @@ async def create_asset(data, db: AsyncSession):
         type=_normalize_asset_type(data.type),
         status=data.status,
         icon=getattr(data, "icon", None),
+        color=getattr(data, "color", None),
         signal_source=data.signal_source,
         frequency=data.frequency,
         ip_address=getattr(data, "ip_address", None),
@@ -105,6 +107,7 @@ async def create_asset(data, db: AsyncSession):
         "range_m": result.range_m,
         "bearing_deg": result.bearing_deg,
         "fov_deg": result.fov_deg,
+        "color": result.color,
     }
 
     # Operator tactical map merges position updates in real-time
@@ -134,6 +137,7 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
     asset.type = _normalize_asset_type(data.type)
     asset.status = data.status
     asset.icon = getattr(data, "icon", None)
+    asset.color = getattr(data, "color", None)
     asset.signal_source = data.signal_source
     asset.frequency = data.frequency
     asset.ip_address = getattr(data, "ip_address", None)
@@ -175,6 +179,7 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
                 "range_m": result.range_m,
                 "bearing_deg": result.bearing_deg,
                 "fov_deg": result.fov_deg,
+                "color": result.color,
             },
         }
     )

@@ -217,7 +217,7 @@ export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom
       .replace(/\{\{OPACITY\}\}/g, String(camOpacity));
 
     return L.divIcon({
-      html: customColor ? `<div style="border:3px solid ${customColor};border-radius:8px">${svg}</div>` : svg,
+      html: svg,
       className: "leaflet-camera-icon",
       iconSize: [width, height],
       iconAnchor: [width / 2, Math.round(height * 0.844)],

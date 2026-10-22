@@ -41,6 +41,7 @@ export type BaseMapOption = {
 };
 
 export const DELHI_CENTER: [number, number] = [28.7041, 77.1025];
+export const DEFAULT_ASSET_COLOR = "#00c8df";
 export const MAP_SAVED_VIEW_KEY = "ui.operator.map.savedView";
 export const DRAW_SHAPES_STORAGE_KEY = "ui.operator.map.drawShapes.v1";
 export const MAP_NODE_LABELS_VISIBLE_KEY = "ui.operator.map.nodeLabelsVisible";
