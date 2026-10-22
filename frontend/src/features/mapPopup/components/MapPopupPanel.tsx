@@ -17,6 +17,7 @@ import {
 import { useTheme } from "../../../context/ThemeContext";
 import { useAuth } from "../../../context/AuthContext";
 import { acknowledgeAlert } from "../../../api/alerts";
+import { acknowledgeAllPopups } from "../../../api/mapPopup";
 import { resolveAlert as resolveTrackingAlert } from "../../../api/tracking";
 import { useAlertStore } from "../../alertPanel/store/alertStore";
 import { resolveAlertTitle } from "../../../utils/alertTitle";
@@ -41,7 +42,11 @@ export default function MapPopupPanel() {
   const [busy, setBusy] = useState<Record<string, boolean>>({});
 
   const groups = useMemo(() => buildGroups(alerts), [alerts]);
-  const total = Object.keys(alerts).length;
+  const serverTotal = useMapPopupStore((s) => s.total);
+  const [ackingAll, setAckingAll] = useState(false);
+  const shown = Object.keys(alerts).length;
+  // The list is capped server-side; the count covers every qualifying alert.
+  const total = Math.max(serverTotal, shown);
   const unknownCount = groups.filter((g) => g.latest.location_unknown).length;
 
   const isExpanded = (g: PopupGroup, index: number) =>
@@ -106,6 +111,26 @@ export default function MapPopupPanel() {
     setBusy((b) => ({ ...b, [group.key]: false }));
   };
 
+  const actAll = async () => {
+    const store = useMapPopupStore.getState();
+    const ids = Object.keys(store.alerts);
+    setAckingAll(true);
+    try {
+      const { data } = await acknowledgeAllPopups();
+      ids.forEach((id) => {
+        store.removeAlert(id);
+        useAlertStore.getState().updateAlert(id, { status: "acknowledged" });
+      });
+      useMapPopupStore.setState({ total: data.failed });
+      if (data.failed > 0) toast.error(`Could not acknowledge ${data.failed} alert${data.failed === 1 ? "" : "s"}`);
+      else toast.success(`Acknowledged ${data.acknowledged} alert${data.acknowledged === 1 ? "" : "s"}`);
+    } catch {
+      toast.error("Could not acknowledge the alerts");
+    } finally {
+      setAckingAll(false);
+    }
+  };
+
   if (total === 0) return null;
   const store = useMapPopupStore.getState();
 
@@ -161,6 +186,30 @@ export default function MapPopupPanel() {
           <span style={{ fontSize: 11, color: theme.colors.textSecondary }}>{unknownCount} no location</span>
         )}
         <span style={{ flex: 1 }} />
+        <button
+          type="button"
+          data-testid="map-popup-ack-all"
+          title={`Acknowledge all ${total} active alerts`}
+          disabled={ackingAll}
+          onClick={() => void actAll()}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 4,
+            padding: "3px 8px",
+            borderRadius: 6,
+            border: "none",
+            background: theme.colors.primary,
+            color: "#fff",
+            fontSize: 12,
+            fontWeight: 600,
+            cursor: ackingAll ? "wait" : "pointer",
+            opacity: ackingAll ? 0.7 : 1,
+          }}
+        >
+          <CheckCircle2 size={14} />
+          Ack all
+        </button>
         <button
           type="button"
           data-testid="map-popup-all-alerts"

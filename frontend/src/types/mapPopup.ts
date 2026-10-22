@@ -51,6 +51,8 @@ export interface PopupLimits {
 
 export interface RestoreResponse {
   alerts: RestoreAlert[];
+  /** All qualifying alerts; `alerts` is capped at limits.max_popups. */
+  total?: number;
   limits: Partial<PopupLimits>;
 }
 

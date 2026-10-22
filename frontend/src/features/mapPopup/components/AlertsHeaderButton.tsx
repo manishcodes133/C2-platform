@@ -24,6 +24,7 @@ export default function AlertsHeaderButton({ baseStyle }: Props) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const alerts = useMapPopupStore((s) => s.alerts);
+  const serverTotal = useMapPopupStore((s) => s.total);
   const panelOpen = useMapPopupStore((s) => s.panelOpen);
 
   const { count, top } = useMemo(() => {
@@ -33,8 +34,9 @@ export default function AlertsHeaderButton({ baseStyle }: Props) {
       const s = normalizeSeverity(a.severity);
       if (best === null || SEVERITY_RANK[s] > SEVERITY_RANK[best]) best = s;
     }
-    return { count: list.length, top: best };
-  }, [alerts]);
+    // The panel list is capped server-side; the badge shows every qualifying alert.
+    return { count: Math.max(serverTotal, list.length), top: best };
+  }, [alerts, serverTotal]);
 
   const color = top ? SEVERITY_COLOR[top] : ACCENT;
   const alertsPage = user?.role === "ADMIN" ? "/admin/alerts" : "/operator/alerts";

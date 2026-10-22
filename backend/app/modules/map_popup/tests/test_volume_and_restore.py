@@ -83,10 +83,14 @@ def _ranked(n):
 
 
 class FakeDB:
-    """execute() #1 -> alert rows, #2 -> tracking rows."""
+    """execute() #1 -> alert rows, #2 -> tracking rows; scalar() -> the uncapped counts."""
 
     def __init__(self, alert_rows, tracking_rows=()):
         self._results = [list(alert_rows), list(tracking_rows)]
+        self._counts = [len(self._results[0]), len(self._results[1])]
+
+    async def scalar(self, _query):
+        return self._counts.pop(0)
 
     async def execute(self, _query):
         r = MagicMock()
@@ -115,6 +119,11 @@ class TestRestoreCaps(unittest.TestCase):
         result = restore([_alert_row(i) for i in range(25)])
         self.assertEqual(len(result["alerts"]), 10)
         self.assertEqual(result["limits"]["max_popups"], 10)
+
+    def test_total_counts_every_qualifying_alert_not_just_the_capped_list(self):
+        result = restore([_alert_row(i) for i in range(25)])
+        self.assertEqual(len(result["alerts"]), 10)
+        self.assertEqual(result["total"], 25)
 
     def test_live_stream_hard_cap(self):
         result = restore([_alert_row(i) for i in range(10)], cams_per_alert=2)
@@ -226,7 +235,7 @@ class TestLiveAllowedUniqueCameras(unittest.TestCase):
 
     def test_response_shape_is_unchanged(self):
         result = restore_with([_alert_row(1)], {"a1": [_cam("c")]})
-        self.assertEqual(set(result), {"alerts", "limits"})
+        self.assertEqual(set(result), {"alerts", "total", "limits"})
         self.assertEqual(set(result["alerts"][0]["cameras"][0]),
                          {"camera_id", "name", "status", "distance_m", "match", "lat", "lon", "live_allowed"})
         self.assertEqual(set(result["limits"]), {"max_popups", "max_live_streams", "min_severity", "max_age_hours"})

@@ -149,7 +149,7 @@ export default function AuditLogsPage() {
         <div style={{ minWidth: 0 }}>
           <h1 style={{ ...theme.typography.h1, color: theme.colors.textPrimary, margin: 0 }}>Audit Logs</h1>
           <p style={{ color: theme.colors.textSecondary, marginTop: 6, marginBottom: 0 }}>
-            A read-only record of who did what, when and from where. Entries cannot be edited or deleted.
+            A read-only record, Entries cannot be edited or deleted.
           </p>
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>

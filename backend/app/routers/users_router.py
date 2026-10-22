@@ -29,7 +29,7 @@ async def create(data: UserCreate, db: AsyncSession = Depends(get_db), _claims: 
         created.id,
         {"username": data.username, "email": data.email, "role": data.role_id, "is_mobile_user": data.is_mobile_user},
     )
-    return created
+    return user_read(created)
 
 
 # @router.get("/", response_model=list[UserRead])

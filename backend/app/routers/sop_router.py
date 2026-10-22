@@ -1,5 +1,8 @@
 import logging
+import uuid
 
+from app.repositories.sop_attachment_repository import SopAttachmentRepository
+from app.services.sop_attachment_service import SopAttachmentService
 from fastapi import APIRouter, Depends
 print("[OK] SOP ROUTER FILE LOADED")
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,6 +12,9 @@ from app.database import AsyncSessionLocal
 from app.deps import get_current_user_claims, session_user_id
 from app.schemas import SopLaunchRequest, SopStepCompleteRequest, SopStepNoteRequest
 from app.services.sop_service import (
+    launch_sop,
+    get_sop_by_alert,
+    complete_sop_step,
     add_sop_step_note,
 )
 logger = logging.getLogger(__name__)
@@ -69,7 +75,10 @@ async def add_step_note(
     db: AsyncSession = Depends(get_db),
     claims: dict = Depends(get_current_user_claims),
 ):
-    return await add_sop_step_note(db, step_id, payload.note)
+    logger.info("sop.step.note step=%s user=%s", step_id, session_user_id(claims))
+    result = await add_sop_step_note(db, step_id, payload.note)
+    audit.log("sop.step_note", "sop_step", step_id, {"step_id": step_id})
+    return result
 
 
 from app.models import SopAttachment, User
@@ -176,7 +185,3 @@ async def upload_step_attachments(
         uploaded.append(attachment)
 
     return uploaded
-    logger.info("sop.step.note step=%s user=%s", step_id, session_user_id(claims))
-    result = await add_sop_step_note(db, step_id, payload.note)
-    audit.log("sop.step_note", "sop_step", step_id, {"step_id": step_id})
-    return result

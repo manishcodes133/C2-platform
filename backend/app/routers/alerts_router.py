@@ -1,7 +1,10 @@
 import logging
 import uuid
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from app.api.debs import get_alert_service
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import AsyncSessionLocal
@@ -16,7 +19,13 @@ from app.services.alert_service import (
     get_alert_calendar_data,
     create_df_intersection_alert,
 )
-from app.schemas import AlertAcknowledgeRequest, AlertRead, DfIntersectionCreateRequest
+from app.schemas import (
+    AlertAcknowledgeRequest,
+    AlertRead,
+    AssignAlertRequest,
+    DfIntersectionCreateRequest,
+    PaginatedAlertResponse,
+)
 from app import audit
 from app.deps import get_current_user_claims, session_user_id
 

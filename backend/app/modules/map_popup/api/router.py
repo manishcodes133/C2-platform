@@ -10,6 +10,7 @@ Routes:
   POST /api/cameras/stream-token       issue / refresh a short-lived stream token
   POST /api/cameras/stream-auth        MediaMTX ``authHTTPAddress`` hook
   GET  /api/map-popup/alerts/unacknowledged   restore list after a reload
+  POST /api/map-popup/alerts/acknowledge-all  acknowledge every qualifying alert
 """
 
 from __future__ import annotations
@@ -19,10 +20,14 @@ from typing import Optional
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import get_db
-from app.deps import get_current_user_claims
+from app import audit
+from app.database import AsyncSessionLocal, get_db
+from app.deps import get_current_user_claims, session_user_id
+from app.models_tracking import TrackingAlert
+from app.services.alert_service import acknowledge_alert
 from app.modules.vms.services.stream_service import get_stream_service
 
 from ..config import settings
@@ -31,11 +36,13 @@ from ..services.popup_alerts import (
     SOURCE_ALERT,
     SOURCE_TRACKING,
     alert_nearest_cameras,
+    list_unacknowledged_popup_ids,
     list_unacknowledged_popups,
     load_alert,
 )
 from ..services.stream_token import issue_stream_token, verify_stream_token
 from .schemas import (
+    AcknowledgeAllResponse,
     NearestCamerasResponse,
     RestoreResponse,
     StreamAuthRequest,
@@ -141,3 +148,49 @@ async def restore_unacknowledged(
 ):
     """Unacknowledged alerts to re-show after a reload (volume filter + hard caps applied)."""
     return await list_unacknowledged_popups(db)
+
+
+@popup_router.post("/alerts/acknowledge-all", response_model=AcknowledgeAllResponse)
+async def acknowledge_all(
+    db: AsyncSession = Depends(get_db),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """Acknowledge (alerts) / resolve (tracking alerts) everything that qualifies
+    for a pop-up, including alerts beyond the panel's restore cap.
+
+    Each alert goes through the normal single-alert acknowledge, in its own
+    session, so broadcasts, PIDS sync and row locking behave as for one click.
+    An alert someone else already handled counts as done.
+    """
+    user_id = session_user_id(claims)
+    alert_ids, tracking_ids = await list_unacknowledged_popup_ids(db)
+    await db.rollback()  # end the read transaction; acknowledge_alert opens its own
+
+    acknowledged = failed = 0
+    for alert_id in alert_ids:
+        try:
+            async with AsyncSessionLocal() as session:
+                await acknowledge_alert(session, alert_id, user_id)
+            acknowledged += 1
+        except HTTPException as exc:
+            if exc.status_code in (400, 404):  # already acknowledged / gone
+                acknowledged += 1
+            else:
+                failed += 1
+        except Exception:
+            logger.exception("map_popup.acknowledge_all failed alert=%s", alert_id)
+            failed += 1
+
+    if tracking_ids:
+        async with AsyncSessionLocal() as session:
+            await session.execute(
+                update(TrackingAlert).where(TrackingAlert.id.in_(tracking_ids)).values(resolved=True)
+            )
+            await session.commit()
+        acknowledged += len(tracking_ids)
+
+    audit.log(
+        "alert.acknowledge_all", "alert", None,
+        {"acknowledged": acknowledged, "failed": failed, "source": "map_popup"},
+    )
+    return {"acknowledged": acknowledged, "failed": failed}

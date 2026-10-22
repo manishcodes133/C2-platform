@@ -9,6 +9,10 @@ import type {
 export const getUnacknowledgedPopups = () =>
   api.get<RestoreResponse>("/api/map-popup/alerts/unacknowledged");
 
+/** Acknowledge/resolve every qualifying alert, including ones beyond the panel's cap. */
+export const acknowledgeAllPopups = () =>
+  api.post<{ acknowledged: number; failed: number }>("/api/map-popup/alerts/acknowledge-all");
+
 /**
  * Issue (or refresh) a short-lived stream token for one camera on one alert.
  * 403: camera is not one of the alert's nearest. 409: alert already acknowledged.

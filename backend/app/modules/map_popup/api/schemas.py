@@ -78,4 +78,11 @@ class RestoreAlert(BaseModel):
 
 class RestoreResponse(BaseModel):
     alerts: list[RestoreAlert]
+    # All qualifying alerts; ``alerts`` itself is capped at limits.max_popups.
+    total: int = 0
     limits: dict[str, Any]
+
+
+class AcknowledgeAllResponse(BaseModel):
+    acknowledged: int
+    failed: int

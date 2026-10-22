@@ -38,6 +38,8 @@ export interface NewAlertSignal {
 interface MapPopupState {
   /** Pop-up alerts by alert id — the id is the dedupe key for every source. */
   alerts: Record<string, PopupAlert>;
+  /** Every qualifying alert on the server; `alerts` only holds the capped list. */
+  total: number;
   /** Alerts closed locally in the last minute: a restore that was already in
    *  flight must not resurrect them. */
   recentlyClosed: Record<string, number>;
@@ -78,6 +80,7 @@ const severityRank = (s: string | null): number => {
 
 export const useMapPopupStore = create<MapPopupState>((set, get) => ({
   alerts: {},
+  total: 0,
   recentlyClosed: {},
   limits: DEFAULT_LIMITS,
   loaded: false,
@@ -141,14 +144,23 @@ export const useMapPopupStore = create<MapPopupState>((set, get) => ({
       };
     }
 
-    set({ alerts: next, recentlyClosed: closed, limits, loaded: true, newAlertSignal });
+    // Alerts closed locally in the last minute may still be counted by a response
+    // that was already in flight, so subtract them from the server's total.
+    const serverTotal = snapshot.total ?? incoming.length;
+    const total = Math.max(Math.max(0, serverTotal - (snapshot.alerts.length - incoming.length)), Object.keys(next).length);
+
+    set({ alerts: next, total, recentlyClosed: closed, limits, loaded: true, newAlertSignal });
   },
 
   removeAlert: (alertId) =>
     set((s) => {
       if (!s.alerts[alertId]) return s;
       const { [alertId]: _gone, ...rest } = s.alerts;
-      return { alerts: rest, recentlyClosed: { ...s.recentlyClosed, [alertId]: Date.now() } };
+      return {
+        alerts: rest,
+        total: Math.max(0, s.total - 1),
+        recentlyClosed: { ...s.recentlyClosed, [alertId]: Date.now() },
+      };
     }),
 
   setPanelOpen: (open) => set({ panelOpen: open }),
@@ -174,6 +186,7 @@ export const useMapPopupStore = create<MapPopupState>((set, get) => ({
   reset: () =>
     set({
       alerts: {},
+      total: 0,
       recentlyClosed: {},
       loaded: false,
       expandedOverride: {},

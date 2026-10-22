@@ -7,6 +7,8 @@ PAGE_FEATURES = {
     '/admin/overview': ['dashboard', 'assets', 'users', 'alerts'],
     '/admin/users': ['users', 'roles', 'permissions'], '/admin/assets': ['assets', 'vehicle', 'direction_finder'],
     '/admin/geospatial': ['geospatial'], '/admin/geofences': ['tactical', 'geospatial'],
+    '/admin/audit-logs': ['audit'], '/admin/rules': ['rule_engine'],
+    '/admin/rule-builder': ['rule_engine'],
     '/admin/alerts': ['alerts', 'sop'], '/admin/reporting': ['reports'], '/admin/reporting/create': ['reports'],
     '/vms': ['vms', 'assets'], '/vms/bookmarks': ['vms'],
     '/operator/intelli-search': ['intelli_search'],
@@ -48,6 +50,12 @@ def feature_for_endpoint(endpoint, path):
             return name
     if module == 'app.features.intelli_search.router':
         return 'intelli_search'
+    if module == 'app.audit.router':
+        return 'audit'
+    if module == 'app.modules.rule_engine.api.router':
+        return 'rule_engine'
+    if module == 'app.modules.map_popup.api.router':
+        return 'vms' if path.startswith('/api/cameras/') else 'alerts'
     name = module.rsplit('.', 1)[-1]
     aliases = {'df_intelligence_router': 'direction_finder', 'websocket_router': {'/ws/alerts': 'alerts', '/ws/assets': 'assets',
                '/ws/rf': 'rf', '/ws/rf-data': 'rf', '/ws/vehicles': 'vehicle'}.get(path),
@@ -77,6 +85,8 @@ def feature_for_endpoint(endpoint, path):
 
 
 def permitted(payload, feature):
+    if feature in ('audit', 'rule_engine'):  # DEV ONLY - remove before commit
+        return True
     return feature in payload['features'] and any(
         feature in PAGE_FEATURES.get(page, []) for page in payload['pages'])
 

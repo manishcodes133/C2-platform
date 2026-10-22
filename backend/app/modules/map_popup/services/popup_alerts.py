@@ -161,40 +161,70 @@ def _serialize(alert: dict[str, Any], location: ResolvedLocation, cameras: list[
     }
 
 
+def _eligible_alert_query(*columns):
+    """Unacknowledged alerts that qualify for a pop-up (no ordering, no cap)."""
+    since = datetime.now(timezone.utc) - timedelta(hours=settings.max_age_hours)
+    q = (
+        select(*columns)
+        .select_from(Alert)
+        .outerjoin(VMSCamera, VMSCamera.asset_id == Alert.asset_id)
+        # Same rule as the alert dashboard: a deselected camera's alerts stay hidden.
+        .where(or_(VMSCamera.id.is_(None), VMSCamera.is_selected.is_(True)))
+        .where(Alert.status == "NEW", Alert.created_at >= since, Alert.severity.in_(_severities_at_or_above_min()))
+    )
+    if settings.excluded_types:
+        q = q.where(func.upper(Alert.alert_type).not_in(settings.excluded_types))
+    return q
+
+
+def _eligible_tracking_query(*columns):
+    since = datetime.now(timezone.utc) - timedelta(hours=settings.max_age_hours)
+    q = (
+        select(*columns)
+        .select_from(TrackingAlert)
+        .outerjoin(TrackingEntity, TrackingEntity.entity_id == TrackingAlert.entity_id)
+        .where(TrackingAlert.resolved.is_(False), TrackingAlert.created_at >= since)
+        .where(func.upper(TrackingAlert.severity).in_(_severities_at_or_above_min()))
+    )
+    if settings.excluded_types:
+        q = q.where(func.upper(TrackingAlert.alert_type).not_in(settings.excluded_types))
+    return q
+
+
+async def count_unacknowledged_popups(db: AsyncSession) -> int:
+    """How many alerts qualify for a pop-up, ignoring the restore cap."""
+    alerts = await db.scalar(_eligible_alert_query(func.count(Alert.id)))
+    tracking = await db.scalar(_eligible_tracking_query(func.count(TrackingAlert.id)))
+    return int(alerts or 0) + int(tracking or 0)
+
+
+async def list_unacknowledged_popup_ids(db: AsyncSession) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
+    """(alert ids, tracking alert ids) that qualify for a pop-up, ignoring the restore cap."""
+    alert_ids = list((await db.execute(_eligible_alert_query(Alert.id))).scalars().all())
+    tracking_ids = list((await db.execute(_eligible_tracking_query(TrackingAlert.id))).scalars().all())
+    return alert_ids, tracking_ids
+
+
 async def list_unacknowledged_popups(db: AsyncSession) -> dict[str, Any]:
     """Unacknowledged alerts that qualify for a pop-up — highest severity first,
     then newest first — capped, with the live-stream cap applied across unique
     cameras (see ``live_allowed`` below)."""
     cap = settings.restore_max_popups
-    since = datetime.now(timezone.utc) - timedelta(hours=settings.max_age_hours)
-    severities = _severities_at_or_above_min()
 
     alert_q = (
-        select(
+        _eligible_alert_query(
             Alert,
             func.ST_Y(Alert.location.cast(Geometry)).label("lat"),
             func.ST_X(Alert.location.cast(Geometry)).label("lon"),
         )
-        .outerjoin(VMSCamera, VMSCamera.asset_id == Alert.asset_id)
-        # Same rule as the alert dashboard: a deselected camera's alerts stay hidden.
-        .where(or_(VMSCamera.id.is_(None), VMSCamera.is_selected.is_(True)))
-        .where(Alert.status == "NEW", Alert.created_at >= since, Alert.severity.in_(severities))
         .order_by(_severity_rank_sql(Alert.severity).desc(), Alert.created_at.desc())
         .limit(cap)
     )
-    if settings.excluded_types:
-        alert_q = alert_q.where(func.upper(Alert.alert_type).not_in(settings.excluded_types))
-
     tracking_q = (
-        select(TrackingAlert, TrackingEntity.lat, TrackingEntity.lon)
-        .outerjoin(TrackingEntity, TrackingEntity.entity_id == TrackingAlert.entity_id)
-        .where(TrackingAlert.resolved.is_(False), TrackingAlert.created_at >= since)
-        .where(func.upper(TrackingAlert.severity).in_(severities))
+        _eligible_tracking_query(TrackingAlert, TrackingEntity.lat, TrackingEntity.lon)
         .order_by(_severity_rank_sql(TrackingAlert.severity).desc(), TrackingAlert.created_at.desc())
         .limit(cap)
     )
-    if settings.excluded_types:
-        tracking_q = tracking_q.where(func.upper(TrackingAlert.alert_type).not_in(settings.excluded_types))
 
     candidates = [_alert_dict(*r) for r in (await db.execute(alert_q)).all()]
     candidates += [_tracking_dict(*r) for r in (await db.execute(tracking_q)).all()]
@@ -235,6 +265,8 @@ async def list_unacknowledged_popups(db: AsyncSession) -> dict[str, Any]:
 
     return {
         "alerts": popups,
+        # Everything that qualifies; "alerts" above is capped at max_popups.
+        "total": await count_unacknowledged_popups(db),
         "limits": {
             "max_popups": cap,
             "max_live_streams": settings.max_live_streams,

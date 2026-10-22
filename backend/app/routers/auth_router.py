@@ -186,10 +186,11 @@ def _audit_login_failed(username: str, user, reason: str, status_code: int) -> N
 @router.post("/login")
 @limiter.limit(LOGIN_RATE_LIMIT)
 async def login(request: Request, response: Response, data: LoginRequest, db: AsyncSession = Depends(get_db)):
+    username_clean = (data.username or "").strip()
     try:
-        _assert_login_not_locked(data.username)
+        _assert_login_not_locked(username_clean)
     except HTTPException as exc:
-        _audit_login_failed(data.username, None, "locked", exc.status_code)
+        _audit_login_failed(username_clean, None, "locked", exc.status_code)
         raise
 
     result = await db.execute(
@@ -204,25 +205,11 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
     )
     user = result.scalar_one_or_none()
 
-    # (A debug print of the whole request used to sit here and wrote the
-    # plaintext password to stdout; it was removed with the audit work.)
-
     # `user is None` is checked first: an unknown username used to raise
     # AttributeError here (a 500) instead of the intended 401.
     if user is None or not user.is_active:
-        _record_login_failure(data.username)
-        _audit_login_failed(data.username, user, "unknown_user" if user is None else "inactive", 401)
-        raise HTTPException(status_code=401, detail="User is inactive or does not exist")
-
-    if not verify_password(
-        data.password, user.hashed_password
-    ):
-        _record_login_failure(data.username)
-        _audit_login_failed(data.username, user, "invalid_credentials", 401)
-        raise HTTPException(status_code=401, detail="Invalid credentials")
-
-    if user is None or not user.is_active:
         _record_login_failure(username_clean)
+        _audit_login_failed(username_clean, user, "unknown_user" if user is None else "inactive", 401)
         raise HTTPException(status_code=401, detail="User is inactive or does not exist")
 
     if directory_dn(user, settings) is not None:
@@ -234,6 +221,7 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
         password_valid = verify_password(data.password, user.hashed_password)
     if not password_valid:
         _record_login_failure(username_clean)
+        _audit_login_failed(username_clean, user, "invalid_credentials", 401)
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     _clear_login_failures(username_clean)
@@ -245,14 +233,14 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
 
     if  user.is_mobile_user:
         if user.imei_number != data.imei_number:
-            _record_login_failure(data.username)
-            _audit_login_failed(data.username, user, "imei_mismatch", 401)
+            _record_login_failure(username_clean)
+            _audit_login_failed(username_clean, user, "imei_mismatch", 401)
             raise HTTPException(status_code=401, detail="Invalid IMEI number for mobile user")
 
     try:
         login_response = await _build_login_response(user, db)
     except HTTPException as exc:
-        _audit_login_failed(data.username, user, "role_misconfigured", exc.status_code)
+        _audit_login_failed(username_clean, user, "role_misconfigured", exc.status_code)
         raise
     if login_response.token:
         _set_access_cookie(response, login_response.token)
@@ -411,10 +399,9 @@ async def request_password_reset(
         details={"user_found": user is not None},
     )
 
-    response_payload: dict[str, str] = {"message": "If the account exists, a reset token has been issued."}
-    if raw_token and settings.PASSWORD_RESET_EXPOSE_TOKEN_IN_DEV and settings.ENVIRONMENT.lower() == "development":
-        response_payload["reset_token"] = raw_token
-    return response_payload
+    if raw_token:
+        await deliver_reset_token(user.email, raw_token)
+    return {"message": "If the account exists, recovery instructions have been sent."}
 
 
 @router.post("/password-reset/confirm")

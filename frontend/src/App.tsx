@@ -221,6 +221,14 @@ export default function App() {
                 }
               />
               <Route
+                path="/admin/alert-management"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <AlertManagementPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
                 path="/admin/rules"
                 element={
                   <ProtectedRoute requiredRoles={["ADMIN"]}>

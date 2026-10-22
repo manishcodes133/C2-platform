@@ -880,88 +880,9 @@ async def create_export(
 
 
 @router.get("/download")
-async def download_export(url: str = Query(..., description="Export video URL from provider"), _auth_claims: dict = Depends(get_current_user_claims)):
-    """Download an exported video file.
-
-    Proxies the download from the provider's export URL to the browser as a
-    streaming attachment. This handles cases where the provider server is only
-    reachable from the backend network.
-
-    Does NOT forward Content-Length from upstream to avoid mismatch errors
-    when the provider uses chunked transfer encoding.
-    """
-    if not url:
-        raise HTTPException(status_code=400, detail="Missing url parameter")
-
-    logger.info("[EXPORT-DOWNLOAD] Streaming: %s", url.split("@")[-1] if "@" in url else url)
-
-    try:
-        # Use verify=False for self-signed certs common in enterprise VMS setups
-        client = httpx.AsyncClient(
-            timeout=httpx.Timeout(300.0, connect=15.0),
-            follow_redirects=True,
-            verify=False,
-        )
-        req = client.build_request("GET", url)
-        response = await client.send(req, stream=True)
-
-        if response.status_code not in (200, 206):
-            body = await response.aread()
-            await response.aclose()
-            await client.aclose()
-            logger.error(
-                "[EXPORT-DOWNLOAD] Provider returned %d: %s",
-                response.status_code, body[:500],
-            )
-            raise HTTPException(
-                status_code=response.status_code,
-                detail=f"Export server returned {response.status_code}",
-            )
-
-        # Extract filename from URL path
-        from urllib.parse import urlparse
-        path = urlparse(url).path
-        filename = path.split("/")[-1] if path else "export.mp4"
-        if not filename or "." not in filename:
-            filename = "export.mp4"
-
-        content_type = response.headers.get("content-type", "video/mp4")
-
-        # Intentionally omit Content-Length — the upstream may use chunked
-        # encoding or report an inaccurate length. The browser handles
-        # streaming downloads without it.
-        headers: dict[str, str] = {
-            "Content-Disposition": f'attachment; filename="{filename}"',
-            "Access-Control-Allow-Origin": "*",
-            "Cache-Control": "no-cache",
-        }
-
-        async def stream_response():
-            try:
-                async for chunk in response.aiter_bytes(chunk_size=65536):
-                    yield chunk
-            finally:
-                await response.aclose()
-                await client.aclose()
-
-        return StreamingResponse(
-            stream_response(),
-            status_code=200,
-            headers=headers,
-            media_type=content_type,
-        )
-
-    except httpx.ConnectError as e:
-        logger.error("[EXPORT-DOWNLOAD] Connection failed: %s", e)
-        raise HTTPException(status_code=502, detail="Cannot reach export server")
-    except httpx.TimeoutException:
-        logger.error("[EXPORT-DOWNLOAD] Timeout")
-        raise HTTPException(status_code=504, detail="Export server timeout")
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("[EXPORT-DOWNLOAD] Unexpected error: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail="Download proxy error")
+async def download_export(url: str = Query(..., max_length=4096)):
+    from .proxy_security import video_response
+    return await video_response(url, download=True)
 
 @router.get("/exports/{export_id}")
 async def get_export_status(
