@@ -5029,17 +5029,33 @@ borderBottom: "1px solid rgba(56, 189, 248, 0.3)",
             const radiusM = compassGeom?.radiusM || getAssetCircleRadiusMeters(asset) || 500;
             const isLightMode = mode === "light";
             return (
-              <Circle
-                key={`apu-compass-circle-${asset.id}`}
-                center={[asset.latitude, asset.longitude]}
-                radius={radiusM}
-                pathOptions={{
-                  color: "#00030394",
-                  weight: 2,
-                  fillColor: isLightMode ? "#0284c7" : "#000000",
-                  fillOpacity: isLightMode ? 0.22 : 0.28,
-                }}
-              />
+              // <Circle
+              //   key={`apu-compass-circle-${asset.id}`}
+              //   center={[asset.latitude, asset.longitude]}
+              //   radius={radiusM}
+              //   pathOptions={{
+              //     color: "#00030394",
+              //     weight: 2,
+              //     fillColor: isLightMode ? "#0284c7" : "#000000",
+              //     fillOpacity: isLightMode ? 0.22 : 0.28,
+              //   }}
+              // />
+<Circle
+  key={`apu-compass-circle-${asset.id}`}
+  center={[asset.latitude, asset.longitude]}
+  radius={radiusM}
+  pathOptions={{
+    color: isLightMode ? "#080808" : "#050000b7",
+    weight: 3.5,
+    opacity: 1,
+    fillColor: isLightMode ? "#818181b4" : "#202727",
+    fillOpacity: isLightMode ? 0.26 : 0.42,
+    lineCap: "round",
+    lineJoin: "round",
+  }}
+/>
+              
+
             );
           })}
 

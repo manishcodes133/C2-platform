@@ -399,7 +399,7 @@ import { useTheme } from "../../../context/ThemeContext";
 
 
 
-import { Maximize } from "lucide-react";
+import { Maximize, Radio, Zap  } from "lucide-react";
 
 interface Props {
   onToggleFullscreen?: () => void;
@@ -653,8 +653,10 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
         })}
       </div>
 
+      
+
       {/* DEVICE LIST */}
-      <div style={{ flex: 1, overflowY: "auto", padding: 8 }}>
+      {/* <div style={{ flex: 1, overflowY: "auto", padding: 8 }}>
         {systemIds.length === 0 && (
           <div
             style={{
@@ -725,7 +727,160 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
             </div>
           );
         })}
+   
+      </div> */}
+
+      
+<div style={{ flex: 1, overflowY: "auto", padding: 8 }}>
+  {systemIds.length === 0 && (
+    <div
+      style={{
+        textAlign: "center",
+        color: C.muted,
+        fontSize: 12,
+        padding: 20,
+      }}
+    >
+      Waiting for data...
+    </div>
+  )}
+
+  {displayedSystems.map((sid) => {
+    const isSelected =
+      selectedSystems.length === 0 || selectedSystems.includes(sid);
+
+    const color = systemColor(sid, systemIds);
+    const latest = allLatestBySystem?.[sid] ?? latestBySystem[sid];
+    const records = rfData[sid] ?? [];
+
+    return (
+      <div
+        key={sid}
+        id={`df-device-card-${sid}`}
+        style={{
+          padding: "10px",
+          borderRadius: 8,
+          marginBottom: 6,
+          cursor: "pointer",
+          border: `1px solid ${isSelected ? color + "55" : C.border}`,
+          background: isSelected ? `${color}10` : C.card,
+          transition: "all 0.15s ease",
+        }}
+        onClick={() => toggleSystem(sid)}
+      >
+        {/* DEVICE NAME + SIMULATOR ICONS */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            marginBottom: 5,
+          }}
+        >
+          <span
+            style={{
+              color: isSelected ? color : C.text,
+              fontWeight: 700,
+              fontSize: 12,
+              minWidth: 0,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {sid}
+          </span>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+              flexShrink: 0,
+            }}
+          >
+            {/* APU SIMULATOR ICON */}
+            <button
+              type="button"
+              title={`${sid} - APU Simulator`}
+              aria-label={`${sid} APU Simulator`}
+              onClick={(e) => {
+                e.stopPropagation();
+              }}
+              style={{
+                width: 27,
+                height: 27,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: 0,
+                borderRadius: 6,
+                border: "1px solid rgba(17,193,202,0.5)",
+                background: "rgba(17,193,202,0.10)",
+                color: "#11C1CA",
+                cursor: "pointer",
+              }}
+            >
+              <Radio size={15} strokeWidth={2} />
+            </button>
+
+            {/* JAMMER SIMULATOR ICON */}
+            <button
+              type="button"
+              title={`${sid} - Jammer Simulator`}
+              aria-label={`${sid} Jammer Simulator`}
+              onClick={(e) => {
+                e.stopPropagation();
+              }}
+              style={{
+                width: 27,
+                height: 27,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: 0,
+                borderRadius: 6,
+                border: "1px solid rgba(17,193,202,0.5)",
+                background: "rgba(17,193,202,0.10)",
+                color: "#11C1CA",
+                cursor: "pointer",
+              }}
+            >
+              <Zap size={15} strokeWidth={2} />
+            </button>
+
+            <span
+              style={{
+                color: C.muted,
+                fontSize: 10,
+                marginLeft: 3,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {records.length} REC
+            </span>
+          </div>
+        </div>
+
+        {/* DEVICE TELEMETRY */}
+        {latest && (
+          <div style={{ fontSize: 11, color: C.text }}>
+            FREQ: {latest.freq.toFixed(1)} MHz <br />
+            PWR: {latest.power.toFixed(0)} dBm <br />
+            DOA: {isNaN(latest.doa)
+              ? "—"
+              : `${latest.doa.toFixed(0)}°`}
+          </div>
+        )}
       </div>
+    );
+  })}
+</div>
+
+
+   
+
+
     </div>
   );
 }
