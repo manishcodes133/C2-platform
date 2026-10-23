@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import toast from "react-hot-toast";
 import {
   createAsset,
   createJammerProfile,
@@ -324,15 +325,19 @@ export function useAssetsData() {
         const { apuApi } = await import("../../../api/apu");
         if (assetSpecificPayload.apuConnectionMode === "TCP" && assetSpecificPayload.apuIpAddress) {
           await apuApi.connectSimulator(`${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`);
+          toast.success(`Connected to APU Simulator at ${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`);
         } else if (assetSpecificPayload.apuConnectionMode === "SERIAL" && assetSpecificPayload.apuComPort) {
           await apuApi.connect(
             assetSpecificPayload.apuComPort,
             assetSpecificPayload.apuBaudRate ? Number(assetSpecificPayload.apuBaudRate) : 9600,
             assetSpecificPayload.apuComAddress ? Number(assetSpecificPayload.apuComAddress) : 32
           );
+          toast.success(`Connected to APU on ${assetSpecificPayload.apuComPort}`);
         }
-      } catch (e) {
+      } catch (e: any) {
         console.warn("[APU] Could not connect automatically upon asset creation:", e);
+        const detail = e?.response?.data?.detail?.message || e?.response?.data?.detail || e?.message;
+        toast.error(`APU Connection Failed: ${detail || "Check COM Port, Baud Rate and Slave ID"}`);
       }
     }
 
@@ -603,18 +608,23 @@ export function useAssetsData() {
         if ((assetSpecificPayload.apuStatus || "ACTIVE") === "ACTIVE") {
           if (assetSpecificPayload.apuConnectionMode === "TCP" && assetSpecificPayload.apuIpAddress) {
             await apuApi.connectSimulator(`${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`);
+            toast.success(`Connected to APU Simulator at ${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`);
           } else if (assetSpecificPayload.apuConnectionMode === "SERIAL" && assetSpecificPayload.apuComPort) {
             await apuApi.connect(
               assetSpecificPayload.apuComPort,
               assetSpecificPayload.apuBaudRate ? Number(assetSpecificPayload.apuBaudRate) : 9600,
               assetSpecificPayload.apuComAddress ? Number(assetSpecificPayload.apuComAddress) : 32
             );
+            toast.success(`Connected to APU on ${assetSpecificPayload.apuComPort}`);
           }
         } else {
           await apuApi.disconnect();
+          toast.info("APU disconnected.");
         }
-      } catch (e) {
+      } catch (e: any) {
         console.warn("[APU] Could not sync connection upon asset update:", e);
+        const detail = e?.response?.data?.detail?.message || e?.response?.data?.detail || e?.message;
+        toast.error(`APU Connection Failed: ${detail || "Check COM Port, Baud Rate and Slave ID"}`);
       }
     }
 
