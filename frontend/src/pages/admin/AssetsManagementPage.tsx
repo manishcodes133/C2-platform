@@ -1593,11 +1593,11 @@ const handleCreateAsset = async () => {
       const isTcp = Boolean((asset as any).ip_address || (asset as any).port);
       setEditingApuConnectionMode(isTcp ? "TCP" : "SERIAL");
       setEditingApuComPort((asset as any).device_code ?? "");
-      setEditingApuBaudRate((asset as any).signal_source ? String((asset as any).signal_source) : "");
+      setEditingApuBaudRate((asset as any).signal_source ? String((asset as any).signal_source) : "9600");
       setEditingApuComAddress(
-        (asset as any).operator_id !== undefined && (asset as any).operator_id !== null
+        (asset as any).operator_id !== undefined && (asset as any).operator_id !== null && String((asset as any).operator_id) !== ""
           ? String((asset as any).operator_id)
-          : ""
+          : "32"
       );
       setEditingApuIpAddress((asset as any).ip_address ?? "");
       setEditingApuPort((asset as any).port ? String((asset as any).port) : "");

@@ -978,6 +978,7 @@ import {
   Crosshair,
   Activity,
   Zap,
+  RefreshCw,
 } from "lucide-react";
 import {
   apuApi,
@@ -1260,6 +1261,47 @@ export default function AntennaPositionerControl({
       alive = false;
     };
   }, [asset, status?.connected]);
+
+  const [connecting, setConnecting] = useState(false);
+
+  const handleManualConnect = async () => {
+    setConnecting(true);
+    try {
+      const res = await getAssets();
+      const apu = res.data.find(
+        (a) =>
+          (a.type || "").toUpperCase() === "APU" &&
+          (a.status === "ACTIVE" || !a.status)
+      );
+      const targetAsset = apu || activeApuAsset;
+      if (!targetAsset) {
+        toast.error("No active APU asset found in configuration.");
+        return;
+      }
+      setActiveApuAsset(targetAsset);
+
+      if (targetAsset.ip_address) {
+        const port = targetAsset.port || 5004;
+        await apuApi.connectSimulator(`${targetAsset.ip_address}:${port}`);
+        toast.success(`Connected to APU Simulator (${targetAsset.ip_address}:${port})`);
+      } else if (targetAsset.device_code) {
+        const baud = targetAsset.signal_source ? Number(targetAsset.signal_source) : 9600;
+        const slave = targetAsset.operator_id ? Number(targetAsset.operator_id) : 32;
+        await apuApi.connect(targetAsset.device_code, baud, slave);
+        toast.success(`Connected to APU (${targetAsset.device_code} @ ${baud} baud, slave ${slave})`);
+      } else {
+        toast.error("APU has no COM Port or IP Address configured.");
+        return;
+      }
+      const newStatus = await apuApi.status();
+      applyStatus(newStatus);
+    } catch (err: any) {
+      const msg = err?.response?.data?.detail?.message || err?.response?.data?.detail || err?.message || "Failed to connect to APU";
+      toast.error(`APU Connection Error: ${msg}`);
+    } finally {
+      setConnecting(false);
+    }
+  };
 
   const angle =
     typeof status?.angle === "number"
@@ -2568,6 +2610,33 @@ export default function AntennaPositionerControl({
                 <span className="apu-dot" />
                 {online ? "ONLINE" : "OFFLINE"}
               </span>
+
+              {!online && (
+                <button
+                  type="button"
+                  onClick={handleManualConnect}
+                  disabled={connecting}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    fontSize: 11,
+                    fontWeight: 700,
+                    letterSpacing: "0.04em",
+                    padding: "3px 10px",
+                    borderRadius: 999,
+                    background: "rgba(0, 229, 255, 0.15)",
+                    color: t.accent,
+                    border: `1px solid ${t.accent}66`,
+                    cursor: connecting ? "not-allowed" : "pointer",
+                    transition: "all 0.15s ease",
+                  }}
+                  title="Attempt to connect to the APU unit"
+                >
+                  <RefreshCw size={11} style={{ animation: connecting ? "spin 1s linear infinite" : "none" }} />
+                  {connecting ? "CONNECTING..." : "CONNECT"}
+                </button>
+              )}
 
               <span
                 className="apu-badge"
