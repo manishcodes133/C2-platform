@@ -1,3 +1,492 @@
+// // import React, { useMemo } from "react";
+// // import { useDFContext } from "../context/DFContext";
+// // import { systemColor } from "../utils/triangulation";
+
+// // const C = { bg: "#060d1a", border: "#0e2a45" };
+
+// // const TH: React.CSSProperties = {
+// //   padding: "7px 12px", textAlign: "left", fontSize: 10, fontWeight: 700,
+// //   fontFamily: "'Inter', system-ui, sans-serif", letterSpacing: "0.6px", color: "#e0f7ff",
+// //   borderBottom: `1px solid ${C.border}`, background: "#060d1a",
+// //   whiteSpace: "nowrap", position: "sticky", top: 0, zIndex: 2,
+// // };
+// // const TD: React.CSSProperties = {
+// //   padding: "6px 12px", fontSize: 12, fontFamily: "'Inter', system-ui, sans-serif",
+// //   color: "#d0e8f8", borderBottom: `1px solid rgba(14,42,69,0.5)`, whiteSpace: "nowrap", fontWeight: 500,
+// // };
+
+// // export default function FrequencyTable() {
+// //   const { filteredRecords, systemIds, selectedSystems } = useDFContext();
+
+// //   // Show latest 100 records sorted by timestamp desc
+// //   const rows = useMemo(() =>
+// //     [...filteredRecords]
+// //       .sort((a, b) => (b.timestamp ?? "").localeCompare(a.timestamp ?? ""))
+// //       .slice(0, 100),
+// //     [filteredRecords]
+// //   );
+
+// //   const activeCount = selectedSystems.length > 0 ? selectedSystems.length : systemIds.length;
+
+// //   return (
+// //     <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+// //       <div style={{ padding: "9px 16px", borderBottom: `1px solid ${C.border}`, background: "rgba(0,229,255,0.04)", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+// //         <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#00e5ff", boxShadow: "0 0 6px #00e5ff" }} />
+// //         <span style={{ fontSize: 11, fontWeight: 700, color: "#e0f7ff", letterSpacing: "1px", fontFamily: "'Inter', system-ui, sans-serif" }}>
+// //           FREQUENCY INTERCEPT LOG
+// //         </span>
+// //         <span style={{ marginLeft: "auto", fontSize: 11, fontFamily: "'Inter', system-ui, sans-serif", color: "#8ba3c0", fontWeight: 500 }}>
+// //           {rows.length} RECORDS · {activeCount} SYSTEM{activeCount !== 1 ? "S" : ""}
+// //         </span>
+// //       </div>
+// //       <div style={{ overflowX: "auto", maxHeight: 190, overflowY: "auto" }}>
+// //         <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 700 }}>
+// //           <thead>
+// //             <tr>
+// //               {["SYSTEM", "FREQUENCY", "POWER", "SNR", "DOA", "LAT", "LON", "TIME"].map((h) => (
+// //                 <th key={h} style={TH}>{h}</th>
+// //               ))}
+// //             </tr>
+// //           </thead>
+// //           <tbody>
+// //             {rows.length === 0 && (
+// //               <tr>
+// //                 <td colSpan={8} style={{ ...TD, textAlign: "center", color: "#8ba3c0", padding: 20 }}>
+// //                   No data — waiting for WebSocket stream
+// //                 </td>
+// //               </tr>
+// //             )}
+// //             {rows.map((r, i) => {
+// //               const color = systemColor(r.system_id, systemIds);
+// //               return (
+// //                 <tr key={`${r.id}-${i}`} style={{
+// //                   background: i % 2 === 0 ? "rgba(11,26,46,0.5)" : "transparent",
+// //                   borderLeft: `2px solid ${color}50`,
+// //                   transition: "background 0.15s",
+// //                 }}>
+// //                   <td style={{ ...TD, fontWeight: 700, color }}>{r.system_id}</td>
+// //                   <td style={{ ...TD, color: "#7dd3fc", fontWeight: 700 }}>{r.freq.toFixed(1)} MHz</td>
+// //                   <td style={{ ...TD, color: r.power > -75 ? "#4ade80" : r.power > -85 ? "#fbbf24" : "#f87171", fontWeight: 700 }}>
+// //                     {r.power.toFixed(0)} dBm
+// //                   </td>
+// //                   <td style={{ ...TD, color: r.snr > 15 ? "#4ade80" : "#d0e8f8" }}>{r.snr.toFixed(0)} dB</td>
+// //                   <td style={{ ...TD, color: "#d0e8f8", fontWeight: 600 }}>{isNaN(r.doa) ? "—" : `${r.doa.toFixed(0)}°`}</td>
+// //                   <td style={{ ...TD, color: "#8ba3c0" }}>{r.lat.toFixed(4)}</td>
+// //                   <td style={{ ...TD, color: "#8ba3c0" }}>{r.lon.toFixed(4)}</td>
+// //                   <td style={{ ...TD, color: "#8ba3c0" }}>
+// //                     {r.timestamp ? new Date(r.timestamp).toLocaleTimeString() : "—"}
+// //                   </td>
+// //                 </tr>
+// //               );
+// //             })}
+// //           </tbody>
+// //         </table>
+// //       </div>
+// //     </div>
+// //   );
+// // }
+
+// import React, { useMemo, useState, useRef, useEffect } from "react";
+// import { createPortal } from "react-dom";
+// import { useDFContext } from "../context/DFContext";
+// import { systemColor } from "../utils/triangulation";
+// import { useTheme } from "../../../context/ThemeContext";
+
+// export default function FrequencyTable() {
+//   const { frequencyFilteredRecords, systemIds, selectedSystems } = useDFContext();
+//   const { theme } = useTheme();
+
+//   const isDark = theme.mode === "dark";
+
+//   const ALL_COLUMNS = [
+//     { id: "SYSTEM ID", label: "System ID" },
+//     { id: "FREQUENCY", label: "Frequency" },
+//     { id: "BW", label: "BW" },
+//     { id: "POWER", label: "Power" },
+//     { id: "SNR", label: "SNR" },
+//     { id: "DOA", label: "DOA" },
+//     { id: "DOA AVG", label: "DOA Avg" },
+//     { id: "DOA STD", label: "DOA Std" },
+//     { id: "PEAK", label: "Peak" },
+//     { id: "DURATION", label: "Duration" },
+//     { id: "STATUS", label: "Status" },
+//     { id: "LAT", label: "Latitude" },
+//     { id: "LON", label: "Longitude" },
+//     { id: "TIME", label: "Time" },
+//   ];
+
+//   const [visibleCols, setVisibleCols] = useState<Record<string, boolean>>(
+//     ALL_COLUMNS.reduce((acc, col) => ({ ...acc, [col.id]: true }), {})
+//   );
+//   const [showFilter, setShowFilter] = useState(false);
+
+//   // 🎨 THEME COLORS
+//   const colors = useMemo(() => ({
+//     bg: isDark ? "#060d1a" : "#f5f7fb",
+//     border: isDark ? "#0e2a45" : "#d6dee8",
+//     text: isDark ? "#e2f0ff" : "#111827",
+//     muted: isDark ? "#8ba3c0" : "#374151",
+//     headerBg: isDark ? "rgba(0,229,255,0.04)" : "#eef2ff",
+//     rowAlt: isDark ? "rgba(11,26,46,0.5)" : "#f3f4f6",
+//     primary: theme?.colors?.primary || (isDark ? "#00e5ff" : "#0284c7"),
+//   }), [isDark, theme]);
+
+//   const rows = useMemo(
+//     () =>
+//       [...frequencyFilteredRecords]
+//         .sort((a, b) =>
+//           (b.timestamp ?? "").localeCompare(a.timestamp ?? "")
+//         )
+//         .slice(0, 100),
+//     [frequencyFilteredRecords]
+//   );
+
+//   const buttonRef = useRef<HTMLButtonElement>(null);
+//   const dropdownRef = useRef<HTMLDivElement>(null);
+//   const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties>({});
+
+//   const updatePosition = () => {
+//     if (!buttonRef.current || !showFilter) return;
+//     const rect = buttonRef.current.getBoundingClientRect();
+//     const spaceBelow = window.innerHeight - rect.bottom;
+//     const spaceAbove = rect.top;
+
+//     // Open upwards if not enough space below AND there is more space above
+//     const openUp = spaceBelow < 300 && spaceAbove > spaceBelow;
+
+//     setPopoverStyle({
+//       position: "fixed",
+//       left: rect.right - 150, // Right-align (width 150)
+//       ...(openUp
+//         ? { bottom: window.innerHeight - rect.top + 6 }
+//         : { top: rect.bottom + 6 }),
+//       zIndex: 9999,
+//       width: 150,
+//       background: colors.bg,
+//       border: `1px solid ${colors.border}`,
+//       borderRadius: 6,
+//       padding: 8,
+//       display: "flex",
+//       flexDirection: "column",
+//       gap: 6,
+//       boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
+//       maxHeight: "min(400px, 60vh)",
+//       overflowY: "auto",
+//     });
+//   };
+
+//   useEffect(() => {
+//     if (showFilter) {
+//       updatePosition();
+//       // Listen to capture phase to catch scrolls on any container
+//       window.addEventListener("scroll", updatePosition, true);
+//       window.addEventListener("resize", updatePosition);
+//       return () => {
+//         window.removeEventListener("scroll", updatePosition, true);
+//         window.removeEventListener("resize", updatePosition);
+//       };
+//     }
+//   }, [showFilter, colors]); // colors dependency to update background on theme change
+
+//   useEffect(() => {
+//     const handleClick = (e: MouseEvent) => {
+//       if (
+//         dropdownRef.current &&
+//         !dropdownRef.current.contains(e.target as Node) &&
+//         buttonRef.current &&
+//         !buttonRef.current.contains(e.target as Node)
+//       ) {
+//         setShowFilter(false);
+//       }
+//     };
+//     if (showFilter) {
+//       document.addEventListener("mousedown", handleClick);
+//     }
+//     return () => document.removeEventListener("mousedown", handleClick);
+//   }, [showFilter]);
+
+//   const activeCount =
+//     selectedSystems.length > 0
+//       ? selectedSystems.length
+//       : systemIds.length;
+
+//   // ✅ FIXED TYPES (sticky issue resolved)
+//   const TH: React.CSSProperties = {
+//     padding: "7px 12px",
+//     textAlign: "left",
+//     fontSize: 10,
+//     fontWeight: 700,
+//     fontFamily: "'Inter', system-ui, sans-serif",
+//     letterSpacing: "0.6px",
+//     color: colors.text,
+//     borderBottom: `1px solid ${colors.border}`,
+//     background: colors.bg,
+//     whiteSpace: "nowrap",
+//     position: "sticky" as const,   // ✅ FIX HERE
+//     top: 0,
+//     zIndex: 2,
+//   };
+
+//   const TD: React.CSSProperties = {
+//     padding: "6px 12px",
+//     fontSize: 12,
+//     fontFamily: "'Inter', system-ui, sans-serif",
+//     color: colors.text,
+//     borderBottom: `1px solid ${colors.border}50`,
+//     whiteSpace: "nowrap",
+//     fontWeight: 500,
+//   };
+
+//   return (
+//     <div
+//       style={{
+//         background: colors.bg,
+//         border: `1px solid ${colors.border}`,
+//         borderRadius: 10,
+//         overflow: "hidden",
+//         display: "flex",
+//         flexDirection: "column",
+//       }}
+//     >
+//       {/* HEADER */}
+//       <div
+//         style={{
+//           padding: "9px 16px",
+//           borderBottom: `1px solid ${colors.border}`,
+//           background: colors.headerBg,
+//           display: "flex",
+//           alignItems: "center",
+//           gap: 8,
+//         }}
+//       >
+//         <div
+//           style={{
+//             width: 6,
+//             height: 6,
+//             borderRadius: "50%",
+//             background: "#00e5ff",
+//             boxShadow: "0 0 6px #00e5ff",
+//           }}
+//         />
+
+//         <span
+//           style={{
+//             fontSize: 11,
+//             fontWeight: 700,
+//             color: colors.text,
+//             letterSpacing: "1px",
+//             fontFamily: "'Inter', system-ui, sans-serif",
+//           }}
+//         >
+//           FREQUENCY INTERCEPT LOG
+//         </span>
+
+//         <span
+//           style={{
+//             marginLeft: "auto",
+//             fontSize: 11,
+//             fontFamily: "'Inter', system-ui, sans-serif",
+//             color: colors.muted,
+//             fontWeight: 500,
+//             display: "flex",
+//             alignItems: "center",
+//             gap: 12,
+//           }}
+//         >
+//           <span>
+//             {rows.length} RECORDS · {activeCount} SYSTEM
+//             {activeCount !== 1 ? "S" : ""}
+//           </span>
+//           <div style={{ position: "relative" }}>
+//             <button
+//               ref={buttonRef}
+//               onClick={() => setShowFilter((p) => !p)}
+//               style={{
+//                 background: showFilter ? (theme.mode === "light" ? `${colors.primary}15` : "rgba(0, 229, 255, 0.15)") : "transparent",
+//                 border: `1px solid ${showFilter ? (theme.mode === "light" ? colors.primary : "#00e5ff") : colors.border}`,
+//                 color: theme.mode === "light" ? colors.primary : "#00e5ff",
+//                 padding: "4px 10px",
+//                 borderRadius: 6,
+//                 cursor: "pointer",
+//                 fontSize: 10,
+//                 display: "flex",
+//                 alignItems: "center",
+//                 justifyContent: "center",
+//                 gap: 6
+//               }}
+//             >
+//               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
+//               Filter {showFilter ? '⥣' : '⥣'}
+//             </button>
+//             {showFilter && createPortal(
+//               <div ref={dropdownRef} style={popoverStyle}>
+//                 {ALL_COLUMNS.map(col => (
+//                   <label key={col.id} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: colors.text, cursor: "pointer" }}>
+//                     <input
+//                       type="checkbox"
+//                       checked={visibleCols[col.id]}
+//                       onChange={(e) => setVisibleCols(p => ({ ...p, [col.id]: e.target.checked }))}
+//                     />
+//                     {col.label}
+//                   </label>
+//                 ))}
+//               </div>,
+//               document.body
+//             )}
+//           </div>
+//         </span>
+//       </div>
+
+//       {/* TABLE */}
+//       <div
+//         style={{
+//           overflowX: "auto",
+//           maxHeight: 190,
+//           overflowY: "auto",
+//         }}
+//       >
+//         <table
+//           style={{
+//             width: "100%",
+//             borderCollapse: "collapse",
+//             minWidth: 700,
+//           }}
+//         >
+//           <thead>
+//             <tr>
+//               {ALL_COLUMNS.filter(col => visibleCols[col.id]).map((col) => (
+//                 <th key={col.id} style={TH}>
+//                   {col.id}
+//                 </th>
+//               ))}
+//             </tr>
+//           </thead>
+
+//           <tbody>
+//             {rows.length === 0 && (
+//               <tr>
+//                 <td
+//                   colSpan={Object.values(visibleCols).filter(Boolean).length}
+//                   style={{
+//                     ...TD,
+//                     textAlign: "center",
+//                     color: colors.muted,
+//                     padding: 20,
+//                   }}
+//                 >
+//                   No data — waiting for WebSocket stream
+//                 </td>
+//               </tr>
+//             )}
+
+//             {rows.map((r, i) => {
+//               const color = systemColor(r.system_id, systemIds);
+
+//               return (
+//                 <tr
+//                   key={`${r.id}-${i}`}
+//                   style={{
+//                     background:
+//                       i % 2 === 0 ? colors.rowAlt : "transparent",
+//                     borderLeft: `2px solid ${color}50`,
+//                   }}
+//                 >
+//                   {visibleCols["SYSTEM ID"] && (
+//                     <td style={{ ...TD, fontWeight: 700, color }}>
+//                       {r.system_id}
+//                     </td>
+//                   )}
+//                   {visibleCols["FREQUENCY"] && (
+//                     <td style={{ ...TD, color: "#7dd3fc", fontWeight: 700 }}>
+//                       {r.freq.toFixed(1)} MHz
+//                     </td>
+//                   )}
+//                   {visibleCols["BW"] && (
+//                     <td style={{ ...TD, color: colors.text }}>
+//                       {r.bw !== undefined ? `${r.bw.toFixed(1)} kHz` : "—"}
+//                     </td>
+//                   )}
+//                   {visibleCols["POWER"] && (
+//                     <td
+//                       style={{
+//                         ...TD,
+//                         color:
+//                           r.power > -75
+//                             ? "#4ade80"
+//                             : r.power > -85
+//                               ? "#fbbf24"
+//                               : "#f87171",
+//                         fontWeight: 700,
+//                       }}
+//                     >
+//                       {r.power.toFixed(0)} dBm
+//                     </td>
+//                   )}
+//                   {visibleCols["SNR"] && (
+//                     <td style={{ ...TD, color: colors.text }}>
+//                       {r.snr.toFixed(0)} dB
+//                     </td>
+//                   )}
+//                   {visibleCols["DOA"] && (
+//                     <td style={{ ...TD, fontWeight: 600, color: colors.text }}>
+//                       {isNaN(r.doa) ? "—" : `${r.doa.toFixed(0)}°`}
+//                     </td>
+//                   )}
+//                   {visibleCols["DOA AVG"] && (
+//                     <td style={{ ...TD, color: colors.text }}>
+//                       {r.doa_avg !== undefined ? `${r.doa_avg.toFixed(1)}°` : "—"}
+//                     </td>
+//                   )}
+//                   {visibleCols["DOA STD"] && (
+//                     <td style={{ ...TD, color: colors.text }}>
+//                       {r.doa_std !== undefined ? `${r.doa_std.toFixed(1)}°` : "—"}
+//                     </td>
+//                   )}
+//                   {visibleCols["PEAK"] && (
+//                     <td style={{ ...TD, color: colors.text }}>
+//                       {r.peak !== undefined ? r.peak.toFixed(1) : "—"}
+//                     </td>
+//                   )}
+//                   {visibleCols["DURATION"] && (
+//                     <td style={{ ...TD, color: colors.text }}>
+//                       {r.duration !== undefined ? `${r.duration} ms` : "—"}
+//                     </td>
+//                   )}
+//                   {visibleCols["STATUS"] && (
+//                     <td style={{ ...TD, color: colors.text }}>
+//                       {r.status || "—"}
+//                     </td>
+//                   )}
+//                   {visibleCols["LAT"] && (
+//                     <td style={{ ...TD, color: colors.muted }}>
+//                       {r.lat.toFixed(4)}
+//                     </td>
+//                   )}
+//                   {visibleCols["LON"] && (
+//                     <td style={{ ...TD, color: colors.muted }}>
+//                       {r.lon.toFixed(4)}
+//                     </td>
+//                   )}
+//                   {visibleCols["TIME"] && (
+//                     <td style={{ ...TD, color: colors.muted }}>
+//                       {r.timestamp
+//                         ? new Date(r.timestamp).toLocaleTimeString()
+//                         : "—"}
+//                     </td>
+//                   )}
+//                 </tr>
+//               );
+//             })}
+//           </tbody>
+//         </table>
+//       </div>
+//     </div>
+//   );
+// }
+
+
+
+
 // import React, { useMemo } from "react";
 // import { useDFContext } from "../context/DFContext";
 // import { systemColor } from "../utils/triangulation";
@@ -100,6 +589,15 @@ export default function FrequencyTable() {
 
   const ALL_COLUMNS = [
     { id: "SYSTEM ID", label: "System ID" },
+    { id: "TARGET ID", label: "Target ID" },
+    { id: "MODULATION", label: "Modulation" },
+    { id: "TARGET TYPE", label: "Target Type" },
+    { id: "CATEGORY", label: "Category" },
+    { id: "COUNTRY", label: "Country" },
+    { id: "PROFILE ID", label: "Profile ID" },
+    { id: "SOURCE", label: "Source" },
+    { id: "SEQ", label: "Sequence" },
+    { id: "SCHEMA", label: "Schema" },
     { id: "FREQUENCY", label: "Frequency" },
     { id: "BW", label: "BW" },
     { id: "POWER", label: "Power" },
@@ -113,6 +611,7 @@ export default function FrequencyTable() {
     { id: "LAT", label: "Latitude" },
     { id: "LON", label: "Longitude" },
     { id: "TIME", label: "Time" },
+    { id: "PACKET TIME", label: "Packet Time" },
   ];
 
   const [visibleCols, setVisibleCols] = useState<Record<string, boolean>>(
@@ -396,6 +895,31 @@ export default function FrequencyTable() {
                       {r.system_id}
                     </td>
                   )}
+                  {visibleCols["TARGET ID"] && (
+                    <td style={{ ...TD, color: colors.text }}>
+                      {r.target_id ?? "—"}
+                    </td>
+                  )}
+                  {visibleCols["MODULATION"] && (
+                    <td style={{ ...TD, color: colors.text }}>
+                      {r.modulation ?? "—"}
+                    </td>
+                  )}
+                  {([
+                    ["TARGET TYPE", r.target_type],
+                    ["CATEGORY", r.category],
+                    ["COUNTRY", r.country],
+                    ["PROFILE ID", r.profile_id],
+                    ["SOURCE", r.source],
+                    ["SEQ", r.sequence],
+                    ["SCHEMA", r.schema_version],
+                  ] as [string, string | number | undefined][]).map(([col, val]) =>
+                    visibleCols[col] ? (
+                      <td key={col} style={{ ...TD, color: colors.text }}>
+                        {val ?? "—"}
+                      </td>
+                    ) : null
+                  )}
                   {visibleCols["FREQUENCY"] && (
                     <td style={{ ...TD, color: "#7dd3fc", fontWeight: 700 }}>
                       {r.freq.toFixed(1)} MHz
@@ -471,6 +995,13 @@ export default function FrequencyTable() {
                     <td style={{ ...TD, color: colors.muted }}>
                       {r.timestamp
                         ? new Date(r.timestamp).toLocaleTimeString()
+                        : "—"}
+                    </td>
+                  )}
+                  {visibleCols["PACKET TIME"] && (
+                    <td style={{ ...TD, color: colors.muted }}>
+                      {r.packet_time && !isNaN(new Date(r.packet_time).getTime())
+                        ? new Date(r.packet_time).toLocaleTimeString()
                         : "—"}
                     </td>
                   )}
