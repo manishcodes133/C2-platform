@@ -899,7 +899,7 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
             }}
           >
             {/* APU SIMULATOR ICON */}
-            <button
+            {/* <button
               type="button"
               disabled={isApuBusy}
               title={
@@ -936,10 +936,10 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
               ) : (
                 <Radio size={15} strokeWidth={2} />
               )}
-            </button>
+            </button> */}
 
             {/* JAMMER SIMULATOR ICON */}
-            <button
+            {/* <button
               type="button"
               disabled={isForwarderBusy}
               title={
@@ -991,7 +991,7 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
                   fill={isForwardingActive ? "#34d399" : "none"}
                 />
               )}
-            </button>
+            </button> */}
 
             <span
               style={{
