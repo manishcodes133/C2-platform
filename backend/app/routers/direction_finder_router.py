@@ -60,6 +60,61 @@ async def get_tcp_devices_status(_claims: dict = Depends(require_permission("dir
     return df_tcp_client_manager.get_device_status()
 
 
+from app.services.df_tcp_forwarder import df_tcp_forwarder
+from pydantic import BaseModel
+from typing import Any
+
+
+class DFTcpForwarderToggleRequest(BaseModel):
+    system_id: str
+    enabled: bool
+    target_host: str | None = None
+    target_port: int | None = None
+
+
+class DFTcpForwarderSendNowRequest(BaseModel):
+    system_id: str
+    reading: dict[str, Any]
+    target_host: str | None = None
+    target_port: int | None = None
+
+
+@router.get("/tcp-forwarder/status")
+async def get_df_tcp_forwarder_status(_claims: dict = Depends(require_permission("direction_finder", "read"))):
+    """Get active status of DF TCP forwarder for all systems."""
+    return df_tcp_forwarder.get_status()
+
+
+@router.post("/tcp-forwarder/toggle")
+async def toggle_df_tcp_forwarder(
+    payload: DFTcpForwarderToggleRequest,
+    _claims: dict = Depends(require_permission("direction_finder", "write")),
+):
+    """Enable or disable forwarding DF readings for a given system to a TCP target."""
+    return df_tcp_forwarder.set_forwarding(
+        system_id=payload.system_id,
+        enabled=payload.enabled,
+        host=payload.target_host,
+        port=payload.target_port,
+    )
+
+
+@router.post("/tcp-forwarder/send-now")
+async def send_now_df_tcp_forwarder(
+    payload: DFTcpForwarderSendNowRequest,
+    _claims: dict = Depends(require_permission("direction_finder", "write")),
+):
+    """Immediately forward a single DF reading to a TCP target."""
+    success = await df_tcp_forwarder.send_immediate(
+        system_id=payload.system_id,
+        reading=payload.reading,
+        host=payload.target_host,
+        port=payload.target_port,
+    )
+    return {"ok": success, "system_id": payload.system_id}
+
+
+
 @router.get("", response_model=list[DirectionFinderProfileRead], include_in_schema=False)
 @router.get("/", response_model=list[DirectionFinderProfileRead])
 async def list_all(db: AsyncSession = Depends(get_db), _claims: dict = Depends(require_permission("direction_finder", "read"))):
