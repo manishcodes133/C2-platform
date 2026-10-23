@@ -422,13 +422,55 @@ class TcpListenerService:
             "peak": payload.get("peak"),
         }
 
-        logger.info("Sending to Kafka: %s", kafka_message)
-        print("[TCP LISTENER] Sending to Kafka:", kafka_message)
+        logger.info("Processing DF message: %s", kafka_message)
+        print("[TCP LISTENER] Processing DF message:", kafka_message)
 
-        # Push to any TCP clients connected to the DF stream port
+        # 1. Directly persist to database (DfReadings table) and broadcast to /ws/rf
+        try:
+            from app.integrations.kafka.kafka_consumer import save_to_db
+            from app.core.websocket_manager import manager
+            loop = asyncio.get_running_loop()
+            result = await loop.run_in_executor(None, save_to_db, kafka_message)
+
+            if result:
+                await manager.broadcast({
+                    "type": "df_reading",
+                    "data": result,
+                })
+            else:
+                fallback = {
+                    "id": kafka_message.get("id", ""),
+                    "system_id": kafka_message.get("system_id") or kafka_message.get("network_node_id", "UNKNOWN"),
+                    "network_node_id": kafka_message.get("network_node_id"),
+                    "lat": kafka_message.get("latitude"),
+                    "lon": kafka_message.get("longitude"),
+                    "DOA": kafka_message.get("doa"),
+                    "power": kafka_message.get("power"),
+                    "timestamp": kafka_message.get("timestamp", ""),
+                    "freq": kafka_message.get("freq"),
+                    "snr": kafka_message.get("snr"),
+                    "status": kafka_message.get("status"),
+                    "bw": kafka_message.get("bw"),
+                    "duration": kafka_message.get("duration"),
+                    "doa_avg": kafka_message.get("doa_avg"),
+                    "doa_std": kafka_message.get("doa_std"),
+                    "peak": kafka_message.get("peak"),
+                }
+                await manager.broadcast({
+                    "type": "df_reading",
+                    "data": fallback,
+                })
+        except Exception as exc:
+            logger.error("Error persisting/broadcasting DF reading: %s", exc)
+
+        # 2. Push to any TCP clients connected to the DF stream port (9500)
         publish_df_message({**payload, **kafka_message})
 
-        await asyncio.to_thread(send_to_kafka, kafka_message)
+        # 3. Also push to Kafka if available
+        try:
+            await asyncio.to_thread(send_to_kafka, kafka_message)
+        except Exception:
+            pass
 
     def get_health_snapshot(self) -> dict[str, Any]:
         return {
