@@ -630,15 +630,34 @@ export default function FrequencyTable() {
     primary: theme?.colors?.primary || (isDark ? "#00e5ff" : "#0284c7"),
   }), [isDark, theme]);
 
-  const rows = useMemo(
-    () =>
-      [...frequencyFilteredRecords]
-        .sort((a, b) =>
-          (b.timestamp ?? "").localeCompare(a.timestamp ?? "")
-        )
-        .slice(0, 100),
-    [frequencyFilteredRecords]
-  );
+  // Re-evaluate target expiry every second
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  // One row per station + target, showing its latest reading (updated in place).
+  // A target that has not reported for TARGET_TTL_MS is dropped.
+  const rows = useMemo(() => {
+    const TARGET_TTL_MS = 10000;
+    const latest = new Map<string, (typeof frequencyFilteredRecords)[number]>();
+    for (const rec of frequencyFilteredRecords) {
+      const key = `${rec.system_id}|${rec.target_id ?? ""}`;
+      const prev = latest.get(key);
+      if (!prev || (rec.timestamp ?? "") > (prev.timestamp ?? "")) latest.set(key, rec);
+    }
+    return [...latest.values()]
+      .filter((r) => {
+        const t = r.timestamp ? new Date(r.timestamp).getTime() : 0;
+        return nowTick - t <= TARGET_TTL_MS;
+      })
+      .sort(
+        (a, b) =>
+          a.system_id.localeCompare(b.system_id) ||
+          (a.target_id ?? "").localeCompare(b.target_id ?? "")
+      );
+  }, [frequencyFilteredRecords, nowTick]);
 
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -793,7 +812,7 @@ export default function FrequencyTable() {
           }}
         >
           <span>
-            {rows.length} RECORDS · {activeCount} SYSTEM
+            {rows.length} TARGET{rows.length !== 1 ? "S" : ""} · {activeCount} SYSTEM
             {activeCount !== 1 ? "S" : ""}
           </span>
           <div style={{ position: "relative" }}>
@@ -883,7 +902,7 @@ export default function FrequencyTable() {
 
               return (
                 <tr
-                  key={`${r.id}-${i}`}
+                  key={`${r.system_id}|${r.target_id ?? ""}`}
                   style={{
                     background:
                       i % 2 === 0 ? colors.rowAlt : "transparent",
