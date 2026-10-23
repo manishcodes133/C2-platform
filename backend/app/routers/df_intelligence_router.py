@@ -2224,6 +2224,24 @@ async def get_event_target_summary_endpoint(
     return await _build_target_summary(db=db, event_id=event_id, frequency_mhz=frequency_mhz)
 
 
+from app.integrations.tcp_listener.client_manager import df_tcp_client_manager
+
+
+@router.get(
+    "/tcp-devices",
+    summary="Get real-time TCP connection and data receipt status for all DF sensors",
+)
+async def get_df_tcp_devices_endpoint(
+    _claims: dict[str, Any] = Depends(df_read_perm),
+):
+    """
+    Check whether data is coming or not from remote Direction Finder devices over TCP/IP.
+    Returns connected state, packet counters, last packet timestamp, and any connection errors.
+    """
+    return df_tcp_client_manager.get_device_status()
+
+
+
 
 
 
