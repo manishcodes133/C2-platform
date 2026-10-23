@@ -582,6 +582,7 @@ import { useDFContext } from "../context/DFContext";
 import { systemColor } from "../utils/triangulation";
 import { useTheme } from "../../../context/ThemeContext";
 import api from "../../../api/axios";
+import { apuApi, apuErrorMessage, type ApuTrackStatus } from "../../../api/apu";
 import { Radio, ChevronDown, Filter, Zap } from "lucide-react";
 
 export default function FrequencyTable() {
@@ -670,6 +671,66 @@ export default function FrequencyTable() {
       setJammerLoading(false);
     }
   };
+  const [apuLoading, setApuLoading] = useState(false);
+  const [apuTrack, setApuTrack] = useState<ApuTrackStatus | null>(null);
+  const isTrackingSelected =
+    !!apuTrack?.enabled && apuTrack.target_id === selectedTargetId;
+
+  useEffect(() => {
+    apuApi.trackStatus().then(setApuTrack).catch(() => {});
+  }, []);
+
+  // Point the APU at the selected target's DOA; the backend keeps following
+  // the target's live DOA until tracking is stopped.
+  const handleApuSimulatorClick = async () => {
+    if (isTrackingSelected) {
+      setApuLoading(true);
+      try {
+        setApuTrack(await apuApi.trackStop());
+        setSimulatorMenuOpen(false);
+        window.alert(`APU tracking stopped for ${selectedTargetId}.`);
+      } catch (error) {
+        window.alert(`Failed to stop APU tracking: ${apuErrorMessage(error)}`);
+      } finally {
+        setApuLoading(false);
+      }
+      return;
+    }
+
+    if (selectedTargetId === "ALL") {
+      window.alert("Please select a specific Target ID before opening the APU Simulator.");
+      return;
+    }
+
+    const matchingRecord = rows.find(
+      (row) => row.target_id === selectedTargetId
+    );
+    if (!matchingRecord) {
+      window.alert(`No live reading for ${selectedTargetId}.`);
+      return;
+    }
+
+    setApuLoading(true);
+    try {
+      const status = await apuApi.trackTarget(
+        selectedTargetId,
+        matchingRecord.system_id,
+        isNaN(matchingRecord.doa) ? undefined : matchingRecord.doa
+      );
+      setApuTrack(status);
+      setSimulatorMenuOpen(false);
+      window.alert(
+        status.last_error
+          ? `APU tracking ${selectedTargetId}, but the APU refused the move: ${status.last_error}`
+          : `APU now tracking ${selectedTargetId} (DOA ${matchingRecord.doa.toFixed(0)}°).`
+      );
+    } catch (error) {
+      window.alert(`Failed to start APU tracking: ${apuErrorMessage(error)}`);
+    } finally {
+      setApuLoading(false);
+    }
+  };
+
   const [simulatorMenuOpen, setSimulatorMenuOpen] = useState(false);
   const simulatorButtonRef = useRef<HTMLButtonElement>(null);
   const [simulatorPosition, setSimulatorPosition] = useState({ top: 0, left: 0 });
@@ -1132,10 +1193,8 @@ export default function FrequencyTable() {
               <button
                 type="button"
                 role="menuitem"
-                onClick={() => {
-                  setSimulatorMenuOpen(false);
-                  // Connect your APU Simulator navigation/component here.
-                }}
+                onClick={handleApuSimulatorClick}
+                disabled={apuLoading}
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -1153,7 +1212,11 @@ export default function FrequencyTable() {
                 }}
               >
                 <Radio size={16} />
-                APU Simulator
+                {apuLoading
+                  ? "Sending DOA..."
+                  : isTrackingSelected
+                    ? "Stop APU Tracking"
+                    : "APU Simulator"}
               </button>
 
               <button

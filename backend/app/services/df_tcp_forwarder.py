@@ -622,143 +622,143 @@ class DFTcpForwarder:
 
     
 
-async def _broadcast_and_forward(
-    self,
-    cfg: dict[str, Any],
-    reading: dict[str, Any],
-) -> bool:
-    self._ensure_server_started_background()
+    async def _broadcast_and_forward(
+        self,
+        cfg: dict[str, Any],
+        reading: dict[str, Any],
+    ) -> bool:
+        self._ensure_server_started_background()
 
-    # 1. Filter by configured target ID.
-    configured_target_id = cfg.get("target_id")
-    reading_target_id = reading.get("target_id")
+        # 1. Filter by configured target ID.
+        configured_target_id = cfg.get("target_id")
+        reading_target_id = reading.get("target_id")
 
-    if (
-        configured_target_id is None
-        or reading_target_id is None
-        or str(reading_target_id).strip() != str(configured_target_id).strip()
-    ):
-        logger.debug(
-            "[DF TCP FORWARDER] Dropping reading: target_id=%r, configured=%r",
-            reading_target_id,
-            configured_target_id,
-        )
-        return False
-
-    # Helper: preserve valid values such as 0.
-    def first_not_none(*values: Any) -> Any:
-        return next((value for value in values if value is not None), None)
-
-    # 2. Build the outgoing JSON packet.
-    payload = {
-        "msg_id": str(uuid.uuid4()),
-        "sender_id": cfg["system_id"],
-        "source_name": f"DF_{cfg['system_id']}",
-        "source_type": "DIRECTION_FINDER",
-        "event_type": "df",
-        "target_id": reading_target_id,
-        "freq": first_not_none(reading.get("freq"), reading.get("frequency_mhz")),
-        "power": first_not_none(reading.get("power"), reading.get("power_dbm")),
-        "doa": first_not_none(reading.get("doa"), reading.get("DOA")),
-        "snr": first_not_none(reading.get("snr"), reading.get("snr_db")),
-        "bw": first_not_none(reading.get("bw"), reading.get("bandwidth_khz")),
-        "status": reading.get("status") or "UPDATE",
-        "latitude": first_not_none(reading.get("lat"), reading.get("latitude")),
-        "longitude": first_not_none(reading.get("lon"), reading.get("longitude")),
-        "duration": reading.get("duration"),
-        "doa_avg": reading.get("doa_avg"),
-        "doa_std": reading.get("doa_std"),
-        "peak": reading.get("peak"),
-        "timestamp": reading.get("timestamp")
-        or datetime.now(timezone.utc).isoformat(),
-    }
-
-    line = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
-    sent_any = False
-    remote_error = None
-
-    # 3. Broadcast to connected TCP clients.
-    for conn_id, queue in list(self._clients.items()):
-        try:
-            queue.put_nowait(line)
-            sent_any = True
-        except asyncio.QueueFull:
-            logger.warning(
-                "[DF TCP FORWARDER] Queue full for client %s; packet dropped",
-                conn_id,
-            )
-        except Exception:
-            logger.exception(
-                "[DF TCP FORWARDER] Failed queueing packet for client %s",
-                conn_id,
-            )
-
-    # 4. Forward to the configured remote TCP destination.
-    target_host = cfg.get("host")
-    target_port = int(cfg.get("port") or self.server_port)
-
-    local_hosts = {
-        "127.0.0.1",
-        "0.0.0.0",
-        "localhost",
-        self.server_host,
-    }
-
-    is_local_stream_port = (
-        target_host in local_hosts and target_port == self.server_port
-    )
-
-    if target_host and not is_local_stream_port:
-        def _outbound_send() -> None:
-            with socket.create_connection(
-                (target_host, target_port),
-                timeout=2.0,
-            ) as sock:
-                sock.sendall(line)
-
-        try:
-            await asyncio.to_thread(_outbound_send)
-            sent_any = True
-        except (OSError, TimeoutError) as exc:
-            remote_error = str(exc)
-            logger.error(
-                "[DF TCP FORWARDER] Failed sending target_id=%s to %s:%s: %s",
+        if (
+            configured_target_id is None
+            or reading_target_id is None
+            or str(reading_target_id).strip() != str(configured_target_id).strip()
+        ):
+            logger.debug(
+                "[DF TCP FORWARDER] Dropping reading: target_id=%r, configured=%r",
                 reading_target_id,
-                target_host,
-                target_port,
-                exc,
+                configured_target_id,
             )
-        except Exception as exc:
-            remote_error = str(exc)
-            logger.exception(
-                "[DF TCP FORWARDER] Unexpected outbound error for %s:%s",
-                target_host,
-                target_port,
-            )
+            return False
 
-    # 5. Update statistics and preserve outbound errors.
-    if sent_any:
-        cfg["packets_sent"] = cfg.get("packets_sent", 0) + 1
-        cfg["last_sent_at"] = datetime.now(timezone.utc).isoformat()
-        self._total_stream_packets += 1
+        # Helper: preserve valid values such as 0.
+        def first_not_none(*values: Any) -> Any:
+            return next((value for value in values if value is not None), None)
 
-    if remote_error:
-        cfg["last_error"] = remote_error
-    elif sent_any:
-        cfg["last_error"] = None
+        # 2. Build the outgoing JSON packet.
+        payload = {
+            "msg_id": str(uuid.uuid4()),
+            "sender_id": cfg["system_id"],
+            "source_name": f"DF_{cfg['system_id']}",
+            "source_type": "DIRECTION_FINDER",
+            "event_type": "df",
+            "target_id": reading_target_id,
+            "freq": first_not_none(reading.get("freq"), reading.get("frequency_mhz")),
+            "power": first_not_none(reading.get("power"), reading.get("power_dbm")),
+            "doa": first_not_none(reading.get("doa"), reading.get("DOA")),
+            "snr": first_not_none(reading.get("snr"), reading.get("snr_db")),
+            "bw": first_not_none(reading.get("bw"), reading.get("bandwidth_khz")),
+            "status": reading.get("status") or "UPDATE",
+            "latitude": first_not_none(reading.get("lat"), reading.get("latitude")),
+            "longitude": first_not_none(reading.get("lon"), reading.get("longitude")),
+            "duration": reading.get("duration"),
+            "doa_avg": reading.get("doa_avg"),
+            "doa_std": reading.get("doa_std"),
+            "peak": reading.get("peak"),
+            "timestamp": reading.get("timestamp")
+            or datetime.now(timezone.utc).isoformat(),
+        }
 
-    if sent_any:
-        logger.info(
-            "[DF TCP FORWARDER] Dispatched packet #%d for system=%s "
-            "target_id=%s DOA=%s clients=%d",
-            cfg.get("packets_sent", 0),
-            cfg["system_id"],
-            reading_target_id,
-            payload.get("doa"),
-            len(self._clients),
+        line = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
+        sent_any = False
+        remote_error = None
+
+        # 3. Broadcast to connected TCP clients.
+        for conn_id, queue in list(self._clients.items()):
+            try:
+                queue.put_nowait(line)
+                sent_any = True
+            except asyncio.QueueFull:
+                logger.warning(
+                    "[DF TCP FORWARDER] Queue full for client %s; packet dropped",
+                    conn_id,
+                )
+            except Exception:
+                logger.exception(
+                    "[DF TCP FORWARDER] Failed queueing packet for client %s",
+                    conn_id,
+                )
+
+        # 4. Forward to the configured remote TCP destination.
+        target_host = cfg.get("host")
+        target_port = int(cfg.get("port") or self.server_port)
+
+        local_hosts = {
+            "127.0.0.1",
+            "0.0.0.0",
+            "localhost",
+            self.server_host,
+        }
+
+        is_local_stream_port = (
+            target_host in local_hosts and target_port == self.server_port
         )
 
-    return sent_any
+        if target_host and not is_local_stream_port:
+            def _outbound_send() -> None:
+                with socket.create_connection(
+                    (target_host, target_port),
+                    timeout=2.0,
+                ) as sock:
+                    sock.sendall(line)
+
+            try:
+                await asyncio.to_thread(_outbound_send)
+                sent_any = True
+            except (OSError, TimeoutError) as exc:
+                remote_error = str(exc)
+                logger.error(
+                    "[DF TCP FORWARDER] Failed sending target_id=%s to %s:%s: %s",
+                    reading_target_id,
+                    target_host,
+                    target_port,
+                    exc,
+                )
+            except Exception as exc:
+                remote_error = str(exc)
+                logger.exception(
+                    "[DF TCP FORWARDER] Unexpected outbound error for %s:%s",
+                    target_host,
+                    target_port,
+                )
+
+        # 5. Update statistics and preserve outbound errors.
+        if sent_any:
+            cfg["packets_sent"] = cfg.get("packets_sent", 0) + 1
+            cfg["last_sent_at"] = datetime.now(timezone.utc).isoformat()
+            self._total_stream_packets += 1
+
+        if remote_error:
+            cfg["last_error"] = remote_error
+        elif sent_any:
+            cfg["last_error"] = None
+
+        if sent_any:
+            logger.info(
+                "[DF TCP FORWARDER] Dispatched packet #%d for system=%s "
+                "target_id=%s DOA=%s clients=%d",
+                cfg.get("packets_sent", 0),
+                cfg["system_id"],
+                reading_target_id,
+                payload.get("doa"),
+                len(self._clients),
+            )
+
+        return sent_any
 
 
     async def send_immediate(

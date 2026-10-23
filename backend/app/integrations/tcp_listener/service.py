@@ -1806,6 +1806,12 @@ class TcpListenerService:
         except Exception:
             pass
 
+        try:
+            from app.services.apu.df_tracker import df_apu_tracker
+            df_apu_tracker.on_reading(kafka_message)
+        except Exception:
+            pass
+
         sent = await asyncio.to_thread(send_to_kafka, kafka_message)
         if not sent:
             # Kafka unavailable: process directly so the operator UI still gets the reading.
