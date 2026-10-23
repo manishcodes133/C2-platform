@@ -160,6 +160,9 @@ services:
       - "8189:8189/udp" # WebRTC ICE
       - "127.0.0.1:9997:9997"
       - "8888:8888" # HLS
+    environment:
+      # Dev backend runs on the host (venv), not as the `backend` service; overrides authHTTPAddress from mediamtx.yml.
+      MTX_AUTHHTTPADDRESS: http://host.docker.internal:8000/api/vms/media-authorize
     volumes:
       - ./mediamtx/mediamtx.yml:/mediamtx.yml
 
