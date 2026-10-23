@@ -418,7 +418,7 @@ class TcpListenerService:
         "timestamp": ("timestamp", "ts", "time", "datetime"),
         "duration": ("duration",),
         "doa_avg": ("doa_avg",),
-        "doa_std": ("doa_std",),
+        "doa_std": ("doa_std", "bearing_stddev_deg"),
         "peak": ("peak",),
     }
 
@@ -560,6 +560,15 @@ class TcpListenerService:
             "doa_avg": payload.get("doa_avg"),
             "doa_std": payload.get("doa_std"),
             "peak": payload.get("peak"),
+            "target_id": payload.get("target_id"),
+            "modulation": payload.get("modulation"),
+            "target_type": payload.get("target_type"),
+            "category": payload.get("category"),
+            "country": payload.get("country"),
+            "profile_id": payload.get("profile_id"),
+            "source": payload.get("source"),
+            "sequence": payload.get("sequence"),
+            "schema_version": payload.get("schema_version"),
         }
 
         logger.info("Sending to Kafka: %s", kafka_message)

@@ -25,6 +25,16 @@ export interface RFRecord {
   doa_avg?: number;
   doa_std?: number;
   peak?: number;
+  target_id?: string;
+  modulation?: string;
+  target_type?: string;
+  category?: string;
+  country?: string;
+  profile_id?: string;
+  source?: string;
+  sequence?: number;
+  schema_version?: number;
+  packet_time?: string;
   isStale?: boolean;
   timestamp?: string;
   // Calibration fields
@@ -270,6 +280,8 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
             currentLatest.doa === rec.doa &&
             currentLatest.power === rec.power &&
             currentLatest.status === rec.status &&
+            currentLatest.target_id === rec.target_id &&
+            currentLatest.modulation === rec.modulation &&
             currentLatest.lat === rec.lat &&
             currentLatest.lon === rec.lon
           ) {
@@ -391,10 +403,21 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
             doa_avg,
             doa_std,
             peak,
+            target_id: det.target_id != null ? String(det.target_id) : undefined,
+            modulation: det.modulation != null ? String(det.modulation) : undefined,
+            target_type: det.target_type != null ? String(det.target_type) : undefined,
+            category: det.category != null ? String(det.category) : undefined,
+            country: det.country != null ? String(det.country) : undefined,
+            profile_id: det.profile_id != null ? String(det.profile_id) : undefined,
+            source: det.source != null ? String(det.source) : undefined,
+            sequence: det.sequence != null ? Number(det.sequence) : undefined,
+            schema_version: det.schema_version != null ? Number(det.schema_version) : undefined,
+            packet_time: det.timestamp ? String(det.timestamp) : undefined,
             isStale: false,
             timestamp: new Date().toISOString(),
           };
-          pendingRef.current[rec.system_id] = rec;
+          // Keep one pending packet per station + target so simultaneous targets are not overwritten
+          pendingRef.current[`${rec.system_id}|${rec.target_id ?? ""}`] = rec;
         });
       } catch { /* ignore top-level parse errors */ }
     };

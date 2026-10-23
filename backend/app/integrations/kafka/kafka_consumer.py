@@ -22,6 +22,9 @@ from app.services.df_resolver import df_resolver
 
 
 KAFKA_BOOTSTRAP = "localhost:29092"
+
+# Extra packet fields passed through to the DF table untouched
+_EXTRA_KEYS = ("category", "country", "profile_id", "source", "sequence", "schema_version")
 TOPIC = "tcp_events"
 
 
@@ -181,7 +184,11 @@ def save_to_db(data: dict):
             "duration": data.get("duration"),
             "doa_avg": data.get("doa_avg"),
             "doa_std": data.get("doa_std"),
-            "peak": data.get("peak")
+            "peak": data.get("peak"),
+            "target_id": data.get("target_id"),
+            "modulation": data.get("modulation"),
+            "target_type": data.get("target_type"),
+            **{k: data.get(k) for k in _EXTRA_KEYS},
         }
 
     except Exception as e:
@@ -263,6 +270,10 @@ async def process_df_message(data: dict) -> None:
                     "doa_avg": data.get("doa_avg"),
                     "doa_std": data.get("doa_std"),
                     "peak": data.get("peak"),
+                    "target_id": data.get("target_id"),
+                    "modulation": data.get("modulation"),
+                    "target_type": data.get("target_type"),
+                    **{k: data.get(k) for k in _EXTRA_KEYS},
                 }
                 await manager.broadcast({
                     "type": "df_reading",
