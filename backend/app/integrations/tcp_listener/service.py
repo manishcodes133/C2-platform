@@ -171,6 +171,51 @@ class TcpListenerService:
 
             print("***********")
 
+    async def stream_from(self, host: str, port: int) -> None:
+        """Connect out to a device that serves JSON lines and feed every line into the DF pipeline.
+
+        Runs until cancelled; reconnects with a short backoff when the device is down or drops.
+        """
+        last_system_id = None
+        while True:
+            writer = None
+            try:
+                reader, writer = await asyncio.open_connection(host, port, limit=self.max_line_bytes)
+                logger.info("DF outbound connection established to %s:%s", host, port)
+                conn_id = f"{host}:{port}"
+                while True:
+                    try:
+                        raw = await asyncio.wait_for(reader.readline(), timeout=max(self.idle_timeout_seconds, 30))
+                    except asyncio.TimeoutError:
+                        continue
+                    if not raw:
+                        break
+                    line = raw.decode("utf-8", errors="replace").strip()
+                    if not line:
+                        continue
+                    try:
+                        last_system_id = json.loads(line).get("system_id") or last_system_id
+                    except Exception:
+                        pass
+                    await self._process_message_line(line, conn_id)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("DF outbound connection to %s:%s failed: %s", host, port, exc)
+            finally:
+                if writer is not None:
+                    writer.close()
+                    try:
+                        await writer.wait_closed()
+                    except Exception:
+                        pass
+                if last_system_id:
+                    try:
+                        await self.set_df_status(last_system_id, "INACTIVE")
+                    except Exception:
+                        pass
+            await asyncio.sleep(3)
+
     def get_client_snapshot(self) -> dict[str, Any]:
         return {
             "connected": self._client_writer is not None,
@@ -359,11 +404,107 @@ class TcpListenerService:
     #     await asyncio.to_thread(send_to_kafka, kafka_message)
 
 
+    # Accepted alternative key names -> canonical key used by the DF pipeline.
+    _KEY_ALIASES = {
+        "system_id": ("system_id", "systemId", "sys_id", "sysid", "system", "node_id", "nodeId", "network_node_id",
+                      "device_id", "deviceId", "df_id", "sensor_id", "station_id", "name"),
+        "id": ("id", "signal_id", "signalId", "sequence", "track_id"),
+        "status": ("status", "state"),
+        "freq": ("freq", "frequency", "frequency_mhz", "freq_mhz", "fc", "center_freq"),
+        "bw": ("bw", "bandwidth", "bandwidth_khz"),
+        "power": ("power", "power_dbm", "rssi_dbm", "level", "rssi", "amplitude"),
+        "snr": ("snr", "snr_db"),
+        "doa": ("doa", "DOA", "doa_deg", "doa_azimuth_deg", "azimuth_deg", "bearing", "azimuth", "aoa", "angle"),
+        "timestamp": ("timestamp", "ts", "time", "datetime"),
+        "duration": ("duration",),
+        "doa_avg": ("doa_avg",),
+        "doa_std": ("doa_std",),
+        "peak": ("peak",),
+    }
+
+    @classmethod
+    def _normalize_payload(cls, payload: dict) -> dict:
+        """Unwrap nested envelopes and map alternative key names onto the canonical DF keys."""
+        known = {alias for aliases in cls._KEY_ALIASES.values() for alias in aliases}
+        if not (known & set(payload)):
+            for wrapper in ("data", "payload", "message", "msg", "detection", "result", "body"):
+                inner = payload.get(wrapper)
+                if isinstance(inner, dict):
+                    payload = {**payload, **inner}
+                    break
+        out = dict(payload)
+        for canonical, aliases in cls._KEY_ALIASES.items():
+            if out.get(canonical) is None:
+                for alias in aliases:
+                    if payload.get(alias) is not None:
+                        out[canonical] = payload[alias]
+                        break
+
+        # Unit conversions: pipeline stores freq in MHz and bandwidth in kHz.
+        if out.get("freq") is None:
+            hz = payload.get("frequency_hz", payload.get("freq_hz"))
+            if hz is not None:
+                out["freq"] = float(hz) / 1e6
+        if out.get("bw") is None and payload.get("bandwidth_hz") is not None:
+            out["bw"] = float(payload["bandwidth_hz"]) / 1e3
+        # external_id is an integer column
+        try:
+            out["id"] = int(out["id"]) if out.get("id") is not None else None
+        except (TypeError, ValueError):
+            out["id"] = None
+        # A "detected": false report means the signal is gone.
+        if out.get("status") is None and payload.get("detected") is not None:
+            out["status"] = "UPDATE" if payload["detected"] else "OBSOLETE"
+        return out
+
+    async def _default_system_id(self) -> str | None:
+        """For packets without an id, use the DF profile configured for this port."""
+        cached = getattr(self, "_port_system_id", None)
+        if cached:
+            return cached
+        try:
+            async with AsyncSessionLocal() as db:
+                row = (
+                    await db.execute(
+                        select(DirectionFinderProfile.network_node_id, Asset.name)
+                        .join(Asset, Asset.id == DirectionFinderProfile.asset_id)
+                        .where(DirectionFinderProfile.port == self.port)
+                        .limit(1)
+                    )
+                ).first()
+            if row:
+                self._port_system_id = row[0] or row[1]
+                return self._port_system_id
+        except Exception as exc:
+            logger.warning("Could not map port %s to a DF profile: %s", self.port, exc)
+        return None
+
     async def _process_message_line(self, line: str, conn_id: str):
         try:
-            payload = json.loads(line)
+            parsed = json.loads(line)
+        except Exception as e:
+            logger.error("JSON error in TCP frame: %s", e)
+            return
+        items = parsed if isinstance(parsed, list) else [parsed]
+        for item in items:
+            if isinstance(item, dict):
+                await self._process_payload(item, line, conn_id)
+            else:
+                logger.warning("Ignoring non-object TCP frame from %s: %r", conn_id, item)
+
+    async def _process_payload(self, payload: dict, line: str, conn_id: str):
+        try:
+            payload = self._normalize_payload(payload)
             freq = payload.get("freq")
             raw_system_id = payload.get("system_id")
+            if raw_system_id is not None:
+                raw_system_id = str(raw_system_id)
+            else:
+                raw_system_id = await self._default_system_id()
+
+            if raw_system_id is None and freq is None:
+                logger.warning("TCP frame from %s has no system_id/freq, dropped. Raw: %s", conn_id, line[:300])
+                return
 
             # Check if resolve_df_asset_identity_async is mocked in test context
             if hasattr(resolve_df_asset_identity_async, "return_value") or hasattr(resolve_df_asset_identity_async, "_mock_return_value"):
@@ -424,7 +565,11 @@ class TcpListenerService:
         logger.info("Sending to Kafka: %s", kafka_message)
         print("[TCP LISTENER] Sending to Kafka:", kafka_message)
 
-        await asyncio.to_thread(send_to_kafka, kafka_message)
+        sent = await asyncio.to_thread(send_to_kafka, kafka_message)
+        if not sent:
+            # Kafka unavailable: process directly so the operator UI still gets the reading.
+            from app.integrations.kafka.kafka_consumer import process_df_message
+            await process_df_message(kafka_message)
 
     def get_health_snapshot(self) -> dict[str, Any]:
         return {

@@ -213,13 +213,29 @@ async def kafka_listener():
         return
 
     print("[KAFKA] Consumer started...")
-    loop = asyncio.get_running_loop()
 
     try:
         async for msg in consumer:
             data = msg.value
             print("[KAFKA] Data:", data)
+            await process_df_message(data)
 
+    except Exception as e:
+        print(f"[KAFKA] Consumer error: {e}")
+    finally:
+        try:
+            await consumer.stop()
+        except Exception:
+            pass
+        print("[KAFKA] Consumer stopped")
+
+
+async def process_df_message(data: dict) -> None:
+    """Persist a DF reading and push it to the operator UI. Used by the Kafka consumer and,
+    when Kafka is unavailable, directly by the TCP listener."""
+    loop = asyncio.get_running_loop()
+    try:
+        if True:
             result = await loop.run_in_executor(None, save_to_db, data)
 
             if result:
@@ -268,13 +284,7 @@ async def kafka_listener():
                     create_triangulation_alert(triangulation_result)
 
     except Exception as e:
-        print(f"[KAFKA] Consumer error: {e}")
-    finally:
-        try:
-            await consumer.stop()
-        except Exception:
-            pass
-        print("[KAFKA] Consumer stopped")
+        print(f"[DF] Failed to process reading: {e}")
 
 
 
