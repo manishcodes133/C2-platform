@@ -225,6 +225,11 @@ class DfTcpClientManager:
                         st["last_error"] = f"Invalid JSON: {exc}"
                         continue
 
+                    station_id=payload.get("station_id")
+                    own_ids={i for i in (network_node_id,name)if i}
+                    if station_id and own_ids and station_id not in own_ids:
+                        continue
+
                     # Ensure system_id is present so df_resolver and DFContext can route it
                     if not payload.get("system_id"):
                         payload["system_id"] = network_node_id or name
