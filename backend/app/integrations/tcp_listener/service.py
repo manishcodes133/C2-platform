@@ -1800,6 +1800,12 @@ class TcpListenerService:
         logger.info("Sending to Kafka: %s", kafka_message)
         print("[TCP LISTENER] Sending to Kafka:", kafka_message)
 
+        try:
+            from app.services.df_tcp_forwarder import df_tcp_forwarder
+            df_tcp_forwarder.forward_reading(kafka_message)
+        except Exception:
+            pass
+
         sent = await asyncio.to_thread(send_to_kafka, kafka_message)
         if not sent:
             # Kafka unavailable: process directly so the operator UI still gets the reading.

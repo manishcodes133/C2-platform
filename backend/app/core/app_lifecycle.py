@@ -174,6 +174,16 @@ async def initialize_runtime_services(app: FastAPI) -> None:
         df_tcp_client_manager.stop,
     )
 
+    # ── Start DF TCP Forwarder Stream Server (port 9300 for Hercules / clients) ──
+    from app.services.df_tcp_forwarder import df_tcp_forwarder
+    app.state.df_tcp_forwarder = df_tcp_forwarder
+    await register(
+        'df_tcp_forwarder',
+        ('direction_finder',),
+        lambda: df_tcp_forwarder.start_server(settings.TCP_LISTENER_HOST, settings.TCP_LISTENER_PORT),
+        df_tcp_forwarder.stop_server,
+    )
+
     # Start PIDS multi-TCP runtimes
     try:
         await register('pids', ('pids',), start_pids_runtime, stop_pids_runtime)
@@ -187,6 +197,8 @@ async def shutdown_runtime_services(app: FastAPI) -> None:
         await service.stop()
     await _stop_state_service(app, "df_tcp_client_manager")
     await _stop_state_service(app, "df_stream_server")
+    if hasattr(app.state, "df_tcp_forwarder"):
+        await app.state.df_tcp_forwarder.stop_server()
     await _stop_state_service(app, "crfs_ingest_service")
     await _stop_state_service(app, "sms_stream_worker_service")
     await stop_pids_runtime()
