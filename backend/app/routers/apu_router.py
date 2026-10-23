@@ -35,6 +35,7 @@ class HomeRequest(BaseModel):
 class GotoRequest(BaseModel):
     angle: float
     dps: float | None = Field(default=None, gt=0)
+    # target_id = str
 
 
 class MoveByRequest(BaseModel):

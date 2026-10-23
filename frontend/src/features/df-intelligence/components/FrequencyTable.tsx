@@ -575,11 +575,14 @@
 //   );
 // }
 
+
 import React, { useMemo, useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useDFContext } from "../context/DFContext";
 import { systemColor } from "../utils/triangulation";
 import { useTheme } from "../../../context/ThemeContext";
+import api from "../../../api/axios";
+import { Radio, ChevronDown, Filter, Zap } from "lucide-react";
 
 export default function FrequencyTable() {
   const { frequencyFilteredRecords, systemIds, selectedSystems } = useDFContext();
@@ -618,6 +621,58 @@ export default function FrequencyTable() {
     ALL_COLUMNS.reduce((acc, col) => ({ ...acc, [col.id]: true }), {})
   );
   const [showFilter, setShowFilter] = useState(false);
+  const [selectedTargetId, setSelectedTargetId] = useState("ALL");
+  const [jammerLoading, setJammerLoading] = useState(false);
+
+  // Enable TCP forwarding for the selected target when Jammer Simulator is clicked.
+  const handleJammerSimulatorClick = async () => {
+    if (selectedTargetId === "ALL") {
+      window.alert("Please select a specific Target ID before opening the Jammer Simulator.");
+      return;
+    }
+
+    const matchingRecord = rows.find(
+      (row) => row.target_id === selectedTargetId
+    );
+    const systemId =
+      matchingRecord?.system_id ||
+      selectedSystems[0] ||
+      systemIds[0];
+
+    if (!systemId) {
+      window.alert("No DF system is available for the selected target.");
+      return;
+    }
+
+    setJammerLoading(true);
+    try {
+      const response = await api.post(
+        "http://localhost:8000/direction-finders/tcp-forwarder/toggle",
+        {
+          system_id: systemId,
+          enabled: true,
+          target_id: selectedTargetId,
+        }
+      );
+
+      setSimulatorMenuOpen(false);
+      window.alert(
+        `Jammer TCP forwarding enabled for ${selectedTargetId}.`
+      );
+    } catch (error: any) {
+      const detail =
+        error?.response?.data?.detail ||
+        error?.response?.data?.message ||
+        error?.message ||
+        "Unknown error";
+      window.alert(`Failed to enable Jammer TCP forwarding: ${detail}`);
+    } finally {
+      setJammerLoading(false);
+    }
+  };
+  const [simulatorMenuOpen, setSimulatorMenuOpen] = useState(false);
+  const simulatorButtonRef = useRef<HTMLButtonElement>(null);
+  const [simulatorPosition, setSimulatorPosition] = useState({ top: 0, left: 0 });
 
   // 🎨 THEME COLORS
   const colors = useMemo(() => ({
@@ -658,6 +713,74 @@ export default function FrequencyTable() {
           (a.target_id ?? "").localeCompare(b.target_id ?? "")
       );
   }, [frequencyFilteredRecords, nowTick]);
+
+  const targetOptions = useMemo(
+    () =>
+      [...new Set(rows.map((row) => row.target_id).filter(
+        (targetId): targetId is string => Boolean(targetId)
+      ))].sort((a, b) => a.localeCompare(b)),
+    [rows]
+  );
+
+  const displayedRows = useMemo(
+    () =>
+      selectedTargetId === "ALL"
+        ? rows
+        : rows.filter((row) => row.target_id === selectedTargetId),
+    [rows, selectedTargetId]
+  );
+
+  // Keep the simulator menu inside the viewport and align it with its button.
+  const updateSimulatorPosition = () => {
+    if (!simulatorButtonRef.current) return;
+
+    const rect = simulatorButtonRef.current.getBoundingClientRect();
+    const menuWidth = 205;
+    const menuHeight = 150;
+    const gap = 6;
+    const viewportPadding = 8;
+
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    const openUp = spaceBelow < menuHeight + gap && spaceAbove > spaceBelow;
+
+    const left = Math.max(
+      viewportPadding,
+      Math.min(
+        rect.right - menuWidth,
+        window.innerWidth - menuWidth - viewportPadding
+      )
+    );
+
+    const top = openUp
+      ? Math.max(viewportPadding, rect.top - menuHeight - gap)
+      : Math.min(
+          rect.bottom + gap,
+          window.innerHeight - menuHeight - viewportPadding
+        );
+
+    setSimulatorPosition({ top, left });
+  };
+
+  const openSimulatorMenu = () => {
+    if (!simulatorMenuOpen) {
+      updateSimulatorPosition();
+    }
+    setSimulatorMenuOpen((previous) => !previous);
+  };
+
+  useEffect(() => {
+    if (!simulatorMenuOpen) return;
+
+    updateSimulatorPosition();
+    window.addEventListener("resize", updateSimulatorPosition);
+    window.addEventListener("scroll", updateSimulatorPosition, true);
+
+    return () => {
+      window.removeEventListener("resize", updateSimulatorPosition);
+      window.removeEventListener("scroll", updateSimulatorPosition, true);
+    };
+  }, [simulatorMenuOpen]);
 
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -799,61 +922,268 @@ export default function FrequencyTable() {
           FREQUENCY INTERCEPT LOG
         </span>
 
-        <span
+        
+
+        <div
           style={{
             marginLeft: "auto",
-            fontSize: 11,
-            fontFamily: "'Inter', system-ui, sans-serif",
-            color: colors.muted,
-            fontWeight: 500,
             display: "flex",
             alignItems: "center",
-            gap: 12,
+            gap: 8,
+            minWidth: 0,
           }}
         >
-          <span>
-            {rows.length} TARGET{rows.length !== 1 ? "S" : ""} · {activeCount} SYSTEM
+          <span
+            style={{
+              fontSize: 11,
+              fontFamily: "'Inter', system-ui, sans-serif",
+              color: colors.muted,
+              fontWeight: 500,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {displayedRows.length} TARGET{displayedRows.length !== 1 ? "S" : ""} · {activeCount} SYSTEM
             {activeCount !== 1 ? "S" : ""}
           </span>
-          <div style={{ position: "relative" }}>
+
+          {/* TARGET ID FILTER */}
+          <select
+            aria-label="Filter records by target ID"
+            value={selectedTargetId}
+            onChange={(e) => setSelectedTargetId(e.target.value)}
+            style={{
+              height: 29,
+              maxWidth: 150,
+              minWidth: 110,
+              padding: "4px 8px",
+              borderRadius: 6,
+              border: `1px solid ${
+                selectedTargetId !== "ALL" ? colors.primary : colors.border
+              }`,
+              background: colors.bg,
+              color: colors.text,
+              fontSize: 10,
+              fontWeight: 600,
+              outline: "none",
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            <option value="ALL">All Targets</option>
+            {targetOptions.map((targetId) => (
+              <option key={targetId} value={targetId}>
+                {targetId}
+              </option>
+            ))}
+          </select>
+
+          {/* SIMULATORS BUTTON */}
+          <button
+            ref={simulatorButtonRef}
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={simulatorMenuOpen}
+            onClick={openSimulatorMenu}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 5,
+              padding: "4px 10px",
+              borderRadius: 6,
+              cursor: "pointer",
+              fontSize: 10,
+              whiteSpace: "nowrap",
+              border: `1px solid ${
+                simulatorMenuOpen ? colors.primary : colors.border
+              }`,
+              background: simulatorMenuOpen
+                ? `${colors.primary}18`
+                : "transparent",
+              color: colors.primary,
+            }}
+          >
+            <Radio size={13} />
+            Simulators
+            <ChevronDown size={12} />
+          </button>
+
+          {/* COLUMN FILTER BUTTON */}
+          <button
+            ref={buttonRef}
+            type="button"
+            aria-expanded={showFilter}
+            onClick={() => setShowFilter((previous) => !previous)}
+            style={{
+              background: showFilter
+                ? (theme.mode === "light" ? `${colors.primary}15` : "rgba(0, 229, 255, 0.15)")
+                : "transparent",
+              border: `1px solid ${
+                showFilter
+                  ? (theme.mode === "light" ? colors.primary : "#00e5ff")
+                  : colors.border
+              }`,
+              color: theme.mode === "light" ? colors.primary : "#00e5ff",
+              padding: "4px 10px",
+              borderRadius: 6,
+              cursor: "pointer",
+              fontSize: 10,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <Filter size={12} />
+            Filter
+            <ChevronDown size={12} />
+          </button>
+        </div>
+      </div>
+
+      {/* COLUMN FILTER DROPDOWN */}
+      {showFilter &&
+        createPortal(
+          <div ref={dropdownRef} style={popoverStyle}>
+            {ALL_COLUMNS.map((col) => (
+              <label
+                key={col.id}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  fontSize: 11,
+                  color: colors.text,
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={visibleCols[col.id]}
+                  onChange={(e) =>
+                    setVisibleCols((previous) => ({
+                      ...previous,
+                      [col.id]: e.target.checked,
+                    }))
+                  }
+                />
+                {col.label}
+              </label>
+            ))}
+          </div>,
+          document.body
+        )}
+
+      {/* SIMULATOR MENU */}
+      {simulatorMenuOpen &&
+        createPortal(
+          <>
             <button
-              ref={buttonRef}
-              onClick={() => setShowFilter((p) => !p)}
+              type="button"
+              aria-label="Close simulator menu"
+              onClick={() => setSimulatorMenuOpen(false)}
               style={{
-                background: showFilter ? (theme.mode === "light" ? `${colors.primary}15` : "rgba(0, 229, 255, 0.15)") : "transparent",
-                border: `1px solid ${showFilter ? (theme.mode === "light" ? colors.primary : "#00e5ff") : colors.border}`,
-                color: theme.mode === "light" ? colors.primary : "#00e5ff",
-                padding: "4px 10px",
-                borderRadius: 6,
-                cursor: "pointer",
-                fontSize: 10,
+                position: "fixed",
+                inset: 0,
+                zIndex: 9998,
+                border: 0,
+                padding: 0,
+                background: "transparent",
+              }}
+            />
+
+            <div
+              role="menu"
+              aria-label="Simulator options"
+              style={{
+                position: "fixed",
+                top: simulatorPosition.top,
+                left: simulatorPosition.left,
+                width: 205,
+                maxWidth: "calc(100vw - 16px)",
+                maxHeight: "calc(100vh - 16px)",
+                overflowY: "auto",
+                boxSizing: "border-box",
+                padding: 8,
                 display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 6
+                flexDirection: "column",
+                gap: 8,
+                border: `1px solid ${colors.border}`,
+                borderRadius: 10,
+                background: isDark ? "#0b1728" : "#ffffff",
+                boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
+                zIndex: 9999,
               }}
             >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
-              Filter {showFilter ? '⥣' : '⥣'}
-            </button>
-            {showFilter && createPortal(
-              <div ref={dropdownRef} style={popoverStyle}>
-                {ALL_COLUMNS.map(col => (
-                  <label key={col.id} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: colors.text, cursor: "pointer" }}>
-                    <input
-                      type="checkbox"
-                      checked={visibleCols[col.id]}
-                      onChange={(e) => setVisibleCols(p => ({ ...p, [col.id]: e.target.checked }))}
-                    />
-                    {col.label}
-                  </label>
-                ))}
-              </div>,
-              document.body
-            )}
-          </div>
-        </span>
-      </div>
+              <div
+                style={{
+                  padding: "4px 5px 8px",
+                  color: colors.muted,
+                  fontSize: 10,
+                  fontWeight: 800,
+                  letterSpacing: "1px",
+                  borderBottom: `1px solid ${colors.border}`,
+                }}
+              >
+                SELECT SIMULATOR
+              </div>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setSimulatorMenuOpen(false);
+                  // Connect your APU Simulator navigation/component here.
+                }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 9,
+                  width: "100%",
+                  padding: 10,
+                  borderRadius: 7,
+                  border: "1px solid rgba(17,193,202,0.4)",
+                  background: "rgba(17,193,202,0.10)",
+                  color: isDark ? "#67e8f9" : "#087f8c",
+                  textAlign: "left",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <Radio size={16} />
+                APU Simulator
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={handleJammerSimulatorClick}
+                disabled={jammerLoading}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 9,
+                  width: "100%",
+                  padding: 10,
+                  borderRadius: 7,
+                  border: "1px solid rgba(168,85,247,0.4)",
+                  background: "rgba(168,85,247,0.10)",
+                  color: isDark ? "#d8b4fe" : "#7e22ce",
+                  textAlign: "left",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <Zap size={16} />
+                {jammerLoading ? "Enabling TCP..." : "Jammer Simulator"}
+              </button>
+            </div>
+          </>,
+          document.body
+        )}
 
       {/* TABLE */}
       <div
@@ -881,7 +1211,7 @@ export default function FrequencyTable() {
           </thead>
 
           <tbody>
-            {rows.length === 0 && (
+            {displayedRows.length === 0 && (
               <tr>
                 <td
                   colSpan={Object.values(visibleCols).filter(Boolean).length}
@@ -897,7 +1227,7 @@ export default function FrequencyTable() {
               </tr>
             )}
 
-            {rows.map((r, i) => {
+            {displayedRows.map((r, i) => {
               const color = systemColor(r.system_id, systemIds);
 
               return (

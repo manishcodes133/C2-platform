@@ -7,6 +7,7 @@ Raw DF Measurements history.
 
 from __future__ import annotations
 
+from dataclasses import Field
 from datetime import datetime, timezone
 import math
 from typing import Any
@@ -2248,6 +2249,10 @@ class DFTcpForwarderToggleRequest(BaseModel):
     enabled: bool
     target_host: str | None = None
     target_port: int | None = None
+    target_id: str = Field(
+        ...,
+        description="Only forward readings matching this target ID",
+    )
 
 
 class DFTcpForwarderSendNowRequest(BaseModel):
@@ -2280,6 +2285,7 @@ async def toggle_df_tcp_forwarder(
         enabled=payload.enabled,
         host=payload.target_host,
         port=payload.target_port,
+        target_id=payload.target_id,
     )
 
 
