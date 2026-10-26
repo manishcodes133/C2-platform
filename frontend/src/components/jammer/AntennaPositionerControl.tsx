@@ -967,6 +967,7 @@ import React, {
   useMemo,
 } from "react";
 import toast from "react-hot-toast";
+import Apu3DViewer from "./Apu3DViewer";
 import { useJammerTheme } from "../../context/JammerThemeContext";
 import {
   Radio,
@@ -984,7 +985,7 @@ import {
   apuApi,
   apuErrorMessage,
   type ApuStatus,
-} from "../../api/apu";
+} from "../../api/apuApi";
 import {
   getAssets,
   type AssetRecord,
@@ -2727,335 +2728,334 @@ export default function AntennaPositionerControl({
         )}
 
         {/* INTERACTIVE DIAL */}
-        {showDial && (
-          <div className="apu-panel apu-dial-layout">
-            <div className="apu-dial-wrap">
-              <svg
-                ref={svgRef}
-                className="apu-dial"
-                width={dialSize}
-                height={dialSize}
-                viewBox={`0 0 ${dialSize} ${dialSize}`}
-                role="img"
-                aria-label="Interactive antenna azimuth dial. Drag to select a Go-To target."
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onPointerCancel={handlePointerUp}
-              >
-                <defs>
-                  <radialGradient
-                    id="apuDialBg"
-                    cx="40%"
-                    cy="35%"
-                    r="75%"
-                  >
-                    <stop
-                      offset="0%"
-                      stopColor={t.panelElevated}
-                    />
-                    <stop
-                      offset="75%"
-                      stopColor={t.surface}
-                    />
-                    <stop
-                      offset="100%"
-                      stopColor={t.bg}
-                    />
-                  </radialGradient>
+     
+{showDial && (
+  <div className="apu-panel apu-dial-layout">
+    {/* LEFT: EXISTING AZIMUTH DIAL */}
+    <div className="apu-dial-wrap">
+      <svg
+        ref={svgRef}
+        className="apu-dial"
+        width={dialSize}
+        height={dialSize}
+        viewBox={`0 0 ${dialSize} ${dialSize}`}
+        role="img"
+        aria-label="Interactive antenna azimuth dial. Drag to select a Go-To target."
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+      >
+        <defs>
+          <radialGradient
+            id="apuDialBg"
+            cx="40%"
+            cy="35%"
+            r="75%"
+          >
+            <stop offset="0%" stopColor={t.panelElevated} />
+            <stop offset="75%" stopColor={t.surface} />
+            <stop offset="100%" stopColor={t.bg} />
+          </radialGradient>
 
-                  <radialGradient
-                    id="apuHubBg"
-                    cx="35%"
-                    cy="30%"
-                    r="75%"
-                  >
-                    <stop
-                      offset="0%"
-                      stopColor={t.surface}
-                    />
-                    <stop
-                      offset="100%"
-                      stopColor={t.panelElevated}
-                    />
-                  </radialGradient>
+          <radialGradient
+            id="apuHubBg"
+            cx="35%"
+            cy="30%"
+            r="75%"
+          >
+            <stop offset="0%" stopColor={t.surface} />
+            <stop offset="100%" stopColor={t.panelElevated} />
+          </radialGradient>
 
-                  <linearGradient
-                    id="apuNeedle"
-                    x1="0%"
-                    y1="0%"
-                    x2="100%"
-                    y2="100%"
-                  >
-                    <stop
-                      offset="0%"
-                      stopColor={t.accent}
-                      stopOpacity=".55"
-                    />
-                    <stop
-                      offset="100%"
-                      stopColor={t.accent}
-                    />
-                  </linearGradient>
-                </defs>
+          <linearGradient
+            id="apuNeedle"
+            x1="0%"
+            y1="0%"
+            x2="100%"
+            y2="100%"
+          >
+            <stop
+              offset="0%"
+              stopColor={t.accent}
+              stopOpacity=".55"
+            />
+            <stop offset="100%" stopColor={t.accent} />
+          </linearGradient>
+        </defs>
 
-                <circle
-                  cx={cx}
-                  cy={cy}
-                  r={rOuter + 8}
-                  fill="url(#apuDialBg)"
-                  stroke={`${t.accent}55`}
-                  strokeWidth="1.5"
-                />
+        <circle
+          cx={cx}
+          cy={cy}
+          r={rOuter + 8}
+          fill="url(#apuDialBg)"
+          stroke={`${t.accent}55`}
+          strokeWidth="1.5"
+        />
 
-                <circle
-                  cx={cx}
-                  cy={cy}
-                  r={rOuter + 3}
-                  fill="none"
-                  stroke={`${t.accent}30`}
-                />
+        <circle
+          cx={cx}
+          cy={cy}
+          r={rOuter + 3}
+          fill="none"
+          stroke={`${t.accent}30`}
+        />
 
-                <circle
-                  cx={cx}
-                  cy={cy}
-                  r={rInner}
-                  fill="none"
-                  stroke={`${t.accent}35`}
-                  strokeDasharray="3 4"
-                />
+        <circle
+          cx={cx}
+          cy={cy}
+          r={rInner}
+          fill="none"
+          stroke={`${t.accent}35`}
+          strokeDasharray="3 4"
+        />
 
-                {tickMarks.map((tick) => (
-                  <React.Fragment key={tick.d}>
-                    <line
-                      x1={tick.x1}
-                      y1={tick.y1}
-                      x2={tick.x2}
-                      y2={tick.y2}
-                      stroke={
-                        tick.major
-                          ? t.accent
-                          : `${t.muted}80`
-                      }
-                      strokeWidth={tick.major ? 1.5 : 0.8}
-                    />
+        {tickMarks.map((tick) => (
+          <React.Fragment key={tick.d}>
+            <line
+              x1={tick.x1}
+              y1={tick.y1}
+              x2={tick.x2}
+              y2={tick.y2}
+              stroke={
+                tick.major
+                  ? t.accent
+                  : `${t.muted}80`
+              }
+              strokeWidth={tick.major ? 1.5 : 0.8}
+            />
 
-                    {tick.label &&
-                      tick.labelX !== undefined &&
-                      tick.labelY !== undefined && (
-                        <text
-                          x={tick.labelX}
-                          y={tick.labelY}
-                          fill={t.muted}
-                          fontSize={compact ? 7 : 8}
-                          fontFamily="monospace"
-                          fontWeight="700"
-                          textAnchor="middle"
-                          dominantBaseline="central"
-                        >
-                          {tick.label}
-                        </text>
-                      )}
-                  </React.Fragment>
-                ))}
-
+            {tick.label &&
+              tick.labelX !== undefined &&
+              tick.labelY !== undefined && (
                 <text
-                  x={cx}
-                  y={cy - rOuter + 13}
-                  fill={t.red}
-                  fontSize="11"
-                  fontWeight="900"
-                  textAnchor="middle"
-                >
-                  N
-                </text>
-
-                <text
-                  x={cx + rOuter - 8}
-                  y={cy + 3}
-                  fill={t.orange}
-                  fontSize="10"
-                  fontWeight="900"
-                  textAnchor="middle"
-                >
-                  E
-                </text>
-
-                <text
-                  x={cx}
-                  y={cy + rOuter - 5}
-                  fill={t.accent}
-                  fontSize="10"
-                  fontWeight="900"
-                  textAnchor="middle"
-                >
-                  S
-                </text>
-
-                <text
-                  x={cx - rOuter + 8}
-                  y={cy + 3}
-                  fill={t.accent}
-                  fontSize="10"
-                  fontWeight="900"
-                  textAnchor="middle"
-                >
-                  W
-                </text>
-
-                {heading !== null && (
-                  <g
-                    transform={`rotate(${heading}, ${cx}, ${cy})`}
-                  >
-                    <circle
-                      cx={cx}
-                      cy={cy - rInner}
-                      r="5"
-                      fill={t.orange}
-                      stroke={t.surface}
-                      strokeWidth="1"
-                    />
-                  </g>
-                )}
-
-                {Number.isFinite(pendingAng) && (
-                  <line
-                    x1={
-                      cx +
-                      (rHub + 7) * Math.cos(pendingRad)
-                    }
-                    y1={
-                      cy +
-                      (rHub + 7) * Math.sin(pendingRad)
-                    }
-                    x2={
-                      cx +
-                      (rInner - 4) * Math.cos(pendingRad)
-                    }
-                    y2={
-                      cy +
-                      (rInner - 4) * Math.sin(pendingRad)
-                    }
-                    stroke={t.accent}
-                    strokeWidth="2"
-                    strokeDasharray="3 3"
-                    pointerEvents="none"
-                  />
-                )}
-
-                <g opacity={angle === null ? 0.25 : 1}>
-                  <line
-                    x1={needleBaseX}
-                    y1={needleBaseY}
-                    x2={needleTipX}
-                    y2={needleTipY}
-                    stroke="url(#apuNeedle)"
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                  />
-
-                  <circle
-                    cx={needleTipX}
-                    cy={needleTipY}
-                    r="3.5"
-                    fill={t.accent}
-                  />
-                </g>
-
-                <circle
-                  cx={cx}
-                  cy={cy}
-                  r={rHub}
-                  fill="url(#apuHubBg)"
-                  stroke={`${t.accent}80`}
-                  strokeWidth="1.5"
-                />
-
-                <text
-                  x={cx}
-                  y={cy - 3}
-                  fill={t.text}
-                  fontSize={compact ? 12 : 15}
+                  x={tick.labelX}
+                  y={tick.labelY}
+                  fill={t.muted}
+                  fontSize={compact ? 7 : 8}
                   fontFamily="monospace"
-                  fontWeight="900"
+                  fontWeight="700"
                   textAnchor="middle"
                   dominantBaseline="central"
                 >
-                  {angle !== null
-                    ? fmtSigned(angle)
-                    : "--.-°"}
+                  {tick.label}
                 </text>
+              )}
+          </React.Fragment>
+        ))}
 
-                <text
-                  x={cx}
-                  y={cy + 13}
-                  fill={stateColor}
-                  fontSize="7"
-                  fontFamily="monospace"
-                  fontWeight="800"
-                  textAnchor="middle"
-                >
-                  {stateLabel}
-                </text>
-              </svg>
-            </div>
+        <text
+          x={cx}
+          y={cy - rOuter + 13}
+          fill={t.red}
+          fontSize="11"
+          fontWeight="900"
+          textAnchor="middle"
+        >
+          N
+        </text>
 
-            <div className="apu-dial-side">
-              <div className="apu-section-title">
-                <Compass size={13} />
-                LIVE ORIENTATION
-              </div>
+        <text
+          x={cx + rOuter - 8}
+          y={cy + 3}
+          fill={t.orange}
+          fontSize="10"
+          fontWeight="900"
+          textAnchor="middle"
+        >
+          E
+        </text>
 
-              <div className="apu-metric">
-                <div className="apu-metric-label">
-                  Current Angle
-                </div>
+        <text
+          x={cx}
+          y={cy + rOuter - 5}
+          fill={t.accent}
+          fontSize="10"
+          fontWeight="900"
+          textAnchor="middle"
+        >
+          S
+        </text>
 
-                <div
-                  className="apu-metric-value"
-                  style={{ color: t.accent }}
-                >
-                  {angle !== null
-                    ? fmtSigned(angle, 2)
-                    : "--"}
-                </div>
-              </div>
+        <text
+          x={cx - rOuter + 8}
+          y={cy + 3}
+          fill={t.accent}
+          fontSize="10"
+          fontWeight="900"
+          textAnchor="middle"
+        >
+          W
+        </text>
 
-              <div className="apu-metric">
-                <div className="apu-metric-label">
-                  Selected Target
-                </div>
+        {heading !== null && (
+          <g transform={`rotate(${heading}, ${cx}, ${cy})`}>
+            <circle
+              cx={cx}
+              cy={cy - rInner}
+              r="5"
+              fill={t.orange}
+              stroke={t.surface}
+              strokeWidth="1"
+            />
+          </g>
+        )}
 
-                <div className="apu-metric-value">
-                  {fmtSigned(pendingAng)}
-                </div>
-              </div>
+        {Number.isFinite(pendingAng) && (
+          <line
+            x1={cx + (rHub + 7) * Math.cos(pendingRad)}
+            y1={cy + (rHub + 7) * Math.sin(pendingRad)}
+            x2={cx + (rInner - 4) * Math.cos(pendingRad)}
+            y2={cy + (rInner - 4) * Math.sin(pendingRad)}
+            stroke={t.accent}
+            strokeWidth="2"
+            strokeDasharray="3 3"
+            pointerEvents="none"
+          />
+        )}
 
-              <div className="apu-metric">
-                <div className="apu-metric-label">
-                  Compass Heading
-                </div>
+        <g opacity={angle === null ? 0.25 : 1}>
+          <line
+            x1={needleBaseX}
+            y1={needleBaseY}
+            x2={needleTipX}
+            y2={needleTipY}
+            stroke="url(#apuNeedle)"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
 
-                <div className="apu-metric-value">
-                  {heading !== null
-                    ? `${heading.toFixed(1)}°`
-                    : "--"}
-                </div>
+          <circle
+            cx={needleTipX}
+            cy={needleTipY}
+            r="3.5"
+            fill={t.accent}
+          />
+        </g>
 
-                {heading !== null && (
-                  <div className="apu-metric-hint">
-                    {getCardinalDirection(heading)}
-                  </div>
-                )}
-              </div>
+        <circle
+          cx={cx}
+          cy={cy}
+          r={rHub}
+          fill="url(#apuHubBg)"
+          stroke={`${t.accent}80`}
+          strokeWidth="1.5"
+        />
 
-              <div className="apu-endpoint">
-                Drag the dial to select a target. Press Go To
-                to send the movement command.
-              </div>
-            </div>
+        <text
+          x={cx}
+          y={cy - 3}
+          fill={t.text}
+          fontSize={compact ? 12 : 15}
+          fontFamily="monospace"
+          fontWeight="900"
+          textAnchor="middle"
+          dominantBaseline="central"
+        >
+          {angle !== null ? fmtSigned(angle) : "--.-°"}
+        </text>
+
+        <text
+          x={cx}
+          y={cy + 13}
+          fill={stateColor}
+          fontSize="7"
+          fontFamily="monospace"
+          fontWeight="800"
+          textAnchor="middle"
+        >
+          {stateLabel}
+        </text>
+      </svg>
+    </div>
+
+    {/* RIGHT: LIVE METRICS */}
+    <div className="apu-dial-side">
+      <div className="apu-section-title">
+        <Compass size={13} />
+        LIVE ORIENTATION
+      </div>
+
+      <div className="apu-metric">
+        <div className="apu-metric-label">Current Angle</div>
+        <div
+          className="apu-metric-value"
+          style={{ color: t.accent }}
+        >
+          {angle !== null ? fmtSigned(angle, 2) : "--"}
+        </div>
+      </div>
+
+      <div className="apu-metric">
+        <div className="apu-metric-label">Selected Target</div>
+        <div className="apu-metric-value">
+          {fmtSigned(pendingAng)}
+        </div>
+      </div>
+
+      <div className="apu-metric">
+        <div className="apu-metric-label">Compass Heading</div>
+        <div className="apu-metric-value">
+          {heading !== null ? `${heading.toFixed(1)}°` : "--"}
+        </div>
+
+        {heading !== null && (
+          <div className="apu-metric-hint">
+            {getCardinalDirection(heading)}
           </div>
         )}
+      </div>
+
+      <div className="apu-endpoint">
+        Drag the dial to select a target. Press Go To
+        to send the movement command.
+      </div>
+    </div>
+
+    {/* 3D MODEL: ADDED WITHOUT REPLACING THE EXISTING DIAL */}
+    <div
+      className="apu-3d-panel"
+      style={{
+        minWidth: 0,
+        border: `1px solid ${t.accent}35`,
+        borderRadius: 14,
+        overflow: "hidden",
+        background: t.surface,
+      }}
+    >
+      <div
+        className="apu-section-title"
+        style={{ padding: "12px 14px 0" }}
+      >
+        <Compass size={13} />
+        3D ANTENNA POSITIONER
+      </div>
+
+      <Apu3DViewer
+        azimuth={angle ?? 0}
+        elevation={elevation}
+        isDark={isDark}
+        accent={t.accent}
+      />
+
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          gap: 12,
+          padding: "0 14px 12px",
+          color: t.muted,
+          fontSize: 11,
+          fontFamily: "monospace",
+        }}
+      >
+        <span>AZ {fmtSigned(angle ?? 0)}</span>
+        <span>EL {fmtSigned(elevation)}°</span>
+      </div>
+    </div>
+  </div>
+)}
+
 
         {/* FIVE LIVE TELEMETRY CARDS */}
         <div className="apu-telemetry">

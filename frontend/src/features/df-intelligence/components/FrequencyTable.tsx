@@ -983,7 +983,7 @@
 //           FREQUENCY INTERCEPT LOG
 //         </span>
 
-        
+
 
 //         <div
 //           style={{
@@ -1442,10 +1442,12 @@ import { apuApi, apuErrorMessage, type ApuTrackStatus } from "../../../api/apu";
 import { Radio, ChevronDown, Filter, Zap } from "lucide-react";
 
 export default function FrequencyTable() {
-  const { frequencyFilteredRecords, systemIds, selectedSystems } = useDFContext();
+  const { frequencyFilteredRecords, systemIds, selectedSystems } =
+    useDFContext();
   const { theme } = useTheme();
 
   const isDark = theme.mode === "dark";
+  const [selectedTargetId, setSelectedTargetId] = useState("ALL");
 
   const ALL_COLUMNS = [
     { id: "SYSTEM ID", label: "System ID" },
@@ -1475,8 +1477,9 @@ export default function FrequencyTable() {
   ];
 
   const [visibleCols, setVisibleCols] = useState<Record<string, boolean>>(
-    ALL_COLUMNS.reduce((acc, col) => ({ ...acc, [col.id]: true }), {})
+    Object.fromEntries(ALL_COLUMNS.map((col) => [col.id, true]))
   );
+
   const [showFilter, setShowFilter] = useState(false);
   const [selectedTargetId, setSelectedTargetId] = useState("ALL");
   const [jammerLoading, setJammerLoading] = useState(false);
@@ -1586,10 +1589,9 @@ export default function FrequencyTable() {
           ? ` (Azimuth ${Number(doaVal).toFixed(0)}°)`
           : "";
       window.alert(
-        `Jammer Simulator: Shared 1 DF data record for ${selectedTargetId}${doaStr}.${
-          clientsCount > 0
-            ? ` Dispatched to ${clientsCount} connected TCP client(s).`
-            : " Listening on port 9300."
+        `Jammer Simulator: Shared 1 DF data record for ${selectedTargetId}${doaStr}.${clientsCount > 0
+          ? ` Dispatched to ${clientsCount} connected TCP client(s).`
+          : " Listening on port 9300."
         }`
       );
     } catch (error: any) {
@@ -1609,7 +1611,7 @@ export default function FrequencyTable() {
     !!apuTrack?.enabled && apuTrack.target_id === selectedTargetId;
 
   useEffect(() => {
-    apuApi.trackStatus().then(setApuTrack).catch(() => {});
+    apuApi.trackStatus().then(setApuTrack).catch(() => { });
   }, []);
 
   // Point the APU at the selected target's DOA; the backend keeps following
@@ -1748,9 +1750,9 @@ export default function FrequencyTable() {
     const top = openUp
       ? Math.max(viewportPadding, rect.top - menuHeight - gap)
       : Math.min(
-          rect.bottom + gap,
-          window.innerHeight - menuHeight - viewportPadding
-        );
+        rect.bottom + gap,
+        window.innerHeight - menuHeight - viewportPadding
+      );
 
     setSimulatorPosition({ top, left });
   };
@@ -1775,101 +1777,178 @@ export default function FrequencyTable() {
     };
   }, [simulatorMenuOpen]);
 
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-  const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties>({});
+  const filterButtonRef = useRef<HTMLButtonElement>(null);
+  const filterDropdownRef = useRef<HTMLDivElement>(null);
+  const simulatorButtonRef = useRef<HTMLButtonElement>(null);
 
-  const updatePosition = () => {
-    if (!buttonRef.current || !showFilter) return;
-    const rect = buttonRef.current.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const spaceAbove = rect.top;
+  const colors = useMemo(
+    () => ({
+      bg: isDark ? "#060d1a" : "#ffffff",
+      border: isDark ? "#18324c" : "#d6dee8",
+      text: isDark ? "#e2f0ff" : "#111827",
+      muted: isDark ? "#8ba3c0" : "#64748b",
+      headerBg: isDark ? "#0a1727" : "#f3f6fc",
+      rowAlt: isDark ? "rgba(11,26,46,0.5)" : "#f8fafc",
+      primary: theme?.colors?.primary || (isDark ? "#00e5ff" : "#0284c7"),
+      menuBg: isDark ? "#101c2b" : "#ffffff",
+    }),
+    [isDark, theme]
+  );
 
-    // Open upwards if not enough space below AND there is more space above
-    const openUp = spaceBelow < 300 && spaceAbove > spaceBelow;
-
-    setPopoverStyle({
-      position: "fixed",
-      left: rect.right - 150, // Right-align (width 150)
-      ...(openUp
-        ? { bottom: window.innerHeight - rect.top + 6 }
-        : { top: rect.bottom + 6 }),
-      zIndex: 9999,
-      width: 150,
-      background: colors.bg,
-      border: `1px solid ${colors.border}`,
-      borderRadius: 6,
-      padding: 8,
-      display: "flex",
-      flexDirection: "column",
-      gap: 6,
-      boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
-      maxHeight: "min(400px, 60vh)",
-      overflowY: "auto",
-    });
-  };
-
-  useEffect(() => {
-    if (showFilter) {
-      updatePosition();
-      // Listen to capture phase to catch scrolls on any container
-      window.addEventListener("scroll", updatePosition, true);
-      window.addEventListener("resize", updatePosition);
-      return () => {
-        window.removeEventListener("scroll", updatePosition, true);
-        window.removeEventListener("resize", updatePosition);
-      };
-    }
-  }, [showFilter, colors]); // colors dependency to update background on theme change
-
-  useEffect(() => {
-    const handleClick = (e: MouseEvent) => {
-      if (
-        dropdownRef.current &&
-        !dropdownRef.current.contains(e.target as Node) &&
-        buttonRef.current &&
-        !buttonRef.current.contains(e.target as Node)
-      ) {
-        setShowFilter(false);
-      }
-    };
-    if (showFilter) {
-      document.addEventListener("mousedown", handleClick);
-    }
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, [showFilter]);
+  ;
 
   const activeCount =
-    selectedSystems.length > 0
-      ? selectedSystems.length
-      : systemIds.length;
+    selectedSystems.length > 0 ? selectedSystems.length : systemIds.length;
 
-  // ✅ FIXED TYPES (sticky issue resolved)
   const TH: React.CSSProperties = {
-    padding: "7px 12px",
+    padding: "8px 12px",
     textAlign: "left",
     fontSize: 10,
-    fontWeight: 700,
+    fontWeight: 800,
     fontFamily: "'Inter', system-ui, sans-serif",
-    letterSpacing: "0.6px",
+    letterSpacing: "0.5px",
     color: colors.text,
     borderBottom: `1px solid ${colors.border}`,
     background: colors.bg,
     whiteSpace: "nowrap",
-    position: "sticky" as const,   // ✅ FIX HERE
+    position: "sticky",
     top: 0,
     zIndex: 2,
   };
 
   const TD: React.CSSProperties = {
-    padding: "6px 12px",
+    padding: "7px 12px",
     fontSize: 12,
     fontFamily: "'Inter', system-ui, sans-serif",
     color: colors.text,
-    borderBottom: `1px solid ${colors.border}50`,
+    borderBottom: `1px solid ${colors.border}`,
     whiteSpace: "nowrap",
     fontWeight: 500,
   };
+
+  const toolbarButton: React.CSSProperties = {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    padding: "5px 10px",
+    borderRadius: 6,
+    fontSize: 10,
+    fontWeight: 700,
+    whiteSpace: "nowrap",
+    cursor: "pointer",
+    transition: "all 150ms ease",
+  };
+
+  const openSimulatorMenu = () => {
+    if (simulatorMenuOpen) {
+      setSimulatorMenuOpen(false);
+      return;
+    }
+
+    const rect = simulatorButtonRef.current?.getBoundingClientRect();
+
+    if (rect) {
+      const menuWidth = 205;
+      const menuHeight = 135;
+      const openAbove = window.innerHeight - rect.bottom < menuHeight;
+
+      setSimulatorPosition({
+        top: openAbove
+          ? Math.max(8, rect.top - menuHeight - 6)
+          : Math.min(rect.bottom + 6, window.innerHeight - menuHeight - 8),
+        left: Math.max(
+          8,
+          Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8)
+        ),
+      });
+    }
+
+    setSimulatorMenuOpen(true);
+  };
+
+  const updateFilterPosition = () => {
+    const rect = filterButtonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+
+    const width = 180;
+    const maxHeight = Math.min(400, window.innerHeight * 0.6);
+    const openAbove =
+      window.innerHeight - rect.bottom < maxHeight &&
+      rect.top > window.innerHeight - rect.bottom;
+
+    setFilterPosition({
+      position: "fixed",
+      width,
+      left: Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)),
+      ...(openAbove
+        ? { bottom: window.innerHeight - rect.top + 6 }
+        : { top: rect.bottom + 6 }),
+      zIndex: 99999,
+      maxHeight,
+      overflowY: "auto",
+      padding: 10,
+      display: "flex",
+      flexDirection: "column",
+      gap: 8,
+      background: colors.menuBg,
+      border: `1px solid ${colors.border}`,
+      borderRadius: 8,
+      boxShadow: "0 10px 28px rgba(0,0,0,0.25)",
+    });
+  };
+
+  useEffect(() => {
+    if (!showFilter) return;
+
+    updateFilterPosition();
+
+    window.addEventListener("resize", updateFilterPosition);
+    window.addEventListener("scroll", updateFilterPosition, true);
+
+    return () => {
+      window.removeEventListener("resize", updateFilterPosition);
+      window.removeEventListener("scroll", updateFilterPosition, true);
+    };
+  }, [showFilter, colors]);
+
+  useEffect(() => {
+    if (!simulatorMenuOpen) return;
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSimulatorMenuOpen(false);
+    };
+
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [simulatorMenuOpen]);
+
+
+  const targetOptions = useMemo(() => {
+    return Array.from(
+      new Set(
+        frequencyFilteredRecords
+          .map((record) => String(record.target_id ?? "").trim())
+          .filter(Boolean)
+      )
+    ).sort((a, b) => a.localeCompare(b));
+  }, [frequencyFilteredRecords]);
+
+  const rows = useMemo(() => {
+    return [...frequencyFilteredRecords]
+      .filter((record) => {
+        if (selectedTargetId === "ALL") return true;
+
+        return String(record.target_id ?? "").trim() === selectedTargetId;
+      })
+      .sort((a, b) => {
+        const timeA = new Date(a.timestamp ?? 0).getTime();
+        const timeB = new Date(b.timestamp ?? 0).getTime();
+        return timeB - timeA;
+      })
+      .slice(0, 100);
+  }, [frequencyFilteredRecords, selectedTargetId]);
+
 
   return (
     <div
@@ -1880,42 +1959,45 @@ export default function FrequencyTable() {
         overflow: "hidden",
         display: "flex",
         flexDirection: "column",
+        minWidth: 0,
       }}
     >
       {/* HEADER */}
       <div
         style={{
-          padding: "9px 16px",
+          padding: "9px 14px",
           borderBottom: `1px solid ${colors.border}`,
           background: colors.headerBg,
           display: "flex",
           alignItems: "center",
           gap: 8,
+          minHeight: 42,
         }}
       >
-        <div
+        <span
           style={{
-            width: 6,
-            height: 6,
+            width: 7,
+            height: 7,
+            flexShrink: 0,
             borderRadius: "50%",
             background: "#00e5ff",
-            boxShadow: "0 0 6px #00e5ff",
+            boxShadow: "0 0 7px #00e5ff",
           }}
         />
 
         <span
           style={{
             fontSize: 11,
-            fontWeight: 700,
+            fontWeight: 800,
             color: colors.text,
-            letterSpacing: "1px",
+            letterSpacing: "0.8px",
             fontFamily: "'Inter', system-ui, sans-serif",
           }}
         >
           FREQUENCY INTERCEPT LOG
         </span>
 
-        
+
 
         <div
           style={{
@@ -1950,9 +2032,8 @@ export default function FrequencyTable() {
               minWidth: 110,
               padding: "4px 8px",
               borderRadius: 6,
-              border: `1px solid ${
-                selectedTargetId !== "ALL" ? colors.primary : colors.border
-              }`,
+              border: `1px solid ${selectedTargetId !== "ALL" ? colors.primary : colors.border
+                }`,
               background: colors.bg,
               color: colors.text,
               fontSize: 10,
@@ -1987,9 +2068,8 @@ export default function FrequencyTable() {
               cursor: "pointer",
               fontSize: 10,
               whiteSpace: "nowrap",
-              border: `1px solid ${
-                simulatorMenuOpen ? colors.primary : colors.border
-              }`,
+              border: `1px solid ${simulatorMenuOpen ? colors.primary : colors.border
+                }`,
               background: simulatorMenuOpen
                 ? `${colors.primary}18`
                 : "transparent",
@@ -2011,11 +2091,10 @@ export default function FrequencyTable() {
               background: showFilter
                 ? (theme.mode === "light" ? `${colors.primary}15` : "rgba(0, 229, 255, 0.15)")
                 : "transparent",
-              border: `1px solid ${
-                showFilter
+              border: `1px solid ${showFilter
                   ? (theme.mode === "light" ? colors.primary : "#00e5ff")
                   : colors.border
-              }`,
+                }`,
               color: theme.mode === "light" ? colors.primary : "#00e5ff",
               padding: "4px 10px",
               borderRadius: 6,
@@ -2197,7 +2276,7 @@ export default function FrequencyTable() {
         >
           <thead>
             <tr>
-              {ALL_COLUMNS.filter(col => visibleCols[col.id]).map((col) => (
+              {ALL_COLUMNS.filter((col) => visibleCols[col.id]).map((col) => (
                 <th key={col.id} style={TH}>
                   {col.id}
                 </th>
@@ -2209,7 +2288,10 @@ export default function FrequencyTable() {
             {displayedRows.length === 0 && (
               <tr>
                 <td
-                  colSpan={Object.values(visibleCols).filter(Boolean).length}
+                  colSpan={Math.max(
+                    1,
+                    Object.values(visibleCols).filter(Boolean).length
+                  )}
                   style={{
                     ...TD,
                     textAlign: "center",
@@ -2229,9 +2311,8 @@ export default function FrequencyTable() {
                 <tr
                   key={`${r.system_id}|${r.target_id ?? ""}`}
                   style={{
-                    background:
-                      i % 2 === 0 ? colors.rowAlt : "transparent",
-                    borderLeft: `2px solid ${color}50`,
+                    background: i % 2 === 0 ? colors.rowAlt : "transparent",
+                    borderLeft: `2px solid ${color}70`,
                   }}
                 >
                   {visibleCols["SYSTEM ID"] && (
@@ -2239,41 +2320,45 @@ export default function FrequencyTable() {
                       {r.system_id}
                     </td>
                   )}
+
                   {visibleCols["TARGET ID"] && (
-                    <td style={{ ...TD, color: colors.text }}>
-                      {r.target_id ?? "—"}
-                    </td>
+                    <td style={TD}>{r.target_id ?? "—"}</td>
                   )}
+
                   {visibleCols["MODULATION"] && (
-                    <td style={{ ...TD, color: colors.text }}>
-                      {r.modulation ?? "—"}
-                    </td>
+                    <td style={TD}>{r.modulation ?? "—"}</td>
                   )}
-                  {([
-                    ["TARGET TYPE", r.target_type],
-                    ["CATEGORY", r.category],
-                    ["COUNTRY", r.country],
-                    ["PROFILE ID", r.profile_id],
-                    ["SOURCE", r.source],
-                    ["SEQ", r.sequence],
-                    ["SCHEMA", r.schema_version],
-                  ] as [string, string | number | undefined][]).map(([col, val]) =>
+
+                  {(
+                    [
+                      ["TARGET TYPE", r.target_type],
+                      ["CATEGORY", r.category],
+                      ["COUNTRY", r.country],
+                      ["PROFILE ID", r.profile_id],
+                      ["SOURCE", r.source],
+                      ["SEQ", r.sequence],
+                      ["SCHEMA", r.schema_version],
+                    ] as [string, string | number | undefined][]
+                  ).map(([col, val]) =>
                     visibleCols[col] ? (
-                      <td key={col} style={{ ...TD, color: colors.text }}>
+                      <td key={col} style={TD}>
                         {val ?? "—"}
                       </td>
                     ) : null
                   )}
+
                   {visibleCols["FREQUENCY"] && (
-                    <td style={{ ...TD, color: "#7dd3fc", fontWeight: 700 }}>
+                    <td style={{ ...TD, color: "#38bdf8", fontWeight: 700 }}>
                       {r.freq.toFixed(1)} MHz
                     </td>
                   )}
+
                   {visibleCols["BW"] && (
-                    <td style={{ ...TD, color: colors.text }}>
+                    <td style={TD}>
                       {r.bw !== undefined ? `${r.bw.toFixed(1)} kHz` : "—"}
                     </td>
                   )}
+
                   {visibleCols["POWER"] && (
                     <td
                       style={{
@@ -2290,51 +2375,61 @@ export default function FrequencyTable() {
                       {r.power.toFixed(0)} dBm
                     </td>
                   )}
+
                   {visibleCols["SNR"] && (
-                    <td style={{ ...TD, color: colors.text }}>
-                      {r.snr.toFixed(0)} dB
-                    </td>
+                    <td style={TD}>{r.snr.toFixed(0)} dB</td>
                   )}
+
                   {visibleCols["DOA"] && (
-                    <td style={{ ...TD, fontWeight: 600, color: colors.text }}>
+                    <td style={{ ...TD, fontWeight: 600 }}>
                       {isNaN(r.doa) ? "—" : `${r.doa.toFixed(0)}°`}
                     </td>
                   )}
+
                   {visibleCols["DOA AVG"] && (
-                    <td style={{ ...TD, color: colors.text }}>
-                      {r.doa_avg !== undefined ? `${r.doa_avg.toFixed(1)}°` : "—"}
+                    <td style={TD}>
+                      {r.doa_avg !== undefined
+                        ? `${r.doa_avg.toFixed(1)}°`
+                        : "—"}
                     </td>
                   )}
+
                   {visibleCols["DOA STD"] && (
-                    <td style={{ ...TD, color: colors.text }}>
-                      {r.doa_std !== undefined ? `${r.doa_std.toFixed(1)}°` : "—"}
+                    <td style={TD}>
+                      {r.doa_std !== undefined
+                        ? `${r.doa_std.toFixed(1)}°`
+                        : "—"}
                     </td>
                   )}
+
                   {visibleCols["PEAK"] && (
-                    <td style={{ ...TD, color: colors.text }}>
+                    <td style={TD}>
                       {r.peak !== undefined ? r.peak.toFixed(1) : "—"}
                     </td>
                   )}
+
                   {visibleCols["DURATION"] && (
-                    <td style={{ ...TD, color: colors.text }}>
+                    <td style={TD}>
                       {r.duration !== undefined ? `${r.duration} ms` : "—"}
                     </td>
                   )}
+
                   {visibleCols["STATUS"] && (
-                    <td style={{ ...TD, color: colors.text }}>
-                      {r.status || "—"}
-                    </td>
+                    <td style={TD}>{r.status || "—"}</td>
                   )}
+
                   {visibleCols["LAT"] && (
                     <td style={{ ...TD, color: colors.muted }}>
                       {r.lat.toFixed(4)}
                     </td>
                   )}
+
                   {visibleCols["LON"] && (
                     <td style={{ ...TD, color: colors.muted }}>
                       {r.lon.toFixed(4)}
                     </td>
                   )}
+
                   {visibleCols["TIME"] && (
                     <td style={{ ...TD, color: colors.muted }}>
                       {r.timestamp
@@ -2342,9 +2437,11 @@ export default function FrequencyTable() {
                         : "—"}
                     </td>
                   )}
+
                   {visibleCols["PACKET TIME"] && (
                     <td style={{ ...TD, color: colors.muted }}>
-                      {r.packet_time && !isNaN(new Date(r.packet_time).getTime())
+                      {r.packet_time &&
+                        !isNaN(new Date(r.packet_time).getTime())
                         ? new Date(r.packet_time).toLocaleTimeString()
                         : "—"}
                     </td>

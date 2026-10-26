@@ -3,6 +3,7 @@ import { useTheme } from "../../../context/ThemeContext";
 import { type AssetTypeOption } from "../assetsManagementUtils";
 import { ComPortSelector } from "./ComPortSelector";
 
+
 const FloatingInput = ({
   label,
   value,
@@ -20,6 +21,7 @@ const FloatingInput = ({
   const [isFocused, setIsFocused] = useState(false);
 
   const hasValue = value !== undefined && value !== null && String(value).length > 0;
+
 
   return (
     <div
@@ -204,29 +206,30 @@ interface AddAssetProps {
   // Submission handler
   onCreate: () => void;
 
-  // APU Configuration fields — optional values
-  apuConnectionMode: string;
-  setApuConnectionMode: (v: string) => void;
 
-  apuComPort: string;
-  setApuComPort: (v: string) => void;
 
-  apuBaudRate: string;
-  setApuBaudRate: (v: string) => void;
+// Connection Type — Single Access / Dual Access
+apuConnectionType: string;
+setApuConnectionType: (v: string) => void;
 
-  apuComAddress: string;
-  setApuComAddress: (v: string) => void;
+// Connection Mode — COM Port / IP Address
+apuConnectionMode: string;
+setApuConnectionMode: (v: string) => void;
 
-  apuIpAddress: string;
-  setApuIpAddress: (v: string) => void;
+apuBaudRate: string;
+setApuBaudRate: (v: string) => void;
 
-  apuPort: string;
-  setApuPort: (v: string) => void;
+apuComAddress: string;
+setApuComAddress: (v: string) => void;
+
+apuIpAddress: string;
+setApuIpAddress: (v: string) => void;
+
+apuComPort: string;
+setApuComPort: (v: string) => void;
 
 apuStatus: string;
 setApuStatus: (v: string) => void;
-
-
 }
 
 export default function AddAsset({
@@ -356,20 +359,23 @@ export default function AddAsset({
   sandBoxOptions = [],
 
   // APU Configuration fields
+  apuConnectionType,
+setApuConnectionType,
+
   apuConnectionMode,
   setApuConnectionMode,
-  apuComPort,
-  setApuComPort,
   apuBaudRate,
   setApuBaudRate,
   apuComAddress,
   setApuComAddress,
   apuIpAddress,
   setApuIpAddress,
-  apuPort,
-  setApuPort,
+apuComPort, 
+setApuComPort,
   apuStatus,
   setApuStatus,
+
+
 
   onCreate,
 
@@ -386,7 +392,8 @@ export default function AddAsset({
   const isPidsSelected = assetType === "PIDS_NODE";
   const isSandBoxSelected = assetType === "SAND_BOX";
   const isLightSelected = assetType === "LIGHT";
-  const isApuSelected = assetType === "APU";
+const isApuSelected =
+  String(assetType ?? "").trim().toUpperCase() === "APU";
 
   const inputWithErrorStyle = (field: string): React.CSSProperties => {
     if (fieldErrors[field]) {
@@ -429,6 +436,10 @@ export default function AddAsset({
     boxSizing: "border-box" as const,
     lineHeight: "1.2",
   };
+
+
+
+
 
   return (
     <div
@@ -496,7 +507,7 @@ export default function AddAsset({
           <FieldError field="longitude" />
         </div>
 
-        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && (
+        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && !isApuSelected && (
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <FloatingInput
               type="number"
@@ -511,6 +522,38 @@ export default function AddAsset({
             <FieldError field="rangeM" />
           </div>
         )}
+
+ {/* STATUS — COMMON FIELD */}
+  <div
+    style={{
+      display: "flex",
+      flexDirection: "column",
+      gap: 4,
+      minWidth: 0,
+    }}
+  >
+    <label
+      style={{
+        fontSize: 12,
+        color: theme.colors.textSecondary,
+      }}
+    >
+      Status
+    </label>
+
+    <select
+      value={status}
+      onChange={(e) => setStatus(e.target.value)}
+      style={{
+        ...selectStyle,
+        width: "100%",
+        boxSizing: "border-box",
+      }}
+    >
+      <option value="ACTIVE">ACTIVE</option>
+      <option value="INACTIVE">INACTIVE</option>
+    </select>
+  </div>
 
         {/* ============================================================
           // DIRECTION FINDER — Add Asset Configuration
@@ -947,12 +990,53 @@ export default function AddAsset({
 
 
 
-       {/* APU — Add Asset Configuration */}
+
 {isApuSelected && (
   <>
+    {/* Connection Type — Single / Dual Access */}
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 4,
+        minWidth: 0,
+      }}
+    >
+      <label
+        style={{
+          fontSize: 12,
+          color: theme.colors.textSecondary,
+        }}
+      >
+        Connection Type
+      </label>
+
+      <select
+        value={apuConnectionType}
+        onChange={(e) => setApuConnectionType(e.target.value)}
+        style={selectStyle}
+      >
+        <option value="">Select Connection Type</option>
+        <option value="SINGLE">Single Access</option>
+        <option value="DUAL">Dual Access</option>
+      </select>
+    </div>
+
     {/* Connection Mode — Optional */}
-    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      <label style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 4,
+        minWidth: 0,
+      }}
+    >
+      <label
+        style={{
+          fontSize: 12,
+          color: theme.colors.textSecondary,
+        }}
+      >
         Connection Mode
       </label>
 
@@ -964,7 +1048,7 @@ export default function AddAsset({
 
           if (mode === "SERIAL") {
             setApuIpAddress("");
-            setApuPort("");
+            setPort("");
           } else if (mode === "TCP") {
             setApuComPort("");
             setApuBaudRate("");
@@ -974,7 +1058,7 @@ export default function AddAsset({
             setApuBaudRate("");
             setApuComAddress("");
             setApuIpAddress("");
-            setApuPort("");
+            setPort("");
           }
         }}
         style={selectStyle}
@@ -985,9 +1069,10 @@ export default function AddAsset({
       </select>
     </div>
 
-    {/* Serial fields — Optional */}
+    {/* Serial Connection Fields — Optional */}
     {apuConnectionMode === "SERIAL" && (
       <>
+        {/* COM Port Detection */}
         <ComPortSelector
           value={apuComPort}
           onChange={(val) => {
@@ -997,8 +1082,21 @@ export default function AddAsset({
           onClearError={() => clearFieldError("apuComPort")}
         />
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <label style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+        {/* Baud Rate */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            minWidth: 0,
+          }}
+        >
+          <label
+            style={{
+              fontSize: 12,
+              color: theme.colors.textSecondary,
+            }}
+          >
             Baud Rate
           </label>
 
@@ -1009,8 +1107,14 @@ export default function AddAsset({
           >
             <option value="">Select Baud Rate (Optional)</option>
             {[
-              "1200", "2400", "4800", "9600",
-              "19200", "38400", "57600", "115200",
+              "1200",
+              "2400",
+              "4800",
+              "9600",
+              "19200",
+              "38400",
+              "57600",
+              "115200",
             ].map((rate) => (
               <option key={rate} value={rate}>
                 {rate}
@@ -1019,7 +1123,15 @@ export default function AddAsset({
           </select>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {/* COM Address / Slave ID */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            minWidth: 0,
+          }}
+        >
           <FloatingInput
             type="number"
             label="COM Address / Slave ID (APU default: 32)"
@@ -1032,10 +1144,18 @@ export default function AddAsset({
       </>
     )}
 
-    {/* TCP fields — Optional */}
+    {/* TCP / IP Connection Fields — Optional */}
     {apuConnectionMode === "TCP" && (
       <>
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {/* IP Address */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            minWidth: 0,
+          }}
+        >
           <FloatingInput
             label="IP Address (Optional)"
             value={apuIpAddress}
@@ -1045,10 +1165,18 @@ export default function AddAsset({
           />
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {/* TCP Port */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            minWidth: 0,
+          }}
+        >
           <FloatingInput
             type="number"
-            label="Port (Optional)"
+            label="Port"
             value={apuPort}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
               setApuPort(e.target.value)
@@ -1058,23 +1186,10 @@ export default function AddAsset({
       </>
     )}
 
-    {/* Status — Optional */}
-    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      <label style={{ fontSize: 12, color: theme.colors.textSecondary }}>
-        Status
-      </label>
-
-      <select
-        value={apuStatus}
-        onChange={(e) => setApuStatus(e.target.value)}
-        style={selectStyle}
-      >
-        <option value="ACTIVE">ACTIVE</option>
-        <option value="INACTIVE">INACTIVE</option>
-      </select>
-    </div>
+  
   </>
 )}
+
 
 
 
@@ -1085,24 +1200,7 @@ export default function AddAsset({
           // ============================================================ */}
         {isC2Selected && (
           <>
-            <div
-              style={{
-                position: "relative",
-                paddingTop: "14px",
-                display: "flex",
-                flexDirection: "column",
-                width: "100%",
-              }}
-            >
-              <select
-                value={c2Status}
-                onChange={(e) => setC2Status(e.target.value)}
-                style={selectStyle}
-              >
-                <option value="ACTIVE">ACTIVE</option>
-                <option value="INACTIVE">INACTIVE</option>
-              </select>
-            </div>
+          
 
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <FloatingInput
@@ -1153,24 +1251,7 @@ export default function AddAsset({
           // ============================================================ */}
         {isRadarSelected && (
           <>
-            <div
-              style={{
-                position: "relative",
-                paddingTop: "14px",
-                display: "flex",
-                flexDirection: "column",
-                width: "100%",
-              }}
-            >
-              <select
-                value={c2Status}
-                onChange={(e) => setC2Status(e.target.value)}
-                style={selectStyle}
-              >
-                <option value="ACTIVE">ACTIVE</option>
-                <option value="INACTIVE">INACTIVE</option>
-              </select>
-            </div>
+       
 
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <FloatingInput
