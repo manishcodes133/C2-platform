@@ -22,7 +22,8 @@ import logging
 import time
 from typing import Any, Optional
 
-from jose import JWTError, jwt
+import jwt
+from jwt import InvalidTokenError as JWTError
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import settings as app_settings

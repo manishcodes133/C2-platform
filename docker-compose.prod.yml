@@ -53,6 +53,7 @@ services:
 
       RUNNING_IN_DOCKER: "true"
       ENVIRONMENT: production
+      BACKEND_CORS_ORIGINS: '["https://intelli:3443","https://192.168.1.157:3443","https://100.72.31.95:3443"]'
       SECRET_KEY: ${C2_SESSION_SECRET:?Set a new random session secret of at least 32 characters}
       MEDIAMTX_API_SECRET: ${MEDIAMTX_API_SECRET:?Set a separate random media control secret of at least 32 characters}
 
@@ -141,10 +142,29 @@ services:
     container_name: c2_frontend
     restart: unless-stopped
 
-    ports:
-      - "3100:80"
+    expose:
+      - "8080"
 
     depends_on:
+      - backend
+
+
+  caddy:
+    image: caddy:2
+    container_name: c2_caddy
+    restart: unless-stopped
+
+    ports:
+      - "3443:3443"
+      - "8443:8443"
+
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+    depends_on:
+      - frontend
       - backend
 
 
@@ -212,29 +232,6 @@ services:
       - ./mediamtx/mediamtx.yml:/mediamtx.yml
 
 
-  trackfit-db:
-    image: timescale/timescaledb:latest-pg16
-    container_name: trackfit_db
-    restart: always
-
-    environment:
-      POSTGRES_USER: trackfit
-      POSTGRES_PASSWORD: trackfit123
-      POSTGRES_DB: trackfit
-
-    ports:
-      - "5434:5432"
-
-    volumes:
-      - trackfit_pgdata:/var/lib/postgresql/data
-
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U trackfit -d trackfit"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
-
 volumes:
 
   postgres_data:
@@ -242,6 +239,11 @@ volumes:
   trackfit_pgdata:
 
   ollama_data:
+
+  caddy_data:
+
+  caddy_config:
+
 secrets:
   c2_machine_agent:
     file: ./.machine-binding/agent.key

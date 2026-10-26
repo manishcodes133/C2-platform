@@ -1410,8 +1410,8 @@ const handleCreateAsset = async () => {
 
     const commonFields = {
       name: name.trim(),
-      latitude: Number(latitude),
-      longitude: Number(longitude),
+      latitude: latitude.trim(),
+      longitude: longitude.trim(),
       rangeM: rangeNotRequired ? "" : rangeM,
     };
 

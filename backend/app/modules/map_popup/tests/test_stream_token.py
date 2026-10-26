@@ -3,7 +3,7 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from jose import jwt
+import jwt
 
 from app.config import settings as app_settings
 from app.core.security import create_access_token

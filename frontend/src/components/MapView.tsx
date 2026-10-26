@@ -4194,7 +4194,7 @@ if (
     };
   }, [apuAssets]);
 
-  console.log("STATIONS:", stations);
+  // console.log("STATIONS:", stations);
   // Merged fullscreen: native browser FS state OR external isFullscreen prop
   const fullscreen = isFs || isFullscreen;
 
@@ -6242,7 +6242,7 @@ borderBottom: "1px solid rgba(56, 189, 248, 0.3)",
                 )}
 
                 {/* ── VISUAL COMPASS DEGREE LABELS ── */}
-                {compassGeom.degreeLabels.map((item) => (
+                {compassGeom.degreeLabels.map((item: { heading: number; label: string; pos: [number, number] }) => (
                   <Marker
                     key={`apu-compass-deg-${asset.id}-${item.heading}`}
                     position={item.pos}
@@ -6257,7 +6257,7 @@ borderBottom: "1px solid rgba(56, 189, 248, 0.3)",
                 ))}
 
                 {/* ── VISUAL COMPASS CARDINAL MARKERS (N, E, S, W) ── */}
-                {compassGeom.cardinalLabels.map((item) => (
+                {compassGeom.cardinalLabels.map((item: { heading: number; label: string; pos: [number, number] }) => (
                   <Marker
                     key={`apu-compass-cardinal-${asset.id}-${item.heading}`}
                     position={item.pos}

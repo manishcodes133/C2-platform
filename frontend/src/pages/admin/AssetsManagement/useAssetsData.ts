@@ -623,7 +623,7 @@ export function useAssetsData() {
           }
         } else {
           await apuApi.disconnect();
-          toast.info("APU disconnected.");
+          toast("APU disconnected.");
         }
       } catch (e: any) {
         console.warn("[APU] Could not sync connection upon asset update:", e);

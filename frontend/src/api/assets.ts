@@ -39,6 +39,8 @@ export type AssetRecord = {
   port?: number | null;
   operator_id?: number | null;
 
+  device_code?: string | null;
+
   created_at?: string | null;
 };
 
