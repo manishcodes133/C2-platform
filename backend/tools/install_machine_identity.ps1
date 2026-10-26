@@ -24,7 +24,7 @@ if (-not (Test-Path -LiteralPath $machineKey)) {
     try { $machineRng.GetBytes($machineRandom); [IO.File]::WriteAllBytes($machineKey, $machineRandom) }
     finally { $machineRng.Dispose() }
 }
-$machineArguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $machineRunner + '" -PythonPath "' + $PythonPath + '"'
+$machineArguments = '-ExecutionPolicy Bypass -NoProfile -NonInteractive -WindowStyle Hidden -File "' + $machineRunner + '" -PythonPath "' + $PythonPath + '"'
 $machineAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $machineArguments
 $machineTrigger = New-ScheduledTaskTrigger -AtLogOn -User $machineUser
 $machinePrincipal = New-ScheduledTaskPrincipal -UserId $machineUser -LogonType Interactive -RunLevel Limited
