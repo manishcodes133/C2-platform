@@ -1109,11 +1109,10 @@ export default function AssetsManagementPage() {
       }
     };
 
-    try {
-      console.log("CREATE HANDLER STARTED", { assetType });
+    console.log("CREATE HANDLER STARTED", { assetType });
 
-      setError(null);
-      setSuccess(null);
+    setError(null);
+    setSuccess(null);
 
       // ============================================================
       // COMMON FIELDS
