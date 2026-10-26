@@ -1439,6 +1439,10 @@ import { useTheme } from "../../../context/ThemeContext";
 import api from "../../../api/axios";
 import { apuApi, apuErrorMessage, type ApuTrackStatus } from "../../../api/apu";
 import { Radio, ChevronDown, Filter, Zap } from "lucide-react";
+import toast from "react-hot-toast";
+// import { GameToast } from "../components/";
+import { X, ShieldAlert } from "lucide-react";
+import { GameToast } from "../../../components/layout/GameToast";
 
 export default function FrequencyTable() {
   const { frequencyFilteredRecords, systemIds, selectedSystems } = useDFContext();
@@ -1483,14 +1487,185 @@ export default function FrequencyTable() {
   const [jammerEnabledTargetId, setJammerEnabledTargetId] = useState<string | null>(null);
   const isJammerEnabledForSelected =
     jammerEnabledTargetId !== null && jammerEnabledTargetId === selectedTargetId;
-
+const [apuSimulationSending, setApuSimulationSending] = useState(false);
   // Toggle Jammer TCP forwarding for the selected target.
   // Clicking again while the same target is enabled sends enabled=false.
   const handleJammerSimulatorClick = async () => {
-    if (selectedTargetId === "ALL") {
-      window.alert("Please select a specific Target ID before starting or stopping Jammer TCP forwarding.");
-      return;
+  if (selectedTargetId === "ALL") {
+  toast.custom(
+    (t) => (
+      <div
+        style={{
+          position: "relative",
+          width: "370px",
+          maxWidth: "calc(100vw - 32px)",
+          minHeight: "82px",
+          display: "flex",
+          alignItems: "stretch",
+          overflow: "hidden",
+          background:
+            "linear-gradient(135deg, rgba(18,25,32,.98), rgba(7,13,18,.98))",
+          border: "1px solid rgba(255,59,92,.38)",
+          borderLeft: "3px solid #FF3B5C",
+          clipPath:
+            "polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px))",
+          boxShadow:
+            "0 10px 35px rgba(0,0,0,.45), 0 0 18px rgba(255,59,92,.13)",
+          backdropFilter: "blur(18px)",
+          WebkitBackdropFilter: "blur(18px)",
+          color: "#fff",
+          fontFamily: "Rajdhani, sans-serif",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Neon top edge */}
+        <div
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            height: "1px",
+            background:
+              "linear-gradient(90deg, transparent, #FF3B5C, transparent)",
+            boxShadow: "0 0 8px #FF3B5C",
+            pointerEvents: "none",
+          }}
+        />
+
+        {/* Icon */}
+        <div
+          style={{
+            width: "64px",
+            flexShrink: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            background:
+              "linear-gradient(90deg, rgba(255,59,92,.10), transparent)",
+          }}
+        >
+          <div
+            style={{
+              width: "38px",
+              height: "38px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              border: "1px solid rgba(255,59,92,.5)",
+              background: "rgba(255,59,92,.10)",
+              boxShadow: "0 0 15px rgba(255,59,92,.15)",
+              clipPath:
+                "polygon(20% 0, 100% 0, 100% 80%, 80% 100%, 0 100%, 0 20%)",
+            }}
+          >
+            <ShieldAlert
+              size={21}
+              color="#FF3B5C"
+              strokeWidth={2}
+            />
+          </div>
+        </div>
+
+        {/* Warning content */}
+        <div
+          style={{
+            flex: 1,
+            minWidth: 0,
+            padding: "14px 28px 14px 2px",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: "10px",
+              fontWeight: 700,
+              letterSpacing: "2px",
+              color: "#FF3B5C",
+              textShadow: "0 0 8px rgba(255,59,92,.4)",
+            }}
+          >
+            SYSTEM WARNING
+          </div>
+
+          <div
+            style={{
+              marginTop: "4px",
+              fontSize: "16px",
+              lineHeight: "20px",
+              fontWeight: 700,
+              color: "#F5FAFC",
+              letterSpacing: ".4px",
+            }}
+          >
+            TARGET SELECTION REQUIRED
+          </div>
+
+          <div
+            style={{
+              marginTop: "4px",
+              fontSize: "12px",
+              lineHeight: "17px",
+              color: "rgba(220,235,240,.75)",
+              whiteSpace: "normal",
+              overflowWrap: "anywhere",
+            }}
+          >
+            Please select a specific Target ID before starting or stopping
+            Jammer TCP forwarding.
+          </div>
+        </div>
+
+        {/* Close button */}
+        <button
+          type="button"
+          aria-label="Dismiss notification"
+          onClick={() => toast.dismiss(t.id)}
+          style={{
+            position: "absolute",
+            top: "7px",
+            right: "7px",
+            width: "20px",
+            height: "20px",
+            padding: 0,
+            border: "1px solid rgba(255,255,255,.10)",
+            borderRadius: "3px",
+            background: "rgba(255,255,255,.04)",
+            color: "rgba(255,255,255,.55)",
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <X size={13} />
+        </button>
+
+        {/* Bottom neon edge */}
+        <div
+          style={{
+            position: "absolute",
+            bottom: 0,
+            left: "12px",
+            right: "12px",
+            height: "1px",
+            background:
+              "linear-gradient(90deg, transparent, rgba(255,59,92,.55), transparent)",
+            pointerEvents: "none",
+          }}
+        />
+      </div>
+    ),
+    {
+      duration: 4500,
+      position: "top-right",
     }
+  );
+
+  return;
+}
 
     const matchingRecord = rows.find(
       (row) => row.target_id === selectedTargetId
@@ -1548,54 +1723,118 @@ export default function FrequencyTable() {
 
   // Point the APU at the selected target's DOA; the backend keeps following
   // the target's live DOA until tracking is stopped.
-  const handleApuSimulatorClick = async () => {
-    if (isTrackingSelected) {
-      setApuLoading(true);
-      try {
-        setApuTrack(await apuApi.trackStop());
-        setSimulatorMenuOpen(false);
-        window.alert(`APU tracking stopped for ${selectedTargetId}.`);
-      } catch (error) {
-        window.alert(`Failed to stop APU tracking: ${apuErrorMessage(error)}`);
-      } finally {
-        setApuLoading(false);
+const handleApuSimulatorClick = async () => {
+  const showApuToast = (
+    type: "save" | "edit" | "delete" | "error",
+    title: string,
+    message: string
+  ) => {
+    toast.custom(
+      (t) => (
+        <GameToast
+          t={t}
+          type={type}
+          title={title}
+          message={message}
+        />
+      ),
+      {
+        duration: 4000,
+        position: "top-right",
       }
-      return;
-    }
-
-    if (selectedTargetId === "ALL") {
-      window.alert("Please select a specific Target ID before opening the APU Simulator.");
-      return;
-    }
-
-    const matchingRecord = rows.find(
-      (row) => row.target_id === selectedTargetId
     );
-    if (!matchingRecord) {
-      window.alert(`No live reading for ${selectedTargetId}.`);
-      return;
-    }
+  };
 
+  // Stop existing APU tracking
+  if (isTrackingSelected) {
     setApuLoading(true);
+
     try {
-      const status = await apuApi.trackTarget(
-        selectedTargetId,
-        matchingRecord.system_id,
-        isNaN(matchingRecord.doa) ? undefined : matchingRecord.doa
-      );
-      setApuTrack(status);
+      setApuTrack(await apuApi.trackStop());
       setSimulatorMenuOpen(false);
-      window.alert(
-        status.last_error
-          ? `APU tracking ${selectedTargetId}, but the APU refused the move: ${status.last_error}`
-          : `APU now tracking ${selectedTargetId} (DOA ${matchingRecord.doa.toFixed(0)}°).`
+
+      showApuToast(
+        "save",
+        "APU TRACKING STOPPED",
+        `APU tracking stopped for ${selectedTargetId}.`
       );
     } catch (error) {
-      window.alert(`Failed to start APU tracking: ${apuErrorMessage(error)}`);
+      showApuToast(
+        "error",
+        "STOP FAILED",
+        `Failed to stop APU tracking: ${apuErrorMessage(error)}`
+      );
     } finally {
       setApuLoading(false);
     }
-  };
+
+    return;
+  }
+
+  // Require a specific Target ID
+  if (selectedTargetId === "ALL") {
+    showApuToast(
+      "error",
+      "TARGET SELECTION REQUIRED",
+      "Please select a specific Target ID before opening the APU Simulator."
+    );
+
+    return;
+  }
+
+  // Find the live target record
+  const matchingRecord = rows.find(
+    (row) => row.target_id === selectedTargetId
+  );
+
+  if (!matchingRecord) {
+    showApuToast(
+      "error",
+      "LIVE TARGET NOT FOUND",
+      `No live reading for ${selectedTargetId}.`
+    );
+
+    return;
+  }
+
+  // Start APU tracking
+  setApuLoading(true);
+
+  try {
+    const status = await apuApi.trackTarget(
+      selectedTargetId,
+      matchingRecord.system_id,
+      isNaN(matchingRecord.doa)
+        ? undefined
+        : matchingRecord.doa
+    );
+
+    setApuTrack(status);
+    setSimulatorMenuOpen(false);
+
+    if (status.last_error) {
+      showApuToast(
+        "error",
+        "APU MOVEMENT REFUSED",
+        `APU tracking ${selectedTargetId}, but the APU refused the move: ${status.last_error}`
+      );
+    } else {
+      showApuToast(
+        "save",
+        "APU TRACKING STARTED",
+        `APU now tracking ${selectedTargetId} (DOA ${matchingRecord.doa.toFixed(0)}°).`
+      );
+    }
+  } catch (error) {
+    showApuToast(
+      "error",
+      "TRACKING FAILED",
+      `Failed to start APU tracking: ${apuErrorMessage(error)}`
+    );
+  } finally {
+    setApuLoading(false);
+  }
+};
 
   const [simulatorMenuOpen, setSimulatorMenuOpen] = useState(false);
   const simulatorButtonRef = useRef<HTMLButtonElement>(null);
@@ -1905,36 +2144,35 @@ export default function FrequencyTable() {
           </select>
 
           {/* SIMULATORS BUTTON */}
-          <button
-            ref={simulatorButtonRef}
-            type="button"
-            aria-haspopup="menu"
-            aria-expanded={simulatorMenuOpen}
-            onClick={openSimulatorMenu}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 5,
-              padding: "4px 10px",
-              borderRadius: 6,
-              cursor: "pointer",
-              fontSize: 10,
-              whiteSpace: "nowrap",
-              border: `1px solid ${
-                simulatorMenuOpen ? colors.primary : colors.border
-              }`,
-              background: simulatorMenuOpen
-                ? `${colors.primary}18`
-                : "transparent",
-              color: colors.primary,
-            }}
-          >
-            <Radio size={13} />
-            Simulators
-            <ChevronDown size={12} />
-          </button>
-
+       <button
+  ref={simulatorButtonRef}
+  type="button"
+  aria-haspopup="menu"
+  aria-expanded={simulatorMenuOpen}
+  onClick={openSimulatorMenu}
+  style={{
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    padding: "4px 10px",
+    borderRadius: 6,
+    cursor: "pointer",
+    fontSize: 10,
+    whiteSpace: "nowrap",
+    border: `1px solid ${
+      simulatorMenuOpen ? colors.primary : colors.border
+    }`,
+    background: simulatorMenuOpen
+      ? `${colors.primary}18`
+      : "transparent",
+    color: colors.primary,
+  }}
+>
+  <Radio size={13} />
+  Actions
+  <ChevronDown size={12} />
+</button>
           {/* COLUMN FILTER BUTTON */}
           <button
             ref={buttonRef}
@@ -2003,120 +2241,163 @@ export default function FrequencyTable() {
         )}
 
       {/* SIMULATOR MENU */}
-      {simulatorMenuOpen &&
-        createPortal(
-          <>
-            <button
-              type="button"
-              aria-label="Close simulator menu"
-              onClick={() => setSimulatorMenuOpen(false)}
-              style={{
-                position: "fixed",
-                inset: 0,
-                zIndex: 9998,
-                border: 0,
-                padding: 0,
-                background: "transparent",
-              }}
-            />
+     {simulatorMenuOpen &&
+  createPortal(
+    <>
+      {/* Close menu overlay */}
+      <button
+        type="button"
+        aria-label="Close simulator menu"
+        onClick={() => setSimulatorMenuOpen(false)}
+        style={{
+          position: "fixed",
+          inset: 0,
+          zIndex: 9998,
+          border: 0,
+          padding: 0,
+          background: "transparent",
+        }}
+      />
 
-            <div
-              role="menu"
-              aria-label="Simulator options"
-              style={{
-                position: "fixed",
-                top: simulatorPosition.top,
-                left: simulatorPosition.left,
-                width: 205,
-                maxWidth: "calc(100vw - 16px)",
-                maxHeight: "calc(100vh - 16px)",
-                overflowY: "auto",
-                boxSizing: "border-box",
-                padding: 8,
-                display: "flex",
-                flexDirection: "column",
-                gap: 8,
-                border: `1px solid ${colors.border}`,
-                borderRadius: 10,
-                background: isDark ? "#0b1728" : "#ffffff",
-                boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
-                zIndex: 9999,
-              }}
-            >
-              <div
-                style={{
-                  padding: "4px 5px 8px",
-                  color: colors.muted,
-                  fontSize: 10,
-                  fontWeight: 800,
-                  letterSpacing: "1px",
-                  borderBottom: `1px solid ${colors.border}`,
-                }}
-              >
-                SELECT SIMULATOR
-              </div>
+      {/* Simulator menu */}
+      <div
+        role="menu"
+        aria-label="Simulator options"
+        style={{
+          position: "fixed",
+          top: simulatorPosition.top,
+          left: simulatorPosition.left,
+          width: 205,
+          maxWidth: "calc(100vw - 16px)",
+          maxHeight: "calc(100vh - 16px)",
+          overflowY: "auto",
+          boxSizing: "border-box",
+          padding: 8,
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+          border: `1px solid ${colors.border}`,
+          borderRadius: 10,
+          background: isDark ? "#0b1728" : "#ffffff",
+          boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
+          zIndex: 9999,
+        }}
+      >
+        {/* Menu heading */}
+        <div
+          style={{
+            padding: "4px 5px 8px",
+            color: colors.muted,
+            fontSize: 10,
+            fontWeight: 800,
+            letterSpacing: "1px",
+            borderBottom: `1px solid ${colors.border}`,
+          }}
+        >
+          SELECT ACTION
+        </div>
 
-              <button
-                type="button"
-                role="menuitem"
-                onClick={handleApuSimulatorClick}
-                disabled={apuLoading}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 9,
-                  width: "100%",
-                  padding: 10,
-                  borderRadius: 7,
-                  border: "1px solid rgba(17,193,202,0.4)",
-                  background: "rgba(17,193,202,0.10)",
-                  color: isDark ? "#67e8f9" : "#087f8c",
-                  textAlign: "left",
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                <Radio size={16} />
-                {apuLoading
-                  ? "Sending DOA..."
-                  : isTrackingSelected
-                    ? "Stop APU Tracking"
-                    : "APU Simulator"}
-              </button>
+        {/* APU button */}
+        <button
+          type="button"
+          role="menuitem"
+          onClick={handleApuSimulatorClick}
+          disabled={apuLoading}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 9,
+            width: "100%",
+            padding: 10,
+            boxSizing: "border-box",
+            borderRadius: 7,
+            border: "1px solid rgba(17,193,202,0.4)",
+            background: "rgba(17,193,202,0.10)",
+            color: isDark ? "#67e8f9" : "#087f8c",
+            textAlign: "left",
+            fontSize: 12,
+            fontWeight: 700,
+            cursor: apuLoading ? "not-allowed" : "pointer",
+            opacity: apuLoading ? 0.6 : 1,
+          }}
+        >
+          <Radio size={16} />
 
-              <button
-                type="button"
-                role="menuitem"
-                onClick={handleJammerSimulatorClick}
-                disabled={jammerLoading}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 9,
-                  width: "100%",
-                  padding: 10,
-                  borderRadius: 7,
-                  border: "1px solid rgba(168,85,247,0.4)",
-                  background: "rgba(168,85,247,0.10)",
-                  color: isDark ? "#d8b4fe" : "#7e22ce",
-                  textAlign: "left",
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                <Zap size={16} />
-                {jammerLoading
-                  ? (isJammerEnabledForSelected ? "Stopping Jammer..." : "Enabling TCP...")
-                  : isJammerEnabledForSelected
-                    ? "Stop Jammer"
-                    : "Jammer Simulator"}
-              </button>
-            </div>
-          </>,
-          document.body
-        )}
+          {apuLoading
+            ? "Sending DOA..."
+            : isTrackingSelected
+              ? "Stop APU Tracking"
+              : "APU"}
+        </button>
+
+        {/* Jammer button — disabled during APU transmission */}
+      <button
+  type="button"
+  role="menuitem"
+  onClick={handleJammerSimulatorClick}
+  disabled={jammerLoading || apuSimulationSending || apuLoading}
+  title={
+    apuSimulationSending || apuLoading
+      ? "Jammer is disabled while APU is running"
+      : jammerLoading
+        ? "Please wait for the Jammer operation to finish"
+        : isJammerEnabledForSelected
+          ? "Stop Jammer"
+          : "Start Jammer"
+  }
+  style={{
+    display: "flex",
+    alignItems: "center",
+    gap: 9,
+    width: "100%",
+    padding: 10,
+    boxSizing: "border-box",
+    borderRadius: 7,
+    border: "1px solid rgba(168,85,247,0.3)",
+    background:
+      apuSimulationSending || apuLoading
+        ? "rgba(120,120,120,0.10)"
+        : "rgba(168,85,247,0.10)",
+    color:
+      apuSimulationSending || apuLoading
+        ? isDark
+          ? "#64748b"
+          : "#9ca3af"
+        : isDark
+          ? "#d8b4fe"
+          : "#7e22ce",
+    textAlign: "left",
+    fontSize: 12,
+    fontWeight: 700,
+    cursor:
+      jammerLoading || apuSimulationSending || apuLoading
+        ? "not-allowed"
+        : "pointer",
+    opacity:
+      jammerLoading || apuSimulationSending || apuLoading
+        ? 0.45
+        : 1,
+    pointerEvents:
+      apuSimulationSending || apuLoading ? "none" : "auto",
+    transition: "all 0.2s ease",
+  }}
+>
+  <Zap size={16} />
+
+  {apuSimulationSending || apuLoading
+    ? "Jammer Disabled — APU Running"
+    : jammerLoading
+      ? isJammerEnabledForSelected
+        ? "Stopping Jammer..."
+        : "Enabling TCP..."
+      : isJammerEnabledForSelected
+        ? "Stop Jammer"
+        : "Jammer"}
+</button>
+      </div>
+    </>,
+    document.body
+  )}
 
       {/* TABLE */}
       <div
