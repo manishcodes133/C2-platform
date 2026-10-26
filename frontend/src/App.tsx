@@ -15,7 +15,6 @@ const LoginPage = lazy(() => import("./pages/LoginPage"));
 const DatabaseConfigurationPage = lazy(() => import("./pages/admin/DatabaseConfigurationPage"));
 const UserManagement = lazy(() => import("./pages/admin/UserManagement"));
 const AssetsManagementPage = lazy(() => import("./pages/admin/AssetsManagementPage"));
-const OperatorUnifiedDashboardPage = lazy(() => import("./pages/operator/OperatorUnifiedDashboardPage"));
 const OperatorCommandCenterPage = lazy(() => import("./pages/operator/OperatorCommandCenterPage"));
 const OperatorMapPage = lazy(() => import("./pages/operator/OperatorMapPage"));
 const OperatorAlertsPage = lazy(() => import("./pages/operator/OperatorAlertsPage"));
@@ -266,26 +265,10 @@ export default function App() {
                 }
               />
               <Route
-                path="/operator/simulation"
-                element={
-                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
-                    <OperatorUnifiedDashboardPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
                 path="/operator/sms"
                 element={
                   <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
                     <OperatorSMSPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/operator/interception"
-                element={
-                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
-                    <Navigate to="/operator/command-center?section=interception" replace />
                   </ProtectedRoute>
                 }
               />
@@ -372,14 +355,6 @@ export default function App() {
               {/* ======================================================
               // END TEMPORARY DISABLE
               // ====================================================== */}
-              <Route
-                path="/operator/simulation-testing"
-                element={
-                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                    <Navigate to="/operator/command-center?section=validation" replace />
-                  </ProtectedRoute>
-                }
-              />
               <Route
                 path="/operator/tcpclient"
                 element={

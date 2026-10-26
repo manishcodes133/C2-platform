@@ -16,9 +16,7 @@ export const pageFeatures: Record<string, string> = {
   "/operator": "dashboard",
   "/operator/command-center": "dashboard",
   "/operator/dashboard": "dashboard",
-  "/operator/simulation": "simulator",
   "/operator/sms": "sms",
-  "/operator/interception": "telecom",
   "/operator/map": "tactical",
   "/operator/electric-fence": "electric_fence",
   "/operator/floodlight": "flood_light",
@@ -28,7 +26,6 @@ export const pageFeatures: Record<string, string> = {
   "/operator/tcp-client": "tcp_listener",
   "/operator/tcpclient": "tcp_listener",
   "/operator/signal-analyzer": "signal_analyzer",
-  "/operator/simulation-testing": "simulator",
   "/reports": "reports",
   "/planning": "tactical",
 
