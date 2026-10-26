@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../api/endpoints";
 // import {
 //   Fragment,
 //   useCallback,
@@ -1646,7 +1647,7 @@
 //   useEffect(() => {
 
 //   const ws = new WebSocket(
-//     "ws://localhost:8000/ws/rf"
+//     `${getWsBaseUrl()}/ws/rf`
 //   );
 
 //   ws.onopen = () => {

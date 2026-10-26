@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from app.models import User, Role
-from app.core.security import hash_password
+from app.services.user_directory_service import apply_authentication
 
 #helloollkj
 async def create_user(data, db: AsyncSession):
@@ -35,6 +35,7 @@ async def create_user(data, db: AsyncSession):
         imei_number=data.imei_number if data.is_mobile_user else None,
     )
 
+    apply_authentication(user, data, creating=True)
     db.add(user)
     try:
         await db.commit()
@@ -42,15 +43,15 @@ async def create_user(data, db: AsyncSession):
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Username or email already exists",
+            detail="Username, email, or directory account is already linked",
         )
     await db.refresh(user)
 
     return user
 
 
-async def update_user(user_id, data, db: AsyncSession):
-    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+async def update_user(user_id, data, db: AsyncSession, actor_id=None):
+    user = (await db.execute(select(User).where(User.id == user_id).with_for_update())).scalar_one_or_none()
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -82,6 +83,7 @@ async def update_user(user_id, data, db: AsyncSession):
 
         user.role_id = role_id
 
+    apply_authentication(user, data, actor_id=actor_id)
     user.username = username
     user.email = email
     user.is_active = data.is_active
@@ -94,7 +96,7 @@ async def update_user(user_id, data, db: AsyncSession):
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Username or email already exists",
+            detail="Username, email, or directory account is already linked",
         )
 
     await db.refresh(user)

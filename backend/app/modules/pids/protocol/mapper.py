@@ -159,9 +159,6 @@ class ProtocolEventMapper:
                 (l.distance, l.latitude, l.longitude, l.altitude)
                 for l in message.locations
             )
-            import sys
-            print(f"[DEBUG TRACE] 4. Mapper: SensorAlarmReceived created for point {message.point}", file=sys.stderr)
-            
             yield SensorAlarmReceived(
                 address=message.device_address,
                 point=message.point,

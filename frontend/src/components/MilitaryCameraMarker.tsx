@@ -8,7 +8,9 @@ export interface MilitaryCameraMarkerProps {
 }
 
 export function getMilitaryCameraSvg(status: string, zoom: number = 13): string {
-  const normalizedStatus = String(status).toUpperCase();
+  const candidate = String(status).toUpperCase();
+  const normalizedStatus = ["ACTIVE", "ONLINE", "OFFLINE", "INACTIVE", "UNKNOWN", "ERROR", "FAILED"].includes(candidate)
+    ? candidate : "UNKNOWN";
   // ACTIVE / ONLINE -> cyan/teal glow
   // OFFLINE / INACTIVE / UNKNOWN -> muted slate/grey glow and low opacity
   // ERROR / FAILED -> red glow

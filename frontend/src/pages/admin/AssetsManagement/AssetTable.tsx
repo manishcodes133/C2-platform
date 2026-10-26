@@ -1,4 +1,5 @@
 import React from "react";
+// import AssetAppearanceCells from './AssetAppearanceCells';
 import { Pencil, Trash2, Loader2 } from "lucide-react";
 import { useTheme } from "../../../context/ThemeContext";
 import { type AssetRecord, type JammerProfileRecord } from "../../../api/assets";
@@ -6,6 +7,8 @@ import { type DirectionFinderProfileRecord } from "../../../api/directionFinders
 import { type VehicleListRecord } from "../../../api/vehicles";
 import { type ElectricFenceProfileRecord } from "../../../api/electricFences";
 import { type AssetTypeOption } from "../assetsManagementUtils";
+import { getRawIconSvg } from "../../../components/assetIconRegistry";
+import { DEFAULT_ASSET_COLOR } from "../../../components/mapViewConfig";
 
 interface AssetTableProps {
   filteredAssets: AssetRecord[];
@@ -35,30 +38,29 @@ interface AssetTableProps {
     ElectricFenceProfileRecord
   >;
 
-sandBoxProfileByAssetId: Record<
-  string,
-  {
-    ip_address?: string;
-    port?: number;
-    channel_count?: number;
-    site_id?: string;
-    gateway_id?: string;
-  }
->;
-lightProfileByAssetId: Record<
-  string,
-  {
-    light_id?: string;
-    sandbox_asset_id?: string;
-    sandbox_name?: string;
-  }
->;
+  sandBoxProfileByAssetId: Record<
+    string,
+    {
+      ip_address?: string;
+      port?: number;
+      channel_count?: number;
+      site_id?: string;
+      gateway_id?: string;
+    }
+  >;
+  lightProfileByAssetId: Record<
+    string,
+    {
+      light_id?: string;
+      sandbox_asset_id?: string;
+      sandbox_name?: string;
+    }
+  >;
 
   onStartEdit: (asset: AssetRecord) => void;
 
   onDeleteAsset: (assetId: string, assetName: string) => void;
 
-  onSelectFenceAsset: (assetId: string) => void;
   selectedPidsAssetId?: string | null;
   onSelectPidsAsset?: (assetId: string) => void;
   onFlyToLocation?: (
@@ -100,6 +102,7 @@ export default function AssetTable({
   const isPidsSelected = assetType === "PIDS_NODE";
   const isSandBoxSelected = assetType === "SAND_BOX";
   const isLightSelected = assetType === "LIGHT";
+  const isApuSelected = assetType === "APU";
 
   const thStyle = (themeArg: any): React.CSSProperties => ({
     padding: themeArg.spacing.sm,
@@ -126,100 +129,125 @@ export default function AssetTable({
       <div style={{ overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead style={{ background: theme.colors.surface }}>
-            <tr>
-              <th style={thStyle(theme)}>Name</th>
-              <th style={thStyle(theme)}>Lat</th>
-              <th style={thStyle(theme)}>Long</th>
-              {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && (
-                <th style={thStyle(theme)}>Circle Range (km)</th>
-              )}
-              {isPidsSelected && (
-                <>
-                  <th style={thStyle(theme)}>IP Address</th>
-                  <th style={thStyle(theme)}>Port</th>
-                </>
-              )}
+            
+<tr>
+  <th style={thStyle(theme)}>Name</th>
+  <th style={thStyle(theme)}>Icon</th>
+  <th style={thStyle(theme)}>Color</th>
+  <th style={thStyle(theme)}>Lat</th>
+  <th style={thStyle(theme)}>Long</th>
 
-              {isDirectionFinderSelected ? (
-                <>
-                  <th style={thStyle(theme)}>Manufacturer</th>
-                  <th style={thStyle(theme)}>Model</th>
-                  <th style={thStyle(theme)}>Serial</th>
-                  <th style={thStyle(theme)}>Mission Domain</th>
-                  <th style={thStyle(theme)}>Network Node ID</th>
-                  <th style={thStyle(theme)}>IP Address</th>
-                  <th style={thStyle(theme)}>Port</th>
-                  <th style={thStyle(theme)}>RF Min MHz</th>
-                  <th style={thStyle(theme)}>RF Max MHz</th>
-                  <th style={thStyle(theme)}>Security</th>
-                </>
-              ) : isJammerSelected ? (
-                <>
-                  <th style={thStyle(theme)}>Manufacturer</th>
-                  <th style={thStyle(theme)}>Model</th>
-                  <th style={thStyle(theme)}>Serial</th>
-                  <th style={thStyle(theme)}>Subtype</th>
-                  <th style={thStyle(theme)}>IP Address</th>
-                  <th style={thStyle(theme)}>Port</th>
-                  <th style={thStyle(theme)}>RF Min MHz</th>
-                  <th style={thStyle(theme)}>RF Max MHz</th>
-                  <th style={thStyle(theme)}>Security</th>
-                </>
-              ) : isElectricFenceSelected ? (
-                <>
-                  <th style={thStyle(theme)}>IP Address</th>
-                  <th style={thStyle(theme)}>Port</th>
-                  <th style={thStyle(theme)}>Firmware</th>
-                </>
-              ) : isVehicleSelected ? (
-                <>
-                  <th style={thStyle(theme)}>vehicle number</th>
-                  <th style={thStyle(theme)}>Vehicle Subtype</th>
-                  <th style={thStyle(theme)}>Manufacturer</th>
-                  <th style={thStyle(theme)}>Model</th>
-                  <th style={thStyle(theme)}>Fuel Type</th>
-                  <th style={thStyle(theme)}>Crew Capacity</th>
-                  <th style={thStyle(theme)}>Max Speed</th>
-                  <th style={thStyle(theme)}>IMEI Number</th>
-                  <th style={thStyle(theme)}>Sim Number</th>
-                </>
-              ) : isSignalAnalyzerSelected ? (
-                <>
-                  {/* ============================================================
-                  // SIGNAL ANALYZER — Table Configuration
-                  // ============================================================ */}
-                  <th style={thStyle(theme)}>IP Address</th>
-                  <th style={thStyle(theme)}>Port</th>
-                </>
-              ) : isSandBoxSelected ? (
-                <>
-                  <th style={thStyle(theme)}>Site ID</th>
-                  <th style={thStyle(theme)}>Gateway ID</th>
-                  <th style={thStyle(theme)}>Channel Count</th>
-                </>
-              ) : isLightSelected ? (
-                <>
-                  <th style={thStyle(theme)}>Light ID</th>
-                  <th style={thStyle(theme)}>Sandbox</th>
-                </>
-              ) : !isPidsSelected && !isVehicleSelected && !isElectricFenceSelected && !isSandBoxSelected && !isLightSelected ? (
-                <>
-                  <th style={thStyle(theme)}>Status</th>
-                  <th style={thStyle(theme)}>Height</th>
-                  <th style={thStyle(theme)}>Bearing</th>
-                  <th style={thStyle(theme)}>FOV</th>
-                  {isRadarSelected && (
-                    <>
-                      <th style={thStyle(theme)}>IP Address</th>
-                      <th style={thStyle(theme)}>TCP Port</th>
-                      <th style={thStyle(theme)}>TCP Status</th>
-                    </>
-                  )}
-                </>
-              ) : null}
+  {!isApuSelected &&
+    !isSignalAnalyzerSelected &&
+    !isElectricFenceSelected &&
+    !isPidsSelected &&
+    !isVehicleSelected &&
+    !isSandBoxSelected &&
+    !isLightSelected && (
+      <th style={thStyle(theme)}>Circle Range (km)</th>
+    )}
 
-              <th style={thStyle(theme)}>Actions</th>
-            </tr>
+  {isPidsSelected && (
+    <>
+      <th style={thStyle(theme)}>IP Address</th>
+      <th style={thStyle(theme)}>Port</th>
+    </>
+  )}
+
+  {isApuSelected && (
+    <>
+      <th style={thStyle(theme)}>COM Port</th>
+      <th style={thStyle(theme)}>Baud Rate</th>
+      <th style={thStyle(theme)}>Address</th>
+      <th style={thStyle(theme)}>IP Address</th>
+      <th style={thStyle(theme)}>Port</th>
+      <th style={thStyle(theme)}>Status</th>
+    </>
+  )}
+
+  {isDirectionFinderSelected ? (
+    <>
+      <th style={thStyle(theme)}>Manufacturer</th>
+      <th style={thStyle(theme)}>Model</th>
+      <th style={thStyle(theme)}>Serial</th>
+      <th style={thStyle(theme)}>Mission Domain</th>
+      <th style={thStyle(theme)}>Network Node ID</th>
+      <th style={thStyle(theme)}>IP Address</th>
+      <th style={thStyle(theme)}>Port</th>
+      <th style={thStyle(theme)}>RF Min MHz</th>
+      <th style={thStyle(theme)}>RF Max MHz</th>
+      <th style={thStyle(theme)}>Security</th>
+    </>
+  ) : isJammerSelected ? (
+    <>
+      <th style={thStyle(theme)}>Manufacturer</th>
+      <th style={thStyle(theme)}>Model</th>
+      <th style={thStyle(theme)}>Serial</th>
+      <th style={thStyle(theme)}>Subtype</th>
+      <th style={thStyle(theme)}>IP Address</th>
+      <th style={thStyle(theme)}>Port</th>
+      <th style={thStyle(theme)}>RF Min MHz</th>
+      <th style={thStyle(theme)}>RF Max MHz</th>
+      <th style={thStyle(theme)}>Security</th>
+    </>
+  ) : isElectricFenceSelected ? (
+    <>
+      <th style={thStyle(theme)}>IP Address</th>
+      <th style={thStyle(theme)}>Port</th>
+      <th style={thStyle(theme)}>Firmware</th>
+    </>
+  ) : isVehicleSelected ? (
+    <>
+      <th style={thStyle(theme)}>Vehicle Number</th>
+      <th style={thStyle(theme)}>Vehicle Subtype</th>
+      <th style={thStyle(theme)}>Manufacturer</th>
+      <th style={thStyle(theme)}>Model</th>
+      <th style={thStyle(theme)}>Fuel Type</th>
+      <th style={thStyle(theme)}>Crew Capacity</th>
+      <th style={thStyle(theme)}>Max Speed</th>
+      <th style={thStyle(theme)}>IMEI Number</th>
+      <th style={thStyle(theme)}>SIM Number</th>
+    </>
+  ) : isSignalAnalyzerSelected ? (
+    <>
+      <th style={thStyle(theme)}>IP Address</th>
+      <th style={thStyle(theme)}>Port</th>
+    </>
+  ) : isSandBoxSelected ? (
+    <>
+      <th style={thStyle(theme)}>Site ID</th>
+      <th style={thStyle(theme)}>Gateway ID</th>
+      <th style={thStyle(theme)}>Channel Count</th>
+    </>
+  ) : isLightSelected ? (
+    <>
+      <th style={thStyle(theme)}>Light ID</th>
+      <th style={thStyle(theme)}>Sandbox</th>
+    </>
+  ) : !isPidsSelected &&
+    !isVehicleSelected &&
+    !isElectricFenceSelected &&
+    !isSandBoxSelected &&
+    !isLightSelected &&
+    !isApuSelected ? (
+    <>
+      <th style={thStyle(theme)}>Status</th>
+      <th style={thStyle(theme)}>Height</th>
+      <th style={thStyle(theme)}>Bearing</th>
+      <th style={thStyle(theme)}>FOV</th>
+      {isRadarSelected && (
+        <>
+          <th style={thStyle(theme)}>IP Address</th>
+          <th style={thStyle(theme)}>TCP Port</th>
+          <th style={thStyle(theme)}>TCP Status</th>
+        </>
+      )}
+    </>
+  ) : null}
+
+  <th style={thStyle(theme)}>Actions</th>
+</tr>
+
           </thead>
 
           <tbody>
@@ -238,12 +266,48 @@ export default function AssetTable({
                   cursor: isElectricFenceSelected ? "pointer" : "default",
                   background:
                     (isElectricFenceSelected && selectedFenceAssetId === asset.id) ||
-                    (isPidsSelected && selectedPidsAssetId === asset.id)
+                      (isPidsSelected && selectedPidsAssetId === asset.id)
                       ? "rgba(17,193,202,0.10)"
                       : "transparent",
                 }}
               >
                 <td style={tdStyle(theme)}>{asset.name}</td>
+                <td style={tdStyle(theme)}>
+                  {(asset as any).icon && getRawIconSvg((asset as any).icon) ? (
+                    <div
+                      style={{ width: 28, height: 28 }}
+                      title={(asset as any).icon.replace(/_/g, " ")}
+                      dangerouslySetInnerHTML={{
+                        __html: (getRawIconSvg((asset as any).icon) as string)
+                          .replace(/\{\{COLOR\}\}/g, theme.colors.textPrimary)
+                          .replace(/\{\{GLOW_COLOR\}\}/g, "#00f5d4")
+                          .replace(/\{\{OPACITY\}\}/g, "1"),
+                      }}
+                    />
+                  ) : (
+                    "-"
+                  )}
+                </td>
+                {/* <td style={tdStyle(theme)}>-</td> */}
+                <td style={tdStyle(theme)}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span
+                      style={{
+                        width: 18,
+                        height: 18,
+                        borderRadius: 4,
+                        flexShrink: 0,
+                        background: (asset as any).color || DEFAULT_ASSET_COLOR,
+                        border: `1px solid ${theme.colors.border}`,
+                      }}
+                    />
+                    {/* <span style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+                      {(asset as any).color || "Default"}
+                    </span> */}
+                  </div>
+                </td>
+                
+                {/* <AssetAppearanceCells asset={asset} /> */}
                 <td style={tdStyle(theme)}>{asset.latitude}</td>
                 <td style={tdStyle(theme)}>{asset.longitude}</td>
                 {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && (
@@ -260,6 +324,33 @@ export default function AssetTable({
                     <td style={tdStyle(theme)}>{asset.port ?? "-"}</td>
                   </>
                 )}
+
+                {/* AUP */}
+             
+{isApuSelected && (
+  <>
+    <td style={tdStyle(theme)}>
+      {(asset as any).device_code || (asset as any).com_port || (asset as any).connection_mode || "-"}
+    </td>
+    <td style={tdStyle(theme)}>
+      {(asset as any).signal_source || (asset as any).baud_rate || "-"}
+    </td>
+    <td style={tdStyle(theme)}>
+      {(asset as any).operator_id !== undefined && (asset as any).operator_id !== null
+        ? String((asset as any).operator_id)
+        : ((asset as any).com_address ?? "-")}
+    </td>
+    <td style={tdStyle(theme)}>
+      {(asset as any).ip_address ?? "-"}
+    </td>
+    <td style={tdStyle(theme)}>
+      {(asset as any).port ?? "-"}
+    </td>
+    <td style={tdStyle(theme)}>
+      {(asset as any).status ?? "-"}
+    </td>
+  </>
+)}
 
                 {isDirectionFinderSelected && (
                   <>
@@ -334,8 +425,8 @@ export default function AssetTable({
                       {vehicleProfileByAssetId[asset.id]?.vehicle_number ?? "-"}
                     </td>
                     <td style={tdStyle(theme)}>
-{vehicleProfileByAssetId[asset.id]?.vehicle_sub_type ?? "-"}          
-          </td>
+                      {vehicleProfileByAssetId[asset.id]?.vehicle_sub_type ?? "-"}
+                    </td>
                     <td style={tdStyle(theme)}>
                       {vehicleProfileByAssetId[asset.id]?.manufacturer ?? "-"}
                     </td>
@@ -394,21 +485,21 @@ export default function AssetTable({
                     <td style={tdStyle(theme)}>
                       {sandBoxProfileByAssetId[asset.id]?.port ?? "-"}
                     </td> */}
-               {isSandBoxSelected && (
-  <>
-    <td style={tdStyle(theme)}>
-      {sandBoxProfileByAssetId[asset.id]?.site_id ?? "-"}
-    </td>
+                {isSandBoxSelected && (
+                  <>
+                    <td style={tdStyle(theme)}>
+                      {sandBoxProfileByAssetId[asset.id]?.site_id ?? "-"}
+                    </td>
 
-    <td style={tdStyle(theme)}>
-      {sandBoxProfileByAssetId[asset.id]?.gateway_id ?? "-"}
-    </td>
+                    <td style={tdStyle(theme)}>
+                      {sandBoxProfileByAssetId[asset.id]?.gateway_id ?? "-"}
+                    </td>
 
-    <td style={tdStyle(theme)}>
-      {sandBoxProfileByAssetId[asset.id]?.channel_count ?? "-"}
-    </td>
-  </>
-)}
+                    <td style={tdStyle(theme)}>
+                      {sandBoxProfileByAssetId[asset.id]?.channel_count ?? "-"}
+                    </td>
+                  </>
+                )}
 
                 {/* {isLightSelected && (
                   <>

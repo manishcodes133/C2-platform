@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>License Provider</title>
+<style>
+body{font:16px system-ui;background:#071120;color:#d7e7ff;margin:0}main{max-width:1000px;margin:40px auto;padding:24px}h1{color:#11c1ca}form{display:grid;gap:20px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}label{display:grid;gap:8px}input,button,textarea{font:inherit;padding:12px;border:1px solid #3a526a;border-radius:6px;background:#11243a;color:inherit}fieldset{border:1px solid #3a526a;max-height:280px;overflow:auto}fieldset label{display:block;padding:5px}button{background:#11c1ca;color:#071120;cursor:pointer}textarea{min-height:130px}p{line-height:1.5}
+</style>
+<main><h1>License Generator</h1><p>Provider workstation · Signed installation licenses</p>
+<form id="form"><div class="grid">
+<label>Organization ID<input name="organization_id" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}"></label>
+<label>Machine ID<input name="machine_id" required pattern="sha256:[0-9a-f]{64}" placeholder="From target server License page"></label>
+<label>Customer ID<input name="customer_id" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}"></label>
+<label>Edition / type<input name="edition" required value="enterprise"></label>
+<label>Sequence (increase for every replacement)<input name="sequence" type="number" min="1" value="1" required></label>
+<label>Maximum assets<input name="max_assets" type="number" min="0" value="100" required></label>
+<label>Maximum users (including inactive)<input name="max_users" type="number" min="0" value="25" required></label>
+<label>Start (UTC)<input name="starts_at" type="datetime-local" required></label>
+<label>Expiry (UTC, exclusive)<input name="expires_at" type="datetime-local" required></label>
+</div><p>Select both features and their accessible pages. Unselected entries are denied.</p>
+<div class="grid"><fieldset id="features"><legend>Features</legend></fieldset><fieldset id="pages"><legend>Pages</legend></fieldset></div>
+<button>Generate signed license</button><p id="status" role="status"></p>
+<label>Signed license<textarea id="result" readonly></textarea></label><button type="button" id="download" disabled>Download license</button></form></main>
+<script>
+/*CONFIG*/
+for(const group of ['features','pages'])for(const value of config[group]){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.name=group;input.value=value;label.append(input,document.createTextNode(' '+value));document.getElementById(group).append(label)}
+let signed='';document.getElementById('form').onsubmit=async e=>{e.preventDefault();const data=new FormData(e.target);const payload={version:2,license_id:crypto.randomUUID(),features:data.getAll('features'),pages:data.getAll('pages')};for(const name of ['organization_id','customer_id','edition','machine_id'])payload[name]=data.get(name);for(const name of ['sequence','max_assets','max_users'])payload[name]=Number(data.get(name));for(const name of ['starts_at','expires_at'])payload[name]=data.get(name)+':00Z';try{const r=await fetch('/sign',{method:'POST',headers:{'Content-Type':'application/json','X-Provider-CSRF':config.csrf},body:JSON.stringify(payload)});const body=await r.json();if(!r.ok)throw Error(body.detail||'Generation failed');signed=body.token;document.getElementById('result').value=signed;document.getElementById('download').disabled=false;document.getElementById('status').textContent='License signed. Deliver the license file to the customer administrator.'}catch(err){signed='';document.getElementById('result').value='';document.getElementById('download').disabled=true;document.getElementById('status').textContent=err.message}};
+document.getElementById('download').onclick=()=>{const url=URL.createObjectURL(new Blob([signed],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='installation.license.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+</script></html>

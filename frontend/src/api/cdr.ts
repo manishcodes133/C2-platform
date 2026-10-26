@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "./endpoints";
 import api from "./axios";
 
 export interface TowerInfo {
@@ -209,9 +210,9 @@ export const getRecentLive = (limit = 50) =>
   api.get<any[]>("/cdr/live/recent", { params: { limit } });
 
 export function resolveCdrWsUrl(): string {
-  if (typeof window === "undefined") return "ws://localhost:8000/cdr/ws/live";
+  if (typeof window === "undefined") return `${getWsBaseUrl()}/cdr/ws/live`;
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.hostname}:8000/cdr/ws/live`;
+  return `${getWsBaseUrl()}/cdr/ws/live`;
 }
 
 // ── /cdr/connections — per-call edge list ────────────────────────────────────

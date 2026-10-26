@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../../api/endpoints";
 import { Alert } from "../types/alert.types";
 import { useAlertStore } from "../store/alertStore";
 import { resolveAlertTitle } from "../../../utils/alertTitle";
@@ -12,10 +13,10 @@ const resolveAlertsWsUrl = () => {
       : "";
   const query = token ? `?token=${encodeURIComponent(token)}` : "";
   if (typeof window === "undefined") {
-    return `ws://localhost:8000/ws/alerts${query}`;
+    return `${getWsBaseUrl()}/ws/alerts${query}`;
   }
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${wsProtocol}//${window.location.hostname}:8000/ws/alerts${query}`;
+  return `${getWsBaseUrl()}/ws/alerts${query}`;
 };
 
 export const connectAlertSocket = (onMessage: (a: Alert) => void) => {
@@ -30,6 +31,14 @@ export const connectAlertSocket = (onMessage: (a: Alert) => void) => {
       const data = JSON.parse(event.data);
 
       console.log("📡 WS event:", data);
+
+      // Rule engine messages share this same connection but are not legacy
+      // alert-lifecycle events — routing one through the `data.alert` branch
+      // below would render it as a garbled live alert. No-op for now; the
+      // rule engine's own consumer (Phase 4/7) will handle `rule_alert`.
+      if (data.type === "rule_alert") {
+        return;
+      }
 
       //  handle different backend events
       if (data.event === "alerts_simulated") {

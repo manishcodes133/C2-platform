@@ -223,6 +223,7 @@ class FloodLightMQTTService:
                             "gateway_id": gateway_id,
                             "light_id": parsed.light_id,
                         },
+                        module_id="LIGHT",
                     )
 
                 # Broadcast real-time update
@@ -259,6 +260,7 @@ class FloodLightMQTTService:
                             "gateway_id": gateway_id,
                             "light_id": parsed.light_id,
                         },
+                        module_id="LIGHT",
                     )
 
             except Exception as exc:
@@ -394,6 +396,7 @@ class FloodLightMQTTService:
                             "gateway_id": gateway_id,
                             "group_id": group_id,
                         },
+                        module_id="LIGHT",
                     )
 
                 await broadcaster.broadcast(

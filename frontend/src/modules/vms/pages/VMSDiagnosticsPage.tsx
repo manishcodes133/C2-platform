@@ -1,3 +1,5 @@
+import { getWsBaseUrl } from "../../../api/endpoints";
+import { getApiBaseUrl } from "../../../api/endpoints";
 /**
  * VMS Diagnostics Page
  * ====================
@@ -248,7 +250,7 @@ export default function VMSDiagnosticsPage() {
     // Test WebSocket
     try {
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const wsUrl = `${protocol}//${window.location.host}/api/vms/ws/events`;
+      const wsUrl = `${getWsBaseUrl()}/api/vms/ws/events`;
       
       const ws = new WebSocket(wsUrl);
       
@@ -282,7 +284,7 @@ export default function VMSDiagnosticsPage() {
         status: "warning",
         message: "WebSocket not available (ensure Vite proxy is configured)",
         details: {
-          hint: "Add proxy config to vite.config.ts: proxy: { '/api': { target: 'http://localhost:8000', ws: true } }",
+          hint: "Add proxy config to vite.config.ts: proxy: { '/api': { target: getApiBaseUrl(), ws: true } }",
         },
       });
     }

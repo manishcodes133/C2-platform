@@ -6,8 +6,8 @@ from geoalchemy2 import Geography
 from app.database import Base
 from sqlalchemy.sql import func
 
-from sqlalchemy import text
-
+from sqlalchemy import text, CheckConstraint
+from sqlalchemy.orm import Mapped, mapped_column
 
 
 role_permissions = Table(
@@ -55,6 +55,16 @@ class User(Base):
     username = Column(String, unique=True)
     email = Column(String, unique=True)
     hashed_password = Column(Text)
+    auth_provider = Column(String(16), nullable=False, default="local", server_default="local")
+    directory_dn = Column(Text, nullable=True)
+    __table_args__ = (
+        CheckConstraint("(auth_provider = 'local' AND directory_dn IS NULL) OR "
+                        "(auth_provider = 'ldap' AND directory_dn IS NOT NULL "
+                        "AND length(btrim(directory_dn)) BETWEEN 1 AND 2048)",
+                        name="ck_users_auth_provider"),
+        Index("uq_users_directory_dn", func.lower(func.btrim(directory_dn)),
+              unique=True, postgresql_where=directory_dn.isnot(None)),
+    )
     is_active = Column(Boolean, default=True)
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
 
@@ -62,12 +72,29 @@ class User(Base):
     role = relationship("Role", back_populates="users")
     password_reset_tokens = relationship("PasswordResetToken", back_populates="user")
     acknowledged_alerts = relationship("Alert", back_populates="acknowledger")
-    audit_logs = relationship("AuditLog", back_populates="user")
+    audit_logs = relationship(
+        "AuditLog",
+        primaryjoin="User.id == foreign(AuditLog.user_id)",
+        back_populates="user",
+        viewonly=True,
+    )
 
     imei_number = Column(String(30), unique=True, nullable=True)
     ip_address = Column(String(45), nullable=True)
     port_number = Column(Integer, nullable=True)
     is_mobile_user = Column(Boolean, default=False)
+
+    acknowledged_alerts = relationship(
+        "Alert",
+        back_populates="acknowledger",
+        foreign_keys="Alert.acknowledged_by"
+    )
+
+    assigned_alerts = relationship(
+        "Alert",
+        back_populates="assignee",
+        foreign_keys="Alert.assigned_to"
+    )
 
 
 class PasswordResetToken(Base):
@@ -100,6 +127,8 @@ class Asset(Base):
     operator_id = Column(Integer, nullable=True, index=True)
 
     device_code = Column(String, nullable=True, index=True)
+    icon = Column(String, nullable=True)
+    color = Column(String(7), nullable=True)
 
     # Radar TCP Ingestion
     tcp_port = Column(Integer, nullable=True, index=True)
@@ -143,9 +172,61 @@ class Alert(Base):
     confidence = Column(Float, default=1.0)
     occurrence_count = Column(Integer, default=1)
 
+    assigned_to = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id"),
+        nullable=True
+    )
+
     asset = relationship("Asset", back_populates="alerts")
-    acknowledger = relationship("User", back_populates="acknowledged_alerts")
+    acknowledger = relationship(
+        "User",
+        back_populates="acknowledged_alerts",
+        foreign_keys=[acknowledged_by]
+    )
     other = Column(JSONB)
+
+    assignee = relationship(
+        "User",
+        back_populates="assigned_alerts",
+        foreign_keys=[assigned_to]
+    )
+
+
+class AlertSeverity(Base):
+    __tablename__ = "alert_severities"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name = Column(String(100), unique=True, nullable=False, index=True)
+    code = Column(String(50), unique=True, nullable=False, index=True)
+    priority = Column(Integer, unique=True, nullable=False, index=True)
+    color = Column(String(50), nullable=False, default="#64748B")
+    description = Column(Text, nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    alert_types = relationship("AlertType", back_populates="severity", passive_deletes=False)
+
+
+class AlertType(Base):
+    __tablename__ = "alert_types"
+    __table_args__ = (
+        UniqueConstraint("code", name="uq_alert_types_code"),
+        Index("idx_alert_types_module_id", "module_id"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    module_id = Column(String(64), nullable=False, index=True)
+    name = Column(String(150), nullable=False)
+    code = Column(String(100), nullable=False, index=True)
+    description = Column(Text, nullable=True)
+    severity_id = Column(UUID(as_uuid=True), ForeignKey("alert_severities.id", ondelete="RESTRICT"), nullable=False, index=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    severity = relationship("AlertSeverity", back_populates="alert_types")
 
 
 
@@ -178,6 +259,70 @@ class SopStepInstance(Base):
     note = Column(Text, nullable=True)
 
     sop = relationship("SopInstance", back_populates="steps")
+
+
+
+
+class SopAttachment(Base):
+    __tablename__ = "sop_attachments"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    # Assumes your SOP step primary key is a UUID.
+    # Match this type and FK target to your existing SOP step model.
+    step_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sop_step_instances.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    uploaded_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id"),
+        nullable=False,
+    )
+
+    original_filename: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+    )
+
+    stored_filename: Mapped[str] = mapped_column(
+        String(255),
+        unique=True,
+        nullable=False,
+    )
+
+    storage_path: Mapped[str] = mapped_column(
+        String(500),
+        nullable=False,
+    )
+
+    media_type: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+    )
+
+    content_type: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    size_bytes: Mapped[int] = mapped_column(
+        BigInteger,
+        nullable=False,
+    )
+
+    created_at: Mapped[DateTime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
 
 
     
@@ -807,16 +952,52 @@ class EOBEntry(Base):
 
 
 class AuditLog(Base):
+    """Append-only audit trail ("who did what, when, from where").
+
+    The first six columns are the original table (legacy writers in
+    sms_router / geospatial_service / role_service still use them via
+    ``entity`` / ``entity_id``). The rest were added by the
+    ``audit_logs_extend`` migration. ``user_id`` deliberately has no foreign
+    key: audit rows must outlive a deleted user.
+
+    Nothing in the app updates or deletes rows (see ``app.audit.models_guard``);
+    the retention prune in ``app.audit.writer`` is the single exception.
+    """
+
     __tablename__ = "audit_logs"
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"))
+    user_id = Column(UUID(as_uuid=True))
     action = Column(String)
     entity = Column(String)
     entity_id = Column(UUID(as_uuid=True))
     details = Column(JSONB, default=dict)
     timestamp = Column(TIMESTAMP(timezone=True), server_default=func.now())
 
-    user = relationship("User", back_populates="audit_logs")
+    username = Column(String(255), nullable=True)
+    role = Column(String(64), nullable=True)
+    actor_type = Column(String(16), nullable=False, server_default="user")
+    resource_type = Column(String(64), nullable=True)
+    resource_id = Column(String(128), nullable=True)
+    http_method = Column(String(10), nullable=True)
+    path = Column(String(512), nullable=True)
+    status_code = Column(Integer, nullable=True)
+    success = Column(Boolean, nullable=False, server_default="true")
+    ip_address = Column(String(64), nullable=True)
+    user_agent = Column(String(512), nullable=True)
+    request_id = Column(String(64), nullable=True)
+
+    user = relationship(
+        "User",
+        primaryjoin="User.id == foreign(AuditLog.user_id)",
+        back_populates="audit_logs",
+        viewonly=True,
+    )
+
+    __table_args__ = (
+        Index("ix_audit_logs_timestamp", "timestamp"),
+        Index("ix_audit_logs_user_id_timestamp", "user_id", "timestamp"),
+        Index("ix_audit_logs_action_timestamp", "action", "timestamp"),
+    )
 
 
 class RFDataModel(Base):

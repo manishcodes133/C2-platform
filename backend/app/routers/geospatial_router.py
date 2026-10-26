@@ -14,6 +14,25 @@ from app.services.geospatial_service import geospatial_service
 
 router = APIRouter(prefix="/geospatial", tags=["geospatial"])
 
+from app.core.offline_maps import OfflineMapConfig, read_config, save_config
+from app.deps import require_admin_role
+from fastapi import Response
+import asyncio
+
+
+@router.get('/offline-maps', response_model=OfflineMapConfig)
+async def get_offline_maps(response: Response, claims: dict = Depends(require_permission('geospatial', 'read'))):
+    # AccessGate enforces authenticated geospatial:read and licensing.
+    response.headers['Cache-Control'] = 'no-store'
+    return await asyncio.to_thread(read_config)
+
+
+@router.put('/offline-maps', response_model=OfflineMapConfig)
+async def put_offline_maps(payload: OfflineMapConfig, response: Response,
+                           claims: dict = Depends(require_admin_role)):
+    response.headers['Cache-Control'] = 'no-store'
+    return await asyncio.to_thread(save_config, payload)
+
 
 @router.get("/capabilities")
 async def get_capabilities(_: dict = Depends(require_permission("geospatial", "read"))):

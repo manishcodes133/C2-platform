@@ -1,8 +1,10 @@
+import asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, null, or_
+from sqlalchemy import select, func, null, or_, case, cast, String, text
 from sqlalchemy.orm.attributes import flag_modified
 from fastapi import HTTPException
 from datetime import datetime
+import logging
 import random
 
 from geoalchemy2 import Geometry
@@ -12,6 +14,8 @@ from app.models import Alert, User, VMSCamera
 from app.core.websocket_manager import manager
 
 from sqlalchemy import text
+
+logger = logging.getLogger(__name__)
 
 
 VALID_TRANSITIONS = {
@@ -30,8 +34,10 @@ def normalize_severity(severity: str | None) -> str:
 
 def normalize_status(status: str | None) -> str:
     allowed = {"NEW", "ACKNOWLEDGED", "IN_PROGRESS", "RESOLVED"}
-    value = (status or "NEW").upper()
-    return value if value in allowed else "NEW"
+    val = (status or "NEW").upper().replace("-", "_").replace(" ", "_")
+    if val == "ACK":
+        val = "ACKNOWLEDGED"
+    return val if val in allowed else "NEW"
 
 
 def build_point(latitude: float | None, longitude: float | None):
@@ -42,6 +48,12 @@ def build_point(latitude: float | None, longitude: float | None):
 
 
 def serialize_alert_row(row):
+    other_dict = row.other
+    if other_dict and isinstance(other_dict, dict) and "severity" in other_dict:
+        other_dict = dict(other_dict)
+        if row.severity:
+            other_dict["severity"] = row.severity.lower()
+
     return {
         "id": str(row.id),
         "asset_id": str(row.asset_id) if row.asset_id else None,
@@ -60,7 +72,7 @@ def serialize_alert_row(row):
         "occurrence_count": getattr(row, "occurrence_count", None),
         "latitude": row.latitude,
         "longitude": row.longitude,
-        "other": row.other,
+        "other": other_dict,
     }
 
 
@@ -99,7 +111,17 @@ async def get_alert_by_id(db: AsyncSession, alert_id):
     return serialize_alert_row(row)
 
 
-async def list_alerts(db: AsyncSession, status: str | None = None):
+async def list_alerts(
+    db: AsyncSession,
+    status: str | None = None,
+    severity: str | None = None,
+    search: str | None = None,
+    sort_by: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+):
+    base_filter = or_(VMSCamera.id.is_(None), VMSCamera.is_selected.is_(True))
+
     query = (
         select(
             Alert.id,
@@ -123,20 +145,192 @@ async def list_alerts(db: AsyncSession, status: str | None = None):
         )
         .outerjoin(User, User.id == Alert.acknowledged_by)
         .outerjoin(VMSCamera, VMSCamera.asset_id == Alert.asset_id)
-        # A deselected camera is hidden from the operator (Live View only ever
-        # lists is_selected=True cameras) — its alerts must not surface here
-        # either. Alerts not tied to any VMS camera are unaffected.
-        .where(or_(VMSCamera.id.is_(None), VMSCamera.is_selected.is_(True)))
-        .order_by(Alert.created_at.desc())
+        .where(base_filter)
     )
 
-    if status:
+    if status and status.upper() != "ALL":
         query = query.where(Alert.status == normalize_status(status))
 
+    if severity and severity.upper() != "ALL":
+        query = query.where(Alert.severity == normalize_severity(severity))
+
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        query = query.where(
+            or_(
+                Alert.alert_name.ilike(term),
+                Alert.alert_type.ilike(term),
+                Alert.description.ilike(term),
+                cast(Alert.id, String).ilike(term),
+                cast(Alert.asset_id, String).ilike(term),
+            )
+        )
+
+    # Legacy unpaginated behavior when limit is None
+    if limit is None:
+        query = query.order_by(Alert.created_at.desc())
+        result = await db.execute(query)
+        rows = result.all()
+        return [serialize_alert_row(row) for row in rows]
+
+    # Total count query with current filters
+    count_query = (
+        select(func.count(Alert.id))
+        .outerjoin(VMSCamera, VMSCamera.asset_id == Alert.asset_id)
+        .where(base_filter)
+    )
+    if status and status.upper() != "ALL":
+        count_query = count_query.where(Alert.status == normalize_status(status))
+    if severity and severity.upper() != "ALL":
+        count_query = count_query.where(Alert.severity == normalize_severity(severity))
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        count_query = count_query.where(
+            or_(
+                Alert.alert_name.ilike(term),
+                Alert.alert_type.ilike(term),
+                Alert.description.ilike(term),
+                cast(Alert.id, String).ilike(term),
+                cast(Alert.asset_id, String).ilike(term),
+            )
+        )
+
+    total_res = await db.execute(count_query)
+    total = total_res.scalar() or 0
+
+    # Status tab counts & severity tab counts across all alerts
+    status_counts_stmt = (
+        select(Alert.status, func.count(Alert.id))
+        .outerjoin(VMSCamera, VMSCamera.asset_id == Alert.asset_id)
+        .where(base_filter)
+        .group_by(Alert.status)
+    )
+    sev_counts_stmt = (
+        select(Alert.severity, func.count(Alert.id))
+        .outerjoin(VMSCamera, VMSCamera.asset_id == Alert.asset_id)
+        .where(base_filter)
+        .group_by(Alert.severity)
+    )
+    st_res, sev_res = await asyncio.gather(
+        db.execute(status_counts_stmt),
+        db.execute(sev_counts_stmt),
+    )
+    st_map = {str(r[0]).upper(): int(r[1]) for r in st_res.all()}
+    sev_map = {str(r[0]).upper(): int(r[1]) for r in sev_res.all()}
+    all_total = sum(st_map.values())
+
+    tab_counts = {
+        "ALL": all_total,
+        "NEW": st_map.get("NEW", 0),
+        "ACK": st_map.get("ACKNOWLEDGED", 0),
+        "IN PROGRESS": st_map.get("IN_PROGRESS", 0),
+        "RESOLVED": st_map.get("RESOLVED", 0),
+    }
+
+    severity_counts = {
+        "ALL": all_total,
+        "CRITICAL": sev_map.get("CRITICAL", 0),
+        "HIGH": sev_map.get("HIGH", 0),
+        "MEDIUM": sev_map.get("MEDIUM", 0),
+        "LOW": sev_map.get("LOW", 0),
+    }
+
+    # Deterministic sorting
+    status_rank = case(
+        (Alert.status == "NEW", 4),
+        (Alert.status == "ACKNOWLEDGED", 3),
+        (Alert.status == "IN_PROGRESS", 2),
+        (Alert.status == "RESOLVED", 1),
+        else_=0,
+    )
+    severity_rank = case(
+        (Alert.severity == "CRITICAL", 4),
+        (Alert.severity == "HIGH", 3),
+        (Alert.severity == "MEDIUM", 2),
+        (Alert.severity == "LOW", 1),
+        else_=0,
+    )
+
+    if sort_by == "priority":
+        query = query.order_by(status_rank.desc(), severity_rank.desc(), Alert.created_at.desc(), Alert.id.desc())
+    elif sort_by == "severity":
+        query = query.order_by(severity_rank.desc(), status_rank.desc(), Alert.created_at.desc(), Alert.id.desc())
+    else:  # time / default
+        query = query.order_by(Alert.created_at.desc(), Alert.id.desc())
+
+    query = query.limit(limit).offset(offset)
     result = await db.execute(query)
     rows = result.all()
 
-    return [serialize_alert_row(row) for row in rows]
+    page = (offset // limit) + 1 if limit else 1
+    has_more = (offset + len(rows)) < total
+
+    return {
+        "items": [serialize_alert_row(row) for row in rows],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "has_more": has_more,
+        "page": page,
+        "page_size": limit,
+        "tab_counts": tab_counts,
+        "severity_counts": severity_counts,
+    }
+
+
+def _infer_module_id(module_id: str | None, asset_id, alert_type: str, other: dict | None) -> str | None:
+    from app.core.module_registry import normalize_module_id
+
+    if module_id:
+        normalized = normalize_module_id(module_id)
+        if normalized:
+            return normalized
+
+    # Deduce from other dictionary metadata
+    if other and isinstance(other, dict):
+        if any(k in other for k in ("vms_event_id", "vms_config_id", "provider_camera_id")):
+            return "VMS"
+        if "pids_alarm_id" in other:
+            return "PIDS_NODE"
+        if any(k in other for k in ("access_event_id", "door_id")):
+            return "ACCESS_CONTROL"
+        if any(k in other for k in ("gateway_id", "light_id")):
+            return "LIGHT"
+
+    # Deduce from alert_type prefix or pattern
+    t = str(alert_type).strip().upper().replace(" ", "_")
+    if t.startswith("CAMERA") or t in {
+        "ANPR_DETECTED", "PERSON_FALLEN", "INTRUSION_DETECTED", "LINE_CROSSING",
+        "MOTION_DETECTED", "FIRE_DETECTED", "CROWD_DETECTED", "ANPR"
+    }:
+        return "CAMERA"
+    if t.startswith("VMS"):
+        return "VMS"
+    if t.startswith("PIDS") or t in {"SENSOR_ALARM", "TAMPER_ALARM", "DIAGNOSTIC_FAULT", "COMMUNICATION_FAIL", "FIBER_CUT"}:
+        return "PIDS_NODE"
+    if t.startswith("RADAR") or t in {"NEW_TRACK", "TRACK_UPDATE", "LOST_TRACK", "ANOMALY", "THREAT_CHANGE"}:
+        return "RADAR"
+    if t.startswith("DIRECTION_FINDER") or t.startswith("DF_") or t in {"RF_GEOLOCATION", "RF_TRIANGULATION"}:
+        return "DIRECTION_FINDER"
+    if t.startswith("JAMMER"):
+        return "JAMMER"
+    if t.startswith("ELECTRIC_FENCE") or t.startswith("EF_"):
+        return "ELECTRIC_FENCE"
+    if t.startswith("VEHICLE") or t in {"OVERSPEED", "POSITION_JUMP", "GEOFENCE_BREACH", "GEOFENCE_ALERT", "GEOFENCE_ENTRY", "GEOFENCE_EXIT", "SOS"}:
+        return "VEHICLE"
+    if t.startswith("ACCESS_") or t in {"GRANTED", "DENIED", "FORCED_OPEN", "TAILGATE", "UNREGISTERED_FACE", "DOOR_HELD_OPEN", "ACCESS_CONTROL"}:
+        return "ACCESS_CONTROL"
+    if t.startswith("FLOODLIGHT") or t.startswith("GATEWAY_") or t.startswith("LIGHT_") or t == "FENCE_LIGHT_TRIGGER":
+        return "LIGHT"
+    if t.startswith("SIMULATION_") or t.startswith("SIMULATED_") or t.startswith("REPLAY_"):
+        return "SAND_BOX"
+    if t.startswith("NODE_") or t in {"COMMUNICATION_FAULT", "SYSTEM_HEALTH_ALERT"}:
+        return "C2_NODE"
+    if any(t.startswith(p) for p in ("SMS", "SIGNAL", "CDR", "RF", "CRFS", "DECODIO", "SPECTRUM")):
+        return "SIGNAL_ANALYZER"
+
+    return None
+
 
 
 async def create_module_alert(
@@ -149,31 +343,38 @@ async def create_module_alert(
     longitude: float | None = None,
     asset_id=None,
     other: dict | None = None,
+    module_id: str | None = None,
 ):
     """
-    This is the common function that every module should call.
-
-    Example modules:
-    - DF
-    - Jammer
-    - Vehicle
-    - SMS
-    - RF
-    - CRFS
-    - CDR
-    - SignalLog
+    Central function for persisting runtime alerts across all modules.
+    Dynamically resolves severity from the Admin Alert Management configuration.
     """
+    from app.services.alert_management_service import resolve_alert_severity
+
+    eff_mod = _infer_module_id(module_id, asset_id, alert_type, other)
+    resolved_sev = await resolve_alert_severity(
+        db=db,
+        module_id=eff_mod,
+        alert_type=alert_type,
+        fallback_severity=severity,
+    )
+
+    final_sev = normalize_severity(resolved_sev)
+
+    alert_other = dict(other) if other and isinstance(other, dict) else other
+    if alert_other and isinstance(alert_other, dict) and "severity" in alert_other:
+        alert_other["severity"] = final_sev.lower()
 
     alert = Alert(
         asset_id=asset_id,
         alert_name=alert_name,
         alert_type=alert_type.upper(),
-        severity=normalize_severity(severity),
+        severity=final_sev,
         status="NEW",
         updated_at=null(),
         description=description,
         location=build_point(latitude, longitude),
-        other=other,
+        other=alert_other,
     )
 
     db.add(alert)
@@ -189,7 +390,39 @@ async def create_module_alert(
         }
     )
 
+    await _emit_alert_created_event(alert_data, other)
+
     return alert_data
+
+
+async def _emit_alert_created_event(alert_data: dict | None, other: dict | None) -> None:
+    """Best-effort ``alert.created`` rule-engine emission.
+
+    Runs after the alert row is already committed and broadcast — must never
+    raise or slow down the caller, so every failure mode (kill switch off,
+    normalizer bug, a down queue) is swallowed here rather than propagating
+    into the alert-creation path every module in the platform depends on.
+    """
+    if not alert_data:
+        return
+
+    try:
+        from app.modules.rule_engine.config import settings as rule_engine_settings
+
+        if not rule_engine_settings.enabled:
+            return
+
+        from app.modules.rule_engine.engine.dispatcher import handle_event
+        from app.modules.rule_engine.engine.normalizers import normalize_alert_created_event
+
+        event = normalize_alert_created_event(alert_data, other)
+        if event is not None:
+            await handle_event(event)
+    except Exception:
+        logger.exception(
+            "alert_service.alert_created_emit_failed alert_id=%s",
+            alert_data.get("id"),
+        )
 
 
 async def update_module_alert(
@@ -199,20 +432,21 @@ async def update_module_alert(
     latitude: float | None = None,
     longitude: float | None = None,
 ):
-    async with db.begin():
-        result = await db.execute(
-            select(Alert).where(Alert.id == alert_id).with_for_update()
-        )
-        alert = result.scalar_one_or_none()
+    result = await db.execute(
+        select(Alert).where(Alert.id == alert_id).with_for_update()
+    )
+    alert = result.scalar_one_or_none()
 
-        if not alert:
-            return None
+    if not alert:
+        return None
 
-        if severity is not None:
-            alert.severity = normalize_severity(severity)
-        
-        if latitude is not None and longitude is not None:
-            alert.location = build_point(latitude, longitude)
+    if severity is not None:
+        alert.severity = normalize_severity(severity)
+
+    if latitude is not None and longitude is not None:
+        alert.location = build_point(latitude, longitude)
+
+    await db.commit()
 
     alert_data = await get_alert_by_id(db, alert_id)
 
@@ -389,6 +623,7 @@ async def create_df_alert(db: AsyncSession, df_data):
         latitude=getattr(df_data, "latitude", None),
         longitude=getattr(df_data, "longitude", None),
         asset_id=getattr(df_data, "asset_id", None),
+        module_id="DIRECTION_FINDER",
     )
 
 
@@ -406,6 +641,7 @@ async def create_jammer_alert(db: AsyncSession, jammer_data):
         latitude=getattr(jammer_data, "latitude", None),
         longitude=getattr(jammer_data, "longitude", None),
         asset_id=getattr(jammer_data, "asset_id", None),
+        module_id="JAMMER",
     )
 
 
@@ -425,6 +661,7 @@ async def create_sms_threat_alert(db: AsyncSession, sms_threat):
         ),
         latitude=getattr(track, "centroid_latitude", None),
         longitude=getattr(track, "centroid_longitude", None),
+        module_id="SIGNAL_ANALYZER",
     )
 
 
@@ -448,6 +685,7 @@ async def create_signal_log_alert(db: AsyncSession, signal_log):
         ),
         latitude=getattr(signal_log, "latitude", None),
         longitude=getattr(signal_log, "longitude", None),
+        module_id="SIGNAL_ANALYZER",
     )
 
 
@@ -468,6 +706,7 @@ async def create_cdr_alert(db: AsyncSession, cdr):
         ),
         latitude=getattr(cdr, "latitude", None),
         longitude=getattr(cdr, "longitude", None),
+        module_id="SIGNAL_ANALYZER",
     )
 
 
@@ -486,6 +725,7 @@ async def create_rf_signal_alert(db: AsyncSession, signal):
             f"power={getattr(signal, 'power_level', None)} | "
             f"doa={getattr(signal, 'doa_deg', None)}"
         ),
+        module_id="SIGNAL_ANALYZER",
     )
 
 
@@ -504,6 +744,7 @@ async def create_crfs_event_alert(db: AsyncSession, event):
             f"frequency={getattr(event, 'frequency_center', None)} | "
             f"power={getattr(event, 'power', None)}"
         ),
+        module_id="SIGNAL_ANALYZER",
     )
 
 async def create_electric_fence_alert(db: AsyncSession, asset_id, asset_name: str, latitude: float | None, longitude: float | None):
@@ -516,6 +757,7 @@ async def create_electric_fence_alert(db: AsyncSession, asset_id, asset_name: st
         latitude=latitude,
         longitude=longitude,
         asset_id=asset_id,
+        module_id="ELECTRIC_FENCE",
     )
 
 async def simulate_alerts_batch(db: AsyncSession, count: int = 50):
@@ -633,7 +875,7 @@ async def simulate_alerts_batch(db: AsyncSession, count: int = 50):
         }
 
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 from sqlalchemy import text
 from app.database_sync import SessionLocal
 
@@ -1021,11 +1263,19 @@ async def create_df_intersection_alert(db: AsyncSession, payload):
     if df_distances:
         other_payload["dfDistances"] = df_distances
 
+    from app.services.alert_management_service import resolve_alert_severity
+    resolved_sev = await resolve_alert_severity(
+        db=db,
+        module_id="DIRECTION_FINDER",
+        alert_type="DF_INTERSECTION",
+        fallback_severity="CRITICAL",
+    )
+
     new_alert = Alert(
         id=new_id,
         alert_name="DF INTERSECTION",
         alert_type="DF_INTERSECTION",
-        severity="CRITICAL",
+        severity=normalize_severity(resolved_sev),
         status="NEW",
         description=description,
         location=point_wkt,
@@ -1045,3 +1295,23 @@ async def create_df_intersection_alert(db: AsyncSession, payload):
         "alert": alert_data,
     })
     return alert_data
+
+
+
+#aditya
+
+from app.models import Alert
+from app.repositories.alert_repository import AlertRepository
+
+
+class AlertService:
+    def __init__(self, alert_repository: AlertRepository):
+        self.alert_repository = alert_repository
+
+    async def get_my_assigned_alerts(
+        self,
+        user_id: UUID,
+    ) -> list[Alert]:
+        return await self.alert_repository.get_assigned_to_user(
+            user_id=user_id
+        )

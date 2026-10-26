@@ -1,0 +1,87 @@
+services:
+  redis:
+    ports: !reset []
+    command: ["redis-server", "--aclfile", "/run/secrets/c2_redis_acl"]
+    secrets:
+      - c2_redis_acl
+  ollama:
+    ports: !reset []
+  backend:
+    image: c2-backend:df28-20261013
+    user: '10001:10001'
+    read_only: true
+    volumes:
+      - auth_configuration:/app/auth-config
+    tmpfs:
+      - /tmp
+      - /app/logs:uid=10001,gid=10001
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    container_name: c2_backend
+    restart: always
+    env_file:
+      - ./docker/.env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:8000:8000"
+      - "9300:9300"
+      - "5000:5000"
+      - "5100:5100"
+      - "9999:9999"
+    environment:
+      ENVIRONMENT: production
+      DATABASE_URL: "postgresql+asyncpg://c2_runtime_secure@postgres:5432/c2db"
+      SYNC_DATABASE_URL: "postgresql+psycopg2://c2_runtime_secure@postgres:5432/c2db"
+      DATABASE_PASSWORD_FILE: /run/secrets/c2_db_password
+      REDIS_PASSWORD_FILE: /run/secrets/c2_redis_password
+      SECRET_KEY: ""
+      SECRET_KEY_FILE: /run/secrets/c2_session_key
+      ACCESS_TOKEN_COOKIE_SECURE: "true"
+      BACKEND_CORS_ORIGINS: '["https://sahil:3443","http://localhost:3000","http://127.0.0.1:3000"]'
+      OLLAMA_BASE_URL: http://ollama:11434
+      BACKEND_CORS_ORIGIN_REGEX: "^https?://[^/]+$"
+      RADAR_SIM_ENABLED: "false"
+      LDAP_ENABLED: "false"
+      LICENSE_MACHINE_AGENT_URL: http://host.docker.internal:8766/identity
+      LICENSE_MACHINE_AGENT_SECRET_FILE: /run/secrets/c2_machine_agent
+    secrets:
+      - c2_machine_agent
+      - c2_db_password
+      - c2_redis_password
+      - c2_session_key
+  frontend:
+    image: c2-frontend:df28-20261013
+    # This image serves built assets through Nginx, not the Vite dev server.
+    build: !reset null
+    command: ["nginx", "-g", "daemon off;"]
+    ports: !override
+      - "127.0.0.1:3000:8080"
+    volumes: !reset []
+    user: "101:101"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx:uid=101,gid=101
+      - /var/run:uid=101,gid=101
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+secrets:
+  c2_machine_agent:
+    file: ./.machine-binding/agent.key
+
+
+
+
+  c2_db_password:
+    file: C:/ProgramData/C2/secrets/db_runtime_password.txt
+  c2_redis_password:
+    file: C:/ProgramData/C2/secrets/redis_password.txt
+  c2_session_key:
+    file: C:/ProgramData/C2/secrets/session_key.txt
+  c2_redis_acl:
+    file: C:/ProgramData/C2/secrets/redis.acl
+volumes:
+  auth_configuration:

@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "./endpoints";
 import api from "./axios";
 
 export type SmsNodeHealthRecord = {
@@ -159,9 +160,9 @@ export const getSmsDetections = (query: SmsDetectionQuery = {}) =>
 
 export const resolveSmsLiveWsUrl = () => {
   if (typeof window === "undefined") {
-    return "ws://localhost:8000/sms/ws/live";
+    return `${getWsBaseUrl()}/sms/ws/live`;
   }
 
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${protocol}//${window.location.hostname}:8000/sms/ws/live`;
+  return `${getWsBaseUrl()}/sms/ws/live`;
 };

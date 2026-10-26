@@ -27,6 +27,7 @@ wild (``uq_pids_alarms_active_point``):
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections import defaultdict
 from datetime import datetime
@@ -38,17 +39,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import AsyncSessionLocal
 
+logger = logging.getLogger(__name__)
+
 from ..events import (
-    CommunicationStateChanged,
     DeviceDatabaseVersion,
-    DeviceHealthUpdated,
     DeviceObserved,
     DiagAlarmChanged,
     DiagAlarmsSnapshot,
     NMVersion,
     SensorAlarmReceived,
     SensorAlarmsSnapshot,
-    SensorTroubleDetected,
     packet_log_results,
     packet_timing_ctx,
 )
@@ -57,7 +57,6 @@ from ..models import (
     PIDSAlarmHistory,
     PIDSCommunicationLog,
     PIDSDevice,
-    PIDSSensorHealth,
 )
 from ..protocol.constants import device_display_name, device_family
 from ..websocket import broadcaster
@@ -75,17 +74,18 @@ _DIAG_LABELS: dict[str, dict[int, str]] = {
         2: "Program Flash Error",
         3: "RAM Error",
         4: "Processor Boot Fail",
-        5: "Option Card Fail",
-        6: "8V Rail Fault",
-        7: "3V3 Rail Fault",
-        8: "5V Rail Fault",
-        9: "2V5 Rail Fault",
-        10: "Battery Fault",
-        11: "Input Power Fail",
-        12: "Side A Cable Supervision",
-        13: "Side B Cable Supervision",
-        14: "Side A Interference (Jam)",
-        15: "Side B Interference (Jam)",
+        5: "8V Rail Fault",
+        6: "3V Rail Fault",
+        7: "1V8 Rail Fault",
+        8: "1V2 Rail Fault",
+        9: "Input Power Fail",
+        10: "Side A Power Fault",
+        11: "Side B Power Fault",
+        12: "Side A Supervision",
+        13: "Side B Supervision",
+        14: "Side A Interference",
+        15: "Side B Interference",
+        16: "Processor Offline",
     },
     "fiberpatrol": {
         1: "Processor Fault",
@@ -183,32 +183,40 @@ class EventProcessor:
             event.control_point_count,
         )
         async with _lock_for(*key):
-            if _last_state.get(key) == state:
-                return
-            _last_state[key] = state
-
             broadcast_payload: dict | None = None
             async with AsyncSessionLocal() as db:
                 device = await self._upsert_device(db, event)
-                try:
-                    await db.commit()
-                except IntegrityError:
-                    await db.rollback()
-                    # Re-fetch; another worker likely inserted it.
-                    device = await self._get_device_by_address(db, event.address)
-                    if device is None:
-                        return
+                identity_changed = getattr(device, "_identity_changed", False)
+                state_changed = (_last_state.get(key) != state)
 
-                # Capture primitives while session is open
-                broadcast_payload = {
-                    "device_id": str(device.id),
-                    "address": device.address,
-                    "model": device.model,
-                    "family": device.family,
-                    "status": device.status,
-                }
+                if identity_changed or state_changed:
+                    try:
+                        await db.commit()
+                    except IntegrityError:
+                        await db.rollback()
+                        # Re-fetch; another worker likely inserted it.
+                        device = await self._get_device_by_address(db, event.address)
+                        if device is None:
+                            return
+                        identity_changed = True
+
+                    _last_state[key] = state
+
+                    if identity_changed:
+                        broadcast_payload = {
+                            "device_id": str(device.id),
+                            "name": device.name,
+                            "address": device.address,
+                            "model": device.model,
+                            "family": device.family,
+                            "status": device.status,
+                        }
+                else:
+                    _last_state[key] = state
+
         if broadcast_payload:
             await broadcaster.broadcast("pids.device.registered", broadcast_payload)
+            await broadcaster.broadcast("pids.device.updated", broadcast_payload)
 
     async def on_communication_state_changed(self, event: CommunicationStateChanged) -> None:
         key = self._key(event.address, "COMMUNICATION", 0)
@@ -242,7 +250,7 @@ class EventProcessor:
                 summary.comm_fail = not event.connected
                 summary.last_protocol_update = event.observed_at
 
-                # Handle Comm Loss Alarm
+                alarm_event_type = None
                 if summary.comm_fail:
                     alarm, _ = await self._raise_or_update_alarm(
                         db,
@@ -257,6 +265,7 @@ class EventProcessor:
                         at=event.observed_at,
                     )
                     alarm_broadcast_payload = self._alarm_payload(alarm, device)
+                    alarm_event_type = "pids.alarm.raised"
                 else:
                     cleared = await self._clear_alarms(
                         db,
@@ -268,6 +277,7 @@ class EventProcessor:
                     if cleared:
                         # only broadcast the first cleared alarm
                         alarm_broadcast_payload = self._alarm_payload(cleared[0][0], device)
+                        alarm_event_type = "pids.alarm.cleared"
 
                 if not await self._safe_commit(db, context=f"comm_status addr={event.address}"):
                     return
@@ -285,9 +295,9 @@ class EventProcessor:
                 await broadcaster.broadcast(
                     "pids.device.comm_stat", broadcast_payload,
                 )
-            if alarm_broadcast_payload:
+            if alarm_broadcast_payload and alarm_event_type:
                 await broadcaster.broadcast(
-                    "pids.alarm", alarm_broadcast_payload,
+                    alarm_event_type, alarm_broadcast_payload,
                 )
 
     async def on_device_health_updated(self, event: DeviceHealthUpdated) -> None:
@@ -409,39 +419,61 @@ class EventProcessor:
                 severity = classify_diagnostic(device.family, event.point)
 
                 if event.active:
-                    alarm, history = await self._raise_or_update_alarm(
-                        db,
-                        device=device,
-                        point=event.point,
-                        category="DIAGNOSTIC",
-                        is_tamper=False,
-                        alarm_type=label,
-                        description=None,
-                        severity=severity,
-                        payload={"sdk_message_type": "DIAG_ALARM"},
-                        at=event.observed_at,
-                    )
-                    await self._recompute_device_status(db, device)
-                    if not await self._safe_commit(
-                        db, context=f"diag_alarm addr={event.address} pt={event.point}"
-                    ):
+                    try:
+                        alarm, history = await self._raise_or_update_alarm(
+                            db,
+                            device=device,
+                            point=event.point,
+                            category="DIAGNOSTIC",
+                            is_tamper=False,
+                            alarm_type=label,
+                            description=None,
+                            severity=severity,
+                            payload={"sdk_message_type": "DIAG_ALARM"},
+                            at=event.observed_at,
+                        )
+                        await self._recompute_device_status(db, device)
+                        committed = await self._safe_commit(
+                            db, context=f"diag_alarm addr={event.address} pt={event.point}"
+                        )
+                    except Exception as exc:
+                        await db.rollback()
+                        logger.error(
+                            "[PIDS][alarm][device=%s] DB operation on_diag_alarm (raise) failed: %s",
+                            device.id, exc, exc_info=True,
+                        )
                         return
+
+                    if not committed:
+                        return
+
                     payload = self._alarm_payload(alarm, device)
                     await broadcaster.broadcast("pids.alarm.raised", payload)
                     if history:
                         await broadcaster.broadcast("pids.alarm.history", self._history_payload(history, alarm, device))
                 else:
-                    cleared = await self._clear_alarms(
-                        db, device.id,
-                        category="DIAGNOSTIC",
-                        point=event.point,
-                        cleared_at=event.observed_at,
-                    )
-                    await self._recompute_device_status(db, device)
-                    if not await self._safe_commit(
-                        db, context=f"diag_alarm clear addr={event.address} pt={event.point}"
-                    ):
+                    try:
+                        cleared = await self._clear_alarms(
+                            db, device.id,
+                            category="DIAGNOSTIC",
+                            point=event.point,
+                            cleared_at=event.observed_at,
+                        )
+                        await self._recompute_device_status(db, device)
+                        committed = await self._safe_commit(
+                            db, context=f"diag_alarm clear addr={event.address} pt={event.point}"
+                        )
+                    except Exception as exc:
+                        await db.rollback()
+                        logger.error(
+                            "[PIDS][alarm][device=%s] DB operation on_diag_alarm (clear) failed: %s",
+                            device.id, exc, exc_info=True,
+                        )
                         return
+
+                    if not committed:
+                        return
+
                     for alarm, history in cleared:
                         payload = self._alarm_payload(alarm, device)
                         await broadcaster.broadcast("pids.alarm.cleared", payload)
@@ -563,49 +595,60 @@ class EventProcessor:
                 cleared_payloads = []
                 history_payloads = []
 
-                # Handle SENSOR category
-                base_label = _sensor_label(device.family, event.point)
+                try:
+                    # Handle SENSOR category
+                    base_label = _sensor_label(device.family, event.point)
 
-                if event.is_alarm:
-                    alarm, history = await self._raise_or_update_alarm(
-                        db, device=device, point=event.point, category="SENSOR",
-                        is_tamper=False, alarm_type=base_label, description=point.description,
-                        severity=classify_sensor(False),
-                        payload={"sdk_message_type": "SENSOR_ALARM", "locations": loc_dicts},
-                        at=event.observed_at,
-                        location_distance_m=loc_dicts[0]["distance"] if loc_dicts else None
+                    if event.is_alarm:
+                        alarm, history = await self._raise_or_update_alarm(
+                            db, device=device, point=event.point, category="SENSOR",
+                            is_tamper=False, alarm_type=base_label, description=point.description,
+                            severity=classify_sensor(False),
+                            payload={"sdk_message_type": "SENSOR_ALARM", "locations": loc_dicts},
+                            at=event.observed_at,
+                            location_distance_m=loc_dicts[0]["distance"] if loc_dicts else None
+                        )
+                        raised_payloads.append(self._alarm_payload(alarm, device))
+                        if history:
+                            history_payloads.append(self._history_payload(history, alarm, device))
+                    else:
+                        rows = await self._clear_alarms(db, device.id, category="SENSOR", point=event.point, cleared_at=event.observed_at)
+                        for a, h in rows:
+                            cleared_payloads.append(self._alarm_payload(a, device))
+                            history_payloads.append(self._history_payload(h, a, device))
+
+                    # Handle TAMPER category
+                    tamper_label = f"{base_label} — tamper"
+                    if event.is_tamper:
+                        alarm, history = await self._raise_or_update_alarm(
+                            db, device=device, point=event.point, category="TAMPER",
+                            is_tamper=True, alarm_type=tamper_label, description=point.description,
+                            severity=classify_sensor(True),
+                            payload={"sdk_message_type": "SENSOR_ALARM", "locations": loc_dicts},
+                            at=event.observed_at,
+                            location_distance_m=loc_dicts[0]["distance"] if loc_dicts else None
+                        )
+                        raised_payloads.append(self._alarm_payload(alarm, device))
+                        if history:
+                            history_payloads.append(self._history_payload(history, alarm, device))
+                    else:
+                        rows = await self._clear_alarms(db, device.id, category="TAMPER", point=event.point, cleared_at=event.observed_at)
+                        for a, h in rows:
+                            cleared_payloads.append(self._alarm_payload(a, device))
+                            history_payloads.append(self._history_payload(h, a, device))
+
+                    await self._recompute_device_status(db, device)
+                    committed = await self._safe_commit(db, context=f"sensor_alarm raise/clear addr={event.address} pt={event.point}")
+                except Exception as exc:
+                    await db.rollback()
+                    logger.error(
+                        "[PIDS][alarm][device=%s] DB operation on_sensor_alarm_received failed: %s",
+                        device.id, exc, exc_info=True,
                     )
-                    raised_payloads.append(self._alarm_payload(alarm, device))
-                    if history:
-                        history_payloads.append(self._history_payload(history, alarm, device))
-                else:
-                    rows = await self._clear_alarms(db, device.id, category="SENSOR", point=event.point, cleared_at=event.observed_at)
-                    for a, h in rows:
-                        cleared_payloads.append(self._alarm_payload(a, device))
-                        history_payloads.append(self._history_payload(h, a, device))
+                    return
 
-                # Handle TAMPER category
-                tamper_label = f"{base_label} — tamper"
-                if event.is_tamper:
-                    alarm, history = await self._raise_or_update_alarm(
-                        db, device=device, point=event.point, category="TAMPER",
-                        is_tamper=True, alarm_type=tamper_label, description=point.description,
-                        severity=classify_sensor(True),
-                        payload={"sdk_message_type": "SENSOR_ALARM", "locations": loc_dicts},
-                        at=event.observed_at,
-                        location_distance_m=loc_dicts[0]["distance"] if loc_dicts else None
-                    )
-                    raised_payloads.append(self._alarm_payload(alarm, device))
-                    if history:
-                        history_payloads.append(self._history_payload(history, alarm, device))
-                else:
-                    rows = await self._clear_alarms(db, device.id, category="TAMPER", point=event.point, cleared_at=event.observed_at)
-                    for a, h in rows:
-                        cleared_payloads.append(self._alarm_payload(a, device))
-                        history_payloads.append(self._history_payload(h, a, device))
-
-                await self._recompute_device_status(db, device)
-                await db.commit()
+                if not committed:
+                    return
 
                 # Emit standardized UI events
                 for payload in raised_payloads:
@@ -853,6 +896,32 @@ class EventProcessor:
                 return
             _last_state[key] = state
 
+            # If desc_type == 1, it is a device description
+            if event.desc_type == 1:
+                if event.description and event.description.strip():
+                    async with AsyncSessionLocal() as db:
+                        device = await self._get_device_by_address(db, event.address)
+                        if device:
+                            device.name = event.description.strip()
+                            extra = dict(device.extra_data or {})
+                            extra["has_custom_name"] = True
+                            extra["custom_name"] = event.description.strip()
+                            device.extra_data = extra
+                            await self._safe_commit(db, context=f"desc device addr={event.address}")
+                return
+
+            # If desc_type == 2, it is a network description
+            if event.desc_type == 2:
+                if event.description and event.description.strip():
+                    async with AsyncSessionLocal() as db:
+                        device = await self._get_device_by_address(db, event.address)
+                        if device:
+                            extra = dict(device.extra_data or {})
+                            extra["network_desc"] = event.description.strip()
+                            device.extra_data = extra
+                            await self._safe_commit(db, context=f"desc network addr={event.address}")
+                return
+
             from app.modules.pids.models.point import PIDSPointType
             pt_type = None
             if event.desc_type == 3:  # NM_SENS_DESC
@@ -1083,13 +1152,15 @@ class EventProcessor:
             if timing:
                 timing.t_commit += (time.perf_counter() - t0) * 1000.0
             return True
-        except IntegrityError:
+        except IntegrityError as exc:
             await db.rollback()
+            logger.warning("[PIDS] DB IntegrityError on commit (%s): %s", context, exc)
             if timing:
                 timing.t_commit += (time.perf_counter() - t0) * 1000.0
             return False
-        except Exception:
+        except Exception as exc:
             await db.rollback()
+            logger.error("[PIDS] DB Exception on commit (%s): %s", context, exc, exc_info=True)
             if timing:
                 timing.t_commit += (time.perf_counter() - t0) * 1000.0
             return False
@@ -1126,19 +1197,42 @@ class EventProcessor:
                 last_seen_at=event.observed_at,
                 first_seen_at=event.observed_at,
             )
+            device._identity_changed = True
             db.add(device)
             await db.flush()
             return device
 
-        existing.device_type_code = event.device_type_code
-        existing.family = family
-        existing.model = model
-        if existing.asset_id is None:
+        has_custom_name = bool((existing.extra_data or {}).get("has_custom_name"))
+        identity_changed = False
+
+        if existing.device_type_code != event.device_type_code:
+            existing.device_type_code = event.device_type_code
+            identity_changed = True
+
+        if existing.family != family:
+            existing.family = family
+            identity_changed = True
+
+        if existing.model != model:
+            existing.model = model
+            identity_changed = True
+
+        if not has_custom_name:
+            if existing.name != display_name:
+                existing.name = display_name
+                identity_changed = True
+
+        if existing.asset_id is None and self._asset_id is not None:
             existing.asset_id = self._asset_id
-        existing.diag_alarm_count = event.diag_alarm_count
-        existing.sensor_alarm_count = event.sensor_alarm_count
-        existing.control_point_count = event.control_point_count
+        if existing.diag_alarm_count != event.diag_alarm_count:
+            existing.diag_alarm_count = event.diag_alarm_count
+        if existing.sensor_alarm_count != event.sensor_alarm_count:
+            existing.sensor_alarm_count = event.sensor_alarm_count
+        if existing.control_point_count != event.control_point_count:
+            existing.control_point_count = event.control_point_count
         existing.last_seen_at = event.observed_at
+
+        existing._identity_changed = identity_changed
         return existing
 
     async def _count_active_alarms(
@@ -1224,17 +1318,30 @@ class EventProcessor:
                     if first_loc.get("longitude") is not None:
                         alarm_lng = first_loc["longitude"]
 
-                await update_module_alert_by_pids_id(
-                    db,
-                    str(existing.id),
-                    severity=global_severity,
-                    latitude=alarm_lat,
-                    longitude=alarm_lng,
-                )
-            except Exception:
-                pass
+                async with AsyncSessionLocal() as alert_db:
+                    await update_module_alert_by_pids_id(
+                        alert_db,
+                        str(existing.id),
+                        severity=global_severity,
+                        latitude=alarm_lat,
+                        longitude=alarm_lng,
+                    )
+            except Exception as exc:
+                logger.warning("[PIDS][alarm=%s][device=%s] update_module_alert_by_pids_id failed (non-fatal): %s", existing.id, device.id, exc)
 
             return existing, None
+
+        device_snap = {
+            "name": device.name,
+            "model": device.model,
+            "family": device.family,
+            "network_manager_id": device.network_manager_id,
+            "address": device.address,
+            "asset_id": str(device.asset_id) if getattr(device, "asset_id", None) else (str(self._asset_id) if self._asset_id else None),
+        }
+        if payload is None:
+            payload = {}
+        payload["device_snapshot"] = device_snap
 
         alarm = PIDSAlarm(
             device_id=device.id,
@@ -1259,7 +1366,7 @@ class EventProcessor:
             id=uuid.uuid4(),
             alarm_id=alarm.id,
             event_type="RAISED",
-            detail={"severity": alarm.severity, "type": alarm.alarm_type},
+            detail={"severity": alarm.severity, "type": alarm.alarm_type, "device_snapshot": device_snap},
             at=at,
         )
         db.add(history)
@@ -1285,19 +1392,21 @@ class EventProcessor:
                 if first_loc.get("longitude") is not None:
                     alarm_lng = first_loc["longitude"]
 
-            await create_module_alert(
-                db,
-                alert_name=alarm_type or "PIDS Alarm",
-                alert_type="PIDS",
-                severity=global_severity,
-                description=description or "",
-                latitude=alarm_lat,
-                longitude=alarm_lng,
-                asset_id=self._asset_id,
-                other={"pids_alarm_id": str(alarm.id), "source": "N/A", "sector": "N/A"},
-            )
-        except Exception:
-            pass
+            async with AsyncSessionLocal() as alert_db:
+                await create_module_alert(
+                    alert_db,
+                    alert_name=alarm_type or "PIDS Alarm",
+                    alert_type=alarm_type or "PIDS",
+                    severity=global_severity,
+                    description=description or "",
+                    latitude=alarm_lat,
+                    longitude=alarm_lng,
+                    asset_id=self._asset_id,
+                    other={"pids_alarm_id": str(alarm.id), "source": "N/A", "sector": "N/A"},
+                    module_id="PIDS_NODE",
+                )
+        except Exception as exc:
+            logger.warning("[PIDS][alarm=%s][device=%s] create_module_alert failed (non-fatal): %s", alarm.id, device.id, exc)
 
         return alarm, history
 
@@ -1342,10 +1451,17 @@ class EventProcessor:
         return results
 
     def _alarm_payload(self, alarm: PIDSAlarm, device: PIDSDevice) -> dict:
-        locations = alarm.payload.get("locations", [])
-        lat = locations[0].get("latitude") if locations else None
-        lng = locations[0].get("longitude") if locations else None
-        alt = locations[0].get("altitude") if locations else None
+        locations = (alarm.payload or {}).get("locations", [])
+        raw_lat = locations[0].get("latitude") if locations else None
+        raw_lng = locations[0].get("longitude") if locations else None
+        raw_alt = locations[0].get("altitude") if locations else None
+
+        if raw_lat == 0.0 and raw_lng == 0.0:
+            lat, lng, alt = None, None, None
+        else:
+            lat, lng, alt = raw_lat, raw_lng, raw_alt
+
+        asset_id_str = str(device.asset_id) if getattr(device, "asset_id", None) else (str(self._asset_id) if self._asset_id else None)
 
         return {
             "id": str(alarm.id),
@@ -1353,6 +1469,10 @@ class EventProcessor:
             "device_name": device.name,
             "device_family": device.family,
             "device_model": device.model,
+            "network_manager_id": device.network_manager_id,
+            "asset_id": asset_id_str,
+            "zone_id": str(alarm.zone_id) if getattr(alarm, "zone_id", None) else (str(device.zone_id) if getattr(device, "zone_id", None) else None),
+            "zone_name": None,
             "address": device.address,
             "point": alarm.point,
             "category": alarm.category,
@@ -1360,18 +1480,21 @@ class EventProcessor:
             "status": alarm.status,
             "alarm_type": alarm.alarm_type,
             "is_tamper": alarm.is_tamper,
-            "sdk_message_type": alarm.payload.get("sdk_message_type"),
+            "sdk_message_type": alarm.payload.get("sdk_message_type") if alarm.payload else None,
             "location_distance_m": alarm.location_distance_m,
             "location_side": alarm.location_side,
             "latitude": lat,
             "longitude": lng,
             "altitude": alt,
-            "raised_at": alarm.raised_at,
-            "cleared_at": alarm.cleared_at,
+            "raised_at": alarm.raised_at.isoformat() if hasattr(alarm.raised_at, "isoformat") else str(alarm.raised_at),
+            "cleared_at": alarm.cleared_at.isoformat() if (alarm.cleared_at and hasattr(alarm.cleared_at, "isoformat")) else (str(alarm.cleared_at) if alarm.cleared_at else None),
+            "acknowledged_at": alarm.acknowledged_at.isoformat() if (alarm.acknowledged_at and hasattr(alarm.acknowledged_at, "isoformat")) else (str(alarm.acknowledged_at) if alarm.acknowledged_at else None),
+            "acknowledged_by": str(alarm.acknowledged_by) if alarm.acknowledged_by else None,
             "payload": alarm.payload,
         }
 
     def _history_payload(self, history: PIDSAlarmHistory, alarm: PIDSAlarm, device: PIDSDevice) -> dict:
+        asset_id_str = str(device.asset_id) if getattr(device, "asset_id", None) else (str(self._asset_id) if self._asset_id else None)
         return {
             "id": str(history.id),
             "alarm_id": str(alarm.id),
@@ -1379,6 +1502,10 @@ class EventProcessor:
             "at": history.at.isoformat(),
             "device_id": str(device.id),
             "device_name": device.name,
+            "device_model": device.model,
+            "device_family": device.family,
+            "network_manager_id": device.network_manager_id,
+            "asset_id": asset_id_str,
             "point": alarm.point,
             "category": alarm.category,
             "alarm_type": alarm.alarm_type,

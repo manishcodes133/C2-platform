@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from "../../../api/endpoints";
 import { useContext, useMemo, useState, CSSProperties, useEffect } from "react";
 import { ThemeContext } from "../../../context/ThemeContext";
 import { Alert } from "../types/alert.types";
@@ -272,8 +273,8 @@ export default function AlertDetail({
 
           setAlertStatus("RESOLVED");
 
-          const alerts = await getAlerts();
-          setAlerts(alerts);
+          const res = await getAlerts();
+          setAlerts(res.items);
 
           return;
         }
@@ -339,7 +340,12 @@ export default function AlertDetail({
       return (trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"));
     };
 
-    const isAccessControl = (selectedAlert?.type || "").toUpperCase() === "ACCESS_CONTROL";
+    const isAccessControl =
+      String(selectedAlert?.module || (selectedAlert as any)?.module_id || "").toLowerCase() === "access_control" ||
+      String(selectedAlert?.module || (selectedAlert as any)?.module_id || "").toLowerCase() === "accesscontrol" ||
+      Boolean(other.employee_name || other.employee_code || other.door_name || other.event_category === "access_control");
+
+    const persistedSeverity = (selectedAlert?.severity || "").toUpperCase();
 
     const envelope = isAccessControl
       ? {
@@ -348,7 +354,7 @@ export default function AlertDetail({
           cameraName: other.door_name || "—",
           cameraId: other.employee_name || other.employee_code || "—",
           alertTime: other.occurred_at ? new Date(other.occurred_at).toLocaleTimeString() : "—",
-          severity: other.result && other.result !== "GRANTED" ? "HIGH" : "LOW",
+          severity: persistedSeverity || (other.result && other.result !== "GRANTED" ? "HIGH" : "LOW"),
           deviceIp: other.device_name || "—",
           taskName: other.method || "—",
           zoneId: other.zone_name || "—",
@@ -359,7 +365,7 @@ export default function AlertDetail({
           cameraName: other.camera_name || "—",
           cameraId: other.camera_id || "—",
           alertTime: other.alert_time ? new Date(other.alert_time).toLocaleTimeString() : "—",
-          severity: other.severity || "—",
+          severity: persistedSeverity || (other.severity ? String(other.severity).toUpperCase() : "—"),
           deviceIp: other.device_ip || "—",
           taskName: other.task_name || "—",
           zoneId: other.zone_id || "—",
@@ -370,13 +376,31 @@ export default function AlertDetail({
     const images: { label: string; url: string }[] = [];
     const seenUrls = new Set<string>();
 
+    const resolveEvidenceUrl = (url: string): string => {
+      if (!url) return url;
+      const trimmed = url.trim();
+      if (trimmed.startsWith("data:")) return trimmed;
+
+      const configuredBase = (import.meta as any).env?.VITE_API_BASE_URL as string | undefined;
+      const base = configuredBase && configuredBase.trim().length > 0
+        ? configuredBase
+        : getApiBaseUrl();
+
+      if (trimmed.startsWith("/api/")) {
+        return `${base}${trimmed}`;
+      }
+
+      return `${base}/api/vms/image-proxy?url=${encodeURIComponent(trimmed)}`;
+    };
+
     for (const [key, val] of Object.entries({ ...other, ...metadata })) {
       if (isImageEntry(key, val)) {
         const isBase64 = isBase64Image(val);
-        const src =
+        const rawSrc =
           isBase64 && !(val as string).startsWith("data:")
             ? `data:image/jpeg;base64,${(val as string).trim()}`
             : (val as string).trim();
+        const src = resolveEvidenceUrl(rawSrc);
         if (seenUrls.has(src)) continue;
         seenUrls.add(src);
         images.push({ label: formatLabel(key), url: src });
@@ -635,8 +659,8 @@ export default function AlertDetail({
       setIsActionLoading(true);
       await acknowledgeAlert(selectedAlert.id);
 
-      const alerts = await getAlerts();
-      setAlerts(alerts);
+      const res = await getAlerts();
+      setAlerts(res.items);
 
       setAlertStatus("ACKNOWLEDGED");
       setSopLaunched(false);
@@ -661,8 +685,8 @@ export default function AlertDetail({
       // Update FastAPI status
       await progressAlert(selectedAlert.id);
 
-      const alerts = await getAlerts();
-      setAlerts(alerts);
+      const res = await getAlerts();
+      setAlerts(res.items);
       await onUpdated?.();
 
       // Update React state
@@ -688,8 +712,8 @@ export default function AlertDetail({
       setIsActionLoading(true);
       await resolveAlert(selectedAlert.id);
 
-      const alerts = await getAlerts();
-      setAlerts(alerts);
+      const res = await getAlerts();
+      setAlerts(res.items);
 
       setAlertStatus("RESOLVED");
 
@@ -854,6 +878,9 @@ export default function AlertDetail({
                         borderRadius: 6,
                         border: `1px solid ${ui.borderSoft}`,
                         cursor: "pointer",
+                      }}
+                      onError={(e) => {
+                        (e.target as HTMLElement).style.display = "none";
                       }}
                       onClick={() => setPreviewImage(img.url)}
                     />

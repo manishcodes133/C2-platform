@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from "../../../api/endpoints";
 /**
  * useMilestoneWebRTC.ts
  * =====================
@@ -75,7 +76,10 @@ interface UseMilestoneWebRTCResult {
 }
 
 const env = (import.meta as unknown as { env?: Record<string, string> }).env;
-const API = env?.VITE_API_URL ?? env?.VITE_API_BASE_URL ?? `${window.location.protocol}//${window.location.hostname}:8000`;
+const API =
+  env?.VITE_API_URL ??
+  env?.VITE_API_BASE_URL ??
+  getApiBaseUrl();
 
 // ─── Signalling helpers ───────────────────────────────────────────────────────
 
@@ -94,6 +98,8 @@ async function fetchLiveStream(
   const resp = await fetch(`${API}/api/vms/cameras/${cameraId}/live`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    // The endpoint requires the session cookie; the API is on another origin.
+    credentials: "include",
     signal,
   });
   if (!resp.ok) {
@@ -115,7 +121,7 @@ async function patchAnswer(
   });
   const resp = await fetch(
     `${API}/api/vms/cameras/${cameraId}/webrtc/answer?${params}`,
-    { method: "PATCH", signal }
+    { method: "PATCH", credentials: "include", signal }
   );
   if (!resp.ok) {
     const text = await resp.text().catch(() => "");
@@ -143,6 +149,7 @@ async function postIceCandidates(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      credentials: "include",
       signal,
     }
   );
@@ -159,7 +166,7 @@ async function pollIceCandidates(
 ): Promise<RTCIceCandidateInit[]> {
   const resp = await fetch(
     `${API}/api/vms/cameras/${cameraId}/webrtc/ice?session_id=${sessionId}`,
-    { signal }
+    { credentials: "include", signal }
   );
   if (!resp.ok) return [];
   const data = await resp.json().catch(() => ({}));
@@ -199,7 +206,11 @@ export function useMilestoneWebRTC(
     if (iceTimerRef.current) clearTimeout(iceTimerRef.current);
 
     if (commandChannelRef.current) {
-      commandChannelRef.current.close();
+      try {
+        commandChannelRef.current.close();
+      } catch {
+        // ignore
+      }
       if (milestonePtzChannels.get(cameraId) === commandChannelRef.current) {
         milestonePtzChannels.delete(cameraId);
       }
@@ -213,7 +224,7 @@ export function useMilestoneWebRTC(
     pendingIce.current = [];
 
     setStream(null);
-  }, []);
+  }, [cameraId]);
 
   const connect = useCallback(async () => {
     if (status === "connecting" || status === "connected") return;
@@ -252,20 +263,21 @@ export function useMilestoneWebRTC(
       milestonePtzChannels.set(cameraId, commandChannel);
 
       commandChannel.onopen = () => {
-        console.log("PTZ command channel open");
         const pendingDirection = milestonePendingDirections.get(cameraId);
         if (pendingDirection) {
           try {
             commandChannel.send(buildPtzCommand(pendingDirection));
-          } catch {
-            // Keep starter behavior: best-effort flush on open.
+          } catch (err) {
+            console.warn(`[MilestoneWebRTC] Error flushing pending direction for camera ${cameraId}:`, err);
           }
           milestonePendingDirections.delete(cameraId);
         }
       };
-      commandChannel.onerror = () => {
-        console.warn("PTZ command channel error");
+
+      commandChannel.onerror = (err) => {
+        console.warn(`[MilestoneWebRTC] PTZ command channel error for camera ${cameraId}:`, err);
       };
+
       commandChannel.onclose = () => {
         if (milestonePtzChannels.get(cameraId) === commandChannel) {
           milestonePtzChannels.delete(cameraId);
@@ -306,7 +318,6 @@ export function useMilestoneWebRTC(
       });
 
       pc.onconnectionstatechange = () => {
-        console.log("[MilestoneWebRTC] Connection state:", pc.connectionState);
         switch (pc.connectionState) {
           case "connected":
             setStatus("connected");

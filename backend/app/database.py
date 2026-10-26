@@ -57,8 +57,8 @@ _DB_PORT = int(_m.group(2)) if _m else 5432
 _DB_NAME = _m.group(3) if _m else "unknown"
 
 # Startup confirmation — visible in uvicorn logs
-print(f"[database] async URL : {ASYNC_URL}")
-print(f"[database] sync  URL : {SYNC_URL}")
+logger.info("Database async connection configured")
+logger.info("Database sync connection configured")
 print(f"[database] host={_DB_HOST}  port={_DB_PORT}  db={_DB_NAME}")
 
 # ── Engines ────────────────────────────────────────────────────────────────────
@@ -80,7 +80,6 @@ engine = create_async_engine(
         "server_settings": {"search_path": "public"},
         # TCP keepalives prevent the OS from silently dropping idle connections
         # behind a NAT or firewall (common on Windows with Docker Desktop).
-        "ssl": None,   # explicit: no SSL for local Docker PostgreSQL
     },
 )
 
@@ -110,6 +109,13 @@ SessionLocal = sessionmaker(
 # ── Declarative base ───────────────────────────────────────────────────────────
 
 Base = declarative_base()
+from app.licensing.storage import register_tables
+register_tables(Base.metadata)
+
+# Both web requests and background worker connections verify signed license state.
+from app.licensing.enforcement import register_insert_verification
+register_insert_verification(engine.sync_engine)
+register_insert_verification(sync_engine)
 
 # ── FastAPI dependency ─────────────────────────────────────────────────────────
 

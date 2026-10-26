@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from "../../api/endpoints";
 /**
  * AntiDroneDashboard — MILITARY RADAR SYSTEM
  * Full-screen tactical radar command center.
@@ -840,13 +841,11 @@ function SystemHealth({ onHide }: { onHide?: () => void }) {
   const [error, setError] = useState(false);
 
   useEffect(() => {
-    const API = (typeof window !== "undefined" && window.location.hostname !== "localhost")
-      ? ""
-      : "http://localhost:8000";
+    const API = getApiBaseUrl();
 
     const poll = async () => {
       try {
-        const res = await fetch(`${API}/system/metrics/host`);
+        const res = await fetch(`${API}/system/metrics/host`, { credentials: "include" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json() as { cpu: number; memory: number; disk: number; network: number };
         setM({ cpu: data.cpu, memory: data.memory, disk: data.disk, network: data.network });

@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../api/endpoints";
 
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { CircleMarker, MapContainer, Polygon, Polyline, Popup, TileLayer } from "react-leaflet";
@@ -40,7 +41,7 @@ const SENSOR_COLORS = ["#ef4444", "#0ea5e9", "#22c55e", "#f59e0b"];
 
 const resolveRfWsUrl = () => {
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${wsProtocol}//${window.location.hostname}:8000/ws/rf`;
+  return `${getWsBaseUrl()}/ws/rf`;
 };
 
 function normalizeBearing(value: number): number {

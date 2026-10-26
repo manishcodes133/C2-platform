@@ -1,249 +1,16 @@
-// import { useCallback, useEffect, useState } from "react";
-// import { deleteUser, getUsers, updateUser } from "../../api/users";
-// import { getRoles, type Role } from "../../api/roles";
-// import { useTheme } from "../../context/ThemeContext";
-
-// type UserRow = {
-//   id: string;
-//   username: string;
-//   email: string;
-//   role_id?: number | null;
-// };
-
-// type UsersTableProps = {
-//   refreshToken?: number;
-// };
-
-// export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
-//   const { theme } = useTheme();
-//   const [users, setUsers] = useState<UserRow[]>([]);
-//   const [roles, setRoles] = useState<Role[]>([]);
-//   const [rolesById, setRolesById] = useState<Record<number, string>>({});
-//   const [loading, setLoading] = useState(true);
-//   const [error, setError] = useState<string | null>(null);
-//   const [editingUserId, setEditingUserId] = useState<string | null>(null);
-//   const [editingUsername, setEditingUsername] = useState("");
-//   const [editingEmail, setEditingEmail] = useState("");
-//   const [editingRoleId, setEditingRoleId] = useState<number | "">("");
-//   const [savingUserId, setSavingUserId] = useState<string | null>(null);
-//   const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
-//   const [actionError, setActionError] = useState<string | null>(null);
-//   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
-
-//   const load = useCallback(async () => {
-//     try {
-//       setLoading(true);
-//       setError(null);
-//       const [usersRes, rolesRes] = await Promise.all([getUsers(), getRoles()]);
-//       setUsers(usersRes.data);
-//       setRoles(rolesRes.data);
-//       const roleMap = rolesRes.data.reduce((acc, role) => {
-//         acc[role.id] = role.name;
-//         return acc;
-//       }, {} as Record<number, string>);
-//       setRolesById(roleMap);
-//     } catch {
-//       setError("Failed to load users.");
-//     } finally {
-//       setLoading(false);
-//     }
-//   }, []);
-
-//   useEffect(() => {
-//     load();
-//   }, [load, refreshToken]);
-
-//   const startEdit = (user: UserRow) => {
-//     setEditingUserId(user.id);
-//     setEditingUsername(user.username);
-//     setEditingEmail(user.email);
-//     setEditingRoleId(user.role_id ?? "");
-//     setActionError(null);
-//     setActionSuccess(null);
-//   };
-
-//   const cancelEdit = () => {
-//     setEditingUserId(null);
-//     setEditingUsername("");
-//     setEditingEmail("");
-//     setEditingRoleId("");
-//   };
-
-//   const saveUser = async (userId: string) => {
-//     try {
-//       if (!editingUsername.trim() || !editingEmail.trim()) {
-//         setActionError("Username and email are required.");
-//         return;
-//       }
-
-//       setSavingUserId(userId);
-//       setActionError(null);
-//       setActionSuccess(null);
-//       await updateUser(userId, {
-//         username: editingUsername.trim(),
-//         email: editingEmail.trim(),
-//         role_id: editingRoleId === "" ? null : Number(editingRoleId),
-//       });
-//       setActionSuccess("User updated successfully.");
-//       cancelEdit();
-//       await load();
-//     } catch (err: any) {
-//       const detail = err?.response?.data?.detail;
-//       setActionError(typeof detail === "string" ? detail : "Failed to update user.");
-//     } finally {
-//       setSavingUserId(null);
-//     }
-//   };
-
-//   const removeUser = async (userId: string, username: string) => {
-//     const confirmed = window.confirm(`Delete user ${username}?`);
-//     if (!confirmed) {
-//       return;
-//     }
-
-//     try {
-//       setDeletingUserId(userId);
-//       setActionError(null);
-//       setActionSuccess(null);
-//       await deleteUser(userId);
-//       if (editingUserId === userId) {
-//         cancelEdit();
-//       }
-//       setActionSuccess("User deleted successfully.");
-//       await load();
-//     } catch (err: any) {
-//       const detail = err?.response?.data?.detail;
-//       setActionError(typeof detail === "string" ? detail : "Failed to delete user.");
-//     } finally {
-//       setDeletingUserId(null);
-//     }
-//   };
-
-//   if (loading) {
-//     return <div>Loading users...</div>;
-//   }
-
-//   if (error) {
-//     return <div>{error}</div>;
-//   }
-
-//   return (
-//     <div style={{ display: "grid", gap: 8 }}>
-//       {actionError && <div style={{ color: theme.colors.danger }}>{actionError}</div>}
-//       {actionSuccess && <div style={{ color: theme.colors.success }}>{actionSuccess}</div>}
-
-//       <table style={{ width: "100%", borderCollapse: "collapse", background: theme.colors.surfaceAlt, border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.md, overflow: "hidden" }}>
-//         <thead>
-//           <tr>
-//             <th style={{ textAlign: "left", padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>Username</th>
-//             <th style={{ textAlign: "left", padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>Email</th>
-//             <th style={{ textAlign: "left", padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>Role</th>
-//             <th style={{ textAlign: "left", padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>Actions</th>
-//           </tr>
-//         </thead>
-//         <tbody>
-//           {users.map((u) => (
-//             <tr key={u.id}>
-//               <td style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>
-//                 {editingUserId === u.id ? (
-//                   <input
-//                     value={editingUsername}
-//                     onChange={(e) => setEditingUsername(e.target.value)}
-//                     style={{ width: "100%", padding: theme.spacing.sm, border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surface, color: theme.colors.textPrimary }}
-//                   />
-//                 ) : (
-//                   u.username
-//                 )}
-//               </td>
-//               <td style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>
-//                 {editingUserId === u.id ? (
-//                   <input
-//                     value={editingEmail}
-//                     onChange={(e) => setEditingEmail(e.target.value)}
-//                     style={{ width: "100%", padding: theme.spacing.sm, border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surface, color: theme.colors.textPrimary }}
-//                   />
-//                 ) : (
-//                   u.email
-//                 )}
-//               </td>
-//               <td style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>
-//                 {editingUserId === u.id ? (
-//                   <select
-//                     value={editingRoleId}
-//                     onChange={(e) => setEditingRoleId(e.target.value === "" ? "" : Number(e.target.value))}
-//                     style={{ width: "100%", padding: theme.spacing.sm, border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surface, color: theme.colors.textPrimary }}
-//                   >
-//                     <option value="">No role</option>
-//                     {roles.map((role) => (
-//                       <option key={role.id} value={role.id}>
-//                         {role.name}
-//                       </option>
-//                     ))}
-//                   </select>
-//                 ) : (
-//                   u.role_id ? rolesById[u.role_id] ?? `Role ${u.role_id}` : "-"
-//                 )}
-//               </td>
-//               <td style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}` }}>
-//                 <div style={{ display: "flex", gap: theme.spacing.sm }}>
-//                   {editingUserId === u.id ? (
-//                     <>
-//                       <button
-//                         style={{ border: "none", borderRadius: theme.radius.md, background: theme.colors.primary, color: "#fff", cursor: "pointer", padding: `${theme.spacing.xs} ${theme.spacing.sm}` }}
-//                         disabled={savingUserId === u.id}
-//                         onClick={() => saveUser(u.id)}
-//                       >
-//                         {savingUserId === u.id ? "Saving..." : "Save"}
-//                       </button>
-//                       <button
-//                         style={{ border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.md, background: theme.colors.surface, color: theme.colors.textPrimary, cursor: "pointer", padding: `${theme.spacing.xs} ${theme.spacing.sm}` }}
-//                         disabled={savingUserId === u.id}
-//                         onClick={cancelEdit}
-//                       >
-//                         Cancel
-//                       </button>
-//                     </>
-//                   ) : (
-//                     <>
-//                       <button
-//                         style={{ border: "none", borderRadius: theme.radius.md, background: theme.colors.primary, color: "#fff", cursor: "pointer", padding: `${theme.spacing.xs} ${theme.spacing.sm}` }}
-//                         disabled={deletingUserId === u.id}
-//                         onClick={() => startEdit(u)}
-//                       >
-//                         Edit
-//                       </button>
-//                       <button
-//                         style={{ border: "none", borderRadius: theme.radius.md, background: theme.colors.danger, color: "#fff", cursor: "pointer", padding: `${theme.spacing.xs} ${theme.spacing.sm}` }}
-//                         disabled={deletingUserId === u.id}
-//                         onClick={() => removeUser(u.id, u.username)}
-//                       >
-//                         {deletingUserId === u.id ? "Deleting..." : "Delete"}
-//                       </button>
-//                     </>
-//                   )}
-//                 </div>
-//               </td>
-//             </tr>
-//           ))}
-//           {users.length === 0 && (
-//             <tr>
-//               <td style={{ padding: theme.spacing.sm }} colSpan={4}>No users found.</td>
-//             </tr>
-//           )}
-//         </tbody>
-//       </table>
-//     </div>
-//   );
-// }
-
-
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { deleteUser, getUsers, updateUser } from "../../api/users";
 import { getRoles, type Role } from "../../api/roles";
+import SignInFields, { type SignInMethod } from "./SignInFields";
 import { useTheme } from "../../context/ThemeContext";
 import { FaEdit, FaTrash, FaSave, FaTimes } from "react-icons/fa";
 
 type UserRow = {
+  sso_methods?: ("entra" | "windows")[];
+  auth_provider?: SignInMethod;
+  directory_dn?: string | null;
+  auth_managed_by?: "users" | "deployment";
   id: string;
   username: string;
   email: string;
@@ -255,11 +22,18 @@ type UserRow = {
 
 type UsersTableProps = {
   refreshToken?: number;
+  directoryAvailable?: boolean;
+  directoryEnabled?: boolean;
 };
 
-export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
+export default function UsersTable({ refreshToken = 0, directoryAvailable = false, directoryEnabled = false }: UsersTableProps) {
   const { theme } = useTheme();
 
+  const [editingMethod, setEditingMethod] = useState<SignInMethod>("local");
+  const [editingDn, setEditingDn] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [rolesById, setRolesById] = useState<Record<number, string>>({});
@@ -286,6 +60,8 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
       }, {} as Record<number, string>);
 
       setRolesById(roleMap);
+    } catch {
+      setError("Could not load users. Refresh the page to retry.");
     } finally {
       setLoading(false);
     }
@@ -302,6 +78,7 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
     borderRadius: 6,
     border: `1px solid ${theme.colors.border}`,
     background: theme.colors.surfaceAlt,
+    color: theme.colors.textPrimary,
     fontSize: 12,
   };
 
@@ -321,6 +98,10 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
   // 🚀 Actions
   const startEdit = (u: UserRow) => {
     setEditingUserId(u.id);
+    setEditingMethod(u.auth_provider ?? "local");
+    setEditingDn(u.directory_dn ?? "");
+    setNewPassword("");
+    setError(null);
     setEditingUsername(u.username);
     setEditingEmail(u.email);
     setEditingRoleId(u.role_id ?? "");
@@ -334,7 +115,13 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
   };
 
   const saveUser = async (id: string) => {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try {
     await updateUser(id, {
+      auth_provider: editingMethod,
+      directory_dn: editingMethod === "ldap" ? editingDn.trim() : null,
+      ...(editingMethod === "local" && users.find(u => u.id === id)?.auth_provider === "ldap" ? { new_local_password: newPassword } : {}),
       username: editingUsername,
       email: editingEmail,
       role_id: editingRoleId === "" ? null : Number(editingRoleId),
@@ -342,24 +129,41 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
       is_mobile_user: editingIsMobileUser,
       imei_number: editingIsMobileUser ? editingImeiNumber.trim() || null : null,
     });
-    setEditingUserId(null);
-    load();
+    setEditingUserId(null); setNewPassword("");
+    await load();
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail;
+      setError(typeof detail === "string" ? detail : "Could not save user. Check the fields and retry.");
+    } finally { setBusy(false); }
   };
 
   const removeUser = async (id: string) => {
-    await deleteUser(id);
-    load();
+    if (busy || !window.confirm("Delete this C2 user account?")) return;
+    try { setBusy(true); await deleteUser(id); await load(); }
+    catch (err: any) { const detail = err?.response?.data?.detail; setError(typeof detail === "string" ? detail : "Could not delete user."); }
+    finally { setBusy(false); }
   };
 
-  if (loading) return <div>Loading...</div>;
+  if (loading) return <div role="status">Loading users...</div>;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {error && <div role="alert" style={{ color: theme.colors.danger }}>{error}</div>}
+      {editingUserId && <div style={{ padding: 14, border: `1px solid ${theme.colors.border}`, borderRadius: 10 }}>
+        <h4 style={{ margin: "0 0 12px" }}>Sign-in settings for {users.find(u => u.id === editingUserId)?.username}</h4>
+        <SignInFields method={editingMethod} onMethodChange={value => { setEditingMethod(value); setNewPassword(""); }}
+          directoryDn={editingDn} onDirectoryDnChange={setEditingDn} password={newPassword} onPasswordChange={setNewPassword}
+          needsPassword={users.find(u => u.id === editingUserId)?.auth_provider === "ldap"}
+          directoryAvailable={directoryAvailable} managedByDeployment={users.find(u => u.id === editingUserId)?.auth_managed_by === "deployment"}
+          disabled={busy} />
+        {editingMethod === "ldap" && !directoryEnabled && <p style={{ color: theme.colors.textSecondary }}>This user cannot sign in until directory authentication is enabled.</p>}
+        <p style={{ color: theme.colors.textSecondary }}>Use Save in the user row below to apply these settings.</p>
+      </div>}
 
       <div
         style={{
           borderRadius: 12,
-          overflow: "hidden",
+          overflowX: "auto",
           border: `1px solid ${theme.colors.border}`,
         }}
       >
@@ -382,6 +186,7 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
             <tr>
               <th style={{ padding: 12, textAlign: "left" }}>Username</th>
               <th style={{ padding: 12, textAlign: "left" }}>Email</th>
+              <th style={{ padding: 12, textAlign: "left" }}>Sign-in method</th>
               <th style={{ padding: 12, textAlign: "left" }}>Role</th>
               <th style={{ padding: 12, textAlign: "left" }}>Status</th>
               <th style={{ padding: 12, textAlign: "left" }}>Mobile User</th>
@@ -410,7 +215,16 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
                       style={input}
                     />
                   ) : (
-                    u.username
+                    <>
+                      {u.username}{" "}
+                      <Link
+                        to={`/admin/audit-logs?user_id=${encodeURIComponent(u.id)}`}
+                        title="View this user's activity in the audit log"
+                        style={{ fontSize: 11, color: theme.colors.primary }}
+                      >
+                        activity
+                      </Link>
+                    </>
                   )}
                 </td>
 
@@ -427,6 +241,15 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
                   )}
                 </td>
 
+                <td style={{ padding: 12 }}>
+                  <strong>{u.auth_provider === "ldap" ? "AD / LDAP" : "Local"}</strong>
+                  {u.sso_methods?.map(method => <div key={method} style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+                    {method === 'entra' ? 'Microsoft Entra ID' : 'Windows SSO'} · linked
+                  </div>)}
+                  {u.auth_provider === "ldap" && <div style={{ maxWidth: 250, overflowWrap: "anywhere", color: theme.colors.textSecondary, fontSize: 12 }}>
+                    {u.directory_dn}{!directoryEnabled && <div>Directory sign-in disabled</div>}
+                  </div>}
+                </td>
                 {/* ROLE */}
                 <td style={{ padding: 12 }}>
                   {editingUserId === u.id ? (
@@ -538,6 +361,9 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
                       <>
                         <button
                           style={iconBtn(theme.colors.primary)}
+                          disabled={busy}
+                          aria-label={`Save ${u.username}`}
+                          title="Save changes"
                           onClick={() => saveUser(u.id)}
                         >
                           <FaSave />
@@ -545,6 +371,9 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
 
                         <button
                           style={iconBtn(theme.colors.surfaceAlt)}
+                          disabled={busy}
+                          aria-label="Cancel editing"
+                          title="Cancel"
                           onClick={cancelEdit}
                         >
                           <FaTimes />
@@ -554,6 +383,9 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
                       <>
                         <button
                           style={iconBtn(theme.colors.surfaceAlt)}
+                          disabled={busy}
+                          aria-label={`Edit ${u.username}`}
+                          title="Edit user"
                           onClick={() => startEdit(u)}
                         >
                           <FaEdit />
@@ -561,6 +393,9 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
 
                         <button
                           style={iconBtn(theme.colors.danger)}
+                          disabled={busy}
+                          aria-label={`Delete ${u.username}`}
+                          title="Delete user"
                           onClick={() => removeUser(u.id)}
                         >
                           <FaTrash />
@@ -574,7 +409,7 @@ export default function UsersTable({ refreshToken = 0 }: UsersTableProps) {
 
             {users.length === 0 && (
               <tr>
-                <td colSpan={7} style={{ padding: 16, textAlign: "center" }}>
+                <td colSpan={8} style={{ padding: 16, textAlign: "center" }}>
                   No users found
                 </td>
               </tr>

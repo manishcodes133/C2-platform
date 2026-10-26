@@ -46,8 +46,6 @@ webrtcAdditionalHosts:
   - 100.69.43.76
  
 
-# remove top-level
-record: no
 
 hls: yes
 hlsAddress: :8888
@@ -98,20 +96,17 @@ srt: no
 # Authentication
 ###############################################
 
-authMethod: internal
-
-authInternalUsers:
-  - user: any
-    permissions:
-      - action: read
-      - action: publish
-      - action: api
+# C2 validates each requested action. No anonymous publishing or API access.
+authMethod: http
+authHTTPAddress: http://backend:8000/api/vms/media-authorize
+authHTTPExclude: []
 
 ###############################################
 # Path defaults
 ###############################################
 
 pathDefaults:
+  record: no
   source: publisher
 
   sourceOnDemand: no

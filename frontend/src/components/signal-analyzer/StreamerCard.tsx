@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../api/endpoints";
 import { useState, useCallback, useRef, useMemo, useEffect } from "react";
 import Card from "../ui/Card";
 import WaterfallCard from "./WaterfallCard";
@@ -274,7 +275,7 @@ function LiveTab({
 
     const token = localStorage.getItem("token") || "";
     const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
-    const wsUrl = `${wsProto}://${window.location.hostname}:8000/ws/signal-analyzer?token=${token}`;
+    const wsUrl = `${getWsBaseUrl()}/ws/signal-analyzer?token=${token}`;
 
     try {
       const ws = new WebSocket(wsUrl);
@@ -985,7 +986,7 @@ function StreamerTab({
     try {
       const token = localStorage.getItem("token") || "";
       const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
-      const ws = new WebSocket(`${wsProto}://${window.location.hostname}:8000/ws/signal-analyzer?token=${token}`);
+      const ws = new WebSocket(`${getWsBaseUrl()}/ws/signal-analyzer?token=${token}`);
       wsRef.current = ws;
 
       ws.onmessage = (event) => {

@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../api/endpoints";
 import React, { useEffect, useState, useMemo, useRef } from "react";
 import {
   Lightbulb,
@@ -183,6 +184,13 @@ function MapController({ center, zoom }: { center: [number, number]; zoom: numbe
   useEffect(() => {
     map.setView(center, zoom, { animate: true });
   }, [center, zoom, map]);
+
+  useEffect(() => {
+    if (map.attributionControl) {
+      map.attributionControl.setPrefix(false);
+    }
+  }, [map]);
+
   return null;
 }
 
@@ -299,9 +307,7 @@ export default function FloodlightPage() {
 
   // WebSocket Live Subscription to /api/flood-light/ws
   useEffect(() => {
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const host = window.location.hostname === "localhost" ? "localhost:8000" : `${window.location.hostname}:8000`;
-    const wsUrl = `${protocol}//${host}/api/flood-light/ws`;
+    const wsUrl = `${getWsBaseUrl()}/api/flood-light/ws`;
 
     let ws: WebSocket | null = null;
     let reconnectTimeout: any = null;
@@ -734,18 +740,18 @@ export default function FloodlightPage() {
           {/* Leaflet Map Box */}
           <div style={{ flex: 1, minHeight: "400px", position: "relative", borderRadius: "8px", overflow: "hidden", border: `1px solid ${theme.colors.border}` }}>
             <MapContainer
+              key={`floodlight-map-${mode}`}
+              className={isDark ? "map-theme-dark" : ""}
               center={mapCenter}
               zoom={14}
               style={{ width: "100%", height: "100%", background: isDark ? "#050b14" : "#e2e8f0" }}
               zoomControl={false}
             >
               <TileLayer
-                attribution='&copy; <a href="https://carto.com/">CARTO</a>'
-                url={
-                  isDark
-                    ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-                    : "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-                }
+                key={`osm-tiles-${mode}`}
+                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                className={isDark ? "map-tiles-dark-filter" : undefined}
               />
               <MapController center={mapCenter} zoom={14} />
 

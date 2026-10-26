@@ -1,3 +1,5 @@
+import { getWsBaseUrl } from "../api/endpoints";
+import { getOfflineMaps, type OfflineMapConfig } from '../api/offlineMaps';
 import {
   Fragment,
   useCallback,
@@ -6,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import MapPopupLayer from "../features/mapPopup/components/MapPopupLayer";
 import L from "leaflet";
 import {
   MapContainer,
@@ -56,6 +59,7 @@ import {
   MAX_JAMMER_POPUP_ALPHA,
   MIN_JAMMER_POPUP_ALPHA,
   MODULE_ID_OPTIONS,
+  OFFLINE_GRID_TILE_DATA_URI,
   TCP_DF_LINE_DISTANCE_METERS,
   type AssetTypeSettings,
   type BaseMapOption,
@@ -65,6 +69,7 @@ import {
   type SavedMapView,
   JAMMING_CODE_OPTIONS,
   DELHI_CENTER,
+  DEFAULT_ASSET_COLOR,
   TRIANGULATION_RAY_COLORS,
 } from "./mapViewConfig";
 import {
@@ -81,6 +86,8 @@ import {
 } from "./mapViewUtils";
 import MapOverlaysPanel from "./MapOverlaysPanel";
 import MapFlyTo from "./MapFlyTo";
+import AntennaPositionerControl from "./jammer/AntennaPositionerControl";
+import { apuApi } from "../api/apu";
 import {
   Save,
   RotateCcw,
@@ -211,6 +218,7 @@ type Props = {
   isDfIntelligence?: boolean;
   isFullscreen?: boolean;
   disableSavedView?: boolean;
+  externalDrawing?: boolean;
   disableAutoCenter?: boolean;
 };
 
@@ -1560,6 +1568,15 @@ type DFSystemRecord = {
   lastUpdate?: number;
 };
 
+// function customAssetIcon(source: string, color: string) {
+//   const marker = document.createElement('div');
+//   Object.assign(marker.style, {width:'36px', height:'36px', borderRadius:'50%', background:'var(--panel-bg)', border:`3px solid ${color}`, display:'grid', placeItems:'center'});
+//   const image = document.createElement('img');
+//   image.src = source; image.alt = ''; image.width = 26; image.height = 26;
+//   image.style.objectFit = 'contain'; marker.appendChild(image);
+//   return L.divIcon({html:marker,className:'asset-custom-icon',iconSize:[36,36],iconAnchor:[18,18],popupAnchor:[0,-18]});
+// }
+
 export default function MapView({
   assets = [],
   alerts = [],
@@ -1592,6 +1609,7 @@ export default function MapView({
   blinkingAssetId = null,
   isFullscreen = false,
   disableSavedView = false,
+  externalDrawing = false,
   disableAutoCenter = false,
 }: Props) {
 
@@ -1819,7 +1837,16 @@ export default function MapView({
     return colors[Math.abs(hash) % colors.length];
   }
   const [resetCounter, setResetCounter] = useState(0);
-  const [showAssets, setShowAssets] = useState(true);
+  const [showAssets, setShowAssets] = useState(() => {
+    try {
+      const raw = localStorage.getItem(MAP_SAVED_VIEW_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed.showAssets === "boolean") return parsed.showAssets;
+      }
+    } catch { /* ignore */ }
+    return true;
+  });
   const [showAlerts, setShowAlerts] = useState(initialShowAlerts);
 
   type TimeRange = "15s" | "30s" | "60s" | "All";
@@ -1835,7 +1862,16 @@ export default function MapView({
     return () => clearInterval(interval);
   }, [timeRange]);
   const [showSignals, setShowSignals] = useState(initialShowSignals);
-  const [showRangeOverlays, setShowRangeOverlays] = useState(true);
+  const [showRangeOverlays, setShowRangeOverlays] = useState(() => {
+    try {
+      const raw = localStorage.getItem(MAP_SAVED_VIEW_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed.showRangeOverlays === "boolean") return parsed.showRangeOverlays;
+      }
+    } catch { /* ignore */ }
+    return true;
+  });
 
   const [radarTrailDurationMs, setRadarTrailDurationMs] = useState<number>(() => {
     const raw = localStorage.getItem("ui.operator.map.radarTrailDuration");
@@ -1849,7 +1885,16 @@ export default function MapView({
 
   const [showHeatOverlay, setShowHeatOverlay] = useState(true);
   const [showTriangulationOverlay, setShowTriangulationOverlay] =
-    useState(false);
+    useState(() => {
+      try {
+        const raw = localStorage.getItem(MAP_SAVED_VIEW_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (typeof parsed.showTriangulationOverlay === "boolean") return parsed.showTriangulationOverlay;
+        }
+      } catch { /* ignore */ }
+      return false;
+    });
   const [showNodeLabels, setShowNodeLabels] = useState<boolean>(() => {
     const raw = localStorage.getItem(MAP_NODE_LABELS_VISIBLE_KEY);
     if (raw === "true") return true;
@@ -1968,7 +2013,28 @@ export default function MapView({
     },
     [activeTool],
   );
-  const [baseMapId, setBaseMapId] = useState<string>("osm");
+  const [baseMapId, setBaseMapId] = useState<string>(() => {
+    try {
+      const raw = localStorage.getItem(MAP_SAVED_VIEW_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (BASE_MAP_OPTIONS.some(option => option.id === parsed.baseMapId)) return parsed.baseMapId;
+      }
+    } catch { /* ignore */ }
+    return "osm";
+  });
+  const [offlineMapConfig, setOfflineMapConfig] = useState<OfflineMapConfig>();
+  useEffect(() => {
+    let cancelled = false;
+    getOfflineMaps().then(response => { if (!cancelled) setOfflineMapConfig(response.data); }).catch(() => { });
+    return () => { cancelled = true; };
+  }, []);
+  const availableBaseMaps = BASE_MAP_OPTIONS.filter(option => option.id !== 'offline-local' || offlineMapConfig?.enabled)
+    .filter(option => option.id !== 'arcgis-imagery' || (offlineMapConfig?.arcgis_enabled && offlineMapConfig.arcgis_api_key))
+    .map(option => option.id === 'arcgis-imagery' ? { ...option, url: `${option.url}?token=${encodeURIComponent(offlineMapConfig?.arcgis_api_key ?? '')}` } : option)
+    .map(option => option.id === 'offline-local' && offlineMapConfig ? {
+      ...option, url: offlineMapConfig.url, attribution: offlineMapConfig.attribution, maxZoom: offlineMapConfig.max_zoom,
+    } : option);
   const [showBaseMapSelector, setShowBaseMapSelector] = useState(false);
   const [baseMapTileErrors, setBaseMapTileErrors] = useState(0);
   const [baseMapTileLoads, setBaseMapTileLoads] = useState(0);
@@ -2056,7 +2122,7 @@ export default function MapView({
 
 
     const ws = new WebSocket(
-      "ws://localhost:8000/ws/rf"
+      `${getWsBaseUrl()}/ws/rf`
     );
 
     ws.onopen = () => {
@@ -2430,6 +2496,11 @@ export default function MapView({
         return {
           center: [parsed.center[0], parsed.center[1]],
           zoom: parsed.zoom,
+          baseMapId: typeof parsed.baseMapId === "string" ? parsed.baseMapId : undefined,
+          showAssets: typeof parsed.showAssets === "boolean" ? parsed.showAssets : undefined,
+          showRangeOverlays: typeof parsed.showRangeOverlays === "boolean" ? parsed.showRangeOverlays : undefined,
+          showTriangulationOverlay: typeof parsed.showTriangulationOverlay === "boolean" ? parsed.showTriangulationOverlay : undefined,
+          showNodeLabels: typeof parsed.showNodeLabels === "boolean" ? parsed.showNodeLabels : undefined,
         };
       }
 
@@ -2446,6 +2517,28 @@ export default function MapView({
     }
     localStorage.removeItem(MAP_SAVED_VIEW_KEY);
   }, [savedView]);
+
+  // Restore saved map configuration (base map, toggle states) on mount
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!savedView) return;
+    if (savedView.baseMapId) {
+      setBaseMapId(BASE_MAP_OPTIONS.some(option => option.id === savedView.baseMapId)
+        ? savedView.baseMapId : "osm");
+    }
+    if (typeof savedView.showAssets === "boolean") {
+      setShowAssets(savedView.showAssets);
+    }
+    if (typeof savedView.showRangeOverlays === "boolean") {
+      setShowRangeOverlays(savedView.showRangeOverlays);
+    }
+    if (typeof savedView.showTriangulationOverlay === "boolean") {
+      setShowTriangulationOverlay(savedView.showTriangulationOverlay);
+    }
+    if (typeof savedView.showNodeLabels === "boolean") {
+      setShowNodeLabels(savedView.showNodeLabels);
+    }
+  }, []); // intentionally empty — run once on mount only
 
   useEffect(() => {
     localStorage.setItem(MAP_NODE_LABELS_VISIBLE_KEY, String(showNodeLabels));
@@ -2795,6 +2888,12 @@ export default function MapView({
   const directionFinderAssets = visibleAssets.filter(
     (asset) => (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER",
   );
+  const apuAssets = useMemo(() => {
+    return visibleAssets.filter((asset) => {
+      const t = (asset.type ?? "").trim().toUpperCase();
+      return t === "APU" || t.includes("APU") || t.includes("POSITIONER");
+    });
+  }, [visibleAssets]);
   const pointerAnchorAsset =
     directionFinderAssets.find((asset) =>
       asset.name?.toLowerCase().includes("bravo east"),
@@ -3043,28 +3142,24 @@ export default function MapView({
     () =>
     (triangulationCentroid
       ? triangulationCentroid
-      : hasAlertMarkers
-        ? [
-          alertMarkers[0].latitude as number,
-          alertMarkers[0].longitude as number,
-        ]
-        : hasAssets
-          ? [visibleAssets[0].latitude, visibleAssets[0].longitude]
-          : hasSignals
-            ? [signals[0].latitude, signals[0].longitude]
-            : hasHeatCells
-              ? [heatCells[0].latitude_bucket, heatCells[0].longitude_bucket]
-              : hasCoverage
-                ? [coveragePoints[0].latitude, coveragePoints[0].longitude]
-                : defaultCenter),
+      // Live alerts deliberately do not feed the map centre: it follows
+      // mapCenter until the operator moves the map, so an alert-derived centre
+      // re-centred the map on every new alert.
+      : hasAssets
+        ? [visibleAssets[0].latitude, visibleAssets[0].longitude]
+        : hasSignals
+          ? [signals[0].latitude, signals[0].longitude]
+          : hasHeatCells
+            ? [heatCells[0].latitude_bucket, heatCells[0].longitude_bucket]
+            : hasCoverage
+              ? [coveragePoints[0].latitude, coveragePoints[0].longitude]
+              : defaultCenter),
     [
       triangulationCentroid,
-      hasAlertMarkers,
       hasAssets,
       hasSignals,
       hasHeatCells,
       hasCoverage,
-      alertMarkers,
       visibleAssets,
       signals,
       heatCells,
@@ -3089,8 +3184,8 @@ export default function MapView({
   })();
   const initialMapZoom = hasSavedView ? (savedView as SavedMapView).zoom : 13;
   const selectedBaseMap =
-    BASE_MAP_OPTIONS.find((option) => option.id === baseMapId) ??
-    BASE_MAP_OPTIONS[0];
+    availableBaseMaps.find((option) => option.id === baseMapId) ??
+    (baseMapId === 'offline-local' ? BASE_MAP_OPTIONS.find(option => option.id === 'offline-blank')! : BASE_MAP_OPTIONS[0]);
   const selectedBaseMapUrl =
     mode === "dark" && selectedBaseMap.darkUrl
       ? selectedBaseMap.darkUrl
@@ -3134,6 +3229,15 @@ export default function MapView({
     setBaseMapId(nextBaseMapId);
   }, []);
   const handleSaveCurrentView = useCallback(() => {
+    // Toggle: if a view is already saved, clear it
+    if (savedView) {
+      setSavedView(null);
+      try {
+        localStorage.removeItem(MAP_SAVED_VIEW_KEY);
+      } catch { /* ignore */ }
+      return;
+    }
+
     const map = mapRef.current;
 
     // Capture the real Leaflet viewport at click-time so saving does not depend
@@ -3150,6 +3254,11 @@ export default function MapView({
         const nextView: SavedMapView = {
           center: [center.lat, center.lng],
           zoom,
+          baseMapId,
+          showAssets,
+          showRangeOverlays,
+          showTriangulationOverlay,
+          showNodeLabels,
         };
 
         setCurrentView(nextView);
@@ -3167,14 +3276,22 @@ export default function MapView({
 
     // Fallback for the brief interval before mapRef is available.
     if (currentView) {
-      setSavedView(currentView);
+      const fallbackView: SavedMapView = {
+        ...currentView,
+        baseMapId,
+        showAssets,
+        showRangeOverlays,
+        showTriangulationOverlay,
+        showNodeLabels,
+      };
+      setSavedView(fallbackView);
       try {
-        localStorage.setItem(MAP_SAVED_VIEW_KEY, JSON.stringify(currentView));
+        localStorage.setItem(MAP_SAVED_VIEW_KEY, JSON.stringify(fallbackView));
       } catch (error) {
         console.warn("Unable to save map view", error);
       }
     }
-  }, [currentView]);
+  }, [savedView, currentView, baseMapId, showAssets, showRangeOverlays, showTriangulationOverlay, showNodeLabels]);
 
   const handleResetView = useCallback(() => {
     setResetCounter((current) => current + 1);
@@ -3208,45 +3325,48 @@ export default function MapView({
   }, [isOfflineBaseMap, baseMapTileLoads]);
 
   useEffect(() => {
-    if (isOfflineBaseMap || baseMapTileLoads > 0) {
+    if (baseMapId === "offline-blank" || baseMapTileLoads > 0) {
       return;
     }
 
     const timer = window.setTimeout(() => {
       setBaseMapId((current) => {
-        if (current === "offline-local" || current === "offline-blank") {
+        if (current === "offline-blank") {
           return current;
         }
         setAutoOfflineFallbackActive(true);
-        return "offline-local";
+        return current !== "offline-local" && offlineMapConfig?.enabled ? "offline-local" : "offline-blank";
       });
     }, 12000);
 
     return () => {
       window.clearTimeout(timer);
     };
-  }, [isOfflineBaseMap, baseMapTileLoads]);
+  }, [baseMapId, baseMapTileLoads, offlineMapConfig?.enabled]);
 
   useEffect(() => {
-    if (!autoOfflineFallbackActive || !isOfflineBaseMap || !navigator.onLine) {
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      setBaseMapId("osm");
-    }, 15000);
-
-    return () => {
-      window.clearTimeout(timer);
+    // A connected LAN does not imply internet access. Keep the fallback until
+    // the operator selects another source instead of repeatedly blanking it.
+    const handleOffline = () => {
+      if (isOfflineBaseMap) return;
+      setAutoOfflineFallbackActive(true);
+      setBaseMapId(offlineMapConfig?.enabled ? "offline-local" : "offline-blank");
     };
-  }, [autoOfflineFallbackActive, isOfflineBaseMap]);
+    if (!navigator.onLine) handleOffline();
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [isOfflineBaseMap, offlineMapConfig?.enabled]);
 
   useEffect(() => {
     if (baseMapTileErrors < 2 || baseMapId === "offline-blank") {
       return;
     }
 
-    if (baseMapId !== "offline-local") {
+    // Do not carry failures from the previous provider into the local layer.
+    setBaseMapTileErrors(0);
+    if (baseMapId !== "offline-local" && offlineMapConfig?.enabled) {
       setAutoOfflineFallbackActive(true);
       setBaseMapId("offline-local");
       return;
@@ -3254,7 +3374,7 @@ export default function MapView({
 
     setAutoOfflineFallbackActive(true);
     setBaseMapId("offline-blank");
-  }, [baseMapId, baseMapTileErrors]);
+  }, [baseMapId, baseMapTileErrors, offlineMapConfig?.enabled]);
   const resetFitPoints: Array<[number, number]> = useMemo(() => {
     const points: Array<[number, number]> = [];
 
@@ -3349,17 +3469,17 @@ export default function MapView({
   const getCleanDfName = useCallback((rawId: string, defaultIdx: number = 0) => {
     if (!rawId) return directionFinderAssets[defaultIdx]?.name || `DF ${defaultIdx + 1}`;
 
-   const allCandidates: {
-  id?: string;
-  name?: string;
-  system_id?: string;
-  signal_source?: string;
-}[] = [
-  ...assets.map((asset) => ({
-    ...asset,
-    signal_source: asset.signal_source ?? undefined,
-  })),
-];
+    const allCandidates: {
+      id?: string;
+      name?: string;
+      system_id?: string;
+      signal_source?: string;
+    }[] = [
+        ...assets.map((asset) => ({
+          ...asset,
+          signal_source: asset.signal_source ?? undefined,
+        })),
+      ];
 
     const matched = allCandidates.find(
       (a) => {
@@ -3564,74 +3684,74 @@ export default function MapView({
               }
             }
 
-if (
-  Number.isFinite(originLat) &&
-  Number.isFinite(originLon) &&
-  typeof dfName === "string" &&
-  dfName.trim() !== ""
-) {
-  const dKm =
-    L.latLng(originLat, originLon).distanceTo(
-      L.latLng(lat_int, lon_int)
-    ) / 1000;
+            if (
+              Number.isFinite(originLat) &&
+              Number.isFinite(originLon) &&
+              typeof dfName === "string" &&
+              dfName.trim() !== ""
+            ) {
+              const dKm =
+                L.latLng(originLat, originLon).distanceTo(
+                  L.latLng(lat_int, lon_int)
+                ) / 1000;
 
-  if (!matchingDfDistances.some((d) => d.name === dfName)) {
-    matchingDfDistances.push({
-      name: dfName,
-      distanceKm: dKm,
-    });
-  }
-}
-}
-});
+              if (!matchingDfDistances.some((d) => d.name === dfName)) {
+                matchingDfDistances.push({
+                  name: dfName,
+                  distanceKm: dKm,
+                });
+              }
+            }
+          }
+        });
 
-// Ensure at least the generating segments s1 and s2 are included
-let df1Label = getCleanDfName(s1.id, 0) || "DF 1";
-let df2Label = getCleanDfName(s2.id, 1) || "DF 2";
+        // Ensure at least the generating segments s1 and s2 are included
+        let df1Label = getCleanDfName(s1.id, 0) || "DF 1";
+        let df2Label = getCleanDfName(s2.id, 1) || "DF 2";
 
-if (df1Label === df2Label && directionFinderAssets.length >= 2) {
-  df1Label =
-    directionFinderAssets[0].name ||
-    directionFinderAssets[0].id ||
-    "DF 1";
+        if (df1Label === df2Label && directionFinderAssets.length >= 2) {
+          df1Label =
+            directionFinderAssets[0].name ||
+            directionFinderAssets[0].id ||
+            "DF 1";
 
-  df2Label =
-    directionFinderAssets[1].name ||
-    directionFinderAssets[1].id ||
-    "DF 2";
-}
+          df2Label =
+            directionFinderAssets[1].name ||
+            directionFinderAssets[1].id ||
+            "DF 2";
+        }
 
-if (
-  Number.isFinite(s1.p1[0]) &&
-  Number.isFinite(s1.p1[1]) &&
-  !matchingDfDistances.some((d) => d.name === df1Label)
-) {
-  const dKm =
-    L.latLng(s1.p1[0], s1.p1[1]).distanceTo(
-      L.latLng(lat_int, lon_int)
-    ) / 1000;
+        if (
+          Number.isFinite(s1.p1[0]) &&
+          Number.isFinite(s1.p1[1]) &&
+          !matchingDfDistances.some((d) => d.name === df1Label)
+        ) {
+          const dKm =
+            L.latLng(s1.p1[0], s1.p1[1]).distanceTo(
+              L.latLng(lat_int, lon_int)
+            ) / 1000;
 
-  matchingDfDistances.push({
-    name: df1Label,
-    distanceKm: dKm,
-  });
-}
+          matchingDfDistances.push({
+            name: df1Label,
+            distanceKm: dKm,
+          });
+        }
 
-if (
-  Number.isFinite(s2.p1[0]) &&
-  Number.isFinite(s2.p1[1]) &&
-  !matchingDfDistances.some((d) => d.name === df2Label)
-) {
-  const dKm =
-    L.latLng(s2.p1[0], s2.p1[1]).distanceTo(
-      L.latLng(lat_int, lon_int)
-    ) / 1000;
+        if (
+          Number.isFinite(s2.p1[0]) &&
+          Number.isFinite(s2.p1[1]) &&
+          !matchingDfDistances.some((d) => d.name === df2Label)
+        ) {
+          const dKm =
+            L.latLng(s2.p1[0], s2.p1[1]).distanceTo(
+              L.latLng(lat_int, lon_int)
+            ) / 1000;
 
-  matchingDfDistances.push({
-    name: df2Label,
-    distanceKm: dKm,
-  });
-}
+          matchingDfDistances.push({
+            name: df2Label,
+            distanceKm: dKm,
+          });
+        }
 
 
 
@@ -3691,20 +3811,20 @@ if (
       });
     });
 
-  triangulationIntersections.forEach((pt: any, idx: number) => {
-    const lat =
-      typeof pt.latitude === "number"
-        ? pt.latitude
-        : pt.lat;
+    triangulationIntersections.forEach((pt: any, idx: number) => {
+      const lat =
+        typeof pt.latitude === "number"
+          ? pt.latitude
+          : pt.lat;
 
-    const lon =
-      typeof pt.longitude === "number"
-        ? pt.longitude
-        : pt.lon;
+      const lon =
+        typeof pt.longitude === "number"
+          ? pt.longitude
+          : pt.lon;
 
-    if (typeof lat !== "number" || typeof lon !== "number") {
-      return;
-    }
+      if (typeof lat !== "number" || typeof lon !== "number") {
+        return;
+      }
 
       const isDup = list.some(
         (ex) => Math.abs(ex.lat - lat) < 1e-6 && Math.abs(ex.lon - lon) < 1e-6
@@ -3721,10 +3841,10 @@ if (
         let df2 = sources[1]
           ? (getCleanDfName(sources[1], 1) || "DF 2")
           : (directionFinderAssets[1]?.name || "DF 2");
-                if (df1 === df2 && directionFinderAssets.length >= 2) {
-                  df1 = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
-                  df2 = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
-                }
+        if (df1 === df2 && directionFinderAssets.length >= 2) {
+          df1 = directionFinderAssets[0].name || directionFinderAssets[0].id || "DF 1";
+          df2 = directionFinderAssets[1].name || directionFinderAssets[1].id || "DF 2";
+        }
 
         const intDistances: { name: string; distanceKm: number }[] = [];
         [df1, df2].forEach((name) => {
@@ -3803,7 +3923,7 @@ if (
     }
 
     let stationNames: string[] = [];
-   const rawStations = (triangulationData as any)?.stations; if (Array.isArray(rawStations) && rawStations.length >= 2) { stationNames = rawStations .map((st: any, idx: number) => getCleanDfName(st.system_id || st.id, idx) ) .filter( (name): name is string => typeof name === "string" && name.trim().length > 0 ); } else if ( panelIntersections && panelIntersections.length > 0 ) { stationNames = Array.from( new Set( panelIntersections.flatMap((item) => [ item.df1, ...(item.df2 ? item.df2.split(" ↔ ") : []), ]) ) ); } else { stationNames = []; }
+    const rawStations = (triangulationData as any)?.stations; if (Array.isArray(rawStations) && rawStations.length >= 2) { stationNames = rawStations.map((st: any, idx: number) => getCleanDfName(st.system_id || st.id, idx)).filter((name): name is string => typeof name === "string" && name.trim().length > 0); } else if (panelIntersections && panelIntersections.length > 0) { stationNames = Array.from(new Set(panelIntersections.flatMap((item) => [item.df1, ...(item.df2 ? item.df2.split(" ↔ ") : []),]))); } else { stationNames = []; }
 
     const stationChain = stationNames.length >= 2 ? stationNames.join(" ↔ ") : "";
 
@@ -3934,6 +4054,146 @@ if (
     return geomMap;
   }, [showAssets, showRangeOverlays, showTriangulationOverlay, directionFinderAssets, COMPASS_DEGREE_HEADINGS, COMPASS_CARDINAL_HEADINGS, mapZoom]);
 
+  const apuCompassGeometry = useMemo(() => {
+    if (!showAssets || !showRangeOverlays || !apuAssets || apuAssets.length === 0) {
+      return new Map();
+    }
+    const geomMap = new Map<string, {
+      visibilityMode: "HIGH" | "MEDIUM" | "LOW";
+      degreeLabels: { heading: number; label: string; pos: [number, number] }[];
+      cardinalLabels: { heading: number; label: string; pos: [number, number] }[];
+      majorTicks: [[number, number], [number, number]][];
+      mediumTicks: [[number, number], [number, number]][];
+      minorTicks: [[number, number], [number, number]][];
+      northPointerPos: [number, number];
+      radiusM: number;
+    }>();
+
+    apuAssets.forEach((asset) => {
+      const radiusM = getAssetCircleRadiusMeters(asset) || 500;
+      const center: [number, number] = [asset.latitude, asset.longitude];
+
+      const latRad = (asset.latitude * Math.PI) / 180;
+      const metersPerPixel = (156543.033928 * Math.cos(latRad)) / Math.pow(2, mapZoom || 13);
+      const radiusInPixels = radiusM / metersPerPixel;
+
+      let visibilityMode: "HIGH" | "MEDIUM" | "LOW" = "HIGH";
+      if (radiusInPixels < 35) {
+        visibilityMode = "LOW";
+      } else if (radiusInPixels < 75) {
+        visibilityMode = "MEDIUM";
+      }
+
+      if (visibilityMode === "LOW") {
+        geomMap.set(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`, {
+          visibilityMode,
+          degreeLabels: [],
+          cardinalLabels: [],
+          majorTicks: [],
+          mediumTicks: [],
+          minorTicks: [],
+          northPointerPos: [0, 0],
+          radiusM,
+        });
+        return;
+      }
+
+      const activeDegreeHeadings =
+        visibilityMode === "MEDIUM"
+          ? COMPASS_DEGREE_HEADINGS.filter((h) => h % 90 === 0)
+          : COMPASS_DEGREE_HEADINGS;
+
+      const degreeLabels = activeDegreeHeadings.map((heading) => {
+        let offsetMultiplier = 0.81;
+        if (heading === 270) {
+          offsetMultiplier = 0.66;
+        } else if (heading % 90 === 0) {
+          offsetMultiplier = 0.71;
+        }
+        return {
+          heading,
+          label: `${heading}°`,
+          pos: destinationPointFromBearing(center, heading, radiusM * offsetMultiplier),
+        };
+      });
+
+      const cardinalLabels = COMPASS_CARDINAL_HEADINGS.map(({ heading, label }) => ({
+        heading,
+        label,
+        pos: destinationPointFromBearing(center, heading, radiusM * 0.88),
+      }));
+
+      const northPointerPos = destinationPointFromBearing(center, 0, radiusM * 1.05);
+
+      const majorTicks: [[number, number], [number, number]][] = [];
+      const mediumTicks: [[number, number], [number, number]][] = [];
+      const minorTicks: [[number, number], [number, number]][] = [];
+
+      for (let deg = 0; deg < 360; deg += 5) {
+        if (deg % 45 === 0) {
+          const pStart = destinationPointFromBearing(center, deg, radiusM * 0.94);
+          const pEnd = destinationPointFromBearing(center, deg, radiusM * 1.00);
+          majorTicks.push([pStart, pEnd]);
+        } else if (deg % 15 === 0) {
+          const pStart = destinationPointFromBearing(center, deg, radiusM * 0.96);
+          const pEnd = destinationPointFromBearing(center, deg, radiusM * 1.00);
+          mediumTicks.push([pStart, pEnd]);
+        } else {
+          if (visibilityMode === "HIGH") {
+            const pStart = destinationPointFromBearing(center, deg, radiusM * 0.975);
+            const pEnd = destinationPointFromBearing(center, deg, radiusM * 1.00);
+            minorTicks.push([pStart, pEnd]);
+          }
+        }
+      }
+
+      geomMap.set(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`, {
+        visibilityMode,
+        degreeLabels,
+        cardinalLabels,
+        majorTicks,
+        mediumTicks,
+        minorTicks,
+        northPointerPos,
+        radiusM,
+      });
+    });
+
+    return geomMap;
+  }, [showAssets, showRangeOverlays, apuAssets, COMPASS_DEGREE_HEADINGS, COMPASS_CARDINAL_HEADINGS, mapZoom]);
+
+  // Real-time APU Positioner angle tracking for the map compass needle
+  const [apuLiveAngle, setApuLiveAngle] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!apuAssets || apuAssets.length === 0) return;
+    let alive = true;
+    let timer: number | undefined;
+
+    const pollApu = async () => {
+      try {
+        const s = await apuApi.status();
+        if (alive && s) {
+          const rawAngle = typeof s.angle === "number" ? s.angle : (typeof s.target === "number" && s.moving ? s.target : null);
+          if (rawAngle !== null) {
+            setApuLiveAngle(((rawAngle % 360) + 360) % 360);
+          }
+        }
+      } catch {
+        // ignore background poll failure
+      }
+      if (alive) {
+        timer = window.setTimeout(pollApu, 250);
+      }
+    };
+
+    pollApu();
+    return () => {
+      alive = false;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [apuAssets]);
+
   console.log("STATIONS:", stations);
   // Merged fullscreen: native browser FS state OR external isFullscreen prop
   const fullscreen = isFs || isFullscreen;
@@ -4008,20 +4268,28 @@ if (
           resetCounter={resetCounter}
         />
         <MapResizeController />
+        <MapPopupLayer />
         <MousePositionTracker onPositionChange={setMousePosition} />
         <MapViewportTracker onViewChange={setCurrentView} />
         <AttributionPrefixController />
         <MapRefCapture mapRef={mapRef} />
-        <DrawMeasureControl
+        {!externalDrawing && <DrawMeasureControl
           polygonColor={polygonColor}
           polylineColor={polylineColor}
           circleColor={circleColor}
           showNodeLabels={showNodeLabels}
           onActiveShapeChange={handleActiveShapeChange}
           onDrawControlReady={handleDrawControlReady}
-        />
+        />}
         <ScaleControl position="bottomleft" />
 
+        {/* Always available beneath tiles, including during network timeouts
+            and outside the coverage of a local dataset. */}
+        <TileLayer
+          url={OFFLINE_GRID_TILE_DATA_URI}
+          maxZoom={22}
+          zIndex={0}
+        />
         {selectedBaseMap.requiresQuadKey ? (
           <BingTileLayer
             key={`${selectedBaseMap.id}-${mode}`}
@@ -4036,8 +4304,11 @@ if (
             key={`${selectedBaseMap.id}-${mode}`}
             attribution={selectedBaseMap.attribution}
             url={selectedBaseMapUrl}
+            referrerPolicy="strict-origin-when-cross-origin"
             subdomains={selectedBaseMap.subdomains}
             maxZoom={selectedBaseMap.maxZoom}
+            minZoom={selectedBaseMap.id === 'offline-local' ? offlineMapConfig?.min_zoom : undefined}
+            tms={selectedBaseMap.id === 'offline-local' && offlineMapConfig?.tms}
             className={selectedBaseMapClassName}
             eventHandlers={{
               tileerror: handleBaseMapTileError,
@@ -4074,6 +4345,7 @@ if (
             const jammerLifecycleState =
               jammerLifecycleByAssetId[asset.id] ?? "ACTIVE_SERVICE";
             const isJammer = assetTypeKey === "JAMMER";
+            const isApu = assetTypeKey === "APU" || assetTypeKey.includes("APU") || assetTypeKey.includes("POSITIONER");
             const isJamming = jammerLifecycleState.toUpperCase() === "JAMMING";
             const actionPending = jammerActionInProgressId === asset.id;
             const markerStatus =
@@ -4085,10 +4357,13 @@ if (
             const assetSettings = {
               ...baseAssetSettings,
               markerColor:
-                overrideColor ??
+                // asset.marker_color ?? overrideColor ??
+                // overrideColor ??
+                asset.color ??
                 (assetTypeKey === "DIRECTION_FINDER"
                   ? dfRangeColor
-                  : baseAssetSettings.markerColor),
+                  // : baseAssetSettings.markerColor),
+                  : DEFAULT_ASSET_COLOR),
             } as AssetTypeSettings;
 
             const jammerControl =
@@ -4100,105 +4375,232 @@ if (
                 <Marker
                   key={asset.id}
                   position={[asset.latitude, asset.longitude]}
-                  icon={buildAssetIcon(assetSettings, markerStatus, mapZoom, asset.type, asset.bearing_deg ?? undefined)}
+                  icon={buildAssetIcon(assetSettings, markerStatus, mapZoom, asset.type, asset.bearing_deg ?? undefined, asset.icon)}
                   zIndexOffset={highlightedAssetId === asset.id ? 1000 : 0}
                 >
-                  <Popup className={isJammer ? "jammer-flash-popup" : undefined}>
+
+                  <Popup
+                    className={
+                      isApu
+                        ? "apu-control-popup"
+                        : isJammer
+                          ? "jammer-flash-popup"
+                          : undefined
+                    }
+                    maxWidth={isApu ? 550 : isJammer ? 320 : 300}
+                    minWidth={isApu ? 320 : isJammer ? 280 : 200}
+                  >
+
                     <div
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onTouchStart={(e) => e.stopPropagation()}
+                      onClick={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => e.stopPropagation()}
+
                       style={{
-                        minWidth: isJammer ? 280 : 200,
-                        color: "#f8fafc",
+                        minWidth: isApu ? 320 : isJammer ? 280 : 200,
+                        width: "100%",
+                        maxWidth: isApu ? "100%" : undefined,
+                        boxSizing: "border-box",
+
+                        // Fixed premium dark theme
+                        color: "#EAF2FF",
                         fontFamily: "'Inter', 'Segoe UI', sans-serif",
-                        background: "rgba(15, 23, 42, 0.95)", // Deep navy glass effect
-                        padding: "12px",
-                        borderRadius: "8px",
-                        boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.5)",
-                        border: "1px solid rgba(56, 189, 248, 0.3)",
+                        background:
+                          "linear-gradient(145deg, #101C30 0%, #091321 55%, #070F1C 100%)",
+
+                        padding: isApu ? "12px" : "12px",
+                        borderRadius: "4px",
+
+                        // Sharp, defined cyan edge
+                        border: "1px solid rgba(56, 189, 248, 0.55)",
+                        outline: "1px solid rgba(255, 255, 255, 0.035)",
+                        outlineOffset: "-4px",
+
+                        // Premium depth without excessive glow
+                        boxShadow:
+                          "0 14px 32px rgba(0, 0, 0, 0.55), " +
+                          "0 0 0 1px rgba(0, 0, 0, 0.45), " +
+                          "inset 0 1px 0 rgba(255, 255, 255, 0.07), " +
+                          "inset 0 -1px 0 rgba(0, 0, 0, 0.35)",
+
+                        // Keep the text independent of app theme variables
+                        WebkitFontSmoothing: "antialiased",
                       }}
                     >
                       {/* Header Section */}
                       <div
                         style={{
                           marginBottom: "10px",
-                          borderBottom: "1px solid rgba(56, 189, 248, 0.2)",
+                          borderBottom: "1px solid rgba(56, 189, 248, 0.3)",
                           paddingBottom: "8px",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
                         }}
                       >
-                        <strong
-                          style={{
-                            color: "#38bdf8",
-                            fontSize: "15px",
-                            letterSpacing: "0.5px",
-                            textTransform: "uppercase",
-                          }}
-                        >
-                          {asset.name}
-                        </strong>
+                        <div style={{ display: "flex", flexDirection: "column" }}>
+                          <strong
+                            style={{
+                              color: "#38BDF8",
+                              fontSize: "14px",
+                              letterSpacing: "0.5px",
+                              textTransform: "uppercase",
+                              fontFamily: "'Rajdhani', 'Inter', monospace",
+                              fontWeight: 800,
+                            }}
+                          >
+                            {asset.name}
+                          </strong>
+
+                          {isApu && (
+                            <span
+                              style={{
+                                fontSize: "10px",
+                                color: "#94A3B8",
+                                fontWeight: 600,
+                                marginTop: "3px",
+                              }}
+                            >
+                              Antenna Positioner Control
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       {/* Metadata Grid */}
                       <div style={{ display: "grid", gap: "6px" }}>
+                        {/* Type */}
                         <div
                           style={{
                             fontSize: "12px",
                             display: "flex",
                             justifyContent: "space-between",
+                            alignItems: "flex-start",
+                            gap: "12px",
+                            lineHeight: 1.5,
                           }}
                         >
-                          <span style={{ color: "#94a3b8" }}>Type:</span>
-                          <span style={{ fontWeight: 500 }}>
+                          <span style={{ color: "#94A3B8", flexShrink: 0 }}>Type:</span>
+                          <span
+                            style={{
+                              color: "#E2E8F0",
+                              fontWeight: 500,
+                              textAlign: "right",
+                              overflowWrap: "anywhere",
+                            }}
+                          >
                             {asset.type ?? "UNKNOWN"}
                           </span>
                         </div>
 
+                        {/* Status */}
                         <div
                           style={{
                             fontSize: "12px",
                             display: "flex",
                             justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: "12px",
+                            lineHeight: 1.5,
                           }}
                         >
-                          <span style={{ color: "#94a3b8" }}>Status:</span>
+                          <span style={{ color: "#94A3B8", flexShrink: 0 }}>Status:</span>
+
                           <span
                             style={{
-                              color:
-                                asset.status === "ACTIVE" ? "#4ade80" : "#fb7185",
+                              color: asset.status === "ACTIVE" ? "#00FF9C" : "#FF6B6B",
                               fontWeight: "bold",
                               fontSize: "11px",
                               background:
                                 asset.status === "ACTIVE"
-                                  ? "rgba(74, 222, 128, 0.1)"
-                                  : "rgba(251, 113, 133, 0.1)",
-                              padding: "1px 6px",
+                                  ? "rgba(0, 255, 156, 0.1)"
+                                  : "rgba(255, 59, 59, 0.12)",
+                              border:
+                                asset.status === "ACTIVE"
+                                  ? "1px solid rgba(0, 255, 156, 0.25)"
+                                  : "1px solid rgba(255, 59, 59, 0.25)",
+                              padding: "2px 7px",
                               borderRadius: "10px",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "5px",
+                              textAlign: "right",
                             }}
                           >
-                            {asset.status}
+                            <span
+                              style={{
+                                width: "5px",
+                                height: "5px",
+                                flexShrink: 0,
+                                borderRadius: "50%",
+                                background:
+                                  asset.status === "ACTIVE" ? "#00FF9C" : "#FF3B3B",
+                              }}
+                            />
+                            {asset.status === "ACTIVE"
+                              ? "ACTIVE (ONLINE)"
+                              : "INACTIVE (OFFLINE)"}
                           </span>
                         </div>
 
+                        {/* Profile */}
                         <div
                           style={{
                             fontSize: "12px",
                             display: "flex",
                             justifyContent: "space-between",
+                            alignItems: "flex-start",
+                            gap: "12px",
+                            lineHeight: 1.5,
                           }}
                         >
-                          <span style={{ color: "#94a3b8" }}>Profile:</span>
-                          <span style={{ color: "#e2e8f0" }}>
+                          <span style={{ color: "#94A3B8", flexShrink: 0 }}>Profile:</span>
+                          <span
+                            style={{
+                              color: "#E2E8F0",
+                              fontWeight: 500,
+                              textAlign: "right",
+                              overflowWrap: "anywhere",
+                            }}
+                          >
                             {assetSettings.label}
                           </span>
                         </div>
 
-
-                        <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
-                          <span style={{ color: "#94a3b8" }}>Lat:</span>
-                          <span style={{ color: "#e2e8f0" }}>{asset.latitude?.toFixed(6) ?? "—"}</span>
+                        {/* Latitude */}
+                        <div
+                          style={{
+                            fontSize: "12px",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "flex-start",
+                            gap: "12px",
+                            lineHeight: 1.5,
+                          }}
+                        >
+                          <span style={{ color: "#94A3B8", flexShrink: 0 }}>Lat:</span>
+                          <span style={{ color: "#E2E8F0", textAlign: "right" }}>
+                            {asset.latitude?.toFixed(6) ?? "—"}
+                          </span>
                         </div>
 
-                        <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
-                          <span style={{ color: "#94a3b8" }}>Lon:</span>
-                          <span style={{ color: "#e2e8f0" }}>{asset.longitude?.toFixed(6) ?? "—"}</span>
+                        {/* Longitude */}
+                        <div
+                          style={{
+                            fontSize: "12px",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "flex-start",
+                            gap: "12px",
+                            lineHeight: 1.5,
+                          }}
+                        >
+                          <span style={{ color: "#94A3B8", flexShrink: 0 }}>Lon:</span>
+                          <span style={{ color: "#E2E8F0", textAlign: "right" }}>
+                            {asset.longitude?.toFixed(6) ?? "—"}
+                          </span>
                         </div>
 
                         <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
@@ -4238,21 +4640,39 @@ if (
                           </>
                         )}
 
-                        <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
-                          <span style={{ color: "#94a3b8" }}>Created:</span>
-                          <span style={{ color: "#e2e8f0" }}>
-                            {asset.created_at ? new Date(asset.created_at).toLocaleString() : "—"}
+                        {/* Created */}
+                        <div
+                          style={{
+                            fontSize: "12px",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "flex-start",
+                            gap: "12px",
+                            lineHeight: 1.5,
+                          }}
+                        >
+                          <span style={{ color: "#94A3B8", flexShrink: 0 }}>Created:</span>
+                          <span
+                            style={{
+                              color: "#E2E8F0",
+                              textAlign: "right",
+                              overflowWrap: "anywhere",
+                            }}
+                          >
+                            {asset.created_at
+                              ? new Date(asset.created_at).toLocaleString()
+                              : "—"}
                           </span>
                         </div>
 
-
+                        {/* Jammer State */}
                         {isJammer && (
                           <div
                             style={{
                               fontSize: "11px",
                               fontWeight: "bold",
                               marginTop: "4px",
-                              color: isJamming ? "#f87171" : "#38bdf8",
+                              color: isJamming ? "#F87171" : "#38BDF8",
                               display: "flex",
                               alignItems: "center",
                               gap: "4px",
@@ -4262,9 +4682,10 @@ if (
                               style={{
                                 width: "6px",
                                 height: "6px",
+                                flexShrink: 0,
                                 borderRadius: "50%",
-                                background: isJamming ? "#f87171" : "#38bdf8",
-                                boxShadow: isJamming ? "0 0 8px #ef4444" : "none",
+                                background: isJamming ? "#F87171" : "#38BDF8",
+                                boxShadow: isJamming ? "0 0 8px #EF4444" : "none",
                               }}
                             />
                             State: {jammerLifecycleState}
@@ -4272,38 +4693,104 @@ if (
                         )}
                       </div>
 
-                      {/* Controls Section */}
+                      {/* Manual Antenna Positioner Control */}
+                      {/* Existing controller behavior is preserved */}
+                      {isApu && (
+                        <div
+                          style={{
+                            position: "relative",
+                            isolation: "isolate",
+                            marginTop: "8px",
+                            width: "100%",
+                            maxWidth: "100%",
+                            minWidth: 0,
+                            boxSizing: "border-box",
+                            padding: "10px",
+                            borderRadius: "8px",
+                            overflow: "hidden",
+                            background:
+                              "linear-gradient(145deg, rgba(17, 34, 56, 0.97), rgba(6, 15, 29, 0.97))",
+                            border: "1px solid rgba(0, 229, 255, 0.48)",
+                            boxShadow:
+                              "0 10px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255,255,255,0.13), inset 0 0 0 1px rgba(0,229,255,0.05)",
+                            backdropFilter: "blur(20px) saturate(155%)",
+                            WebkitBackdropFilter: "blur(20px) saturate(155%)",
+                            color: "#F1F7FF",
+                          }}
+                        >
+                          {/* Cyan / mint top accent */}
+                          <div
+                            aria-hidden="true"
+                            style={{
+                              position: "absolute",
+                              top: 0,
+                              left: "8%",
+                              right: "8%",
+                              height: "2px",
+                              background:
+                                "linear-gradient(90deg, transparent, #00E5FF, #35FFB5, #00E5FF, transparent)",
+                              boxShadow: "0 0 10px rgba(0, 229, 255, 0.38)",
+                              pointerEvents: "none",
+                            }}
+                          />
+
+                          {/* Glossy surface reflection */}
+                          <div
+                            aria-hidden="true"
+                            style={{
+                              position: "absolute",
+                              inset: 0,
+                              background:
+                                "linear-gradient(130deg, rgba(255,255,255,0.075), transparent 34%, rgba(0,229,255,0.035) 75%, transparent)",
+                              pointerEvents: "none",
+                            }}
+                          />
+
+                          {/* APU Controller */}
+                          <div className="apu-glass-panel">
+                            <AntennaPositionerControl
+                              asset={asset}
+                              compact
+                              showDial={false}
+                              onAzimuthChange={(az) => setApuLiveAngle(az)}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Jammer Controls */}
                       {isJammer && onJammerToggle && (
                         <div
                           style={{
-                            marginTop: 12,
+                            marginTop: "12px",
                             display: "grid",
-                            gap: 10,
+                            gap: "10px",
                             borderTop: "1px solid rgba(56, 189, 248, 0.2)",
-                            paddingTop: 12,
+                            paddingTop: "12px",
                           }}
                         >
                           <div
                             style={{
                               display: "grid",
                               gridTemplateColumns: "1fr 1fr",
-                              gap: 8,
+                              gap: "8px",
                             }}
                           >
+                            {/* Module */}
                             <label
                               style={{
                                 display: "grid",
-                                gap: 4,
-                                fontSize: 10,
-                                color: "#94a3b8",
+                                gap: "4px",
+                                fontSize: "10px",
+                                color: "#94A3B8",
                                 textTransform: "uppercase",
                               }}
                             >
                               Module
                               <select
                                 style={{
-                                  background: "#1e293b",
-                                  color: "#f8fafc",
+                                  background: "#1E293B",
+                                  color: "#F8FAFC",
                                   border: "1px solid #334155",
                                   borderRadius: "4px",
                                   padding: "4px",
@@ -4328,20 +4815,21 @@ if (
                               </select>
                             </label>
 
+                            {/* Frequency */}
                             <label
                               style={{
                                 display: "grid",
-                                gap: 4,
-                                fontSize: 10,
-                                color: "#94a3b8",
+                                gap: "4px",
+                                fontSize: "10px",
+                                color: "#94A3B8",
                                 textTransform: "uppercase",
                               }}
                             >
                               Freq (MHz)
                               <input
                                 style={{
-                                  background: "#1e293b",
-                                  color: "#f8fafc",
+                                  background: "#1E293B",
+                                  color: "#F8FAFC",
                                   border: "1px solid #334155",
                                   borderRadius: "4px",
                                   padding: "4px",
@@ -4362,20 +4850,21 @@ if (
                             </label>
                           </div>
 
+                          {/* Jamming Code */}
                           <label
                             style={{
                               display: "grid",
-                              gap: 4,
-                              fontSize: 10,
-                              color: "#94a3b8",
+                              gap: "4px",
+                              fontSize: "10px",
+                              color: "#94A3B8",
                               textTransform: "uppercase",
                             }}
                           >
                             Jamming Code
                             <select
                               style={{
-                                background: "#1e293b",
-                                color: "#f8fafc",
+                                background: "#1E293B",
+                                color: "#F8FAFC",
                                 border: "1px solid #334155",
                                 borderRadius: "4px",
                                 padding: "4px",
@@ -4393,16 +4882,14 @@ if (
                               disabled={actionPending}
                             >
                               {JAMMING_CODE_OPTIONS.map((option) => (
-                                <option
-                                  key={option.code}
-                                  value={String(option.code)}
-                                >
+                                <option key={option.code} value={String(option.code)}>
                                   {option.code} - {option.name}
                                 </option>
                               ))}
                             </select>
                           </label>
 
+                          {/* Start / Stop Jammer */}
                           <button
                             type="button"
                             onClick={() => {
@@ -4410,16 +4897,15 @@ if (
                                 onJammerToggle(asset.id, "stop");
                                 return;
                               }
-                              const parsedFrequency =
-                                jammerControl.frequency.trim()
-                                  ? Number(jammerControl.frequency)
-                                  : undefined;
+
+                              const parsedFrequency = jammerControl.frequency.trim()
+                                ? Number(jammerControl.frequency)
+                                : undefined;
+
                               onJammerToggle(asset.id, "start", {
                                 moduleId: Number(jammerControl.moduleId),
                                 jammingCode: Number(jammerControl.jammingCode),
-                                frequency: Number.isFinite(
-                                  parsedFrequency as number,
-                                )
+                                frequency: Number.isFinite(parsedFrequency as number)
                                   ? parsedFrequency
                                   : undefined,
                                 gain: Number(jammerControl.gain),
@@ -4427,14 +4913,14 @@ if (
                             }}
                             disabled={actionPending}
                             style={{
-                              marginTop: 4,
+                              marginTop: "4px",
                               padding: "8px",
-                              borderRadius: 4,
+                              borderRadius: "4px",
                               border: "none",
                               background: isJamming
-                                ? "linear-gradient(to right, #ef4444, #b91c1c)"
-                                : "linear-gradient(to right, #0ea5e9, #2563eb)",
-                              color: "#ffffff",
+                                ? "linear-gradient(to right, #EF4444, #B91C1C)"
+                                : "linear-gradient(to right, #0EA5E9, #2563EB)",
+                              color: "#FFFFFF",
                               fontWeight: "bold",
                               fontSize: "11px",
                               cursor: actionPending ? "not-allowed" : "pointer",
@@ -4455,6 +4941,7 @@ if (
                         </div>
                       )}
                     </div>
+
                   </Popup>
                 </Marker>
 
@@ -4585,6 +5072,44 @@ if (
                 }}
               />
             ) : null;
+          })}
+
+        {/* ── APU Compass Outer Range Circles ── */}
+        {showAssets &&
+          showRangeOverlays &&
+          apuAssets.map((asset) => {
+            const compassGeom = apuCompassGeometry.get(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`);
+            const radiusM = compassGeom?.radiusM || getAssetCircleRadiusMeters(asset) || 500;
+            const isLightMode = mode === "light";
+            return (
+              // <Circle
+              //   key={`apu-compass-circle-${asset.id}`}
+              //   center={[asset.latitude, asset.longitude]}
+              //   radius={radiusM}
+              //   pathOptions={{
+              //     color: "#00030394",
+              //     weight: 2,
+              //     fillColor: isLightMode ? "#0284c7" : "#000000",
+              //     fillOpacity: isLightMode ? 0.22 : 0.28,
+              //   }}
+              // />
+              <Circle
+                key={`apu-compass-circle-${asset.id}`}
+                center={[asset.latitude, asset.longitude]}
+                radius={radiusM}
+                pathOptions={{
+                  color: isLightMode ? "#080808" : "#050000b7",
+                  weight: 3.5,
+                  opacity: 1,
+                  fillColor: isLightMode ? "#818181b4" : "#202727",
+                  fillOpacity: isLightMode ? 0.26 : 0.42,
+                  lineCap: "round",
+                  lineJoin: "round",
+                }}
+              />
+
+
+            );
           })}
 
         {showAssets &&
@@ -5342,13 +5867,13 @@ if (
                   </div>
                   {pt.dfDistances && pt.dfDistances.length > 0
                     ? pt.dfDistances.map((d, dIdx) => (
-                        <div key={dIdx}>
-                          Distance from {d.name}: {d.distanceKm.toFixed(1)} km
-                        </div>
-                      ))
+                      <div key={dIdx}>
+                        Distance from {d.name}: {d.distanceKm.toFixed(1)} km
+                      </div>
+                    ))
                     : typeof pt.distanceKm === "number" && !isNaN(pt.distanceKm) && (
-                        <div>Distance from {pt.df1 || "DF"}: {pt.distanceKm.toFixed(1)} km</div>
-                      )}
+                      <div>Distance from {pt.df1 || "DF"}: {pt.distanceKm.toFixed(1)} km</div>
+                    )}
                 </div>
               </Tooltip>
             </CircleMarker>
@@ -5590,9 +6115,212 @@ if (
                 )}
 
                 {/* ── VISUAL COMPASS MARKINGS (DEGREE LABELS & CARDINALS) ── */}
-               {compassGeom && compassGeom.degreeLabels.map( ( item: { heading: number; pos: [number, number]; label: string; } ) => ( <Marker key={`compass-deg-${asset.id}-${item.heading}`} position={item.pos} icon={L.divIcon({ className: "", html: ` <div style=" color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center; " > ${item.label} </div> `, iconSize: [30, 18], iconAnchor: [15, 9], })} interactive={false} /> ) )}
+                {compassGeom && compassGeom.degreeLabels.map((item: { heading: number; pos: [number, number]; label: string; }) => (<Marker key={`compass-deg-${asset.id}-${item.heading}`} position={item.pos} icon={L.divIcon({ className: "", html: ` <div style=" color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center; " > ${item.label} </div> `, iconSize: [30, 18], iconAnchor: [15, 9], })} interactive={false} />))}
 
-              {compassGeom && compassGeom.cardinalLabels.map( ( item: { heading: number; pos: [number, number]; label: string; } ) => ( <Marker key={`compass-cardinal-${asset.id}-${item.heading}`} position={item.pos} icon={L.divIcon({ className: "", html: ` <div style=" color: #FF3B30; font-weight: 900; font-size: 18px; white-space: nowrap; text-align: center; font-family: monospace, sans-serif; letter-spacing: 1px; " > ${item.label} </div> `, iconSize: [26, 26], iconAnchor: [13, 13], })} interactive={false} /> ) )}
+                {compassGeom && compassGeom.cardinalLabels.map((item: { heading: number; pos: [number, number]; label: string; }) => (<Marker key={`compass-cardinal-${asset.id}-${item.heading}`} position={item.pos} icon={L.divIcon({ className: "", html: ` <div style=" color: #FF3B30; font-weight: 900; font-size: 18px; white-space: nowrap; text-align: center; font-family: monospace, sans-serif; letter-spacing: 1px; " > ${item.label} </div> `, iconSize: [26, 26], iconAnchor: [13, 13], })} interactive={false} />))}
+              </Fragment>
+            );
+          })}
+
+        {/* ── APU TACTICAL COMPASS OVERLAY (Perimeter ticks, degree labels, cardinal markers, and antenna pointer) ── */}
+        {showAssets &&
+          showRangeOverlays &&
+          apuAssets.map((asset) => {
+            const compassGeom = apuCompassGeometry.get(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`);
+            if (!compassGeom || compassGeom.visibilityMode === "LOW") return null;
+
+            const radiusM = compassGeom.radiusM || 500;
+            const center: [number, number] = [asset.latitude, asset.longitude];
+
+            // 1. North Reference Line (0° True North)
+            const northEnd = destinationPointFromBearing(center, 0, radiusM);
+            const northLabelPos = destinationPointFromBearing(center, 0, radiusM * 0.76);
+
+            // Antenna angle/bearing (live APU angle, or asset.bearing_deg, or 0)
+            const antBearing = apuLiveAngle !== null
+              ? apuLiveAngle
+              : typeof asset.bearing_deg === "number" && !isNaN(asset.bearing_deg)
+                ? ((asset.bearing_deg % 360) + 360) % 360
+                : 0;
+
+            // Angle arc if bearing is available
+            const arcPositions: [number, number][] = [];
+            const arcRadiusM = radiusM * 0.35;
+            if (antBearing !== null) {
+              const steps = Math.max(15, Math.ceil(antBearing / 3));
+              for (let i = 0; i <= steps; i++) {
+                const angle = (i / steps) * antBearing;
+                arcPositions.push(destinationPointFromBearing(center, angle, arcRadiusM));
+              }
+            }
+
+            const midAngleDeg = antBearing !== null ? antBearing / 2 : 0;
+            const labelRadiusM = arcRadiusM * 1.18;
+            const antLabelPos = antBearing !== null
+              ? destinationPointFromBearing(center, midAngleDeg, labelRadiusM)
+              : null;
+
+            const arrowStart = antBearing !== null ? destinationPointFromBearing(center, antBearing, radiusM * 0.04) : null;
+            const arrowEnd = antBearing !== null ? destinationPointFromBearing(center, antBearing, radiusM * 0.94) : null;
+
+            return (
+              <Fragment key={`apu-tactical-compass-${asset.id}`}>
+                {/* North Reference Line */}
+                <Polyline
+                  positions={[center, northEnd]}
+                  pathOptions={{
+                    color: "#38bdf8",
+                    weight: 2,
+                    dashArray: "3 5",
+                    opacity: 0.85,
+                    interactive: false,
+                  }}
+                />
+
+                {/* 0° Label */}
+                <Marker
+                  position={northLabelPos}
+                  icon={L.divIcon({
+                    className: "",
+                    html: `<div style="color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center;">0°</div>`,
+                    iconSize: [26, 18],
+                    iconAnchor: [13, 9],
+                  })}
+                  interactive={false}
+                />
+
+                {/* Antenna Bearing Arc */}
+                {antBearing !== null && arcPositions.length > 1 && (
+                  <Polyline
+                    positions={arcPositions}
+                    pathOptions={{
+                      color: "#38bdf8",
+                      weight: 3,
+                      opacity: 0.95,
+                      lineCap: "round",
+                      lineJoin: "round",
+                      interactive: false,
+                    }}
+                  />
+                )}
+
+                {/* Antenna Degree Label */}
+                {antBearing !== null && antLabelPos && (
+                  <Marker
+                    position={antLabelPos}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<div style="color: #38bdf8; font-weight: 800; font-size: 12px; background: rgba(15, 23, 42, 0.9); padding: 1px 6px; border-radius: 4px; border: 1.5px solid #38bdf8; box-shadow: 0 1px 4px rgba(0,0,0,0.4); white-space: nowrap; text-align: center;">${Math.round(antBearing)}°</div>`,
+                      iconSize: [40, 20],
+                      iconAnchor: [20, 10],
+                    })}
+                    interactive={false}
+                  />
+                )}
+
+                {/* ── VISUAL COMPASS PERIMETER TICKS ── */}
+                {compassGeom.majorTicks && compassGeom.majorTicks.length > 0 && (
+                  <Polyline
+                    positions={compassGeom.majorTicks}
+                    pathOptions={{
+                      color: "#f8fafc",
+                      weight: 2.5,
+                      opacity: 0.9,
+                      interactive: false,
+                    }}
+                  />
+                )}
+                {compassGeom.mediumTicks && compassGeom.mediumTicks.length > 0 && (
+                  <Polyline
+                    positions={compassGeom.mediumTicks}
+                    pathOptions={{
+                      color: "#cbd5e1",
+                      weight: 1.5,
+                      opacity: 0.7,
+                      interactive: false,
+                    }}
+                  />
+                )}
+                {compassGeom.minorTicks && compassGeom.minorTicks.length > 0 && (
+                  <Polyline
+                    positions={compassGeom.minorTicks}
+                    pathOptions={{
+                      color: "#94a3b8",
+                      weight: 1,
+                      opacity: 0.45,
+                      interactive: false,
+                    }}
+                  />
+                )}
+
+                {/* ── TACTICAL NORTH POINTER ABOVE 0° ── */}
+                {compassGeom.northPointerPos && compassGeom.northPointerPos[0] !== 0 && (
+                  <Marker
+                    position={compassGeom.northPointerPos}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<div style="display: flex; align-items: center; justify-content: center; width: 16px; height: 22px;"><svg viewBox="0 0 16 22" width="14" height="20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M7 0L14 11L7 22L0 11L7 0Z" fill="#0284c7" stroke="#38bdf8" stroke-width="1.5"/><path d="M7 4L10 11L7 18L4 11L7 4Z" fill="#f8fafc" opacity="0.6"/></svg></div>`,
+                      iconSize: [16, 22],
+                      iconAnchor: [8, 11],
+                    })}
+                    interactive={false}
+                  />
+                )}
+
+                {/* ── ANTENNA POSITIONER ARROW ── */}
+                {antBearing !== null && arrowStart && arrowEnd && (
+                  <>
+                    <Polyline
+                      positions={[arrowStart, arrowEnd]}
+                      pathOptions={{
+                        color: "#38bdf8",
+                        weight: 3.5,
+                        opacity: 0.95,
+                        interactive: false,
+                      }}
+                    />
+                    <Marker
+                      position={arrowEnd}
+                      icon={L.divIcon({
+                        className: "",
+                        html: `<div style="display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; transform: rotate(${antBearing}deg); transform-origin: center center;"><svg viewBox="0 0 22 22" width="20" height="20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M11 2L18 19L11 15L4 19L11 2Z" fill="#38bdf8" stroke="#0f172a" stroke-width="1.5" stroke-linejoin="round"/></svg></div>`,
+                        iconSize: [22, 22],
+                        iconAnchor: [11, 11],
+                      })}
+                      interactive={false}
+                    />
+                  </>
+                )}
+
+                {/* ── VISUAL COMPASS DEGREE LABELS ── */}
+                {compassGeom.degreeLabels.map((item) => (
+                  <Marker
+                    key={`apu-compass-deg-${asset.id}-${item.heading}`}
+                    position={item.pos}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<div style="color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center;">${item.label}</div>`,
+                      iconSize: [30, 18],
+                      iconAnchor: [15, 9],
+                    })}
+                    interactive={false}
+                  />
+                ))}
+
+                {/* ── VISUAL COMPASS CARDINAL MARKERS (N, E, S, W) ── */}
+                {compassGeom.cardinalLabels.map((item) => (
+                  <Marker
+                    key={`apu-compass-cardinal-${asset.id}-${item.heading}`}
+                    position={item.pos}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<div style="color: ${item.label === "N" ? "#FF3B30" : "#38bdf8"}; font-weight: 900; font-size: 18px; white-space: nowrap; text-align: center; font-family: monospace, sans-serif; letter-spacing: 1px;">${item.label}</div>`,
+                      iconSize: [26, 26],
+                      iconAnchor: [13, 13],
+                    })}
+                    interactive={false}
+                  />
+                ))}
               </Fragment>
             );
           })}
@@ -6245,7 +6973,7 @@ if (
                 >
                   Base Map
                 </div>
-                {BASE_MAP_OPTIONS.map((opt) => {
+                {availableBaseMaps.map((opt) => {
                   const isSelected = baseMapId === opt.id;
                   return (
                     <button
@@ -6405,7 +7133,7 @@ if (
             { icon: MapPin, title: "Place Marker", tool: "marker" },
             { icon: Edit2, title: "Edit Shapes", tool: "edit" },
             { icon: Trash2, title: "Delete Shapes", tool: "delete" },
-          ].map(({ icon: Icon, title, tool }) => (
+          ].filter(() => !externalDrawing).map(({ icon: Icon, title, tool }) => (
             <button
               key={tool}
               type="button"

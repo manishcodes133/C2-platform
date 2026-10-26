@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from "../../../api/endpoints";
 /**
  * usePIDSWebSocket
  * ================
@@ -16,9 +17,13 @@ export type PIDSWebSocketEventType =
   | "pids.alarm.cleared"
   | "pids.alarm.acknowledged"
   | "pids.alarm.history"
+  | "pids.device.comm_stat"
   | "pids.communication.changed"
   | "pids.device.registered"
+  | "pids.device.updated"
   | "pids.device.db_version"
+  | "pids.device.devc_smry"
+  | "pids.device.devc_type"
   | "pids.nm.connected"
   | "pids.nm.disconnected";
 
@@ -52,9 +57,9 @@ function buildWsUrl(): string {
   if (configuredBaseUrl && configuredBaseUrl.trim().length > 0) {
     httpBase = configuredBaseUrl;
   } else if (typeof window !== "undefined") {
-    httpBase = `${window.location.protocol}//${window.location.hostname}:8000`;
+    httpBase = getApiBaseUrl();
   } else {
-    httpBase = "http://localhost:8000";
+    httpBase = getApiBaseUrl();
   }
 
   const wsProto = httpBase.startsWith("https") ? "wss" : "ws";

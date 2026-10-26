@@ -5,35 +5,27 @@
  * `focusedDeviceId` becomes available (e.g. after clicking an alarm).
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import L, { LatLngExpression } from "leaflet";
-import {
-  Marker,
-  Popup,
-  useMap,
-} from "react-leaflet";
+import { useEffect, useMemo, useState } from "react";
+import L from "leaflet";
+import { useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 
 import MapView from "../../../components/MapView";
 
-import type { PIDSDevice, PIDSAlarm } from "../api";
+import type { PIDSDevice, PIDSAlarm, MapConfigSummary } from "../api";
 import { useZoneConfiguration } from "../hooks/useZoneConfiguration";
 import ZoneRenderer from "./layers/ZoneRenderer";
 import PointRenderer, { type MergedPointData } from "./layers/PointRenderer";
 import ZoneLabelRenderer from "./layers/ZoneLabelRenderer";
-import TopologyLegend from "./layers/TopologyLegend";
-import TopologyDebugControl, { TopologyDebugOptions } from "./layers/TopologyDebugControl";
+import type { TopologyDebugOptions } from "./layers/TopologyDebugControl";
 import AlarmRenderer from "./layers/AlarmRenderer";
 import { matchAlarmToTopology, enrichAlarmWithTopologyCoords } from "../utils/alarmGisMatcher";
 import type { AssetRecord } from "../../../api/assets";
 
 import { usePIDSStore } from "../store/pidsStore";
 
-const DEFAULT_CENTER: LatLngExpression = [28.6139, 77.209];
+const DEFAULT_CENTER: [number, number] = [28.6139, 77.209];
 const DEFAULT_ZOOM = 13;
-
-const BASEMAP =
-  "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
 
 
 function MapViewportController({
@@ -132,6 +124,8 @@ interface Props {
   alarmedDeviceIds: Set<string>;
   focusedDevice: PIDSDevice | null;
   onSelectDevice?: (id: string) => void;
+  debugOptions?: TopologyDebugOptions;
+  config?: MapConfigSummary | null;
 }
 
 export default function PerimeterMap({
@@ -141,11 +135,23 @@ export default function PerimeterMap({
   alarmedDeviceIds,
   focusedDevice,
   onSelectDevice,
+  debugOptions: propDebugOptions,
+  config: propConfig,
 }: Props) {
   const { alarmUI, setAlarmUI, mapResetTrigger } = usePIDSStore();
 
   const selectedPidsAssetIds = usePIDSStore((s) => s.selectedPidsAssetIds);
-  const { config, isLoading: isConfigLoading } = useZoneConfiguration(selectedPidsAssetIds);
+  const { config: fallbackConfig, isLoading: isFallbackLoading } = useZoneConfiguration(
+    propConfig === undefined ? selectedPidsAssetIds : []
+  );
+  const config = propConfig !== undefined ? propConfig : fallbackConfig;
+  const isConfigLoading = propConfig === undefined ? isFallbackLoading : false;
+
+  const [localDebugOptions] = useState<TopologyDebugOptions>({
+    showPoints: true,
+    showLabels: true,
+  });
+  const debugOptions = propDebugOptions ?? localDebugOptions;
 
   const visiblePidsAssets = useMemo(() => {
     if (!pidsAssets || pidsAssets.length === 0) return [];
@@ -161,7 +167,7 @@ export default function PerimeterMap({
   const enrichedAlarms = useMemo(() => {
     return alarms.map(alarm => {
       const device = devices.find(d => d.id === alarm.device_id);
-      return enrichAlarmWithTopologyCoords(alarm, config, device?.asset_id);
+      return enrichAlarmWithTopologyCoords(alarm, config, device?.asset_id || alarm.asset_id, device);
     });
   }, [alarms, config, devices]);
 
@@ -170,12 +176,6 @@ export default function PerimeterMap({
     if (!alarmUI.focusedAlarmId) return null;
     return enrichedAlarms.find(a => a.id === alarmUI.focusedAlarmId) || null;
   }, [enrichedAlarms, alarmUI.focusedAlarmId]);
-
-  // Topology Debug State
-  const [debugOptions, setDebugOptions] = useState<TopologyDebugOptions>({
-    showPoints: true,
-    showLabels: true,
-  });
 
   // Compute GIS match when an alarm is selected
   const gisMatch = useMemo(() => {
@@ -187,7 +187,8 @@ export default function PerimeterMap({
       const match = matchAlarmToTopology(
         focusedAlarm,
         config,
-        device?.asset_id
+        device?.asset_id || focusedAlarm.asset_id,
+        device
       );
 
       return match;
@@ -200,7 +201,7 @@ export default function PerimeterMap({
 
   return (
     <div style={{ position: "relative", width: "100%", height: "100%" }}>
-      <MapView mapHeight="100%" assets={visiblePidsAssets} hideToolbar={true} disableSavedView={true} disableAutoCenter={true}>
+      <MapView mapHeight="100%" assets={visiblePidsAssets} hideToolbar={false} disableSavedView={true} disableAutoCenter={true}>
         <MapViewportController
           config={config}
           assets={visiblePidsAssets}
@@ -290,20 +291,12 @@ export default function PerimeterMap({
               color: "#fff",
               letterSpacing: 0.5,
               fontWeight: 500,
-              boxShadow: "0 4px 12px rgba(0,0,0,0.3)"
+              boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
             }}
           >
             No Zone Configuration Uploaded
           </div>
         </div>
-      )}
-
-      {/* Validation & Topology Overlays (outside Leaflet map container) */}
-      {config && config.meta && config.meta.is_active && (
-        <>
-          <TopologyDebugControl options={debugOptions} onChange={setDebugOptions} />
-          <TopologyLegend config={config} />
-        </>
       )}
     </div>
   );

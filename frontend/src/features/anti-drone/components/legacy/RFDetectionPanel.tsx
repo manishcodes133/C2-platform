@@ -1,4 +1,5 @@
-﻿/**
+import { getWsBaseUrl } from "../../../../api/endpoints";
+/**
  * RF Detection Panel
  * Demo: derives RF records from DroneTarget simulation
  * Live: connects to /anti-drone/ws/rf for real SDR/RF sensor data
@@ -13,8 +14,8 @@ const TYPE_COLOR: Record<string, string> = { DRONE: "#ef4444", WIFI: "#4ade80", 
 
 const WS_URL = (() => {
   const base = (typeof window !== "undefined" && window.location.hostname !== "localhost")
-    ? `ws://${window.location.host}`
-    : "ws://localhost:8000";
+    ? getWsBaseUrl()
+    : getWsBaseUrl();
   return `${base}/anti-drone/ws/rf`;
 })();
 

@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../api/endpoints";
 import React, { useEffect, useState } from "react";
 
 // ── Types (unchanged from original) ──────────────────────────────────────────
@@ -133,7 +134,7 @@ export default function CESMTableTabs() {
 
   // ── WebSocket logic unchanged from original ───────────────────────────────
   useEffect(() => {
-    const ws = new WebSocket("ws://localhost:8000/ws/rf");
+    const ws = new WebSocket(`${getWsBaseUrl()}/ws/rf`);
 
     ws.onopen = () => { setWsStatus("live"); };
 

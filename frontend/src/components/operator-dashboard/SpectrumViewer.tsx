@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../api/endpoints";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Card from "../ui/Card";
 import { useTheme } from "../../context/ThemeContext";
@@ -91,10 +92,10 @@ function resampleBins(points: ProcessedBin[], targetCount: number): ProcessedBin
 
 const resolveRfWsUrl = () => {
   if (typeof window === "undefined") {
-    return "ws://localhost:8000/ws/rf";
+    return `${getWsBaseUrl()}/ws/rf`;
   }
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${wsProtocol}//${window.location.hostname}:8000/ws/rf`;
+  return `${getWsBaseUrl()}/ws/rf`;
 };
 
 function isCompatibleTrace(previous: AnalyzerTraces, next: ProcessedBin[]): boolean {

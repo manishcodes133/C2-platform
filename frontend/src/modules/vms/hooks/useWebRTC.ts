@@ -1,3 +1,5 @@
+import { getApiBaseUrl } from "../../../api/endpoints";
+import api from "../../../api/axios";
 
 /**
  * useWebRTC.ts
@@ -36,9 +38,7 @@ interface UseWebRTCResult {
   reconnect: () => Promise<void>;
 }
 
-const API = (typeof window !== "undefined" && window.location.hostname !== "localhost")
-      ? ""
-      : "http://localhost:8000";
+const API = getApiBaseUrl();
 
 async function getStreamInfo(cameraId: string): Promise<{
   whep_url: string;
@@ -48,6 +48,9 @@ async function getStreamInfo(cameraId: string): Promise<{
     `${API}/api/vms/cameras/${cameraId}/stream/webrtc`,
     {
       method: "POST",
+      // The endpoint requires the auth cookie; in dev the API is on another
+      // origin (localhost:8000), where fetch omits cookies by default.
+      credentials: "include",
       headers: {
         "Content-Type": "application/json",
       },
@@ -113,10 +116,13 @@ async function connectWHEP(
 
   console.log("Sending offer...");
 
+  const mediaPath = new URL(whepUrl, window.location.href).pathname.replace(/^\//, "").replace(/\/whep$/, "");
+  const ticket = await api.post("/api/vms/media-ticket", {path: mediaPath});
   const response = await fetch(whepUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/sdp",
+      "Authorization": `Bearer ${ticket.data.token}`,
     },
     body: pc.localDescription?.sdp,
     signal,

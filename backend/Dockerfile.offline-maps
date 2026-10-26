@@ -1,0 +1,3 @@
+FROM c2-backend:auth-configuration-20261009
+COPY app/core/offline_maps.py /app/app/core/
+COPY app/routers/geospatial_router.py /app/app/routers/

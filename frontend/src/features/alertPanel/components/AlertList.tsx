@@ -1,11 +1,12 @@
 console.log("🔥 NEW ALERT LIST LOADED");
 
-import { useContext, useMemo, useState, useEffect } from "react";
+import { useContext, useMemo, useState, useEffect, useCallback } from "react";
 import { Alert } from "../types/alert.types";
 import { ThemeContext } from "../../../context/ThemeContext";
 import { Clock, Check, ChevronDown } from "lucide-react";
+import { getAlerts } from "../services/alertService";
+import { useAlertStore } from "../store/alertStore";
 
-// const tabs = ["ALL", "NEW", "ACK", "IN PROGRESS"] as const;
 const tabs = ["ALL", "NEW", "ACK", "IN PROGRESS", "RESOLVED"] as const;
 type TabType = (typeof tabs)[number];
 
@@ -22,24 +23,12 @@ type SeverityTabType = (typeof severityTabs)[number];
 type SortType = "priority" | "time" | "severity";
 
 type AlertListProps = {
-  alerts: Alert[];
+  alerts?: Alert[];
   selectedAlertId?: string;
   onSelectAlert: (alert: Alert) => void;
 };
 
-const statusRank: Record<string, number> = {
-  new: 4,
-  ack: 3,
-  "in-progress": 2,
-  resolved: 1,
-};
-
-const severityRank: Record<string, number> = {
-  critical: 4,
-  high: 3,
-  medium: 2,
-  low: 1,
-};
+const PAGE_SIZE = 50;
 
 const severityColor: Record<string, string> = {
   critical: "#ef4444",
@@ -52,9 +41,7 @@ const statusColor: Record<string, string> = {
   new: "#ef4444",
   acknowledged: "#f59e0b",
   ack: "#f59e0b",
-  // "in-progress": "#22c55e",
   "in-progress": "#2294c5",
-  // in_progress: "#22c55e",
   in_progress: "#2294c5",
   resolved: "#22c55e",
   closed: "#64748b",
@@ -64,7 +51,7 @@ const normalize = (value?: string) =>
   value?.toLowerCase().replace("_", "-") || "";
 
 export default function AlertList({
-  alerts,
+  alerts: _propAlerts,
   selectedAlertId,
   onSelectAlert,
 }: AlertListProps) {
@@ -73,22 +60,31 @@ export default function AlertList({
   const ui = getUI(isDark);
 
   const [activeTab, setActiveTab] = useState<TabType>("ALL");
-
   const [activeSeverityTab, setActiveSeverityTab] = useState<SeverityTabType>("ALL");
-
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<SortType>("priority");
-  const [visibleCount, setVisibleCount] = useState(6);
 
-  const normalizedAlerts = useMemo(
-    () =>
-      alerts.map((a) => ({
-        ...a,
-        status: normalize(a.status),
-        severity: normalize(a.severity),
-      })),
-    [alerts]
-  );
+  // Server-side paginated alerts state
+  const [loadedAlerts, setLoadedAlerts] = useState<Alert[]>([]);
+  const [totalAlerts, setTotalAlerts] = useState<number>(0);
+  const [hasMore, setHasMore] = useState<boolean>(false);
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+
+  const [tabCounts, setTabCounts] = useState<Record<string, number>>({
+    ALL: 0,
+    NEW: 0,
+    ACK: 0,
+    "IN PROGRESS": 0,
+    RESOLVED: 0,
+  });
+
+  const [severityTabCounts, setSeverityTabCounts] = useState<Record<string, number>>({
+    ALL: 0,
+    CRITICAL: 0,
+    HIGH: 0,
+    MEDIUM: 0,
+    LOW: 0,
+  });
 
   type TimeRange = "15s" | "30s" | "60s" | "All";
   const [timeRange, setTimeRange] = useState<TimeRange>("All");
@@ -103,119 +99,109 @@ export default function AlertList({
     return () => clearInterval(interval);
   }, [timeRange]);
 
-  const tabCounts = useMemo(() => {
-    return {
-      ALL: normalizedAlerts.length,
-      NEW: normalizedAlerts.filter((a) => a.status === "new").length,
-      ACK: normalizedAlerts.filter(
-        (a) => a.status === "acknowledged" || a.status === "ack"
-      ).length,
-      "IN PROGRESS": normalizedAlerts.filter(
-        (a) => a.status === "in-progress"
-      ).length,
-      RESOLVED: normalizedAlerts.filter((a) => a.status === "resolved").length, // New tab added
-    };
-  }, [normalizedAlerts]);
+  // Initial & Filter/Search/Sort change effect: resets to page 1 (first 50 alerts)
+  useEffect(() => {
+    let isCancelled = false;
 
-  const severityTabCounts = useMemo(() => {
-    return {
-      ALL: normalizedAlerts.length,
-      CRITICAL: normalizedAlerts.filter((a) => a.severity === "critical").length,
-      HIGH: normalizedAlerts.filter((a) => a.severity === "high").length,
-      MEDIUM: normalizedAlerts.filter((a) => a.severity === "medium").length,
-      LOW: normalizedAlerts.filter((a) => a.severity === "low").length,
-    };
-  }, [normalizedAlerts]);
-
-  const filteredAlerts = useMemo(() => {
-    let result = [...normalizedAlerts];
-
-    if (timeRange !== "All") {
-      const rangeMs = timeRange === "15s" ? 15000 : timeRange === "30s" ? 30000 : 60000;
-      result = result.filter(a => {
-        const alertTime = new Date(a.timestamp).getTime();
-        return !isNaN(alertTime) && currentTime - alertTime <= rangeMs;
+    getAlerts({
+      status: activeTab,
+      severity: activeSeverityTab,
+      search: search.trim() || undefined,
+      sortBy,
+      limit: PAGE_SIZE,
+      offset: 0,
+    })
+      .then((res) => {
+        if (isCancelled) return;
+        setLoadedAlerts(res.items);
+        setTotalAlerts(res.total);
+        setHasMore(res.has_more);
+        if (res.tab_counts) setTabCounts(res.tab_counts);
+        if (res.severity_counts) setSeverityTabCounts(res.severity_counts);
+      })
+      .catch((err) => {
+        console.error("Failed to fetch initial alerts batch:", err);
       });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [activeTab, activeSeverityTab, search, sortBy]);
+
+  // LOAD MORE: request next 50 and append
+  const handleLoadMore = useCallback(async () => {
+    if (isLoadingMore || !hasMore || loadedAlerts.length >= totalAlerts) return;
+    setIsLoadingMore(true);
+
+    try {
+      const res = await getAlerts({
+        status: activeTab,
+        severity: activeSeverityTab,
+        search: search.trim() || undefined,
+        sortBy,
+        limit: PAGE_SIZE,
+        offset: loadedAlerts.length,
+      });
+
+      setLoadedAlerts((prev) => {
+        const existingIds = new Set(prev.map((a) => a.id));
+        const incoming = res.items.filter((a) => !existingIds.has(a.id));
+        return [...prev, ...incoming];
+      });
+      setTotalAlerts(res.total);
+      setHasMore(res.has_more);
+      if (res.tab_counts) setTabCounts(res.tab_counts);
+      if (res.severity_counts) setSeverityTabCounts(res.severity_counts);
+    } catch (err) {
+      console.error("Failed to load more alerts:", err);
+    } finally {
+      setIsLoadingMore(false);
     }
+  }, [isLoadingMore, hasMore, loadedAlerts.length, totalAlerts, activeTab, activeSeverityTab, search, sortBy]);
 
-    if (activeTab === "NEW") result = result.filter((a) => a.status === "new");
-
-    if (activeTab === "ACK") {
-      result = result.filter(
-        (a) => a.status === "acknowledged" || a.status === "ack"
-      );
-    }
-
-    if (activeTab === "IN PROGRESS") {
-      result = result.filter((a) => a.status === "in-progress");
-    }
-
-    if (activeTab === "RESOLVED") {
-      result = result.filter((a) => a.status === "resolved");
-    }
-
-    if (activeSeverityTab === "CRITICAL") {
-      result = result.filter((a) => a.severity === "critical");
-    }
-
-    if (activeSeverityTab === "HIGH") {
-      result = result.filter((a) => a.severity === "high");
-    }
-
-    if (activeSeverityTab === "MEDIUM") {
-      result = result.filter((a) => a.severity === "medium");
-    }
-
-    if (activeSeverityTab === "LOW") {
-      result = result.filter((a) => a.severity === "low");
-    }
-
-    if (search.trim()) {
-      const q = search.toLowerCase();
-
-      result = result.filter(
-        (a) =>
-          a.title?.toLowerCase().includes(q) ||
-          a.id?.toLowerCase().includes(q) ||
-          a.sourceDevice?.toLowerCase().includes(q) ||
-          a.sector?.toLowerCase().includes(q) ||
-          a.severity?.toLowerCase().includes(q) ||
-          a.type?.toLowerCase().includes(q)
-      );
-    }
-
-    result.sort((a, b) => {
-      if (sortBy === "priority") {
-        return (
-          (statusRank[b.status] || 0) - (statusRank[a.status] || 0) ||
-          (severityRank[b.severity] || 0) - (severityRank[a.severity] || 0) ||
-          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-        );
-      }
-
-      if (sortBy === "severity") {
-        // return a.severity.localeCompare(b.severity);
-        return (
-          (severityRank[b.severity] || 0) - (severityRank[a.severity] || 0) ||
-          (statusRank[b.status] || 0) - (statusRank[a.status] || 0) ||
-          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-        );
-      }
-
-      return (
-        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-      );
-    });
-
-    return result;
-    // }, [normalizedAlerts, activeTab, search, sortBy]);
-  }, [normalizedAlerts, activeTab, activeSeverityTab, search, sortBy, timeRange, currentTime]);
-
-  const visibleAlerts = filteredAlerts.slice(0, visibleCount);
+  // Real-time live alerts synchronization from WebSocket
+  const liveAlertEvent = useAlertStore((s) => s.liveAlertEvent);
 
   useEffect(() => {
-    setVisibleCount(6);
-  }, [alerts, activeTab, activeSeverityTab, search, sortBy]);
+    if (!liveAlertEvent) return;
+    const liveAlert = liveAlertEvent.alert;
+    setLoadedAlerts((prev) => {
+      const existingIndex = prev.findIndex((a) => a.id === liveAlert.id);
+      if (existingIndex >= 0) {
+        const updated = [...prev];
+        updated[existingIndex] = { ...updated[existingIndex], ...liveAlert };
+        return updated;
+      }
+
+      const matchStatus =
+        activeTab === "ALL" ||
+        normalize(liveAlert.status) === normalize(activeTab) ||
+        (activeTab === "ACK" && (normalize(liveAlert.status) === "acknowledged" || normalize(liveAlert.status) === "ack"));
+      const matchSeverity =
+        activeSeverityTab === "ALL" ||
+        normalize(liveAlert.severity) === normalize(activeSeverityTab);
+      const matchSearch =
+        !search.trim() ||
+        liveAlert.title?.toLowerCase().includes(search.toLowerCase()) ||
+        liveAlert.id?.toLowerCase().includes(search.toLowerCase()) ||
+        liveAlert.sourceDevice?.toLowerCase().includes(search.toLowerCase());
+
+      if (matchStatus && matchSeverity && matchSearch) {
+        setTotalAlerts((t) => t + 1);
+        return [liveAlert, ...prev];
+      }
+      return prev;
+    });
+  }, [liveAlertEvent, activeTab, activeSeverityTab, search]);
+
+  const displayAlerts = useMemo(() => {
+    if (timeRange === "All") return loadedAlerts;
+    const rangeMs = timeRange === "15s" ? 15000 : timeRange === "30s" ? 30000 : 60000;
+    return loadedAlerts.filter((a) => {
+      const alertTime = new Date(a.timestamp).getTime();
+      return !isNaN(alertTime) && currentTime - alertTime <= rangeMs;
+    });
+  }, [loadedAlerts, timeRange, currentTime]);
 
   return (
     <aside style={container(ui)}>
@@ -305,7 +291,6 @@ export default function AlertList({
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
-                setVisibleCount(6);
               }}
               placeholder="Search alerts..."
               style={searchInput(ui)}
@@ -332,11 +317,10 @@ export default function AlertList({
                 key={tab}
                 onClick={() => {
                   setActiveTab(tab);
-                  setVisibleCount(6);
                 }}
                 style={tabStyle(active, ui)}
               >
-                {tab} ({tabCounts[tab]})
+                {tab} ({tabCounts[tab] ?? 0})
               </button>
             );
           })}
@@ -352,24 +336,31 @@ export default function AlertList({
                 key={tab}
                 onClick={() => {
                   setActiveSeverityTab(tab);
-                  setVisibleCount(6);
                 }}
                 style={tabStyle(active, ui)}
               >
-                {tab} ({severityTabCounts[tab]})
+                {tab} ({severityTabCounts[tab] ?? 0})
               </button>
             );
           })}
         </div>
 
-        <div style={sortLabel(ui)}>Sort by: Priority (High → Low)</div>
+        {/* Sort and Count Indicator */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 8px" }}>
+          <div style={sortLabel(ui)}>
+            Sort by: {sortBy === "priority" ? "Priority (High → Low)" : sortBy === "severity" ? "Severity (High → Low)" : "Time (Newest First)"}
+          </div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: ui.accent, letterSpacing: 0.5 }}>
+            Showing {displayAlerts.length} of {totalAlerts}
+          </div>
+        </div>
 
         <div style={listArea}>
-          {visibleAlerts.length === 0 && (
+          {displayAlerts.length === 0 && (
             <div style={emptyState(ui)}>No alerts found</div>
           )}
 
-          {visibleAlerts.map((alert: Alert) => {
+          {displayAlerts.map((alert: Alert) => {
             const active = selectedAlertId === alert.id;
             const sColor = severityColor[normalize(alert.severity)] || "#38bdf8";
             const stColor = statusColor[normalize(alert.status)] || "#38bdf8";
@@ -435,18 +426,23 @@ export default function AlertList({
         </div>
 
         <div style={loadMoreWrap}>
-          {visibleCount < filteredAlerts.length ? (
+          {hasMore && displayAlerts.length < totalAlerts ? (
             <button
-              style={loadMoreBtn(ui)}
-              onClick={() => setVisibleCount((prev) => prev + 5)}
+              style={{
+                ...loadMoreBtn(ui),
+                opacity: isLoadingMore ? 0.7 : 1,
+                cursor: isLoadingMore ? "not-allowed" : "pointer",
+              }}
+              disabled={isLoadingMore}
+              onClick={handleLoadMore}
             >
-              LOAD MORE
+              {isLoadingMore ? "LOADING..." : "LOAD MORE"}
             </button>
           ) : (
-            filteredAlerts.length > 6 && (
-              <button style={loadMoreBtn(ui)} onClick={() => setVisibleCount(6)}>
-                SHOW LESS
-              </button>
+            totalAlerts > 0 && (
+              <div style={{ fontSize: 11, color: ui.muted, textAlign: "center", padding: "6px 0", letterSpacing: 0.4 }}>
+                Showing {displayAlerts.length} of {totalAlerts}
+              </div>
             )
           )}
         </div>

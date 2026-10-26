@@ -11,6 +11,8 @@ import {
   type GeospatialSourceRecord,
 } from "../../api/geospatial";
 import { AxiosError } from "axios";
+import OfflineMapsConfiguration from './OfflineMapsConfiguration';
+import { Link, useSearchParams } from 'react-router-dom';
 
 const DEFAULT_TRANSPORT = "API";
 const DEFAULT_CLASSIFICATION = "UNCLASSIFIED";
@@ -22,6 +24,8 @@ function todayIso(): string {
 
 export default function GeospatialSourcesPage() {
   const { theme } = useTheme();
+  const [searchParams] = useSearchParams();
+  const sourcesView = searchParams.get('view') === 'sources';
 
   // List state
   const [sources, setSources] = useState<GeospatialSourceRecord[]>([]);
@@ -210,7 +214,13 @@ export default function GeospatialSourcesPage() {
 
   return (
     <AppLayout>
-      <PageContainer title="Geospatial Ingestion Sources">
+      <PageContainer title="Map Providers & Geospatial Sources">
+        <nav className="admin-local-nav" aria-label="Map administration sections">
+          <Link to="/admin/geospatial" aria-current={!sourcesView ? 'page' : undefined}>Map providers</Link>
+          <Link to="/admin/geospatial?view=sources" aria-current={sourcesView ? 'page' : undefined}>Geospatial sources</Link>
+        </nav>
+        <div hidden={sourcesView}><OfflineMapsConfiguration /></div>
+        <div hidden={!sourcesView}>
         {/* Register form */}
         <div
           style={{
@@ -577,6 +587,7 @@ export default function GeospatialSourcesPage() {
               </table>
             </div>
           )}
+        </div>
         </div>
       </PageContainer>
     </AppLayout>

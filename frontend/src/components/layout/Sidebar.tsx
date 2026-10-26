@@ -1,3 +1,4 @@
+import { useLicense } from "../../context/LicenseContext";
 import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
@@ -6,6 +7,7 @@ import { branding } from "../../theme/branding";
 import { prefetchOnHover } from "../../utils/routePrefetch";
 import {
   LayoutDashboard,
+  ScrollText,
   Users,
   Database,
   Map,
@@ -21,6 +23,7 @@ import {
   Lock,
   Bot,
   Bookmark,
+  Workflow,
 } from "lucide-react";
 
 type SidebarProps = {
@@ -34,6 +37,7 @@ export default function Sidebar({
 }: SidebarProps) {
   const { theme } = useTheme();
   const { user } = useAuth();
+  const { canPage } = useLicense();
   const location = useLocation();
   const alerts = useAlertStore((s) => s.alerts) || [];
   const totalAlertsCount = alerts.length;
@@ -61,6 +65,7 @@ export default function Sidebar({
     badge?: number,
     showUnreadDot?: boolean
   ) => {
+    if (!canPage(to)) return null;
     const active =
       location.pathname === to ||
       (to === "/vms" && location.pathname.startsWith("/vms")) ||
@@ -260,11 +265,17 @@ export default function Sidebar({
         {user?.role === "ADMIN" && (
           <>
             {sectionTitle("ADMIN")}
+            {navItem("/admin/license", "License", Lock)}
             {navItem("/admin/command-center", "Command Center", LayoutDashboard)}
             {/* {navItem("/admin/alerts", "Alerts", Bell, totalAlertsCount, hasUnreadAlerts)} */}
             {navItem("/admin/users", "Identity & Access", Users)}
+            {navItem("/admin/database", "Database Configuration", Database)}
             {navItem("/admin/assets", "Assets & Systems", Database)}
             {navItem("/admin/geofences", "Geofences", Map)}
+            {navItem("/admin/geospatial", "Map Providers", Map)}
+            {navItem("/admin/alert-management", "Alert Management", Bell)}
+            {navItem("/admin/rules", "Rule Engine", Workflow)}
+            {navItem("/admin/audit-logs", "Audit Logs", ScrollText)}
 
             {/* {navItem("/admin/geospatial", "Geospatial", Map)}
             {navItem("/admin/reporting", "Reporting ", BarChart3)}

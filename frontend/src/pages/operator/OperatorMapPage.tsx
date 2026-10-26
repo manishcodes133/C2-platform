@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../api/endpoints";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AxiosError } from "axios";
 import { ChevronLeft } from "lucide-react";
@@ -25,6 +26,7 @@ import {
   type TcpClientStatus,
 } from "../../api/tcpListener";
 import { useTheme } from "../../context/ThemeContext";
+import { useAuth } from "../../context/AuthContext";
 import api from "../../api/axios";
 import {
   getDashboardSimulationSnapshot,
@@ -218,18 +220,18 @@ function extractApiErrorMessage(error: unknown, fallback: string): string {
 
 const resolveAlertsWsUrl = () => {
   if (typeof window === "undefined") {
-    return "ws://localhost:8000/ws/alerts";
+    return `${getWsBaseUrl()}/ws/alerts`;
   }
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${wsProtocol}//${window.location.hostname}:8000/ws/alerts`;
+  return `${getWsBaseUrl()}/ws/alerts`;
 };
 
 const resolveAssetsWsUrl = () => {
   if (typeof window === "undefined") {
-    return "ws://localhost:8000/ws/assets";
+    return `${getWsBaseUrl()}/ws/assets`;
   }
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${wsProtocol}//${window.location.hostname}:8000/ws/assets`;
+  return `${getWsBaseUrl()}/ws/assets`;
 };
 
 /**
@@ -237,10 +239,10 @@ const resolveAssetsWsUrl = () => {
  */
 const resolveDfWsUrl = () => {
   if (typeof window === "undefined") {
-    return "ws://localhost:8000/ws/rf";
+    return `${getWsBaseUrl()}/ws/rf`;
   }
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${wsProtocol}//${window.location.hostname}:8000/ws/rf`;
+  return `${getWsBaseUrl()}/ws/rf`;
 };
 
 // ============================================================================
@@ -249,6 +251,10 @@ const resolveDfWsUrl = () => {
 
 export default function OperatorMapPage() {
   const { theme } = useTheme();
+  const { user } = useAuth();
+  const canReadAlerts = user?.role === "ADMIN" ||
+    (user?.permissions ?? []).some(permission =>
+      ["alerts:read", "alerts:*", "*:read", "*:*"].includes(permission));
 
   // ✅ WebSocket refs
   const rfWsRef = useRef<WebSocket | null>(null);
@@ -520,7 +526,13 @@ const alertsReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   }, []);
 
   useEffect(() => {
+    if (!canReadAlerts) {
+      setAlerts([]);
+      return;
+    }
+    let disposed = false;
     const connect = () => {
+      if (disposed) return;
       const ws = new WebSocket(resolveAlertsWsUrl());
       alertsWsRef.current = ws;
 
@@ -544,13 +556,14 @@ const alertsReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
         } catch { }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         alertsWsRef.current = null;
+        if (disposed || event.code === 4401 || event.code === 4403) return;
         if (!alertsReconnectRef.current) {
           alertsReconnectRef.current = setTimeout(() => {
             alertsReconnectRef.current = null;
             connect();
-            load();
+            loadRef.current?.();
 
           }, 3000);
         }
@@ -561,10 +574,12 @@ const alertsReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     connect();
 
     return () => {
+      disposed = true;
       if (alertsReconnectRef.current) clearTimeout(alertsReconnectRef.current);
+      alertsReconnectRef.current = null;
       alertsWsRef.current?.close();
     };
-  }, []);
+  }, [canReadAlerts]);
 
   // =========================================================================
   // PERSIST DF VISIBILITY SETTINGS
@@ -617,7 +632,7 @@ const alertsReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
           );
           return { data: [] as JammerProfileRecord[] };
         }),
-        getAlerts().catch((requestError) => {
+        canReadAlerts ? getAlerts().catch((requestError) => {
           if ((requestError as any)?.response?.status === 401) {
             return Promise.reject(requestError);
           }
@@ -625,7 +640,7 @@ const alertsReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
             `alerts: ${extractApiErrorMessage(requestError, "request failed")}`,
           );
           return { data: [] as AlertRecord[] };
-        }),
+        }) : Promise.resolve({ data: [] as AlertRecord[] }),
         getRFSignals().catch((requestError) => {
           if ((requestError as any)?.response?.status === 401) {
             return Promise.reject(requestError);
@@ -745,7 +760,7 @@ const alertsReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canReadAlerts]);
 
   // Keep loadRef in sync so the WebSocket handler (which runs once) can always
   // call the latest version of load() without a stale closure.

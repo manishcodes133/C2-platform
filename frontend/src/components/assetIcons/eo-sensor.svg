@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <path d="M 3 16 C 8 9, 24 9, 29 16 C 24 23, 8 23, 3 16 Z" fill="none" stroke="{{COLOR}}" stroke-width="1.8"/>
+  <circle cx="16" cy="16" r="6" fill="{{COLOR}}" opacity="0.25"/>
+  <circle cx="16" cy="16" r="6" fill="none" stroke="{{COLOR}}" stroke-width="1.6"/>
+  <circle cx="16" cy="16" r="2.6" fill="{{COLOR}}"/>
+  <circle cx="14" cy="14" r="1" fill="#fff" opacity="0.85"/>
+</svg>

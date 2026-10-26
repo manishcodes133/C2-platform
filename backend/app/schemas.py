@@ -74,7 +74,9 @@ class RoleUpdate(BaseModel):
 class UserCreate(BaseModel):
     username: str
     email: str
-    password: str
+    password: str | None = None
+    auth_provider: Literal["local", "ldap"] = "local"
+    directory_dn: str | None = Field(default=None, max_length=2048)
     role_id: int | None = None
     is_mobile_user: bool = False
     imei_number: str | None = None
@@ -86,6 +88,9 @@ class UserCreate(BaseModel):
 
 
 class UserUpdate(BaseModel):
+    auth_provider: Literal["local", "ldap"] | None = None
+    directory_dn: str | None = Field(default=None, max_length=2048)
+    new_local_password: str | None = None
     username: str
     email: str
     role_id: int | None = None
@@ -100,6 +105,10 @@ class UserUpdate(BaseModel):
 
 
 class UserRead(BaseModel):
+    sso_methods: list[Literal["entra", "windows"]] = Field(default_factory=list)
+    auth_provider: Literal["local", "ldap"] = "local"
+    directory_dn: str | None = None
+    auth_managed_by: Literal["users", "deployment"] = "users"
     id: uuid.UUID
     username: str
     email: str | None = None
@@ -160,6 +169,24 @@ class AlertRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class PaginatedAlertResponse(BaseModel):
+    items: list[AlertRead]
+    total: int
+    limit: int
+    offset: int
+    has_more: bool
+    page: int | None = None
+    page_size: int | None = None
+    tab_counts: dict[str, int] | None = None
+    severity_counts: dict[str, int] | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AssignAlertRequest(BaseModel):
+    user_id: uuid.UUID
+
+
 class DfIntersectionCreateRequest(BaseModel):
     lat: float
     lon: float
@@ -189,10 +216,14 @@ class DecodioConfigRead(DecodioConfigUpdate):
 
 
 class AlertAcknowledgeRequest(BaseModel):
-    user_id: uuid.UUID
+    # Deprecated and ignored: the acknowledging user comes from the
+    # authenticated session. Kept optional so older clients don't break.
+    user_id: uuid.UUID | None = None
 
 class SopLaunchRequest(BaseModel):
-    user_id: uuid.UUID
+    # Accepted for backward compatibility but ignored: the launching user is
+    # always the authenticated session's user.
+    user_id: uuid.UUID | None = None
 
 
 class SopStepCompleteRequest(BaseModel):
@@ -201,6 +232,20 @@ class SopStepCompleteRequest(BaseModel):
 
 class SopStepNoteRequest(BaseModel):
     note: str
+
+
+
+class SopAttachmentRead(BaseModel):
+    id: uuid.UUID
+    step_id: uuid.UUID
+    uploaded_by: uuid.UUID
+    original_filename: str
+    media_type: str
+    content_type: str
+    size_bytes: int
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
     
 class GeospatialSourceRegisterRequest(BaseModel):
     source_name: str
@@ -251,14 +296,17 @@ class CoordinateConvertResponse(BaseModel):
 class AssetCreate(BaseModel):
     name: str
     type: str | None = None
-    status: str = "INACTIVE"
+    status: str = Field(default='INACTIVE', pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
+    icon: str | None = None
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
-    # SIGNAL_ANALYZER specific fields
+    # SIGNAL_ANALYZER / APU specific fields
     signal_source: str | None = None
     frequency: float | None = Field(default=None, gt=0)
     ip_address: str | None = None
     port: int | None = Field(default=None, ge=1, le=65535)
     operator_id: int | None = None
+    device_code: str | None = None
 
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
@@ -326,14 +374,17 @@ class AssetUpdate(BaseModel):
     name: str
 
     type: str | None = None
-    status: str = "ACTIVE"
+    status: str = Field(default='ACTIVE', pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
+    icon: str | None = None
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
-    # SIGNAL_ANALYZER specific fields
+    # SIGNAL_ANALYZER / APU specific fields
     signal_source: str | None = None
     frequency: float | None = Field(default=None, gt=0)
     ip_address: str | None = None
     port: int | None = Field(default=None, ge=1, le=65535)
     operator_id: int | None = None
+    device_code: str | None = None
 
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
@@ -383,19 +434,24 @@ class AssetUpdate(BaseModel):
 
 
 class AssetRead(BaseModel):
+    # marker_color: str | None = None
+    # marker_icon: str | None = None
     id: uuid.UUID
     name: str
     type: str | None = None
     status: str
+    icon: str | None = None
+    color: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
-    # SIGNAL_ANALYZER specific fields
+    # SIGNAL_ANALYZER / APU specific fields
     signal_source: str | None = None
     frequency: float | None = None
     ip_address: str | None = None
     port: int | None = None
     operator_id: int | None = None
+    device_code: str | None = None
 
     # RADAR specific fields
     tcp_port: int | None = None
@@ -1801,3 +1857,16 @@ class TargetEvent(BaseModel):
     radar_name: str | None = None
     target: dict[str, Any]
 
+
+# Admin Alert Management schemas
+from app.schemas_alert_management import (
+    AlertSeverityBase,
+    AlertSeverityCreate,
+    AlertSeverityUpdate,
+    AlertSeverityRead,
+    AlertTypeBase,
+    AlertTypeCreate,
+    AlertTypeUpdate,
+    AlertTypeRead,
+    ModuleMetadataRead,
+)

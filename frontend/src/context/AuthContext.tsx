@@ -77,6 +77,14 @@ useEffect(() => {
   const loadSession = async () => {
     console.log("[AuthContext] Validating session...");
 
+    // An SSO callback establishes an HttpOnly session. A saved bearer token
+    // from an earlier account must not override that new session.
+    if (new URLSearchParams(window.location.search).get("sso") === "complete") {
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
+      delete api.defaults.headers.common["Authorization"];
+    }
+
     const storedUser = localStorage.getItem("user");
     const storedToken = localStorage.getItem("token");
 

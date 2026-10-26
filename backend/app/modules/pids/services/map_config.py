@@ -455,7 +455,6 @@ class MapConfigService:
         for zone_num, paths in zones_data.items():
             zone = PIDSMapZone(id=uuid.uuid4(), meta=meta, zone_number=zone_num, name=f"Zone {zone_num}")
             self.db.add(zone)
-            print(f"[MAP IMPORT TRACE] Added zone {zone.id} with meta relationship")
 
             cumulative_dist = 0.0
             zone_lats = []
@@ -555,12 +554,8 @@ class MapConfigService:
         meta.total_paths = total_paths
         meta.total_points = len(db_points)
 
-        print("[MAP IMPORT TRACE] Pre-flush")
         await self.db.flush()
-        print("[MAP IMPORT TRACE] Post-flush")
-        
         await self.db.commit()
-        print("[MAP IMPORT TRACE] Post-commit")
         return await self.get_summary(asset_id=asset_id)
     
     

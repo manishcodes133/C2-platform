@@ -7,6 +7,7 @@
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import { useJammerTheme } from "../../../context/JammerThemeContext";
 import type { JammerTelemetry } from "../../../hooks/jammer/useJammerWebSocket";
+import AntennaPositionerControl from "../AntennaPositionerControl";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface JamMode {
@@ -36,8 +37,8 @@ function mkCmd(cmd: string, status: CmdEntry["status"] = "OK"): CmdEntry {
 }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
-function Panel({ children, title, accent, style }: {
-  children: React.ReactNode; title: string; accent?: string; style?: React.CSSProperties;
+function Panel({ children, title, accent, area, style }: {
+  children: React.ReactNode; title: string; accent?: string; area?: string; style?: React.CSSProperties;
 }) {
   const { t } = useJammerTheme();
   const a = accent ?? t.accent;
@@ -46,7 +47,7 @@ function Panel({ children, title, accent, style }: {
       background: t.panel, border: `1px solid ${t.border}`,
       borderRadius: 10, padding: "10px 12px",
       display: "flex", flexDirection: "column", gap: 8,
-      boxShadow: t.cardShadow, ...style,
+      boxShadow: t.cardShadow, minWidth: 0, minHeight: 0, gridArea: area, ...style,
     }}>
       <div style={{ fontSize: 9, color: a, letterSpacing: "2px", textTransform: "uppercase", fontWeight: 800 }}>
         {title}
@@ -178,7 +179,20 @@ export default function JammerControlSection({ telemetry }: { telemetry: JammerT
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8, height: "100%", overflowY: "auto", padding: "2px 0" }}>
-      <style>{`@keyframes jc-blink{0%,100%{opacity:1}50%{opacity:0.3}}`}</style>
+      <style>{`
+        @keyframes jc-blink{0%,100%{opacity:1}50%{opacity:0.3}}
+        .jc-grid{display:grid;gap:8px;flex:1 0 auto;
+          grid-template-columns:minmax(0,1fr) minmax(0,0.95fr) minmax(0,1.4fr);
+          grid-template-rows:auto auto minmax(160px,1fr);
+          grid-template-areas:"modes power antenna" "modes presets antenna" "queue queue antenna";}
+        @media (max-width:1280px){.jc-grid{
+          grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+          grid-template-rows:auto auto auto minmax(160px,1fr);
+          grid-template-areas:"antenna antenna" "modes power" "modes presets" "queue queue";}}
+        @media (max-width:760px){.jc-grid{
+          grid-template-columns:minmax(0,1fr);grid-template-rows:none;
+          grid-template-areas:"antenna" "modes" "power" "presets" "queue";}}
+      `}</style>
 
       {/* ── Row 1: Action bar ─────────────────────────────────────────── */}
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -198,11 +212,11 @@ export default function JammerControlSection({ telemetry }: { telemetry: JammerT
         </div>
       </div>
 
-      {/* ── Row 2: Modes + RF Power + Antenna ────────────────────────── */}
-      <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr 1fr", gap: 8 }}>
+      {/* ── Main grid: Antenna column on the right, the rest packed on the left ── */}
+      <div className="jc-grid">
 
         {/* Jamming Modes */}
-        <Panel title="Jamming Modes" accent={t.accent}>
+        <Panel title="Jamming Modes" accent={t.accent} area="modes">
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             {modes.map(m => (
               <div key={m.id} style={{
@@ -251,7 +265,7 @@ export default function JammerControlSection({ telemetry }: { telemetry: JammerT
         </Panel>
 
         {/* RF Power Control */}
-        <Panel title="RF Power Control" accent={t.orange}>
+        <Panel title="RF Power Control" accent={t.orange} area="power">
           <div style={{ textAlign: "center", padding: "8px 0" }}>
             <div style={{ fontSize: 36, fontWeight: 900, color: t.orange, lineHeight: 1, textShadow: `0 0 20px ${t.orange}60` }}>
               {rfPower}<span style={{ fontSize: 14, color: t.muted }}>%</span>
@@ -291,75 +305,22 @@ export default function JammerControlSection({ telemetry }: { telemetry: JammerT
           </div>
         </Panel>
 
-        {/* Antenna & Polarization */}
-        <Panel title="Antenna Control" accent="#a78bfa">
-          {/* Antenna direction visual */}
-          <div style={{ display: "flex", justifyContent: "center", marginBottom: 4 }}>
-            <div style={{ position: "relative", width: 80, height: 80 }}>
-              <svg width="80" height="80" viewBox="0 0 80 80">
-                <circle cx="40" cy="40" r="36" fill="none" stroke={`${t.accent}20`} strokeWidth="1" />
-                <circle cx="40" cy="40" r="24" fill="none" stroke={`${t.accent}15`} strokeWidth="1" />
-                <circle cx="40" cy="40" r="12" fill="none" stroke={`${t.accent}20`} strokeWidth="1" />
-                {/* N/S/E/W */}
-                {[["N",40,8],["S",40,72],["E",72,43],["W",8,43]].map(([l,x,y]) => (
-                  <text key={l as string} x={x as number} y={y as number} textAnchor="middle" fill={t.muted} fontSize="8" fontFamily="monospace">{l}</text>
-                ))}
-                {/* Antenna beam */}
-                <line
-                  x1="40" y1="40"
-                  x2={40 + 34 * Math.cos((antAz - 90) * Math.PI / 180)}
-                  y2={40 + 34 * Math.sin((antAz - 90) * Math.PI / 180)}
-                  stroke="#a78bfa" strokeWidth="2"
-                  style={{ filter: "drop-shadow(0 0 4px #a78bfa)" }}
-                />
-                <circle cx="40" cy="40" r="3" fill="#a78bfa" />
-              </svg>
-            </div>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <div>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
-                <span style={{ fontSize: 8, color: t.muted }}>AZIMUTH</span>
-                <span style={{ fontSize: 9, color: "#a78bfa", fontFamily: "monospace", fontWeight: 700 }}>{antAz}°</span>
-              </div>
-              <input type="range" min={0} max={360} value={antAz}
-                onChange={e => { setAntAz(Number(e.target.value)); addCmd(`ANT AZ ${e.target.value}°`, "OK"); }}
-                style={{ width: "100%", accentColor: "#a78bfa", cursor: "pointer" }}
-              />
-            </div>
-            <div>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
-                <span style={{ fontSize: 8, color: t.muted }}>ELEVATION</span>
-                <span style={{ fontSize: 9, color: "#a78bfa", fontFamily: "monospace", fontWeight: 700 }}>{antEl}°</span>
-              </div>
-              <input type="range" min={-90} max={90} value={antEl}
-                onChange={e => { setAntEl(Number(e.target.value)); addCmd(`ANT EL ${e.target.value}°`, "OK"); }}
-                style={{ width: "100%", accentColor: "#a78bfa", cursor: "pointer" }}
-              />
-            </div>
-            <div>
-              <div style={{ fontSize: 8, color: t.muted, marginBottom: 5 }}>POLARIZATION</div>
-              <div style={{ display: "flex", gap: 4 }}>
-                {(["LINEAR","CIRCULAR","ELLIPTICAL"] as const).map(p => (
-                  <button key={p} onClick={() => { setPolar(p); addCmd(`POLAR ${p}`, "OK"); }} style={{
-                    flex: 1, padding: "4px 0", borderRadius: 4, fontSize: 7, fontWeight: 700,
-                    border: `1px solid ${polar === p ? "#a78bfa60" : t.darkBorder}`,
-                    background: polar === p ? "#a78bfa20" : "transparent",
-                    color: polar === p ? "#a78bfa" : t.muted, cursor: "pointer",
-                  }}>{p.slice(0, 4)}</button>
-                ))}
-              </div>
-            </div>
-          </div>
+        {/* Antenna Control (APU-100KG Physical Hardware & Positioner) */}
+        <Panel title="Antenna Control" accent={t.accent} area="antenna">
+          <AntennaPositionerControl
+            azimuth={antAz}
+            elevation={antEl}
+            polarization={polar}
+            onAzimuthChange={setAntAz}
+            onElevationChange={setAntEl}
+            onPolarizationChange={setPolar}
+            onCommand={addCmd}
+          />
         </Panel>
-      </div>
-
-      {/* ── Row 3: Presets + Command Queue ───────────────────────────── */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1.5fr", gap: 8 }}>
 
         {/* Presets */}
-        <Panel title="Jammer Presets" accent={t.green}>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+        <Panel title="Jammer Presets" accent={t.green} area="presets">
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: 6 }}>
             {[
               { label: "ANTI-DRONE",    desc: "2.4/5.8GHz focus",  color: t.red    },
               { label: "COMMS DENY",    desc: "VHF/UHF blanket",   color: t.orange },
@@ -384,10 +345,10 @@ export default function JammerControlSection({ telemetry }: { telemetry: JammerT
         </Panel>
 
         {/* Command Queue */}
-        <Panel title="Command Queue" accent={t.accent}>
+        <Panel title="Command Queue" accent={t.accent} area="queue">
           <div ref={logRef} style={{
             display: "flex", flexDirection: "column", gap: 3,
-            maxHeight: 180, overflowY: "auto",
+            flex: 1, minHeight: 120, maxHeight: 420, overflowY: "auto",
             fontFamily: "monospace",
           }}>
             {cmdLog.map(c => (

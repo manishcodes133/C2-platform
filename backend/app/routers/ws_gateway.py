@@ -24,6 +24,8 @@ Message envelope (all channels):
 """
 from __future__ import annotations
 
+from app.deps import require_admin_role
+from fastapi import Depends
 import asyncio
 import logging
 from datetime import datetime, timezone
@@ -150,7 +152,7 @@ async def ws_system(ws: WebSocket) -> None:
 
 
 @router.get("/ws/gateway/stats")
-async def gateway_stats() -> dict[str, Any]:
+async def gateway_stats(_auth_claims: dict = Depends(require_admin_role)) -> dict[str, Any]:
     """Live WebSocket gateway statistics."""
     return {
         "gateway": channel_manager.stats(),

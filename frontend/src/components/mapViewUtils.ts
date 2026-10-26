@@ -8,7 +8,8 @@ import {
   TRIANGULATION_RAY_COLORS,
   VEHICLE_TYPE_KEYS,
 } from "./mapViewConfig";
-import { getMilitaryCameraSvg } from "./MilitaryCameraMarker";
+// import { getMilitaryCameraSvg } from "./MilitaryCameraMarker";
+import { getRawIconSvg } from "./assetIconRegistry";
 
 export function getHeatCellColor(density: number): string {
   if (density >= 0.8) return "#ef4444";
@@ -146,6 +147,15 @@ const VEHICLE_SVG_PATHS: Record<string, string> = {
   `,
 };
 
+// function buildVehicleIcon(
+//   typeKey: string,
+//   color: string,
+//   size: number,
+//   opacity: number,
+//   heading?: number,
+// ): L.DivIcon {
+//   const pathTemplate = VEHICLE_SVG_PATHS[typeKey] ?? VEHICLE_SVG_PATHS["VEHICLE_PATROL"];
+//   const paths = pathTemplate.replace(/COLOR/g, color);
 function buildVehicleIcon(
   typeKey: string,
   color: string,
@@ -153,8 +163,9 @@ function buildVehicleIcon(
   opacity: number,
   heading?: number,
 ): L.DivIcon {
-  const pathTemplate = VEHICLE_SVG_PATHS[typeKey] ?? VEHICLE_SVG_PATHS["VEHICLE_PATROL"];
-  const paths = pathTemplate.replace(/COLOR/g, color);
+  const rawShape = getRawIconSvg(typeKey) ?? getRawIconSvg("VEHICLE_PATROL") ?? "";
+  const innerMatch = rawShape.match(/<svg[^>]*>([\s\S]*)<\/svg>/);
+  const paths = (innerMatch ? innerMatch[1] : rawShape).replace(/\{\{COLOR\}\}/g, color);
 
   // Outer glow ring
   const ring = `<circle cx="16" cy="16" r="15" fill="none" stroke="${color}" stroke-width="1.5" opacity="0.5"/>`;
@@ -181,7 +192,7 @@ function buildVehicleIcon(
   });
 }
 
-export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom: number, assetType?: string | null, heading?: number): L.Icon | L.DivIcon {
+export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom: number, assetType?: string | null, heading?: number, iconKey?: string | null): L.Icon | L.DivIcon {
   const normalizedStatus = String(status).toUpperCase();
   const isJamming = normalizedStatus === "JAMMING";
   const isActive = normalizedStatus === "ACTIVE" || normalizedStatus === "JAMMING";
@@ -189,13 +200,25 @@ export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom
   const size = Math.max(20, Math.round(settings.markerSize * getZoomScale(zoom)));
 
   // ── Camera markers get custom military CCTV/PTZ icons ─────────────────────
-  const normalizedType = (assetType ?? "").trim().toUpperCase();
+  const chosenIcon = (iconKey ?? "").trim().toUpperCase();
+  const normalizedType = chosenIcon && getRawIconSvg(chosenIcon) ? chosenIcon : "";
+
   if (normalizedType === "CAMERA") {
     const scale = 0.75 + (zoom - 10) * 0.07;
     const zoomScale = Math.max(0.7, Math.min(1.35, scale));
     const width = Math.round(52 * zoomScale);
     const height = Math.round(56 * zoomScale);
-    const svg = getMilitaryCameraSvg(status, zoom);
+    // const svg = getMilitaryCameraSvg(status, zoom);
+    const normalizedStatus = String(status).toUpperCase();
+    const isOfflineCam = normalizedStatus === "OFFLINE" || normalizedStatus === "INACTIVE" || normalizedStatus === "UNKNOWN";
+    const isErrorCam = normalizedStatus === "ERROR" || normalizedStatus === "FAILED";
+    const camOpacity = isOfflineCam ? 0.45 : 1;
+    const camGlowColor = isErrorCam ? "#ef4444" : isOfflineCam ? "#64748b" : "#00f5d4";
+    const rawCameraSvg = getRawIconSvg("CAMERA") ?? "";
+    const svg = rawCameraSvg
+      .replace(/\{\{GLOW_COLOR\}\}/g, camGlowColor)
+      .replace(/\{\{OPACITY\}\}/g, String(camOpacity));
+
     return L.divIcon({
       html: svg,
       className: "leaflet-camera-icon",
@@ -210,17 +233,39 @@ export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom
     return buildVehicleIcon(normalizedType, settings.markerColor, size, opacity, heading);
   }
   // ─────────────────────────────────────────────────────────────────────────
+  // const markerColor = isJamming ? "#dc2626" : settings.markerColor;
+  // const jammingRing = isJamming
+  //   ? `<circle cx="${size / 2}" cy="${size / 2}" r="${size * 0.47}" fill="none" stroke="#f59e0b" stroke-width="${Math.max(2, Math.round(size * 0.08))}" opacity="0.95" />`
+  //   : "";
+  // const svg = `
+  //   <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" opacity="${opacity}">
+  //     ${jammingRing}
+  //     ${getShapeSvg(settings.shape, size, markerColor)}
+  //     <text x="50%" y="54%" text-anchor="middle" dominant-baseline="middle" fill="#ffffff" font-family="Inter, sans-serif" font-size="${Math.max(10, Math.floor(size / 3.1))}" font-weight="700">${settings.symbol}</text>
+  //   </svg>
+  // `.trim();
   const markerColor = isJamming ? "#dc2626" : settings.markerColor;
   const jammingRing = isJamming
     ? `<circle cx="${size / 2}" cy="${size / 2}" r="${size * 0.47}" fill="none" stroke="#f59e0b" stroke-width="${Math.max(2, Math.round(size * 0.08))}" opacity="0.95" />`
     : "";
+
+  const rawRegistryIcon = getRawIconSvg(normalizedType);
+  let shapeMarkup: string;
+  if (rawRegistryIcon) {
+    const innerMatch = rawRegistryIcon.match(/<svg[^>]*viewBox="0 0 32 32"[^>]*>([\s\S]*)<\/svg>/);
+    const innerContent = (innerMatch ? innerMatch[1] : rawRegistryIcon).replace(/\{\{COLOR\}\}/g, markerColor);
+    shapeMarkup = `<g transform="translate(${size/2 - size*0.44}, ${size/2 - size*0.44}) scale(${(size*0.88)/32})">${innerContent}</g>`;
+  } else {
+    shapeMarkup = getShapeSvg(settings.shape, size, markerColor);
+  }
+
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" opacity="${opacity}">
       ${jammingRing}
-      ${getShapeSvg(settings.shape, size, markerColor)}
-      <text x="50%" y="54%" text-anchor="middle" dominant-baseline="middle" fill="#ffffff" font-family="Inter, sans-serif" font-size="${Math.max(10, Math.floor(size / 3.1))}" font-weight="700">${settings.symbol}</text>
+      ${shapeMarkup}
     </svg>
   `.trim();
+
   const iconUrl = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 
   return L.icon({

@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { useNavigate } from "react-router-dom";
 import { useTheme } from "../context/ThemeContext";
 import { confirmPasswordReset, requestPasswordReset } from "../api/auth";
+import OrganizationSignIn from "../components/users/OrganizationSignIn";
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -57,6 +58,10 @@ export default function LoginPage() {
       if (axios.isAxiosError(error)) {
         const status = error.response?.status;
         const detail = error.response?.data?.detail;
+        if (typeof detail === "string" && detail.trim()) {
+          setLoginError(detail);
+          return;
+        }
 
         if (status === 400) {
           setLoginError(detail || "Invalid request payload.");
@@ -179,6 +184,7 @@ export default function LoginPage() {
     Secure Sign In
   </div>
 </div>
+        <OrganizationSignIn />
         <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <input
             placeholder='Username'

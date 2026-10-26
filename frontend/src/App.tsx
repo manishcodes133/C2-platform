@@ -1,4 +1,6 @@
 import { Suspense, lazy } from "react";
+import { LicenseProvider, LicenseBoundary, useLicense } from "./context/LicenseContext";
+import LicensePage from "./pages/LicensePage";
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
 import ProtectedRoute from "./routes/ProtectedRoute";
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -10,6 +12,7 @@ import { GameToast } from "./components/layout/GameToast";
 
 const LoginPage = lazy(() => import("./pages/LoginPage"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
+const DatabaseConfigurationPage = lazy(() => import("./pages/admin/DatabaseConfigurationPage"));
 const AdminCommandCenterPage = lazy(() => import("./pages/admin/AdminCommandCenterPage"));
 const UserManagement = lazy(() => import("./pages/admin/UserManagement"));
 const AssetsManagementPage = lazy(() => import("./pages/admin/AssetsManagementPage"));
@@ -33,6 +36,10 @@ const CrfsLivePage = lazy(() => import("./pages/CrfsLivePage"));
 const JammerControlPage = lazy(() => import("./pages/JammerControlPage"));
 const GeospatialSourcesPage = lazy(() => import("./pages/admin/GeospatialSourcesPage"));
 const GeofenceManagementPage = lazy(() => import("./pages/admin/GeofenceManagementPage"));
+const AlertManagementPage = lazy(() => import("./pages/admin/AlertManagementPage"));
+const RulesListPage = lazy(() => import("./pages/admin/RulesListPage"));
+const RuleBuilderPage = lazy(() => import("./pages/admin/RuleBuilderPage"));
+const AuditLogsPage = lazy(() => import("./pages/admin/AuditLogsPage"));
 const ElectricFencePage = lazy(() => import("./pages/operator/ElectricFencePage"));
 const TelecomIntelligencePage = lazy(() => import("./pages/TelecomIntelligencePage"));
 const DFIntelligencePage = lazy(() => import("./pages/operator/DFIntelligencePage"));
@@ -104,18 +111,26 @@ function FallbackRedirect() {
 
 import { useAlertSocket } from "./features/alertPanel/hooks/useAlertSocket";
 
-function GlobalAlertSocketListener() {
+function ActiveAlertSocketListener() {
   useAlertSocket();
   return null;
 }
+
+function GlobalAlertSocketListener() {
+  const { canFeature } = useLicense();
+  return canFeature("alerts") ? <ActiveAlertSocketListener /> : null;
+}
+import MapPopupHost from "./features/mapPopup/components/MapPopupHost";
 
 // ─── App ─────────────────────────────────────────────────────────────────────
 
 export default function App() {
   return (
     <AuthProvider>
+      <LicenseProvider>
       <BrowserRouter>
         <GlobalAlertSocketListener />
+        <MapPopupHost />
           {/* Toast notifications — available on every route */}
       <Toaster
   position="top-right"
@@ -129,7 +144,8 @@ export default function App() {
         <Suspense fallback={null}></Suspense>
 
         <Suspense fallback={<RouteFallback />}>
-          <Routes>
+          <LicenseBoundary><Routes>
+            <Route path="/license" element={<LicensePage />} />
             {/* ── Public routes (no layout) ── */}
             <Route path="/" element={<Navigate to="/login" replace />} />
             <Route path="/login" element={<LoginPage />} />
@@ -146,6 +162,8 @@ export default function App() {
             {/* ── Layout routes — AppLayout stays mounted, only content swaps ── */}
             <Route element={<AppLayoutRoute />}>
               {/* Admin routes */}
+              <Route path="/admin/license" element={<ProtectedRoute requiredRoles={["ADMIN"]}><LicensePage /></ProtectedRoute>} />
+              <Route path="/admin/database" element={<ProtectedRoute requiredRoles={["ADMIN"]}><DatabaseConfigurationPage /></ProtectedRoute>} />
               <Route
                 path="/admin"
                 element={
@@ -199,6 +217,46 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredRoles={["ADMIN"]}>
                     <GeofenceManagementPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/alert-management"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <AlertManagementPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/rules"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <RulesListPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/audit-logs"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <AuditLogsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/rule-builder"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <RuleBuilderPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/rule-builder/:ruleId"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <RuleBuilderPage />
                   </ProtectedRoute>
                 }
               />
@@ -539,9 +597,10 @@ export default function App() {
 
             {/* Catch-all */}
             <Route path="*" element={<FallbackRedirect />} />
-          </Routes>
+          </Routes></LicenseBoundary>
         </Suspense>
       </BrowserRouter>
+      </LicenseProvider>
     </AuthProvider>
   );
 }

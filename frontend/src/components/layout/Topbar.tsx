@@ -3,12 +3,12 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useState, useEffect } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { changePassword } from "../../api/auth";
+import AlertsHeaderButton from "../../features/mapPopup/components/AlertsHeaderButton";
 import {
   Settings,
   LogOut,
   Moon,
   Sun,
-  Bell,
   Wifi,
   Clock,
   ShieldCheck,
@@ -265,29 +265,9 @@ export default function Topbar({ }: TopbarProps) {
           </button>
         )} */}
 
-        {/* NOTIFICATIONS */}
-        <div
-          onClick={() => navigate(user?.role === "ADMIN" ? "/admin/alerts" : "/operator/alerts")}
-          title="View Alerts & Notifications"
-          style={{ ...glassItemStyle, position: "relative", cursor: "pointer" }}
-        >
-          <Bell size={16} color={ACCENT} />
-          {/* <span>Alerts</span>
-          <span style={{ fontSize: 9, opacity: 0.7 }}>NOTIFY</span> */}
-
-          <div
-            style={{
-              position: "absolute",
-              top: 4,
-              right: 6,
-              width: 6,
-              height: 6,
-              background: "#ff4d4f",
-              borderRadius: "50%",
-              boxShadow: "0 0 6px #ff4d4f",
-            }}
-          />
-        </div>
+        {/* ACTIVE ALERTS (replaces the old bell; live count + alert panel toggle,
+            and the old bell's "go to alerts page" when there are none) */}
+        <AlertsHeaderButton baseStyle={glassItemStyle} />
 
         {/* THEME */}
         <div

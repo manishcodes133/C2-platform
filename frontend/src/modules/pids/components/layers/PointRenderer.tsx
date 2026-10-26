@@ -82,16 +82,6 @@ export default function PointRenderer({
       });
     });
 
-    // Logging merged points for debugging
-    map.forEach((data, key) => {
-      if (data.pointNumbers.size > 1) {
-        console.log(`\n[POINT RENDER] Shared Point Detected`);
-        const sorted = Array.from(data.pointNumbers).sort((a, b) => a - b);
-        sorted.forEach(num => console.log(`Point ${num}`));
-        console.log(`Merged Marker at ${key}`);
-      }
-    });
-
     return map;
   }, [config]);
 

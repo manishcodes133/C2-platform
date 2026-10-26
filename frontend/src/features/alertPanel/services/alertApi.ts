@@ -1,7 +1,8 @@
+import { getApiBaseUrl } from "../../../api/endpoints";
 import { Alert } from "../types/alert.types";
 import { resolveAlertTitle } from "../../../utils/alertTitle";
 
-const API_BASE_URL = "http://localhost:8000";
+const API_BASE_URL = getApiBaseUrl();
 //  const API_BASE_URL = "http://127.0.0.1:8000";
 
 /* ================= AUTH ================= */
@@ -81,10 +82,42 @@ const mapBackendAlert = (item: any): Alert => ({
    FETCH ALERTS
 ========================================================= */
 
-export const fetchAlerts = async (): Promise<Alert[]> => {
-  console.log("🔥 FETCH ALERTS API CALLED");
+export type FetchAlertsParams = {
+  status?: string;
+  severity?: string;
+  search?: string;
+  sortBy?: string;
+  limit?: number;
+  offset?: number;
+};
 
-  const res = await fetch(`${API_BASE_URL}/alerts/`, {
+export type PaginatedAlertsResponse = {
+  items: Alert[];
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+  page?: number;
+  page_size?: number;
+  tab_counts?: Record<string, number>;
+  severity_counts?: Record<string, number>;
+};
+
+export const fetchAlerts = async (
+  params?: FetchAlertsParams
+): Promise<PaginatedAlertsResponse> => {
+  const query = new URLSearchParams();
+  if (params?.status && params.status !== "ALL") query.set("status", params.status);
+  if (params?.severity && params.severity !== "ALL") query.set("severity", params.severity);
+  if (params?.search?.trim()) query.set("search", params.search.trim());
+  if (params?.sortBy) query.set("sort_by", params.sortBy);
+  if (params?.limit !== undefined) query.set("limit", String(params.limit));
+  if (params?.offset !== undefined) query.set("offset", String(params.offset));
+
+  const qs = query.toString();
+  const url = `${API_BASE_URL}/alerts/${qs ? `?${qs}` : ""}`;
+
+  const res = await fetch(url, {
     method: "GET",
     headers: getAuthHeaders(),
     credentials: "include",
@@ -98,9 +131,28 @@ export const fetchAlerts = async (): Promise<Alert[]> => {
 
   const data = await res.json();
 
-  console.log("✅ REAL BACKEND ALERTS:", data);
+  if (Array.isArray(data)) {
+    const items = data.map(mapBackendAlert);
+    return {
+      items,
+      total: items.length,
+      limit: items.length,
+      offset: 0,
+      has_more: false,
+    };
+  }
 
-  return data.map(mapBackendAlert);
+  return {
+    items: (data.items || []).map(mapBackendAlert),
+    total: data.total ?? 0,
+    limit: data.limit ?? 50,
+    offset: data.offset ?? 0,
+    has_more: Boolean(data.has_more),
+    page: data.page,
+    page_size: data.page_size,
+    tab_counts: data.tab_counts,
+    severity_counts: data.severity_counts,
+  };
 };
 
 /* =========================================================

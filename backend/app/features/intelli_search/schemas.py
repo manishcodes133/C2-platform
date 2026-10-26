@@ -1,15 +1,15 @@
-from typing import List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
 class ChatMessageHistoryItem(BaseModel):
-    role: str = Field(..., description="Role: 'user' or 'assistant'")
-    content: str = Field(..., description="Message text content")
+    role: Literal["user", "assistant"] = Field(..., description="Role: 'user' or 'assistant'")
+    content: str = Field(..., max_length=4000, description="Message text content")
 
 
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000, description="Natural language question for INTELL-I Search")
-    history: Optional[List[ChatMessageHistoryItem]] = Field(default_factory=list, description="Recent conversation history for multi-turn context resolution")
+    history: Optional[List[ChatMessageHistoryItem]] = Field(default_factory=list, max_length=20, description="Recent conversation history for multi-turn context resolution")
 
 
 class SourceInfo(BaseModel):
@@ -53,15 +53,39 @@ class AssetDetail(BaseModel):
 
 class GraphDataItem(BaseModel):
     label: str
-    count: int
+    count: float = 0
     color: Optional[str] = None
+
+    # Extra fields used by the richer chart families (range/dumbbell/bullet/
+    # gantt/candlestick/OHLC/grouped-vs-stacked series). All optional and
+    # ignored by chart types that only need label+count.
+    value2: Optional[float] = None
+    low: Optional[float] = None
+    high: Optional[float] = None
+    open: Optional[float] = None
+    close: Optional[float] = None
+    target: Optional[float] = None
+    start: Optional[float] = None
+    duration: Optional[float] = None
+    group: Optional[str] = None
+    values: Optional[List[float]] = None
 
 
 class GraphData(BaseModel):
-    graph_type: str = Field(..., description="Type of graph: 'time', 'severity', 'status', 'camera'")
+    graph_type: str = Field(..., description="Data dimension plotted: 'time', 'severity', 'status', 'camera'")
+    chart_type: Optional[str] = Field(default=None, description="Canonical visual chart shape requested, e.g. 'donut', 'treemap', 'sankey'; None lets the client pick a sensible default")
     title: str = Field(..., description="Title of the graph")
     total: int = Field(default=0, description="Total items represented in the graph")
-    data: List[GraphDataItem] = Field(default_factory=list, description="Aggregated graph data points")
+    data: List[GraphDataItem] = Field(default_factory=list, description="Aggregated graph data points — the primary shape used by most chart families")
+
+    # Shapes needed by chart families that don't fit a flat label/count list.
+    series: Optional[List[Dict[str, Any]]] = Field(default=None, description="Multi-series data: [{name, data: [{label, count}, ...]}] for grouped/stacked/ridgeline/small-multiples/radar-multi families")
+    points: Optional[List[Dict[str, Any]]] = Field(default=None, description="Point data: [{x, y, z?, label?, color?}] for scatter/bubble/quadrant/parallel-coordinates families")
+    nodes: Optional[List[Dict[str, Any]]] = Field(default=None, description="[{id, label, value}] for relational families (sankey/network/chord/arc/flowchart/venn)")
+    links: Optional[List[Dict[str, Any]]] = Field(default=None, description="[{source, target, value}] for relational families")
+    hierarchy: Optional[Dict[str, Any]] = Field(default=None, description="{name, value?, children: [...]} nested tree for treemap/sunburst/dendrogram/marimekko families")
+    x_label: Optional[str] = Field(default=None, description="X-axis label for cartesian/scatter families")
+    y_label: Optional[str] = Field(default=None, description="Y-axis label for cartesian/scatter families")
 
 
 class ChatResponse(BaseModel):

@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../../api/endpoints";
 /**
  * useMultiRadar — DB-backed multi-radar selection + real-time data fusion
  *
@@ -10,9 +11,7 @@ import type { DroneTarget } from "../useAntiDroneData";
 import { getAssets } from "../../../api/assets";
 import { radarApi } from "../../../api/radar";
 
-const WS_BASE = typeof window !== "undefined"
-  ? `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1" ? `${window.location.hostname}:8000` : window.location.host}`
-  : "ws://localhost:8000";
+const WS_BASE = getWsBaseUrl();
 
 export const RADAR_COLORS: Record<string, string> = {
   RADAR_1: "#00E5FF",

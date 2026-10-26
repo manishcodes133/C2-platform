@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from "../../api/endpoints";
 // import { useMemo } from "react";
 // import {
 //   CartesianGrid,
@@ -351,7 +352,7 @@
 
 //   // ✅ NEW: WebSocket connection
 //   useEffect(() => {
-//     const ws = new WebSocket("ws://localhost:8000/ws/rf");
+//     const ws = new WebSocket(`${getWsBaseUrl()}/ws/rf`);
 
 //     ws.onopen = () => {
 //       console.log("✅ WebSocket connected");
@@ -546,7 +547,7 @@ export default function RssiMonitorPanel({ detections }: RssiMonitorPanelProps) 
   const [liveDetections, setLiveDetections] = useState<SmsDetectionRecord[]>([]);
 
   useEffect(() => {
-    const ws = new WebSocket("ws://localhost:8000/ws/rf");
+    const ws = new WebSocket(`${getWsBaseUrl()}/ws/rf`);
 
     ws.onopen = () => {
       console.log("✅ WebSocket connected");

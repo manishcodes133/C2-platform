@@ -13,17 +13,27 @@ from app.services.asset_service import (
     get_asset_count,
 )
 from app.services.decodio_config_service import sync_decodio_config_from_asset
+# from app.core.asset_appearance import AssetAppearance, read_appearances, save_appearance
+import asyncio
+from fastapi import HTTPException
 import app.modules.pids.runtime as pids_runtime
 
 router = APIRouter(prefix="/assets", tags=["assets"])
 
 
+# def _to_asset_read(row, appearance=None):
 def _to_asset_read(row):
+	# if appearance is None:
+	# 	appearance = read_appearances().get(str(row.id), {})
 	return AssetRead(
+		# marker_color=(appearance or {}).get('color'),
+		# marker_icon=(appearance or {}).get('icon'),
 		id=row.id,
 		name=row.name,
 		type=row.type,
 		status=row.status,
+        icon=getattr(row, "icon", None),
+        color=getattr(row, "color", None),
 		latitude=float(row.latitude) if row.latitude is not None else None,
 		longitude=float(row.longitude) if row.longitude is not None else None,
 		height_m=row.height_m,
@@ -35,6 +45,7 @@ def _to_asset_read(row):
 		ip_address=getattr(row, "ip_address", None),
 		port=getattr(row, "port", None),
 		operator_id=getattr(row, "operator_id", None),
+		device_code=getattr(row, "device_code", None),
 		df_radius_m=getattr(row, "df_radius_m", None),
 		tcp_port=getattr(row, "tcp_port", None),
 		circle_range_km=getattr(row, "circle_range_km", None),
@@ -119,6 +130,8 @@ async def list_all(
     _claims: dict = Depends(require_permission("assets", "read")),
 ):
     rows = await list_assets(db, exclude_unselected_cameras=exclude_unselected_cameras)
+    # appearances = await asyncio.to_thread(read_appearances)
+    # return [_to_asset_read(row, appearances.get(str(row.id), {})) for row in rows]
     return [_to_asset_read(row) for row in rows]
 
 

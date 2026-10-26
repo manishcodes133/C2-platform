@@ -1,6 +1,11 @@
 export type SavedMapView = {
   center: [number, number];
   zoom: number;
+  baseMapId?: string;
+  showAssets?: boolean;
+  showRangeOverlays?: boolean;
+  showTriangulationOverlay?: boolean;
+  showNodeLabels?: boolean;
 };
 
 export type DrawShapeType = "polygon" | "polyline" | "circle";
@@ -36,6 +41,7 @@ export type BaseMapOption = {
 };
 
 export const DELHI_CENTER: [number, number] = [28.7041, 77.1025];
+export const DEFAULT_ASSET_COLOR = "#00c8df";
 export const MAP_SAVED_VIEW_KEY = "ui.operator.map.savedView";
 export const DRAW_SHAPES_STORAGE_KEY = "ui.operator.map.drawShapes.v1";
 export const MAP_NODE_LABELS_VISIBLE_KEY = "ui.operator.map.nodeLabelsVisible";
@@ -67,6 +73,8 @@ export const ASSET_TYPE_SETTINGS: Record<string, AssetTypeSettings> = {
   DIRECTION_FINDER: { label: "Direction Finder", symbol: "DF", shape: "shield", markerColor: "#2563eb", markerSize: 34 },
   JAMMER: { label: "Jammer", symbol: "J", shape: "circle", markerColor: "#ca8a04", markerSize: 32 },
   CAMERA: { label: "Camera", symbol: "CA", shape: "circle", markerColor: "#4E5D4A", markerSize: 32 },
+  ELECTRIC_FENCE: { label: "Electric Fence", symbol: "EF", shape: "circle", markerColor: "#10b981", markerSize: 32 },
+  FENCE: { label: "Electric Fence", symbol: "EF", shape: "circle", markerColor: "#10b981", markerSize: 32 },
   // Vehicle types
   VEHICLE_ARMORED: { label: "Armored", symbol: "AR", shape: "square", markerColor: "#22C55E", markerSize: 30 },
   VEHICLE_PATROL:  { label: "Patrol",  symbol: "PT", shape: "circle", markerColor: "#22C55E", markerSize: 28 },
@@ -84,6 +92,8 @@ export const ASSET_TYPE_ORDER = [
   "DIRECTION_FINDER",
   "JAMMER",
   "CAMERA",
+  "ELECTRIC_FENCE",
+  "FENCE",
   "VEHICLE_ARMORED",
   "VEHICLE_PATROL",
   "VEHICLE_TRUCK",
@@ -152,7 +162,7 @@ export const BASE_MAP_OPTIONS: BaseMapOption[] = [
   {
     id: "osm",
     label: "OpenStreetMap",
-    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     attribution: "&copy; OpenStreetMap contributors",
     subdomains: ["a", "b", "c"],
     maxZoom: 19,
@@ -196,13 +206,11 @@ export const BASE_MAP_OPTIONS: BaseMapOption[] = [
     requiresQuadKey: true,
   },
   {
-    id: "carto",
-    label: "Carto Positron",
-    url: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
-    darkUrl: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-    attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
-    subdomains: ["a", "b", "c", "d"],
-    maxZoom: 20,
+    id: 'arcgis-imagery',
+    label: 'Esri ArcGIS World Imagery',
+    url: 'https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Powered by Esri | Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+    maxZoom: 19,
   },
   {
     id: "offline-local",

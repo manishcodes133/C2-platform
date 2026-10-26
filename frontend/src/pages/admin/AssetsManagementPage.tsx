@@ -1,6 +1,7 @@
 import { SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import AppLayout from "../../components/layout/AppLayout";
 import PageContainer from "../../components/layout/PageContainer";
+// import AssetAppearanceCells from './AssetsManagement/AssetAppearanceCells';
 import { useTheme } from "../../context/ThemeContext";
 import {
   type AssetRecord,
@@ -48,6 +49,7 @@ import VMSConfigurationsSection from "./vms/VMSConfigurationsSection";
 import CamerasManagementPage from "../../modules/cameras/pages/CamerasManagementPage";
 import AccessControlManagementPage from "../../modules/access-control/pages/AccessControlManagementPage";
 import LocationPicker from "../../components/layout/LocationPicker";
+import ApuConfigAdmin from "./AssetsManagement/ApuConfigAdmin";
 import AssetTable from "./AssetsManagement/AssetTable";
 import AddAsset from "./AssetsManagement/AddAsset";
 import EditAsset from "./AssetsManagement/EditAsset";
@@ -149,6 +151,32 @@ export default function AssetsManagementPage() {
   const [assetType, setAssetType] = useState<AssetTypeOption>("RADAR");
 
   const [name, setName] = useState("");
+
+  const [icon, setIcon] = useState("");
+  const [editingIcon, setEditingIcon] = useState("");
+  const [color, setColor] = useState("");
+  const [editingColor, setEditingColor] = useState("");
+
+
+  // APU Configuration fields — ADD form
+  const [apuConnectionMode, setApuConnectionMode] = useState("");
+  const [apuComPort, setApuComPort] = useState("");
+  const [apuBaudRate, setApuBaudRate] = useState("");
+  const [apuComAddress, setApuComAddress] = useState("");
+  const [apuIpAddress, setApuIpAddress] = useState("");
+  const [apuPort, setApuPort] = useState("");
+  const [apuStatus, setApuStatus] = useState("ACTIVE");
+
+  // APU Configuration fields — EDIT form
+  const [editingApuConnectionMode, setEditingApuConnectionMode] = useState("");
+  const [editingApuComPort, setEditingApuComPort] = useState("");
+  const [editingApuBaudRate, setEditingApuBaudRate] = useState("");
+  const [editingApuComAddress, setEditingApuComAddress] = useState("");
+  const [editingApuIpAddress, setEditingApuIpAddress] = useState("");
+  const [editingApuPort, setEditingApuPort] = useState("");
+  const [editingApuStatus, setEditingApuStatus] = useState("ACTIVE");
+
+
 
   const {
     assets,
@@ -923,6 +951,8 @@ export default function AssetsManagementPage() {
 
   const clearCreateForm = () => {
     setName("");
+    setIcon("");
+    setColor("");
     setLatitude("");
     setLongitude("");
     setC2Status("ACTIVE");
@@ -1011,14 +1041,19 @@ export default function AssetsManagementPage() {
     setError(null);
   };
 
-  const handleCreateAsset = async () => {
-    /* ============================================================
-     FIELD-LEVEL VALIDATION
-     ============================================================ */
+  const isApuSelected =
+    String(assetType ?? "").trim().toLowerCase() === "apu" ||
+    String(assetType ?? "").trim().toLowerCase() === "apu configuration";
 
+  const handleCreateAsset = async () => {
     const errors: Record<string, string> = {};
 
-    const required = (field: string, value: unknown, message: string) => {
+    // Validate required text fields.
+    const required = (
+      field: string,
+      value: unknown,
+      message: string
+    ) => {
       if (
         value === null ||
         value === undefined ||
@@ -1028,7 +1063,12 @@ export default function AssetsManagementPage() {
       }
     };
 
-    const requiredNumber = (field: string, value: unknown, message: string) => {
+    // Validate required numeric fields.
+    const requiredNumber = (
+      field: string,
+      value: unknown,
+      message: string
+    ) => {
       if (
         value === null ||
         value === undefined ||
@@ -1038,1698 +1078,1772 @@ export default function AssetsManagementPage() {
         return;
       }
 
-      const parsed = Number(value);
-
-      if (!Number.isFinite(parsed)) {
+      if (!Number.isFinite(Number(value))) {
         errors[field] = message;
       }
     };
 
-    /* ============================================================
-     COMMON FIELDS
-     ============================================================ */
-
-    required("name", name, "Name is required.");
-
-    requiredNumber("latitude", latitude, "Latitude is required.");
-
-    requiredNumber("longitude", longitude, "Longitude is required.");
-
-    if (latitude !== null && latitude !== undefined && String(latitude).trim() !== "") {
-      const parsedLat = Number(latitude);
-      if (Number.isFinite(parsedLat) && (parsedLat < -90 || parsedLat > 90)) {
-        errors.latitude = "Latitude must be between -90 and 90.";
-      }
-    }
-
-    if (longitude !== null && longitude !== undefined && String(longitude).trim() !== "") {
-      const parsedLng = Number(longitude);
-      if (Number.isFinite(parsedLng) && (parsedLng < -180 || parsedLng > 180)) {
-        errors.longitude = "Longitude must be between -180 and 180.";
-      }
-    }
-
-    /*
-     * Circle Range is required unless:
-     * - PIDS
-     * - Signal Analyzer
-     * - Electric Fence
-     */
-    if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected) {
-      requiredNumber("rangeM", rangeM, "Circle Range (km) is required.");
-
-      if (rangeM !== null && rangeM !== undefined && String(rangeM).trim() !== "") {
-        const parsedRange = Number(rangeM);
-        if (Number.isFinite(parsedRange) && parsedRange <= 0) {
-          errors.rangeM = "Circle Range must be greater than 0.";
-        }
-      }
-    }
-
-    /* ============================================================
-     DIRECTION FINDER
-     ============================================================ */
-
-    if (isDirectionFinderSelected) {
-      required(
-        "dfNetworkNodeId",
-        dfNetworkNodeId,
-        "Network Node ID is required.",
-      );
-
-      required("dfIpv4", dfIpv4, "IP Address is required.");
-
-      required("dfPort", dfPort, "Port is required.");
-
-      if (dfPort !== null && dfPort !== undefined && String(dfPort).trim() !== "") {
-        const parsedPort = Number(dfPort);
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          errors.dfPort = "Port must be a valid integer between 1 and 65535.";
-        }
+    // Validate ports.
+    const validatePort = (
+      field: string,
+      value: unknown,
+      min = 1,
+      max = 65535
+    ) => {
+      if (
+        value === null ||
+        value === undefined ||
+        String(value).trim() === ""
+      ) {
+        return;
       }
 
-      requiredNumber("dfRfMinMhz", dfRfMinMhz, "RF Min MHz is required.");
-
-      requiredNumber("dfRfMaxMhz", dfRfMaxMhz, "RF Max MHz is required.");
-    }
-
-    /* ============================================================
-     JAMMER
-     ============================================================ */
-
-    if (isJammerSelected) {
-      required(
-        "jammerManufacturer",
-        jammerManufacturer,
-        "Manufacturer is required.",
-      );
-
-      required(
-        "jammerModelNumber",
-        jammerModelNumber,
-        "Model Number is required.",
-      );
-
-      required(
-        "jammerSerialNumber",
-        jammerSerialNumber,
-        "Serial Number is required.",
-      );
-
-      required("jammerSubtype", jammerSubtype, "Jammer Subtype is required.");
-
-      required(
-        "jammerMissionDomain",
-        jammerMissionDomain,
-        "Mission Domain is required.",
-      );
-
-      required(
-        "jammerPlatformType",
-        jammerPlatformType,
-        "Platform Type is required.",
-      );
-
-      required("jammerIpAddress", jammerIpAddress, "IP Address is required.");
-
-      required("jammerPort", jammerPort, "Port is required.");
-
-      if (jammerPort !== null && jammerPort !== undefined && String(jammerPort).trim() !== "") {
-        const parsedPort = Number(jammerPort);
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          errors.jammerPort = "Port must be a valid integer between 1 and 65535.";
-        }
-      }
-
-      requiredNumber(
-        "jammerRfMinMhz",
-        jammerRfMinMhz,
-        "RF Min MHz is required.",
-      );
-
-      requiredNumber(
-        "jammerRfMaxMhz",
-        jammerRfMaxMhz,
-        "RF Max MHz is required.",
-      );
-
-      required(
-        "jammerSecurityClassification",
-        jammerSecurityClassification,
-        "Security Classification is required.",
-      );
-    }
-
-    /* ============================================================
-     ELECTRIC FENCE
-     ============================================================ */
-
-    if (isElectricFenceSelected) {
-      required(
-        "electricFenceIpAddress",
-        electricFenceIpAddress,
-        "IP Address is required.",
-      );
-
-      required(
-        "electricFencePort",
-        electricFencePort,
-        "Port is required.");
-
-      required(
-        "electricFenceFirmware",
-        electricFenceFirmware,
-        "Please select a Firmware version.",
-      );
-
-      if (electricFencePort !== null && electricFencePort !== undefined && String(electricFencePort).trim() !== "") {
-        const parsedPort = Number(electricFencePort);
-
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          errors.electricFencePort = "Port must be a valid integer between 1 and 65535.";
-        }
-      }
-    }
-
-    /* ============================================================
-     RADAR / C2
-     ============================================================ */
-
-    if (isC2Selected || isRadarSelected) {
-      requiredNumber("heightM", heightM, "Height is required.");
-
-      requiredNumber("bearingDeg", bearingDeg, "Bearing is required.");
-
-      requiredNumber("fovDeg", fovDeg, "FOV is required.");
-
-      if (heightM !== null && heightM !== undefined && String(heightM).trim() !== "") {
-        const parsedHeight = Number(heightM);
-        if (Number.isFinite(parsedHeight) && parsedHeight < 0) {
-          errors.heightM = "Height must be greater than or equal to 0.";
-        }
-      }
-
-      if (bearingDeg !== null && bearingDeg !== undefined && String(bearingDeg).trim() !== "") {
-        const parsedBearing = Number(bearingDeg);
-        if (Number.isFinite(parsedBearing) && (parsedBearing < 0 || parsedBearing >= 360)) {
-          errors.bearingDeg = "Bearing must be between 0 and 360 (not including 360).";
-        }
-      }
-
-      if (fovDeg !== null && fovDeg !== undefined && String(fovDeg).trim() !== "") {
-        const parsedFov = Number(fovDeg);
-        if (Number.isFinite(parsedFov) && (parsedFov <= 0 || parsedFov > 360)) {
-          errors.fovDeg = "FOV must be between 0 (not including 0) and 360.";
-        }
-      }
-    }
-
-    if (isRadarSelected) {
-      required("radarIpAddress", radarIpAddress, "IP Address is required.");
-      if (radarIpAddress && radarIpAddress.trim()) {
-        const ipRegex = /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$|^([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}$|^localhost$/;
-        if (!ipRegex.test(radarIpAddress.trim())) {
-          errors.radarIpAddress = "Please enter a valid IP address (e.g. 192.168.1.50).";
-        }
-      }
-      required("radarTcpPort", radarTcpPort, "TCP Port is required.");
-
-      if (radarTcpPort !== null && radarTcpPort !== undefined && String(radarTcpPort).trim() !== "") {
-        const parsedPort = Number(radarTcpPort);
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          errors.radarTcpPort = "TCP Port must be an integer between 1 and 65535.";
-        }
-      }
-    }
-
-    /* ============================================================
-     SIGNAL ANALYZER
-     ============================================================ */
-
-    if (isSignalAnalyzerSelected) {
-      required("ipAddress", ipAddress, "IP Address is required.");
-
-      required("port", port, "Port is required.");
-
-      if (port !== null && port !== undefined && String(port).trim() !== "") {
-        const parsedPort = Number(port);
-
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          errors.port = "Port must be a valid integer between 1 and 65535.";
-        }
-      }
-    }
-
-    /* ============================================================
-     PIDS
-     ============================================================ */
-
-    if (isPidsSelected) {
-      required("pidsIpAddress", pidsIpAddress, "IP Address is required.");
-
-      required("pidsPort", pidsPort, "Port is required.");
-
-      if (pidsPort !== null && pidsPort !== undefined && String(pidsPort).trim() !== "") {
-        const parsedPort = Number(pidsPort);
-        if (!Number.isFinite(parsedPort) || parsedPort < 850 || parsedPort > 859 || !Number.isInteger(parsedPort)) {
-          errors.pidsPort = "Port must be a valid integer between 850 and 859.";
-        }
-      }
-
-      required("pidsUnitId", pidsUnitId, "Unit ID is required.");
+      const portNumber = Number(value);
 
       if (
-        pidsUnitId !== null &&
-        pidsUnitId !== undefined &&
-        String(pidsUnitId).trim() !== ""
+        !Number.isInteger(portNumber) ||
+        portNumber < min ||
+        portNumber > max
       ) {
-        const unitId = Number(pidsUnitId);
-
-        if (!Number.isInteger(unitId) || unitId < 1 || unitId > 10) {
-          errors.pidsUnitId = "Unit ID must be between 1 and 10.";
-        }
+        errors[field] = `Port must be an integer between ${min} and ${max}.`;
       }
-
-      // if (!pidsExcelFile) {
-      //   errors.pidsExcelFile = "Map Configuration (Excel) is required.";
-      // }
-    }
-
-    /* ============================================================
-     VEHICLE
-     ============================================================ */
-
-    if (isVehicleSelected) {
-      required("vehicleNumber", vehicleNumber, "Vehicle Number is required.");
-    }
-
-    /* ============================================================
-     APPLY FIELD ERRORS
-     ============================================================ */
-
-    setFieldErrors(errors);
-
-    /*
-     * Stop submission if ANY required field is missing.
-     */
-    if (Object.keys(errors).length > 0) {
-      setError("Please fill all required fields.");
-      return;
-    }
-
-    /* ============================================================
-     CREATE ASSET
-     ============================================================ */
+    };
 
     try {
-      setCreating(true);
+      console.log("CREATE HANDLER STARTED", { assetType });
+
       setError(null);
       setSuccess(null);
 
-      const commonFields = { name, latitude, longitude, rangeM };
-      const assetSpecificPayload = {
-        // Vehicle fields
-        vehicleNumber,
-        vehicleSubType,
-        vehicleManufacturer,
-        vehicleModel,
-        vehicleFuelType,
-        vehicleCrew,
-        vehicleMaxSpeed,
-        vehicleImei,
-        vehicleSim,
-        // C2/Radar fields
-        c2Status,
-        heightM,
-        bearingDeg,
-        fovDeg,
-        radarIpAddress,
-        radarTcpPort,
-        // Direction Finder fields
-        dfManufacturer,
-        dfNetworkNodeId,
-        dfIpv4,
-        dfPort,
-        dfModelNumber,
-        dfSerialNumber,
-        dfPlatformClass,
-        dfMobilityClass,
-        dfMissionDomain,
-        dfAntennaArrayType,
-        dfRfMinMhz,
-        dfRfMaxMhz,
-        dfSecurityClassification,
-        // Jammer fields
-        jammerManufacturer,
-        jammerModelNumber,
-        jammerSerialNumber,
-        jammerSubtype,
-        jammerMissionDomain,
-        jammerPlatformType,
-        jammerIpAddress,
-        jammerPort,
-        jammerRfMinMhz,
-        jammerRfMaxMhz,
-        jammerSecurityClassification,
-        // Electric Fence fields
-        electricFenceIpAddress,
-        electricFencePort,
-        electricFenceFirmware,
-        // Signal Analyzer fields
-        signalSource,
-        frequency,
-        ipAddress,
-        port,
-        signalAnalyzerStatus,
-        operatorId,
-        // PIDS fields
-        pidsIpAddress,
-        pidsPort,
-        pidsUnitId,
-        pidsExcelFile,
-        // Sand Box fields
-        // sandBoxIpAddress,
-        // sandBoxPort,
-        // sandBoxChannelCount,
-        // // Light fields
-        // lightSandboxId,
-        sandBoxSiteId,
-        sandBoxGatewayId,
-        sandBoxChannelCount,
-        // Light fields
-        lightId,
-        lightSandboxId,
-      };
+      // ============================================================
+      // COMMON FIELDS
+      // ============================================================
 
-      if (isVehicleSelected) {
+      required("name", name, "Name is required.");
+      requiredNumber("latitude", latitude, "Latitude is required.");
+      requiredNumber("longitude", longitude, "Longitude is required.");
+
+      if (String(latitude).trim() !== "" && Number.isFinite(Number(latitude))) {
+        const lat = Number(latitude);
+
+        if (lat < -90 || lat > 90) {
+          errors.latitude = "Latitude must be between -90 and 90.";
+        }
+      }
+
+      if (String(longitude).trim() !== "" && Number.isFinite(Number(longitude))) {
+        const lng = Number(longitude);
+
+        if (lng < -180 || lng > 180) {
+          errors.longitude = "Longitude must be between -180 and 180.";
+        }
+      }
+
+      // Circle range is not required for these asset types.
+      const rangeNotRequired =
+        isPidsSelected ||
+        isSignalAnalyzerSelected ||
+        isElectricFenceSelected ||
+        isVehicleSelected ||
+        isSandBoxSelected ||
+        isLightSelected;
+
+      if (!rangeNotRequired) {
+        requiredNumber(
+          "rangeM",
+          rangeM,
+          "Circle Range (km) is required."
+        );
+
+        if (
+          String(rangeM).trim() !== "" &&
+          Number.isFinite(Number(rangeM)) &&
+          Number(rangeM) <= 0
+        ) {
+          errors.rangeM = "Circle Range must be greater than 0.";
+        }
+      }
+
+      // ============================================================
+      // DIRECTION FINDER
+      // ============================================================
+
+      if (isDirectionFinderSelected) {
+        required("dfNetworkNodeId", dfNetworkNodeId, "Network Node ID is required.");
+        required("dfIpv4", dfIpv4, "IP Address is required.");
+        required("dfPort", dfPort, "Port is required.");
+
+        validatePort("dfPort", dfPort);
+
+        requiredNumber("dfRfMinMhz", dfRfMinMhz, "RF Min MHz is required.");
+        requiredNumber("dfRfMaxMhz", dfRfMaxMhz, "RF Max MHz is required.");
+
+        if (
+          String(dfRfMinMhz).trim() !== "" &&
+          String(dfRfMaxMhz).trim() !== "" &&
+          Number.isFinite(Number(dfRfMinMhz)) &&
+          Number.isFinite(Number(dfRfMaxMhz)) &&
+          Number(dfRfMinMhz) > Number(dfRfMaxMhz)
+        ) {
+          errors.dfRfMaxMhz = "RF Max MHz must be greater than or equal to RF Min MHz.";
+        }
+      }
+
+      // ============================================================
+      // JAMMER
+      // ============================================================
+
+      if (isJammerSelected) {
+        required("jammerManufacturer", jammerManufacturer, "Manufacturer is required.");
+        required("jammerModelNumber", jammerModelNumber, "Model Number is required.");
+        required("jammerSerialNumber", jammerSerialNumber, "Serial Number is required.");
+        required("jammerSubtype", jammerSubtype, "Jammer Subtype is required.");
+        required("jammerMissionDomain", jammerMissionDomain, "Mission Domain is required.");
+        required("jammerPlatformType", jammerPlatformType, "Platform Type is required.");
+        required("jammerIpAddress", jammerIpAddress, "IP Address is required.");
+        required("jammerPort", jammerPort, "Port is required.");
+        requiredNumber("jammerRfMinMhz", jammerRfMinMhz, "RF Min MHz is required.");
+        requiredNumber("jammerRfMaxMhz", jammerRfMaxMhz, "RF Max MHz is required.");
+        required(
+          "jammerSecurityClassification",
+          jammerSecurityClassification,
+          "Security Classification is required."
+        );
+
+        validatePort("jammerPort", jammerPort);
+
+        if (
+          String(jammerRfMinMhz).trim() !== "" &&
+          String(jammerRfMaxMhz).trim() !== "" &&
+          Number.isFinite(Number(jammerRfMinMhz)) &&
+          Number.isFinite(Number(jammerRfMaxMhz)) &&
+          Number(jammerRfMinMhz) > Number(jammerRfMaxMhz)
+        ) {
+          errors.jammerRfMaxMhz = "RF Max MHz must be greater than or equal to RF Min MHz.";
+        }
+      }
+
+      // ============================================================
+      // ELECTRIC FENCE
+      // ============================================================
+
+      if (isElectricFenceSelected) {
+        required("electricFenceIpAddress", electricFenceIpAddress, "IP Address is required.");
+        required("electricFencePort", electricFencePort, "Port is required.");
+        required(
+          "electricFenceFirmware",
+          electricFenceFirmware,
+          "Please select a Firmware version."
+        );
+
+        validatePort("electricFencePort", electricFencePort);
+      }
+
+      // ============================================================
+      // SIGNAL ANALYZER
+      // ============================================================
+
+      if (isSignalAnalyzerSelected) {
+        required("ipAddress", ipAddress, "IP Address is required.");
+        required("port", port, "Port is required.");
+
+        validatePort("port", port);
+      }
+
+      // ============================================================
+      // PIDS
+      // ============================================================
+
+      if (isElectricFenceSelected) {
+        required(
+          "electricFenceIpAddress",
+          electricFenceIpAddress,
+          "IP Address is required.",
+        );
+
+        required(
+          "electricFencePort",
+          electricFencePort,
+          "Port is required.");
+
+        required(
+          "electricFenceFirmware",
+          electricFenceFirmware,
+          "Please select a Firmware version.",
+        );
+
+        if (electricFencePort !== null && electricFencePort !== undefined && String(electricFencePort).trim() !== "") {
+          const parsedPort = Number(electricFencePort);
+
+          if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+            errors.electricFencePort = "Port must be a valid integer between 1 and 65535.";
+          }
+        }
+      }
+
+      // ============================================================
+      // RADAR / C2 NODE
+      // ============================================================
+
+      if (isC2Selected || isRadarSelected) {
+        requiredNumber("heightM", heightM, "Height is required.");
+        requiredNumber("bearingDeg", bearingDeg, "Bearing is required.");
+        requiredNumber("fovDeg", fovDeg, "FOV is required.");
+
+        if (
+          String(heightM).trim() !== "" &&
+          Number.isFinite(Number(heightM)) &&
+          Number(heightM) < 0
+        ) {
+          errors.heightM = "Height must be greater than or equal to 0.";
+        }
+
+        if (
+          String(bearingDeg).trim() !== "" &&
+          Number.isFinite(Number(bearingDeg)) &&
+          (Number(bearingDeg) < 0 || Number(bearingDeg) >= 360)
+        ) {
+          errors.bearingDeg = "Bearing must be between 0 and 360 (excluding 360).";
+        }
+
+        if (fovDeg !== null && fovDeg !== undefined && String(fovDeg).trim() !== "") {
+          const parsedFov = Number(fovDeg);
+          if (Number.isFinite(parsedFov) && (parsedFov <= 0 || parsedFov > 360)) {
+            errors.fovDeg = "FOV must be between 0 (not including 0) and 360.";
+          }
+        }
+      }
+
+      if (isRadarSelected) {
+        required("radarIpAddress", radarIpAddress, "IP Address is required.");
+        if (radarIpAddress && radarIpAddress.trim()) {
+          const ipRegex = /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$|^([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}$|^localhost$/;
+          if (!ipRegex.test(radarIpAddress.trim())) {
+            errors.radarIpAddress = "Please enter a valid IP address (e.g. 192.168.1.50).";
+          }
+        }
+        required("radarTcpPort", radarTcpPort, "TCP Port is required.");
+
+        if (radarTcpPort !== null && radarTcpPort !== undefined && String(radarTcpPort).trim() !== "") {
+          const parsedPort = Number(radarTcpPort);
+          if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+            errors.radarTcpPort = "TCP Port must be an integer between 1 and 65535.";
+          }
+        }
+      }
+
+      /* ============================================================
+       SIGNAL ANALYZER
+       ============================================================ */
+
+      if (isSandBoxSelected) {
+        required("sandBoxSiteId", sandBoxSiteId, "Site ID is required.");
+        required("sandBoxGatewayId", sandBoxGatewayId, "Gateway ID is required.");
+
+        requiredNumber(
+          "sandBoxChannelCount",
+          sandBoxChannelCount,
+          "Channel Count is required."
+        );
+
+        if (
+          String(sandBoxChannelCount).trim() !== "" &&
+          Number.isFinite(Number(sandBoxChannelCount)) &&
+          (!Number.isInteger(Number(sandBoxChannelCount)) ||
+            Number(sandBoxChannelCount) < 1)
+        ) {
+          errors.sandBoxChannelCount = "Channel Count must be a positive integer.";
+        }
+      }
+
+      // ============================================================
+      // LIGHT
+      // ============================================================
+
+      if (isLightSelected) {
+        required("lightId", lightId, "Light ID is required.");
+        required("lightSandboxId", lightSandboxId, "Please select a Sandbox.");
+      }
+
+      // ============================================================
+      // APU — CONNECTION DETAILS ARE OPTIONAL
+      // ============================================================
+
+      if (isApuSelected) {
+        if (apuConnectionMode === "SERIAL") {
+          // Baud rate and COM address are optional.
+          if (
+            String(apuBaudRate).trim() !== "" &&
+            ![
+              "1200",
+              "2400",
+              "4800",
+              "9600",
+              "19200",
+              "38400",
+              "57600",
+              "115200",
+            ].includes(String(apuBaudRate))
+          ) {
+            errors.apuBaudRate = "Select a valid baud rate.";
+          }
+        } else if (apuConnectionMode === "TCP") {
+          // IP address and port are optional.
+          validatePort("apuPort", apuPort);
+        } else if (
+          apuConnectionMode !== "" &&
+          apuConnectionMode !== undefined
+        ) {
+          errors.apuConnectionMode = "Select a valid connection mode.";
+        }
+      }
+
+      // ============================================================
+      // APPLY VALIDATION ERRORS
+      // ============================================================
+
+      setFieldErrors(errors);
+
+      if (Object.keys(errors).length > 0) {
+        console.warn("Asset validation failed:", errors);
+        setError("Please correct the highlighted fields and try again.");
+        return;
+      }
+
+      /* ============================================================
+       CREATE ASSET
+       ============================================================ */
+
+      try {
+        setCreating(true);
+        setError(null);
+        setSuccess(null);
+
+        const commonFields = { name, latitude, longitude, rangeM };
+        const assetSpecificPayload = {
+          // Vehicle fields
+          vehicleNumber,
+          vehicleSubType,
+          vehicleManufacturer,
+          vehicleModel,
+          vehicleFuelType,
+          vehicleCrew,
+          vehicleMaxSpeed,
+          vehicleImei,
+          vehicleSim,
+          // C2/Radar fields
+          c2Status,
+          heightM,
+          bearingDeg,
+          fovDeg,
+          radarIpAddress,
+          radarTcpPort,
+          // Direction Finder fields
+          dfManufacturer,
+          dfNetworkNodeId,
+          dfIpv4,
+          dfPort,
+          dfModelNumber,
+          dfSerialNumber,
+          dfPlatformClass,
+          dfMobilityClass,
+          dfMissionDomain,
+          dfAntennaArrayType,
+          dfRfMinMhz,
+          dfRfMaxMhz,
+          dfSecurityClassification,
+          // Jammer fields
+          jammerManufacturer,
+          jammerModelNumber,
+          jammerSerialNumber,
+          jammerSubtype,
+          jammerMissionDomain,
+          jammerPlatformType,
+          jammerIpAddress,
+          jammerPort,
+          jammerRfMinMhz,
+          jammerRfMaxMhz,
+          jammerSecurityClassification,
+          // Electric Fence fields
+          electricFenceIpAddress,
+          electricFencePort,
+          electricFenceFirmware,
+          // Signal Analyzer fields
+          signalSource,
+          frequency,
+          ipAddress,
+          port,
+          signalAnalyzerStatus,
+          operatorId,
+          // PIDS fields
+          pidsIpAddress,
+          pidsPort,
+          pidsUnitId,
+          pidsExcelFile,
+          // Sand Box fields
+          // sandBoxIpAddress,
+          // sandBoxPort,
+          // sandBoxChannelCount,
+          // // Light fields
+          // lightSandboxId,
+          sandBoxSiteId,
+          sandBoxGatewayId,
+          sandBoxChannelCount,
+          // Light fields
+          lightId,
+          lightSandboxId,
+        };
+
+        if (isVehicleSelected) {
+          await executeCreateAsset(assetType, commonFields, assetSpecificPayload);
+
+          toast.success("Vehicle added successfully.");
+
+          clearCreateForm();
+
+          setFieldErrors({});
+
+          setIsAddModalOpen(false);
+
+          await loadAssets();
+
+          return;
+        }
+
         await executeCreateAsset(assetType, commonFields, assetSpecificPayload);
 
-        toast.success("Vehicle added successfully.");
+        console.log("Asset created successfully:", assetType);
+
+        if (isVehicleSelected) {
+          toast.success("Vehicle added successfully.");
+        } else {
+          toast.custom(
+            (t) => (
+              <GameToast
+                t={t}
+                type="save"
+                title="ASSET SAVED"
+                message="Asset added successfully"
+              />
+            ),
+            { duration: 3500 }
+          );
+        }
 
         clearCreateForm();
-
         setFieldErrors({});
-
         setIsAddModalOpen(false);
 
         await loadAssets();
+      } catch (err: any) {
+        console.error("Failed to create asset:", err);
 
-        return;
+        const detail = err?.response?.data?.detail;
+
+        const message =
+          typeof detail === "string"
+            ? detail
+            : Array.isArray(detail)
+              ? detail.map((item: any) => item?.msg ?? String(item)).join(", ")
+              : err?.response?.data?.message ||
+              err?.message ||
+              "Failed to add asset. Check the console for details.";
+
+        setError(message);
+        toast.error(message);
+      } finally {
+        setCreating(false);
       }
-
-      await executeCreateAsset(assetType, commonFields, assetSpecificPayload);
-
-      toast.custom(
-        (t) => (
-          <GameToast
-            t={t}
-            type="save"
-            title="ASSET SAVED"
-            message="Asset added successfully"
-          />
-        ),
-        {
-          duration: 3500,
-        },
-      );
-
-      clearCreateForm();
-
-      setFieldErrors({});
-
-      setIsAddModalOpen(false);
-
-      await loadAssets();
-    } catch (err: any) {
-      const detail = err?.response?.data?.detail;
-
-      setError(
-        typeof detail === "string"
-          ? detail
-          : err?.message || "Failed to add asset.",
-      );
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [editFieldErrors, setEditFieldErrors] = useState<
-    Record<string, string>
-  >({});
-  const [editError, setEditError] = useState<string | null>(null);
-
-  const clearFieldError = (field: string) => {
-    setFieldErrors((prev) => {
-      if (!prev[field]) return prev;
-
-      const next = { ...prev };
-      delete next[field];
-      return next;
-    });
-  };
-
-  const setFieldValueWithErrorClear =
-    <T,>(field: string, setter: React.Dispatch<React.SetStateAction<T>>) =>
-      (value: T) => {
-        setter(value);
-        clearFieldError(field);
-      };
-
-  const startEdit = (asset: AssetRecord) => {
-    const directionFinderProfile = directionFinderProfileByAssetId[asset.id];
-    if (assetType === "SIGNAL_ANALYZER") {
-      setSignalSource((asset as any).signal_source ?? "");
-      setFrequency((asset as any).frequency ?? 0);
-      setIpAddress((asset as any).ip_address ?? "");
-      setPort(
-        (asset as any).port !== undefined && (asset as any).port !== null
-          ? String((asset as any).port)
-          : "",
-      );
-      setSignalAnalyzerStatus(asset.status ?? "ACTIVE");
-      setOperatorId(
-        (asset as any).operator_id !== undefined &&
-          (asset as any).operator_id !== null
-          ? String((asset as any).operator_id)
-          : "",
-      );
-    }
-
-    const jammerProfile = jammerProfileByAssetId[asset.id];
-
-    const vehicleProfile = vehicleProfileByAssetId[asset.id];
-
-    const electricFenceProfile = electricFenceProfileByAssetId[asset.id];
-
-    const sandBoxProfile = sandBoxProfileByAssetId[asset.id];
-    const lightProfile = lightProfileByAssetId[asset.id];
-
-    setEditingAssetId(asset.id);
-    setEditingName(asset.name);
-    setEditingLatitude(String(asset.latitude ?? ""));
-    setEditingLongitude(String(asset.longitude ?? ""));
-    setEditingC2Status(asset.status ?? "ACTIVE");
-    setEditingHeightM(String((asset as any).height_m ?? ""));
-    setEditingRangeM(
-      asset.circle_range_km !== null && asset.circle_range_km !== undefined
-        ? String(asset.circle_range_km)
-        : metersToKmInput((asset as any).range_m)
-    );
-    setEditingBearingDeg(String((asset as any).bearing_deg ?? ""));
-    setEditingFovDeg(String((asset as any).fov_deg ?? ""));
-    setEditingRadarIpAddress(String((asset as any).ip_address ?? ""));
-    setEditingRadarTcpPort(String((asset as any).tcp_port ?? ""));
-
-    setEditingDfManufacturer(directionFinderProfile?.manufacturer ?? "");
-    setEditingdfNetworkNodeId(directionFinderProfile?.network_node_id ?? "");
-    setEditingdfIpv4(directionFinderProfile?.primary_ipv4 ?? "");
-    setEditingdfPort(String(directionFinderProfile?.port ?? ""));
-    setEditingDfModelNumber(directionFinderProfile?.model_number ?? "");
-    setEditingDfSerialNumber(directionFinderProfile?.serial_number ?? "");
-    setEditingDfPlatformClass(directionFinderProfile?.platform_class ?? "");
-    setEditingDfMobilityClass(directionFinderProfile?.mobility_class ?? "");
-    setEditingDfMissionDomain(directionFinderProfile?.mission_domain ?? "");
-    setEditingDfAntennaArrayType(
-      directionFinderProfile?.antenna_array_type ?? "",
-    );
-
-    setEditingDfRfMinMhz(
-      directionFinderProfile?.rf_min_mhz !== undefined &&
-        directionFinderProfile?.rf_min_mhz !== null
-        ? String(directionFinderProfile.rf_min_mhz)
-        : "",
-    );
-    setEditingDfRfMaxMhz(
-      directionFinderProfile?.rf_max_mhz !== undefined &&
-        directionFinderProfile?.rf_max_mhz !== null
-        ? String(directionFinderProfile.rf_max_mhz)
-        : "",
-    );
-    setEditingDfSecurityClassification(
-      directionFinderProfile?.security_classification ?? "",
-    );
-
-    setEditingJammerManufacturer(jammerProfile?.manufacturer ?? "");
-    setEditingJammerModelNumber(jammerProfile?.model_number ?? "");
-    setEditingJammerSerialNumber(jammerProfile?.serial_number ?? "");
-    setEditingJammerSubtype(jammerProfile?.jammer_subtype ?? "");
-    setEditingJammerMissionDomain(jammerProfile?.mission_domain ?? "");
-    setEditingJammerPlatformType(jammerProfile?.platform_type ?? "");
-    setEditingJammerIpAddress(jammerProfile?.ip_address ?? "");
-    setEditingJammerPort(
-      jammerProfile?.port !== undefined && jammerProfile?.port !== null
-        ? String(jammerProfile.port)
-        : "",
-    );
-    setEditingJammerRfMinMhz(
-      jammerProfile?.rf_coverage_min_mhz !== undefined &&
-        jammerProfile?.rf_coverage_min_mhz !== null
-        ? String(jammerProfile.rf_coverage_min_mhz)
-        : "",
-    );
-    setEditingJammerRfMaxMhz(
-      jammerProfile?.rf_coverage_max_mhz !== undefined &&
-        jammerProfile?.rf_coverage_max_mhz !== null
-        ? String(jammerProfile.rf_coverage_max_mhz)
-        : "",
-    );
-    setEditingJammerSecurityClassification(
-      jammerProfile?.security_classification ?? "",
-    );
-
-    setEditingElectricFenceIpAddress(electricFenceProfile?.ip_address ?? "");
-    setEditingElectricFencePort(
-      electricFenceProfile?.port !== undefined &&
-        electricFenceProfile?.port !== null
-        ? String(electricFenceProfile.port)
-        : "",
-    );
-    // setEditingElectricFenceFirmware(
-    //   electricFenceProfile?.firmware_version ?? "new",
-    // );
-    setEditingElectricFenceFirmware(
-      electricFenceProfile?.firmware_version ?? "",
-    );
-
-    setEditVehicleNumber(vehicleProfile?.vehicle_number ?? "");
-    setEditVehicleSubType(vehicleProfile?.vehicle_sub_type ?? asset.type ?? "VEHICLE_PATROL");
-    setEditVehicleManufacturer(vehicleProfile?.manufacturer ?? "");
-    setEditVehicleModel(vehicleProfile?.model ?? "");
-    setEditVehicleFuelType(vehicleProfile?.fuel_type ?? "");
-    setEditVehicleCrew(
-      vehicleProfile?.crew_capacity !== undefined && vehicleProfile?.crew_capacity !== null
-        ? String(vehicleProfile.crew_capacity)
-        : "",
-    );
-    setEditVehicleMaxSpeed(
-      vehicleProfile?.max_speed !== undefined && vehicleProfile?.max_speed !== null
-        ? String(vehicleProfile.max_speed)
-        : "",
-    );
-    setEditVehicleImei(vehicleProfile?.imei_number ?? "");
-    setEditVehicleSim(vehicleProfile?.sim_number ?? "");
-
-    // setEditingSandBoxIpAddress(sandBoxProfile?.ip_address ?? "");
-    // setEditingSandBoxPort(
-    //   sandBoxProfile?.port !== undefined && sandBoxProfile?.port !== null
-    //     ? String(sandBoxProfile.port)
-    //     : "",
-    // );
-    setEditingSandBoxSiteId(sandBoxProfile?.site_id ?? "");
-    setEditingSandBoxGatewayId(sandBoxProfile?.gateway_id ?? "");
-
-    setEditingSandBoxChannelCount(
-      sandBoxProfile?.channel_count !== undefined && sandBoxProfile?.channel_count !== null
-        ? String(sandBoxProfile.channel_count)
-        : "",
-    );
-    // setEditingLightSandboxId(lightProfile?.sandbox_asset_id ?? "");
-    setEditingLightId(lightProfile?.light_id ?? "");
-    setEditingLightSandboxId(lightProfile?.sandbox_asset_id ?? "");
-
-    setEditingLightSandboxName(lightProfile?.sandbox_name ?? "");
-
-    if (asset.type === "PIDS_NODE") {
-      setEditingPidsIpAddress(asset.ip_address ?? "");
-      setEditingPidsPort(asset.port ? String(asset.port) : "");
-      setEditingPidsUnitId(asset.port ? String(asset.port - 849) : "");
-      setEditingPidsExcelFile(null);
-    }
-
-    setError(null);
-    setSuccess(null);
-    setEditError(null);
-    setEditFieldErrors({});
-  };
-
-  const cancelEdit = () => {
-    setEditingAssetId(null);
-    setEditingName("");
-    setEditingLatitude("");
-    setEditingLongitude("");
-    setEditingC2Status("ACTIVE");
-    setEditingHeightM("");
-    setEditingRangeM("");
-    setEditingBearingDeg("");
-    setEditingFovDeg("");
-    setEditingRadarIpAddress("");
-    setEditingRadarTcpPort("");
-
-    setEditingDfManufacturer("");
-    setEditingdfNetworkNodeId("");
-    setEditingdfIpv4("");
-    setEditingdfPort("");
-    setEditingDfModelNumber("");
-    setEditingDfSerialNumber("");
-    setEditingDfPlatformClass("");
-    setEditingDfMobilityClass("");
-    setEditingDfMissionDomain("");
-    setEditingDfAntennaArrayType("");
-    setEditingDfRfMinMhz("");
-    setEditingDfRfMaxMhz("");
-    setEditingDfSecurityClassification("");
-
-    setEditingJammerManufacturer("");
-    setEditingJammerModelNumber("");
-    setEditingJammerSerialNumber("");
-    setEditingJammerSubtype("");
-    setEditingJammerMissionDomain("");
-    setEditingJammerPlatformType("");
-    setEditingJammerIpAddress("");
-    setEditingJammerPort("");
-    setEditingJammerRfMinMhz("");
-    setEditingJammerRfMaxMhz("");
-    setEditingJammerSecurityClassification("");
-
-    setEditingElectricFenceIpAddress("");
-    setEditingElectricFencePort("");
-    setEditingElectricFenceFirmware("");
-
-    setEditingPidsIpAddress("");
-    setEditingPidsPort("");
-    setEditingPidsUnitId("");
-    setEditingPidsExcelFile(null);
-
-    setEditVehicleNumber("");
-    setEditVehicleSubType("VEHICLE_PATROL");
-    setEditVehicleManufacturer("");
-    setEditVehicleModel("");
-    setEditVehicleFuelType("");
-    setEditVehicleCrew("");
-    setEditVehicleMaxSpeed("");
-    setEditVehicleImei("");
-    setEditVehicleSim("");
-
-    // setEditingSandBoxIpAddress("");
-    setEditingSandBoxSiteId("");
-    // setEditingSandBoxPort("");
-    setEditingSandBoxGatewayId("");
-    setEditingSandBoxChannelCount("");
-    // setEditingLightSandboxId("");
-    setEditingLightId("");
-    setEditingLightSandboxId("");
-    setEditingLightSandboxName("");
-
-    setError(null);
-    setEditError(null);
-    setEditFieldErrors({});
-  };
-
-  /* =========================================================
-     EDIT FORM VALIDATION HELPERS
-     Keep these inside your component, before the return.
-  ========================================================= */
-
-
-  const clearEditFieldError = (field: string) => {
-    setEditFieldErrors((prev) => {
-      if (!prev[field]) return prev;
-
-      const next = { ...prev };
-      delete next[field];
-      return next;
-    });
-  };
-
-  const setEditValidationErrors = (
-    errors: Record<string, string>,
-  ): boolean => {
-    setEditFieldErrors(errors);
-
-    const firstError = Object.values(errors)[0];
-
-    if (firstError) {
-      setEditError(null);
-      return false;
-    }
-
-    setEditError(null);
-    return true;
-  };
-
-  /* =========================================================
-     EDIT FIELD WRAPPER
-     IMPORTANT:
-     Error is rendered BELOW the input, never behind it.
-  ========================================================= */
-
-  const EditField = ({
-    field,
-    children,
-  }: {
-    field: string;
-    children: React.ReactNode;
-  }) => {
-    return (
-      <div
-        style={{
-          minWidth: 0,
-          width: "100%",
-          display: "flex",
-          flexDirection: "column",
-        }}
-      >
-        {children}
-
-        {editFieldErrors[field] && (
-          <div
-            style={{
-              marginTop: 5,
-              paddingLeft: 2,
-              color: "#ff5c5c",
-              fontSize: 12,
-              lineHeight: "16px",
-              fontWeight: 500,
-              position: "relative",
-              zIndex: 20,
-              whiteSpace: "normal",
-              wordBreak: "break-word",
-            }}
-          >
-            {editFieldErrors[field]}
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  const handleSaveAsset = async (assetId: string) => {
-    /*
-     * ============================================================
-     * CLEAR PREVIOUS VALIDATION
-     * ============================================================
-     */
-    setEditFieldErrors({});
-    setError(null);
-    setEditError(null);
-
-    const validationErrors: Record<string, string> = {};
-
-    const required = (field: string, value: any, message: string) => {
-      const empty =
-        value === undefined || value === null || String(value).trim() === "";
-
-      if (empty) {
-        validationErrors[field] = message;
-        return false;
-      }
-
-      return true;
     };
 
-    const requiredNumber = (field: string, value: any, message: string) => {
-      const raw = String(value ?? "").trim();
-      const parsed = Number(value);
+    const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+    const [editFieldErrors, setEditFieldErrors] = useState<
+      Record<string, string>
+    >({});
+    const [editError, setEditError] = useState<string | null>(null);
 
-      if (raw === "" || !Number.isFinite(parsed)) {
-        validationErrors[field] = message;
-        return false;
-      }
+    const clearFieldError = (field: string) => {
+      setFieldErrors((prev) => {
+        if (!prev[field]) return prev;
 
-      return true;
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
     };
 
-    /*
-     * ============================================================
-     * BASIC ASSET VALIDATION
-     * ============================================================
-     */
+    const setFieldValueWithErrorClear =
+      <T,>(field: string, setter: React.Dispatch<React.SetStateAction<T>>) =>
+        (value: T) => {
+          setter(value);
+          clearFieldError(field);
+        };
 
-    required("name", editingName, "Name is required.");
-
-    /*
-     * PIDS does not require latitude/longitude according to
-     * your existing create functionality.
-     */
-    if (isPidsSelected) {
-      required(
-        "pidsIpAddress",
-        editingPidsIpAddress,
-        "IP Address is required.",
-      );
-
-      required("pidsPort", editingPidsPort, "Port is required.");
-
-      if (editingPidsPort !== null && editingPidsPort !== undefined && String(editingPidsPort).trim() !== "") {
-        const parsedPort = Number(editingPidsPort);
-        if (!Number.isFinite(parsedPort) || parsedPort < 850 || parsedPort > 859 || !Number.isInteger(parsedPort)) {
-          validationErrors.pidsPort = "Port must be a valid integer between 850 and 859.";
-        }
+    const startEdit = (asset: AssetRecord) => {
+      const directionFinderProfile = directionFinderProfileByAssetId[asset.id];
+      if (assetType === "SIGNAL_ANALYZER") {
+        setSignalSource((asset as any).signal_source ?? "");
+        setFrequency((asset as any).frequency ?? 0);
+        setIpAddress((asset as any).ip_address ?? "");
+        setPort(
+          (asset as any).port !== undefined && (asset as any).port !== null
+            ? String((asset as any).port)
+            : "",
+        );
+        setSignalAnalyzerStatus(asset.status ?? "ACTIVE");
+        setOperatorId(
+          (asset as any).operator_id !== undefined &&
+            (asset as any).operator_id !== null
+            ? String((asset as any).operator_id)
+            : "",
+        );
       }
 
-      required("pidsUnitId", editingPidsUnitId, "Unit ID is required.");
-    }
-
-    required("latitude", editingLatitude, "Latitude is required.");
-
-    required("longitude", editingLongitude, "Longitude is required.");
-
-    if (editingLatitude !== null && editingLatitude !== undefined && String(editingLatitude).trim() !== "") {
-      const parsedLat = Number(editingLatitude);
-      if (Number.isFinite(parsedLat) && (parsedLat < -90 || parsedLat > 90)) {
-        validationErrors.latitude = "Latitude must be between -90 and 90.";
-      }
-    }
-
-    if (editingLongitude !== null && editingLongitude !== undefined && String(editingLongitude).trim() !== "") {
-      const parsedLng = Number(editingLongitude);
-      if (Number.isFinite(parsedLng) && (parsedLng < -180 || parsedLng > 180)) {
-        validationErrors.longitude = "Longitude must be between -180 and 180.";
-      }
-    }
-
-    /*
-     * ============================================================
-     * CIRCLE RANGE
-     * ============================================================
-     *
-     * Same rule as create:
-     * - PIDS -> not required
-     * - Signal Analyzer -> not required
-     * - Electric Fence -> not required
-     * - Everything else -> required
-     */
-    if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected) {
-      required("rangeM", editingRangeM, "Circle Range (km) is required.");
-
-      if (editingRangeM !== null && editingRangeM !== undefined && String(editingRangeM).trim() !== "") {
-        const parsedRange = Number(editingRangeM);
-        if (Number.isFinite(parsedRange) && parsedRange <= 0) {
-          validationErrors.rangeM = "Circle Range must be greater than 0.";
-        }
-      }
-    }
-
-    /*
-     * ============================================================
-     * DIRECTION FINDER
-     * ============================================================
-     *
-     * Keeping EXACTLY the same required fields from your current
-     * handleSaveAsset.
-     */
-    if (isDirectionFinderSelected) {
-      required(
-        "dfNetworkNodeId",
-        editingdfNetworkNodeId,
-        "Network Node ID is required.",
-      );
-
-      required("dfIpv4", editingdfIpv4, "IP Address is required.");
-
-      required("dfPort", editdfPort, "Port is required.");
-
-      if (editdfPort !== null && editdfPort !== undefined && String(editdfPort).trim() !== "") {
-        const parsedPort = Number(editdfPort);
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          validationErrors.dfPort = "Port must be a valid integer between 1 and 65535.";
-        }
+      if (assetType === "APU") {
+        const isTcp = Boolean((asset as any).ip_address || (asset as any).port);
+        setEditingApuConnectionMode(isTcp ? "TCP" : "SERIAL");
+        setEditingApuComPort((asset as any).device_code ?? "");
+        setEditingApuBaudRate((asset as any).signal_source ? String((asset as any).signal_source) : "9600");
+        setEditingApuComAddress(
+          (asset as any).operator_id !== undefined && (asset as any).operator_id !== null && String((asset as any).operator_id) !== ""
+            ? String((asset as any).operator_id)
+            : "32"
+        );
+        setEditingApuIpAddress((asset as any).ip_address ?? "");
+        setEditingApuPort((asset as any).port ? String((asset as any).port) : "");
+        setEditingApuStatus(asset.status ?? "ACTIVE");
       }
 
-      requiredNumber(
-        "dfRfMinMhz",
-        editingDfRfMinMhz,
-        "RF Min MHz is required.",
+      const jammerProfile = jammerProfileByAssetId[asset.id];
+
+      const vehicleProfile = vehicleProfileByAssetId[asset.id];
+
+      const electricFenceProfile = electricFenceProfileByAssetId[asset.id];
+
+      const sandBoxProfile = sandBoxProfileByAssetId[asset.id];
+      const lightProfile = lightProfileByAssetId[asset.id];
+
+
+
+      setEditingAssetId(asset.id);
+      setEditingName(asset.name);
+      setEditingIcon((asset as any).icon ?? "");
+      setEditingColor((asset as any).color ?? "");
+      setEditingLatitude(String(asset.latitude ?? ""));
+      setEditingLongitude(String(asset.longitude ?? ""));
+      setEditingC2Status(asset.status ?? "ACTIVE");
+      setEditingHeightM(String((asset as any).height_m ?? ""));
+      setEditingRangeM(
+        asset.circle_range_km !== null && asset.circle_range_km !== undefined
+          ? String(asset.circle_range_km)
+          : metersToKmInput((asset as any).range_m)
+      );
+      setEditingBearingDeg(String((asset as any).bearing_deg ?? ""));
+      setEditingFovDeg(String((asset as any).fov_deg ?? ""));
+      setEditingRadarIpAddress(String((asset as any).ip_address ?? ""));
+      setEditingRadarTcpPort(String((asset as any).tcp_port ?? ""));
+
+      setEditingDfManufacturer(directionFinderProfile?.manufacturer ?? "");
+      setEditingdfNetworkNodeId(directionFinderProfile?.network_node_id ?? "");
+      setEditingdfIpv4(directionFinderProfile?.primary_ipv4 ?? "");
+      setEditingdfPort(String(directionFinderProfile?.port ?? ""));
+      setEditingDfModelNumber(directionFinderProfile?.model_number ?? "");
+      setEditingDfSerialNumber(directionFinderProfile?.serial_number ?? "");
+      setEditingDfPlatformClass(directionFinderProfile?.platform_class ?? "");
+      setEditingDfMobilityClass(directionFinderProfile?.mobility_class ?? "");
+      setEditingDfMissionDomain(directionFinderProfile?.mission_domain ?? "");
+      setEditingDfAntennaArrayType(
+        directionFinderProfile?.antenna_array_type ?? "",
       );
 
-      requiredNumber(
-        "dfRfMaxMhz",
-        editingDfRfMaxMhz,
-        "RF Max MHz is required.",
+      setEditingDfRfMinMhz(
+        directionFinderProfile?.rf_min_mhz !== undefined &&
+          directionFinderProfile?.rf_min_mhz !== null
+          ? String(directionFinderProfile.rf_min_mhz)
+          : "",
       );
-    }
-
-    /*
-     * ============================================================
-     * JAMMER
-     * ============================================================
-     */
-    if (isJammerSelected) {
-      required(
-        "jammerManufacturer",
-        editingJammerManufacturer,
-        "Manufacturer is required.",
+      setEditingDfRfMaxMhz(
+        directionFinderProfile?.rf_max_mhz !== undefined &&
+          directionFinderProfile?.rf_max_mhz !== null
+          ? String(directionFinderProfile.rf_max_mhz)
+          : "",
+      );
+      setEditingDfSecurityClassification(
+        directionFinderProfile?.security_classification ?? "",
       );
 
-      required(
-        "jammerModelNumber",
-        editingJammerModelNumber,
-        "Model Number is required.",
+      setEditingJammerManufacturer(jammerProfile?.manufacturer ?? "");
+      setEditingJammerModelNumber(jammerProfile?.model_number ?? "");
+      setEditingJammerSerialNumber(jammerProfile?.serial_number ?? "");
+      setEditingJammerSubtype(jammerProfile?.jammer_subtype ?? "");
+      setEditingJammerMissionDomain(jammerProfile?.mission_domain ?? "");
+      setEditingJammerPlatformType(jammerProfile?.platform_type ?? "");
+      setEditingJammerIpAddress(jammerProfile?.ip_address ?? "");
+      setEditingJammerPort(
+        jammerProfile?.port !== undefined && jammerProfile?.port !== null
+          ? String(jammerProfile.port)
+          : "",
+      );
+      setEditingJammerRfMinMhz(
+        jammerProfile?.rf_coverage_min_mhz !== undefined &&
+          jammerProfile?.rf_coverage_min_mhz !== null
+          ? String(jammerProfile.rf_coverage_min_mhz)
+          : "",
+      );
+      setEditingJammerRfMaxMhz(
+        jammerProfile?.rf_coverage_max_mhz !== undefined &&
+          jammerProfile?.rf_coverage_max_mhz !== null
+          ? String(jammerProfile.rf_coverage_max_mhz)
+          : "",
+      );
+      setEditingJammerSecurityClassification(
+        jammerProfile?.security_classification ?? "",
       );
 
-      required(
-        "jammerSerialNumber",
-        editingJammerSerialNumber,
-        "Serial Number is required.",
+      setEditingElectricFenceIpAddress(electricFenceProfile?.ip_address ?? "");
+      setEditingElectricFencePort(
+        electricFenceProfile?.port !== undefined &&
+          electricFenceProfile?.port !== null
+          ? String(electricFenceProfile.port)
+          : "",
+      );
+      // setEditingElectricFenceFirmware(
+      //   electricFenceProfile?.firmware_version ?? "new",
+      // );
+      setEditingElectricFenceFirmware(
+        electricFenceProfile?.firmware_version ?? "",
       );
 
-      required(
-        "jammerSubtype",
-        editingJammerSubtype,
-        "Jammer Subtype is required.",
+      setEditVehicleNumber(vehicleProfile?.vehicle_number ?? "");
+      setEditVehicleSubType(vehicleProfile?.vehicle_sub_type ?? asset.type ?? "VEHICLE_PATROL");
+      setEditVehicleManufacturer(vehicleProfile?.manufacturer ?? "");
+      setEditVehicleModel(vehicleProfile?.model ?? "");
+      setEditVehicleFuelType(vehicleProfile?.fuel_type ?? "");
+      setEditVehicleCrew(
+        vehicleProfile?.crew_capacity !== undefined && vehicleProfile?.crew_capacity !== null
+          ? String(vehicleProfile.crew_capacity)
+          : "",
       );
-
-      required(
-        "jammerMissionDomain",
-        editingJammerMissionDomain,
-        "Mission Domain is required.",
+      setEditVehicleMaxSpeed(
+        vehicleProfile?.max_speed !== undefined && vehicleProfile?.max_speed !== null
+          ? String(vehicleProfile.max_speed)
+          : "",
       );
+      setEditVehicleImei(vehicleProfile?.imei_number ?? "");
+      setEditVehicleSim(vehicleProfile?.sim_number ?? "");
 
-      required(
-        "jammerPlatformType",
-        editingJammerPlatformType,
-        "Platform Type is required.",
+      // setEditingSandBoxIpAddress(sandBoxProfile?.ip_address ?? "");
+      // setEditingSandBoxPort(
+      //   sandBoxProfile?.port !== undefined && sandBoxProfile?.port !== null
+      //     ? String(sandBoxProfile.port)
+      //     : "",
+      // );
+      setEditingSandBoxSiteId(sandBoxProfile?.site_id ?? "");
+      setEditingSandBoxGatewayId(sandBoxProfile?.gateway_id ?? "");
+
+      setEditingSandBoxChannelCount(
+        sandBoxProfile?.channel_count !== undefined && sandBoxProfile?.channel_count !== null
+          ? String(sandBoxProfile.channel_count)
+          : "",
       );
+      // setEditingLightSandboxId(lightProfile?.sandbox_asset_id ?? "");
+      setEditingLightId(lightProfile?.light_id ?? "");
+      setEditingLightSandboxId(lightProfile?.sandbox_asset_id ?? "");
 
-      required(
-        "jammerIpAddress",
-        editingJammerIpAddress,
-        "IP Address is required.",
-      );
+      setEditingLightSandboxName(lightProfile?.sandbox_name ?? "");
 
-      required("jammerPort", editingJammerPort, "Port is required.");
-
-      if (editingJammerPort !== null && editingJammerPort !== undefined && String(editingJammerPort).trim() !== "") {
-        const parsedPort = Number(editingJammerPort);
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          validationErrors.jammerPort = "Port must be a valid integer between 1 and 65535.";
-        }
+      if (asset.type === "PIDS_NODE") {
+        setEditingPidsIpAddress(asset.ip_address ?? "");
+        setEditingPidsPort(asset.port ? String(asset.port) : "");
+        setEditingPidsUnitId(asset.port ? String(asset.port - 849) : "");
+        setEditingPidsExcelFile(null);
       }
 
-      requiredNumber(
-        "jammerRfMinMhz",
-        editingJammerRfMinMhz,
-        "RF Min MHz is required.",
-      );
-
-      requiredNumber(
-        "jammerRfMaxMhz",
-        editingJammerRfMaxMhz,
-        "RF Max MHz is required.",
-      );
-
-      required(
-        "jammerSecurityClassification",
-        editingJammerSecurityClassification,
-        "Security Classification is required.",
-      );
-    }
-
-    /*
-     * ============================================================
-     * ELECTRIC FENCE
-     * ============================================================
-     */
-    if (isElectricFenceSelected) {
-      required(
-        "electricFenceIpAddress",
-        editingElectricFenceIpAddress,
-        "IP Address is required.",
-      );
-
-      required(
-        "electricFencePort",
-        editingElectricFencePort,
-        "Port is required.",
-      );
-
-      required(
-        "electricFenceFirmware",
-        editingElectricFenceFirmware,
-        "Please select a Firmware version.",
-      );
-
-      if (editingElectricFencePort !== null && editingElectricFencePort !== undefined && String(editingElectricFencePort).trim() !== "") {
-        const parsedPort = Number(editingElectricFencePort);
-
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          validationErrors.electricFencePort = "Port must be a valid integer between 1 and 65535.";
-        }
-      }
-    }
-
-    /*
-     * ============================================================
-     * RADAR / C2
-     * ============================================================
-     *
-     * IMPORTANT:
-     * These are required for BOTH Radar and C2.
-     */
-    if (isC2Selected || isRadarSelected) {
-      requiredNumber("heightM", editingHeightM, "Height is required.");
-
-      requiredNumber("bearingDeg", editingBearingDeg, "Bearing is required.");
-
-      requiredNumber("fovDeg", editingFovDeg, "FOV is required.");
-
-      if (editingHeightM !== null && editingHeightM !== undefined && String(editingHeightM).trim() !== "") {
-        const parsedHeight = Number(editingHeightM);
-        if (Number.isFinite(parsedHeight) && parsedHeight < 0) {
-          validationErrors.heightM = "Height must be greater than or equal to 0.";
-        }
-      }
-
-      if (editingBearingDeg !== null && editingBearingDeg !== undefined && String(editingBearingDeg).trim() !== "") {
-        const parsedBearing = Number(editingBearingDeg);
-        if (Number.isFinite(parsedBearing) && (parsedBearing < 0 || parsedBearing >= 360)) {
-          validationErrors.bearingDeg = "Bearing must be between 0 and 360 (not including 360).";
-        }
-      }
-
-      if (editingFovDeg !== null && editingFovDeg !== undefined && String(editingFovDeg).trim() !== "") {
-        const parsedFov = Number(editingFovDeg);
-        if (Number.isFinite(parsedFov) && (parsedFov <= 0 || parsedFov > 360)) {
-          validationErrors.fovDeg = "FOV must be between 0 (not including 0) and 360.";
-        }
-      }
-    }
-
-    if (isRadarSelected) {
-      required("radarIpAddress", editingRadarIpAddress, "IP Address is required.");
-      if (editingRadarIpAddress && editingRadarIpAddress.trim()) {
-        const ipRegex = /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$|^([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}$|^localhost$/;
-        if (!ipRegex.test(editingRadarIpAddress.trim())) {
-          validationErrors.radarIpAddress = "Please enter a valid IP address (e.g. 192.168.1.50).";
-        }
-      }
-      required("radarTcpPort", editingRadarTcpPort, "TCP Port is required.");
-
-      if (editingRadarTcpPort !== null && editingRadarTcpPort !== undefined && String(editingRadarTcpPort).trim() !== "") {
-        const parsedPort = Number(editingRadarTcpPort);
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          validationErrors.radarTcpPort = "TCP Port must be an integer between 1 and 65535.";
-        }
-      }
-    }
-
-    /*
-     * ============================================================
-     * SIGNAL ANALYZER — Edit Asset Configuration
-     * ============================================================
-     */
-    if (isSignalAnalyzerSelected) {
-      required("ipAddress", ipAddress, "IP Address is required.");
-
-      required("port", port, "Port is required.");
-
-      if (port !== null && port !== undefined && String(port).trim() !== "") {
-        const parsedPort = Number(port);
-
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          validationErrors.port = "Port must be a valid integer between 1 and 65535.";
-        }
-      }
-    }
-
-    /*
-     * ============================================================
-     * PIDS EXCEL
-     * ============================================================
-     */
-    if (isPidsSelected && editingPidsExcelFile) {
-      // File is optional during EDIT because the existing
-      // configuration may already exist.
-    }
-
-    /*
-     * ============================================================
-     * STOP IF ANY FIELD IS INVALID
-     * ============================================================
-     */
-    if (Object.keys(validationErrors).length > 0) {
-      setEditFieldErrors(validationErrors);
-      setEditError(null);
-      return;
-    }
-
-    /*
-     * ============================================================
-     * SAVE
-     * ============================================================
-     */
-    try {
-      setSavingAssetId(assetId);
       setError(null);
-      setEditError(null);
       setSuccess(null);
-
-      const commonFields = {
-        editingName,
-        editingLatitude,
-        editingLongitude,
-        editingRangeM,
-      };
-
-      const assetSpecificPayload = {
-        // C2/Radar fields
-        editingC2Status,
-        editingHeightM,
-        editingBearingDeg,
-        editingFovDeg,
-        editingRadarIpAddress,
-        editingRadarTcpPort,
-        // Direction Finder fields
-        editingDfManufacturer,
-        editingdfNetworkNodeId,
-        editingdfIpv4,
-        editdfPort,
-        editingDfModelNumber,
-        editingDfSerialNumber,
-        editingDfPlatformClass,
-        editingDfMobilityClass,
-        editingDfMissionDomain,
-        editingDfAntennaArrayType,
-        editingDfRfMinMhz,
-        editingDfRfMaxMhz,
-        editingDfSecurityClassification,
-        // Jammer fields
-        editingJammerManufacturer,
-        editingJammerModelNumber,
-        editingJammerSerialNumber,
-        editingJammerSubtype,
-        editingJammerMissionDomain,
-        editingJammerPlatformType,
-        editingJammerIpAddress,
-        editingJammerPort,
-        editingJammerRfMinMhz,
-        editingJammerRfMaxMhz,
-        editingJammerSecurityClassification,
-        // Electric Fence fields
-        editingElectricFenceIpAddress,
-        editingElectricFencePort,
-        editingElectricFenceFirmware,
-        // Signal Analyzer fields
-        signalSource,
-        frequency,
-        ipAddress,
-        port,
-        signalAnalyzerStatus,
-        operatorId,
-        // PIDS fields
-        editingPidsIpAddress,
-        editingPidsPort,
-        editingPidsUnitId,
-        editingPidsExcelFile,
-        // Vehicle fields
-        editVehicleNumber,
-        editVehicleSubType,
-        editVehicleManufacturer,
-        editVehicleModel,
-        editVehicleFuelType,
-        editVehicleCrew,
-        editVehicleMaxSpeed,
-        editVehicleImei,
-        editVehicleSim,
-        // Sand Box fields
-        // editingSandBoxIpAddress,
-        // editingSandBoxPort,
-        // editingSandBoxChannelCount,
-        // // Light fields
-        // editingLightSandboxId,
-        editingSandBoxSiteId,
-        editingSandBoxGatewayId,
-        editingSandBoxChannelCount,
-        // Light fields
-        editingLightId,
-        editingLightSandboxId,
-      };
-
-      await executeUpdateAsset(assetId, assetType, commonFields, assetSpecificPayload);
-
-      toast.custom(
-        (t) => (
-          <GameToast
-            t={t}
-            type="edit"
-            title="ASSET UPDATED"
-            message="Asset updated successfully"
-          />
-        ),
-        {
-          duration: 3500,
-        },
-      );
-
+      setEditError(null);
       setEditFieldErrors({});
-
-      cancelEdit();
-
-      await loadAssets();
-    } catch (err: any) {
-      const detail = err?.response?.data?.detail;
-
-      setEditError(
-        typeof detail === "string"
-          ? detail
-          : err?.message || "Failed to update asset.",
-      );
-    } finally {
-      setSavingAssetId(null);
-    }
-  };
-
-  const handleDeleteAsset = async (assetId: string, assetName: string) => {
-    const confirmed = window.confirm(`Delete asset ${assetName}?`);
-    if (!confirmed) return;
-
-    try {
-      setDeletingAssetId(assetId);
-      setError(null);
-      setSuccess(null);
-      await executeDeleteAsset(assetId);
-      if (editingAssetId === assetId) cancelEdit();
-      toast.custom(
-        (t) => (
-          <GameToast
-            t={t}
-            type="delete"
-            title="ASSET DELETED"
-            message="Asset deleted successfully"
-          />
-        ),
-        { duration: 4000 },
-      );
-      await loadAssets();
-    } catch (err: any) {
-      const detail = err?.response?.data?.detail;
-      setError(typeof detail === "string" ? detail : "Failed to delete asset.");
-    } finally {
-      setDeletingAssetId(null);
-    }
-  };
-
-
-
-  const formGrid: React.CSSProperties = {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-    gap: 12,
-  };
-
-  const card = (themeArg: any): React.CSSProperties => ({
-    border: `1px solid ${themeArg.colors.border}`,
-    borderRadius: themeArg.radius.lg,
-    padding: themeArg.spacing.md,
-    background: themeArg.colors.surfaceAlt,
-    display: "grid",
-    gap: themeArg.spacing.md,
-  });
-
-  const selectStyle = {
-    width: "100%",
-    padding: "12px 14px",
-    background: theme.colors.surface,
-    color: theme.colors.textPrimary,
-    border: `1px solid ${theme.colors.border}`,
-    borderRadius: theme.radius.md,
-    fontFamily: theme.typography.fontFamily,
-    // fontSize: theme.typography.fontSize.md,
-    outline: "none",
-    appearance: "none" as const,
-    WebkitAppearance: "none" as const,
-    MozAppearance: "none" as const,
-  };
-
-  const iconBtn = (themeArg: any, color: string): React.CSSProperties => ({
-    border: "none",
-    borderRadius: 6,
-    background: color,
-    color: "#fff",
-    cursor: "pointer",
-    padding: "6px 10px",
-  });
-
-  const primaryBtn = (themeArg: any): React.CSSProperties => ({
-    border: "none",
-    borderRadius: themeArg.radius.md,
-    background: theme.colors.primary,
-    color: "#fff",
-    padding: "10px 16px",
-    cursor: "pointer",
-  });
-
-  const secondaryBtn = (themeArg: any): React.CSSProperties => ({
-    border: `1px solid ${themeArg.colors.border}`,
-    borderRadius: themeArg.radius.md,
-    background: theme.colors.surface,
-    padding: "10px 16px",
-    cursor: "pointer",
-  });
-
-  const formEditGrid: React.CSSProperties = {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-    gap: 12,
-  };
-
-  const getFieldError = (field: string) => fieldErrors[field];
-
-  const FieldError = ({ field }: { field: string }) => {
-    const error = getFieldError(field);
-
-    if (!error) return null;
-
-    return (
-      <div
-        style={{
-          marginTop: 5,
-          marginLeft: 4,
-          fontSize: 11,
-          lineHeight: 1.3,
-          color: "#ff4d6d",
-          fontWeight: 500,
-        }}
-      >
-        {error}
-      </div>
-    );
-  };
-
-  const editInputErrorStyle: React.CSSProperties = {
-    marginTop: 4,
-    fontSize: 11,
-    lineHeight: "15px",
-    color: "#ff4d6d",
-    fontWeight: 500,
-  };
-
-  const inputWithErrorStyle = (field: string) => {
-    return fieldErrors[field]
-      ? {
-        borderColor: "#ff4d6d",
-        boxShadow: "0 0 0 1px rgba(255,77,109,0.15)",
-      }
-      : {};
-  };
-
-  const validateCreateAssetFields = () => {
-    const errors: Record<string, string> = {};
-
-    const required = (field: string, value: unknown, message: string) => {
-      if (
-        value === null ||
-        value === undefined ||
-        String(value).trim() === ""
-      ) {
-        errors[field] = message;
-      }
     };
 
-    const requiredNumber = (field: string, value: unknown, message: string) => {
-      if (
-        value === null ||
-        value === undefined ||
-        String(value).trim() === ""
-      ) {
-        errors[field] = message;
+    const cancelEdit = () => {
+      setEditingAssetId(null);
+      setEditingName("");
+      setEditingIcon("");
+      setEditingColor("");
+      setEditingLatitude("");
+      setEditingLongitude("");
+      setEditingC2Status("ACTIVE");
+      setEditingHeightM("");
+      setEditingRangeM("");
+      setEditingBearingDeg("");
+      setEditingFovDeg("");
+      setEditingRadarIpAddress("");
+      setEditingRadarTcpPort("");
+
+      setEditingDfManufacturer("");
+      setEditingdfNetworkNodeId("");
+      setEditingdfIpv4("");
+      setEditingdfPort("");
+      setEditingDfModelNumber("");
+      setEditingDfSerialNumber("");
+      setEditingDfPlatformClass("");
+      setEditingDfMobilityClass("");
+      setEditingDfMissionDomain("");
+      setEditingDfAntennaArrayType("");
+      setEditingDfRfMinMhz("");
+      setEditingDfRfMaxMhz("");
+      setEditingDfSecurityClassification("");
+
+      setEditingJammerManufacturer("");
+      setEditingJammerModelNumber("");
+      setEditingJammerSerialNumber("");
+      setEditingJammerSubtype("");
+      setEditingJammerMissionDomain("");
+      setEditingJammerPlatformType("");
+      setEditingJammerIpAddress("");
+      setEditingJammerPort("");
+      setEditingJammerRfMinMhz("");
+      setEditingJammerRfMaxMhz("");
+      setEditingJammerSecurityClassification("");
+
+      setEditingElectricFenceIpAddress("");
+      setEditingElectricFencePort("");
+      setEditingElectricFenceFirmware("");
+
+      setEditingPidsIpAddress("");
+      setEditingPidsPort("");
+      setEditingPidsUnitId("");
+      setEditingPidsExcelFile(null);
+
+      setEditVehicleNumber("");
+      setEditVehicleSubType("VEHICLE_PATROL");
+      setEditVehicleManufacturer("");
+      setEditVehicleModel("");
+      setEditVehicleFuelType("");
+      setEditVehicleCrew("");
+      setEditVehicleMaxSpeed("");
+      setEditVehicleImei("");
+      setEditVehicleSim("");
+
+      // setEditingSandBoxIpAddress("");
+      setEditingSandBoxSiteId("");
+      // setEditingSandBoxPort("");
+      setEditingSandBoxGatewayId("");
+      setEditingSandBoxChannelCount("");
+      // setEditingLightSandboxId("");
+      setEditingLightId("");
+      setEditingLightSandboxId("");
+      setEditingLightSandboxName("");
+
+      setError(null);
+      setEditError(null);
+      setEditFieldErrors({});
+    };
+
+    /* =========================================================
+       EDIT FORM VALIDATION HELPERS
+       Keep these inside your component, before the return.
+    ========================================================= */
+
+
+    const clearEditFieldError = (field: string) => {
+      setEditFieldErrors((prev) => {
+        if (!prev[field]) return prev;
+
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+    };
+
+    const setEditValidationErrors = (
+      errors: Record<string, string>,
+    ): boolean => {
+      setEditFieldErrors(errors);
+
+      const firstError = Object.values(errors)[0];
+
+      if (firstError) {
+        setEditError(null);
+        return false;
+      }
+
+      setEditError(null);
+      return true;
+    };
+
+    /* =========================================================
+       EDIT FIELD WRAPPER
+       IMPORTANT:
+       Error is rendered BELOW the input, never behind it.
+    ========================================================= */
+
+    const EditField = ({
+      field,
+      children,
+    }: {
+      field: string;
+      children: React.ReactNode;
+    }) => {
+      return (
+        <div
+          style={{
+            minWidth: 0,
+            width: "100%",
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          {children}
+
+          {editFieldErrors[field] && (
+            <div
+              style={{
+                marginTop: 5,
+                paddingLeft: 2,
+                color: "#ff5c5c",
+                fontSize: 12,
+                lineHeight: "16px",
+                fontWeight: 500,
+                position: "relative",
+                zIndex: 20,
+                whiteSpace: "normal",
+                wordBreak: "break-word",
+              }}
+            >
+              {editFieldErrors[field]}
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    const handleSaveAsset = async (assetId: string) => {
+      /*
+       * ============================================================
+       * CLEAR PREVIOUS VALIDATION
+       * ============================================================
+       */
+      setEditFieldErrors({});
+      setError(null);
+      setEditError(null);
+
+      const validationErrors: Record<string, string> = {};
+
+      const required = (field: string, value: any, message: string) => {
+        const empty =
+          value === undefined || value === null || String(value).trim() === "";
+
+        if (empty) {
+          validationErrors[field] = message;
+          return false;
+        }
+
+        return true;
+      };
+
+      const requiredNumber = (field: string, value: any, message: string) => {
+        const raw = String(value ?? "").trim();
+        const parsed = Number(value);
+
+        if (raw === "" || !Number.isFinite(parsed)) {
+          validationErrors[field] = message;
+          return false;
+        }
+
+        return true;
+      };
+
+      /*
+       * ============================================================
+       * BASIC ASSET VALIDATION
+       * ============================================================
+       */
+
+      required("name", editingName, "Name is required.");
+
+      /*
+       * PIDS does not require latitude/longitude according to
+       * your existing create functionality.
+       */
+      if (isPidsSelected) {
+        required(
+          "pidsIpAddress",
+          editingPidsIpAddress,
+          "IP Address is required.",
+        );
+
+        required("pidsPort", editingPidsPort, "Port is required.");
+
+        if (editingPidsPort !== null && editingPidsPort !== undefined && String(editingPidsPort).trim() !== "") {
+          const parsedPort = Number(editingPidsPort);
+          if (!Number.isFinite(parsedPort) || parsedPort < 850 || parsedPort > 859 || !Number.isInteger(parsedPort)) {
+            validationErrors.pidsPort = "Port must be a valid integer between 850 and 859.";
+          }
+        }
+
+        required("pidsUnitId", editingPidsUnitId, "Unit ID is required.");
+      }
+
+      required("latitude", editingLatitude, "Latitude is required.");
+
+      required("longitude", editingLongitude, "Longitude is required.");
+
+      if (editingLatitude !== null && editingLatitude !== undefined && String(editingLatitude).trim() !== "") {
+        const parsedLat = Number(editingLatitude);
+        if (Number.isFinite(parsedLat) && (parsedLat < -90 || parsedLat > 90)) {
+          validationErrors.latitude = "Latitude must be between -90 and 90.";
+        }
+      }
+
+      if (editingLongitude !== null && editingLongitude !== undefined && String(editingLongitude).trim() !== "") {
+        const parsedLng = Number(editingLongitude);
+        if (Number.isFinite(parsedLng) && (parsedLng < -180 || parsedLng > 180)) {
+          validationErrors.longitude = "Longitude must be between -180 and 180.";
+        }
+      }
+
+      /*
+       * ============================================================
+       * CIRCLE RANGE
+       * ============================================================
+       *
+       * Same rule as create:
+       * - PIDS -> not required
+       * - Signal Analyzer -> not required
+       * - Electric Fence -> not required
+       * - Everything else -> required
+       */
+      if (!isPidsSelected && !isSignalAnalyzerSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected) {
+        required("rangeM", editingRangeM, "Circle Range (km) is required.");
+
+        if (editingRangeM !== null && editingRangeM !== undefined && String(editingRangeM).trim() !== "") {
+          const parsedRange = Number(editingRangeM);
+          if (Number.isFinite(parsedRange) && parsedRange <= 0) {
+            validationErrors.rangeM = "Circle Range must be greater than 0.";
+          }
+        }
+      }
+
+      /*
+       * ============================================================
+       * DIRECTION FINDER
+       * ============================================================
+       *
+       * Keeping EXACTLY the same required fields from your current
+       * handleSaveAsset.
+       */
+      if (isDirectionFinderSelected) {
+        required(
+          "dfNetworkNodeId",
+          editingdfNetworkNodeId,
+          "Network Node ID is required.",
+        );
+
+        required("dfIpv4", editingdfIpv4, "IP Address is required.");
+
+        required("dfPort", editdfPort, "Port is required.");
+
+        if (editdfPort !== null && editdfPort !== undefined && String(editdfPort).trim() !== "") {
+          const parsedPort = Number(editdfPort);
+          if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+            validationErrors.dfPort = "Port must be a valid integer between 1 and 65535.";
+          }
+        }
+
+        requiredNumber(
+          "dfRfMinMhz",
+          editingDfRfMinMhz,
+          "RF Min MHz is required.",
+        );
+
+        requiredNumber(
+          "dfRfMaxMhz",
+          editingDfRfMaxMhz,
+          "RF Max MHz is required.",
+        );
+      }
+
+      /*
+       * ============================================================
+       * JAMMER
+       * ============================================================
+       */
+      if (isJammerSelected) {
+        required(
+          "jammerManufacturer",
+          editingJammerManufacturer,
+          "Manufacturer is required.",
+        );
+
+        required(
+          "jammerModelNumber",
+          editingJammerModelNumber,
+          "Model Number is required.",
+        );
+
+        required(
+          "jammerSerialNumber",
+          editingJammerSerialNumber,
+          "Serial Number is required.",
+        );
+
+        required(
+          "jammerSubtype",
+          editingJammerSubtype,
+          "Jammer Subtype is required.",
+        );
+
+        required(
+          "jammerMissionDomain",
+          editingJammerMissionDomain,
+          "Mission Domain is required.",
+        );
+
+        required(
+          "jammerPlatformType",
+          editingJammerPlatformType,
+          "Platform Type is required.",
+        );
+
+        required(
+          "jammerIpAddress",
+          editingJammerIpAddress,
+          "IP Address is required.",
+        );
+
+        required("jammerPort", editingJammerPort, "Port is required.");
+
+        if (editingJammerPort !== null && editingJammerPort !== undefined && String(editingJammerPort).trim() !== "") {
+          const parsedPort = Number(editingJammerPort);
+          if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+            validationErrors.jammerPort = "Port must be a valid integer between 1 and 65535.";
+          }
+        }
+
+        requiredNumber(
+          "jammerRfMinMhz",
+          editingJammerRfMinMhz,
+          "RF Min MHz is required.",
+        );
+
+        requiredNumber(
+          "jammerRfMaxMhz",
+          editingJammerRfMaxMhz,
+          "RF Max MHz is required.",
+        );
+
+        required(
+          "jammerSecurityClassification",
+          editingJammerSecurityClassification,
+          "Security Classification is required.",
+        );
+      }
+
+      /*
+       * ============================================================
+       * ELECTRIC FENCE
+       * ============================================================
+       */
+      if (isElectricFenceSelected) {
+        required(
+          "electricFenceIpAddress",
+          editingElectricFenceIpAddress,
+          "IP Address is required.",
+        );
+
+        required(
+          "electricFencePort",
+          editingElectricFencePort,
+          "Port is required.",
+        );
+
+        required(
+          "electricFenceFirmware",
+          editingElectricFenceFirmware,
+          "Please select a Firmware version.",
+        );
+
+        if (editingElectricFencePort !== null && editingElectricFencePort !== undefined && String(editingElectricFencePort).trim() !== "") {
+          const parsedPort = Number(editingElectricFencePort);
+
+          if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+            validationErrors.electricFencePort = "Port must be a valid integer between 1 and 65535.";
+          }
+        }
+      }
+
+      /*
+       * ============================================================
+       * RADAR / C2
+       * ============================================================
+       *
+       * IMPORTANT:
+       * These are required for BOTH Radar and C2.
+       */
+      if (isC2Selected || isRadarSelected) {
+        requiredNumber("heightM", editingHeightM, "Height is required.");
+
+        requiredNumber("bearingDeg", editingBearingDeg, "Bearing is required.");
+
+        requiredNumber("fovDeg", editingFovDeg, "FOV is required.");
+
+        if (editingHeightM !== null && editingHeightM !== undefined && String(editingHeightM).trim() !== "") {
+          const parsedHeight = Number(editingHeightM);
+          if (Number.isFinite(parsedHeight) && parsedHeight < 0) {
+            validationErrors.heightM = "Height must be greater than or equal to 0.";
+          }
+        }
+
+        if (editingBearingDeg !== null && editingBearingDeg !== undefined && String(editingBearingDeg).trim() !== "") {
+          const parsedBearing = Number(editingBearingDeg);
+          if (Number.isFinite(parsedBearing) && (parsedBearing < 0 || parsedBearing >= 360)) {
+            validationErrors.bearingDeg = "Bearing must be between 0 and 360 (not including 360).";
+          }
+        }
+
+        if (editingFovDeg !== null && editingFovDeg !== undefined && String(editingFovDeg).trim() !== "") {
+          const parsedFov = Number(editingFovDeg);
+          if (Number.isFinite(parsedFov) && (parsedFov <= 0 || parsedFov > 360)) {
+            validationErrors.fovDeg = "FOV must be between 0 (not including 0) and 360.";
+          }
+        }
+      }
+
+      if (isRadarSelected) {
+        required("radarIpAddress", editingRadarIpAddress, "IP Address is required.");
+        if (editingRadarIpAddress && editingRadarIpAddress.trim()) {
+          const ipRegex = /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$|^([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}$|^localhost$/;
+          if (!ipRegex.test(editingRadarIpAddress.trim())) {
+            validationErrors.radarIpAddress = "Please enter a valid IP address (e.g. 192.168.1.50).";
+          }
+        }
+        required("radarTcpPort", editingRadarTcpPort, "TCP Port is required.");
+
+        if (editingRadarTcpPort !== null && editingRadarTcpPort !== undefined && String(editingRadarTcpPort).trim() !== "") {
+          const parsedPort = Number(editingRadarTcpPort);
+          if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+            validationErrors.radarTcpPort = "TCP Port must be an integer between 1 and 65535.";
+          }
+        }
+      }
+
+      /*
+       * ============================================================
+       * SIGNAL ANALYZER — Edit Asset Configuration
+       * ============================================================
+       */
+      if (isSignalAnalyzerSelected) {
+        required("ipAddress", ipAddress, "IP Address is required.");
+
+        required("port", port, "Port is required.");
+
+        if (port !== null && port !== undefined && String(port).trim() !== "") {
+          const parsedPort = Number(port);
+
+          if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+            validationErrors.port = "Port must be a valid integer between 1 and 65535.";
+          }
+        }
+      }
+
+      /*
+       * ============================================================
+       * PIDS EXCEL
+       * ============================================================
+       */
+      if (isPidsSelected && editingPidsExcelFile) {
+        // File is optional during EDIT because the existing
+        // configuration may already exist.
+      }
+
+      /*
+       * ============================================================
+       * STOP IF ANY FIELD IS INVALID
+       * ============================================================
+       */
+      if (Object.keys(validationErrors).length > 0) {
+        setEditFieldErrors(validationErrors);
+        setEditError(null);
         return;
       }
 
-      const parsed = Number(value);
+      /*
+       * ============================================================
+       * SAVE
+       * ============================================================
+       */
+      try {
+        setSavingAssetId(assetId);
+        setError(null);
+        setEditError(null);
+        setSuccess(null);
 
-      if (!Number.isFinite(parsed)) {
-        errors[field] = message;
+        const commonFields = {
+          editingName,
+          editingLatitude,
+          editingLongitude,
+          editingRangeM,
+        };
+
+        const assetSpecificPayload = {
+          editingIcon,
+          editingColor,
+          // C2/Radar fields
+          editingC2Status,
+          editingHeightM,
+          editingBearingDeg,
+          editingFovDeg,
+          editingRadarIpAddress,
+          editingRadarTcpPort,
+          // Direction Finder fields
+          editingDfManufacturer,
+          editingdfNetworkNodeId,
+          editingdfIpv4,
+          editdfPort,
+          editingDfModelNumber,
+          editingDfSerialNumber,
+          editingDfPlatformClass,
+          editingDfMobilityClass,
+          editingDfMissionDomain,
+          editingDfAntennaArrayType,
+          editingDfRfMinMhz,
+          editingDfRfMaxMhz,
+          editingDfSecurityClassification,
+          // Jammer fields
+          editingJammerManufacturer,
+          editingJammerModelNumber,
+          editingJammerSerialNumber,
+          editingJammerSubtype,
+          editingJammerMissionDomain,
+          editingJammerPlatformType,
+          editingJammerIpAddress,
+          editingJammerPort,
+          editingJammerRfMinMhz,
+          editingJammerRfMaxMhz,
+          editingJammerSecurityClassification,
+          // Electric Fence fields
+          editingElectricFenceIpAddress,
+          editingElectricFencePort,
+          editingElectricFenceFirmware,
+          // Signal Analyzer fields
+          signalSource,
+          frequency,
+          ipAddress,
+          port,
+          signalAnalyzerStatus,
+          operatorId,
+          // PIDS fields
+          editingPidsIpAddress,
+          editingPidsPort,
+          editingPidsUnitId,
+          editingPidsExcelFile,
+          // Vehicle fields
+          editVehicleNumber,
+          editVehicleSubType,
+          editVehicleManufacturer,
+          editVehicleModel,
+          editVehicleFuelType,
+          editVehicleCrew,
+          editVehicleMaxSpeed,
+          editVehicleImei,
+          editVehicleSim,
+          // Sand Box fields
+          // editingSandBoxIpAddress,
+          // editingSandBoxPort,
+          // editingSandBoxChannelCount,
+          // // Light fields
+          // editingLightSandboxId,
+          editingSandBoxSiteId,
+          editingSandBoxGatewayId,
+          editingSandBoxChannelCount,
+          // Light fields
+          editingLightId,
+          editingLightSandboxId,
+          // APU fields
+          apuConnectionMode: editingApuConnectionMode,
+          apuComPort: editingApuComPort,
+          apuBaudRate: editingApuBaudRate,
+          apuComAddress: editingApuComAddress,
+          apuIpAddress: editingApuIpAddress,
+          apuPort: editingApuPort,
+          apuStatus: editingApuStatus,
+        };
+
+        await executeUpdateAsset(assetId, assetType, commonFields, assetSpecificPayload);
+
+        toast.custom(
+          (t) => (
+            <GameToast
+              t={t}
+              type="edit"
+              title="ASSET UPDATED"
+              message="Asset updated successfully"
+            />
+          ),
+          {
+            duration: 3500,
+          },
+        );
+
+        setEditFieldErrors({});
+
+        cancelEdit();
+
+        await loadAssets();
+      } catch (err: any) {
+        const detail = err?.response?.data?.detail;
+
+        setEditError(
+          typeof detail === "string"
+            ? detail
+            : err?.message || "Failed to update asset.",
+        );
+      } finally {
+        setSavingAssetId(null);
       }
     };
 
-    /* =========================================================
-     COMMON FIELDS
-     ========================================================= */
+    const handleDeleteAsset = async (assetId: string, assetName: string) => {
+      const confirmed = window.confirm(`Delete asset ${assetName}?`);
+      if (!confirmed) return;
 
-    required("name", name, "Name is required.");
-
-    requiredNumber("latitude", latitude, "Latitude is required.");
-
-    requiredNumber("longitude", longitude, "Longitude is required.");
-
-    if (latitude !== null && latitude !== undefined && String(latitude).trim() !== "") {
-      const parsedLat = Number(latitude);
-      if (Number.isFinite(parsedLat) && (parsedLat < -90 || parsedLat > 90)) {
-        errors.latitude = "Latitude must be between -90 and 90.";
+      try {
+        setDeletingAssetId(assetId);
+        setError(null);
+        setSuccess(null);
+        await executeDeleteAsset(assetId);
+        if (editingAssetId === assetId) cancelEdit();
+        toast.custom(
+          (t) => (
+            <GameToast
+              t={t}
+              type="delete"
+              title="ASSET DELETED"
+              message="Asset deleted successfully"
+            />
+          ),
+          { duration: 4000 },
+        );
+        await loadAssets();
+      } catch (err: any) {
+        const detail = err?.response?.data?.detail;
+        setError(typeof detail === "string" ? detail : "Failed to delete asset.");
+      } finally {
+        setDeletingAssetId(null);
       }
-    }
+    };
 
-    if (longitude !== null && longitude !== undefined && String(longitude).trim() !== "") {
-      const parsedLng = Number(longitude);
-      if (Number.isFinite(parsedLng) && (parsedLng < -180 || parsedLng > 180)) {
-        errors.longitude = "Longitude must be between -180 and 180.";
-      }
-    }
 
-    /*
-     * Circle Range is NOT required for:
-     * - PIDS
-     * - Signal Analyzer
-     * - Electric Fence
-     */
-    if (
-      !isPidsSelected &&
-      !isSignalAnalyzerSelected &&
-      !isElectricFenceSelected &&
-      !isVehicleSelected &&
-      !isSandBoxSelected &&
-      !isLightSelected
-    ) {
-      if (!validateRequired([rangeM])) {
-        errors.rangeM = "Circle Range is required.";
-      } else {
-        const parsedRange = Number(rangeM);
-        if (Number.isFinite(parsedRange) && parsedRange <= 0) {
-          errors.rangeM = "Circle Range must be greater than 0.";
+
+    const formGrid: React.CSSProperties = {
+      display: "grid",
+      gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+      gap: 12,
+    };
+
+    const card = (themeArg: any): React.CSSProperties => ({
+      border: `1px solid ${themeArg.colors.border}`,
+      borderRadius: themeArg.radius.lg,
+      padding: themeArg.spacing.md,
+      background: themeArg.colors.surfaceAlt,
+      display: "grid",
+      gap: themeArg.spacing.md,
+    });
+
+    const selectStyle = {
+      width: "100%",
+      padding: "12px 14px",
+      background: theme.colors.surface,
+      color: theme.colors.textPrimary,
+      border: `1px solid ${theme.colors.border}`,
+      borderRadius: theme.radius.md,
+      fontFamily: theme.typography.fontFamily,
+      // fontSize: theme.typography.fontSize.md,
+      outline: "none",
+      appearance: "none" as const,
+      WebkitAppearance: "none" as const,
+      MozAppearance: "none" as const,
+    };
+
+    const iconBtn = (themeArg: any, color: string): React.CSSProperties => ({
+      border: "none",
+      borderRadius: 6,
+      background: color,
+      color: "#fff",
+      cursor: "pointer",
+      padding: "6px 10px",
+    });
+
+    const primaryBtn = (themeArg: any): React.CSSProperties => ({
+      border: "none",
+      borderRadius: themeArg.radius.md,
+      background: theme.colors.primary,
+      color: "#fff",
+      padding: "10px 16px",
+      cursor: "pointer",
+    });
+
+    const secondaryBtn = (themeArg: any): React.CSSProperties => ({
+      border: `1px solid ${themeArg.colors.border}`,
+      borderRadius: themeArg.radius.md,
+      background: theme.colors.surface,
+      padding: "10px 16px",
+      cursor: "pointer",
+    });
+
+    const formEditGrid: React.CSSProperties = {
+      display: "grid",
+      gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+      gap: 12,
+    };
+
+    const getFieldError = (field: string) => fieldErrors[field];
+
+    const FieldError = ({ field }: { field: string }) => {
+      const error = getFieldError(field);
+
+      if (!error) return null;
+
+      return (
+        <div
+          style={{
+            marginTop: 5,
+            marginLeft: 4,
+            fontSize: 11,
+            lineHeight: 1.3,
+            color: "#ff4d6d",
+            fontWeight: 500,
+          }}
+        >
+          {error}
+        </div>
+      );
+    };
+
+    const editInputErrorStyle: React.CSSProperties = {
+      marginTop: 4,
+      fontSize: 11,
+      lineHeight: "15px",
+      color: "#ff4d6d",
+      fontWeight: 500,
+    };
+
+    const inputWithErrorStyle = (field: string) => {
+      return fieldErrors[field]
+        ? {
+          borderColor: "#ff4d6d",
+          boxShadow: "0 0 0 1px rgba(255,77,109,0.15)",
         }
-      }
-    }
+        : {};
+    };
 
-    /* =========================================================
-     DIRECTION FINDER
-     ========================================================= */
+    const validateCreateAssetFields = () => {
+      const errors: Record<string, string> = {};
 
-    if (isDirectionFinderSelected) {
-      required(
-        "dfNetworkNodeId",
-        dfNetworkNodeId,
-        "Network Node ID is required.",
-      );
-
-      required("dfIpv4", dfIpv4, "IP Address is required.");
-
-      required("dfPort", dfPort, "Port is required.");
-
-      if (dfPort !== null && dfPort !== undefined && String(dfPort).trim() !== "") {
-        const parsedPort = Number(dfPort);
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          errors.dfPort = "Port must be a valid integer between 1 and 65535.";
+      const required = (field: string, value: unknown, message: string) => {
+        if (
+          value === null ||
+          value === undefined ||
+          String(value).trim() === ""
+        ) {
+          errors[field] = message;
         }
-      }
+      };
 
-      requiredNumber("dfRfMinMhz", dfRfMinMhz, "RF Min MHz is required.");
-
-      requiredNumber("dfRfMaxMhz", dfRfMaxMhz, "RF Max MHz is required.");
-    }
-
-    /* =========================================================
-     JAMMER
-     ========================================================= */
-
-    if (isJammerSelected) {
-      required(
-        "jammerManufacturer",
-        jammerManufacturer,
-        "Manufacturer is required.",
-      );
-
-      required(
-        "jammerModelNumber",
-        jammerModelNumber,
-        "Model Number is required.",
-      );
-
-      required(
-        "jammerSerialNumber",
-        jammerSerialNumber,
-        "Serial Number is required.",
-      );
-
-      required("jammerSubtype", jammerSubtype, "Jammer Subtype is required.");
-
-      required(
-        "jammerMissionDomain",
-        jammerMissionDomain,
-        "Mission Domain is required.",
-      );
-
-      required(
-        "jammerPlatformType",
-        jammerPlatformType,
-        "Platform Type is required.",
-      );
-
-      required("jammerIpAddress", jammerIpAddress, "IP Address is required.");
-
-      required("jammerPort", jammerPort, "Port is required.");
-
-      if (jammerPort !== null && jammerPort !== undefined && String(jammerPort).trim() !== "") {
-        const parsedPort = Number(jammerPort);
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          errors.jammerPort = "Port must be a valid integer between 1 and 65535.";
+      const requiredNumber = (field: string, value: unknown, message: string) => {
+        if (
+          value === null ||
+          value === undefined ||
+          String(value).trim() === ""
+        ) {
+          errors[field] = message;
+          return;
         }
-      }
 
-      requiredNumber(
-        "jammerRfMinMhz",
-        jammerRfMinMhz,
-        "RF Min MHz is required.",
-      );
+        const parsed = Number(value);
 
-      requiredNumber(
-        "jammerRfMaxMhz",
-        jammerRfMaxMhz,
-        "RF Max MHz is required.",
-      );
-
-      required(
-        "jammerSecurityClassification",
-        jammerSecurityClassification,
-        "Security Classification is required.",
-      );
-    }
-
-    /* =========================================================
-     ELECTRIC FENCE
-     ========================================================= */
-
-    if (isElectricFenceSelected) {
-      required(
-        "electricFenceIpAddress",
-        electricFenceIpAddress,
-        "IP Address is required.",
-      );
-
-      required(
-        "electricFencePort",
-        electricFencePort,
-        "Port is required."
-      );
-
-      required(
-        "electricFenceFirmware",
-        electricFenceFirmware,
-        "Please select a Firmware version."
-      );
-
-      if (electricFencePort !== null && electricFencePort !== undefined && String(electricFencePort).trim() !== "") {
-        const parsedPort = Number(electricFencePort);
-
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          errors.electricFencePort = "Port must be a valid integer between 1 and 65535.";
+        if (!Number.isFinite(parsed)) {
+          errors[field] = message;
         }
-      }
-    }
+      };
 
-    /* =========================================================
-     RADAR / C2
-     ========================================================= */
+      /* =========================================================
+       COMMON FIELDS
+       ========================================================= */
 
-    if (isC2Selected || isRadarSelected) {
-      requiredNumber("heightM", heightM, "Height is required.");
+      required("name", name, "Name is required.");
 
-      requiredNumber("bearingDeg", bearingDeg, "Bearing is required.");
+      requiredNumber("latitude", latitude, "Latitude is required.");
 
-      requiredNumber("fovDeg", fovDeg, "FOV is required.");
+      requiredNumber("longitude", longitude, "Longitude is required.");
 
-      if (heightM !== null && heightM !== undefined && String(heightM).trim() !== "") {
-        const parsedHeight = Number(heightM);
-        if (Number.isFinite(parsedHeight) && parsedHeight < 0) {
-          errors.heightM = "Height must be greater than or equal to 0.";
+      if (latitude !== null && latitude !== undefined && String(latitude).trim() !== "") {
+        const parsedLat = Number(latitude);
+        if (Number.isFinite(parsedLat) && (parsedLat < -90 || parsedLat > 90)) {
+          errors.latitude = "Latitude must be between -90 and 90.";
         }
       }
 
-      if (bearingDeg !== null && bearingDeg !== undefined && String(bearingDeg).trim() !== "") {
-        const parsedBearing = Number(bearingDeg);
-        if (Number.isFinite(parsedBearing) && (parsedBearing < 0 || parsedBearing >= 360)) {
-          errors.bearingDeg = "Bearing must be between 0 and 360 (not including 360).";
+      if (longitude !== null && longitude !== undefined && String(longitude).trim() !== "") {
+        const parsedLng = Number(longitude);
+        if (Number.isFinite(parsedLng) && (parsedLng < -180 || parsedLng > 180)) {
+          errors.longitude = "Longitude must be between -180 and 180.";
         }
       }
 
-      if (fovDeg !== null && fovDeg !== undefined && String(fovDeg).trim() !== "") {
-        const parsedFov = Number(fovDeg);
-        if (Number.isFinite(parsedFov) && (parsedFov <= 0 || parsedFov > 360)) {
-          errors.fovDeg = "FOV must be between 0 (not including 0) and 360.";
-        }
-      }
-    }
-
-    /* =========================================================
-     SIGNAL ANALYZER
-     ========================================================= */
-
-    if (isSignalAnalyzerSelected) {
-      required("ipAddress", ipAddress, "IP Address is required.");
-
-      required("port", port, "Port is required.");
-
-      if (port !== null && port !== undefined && String(port).trim() !== "") {
-        const parsedPort = Number(port);
-
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          errors.port = "Port must be a valid integer between 1 and 65535.";
-        }
-      }
-    }
-
-    /* =========================================================
-     PIDS
-     ========================================================= */
-
-    if (isPidsSelected) {
-      required("pidsIpAddress", pidsIpAddress, "IP Address is required.");
-
-      required("pidsPort", pidsPort, "Port is required.");
-
-      if (pidsPort !== null && pidsPort !== undefined && String(pidsPort).trim() !== "") {
-        const parsedPort = Number(pidsPort);
-        if (!Number.isFinite(parsedPort) || parsedPort < 850 || parsedPort > 859 || !Number.isInteger(parsedPort)) {
-          errors.pidsPort = "Port must be a valid integer between 850 and 859.";
-        }
-      }
-
-      required("pidsUnitId", pidsUnitId, "Unit ID is required.");
-
+      /*
+       * Circle Range is NOT required for:
+       * - PIDS
+       * - Signal Analyzer
+       * - Electric Fence
+       */
       if (
-        pidsUnitId !== null &&
-        pidsUnitId !== undefined &&
-        String(pidsUnitId).trim() !== ""
+        !isPidsSelected &&
+        !isSignalAnalyzerSelected &&
+        !isElectricFenceSelected &&
+        !isVehicleSelected &&
+        !isSandBoxSelected &&
+        !isLightSelected
       ) {
-        const unitId = Number(pidsUnitId);
-
-        if (!Number.isInteger(unitId) || unitId < 1 || unitId > 10) {
-          errors.pidsUnitId = "Unit ID must be between 1 and 10.";
+        if (!validateRequired([rangeM])) {
+          errors.rangeM = "Circle Range is required.";
+        } else {
+          const parsedRange = Number(rangeM);
+          if (Number.isFinite(parsedRange) && parsedRange <= 0) {
+            errors.rangeM = "Circle Range must be greater than 0.";
+          }
         }
       }
 
-      // if (!pidsExcelFile) {
-      //   errors.pidsExcelFile = "Map Configuration Excel file is required.";
-      // }
-    }
+      /* =========================================================
+       DIRECTION FINDER
+       ========================================================= */
 
-    /* =========================================================
-     VEHICLE
-     ========================================================= */
+      if (isDirectionFinderSelected) {
+        required(
+          "dfNetworkNodeId",
+          dfNetworkNodeId,
+          "Network Node ID is required.",
+        );
 
-    if (isVehicleSelected) {
-      required("vehicleNumber", vehicleNumber, "Vehicle Number is required.");
-    }
+        required("dfIpv4", dfIpv4, "IP Address is required.");
 
-    setFieldErrors(errors);
+        required("dfPort", dfPort, "Port is required.");
 
-    return Object.keys(errors).length === 0;
-  };
+        if (dfPort !== null && dfPort !== undefined && String(dfPort).trim() !== "") {
+          const parsedPort = Number(dfPort);
+          if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+            errors.dfPort = "Port must be a valid integer between 1 and 65535.";
+          }
+        }
 
-  return (
-    <>
-      <style>{`
+        requiredNumber("dfRfMinMhz", dfRfMinMhz, "RF Min MHz is required.");
+
+        requiredNumber("dfRfMaxMhz", dfRfMaxMhz, "RF Max MHz is required.");
+      }
+
+      /* =========================================================
+       JAMMER
+       ========================================================= */
+
+      if (isJammerSelected) {
+        required(
+          "jammerManufacturer",
+          jammerManufacturer,
+          "Manufacturer is required.",
+        );
+
+        required(
+          "jammerModelNumber",
+          jammerModelNumber,
+          "Model Number is required.",
+        );
+
+        required(
+          "jammerSerialNumber",
+          jammerSerialNumber,
+          "Serial Number is required.",
+        );
+
+        required("jammerSubtype", jammerSubtype, "Jammer Subtype is required.");
+
+        required(
+          "jammerMissionDomain",
+          jammerMissionDomain,
+          "Mission Domain is required.",
+        );
+
+        required(
+          "jammerPlatformType",
+          jammerPlatformType,
+          "Platform Type is required.",
+        );
+
+        required("jammerIpAddress", jammerIpAddress, "IP Address is required.");
+
+        required("jammerPort", jammerPort, "Port is required.");
+
+        if (jammerPort !== null && jammerPort !== undefined && String(jammerPort).trim() !== "") {
+          const parsedPort = Number(jammerPort);
+          if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+            errors.jammerPort = "Port must be a valid integer between 1 and 65535.";
+          }
+        }
+
+        requiredNumber(
+          "jammerRfMinMhz",
+          jammerRfMinMhz,
+          "RF Min MHz is required.",
+        );
+
+        requiredNumber(
+          "jammerRfMaxMhz",
+          jammerRfMaxMhz,
+          "RF Max MHz is required.",
+        );
+
+        required(
+          "jammerSecurityClassification",
+          jammerSecurityClassification,
+          "Security Classification is required.",
+        );
+      }
+
+      /* =========================================================
+       ELECTRIC FENCE
+       ========================================================= */
+
+      if (isElectricFenceSelected) {
+        required(
+          "electricFenceIpAddress",
+          electricFenceIpAddress,
+          "IP Address is required.",
+        );
+
+        required(
+          "electricFencePort",
+          electricFencePort,
+          "Port is required."
+        );
+
+        required(
+          "electricFenceFirmware",
+          electricFenceFirmware,
+          "Please select a Firmware version."
+        );
+
+        if (electricFencePort !== null && electricFencePort !== undefined && String(electricFencePort).trim() !== "") {
+          const parsedPort = Number(electricFencePort);
+
+          if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+            errors.electricFencePort = "Port must be a valid integer between 1 and 65535.";
+          }
+        }
+      }
+
+      /* =========================================================
+       RADAR / C2
+       ========================================================= */
+
+      if (isC2Selected || isRadarSelected) {
+        requiredNumber("heightM", heightM, "Height is required.");
+
+        requiredNumber("bearingDeg", bearingDeg, "Bearing is required.");
+
+        requiredNumber("fovDeg", fovDeg, "FOV is required.");
+
+        if (heightM !== null && heightM !== undefined && String(heightM).trim() !== "") {
+          const parsedHeight = Number(heightM);
+          if (Number.isFinite(parsedHeight) && parsedHeight < 0) {
+            errors.heightM = "Height must be greater than or equal to 0.";
+          }
+        }
+
+        if (bearingDeg !== null && bearingDeg !== undefined && String(bearingDeg).trim() !== "") {
+          const parsedBearing = Number(bearingDeg);
+          if (Number.isFinite(parsedBearing) && (parsedBearing < 0 || parsedBearing >= 360)) {
+            errors.bearingDeg = "Bearing must be between 0 and 360 (not including 360).";
+          }
+        }
+
+        if (fovDeg !== null && fovDeg !== undefined && String(fovDeg).trim() !== "") {
+          const parsedFov = Number(fovDeg);
+          if (Number.isFinite(parsedFov) && (parsedFov <= 0 || parsedFov > 360)) {
+            errors.fovDeg = "FOV must be between 0 (not including 0) and 360.";
+          }
+        }
+      }
+
+      /* =========================================================
+       SIGNAL ANALYZER
+       ========================================================= */
+
+      if (isSignalAnalyzerSelected) {
+        required("ipAddress", ipAddress, "IP Address is required.");
+
+        required("port", port, "Port is required.");
+
+        if (port !== null && port !== undefined && String(port).trim() !== "") {
+          const parsedPort = Number(port);
+
+          if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+            errors.port = "Port must be a valid integer between 1 and 65535.";
+          }
+        }
+      }
+
+      /* =========================================================
+       PIDS
+       ========================================================= */
+
+      if (isPidsSelected) {
+        required("pidsIpAddress", pidsIpAddress, "IP Address is required.");
+
+        required("pidsPort", pidsPort, "Port is required.");
+
+        if (pidsPort !== null && pidsPort !== undefined && String(pidsPort).trim() !== "") {
+          const parsedPort = Number(pidsPort);
+          if (!Number.isFinite(parsedPort) || parsedPort < 850 || parsedPort > 859 || !Number.isInteger(parsedPort)) {
+            errors.pidsPort = "Port must be a valid integer between 850 and 859.";
+          }
+        }
+
+        required("pidsUnitId", pidsUnitId, "Unit ID is required.");
+
+        if (
+          pidsUnitId !== null &&
+          pidsUnitId !== undefined &&
+          String(pidsUnitId).trim() !== ""
+        ) {
+          const unitId = Number(pidsUnitId);
+
+          if (!Number.isInteger(unitId) || unitId < 1 || unitId > 10) {
+            errors.pidsUnitId = "Unit ID must be between 1 and 10.";
+          }
+        }
+
+        // if (!pidsExcelFile) {
+        //   errors.pidsExcelFile = "Map Configuration Excel file is required.";
+        // }
+      }
+
+      /* =========================================================
+       VEHICLE
+       ========================================================= */
+
+      if (isVehicleSelected) {
+        required("vehicleNumber", vehicleNumber, "Vehicle Number is required.");
+      }
+
+      setFieldErrors(errors);
+
+      return Object.keys(errors).length === 0;
+    };
+
+    return (
+      <>
+        <style>{`
         @media (max-width: 1100px) {
           .asset-management-layout {
             grid-template-columns: minmax(0, 1fr) !important;
@@ -3066,85 +3180,78 @@ export default function AssetsManagementPage() {
           }
         }
       `}</style>
-      <AppLayout>
-        <PageContainer title="Asset Management">
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "minmax(0, 1fr)",
-              gap: 14,
-              width: "100%",
-              maxWidth: "100%",
-              minWidth: 0,
-              alignItems: "start",
-              boxSizing: "border-box",
-            }}
-            className="asset-management-layout"
-          >
+        <AppLayout>
+          <PageContainer title="Asset Management">
             <div
-              className="asset-management-main-column"
               style={{
-                display: "flex",
-                flexDirection: "column",
+                display: "grid",
+                gridTemplateColumns: "minmax(0, 1fr)",
                 gap: 14,
-                minWidth: 0,
                 width: "100%",
+                maxWidth: "100%",
+                minWidth: 0,
+                alignItems: "start",
+                boxSizing: "border-box",
               }}
+              className="asset-management-layout"
             >
               <div
+                className="asset-management-main-column"
                 style={{
                   display: "flex",
-                  alignItems: "center",
+                  flexDirection: "column",
+                  gap: 14,
                   minWidth: 0,
+                  width: "100%",
                 }}
               >
-                <select
-                  value={assetType}
-                  onChange={(e) => {
-                    setAssetType(e.target.value as AssetTypeOption);
-                    cancelEdit();
-                  }}
+                <div
                   style={{
-                    padding: theme.spacing.sm,
-                    border: `1px solid ${theme.colors.border}`,
-                    borderRadius: theme.radius.md,
-                    background: theme.colors.surface,
-                    color: theme.colors.textPrimary,
-                    fontFamily: theme.typography.fontFamily,
-                    minWidth: 220,
-                    maxWidth: "100%",
-                    boxSizing: "border-box",
+                    display: "flex",
+                    alignItems: "center",
+                    minWidth: 0,
                   }}
                 >
-                  {ASSET_TYPE_OPTIONS.map((typeOption) => (
-                    <option key={typeOption.value} value={typeOption.value}>
-                      {typeOption.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {loading && <div>Loading assets...</div>}
-              {error && <div style={{ color: theme.colors.danger }}>{error}</div>}
-              {success && (
-                <div style={{ color: theme.colors.success }}>{success}</div>
-              )}
-
-              {assetType === "VMS" ? (
-                <VMSConfigurationsSection />
-              ) : assetType === "CAMERA" ? (
-                <CamerasManagementPage />
-              ) : assetType === "ACCESS_CONTROL" ? (
-                <AccessControlManagementPage />
-              ) : (
-                <>
-                  <div
+                  <select
+                    value={assetType}
+                    onChange={(e) => {
+                      setAssetType(e.target.value as AssetTypeOption);
+                      cancelEdit();
+                    }}
                     style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: theme.spacing.lg,
+                      padding: theme.spacing.sm,
+                      border: `1px solid ${theme.colors.border}`,
+                      borderRadius: theme.radius.md,
+                      background: theme.colors.surface,
+                      color: theme.colors.textPrimary,
+                      fontFamily: theme.typography.fontFamily,
+                      minWidth: 220,
+                      maxWidth: "100%",
+                      boxSizing: "border-box",
                     }}
                   >
+                    {ASSET_TYPE_OPTIONS.map((typeOption) => (
+                      <option key={typeOption.value} value={typeOption.value}>
+                        {typeOption.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {loading && <div>Loading assets...</div>}
+                {error && <div style={{ color: theme.colors.danger }}>{error}</div>}
+                {success && (
+                  <div style={{ color: theme.colors.success }}>{success}</div>
+                )}
+
+                {assetType === "VMS" ? (
+                  <VMSConfigurationsSection />
+                ) : assetType === "CAMERA" ? (
+                  <CamerasManagementPage />
+                ) : assetType === "ACCESS_CONTROL" ? (
+                  <AccessControlManagementPage />
+                ) : (
+                  <>
                     <div
                       style={{
                         display: "flex",
@@ -3152,28 +3259,469 @@ export default function AssetsManagementPage() {
                         gap: theme.spacing.lg,
                       }}
                     >
-                      {/* ================= ADD ASSET TOOLBAR ================= */}
-                      <div className="asset-management-toolbar">
-                        <div className="asset-management-toolbar-title">
-                          <div
-                            style={{
-                              width: 8,
-                              height: 8,
-                              borderRadius: "50%",
-                              background: theme.colors.primary,
-                              boxShadow: `0 0 12px ${theme.colors.primary}`,
-                              flex: "0 0 auto",
-                            }}
-                          />
-                          <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: theme.spacing.lg,
+                        }}
+                      >
+                        {/* ================= ADD ASSET TOOLBAR ================= */}
+                        <div className="asset-management-toolbar">
+                          <div className="asset-management-toolbar-title">
                             <div
                               style={{
-                                fontSize: 15,
+                                width: 8,
+                                height: 8,
+                                borderRadius: "50%",
+                                background: theme.colors.primary,
+                                boxShadow: `0 0 12px ${theme.colors.primary}`,
+                                flex: "0 0 auto",
+                              }}
+                            />
+                            <div style={{ minWidth: 0 }}>
+                              <div
+                                style={{
+                                  fontSize: 15,
+                                  fontWeight: 800,
+                                  color: theme.colors.textPrimary,
+                                }}
+                              >
+                                {ASSET_TYPE_OPTIONS.find((item) => item.value === assetType)?.label ?? assetType}
+                              </div>
+                              <div
+                                style={{
+                                  marginTop: 2,
+                                  fontSize: 11,
+                                  color: theme.colors.textSecondary,
+                                }}
+                              >
+                                Manage existing assets or add a new {assetType.toLowerCase().replace(/_/g, " ")}.
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            className="asset-management-add-button"
+                            onClick={openAddModal}
+                            disabled={creating}
+                            title="Add a new asset"
+                          >
+                            <Plus size={16} strokeWidth={2.5} />
+                            Add New Asset
+                          </button>
+                        </div>
+
+                        {/* ================= ADD ASSET MODAL ================= */}
+                        {isAddModalOpen && (
+                          <div
+                            className="asset-management-modal-overlay"
+                            onMouseDown={(e) => {
+                              if (e.target === e.currentTarget) closeAddModal();
+                            }}
+                          >
+                            <div
+                              className="asset-management-add-modal"
+                              role="dialog"
+                              aria-modal="true"
+                              aria-label="Add New Asset"
+                              onMouseDown={(e) => e.stopPropagation()}
+                            >
+                              <div className="asset-management-modal-header">
+                                <div style={{ minWidth: 0 }}>
+                                  <div
+                                    style={{
+                                      fontSize: 16,
+                                      fontWeight: 800,
+                                      color: theme.colors.textPrimary,
+                                    }}
+                                  >
+                                    Add New Asset
+                                  </div>
+                                  <div
+                                    style={{
+                                      marginTop: 3,
+                                      fontSize: 11,
+                                      color: theme.colors.textSecondary,
+                                    }}
+                                  >
+                                    {ASSET_TYPE_OPTIONS.find((item) => item.value === assetType)?.label ?? assetType} configuration
+                                  </div>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  className="asset-management-modal-close"
+                                  onClick={closeAddModal}
+                                  disabled={creating}
+                                  aria-label="Close add asset form"
+                                  title={creating ? "Saving asset..." : "Close"}
+                                >
+                                  <X size={18} />
+                                </button>
+                              </div>
+
+                              <div className="asset-management-modal-body">
+                                <div className="asset-management-modal-content-grid">
+                                  <div className="asset-management-modal-form">
+                                    <AddAsset
+                                      assetType={assetType}
+                                      creating={creating}
+                                      fieldErrors={fieldErrors}
+                                      clearFieldError={clearFieldError}
+                                      name={name}
+                                      setName={setName}
+                                      latitude={latitude}
+                                      setLatitude={setLatitude}
+                                      longitude={longitude}
+                                      setLongitude={setLongitude}
+                                      rangeM={rangeM}
+                                      setRangeM={setRangeM}
+                                      dfManufacturer={dfManufacturer}
+                                      setDfManufacturer={setDfManufacturer}
+                                      dfNetworkNodeId={dfNetworkNodeId}
+                                      setdfNetworkNodeId={setdfNetworkNodeId}
+                                      dfIpv4={dfIpv4}
+                                      setIpv4={setIpv4}
+                                      dfPort={dfPort}
+                                      setdfPort={setdfPort}
+                                      dfModelNumber={dfModelNumber}
+                                      setDfModelNumber={setDfModelNumber}
+                                      dfSerialNumber={dfSerialNumber}
+                                      setDfSerialNumber={setDfSerialNumber}
+                                      dfPlatformClass={dfPlatformClass}
+                                      setDfPlatformClass={setDfPlatformClass}
+                                      dfMobilityClass={dfMobilityClass}
+                                      setDfMobilityClass={setDfMobilityClass}
+                                      dfMissionDomain={dfMissionDomain}
+                                      setDfMissionDomain={setDfMissionDomain}
+                                      dfAntennaArrayType={dfAntennaArrayType}
+                                      setDfAntennaArrayType={setDfAntennaArrayType}
+                                      dfRfMinMhz={dfRfMinMhz}
+                                      setDfRfMinMhz={setDfRfMinMhz}
+                                      dfRfMaxMhz={dfRfMaxMhz}
+                                      setDfRfMaxMhz={setDfRfMaxMhz}
+                                      dfSecurityClassification={dfSecurityClassification}
+                                      setDfSecurityClassification={setDfSecurityClassification}
+                                      jammerManufacturer={jammerManufacturer}
+                                      setJammerManufacturer={setJammerManufacturer}
+                                      jammerModelNumber={jammerModelNumber}
+                                      setJammerModelNumber={setJammerModelNumber}
+                                      jammerSerialNumber={jammerSerialNumber}
+                                      setJammerSerialNumber={setJammerSerialNumber}
+                                      jammerSubtype={jammerSubtype}
+                                      setJammerSubtype={setJammerSubtype}
+                                      jammerMissionDomain={jammerMissionDomain}
+                                      setJammerMissionDomain={setJammerMissionDomain}
+                                      jammerPlatformType={jammerPlatformType}
+                                      setJammerPlatformType={setJammerPlatformType}
+                                      jammerIpAddress={jammerIpAddress}
+                                      setJammerIpAddress={setJammerIpAddress}
+                                      jammerPort={jammerPort}
+                                      setJammerPort={setJammerPort}
+                                      jammerRfMinMhz={jammerRfMinMhz}
+                                      setJammerRfMinMhz={setJammerRfMinMhz}
+                                      jammerRfMaxMhz={jammerRfMaxMhz}
+                                      setJammerRfMaxMhz={setJammerRfMaxMhz}
+                                      jammerSecurityClassification={jammerSecurityClassification}
+                                      setJammerSecurityClassification={setJammerSecurityClassification}
+                                      electricFenceIpAddress={electricFenceIpAddress}
+                                      setElectricFenceIpAddress={setElectricFenceIpAddress}
+                                      electricFencePort={electricFencePort}
+                                      setElectricFencePort={setElectricFencePort}
+                                      electricFenceFirmware={electricFenceFirmware}
+                                      setElectricFenceFirmware={setElectricFenceFirmware}
+                                      signalSource={signalSource}
+                                      setSignalSource={setSignalSource}
+                                      frequency={frequency}
+                                      setFrequency={setFrequency}
+                                      ipAddress={ipAddress}
+                                      setIpAddress={setIpAddress}
+                                      port={port}
+                                      setPort={setPort}
+                                      signalAnalyzerStatus={signalAnalyzerStatus}
+                                      setSignalAnalyzerStatus={setSignalAnalyzerStatus}
+                                      operatorId={operatorId}
+                                      setOperatorId={setOperatorId}
+                                      pidsIpAddress={pidsIpAddress}
+                                      setPidsIpAddress={setPidsIpAddress}
+                                      pidsPort={pidsPort}
+                                      setPidsPort={setPidsPort}
+                                      pidsUnitId={pidsUnitId}
+                                      setPidsUnitId={setPidsUnitId}
+                                      pidsExcelFile={pidsExcelFile}
+                                      setPidsExcelFile={setPidsExcelFile}
+                                      c2Status={c2Status}
+                                      setC2Status={setC2Status}
+                                      heightM={heightM}
+                                      setHeightM={setHeightM}
+                                      bearingDeg={bearingDeg}
+                                      setBearingDeg={setBearingDeg}
+                                      fovDeg={fovDeg}
+                                      setFovDeg={setFovDeg}
+                                      radarIpAddress={radarIpAddress}
+                                      setRadarIpAddress={setRadarIpAddress}
+                                      radarTcpPort={radarTcpPort}
+                                      setRadarTcpPort={setRadarTcpPort}
+                                      vehicleNumber={vehicleNumber}
+                                      setVehicleNumber={setVehicleNumber}
+                                      vehicleSubType={vehicleSubType}
+                                      setVehicleSubType={setVehicleSubType}
+                                      vehicleManufacturer={vehicleManufacturer}
+                                      setVehicleManufacturer={setVehicleManufacturer}
+                                      vehicleModel={vehicleModel}
+                                      setVehicleModel={setVehicleModel}
+                                      vehicleFuelType={vehicleFuelType}
+                                      setVehicleFuelType={setVehicleFuelType}
+                                      vehicleCrew={vehicleCrew}
+                                      setVehicleCrew={setVehicleCrew}
+                                      vehicleMaxSpeed={vehicleMaxSpeed}
+                                      setVehicleMaxSpeed={setVehicleMaxSpeed}
+                                      vehicleImei={vehicleImei}
+                                      setVehicleImei={setVehicleImei}
+                                      vehicleSim={vehicleSim}
+                                      setVehicleSim={setVehicleSim}
+                                      // sandBoxIpAddress={sandBoxIpAddress}
+                                      // setSandBoxIpAddress={setSandBoxIpAddress}
+                                      // sandBoxPort={sandBoxPort}
+                                      // setSandBoxPort={setSandBoxPort}
+                                      sandBoxSiteId={sandBoxSiteId}
+                                      setSandBoxSiteId={setSandBoxSiteId}
+                                      sandBoxGatewayId={sandBoxGatewayId}
+                                      setSandBoxGatewayId={setSandBoxGatewayId}
+
+                                      sandBoxChannelCount={sandBoxChannelCount}
+                                      setSandBoxChannelCount={setSandBoxChannelCount}
+                                      // lightSandboxId={lightSandboxId}
+                                      lightId={lightId}
+                                      setLightId={setLightId}
+                                      lightSandboxId={lightSandboxId}
+
+                                      setLightSandboxId={setLightSandboxId}
+                                      sandBoxOptions={sandBoxOptions}
+                                      onCreate={handleCreateAsset}
+                                    />
+
+
+                                  </div>
+
+                                  {(
+                                    <div className="asset-management-modal-location">
+                                      {/* <div className="asset-management-modal-location-title">
+                                
+                                  </div> */}
+                                      <LocationPicker
+                                        latitude={latitude === "" ? null : Number(latitude)}
+                                        longitude={longitude === "" ? null : Number(longitude)}
+                                        theme={theme}
+                                        onLocationChange={(lat, lng) => {
+                                          if (lat !== null && lat !== undefined) {
+                                            setLatitude(lat.toString());
+                                          }
+                                          if (lng !== null && lng !== undefined) {
+                                            setLongitude(lng.toString());
+                                          }
+                                        }}
+                                      />
+                                      <div className="asset-management-modal-coordinates">
+                                        <div className="asset-management-modal-coordinate">
+                                          <span className="asset-management-modal-coordinate-label">Latitude</span>
+                                          <span className="asset-management-modal-coordinate-value">
+                                            {latitude || "Not selected"}
+                                          </span>
+                                        </div>
+                                        <div className="asset-management-modal-coordinate">
+                                          <span className="asset-management-modal-coordinate-label">Longitude</span>
+                                          <span className="asset-management-modal-coordinate-value">
+                                            {longitude || "Not selected"}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {isElectricFenceSelected && (
+                          <div className="asset-management-config-actions">
+                            <div>
+                              <div className="asset-management-config-actions-title">Electric Fence Path Configuration</div>
+                              <div className="asset-management-config-actions-subtitle">
+                                Upload a fence path or manage the path points for the selected fence device.
+                              </div>
+                            </div>
+                            <input
+                              ref={fencePathFileInputRef}
+                              type="file"
+                              accept=".csv,.xlsx,.xls"
+                              style={{ display: "none" }}
+                              onChange={handleFencePathFileSelected}
+                            />
+                            <div className="asset-management-config-actions-row">
+                              <button
+                                type="button"
+                                className="asset-management-config-action-button"
+                                onClick={() => fencePathFileInputRef.current?.click()}
+                                disabled={uploadingPaths}
+                              >
+                                <Upload size={14} />
+                                {uploadingPaths ? "Uploading..." : "Upload Fence Paths"}
+                              </button>
+                              <button
+                                type="button"
+                                className="asset-management-config-action-button"
+                                onClick={() => openPathModal("view")}
+                                disabled={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId]}
+                                title={
+                                  !selectedFenceAssetId
+                                    ? "Select a fence device from the table first"
+                                    : !fencePathsByAssetId[selectedFenceAssetId]
+                                      ? "This device has no fence path yet"
+                                      : "View fence path points"
+                                }
+                              >
+                                <Eye size={14} /> View Path
+                              </button>
+                              <button
+                                type="button"
+                                className="asset-management-config-action-button primary"
+                                onClick={() => openPathModal("edit")}
+                                disabled={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId]}
+                                title={
+                                  !selectedFenceAssetId
+                                    ? "Select a fence device from the table first"
+                                    : !fencePathsByAssetId[selectedFenceAssetId]
+                                      ? "This device has no fence path yet"
+                                      : "Edit fence path points"
+                                }
+                              >
+                                <Pencil size={14} /> Edit Path
+                              </button>
+                              <button
+                                type="button"
+                                className="asset-management-config-action-button"
+                                onClick={openCreatePathModal}
+                                disabled={!selectedFenceAssetId || !!fencePathsByAssetId[selectedFenceAssetId]}
+                                title={
+                                  !selectedFenceAssetId
+                                    ? "Select a fence device from the table first"
+                                    : fencePathsByAssetId[selectedFenceAssetId]
+                                      ? "This device already has a fence path"
+                                      : "Create a new fence path"
+                                }
+                              >
+                                <Plus size={14} /> Create Path
+                              </button>
+                            </div>
+                            {pathUploadMessage && (
+                              <div className="asset-management-config-actions-subtitle">{pathUploadMessage}</div>
+                            )}
+                          </div>
+                        )}
+
+                        {isPidsSelected && (
+                          <div className="asset-management-config-actions">
+                            <div>
+                              <div className="asset-management-config-actions-title">PIDS Zone Configuration</div>
+                              <div className="asset-management-config-actions-subtitle">
+                                Upload PIDS zones or manage zones for the selected PIDS device.
+                              </div>
+                            </div>
+                            <input
+                              ref={pidsZonesFileInputRef}
+                              type="file"
+                              accept=".csv,.xlsx,.xls"
+                              style={{ display: "none" }}
+                              onChange={handlePidsZonesFileSelected}
+                            />
+                            <div className="asset-management-config-actions-row">
+                              <button
+                                type="button"
+                                className="asset-management-config-action-button"
+                                onClick={() => pidsZonesFileInputRef.current?.click()}
+                                disabled={uploadingPidsZones}
+                              >
+                                <Upload size={14} />
+                                {uploadingPidsZones ? "Uploading..." : "Upload PIDS Zones"}
+                              </button>
+                              <button
+                                type="button"
+                                className="asset-management-config-action-button"
+                                onClick={() => openZoneModal("view")}
+                                disabled={!selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0}
+                                title={
+                                  !selectedPidsAssetId
+                                    ? "Select a PIDS device from the table first"
+                                    : (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0
+                                      ? "This device has no PIDS zones yet"
+                                      : "View zone points"
+                                }
+                              >
+                                <Eye size={14} /> View Zones
+                              </button>
+                              <button
+                                type="button"
+                                className="asset-management-config-action-button primary"
+                                onClick={() => openZoneModal("edit")}
+                                disabled={!selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0}
+                                title={
+                                  !selectedPidsAssetId
+                                    ? "Select a PIDS device from the table first"
+                                    : (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0
+                                      ? "This device has no PIDS zones yet"
+                                      : "Edit zone points"
+                                }
+                              >
+                                <Pencil size={14} /> Edit Zones
+                              </button>
+                              <button
+                                type="button"
+                                className="asset-management-config-action-button"
+                                onClick={() => setCreateZoneModalOpen(true)}
+                                disabled={!selectedPidsAssetId}
+                                title={
+                                  !selectedPidsAssetId
+                                    ? "Select a PIDS device from the table first"
+                                    : "Create a new PIDS zone"
+                                }
+                              >
+                                <Plus size={14} /> Create Zone
+                              </button>
+                            </div>
+                            {pidsZonesUploadMessage && (
+                              <div className="asset-management-config-actions-subtitle">{pidsZonesUploadMessage}</div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+
+
+                      {/* ================= ASSET LIST ================= */}
+                      <div className="asset-management-table-card">
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 10,
+                            padding: "11px 14px",
+                            borderBottom: `1px solid ${theme.colors.border}`,
+                          }}
+                        >
+                          <div>
+                            <div
+                              style={{
+                                fontSize: 14,
                                 fontWeight: 800,
                                 color: theme.colors.textPrimary,
                               }}
                             >
-                              {ASSET_TYPE_OPTIONS.find((item) => item.value === assetType)?.label ?? assetType}
+                              Asset List
                             </div>
                             <div
                               style={{
@@ -3182,1155 +3730,721 @@ export default function AssetsManagementPage() {
                                 color: theme.colors.textSecondary,
                               }}
                             >
-                              Manage existing assets or add a new {assetType.toLowerCase().replace(/_/g, " ")}.
+                              {filteredAssets.length} {filteredAssets.length === 1 ? "asset" : "assets"} configured
                             </div>
                           </div>
                         </div>
-
-                        <button
-                          type="button"
-                          className="asset-management-add-button"
-                          onClick={openAddModal}
-                          disabled={creating}
-                          title="Add a new asset"
-                        >
-                          <Plus size={16} strokeWidth={2.5} />
-                          Add New Asset
-                        </button>
+                        <AssetTable
+                          filteredAssets={filteredAssets}
+                          assetType={assetType}
+                          loading={loading}
+                          deletingAssetId={deletingAssetId}
+                          selectedFenceAssetId={selectedFenceAssetId}
+                          selectedPidsAssetId={selectedPidsAssetId}
+                          directionFinderProfileByAssetId={directionFinderProfileByAssetId}
+                          jammerProfileByAssetId={jammerProfileByAssetId}
+                          vehicleProfileByAssetId={vehicleProfileByAssetId}
+                          electricFenceProfileByAssetId={electricFenceProfileByAssetId}
+                          sandBoxProfileByAssetId={sandBoxProfileByAssetId}
+                          lightProfileByAssetId={lightProfileByAssetId}
+                          onStartEdit={startEdit}
+                          onDeleteAsset={handleDeleteAsset}
+                          onSelectFenceAsset={(id) => setSelectedFenceAssetId(id)}
+                          onSelectPidsAsset={(id) => setSelectedPidsAssetId(id)}
+                          onFlyToLocation={handleFlyToLocation}
+                        />
                       </div>
 
-                      {/* ================= ADD ASSET MODAL ================= */}
-                      {isAddModalOpen && (
-                        <div
-                          className="asset-management-modal-overlay"
-                          onMouseDown={(e) => {
-                            if (e.target === e.currentTarget) closeAddModal();
-                          }}
-                        >
-                          <div
-                            className="asset-management-add-modal"
-                            role="dialog"
-                            aria-modal="true"
-                            aria-label="Add New Asset"
-                            onMouseDown={(e) => e.stopPropagation()}
-                          >
-                            <div className="asset-management-modal-header">
-                              <div style={{ minWidth: 0 }}>
-                                <div
-                                  style={{
-                                    fontSize: 16,
-                                    fontWeight: 800,
-                                    color: theme.colors.textPrimary,
-                                  }}
-                                >
-                                  Add New Asset
-                                </div>
-                                <div
-                                  style={{
-                                    marginTop: 3,
-                                    fontSize: 11,
-                                    color: theme.colors.textSecondary,
-                                  }}
-                                >
-                                  {ASSET_TYPE_OPTIONS.find((item) => item.value === assetType)?.label ?? assetType} configuration
-                                </div>
-                              </div>
+                      {/* ================= EDIT FORM ================= */}
 
-                              <button
-                                type="button"
-                                className="asset-management-modal-close"
-                                onClick={closeAddModal}
-                                disabled={creating}
-                                aria-label="Close add asset form"
-                                title={creating ? "Saving asset..." : "Close"}
-                              >
-                                <X size={18} />
-                              </button>
-                            </div>
+                      {editingAssetId && (
+                        <EditAsset
+                          assetType={assetType}
+                          editingAssetId={editingAssetId}
+                          savingAssetId={savingAssetId}
+                          editFieldErrors={editFieldErrors}
+                          clearEditFieldError={clearEditFieldError}
+                          editError={editError}
+                          editingName={editingName}
+                          setEditingName={setEditingName}
+                          editingLatitude={editingLatitude}
+                          setEditingLatitude={setEditingLatitude}
+                          editingLongitude={editingLongitude}
+                          setEditingLongitude={setEditingLongitude}
+                          editingRangeM={editingRangeM}
+                          setEditingRangeM={setEditingRangeM}
+                          editingDfManufacturer={editingDfManufacturer}
+                          setEditingDfManufacturer={setEditingDfManufacturer}
+                          editingdfNetworkNodeId={editingdfNetworkNodeId}
+                          setEditingdfNetworkNodeId={setEditingdfNetworkNodeId}
+                          editingdfIpv4={editingdfIpv4}
+                          setEditingdfIpv4={setEditingdfIpv4}
+                          editdfPort={editdfPort}
+                          setEditingdfPort={setEditingdfPort}
+                          editingDfModelNumber={editingDfModelNumber}
+                          setEditingDfModelNumber={setEditingDfModelNumber}
+                          editingDfSerialNumber={editingDfSerialNumber}
+                          setEditingDfSerialNumber={setEditingDfSerialNumber}
+                          editingDfPlatformClass={editingDfPlatformClass}
+                          setEditingDfPlatformClass={setEditingDfPlatformClass}
+                          editingDfMobilityClass={editingDfMobilityClass}
+                          setEditingDfMobilityClass={setEditingDfMobilityClass}
+                          editingDfMissionDomain={editingDfMissionDomain}
+                          setEditingDfMissionDomain={setEditingDfMissionDomain}
+                          editingDfAntennaArrayType={editingDfAntennaArrayType}
+                          setEditingDfAntennaArrayType={setEditingDfAntennaArrayType}
+                          editingDfRfMinMhz={editingDfRfMinMhz}
+                          setEditingDfRfMinMhz={setEditingDfRfMinMhz}
+                          editingDfRfMaxMhz={editingDfRfMaxMhz}
+                          setEditingDfRfMaxMhz={setEditingDfRfMaxMhz}
+                          editingDfSecurityClassification={editingDfSecurityClassification}
+                          setEditingDfSecurityClassification={setEditingDfSecurityClassification}
+                          editingJammerManufacturer={editingJammerManufacturer}
+                          setEditingJammerManufacturer={setEditingJammerManufacturer}
+                          editingJammerModelNumber={editingJammerModelNumber}
+                          setEditingJammerModelNumber={setEditingJammerModelNumber}
+                          editingJammerSerialNumber={editingJammerSerialNumber}
+                          setEditingJammerSerialNumber={setEditingJammerSerialNumber}
+                          editingJammerSubtype={editingJammerSubtype}
+                          setEditingJammerSubtype={setEditingJammerSubtype}
+                          editingJammerMissionDomain={editingJammerMissionDomain}
+                          setEditingJammerMissionDomain={setEditingJammerMissionDomain}
+                          editingJammerPlatformType={editingJammerPlatformType}
+                          setEditingJammerPlatformType={setEditingJammerPlatformType}
+                          editingJammerIpAddress={editingJammerIpAddress}
+                          setEditingJammerIpAddress={setEditingJammerIpAddress}
+                          editingJammerPort={editingJammerPort}
+                          setEditingJammerPort={setEditingJammerPort}
+                          editingJammerRfMinMhz={editingJammerRfMinMhz}
+                          setEditingJammerRfMinMhz={setEditingJammerRfMinMhz}
+                          editingJammerRfMaxMhz={editingJammerRfMaxMhz}
+                          setEditingJammerRfMaxMhz={setEditingJammerRfMaxMhz}
+                          editingJammerSecurityClassification={editingJammerSecurityClassification}
+                          setEditingJammerSecurityClassification={setEditingJammerSecurityClassification}
+                          editingElectricFenceIpAddress={editingElectricFenceIpAddress}
+                          setEditingElectricFenceIpAddress={setEditingElectricFenceIpAddress}
+                          editingElectricFencePort={editingElectricFencePort}
+                          setEditingElectricFencePort={setEditingElectricFencePort}
+                          editingElectricFenceFirmware={editingElectricFenceFirmware}
+                          setEditingElectricFenceFirmware={setEditingElectricFenceFirmware}
+                          signalSource={signalSource}
+                          setSignalSource={setSignalSource}
+                          frequency={frequency}
+                          setFrequency={setFrequency}
+                          ipAddress={ipAddress}
+                          setIpAddress={setIpAddress}
+                          port={port}
+                          setPort={setPort}
+                          signalAnalyzerStatus={signalAnalyzerStatus}
+                          setSignalAnalyzerStatus={setSignalAnalyzerStatus}
+                          operatorId={operatorId}
+                          setOperatorId={setOperatorId}
+                          editingPidsIpAddress={editingPidsIpAddress}
+                          setEditingPidsIpAddress={setEditingPidsIpAddress}
+                          editingPidsPort={editingPidsPort}
+                          setEditingPidsPort={setEditingPidsPort}
+                          editingPidsUnitId={editingPidsUnitId}
+                          setEditingPidsUnitId={setEditingPidsUnitId}
+                          editingPidsExcelFile={editingPidsExcelFile}
+                          setEditingPidsExcelFile={setEditingPidsExcelFile}
+                          editingC2Status={editingC2Status}
+                          setEditingC2Status={setEditingC2Status}
+                          editingHeightM={editingHeightM}
+                          setEditingHeightM={setEditingHeightM}
+                          editingBearingDeg={editingBearingDeg}
+                          setEditingBearingDeg={setEditingBearingDeg}
+                          editingFovDeg={editingFovDeg}
+                          setEditingFovDeg={setEditingFovDeg}
+                          editingRadarIpAddress={editingRadarIpAddress}
+                          setEditingRadarIpAddress={setEditingRadarIpAddress}
+                          editingRadarTcpPort={editingRadarTcpPort}
+                          setEditingRadarTcpPort={setEditingRadarTcpPort}
+                          editVehicleNumber={editVehicleNumber}
+                          setEditVehicleNumber={setEditVehicleNumber}
+                          editVehicleSubType={editVehicleSubType}
+                          setEditVehicleSubType={setEditVehicleSubType}
+                          editVehicleManufacturer={editVehicleManufacturer}
+                          setEditVehicleManufacturer={setEditVehicleManufacturer}
+                          editVehicleModel={editVehicleModel}
+                          setEditVehicleModel={setEditVehicleModel}
+                          editVehicleFuelType={editVehicleFuelType}
+                          setEditVehicleFuelType={setEditVehicleFuelType}
+                          editVehicleCrew={editVehicleCrew}
+                          setEditVehicleCrew={setEditVehicleCrew}
+                          editVehicleMaxSpeed={editVehicleMaxSpeed}
+                          setEditVehicleMaxSpeed={setEditVehicleMaxSpeed}
+                          editVehicleImei={editVehicleImei}
+                          setEditVehicleImei={setEditVehicleImei}
+                          editVehicleSim={editVehicleSim}
+                          setEditVehicleSim={setEditVehicleSim}
+                          // editingSandBoxIpAddress={editingSandBoxIpAddress}
+                          // setEditingSandBoxIpAddress={setEditingSandBoxIpAddress}
+                          // editingSandBoxPort={editingSandBoxPort}
+                          // setEditingSandBoxPort={setEditingSandBoxPort}
+                          editingSandBoxSiteId={editingSandBoxSiteId}
+                          setEditingSandBoxSiteId={setEditingSandBoxSiteId}
+                          editingSandBoxGatewayId={editingSandBoxGatewayId}
+                          setEditingSandBoxGatewayId={setEditingSandBoxGatewayId}
 
-                            <div className="asset-management-modal-body">
-                              <div className="asset-management-modal-content-grid">
-                                <div className="asset-management-modal-form">
-                                  <AddAsset
-                                    assetType={assetType}
-                                    creating={creating}
-                                    fieldErrors={fieldErrors}
-                                    clearFieldError={clearFieldError}
-                                    name={name}
-                                    setName={setName}
-                                    latitude={latitude}
-                                    setLatitude={setLatitude}
-                                    longitude={longitude}
-                                    setLongitude={setLongitude}
-                                    rangeM={rangeM}
-                                    setRangeM={setRangeM}
-                                    dfManufacturer={dfManufacturer}
-                                    setDfManufacturer={setDfManufacturer}
-                                    dfNetworkNodeId={dfNetworkNodeId}
-                                    setdfNetworkNodeId={setdfNetworkNodeId}
-                                    dfIpv4={dfIpv4}
-                                    setIpv4={setIpv4}
-                                    dfPort={dfPort}
-                                    setdfPort={setdfPort}
-                                    dfModelNumber={dfModelNumber}
-                                    setDfModelNumber={setDfModelNumber}
-                                    dfSerialNumber={dfSerialNumber}
-                                    setDfSerialNumber={setDfSerialNumber}
-                                    dfPlatformClass={dfPlatformClass}
-                                    setDfPlatformClass={setDfPlatformClass}
-                                    dfMobilityClass={dfMobilityClass}
-                                    setDfMobilityClass={setDfMobilityClass}
-                                    dfMissionDomain={dfMissionDomain}
-                                    setDfMissionDomain={setDfMissionDomain}
-                                    dfAntennaArrayType={dfAntennaArrayType}
-                                    setDfAntennaArrayType={setDfAntennaArrayType}
-                                    dfRfMinMhz={dfRfMinMhz}
-                                    setDfRfMinMhz={setDfRfMinMhz}
-                                    dfRfMaxMhz={dfRfMaxMhz}
-                                    setDfRfMaxMhz={setDfRfMaxMhz}
-                                    dfSecurityClassification={dfSecurityClassification}
-                                    setDfSecurityClassification={setDfSecurityClassification}
-                                    jammerManufacturer={jammerManufacturer}
-                                    setJammerManufacturer={setJammerManufacturer}
-                                    jammerModelNumber={jammerModelNumber}
-                                    setJammerModelNumber={setJammerModelNumber}
-                                    jammerSerialNumber={jammerSerialNumber}
-                                    setJammerSerialNumber={setJammerSerialNumber}
-                                    jammerSubtype={jammerSubtype}
-                                    setJammerSubtype={setJammerSubtype}
-                                    jammerMissionDomain={jammerMissionDomain}
-                                    setJammerMissionDomain={setJammerMissionDomain}
-                                    jammerPlatformType={jammerPlatformType}
-                                    setJammerPlatformType={setJammerPlatformType}
-                                    jammerIpAddress={jammerIpAddress}
-                                    setJammerIpAddress={setJammerIpAddress}
-                                    jammerPort={jammerPort}
-                                    setJammerPort={setJammerPort}
-                                    jammerRfMinMhz={jammerRfMinMhz}
-                                    setJammerRfMinMhz={setJammerRfMinMhz}
-                                    jammerRfMaxMhz={jammerRfMaxMhz}
-                                    setJammerRfMaxMhz={setJammerRfMaxMhz}
-                                    jammerSecurityClassification={jammerSecurityClassification}
-                                    setJammerSecurityClassification={setJammerSecurityClassification}
-                                    electricFenceIpAddress={electricFenceIpAddress}
-                                    setElectricFenceIpAddress={setElectricFenceIpAddress}
-                                    electricFencePort={electricFencePort}
-                                    setElectricFencePort={setElectricFencePort}
-                                    electricFenceFirmware={electricFenceFirmware}
-                                    setElectricFenceFirmware={setElectricFenceFirmware}
-                                    signalSource={signalSource}
-                                    setSignalSource={setSignalSource}
-                                    frequency={frequency}
-                                    setFrequency={setFrequency}
-                                    ipAddress={ipAddress}
-                                    setIpAddress={setIpAddress}
-                                    port={port}
-                                    setPort={setPort}
-                                    signalAnalyzerStatus={signalAnalyzerStatus}
-                                    setSignalAnalyzerStatus={setSignalAnalyzerStatus}
-                                    operatorId={operatorId}
-                                    setOperatorId={setOperatorId}
-                                    pidsIpAddress={pidsIpAddress}
-                                    setPidsIpAddress={setPidsIpAddress}
-                                    pidsPort={pidsPort}
-                                    setPidsPort={setPidsPort}
-                                    pidsUnitId={pidsUnitId}
-                                    setPidsUnitId={setPidsUnitId}
-                                    pidsExcelFile={pidsExcelFile}
-                                    setPidsExcelFile={setPidsExcelFile}
-                                    c2Status={c2Status}
-                                    setC2Status={setC2Status}
-                                    heightM={heightM}
-                                    setHeightM={setHeightM}
-                                    bearingDeg={bearingDeg}
-                                    setBearingDeg={setBearingDeg}
-                                    fovDeg={fovDeg}
-                                    setFovDeg={setFovDeg}
-                                    radarIpAddress={radarIpAddress}
-                                    setRadarIpAddress={setRadarIpAddress}
-                                    radarTcpPort={radarTcpPort}
-                                    setRadarTcpPort={setRadarTcpPort}
-                                    vehicleNumber={vehicleNumber}
-                                    setVehicleNumber={setVehicleNumber}
-                                    vehicleSubType={vehicleSubType}
-                                    setVehicleSubType={setVehicleSubType}
-                                    vehicleManufacturer={vehicleManufacturer}
-                                    setVehicleManufacturer={setVehicleManufacturer}
-                                    vehicleModel={vehicleModel}
-                                    setVehicleModel={setVehicleModel}
-                                    vehicleFuelType={vehicleFuelType}
-                                    setVehicleFuelType={setVehicleFuelType}
-                                    vehicleCrew={vehicleCrew}
-                                    setVehicleCrew={setVehicleCrew}
-                                    vehicleMaxSpeed={vehicleMaxSpeed}
-                                    setVehicleMaxSpeed={setVehicleMaxSpeed}
-                                    vehicleImei={vehicleImei}
-                                    setVehicleImei={setVehicleImei}
-                                    vehicleSim={vehicleSim}
-                                    setVehicleSim={setVehicleSim}
-                                    // sandBoxIpAddress={sandBoxIpAddress}
-                                    // setSandBoxIpAddress={setSandBoxIpAddress}
-                                    // sandBoxPort={sandBoxPort}
-                                    // setSandBoxPort={setSandBoxPort}
-                                    sandBoxSiteId={sandBoxSiteId}
-                                    setSandBoxSiteId={setSandBoxSiteId}
-                                    sandBoxGatewayId={sandBoxGatewayId}
-                                    setSandBoxGatewayId={setSandBoxGatewayId}
+                          editingSandBoxChannelCount={editingSandBoxChannelCount}
+                          setEditingSandBoxChannelCount={setEditingSandBoxChannelCount}
+                          // editingLightSandboxId={editingLightSandboxId}
+                          editingLightId={editingLightId}
+                          setEditingLightId={setEditingLightId}
+                          editingLightSandboxId={editingLightSandboxId}
 
-                                    sandBoxChannelCount={sandBoxChannelCount}
-                                    setSandBoxChannelCount={setSandBoxChannelCount}
-                                    // lightSandboxId={lightSandboxId}
-                                    lightId={lightId}
-                                    setLightId={setLightId}
-                                    lightSandboxId={lightSandboxId}
-
-                                    setLightSandboxId={setLightSandboxId}
-                                    sandBoxOptions={sandBoxOptions}
-                                    onCreate={handleCreateAsset}
-                                  />
-
-
-                                </div>
-
-                                {(
-                                  <div className="asset-management-modal-location">
-                                    {/* <div className="asset-management-modal-location-title">
-                                
-                                  </div> */}
-                                    <LocationPicker
-                                      latitude={latitude === "" ? null : Number(latitude)}
-                                      longitude={longitude === "" ? null : Number(longitude)}
-                                      theme={theme}
-                                      onLocationChange={(lat, lng) => {
-                                        if (lat !== null && lat !== undefined) {
-                                          setLatitude(lat.toString());
-                                        }
-                                        if (lng !== null && lng !== undefined) {
-                                          setLongitude(lng.toString());
-                                        }
-                                      }}
-                                    />
-                                    <div className="asset-management-modal-coordinates">
-                                      <div className="asset-management-modal-coordinate">
-                                        <span className="asset-management-modal-coordinate-label">Latitude</span>
-                                        <span className="asset-management-modal-coordinate-value">
-                                          {latitude || "Not selected"}
-                                        </span>
-                                      </div>
-                                      <div className="asset-management-modal-coordinate">
-                                        <span className="asset-management-modal-coordinate-label">Longitude</span>
-                                        <span className="asset-management-modal-coordinate-value">
-                                          {longitude || "Not selected"}
-                                        </span>
-                                      </div>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {isElectricFenceSelected && (
-                        <div className="asset-management-config-actions">
-                          <div>
-                            <div className="asset-management-config-actions-title">Electric Fence Path Configuration</div>
-                            <div className="asset-management-config-actions-subtitle">
-                              Upload a fence path or manage the path points for the selected fence device.
-                            </div>
-                          </div>
-                          <input
-                            ref={fencePathFileInputRef}
-                            type="file"
-                            accept=".csv,.xlsx,.xls"
-                            style={{ display: "none" }}
-                            onChange={handleFencePathFileSelected}
-                          />
-                          <div className="asset-management-config-actions-row">
-                            <button
-                              type="button"
-                              className="asset-management-config-action-button"
-                              onClick={() => fencePathFileInputRef.current?.click()}
-                              disabled={uploadingPaths}
-                            >
-                              <Upload size={14} />
-                              {uploadingPaths ? "Uploading..." : "Upload Fence Paths"}
-                            </button>
-                            <button
-                              type="button"
-                              className="asset-management-config-action-button"
-                              onClick={() => openPathModal("view")}
-                              disabled={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId]}
-                              title={
-                                !selectedFenceAssetId
-                                  ? "Select a fence device from the table first"
-                                  : !fencePathsByAssetId[selectedFenceAssetId]
-                                    ? "This device has no fence path yet"
-                                    : "View fence path points"
-                              }
-                            >
-                              <Eye size={14} /> View Path
-                            </button>
-                            <button
-                              type="button"
-                              className="asset-management-config-action-button primary"
-                              onClick={() => openPathModal("edit")}
-                              disabled={!selectedFenceAssetId || !fencePathsByAssetId[selectedFenceAssetId]}
-                              title={
-                                !selectedFenceAssetId
-                                  ? "Select a fence device from the table first"
-                                  : !fencePathsByAssetId[selectedFenceAssetId]
-                                    ? "This device has no fence path yet"
-                                    : "Edit fence path points"
-                              }
-                            >
-                              <Pencil size={14} /> Edit Path
-                            </button>
-                            <button
-                              type="button"
-                              className="asset-management-config-action-button"
-                              onClick={openCreatePathModal}
-                              disabled={!selectedFenceAssetId || !!fencePathsByAssetId[selectedFenceAssetId]}
-                              title={
-                                !selectedFenceAssetId
-                                  ? "Select a fence device from the table first"
-                                  : fencePathsByAssetId[selectedFenceAssetId]
-                                    ? "This device already has a fence path"
-                                    : "Create a new fence path"
-                              }
-                            >
-                              <Plus size={14} /> Create Path
-                            </button>
-                          </div>
-                          {pathUploadMessage && (
-                            <div className="asset-management-config-actions-subtitle">{pathUploadMessage}</div>
-                          )}
-                        </div>
-                      )}
-
-                      {isPidsSelected && (
-                        <div className="asset-management-config-actions">
-                          <div>
-                            <div className="asset-management-config-actions-title">PIDS Zone Configuration</div>
-                            <div className="asset-management-config-actions-subtitle">
-                              Upload PIDS zones or manage zones for the selected PIDS device.
-                            </div>
-                          </div>
-                          <input
-                            ref={pidsZonesFileInputRef}
-                            type="file"
-                            accept=".csv,.xlsx,.xls"
-                            style={{ display: "none" }}
-                            onChange={handlePidsZonesFileSelected}
-                          />
-                          <div className="asset-management-config-actions-row">
-                            <button
-                              type="button"
-                              className="asset-management-config-action-button"
-                              onClick={() => pidsZonesFileInputRef.current?.click()}
-                              disabled={uploadingPidsZones}
-                            >
-                              <Upload size={14} />
-                              {uploadingPidsZones ? "Uploading..." : "Upload PIDS Zones"}
-                            </button>
-                            <button
-                              type="button"
-                              className="asset-management-config-action-button"
-                              onClick={() => openZoneModal("view")}
-                              disabled={!selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0}
-                              title={
-                                !selectedPidsAssetId
-                                  ? "Select a PIDS device from the table first"
-                                  : (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0
-                                    ? "This device has no PIDS zones yet"
-                                    : "View zone points"
-                              }
-                            >
-                              <Eye size={14} /> View Zones
-                            </button>
-                            <button
-                              type="button"
-                              className="asset-management-config-action-button primary"
-                              onClick={() => openZoneModal("edit")}
-                              disabled={!selectedPidsAssetId || (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0}
-                              title={
-                                !selectedPidsAssetId
-                                  ? "Select a PIDS device from the table first"
-                                  : (pidsZonesByAssetId[selectedPidsAssetId ?? ""] ?? []).length === 0
-                                    ? "This device has no PIDS zones yet"
-                                    : "Edit zone points"
-                              }
-                            >
-                              <Pencil size={14} /> Edit Zones
-                            </button>
-                            <button
-                              type="button"
-                              className="asset-management-config-action-button"
-                              onClick={() => setCreateZoneModalOpen(true)}
-                              disabled={!selectedPidsAssetId}
-                              title={
-                                !selectedPidsAssetId
-                                  ? "Select a PIDS device from the table first"
-                                  : "Create a new PIDS zone"
-                              }
-                            >
-                              <Plus size={14} /> Create Zone
-                            </button>
-                          </div>
-                          {pidsZonesUploadMessage && (
-                            <div className="asset-management-config-actions-subtitle">{pidsZonesUploadMessage}</div>
-                          )}
-                        </div>
+                          setEditingLightSandboxId={setEditingLightSandboxId}
+                          sandBoxOptions={sandBoxOptions}
+                          onSave={handleSaveAsset}
+                          onCancel={cancelEdit}
+                        />
                       )}
                     </div>
 
 
 
-          {/* ================= ASSET LIST ================= */}
-          <div className="asset-management-table-card">
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 10,
-                padding: "11px 14px",
-                borderBottom: `1px solid ${theme.colors.border}`,
-              }}
-            >
-              <div>
-                <div
-                  style={{
-                    fontSize: 14,
-                    fontWeight: 800,
-                    color: theme.colors.textPrimary,
-                  }}
-                >
-                  Asset List
-                </div>
-                <div
-                  style={{
-                    marginTop: 2,
-                    fontSize: 11,
-                    color: theme.colors.textSecondary,
-                  }}
-                >
-                  {filteredAssets.length} {filteredAssets.length === 1 ? "asset" : "assets"} configured
-                </div>
-              </div>
-            </div>
-            <AssetTable
-              filteredAssets={filteredAssets}
-              assetType={assetType}
-              loading={loading}
-              deletingAssetId={deletingAssetId}
-              selectedFenceAssetId={selectedFenceAssetId}
-              selectedPidsAssetId={selectedPidsAssetId}
-              directionFinderProfileByAssetId={directionFinderProfileByAssetId}
-              jammerProfileByAssetId={jammerProfileByAssetId}
-              vehicleProfileByAssetId={vehicleProfileByAssetId}
-              electricFenceProfileByAssetId={electricFenceProfileByAssetId}
-              sandBoxProfileByAssetId={sandBoxProfileByAssetId}
-              lightProfileByAssetId={lightProfileByAssetId}
-              onStartEdit={startEdit}
-              onDeleteAsset={handleDeleteAsset}
-              onSelectFenceAsset={(id) => setSelectedFenceAssetId(id)}
-              onSelectPidsAsset={(id) => setSelectedPidsAssetId(id)}
-              onFlyToLocation={handleFlyToLocation}
-            />
-          </div>
-
-          {/* ================= EDIT FORM ================= */}
-
-          {editingAssetId && (
-            <EditAsset
-              assetType={assetType}
-              editingAssetId={editingAssetId}
-              savingAssetId={savingAssetId}
-              editFieldErrors={editFieldErrors}
-              clearEditFieldError={clearEditFieldError}
-              editError={editError}
-              editingName={editingName}
-              setEditingName={setEditingName}
-              editingLatitude={editingLatitude}
-              setEditingLatitude={setEditingLatitude}
-              editingLongitude={editingLongitude}
-              setEditingLongitude={setEditingLongitude}
-              editingRangeM={editingRangeM}
-              setEditingRangeM={setEditingRangeM}
-              editingDfManufacturer={editingDfManufacturer}
-              setEditingDfManufacturer={setEditingDfManufacturer}
-              editingdfNetworkNodeId={editingdfNetworkNodeId}
-              setEditingdfNetworkNodeId={setEditingdfNetworkNodeId}
-              editingdfIpv4={editingdfIpv4}
-              setEditingdfIpv4={setEditingdfIpv4}
-              editdfPort={editdfPort}
-              setEditingdfPort={setEditingdfPort}
-              editingDfModelNumber={editingDfModelNumber}
-              setEditingDfModelNumber={setEditingDfModelNumber}
-              editingDfSerialNumber={editingDfSerialNumber}
-              setEditingDfSerialNumber={setEditingDfSerialNumber}
-              editingDfPlatformClass={editingDfPlatformClass}
-              setEditingDfPlatformClass={setEditingDfPlatformClass}
-              editingDfMobilityClass={editingDfMobilityClass}
-              setEditingDfMobilityClass={setEditingDfMobilityClass}
-              editingDfMissionDomain={editingDfMissionDomain}
-              setEditingDfMissionDomain={setEditingDfMissionDomain}
-              editingDfAntennaArrayType={editingDfAntennaArrayType}
-              setEditingDfAntennaArrayType={setEditingDfAntennaArrayType}
-              editingDfRfMinMhz={editingDfRfMinMhz}
-              setEditingDfRfMinMhz={setEditingDfRfMinMhz}
-              editingDfRfMaxMhz={editingDfRfMaxMhz}
-              setEditingDfRfMaxMhz={setEditingDfRfMaxMhz}
-              editingDfSecurityClassification={editingDfSecurityClassification}
-              setEditingDfSecurityClassification={setEditingDfSecurityClassification}
-              editingJammerManufacturer={editingJammerManufacturer}
-              setEditingJammerManufacturer={setEditingJammerManufacturer}
-              editingJammerModelNumber={editingJammerModelNumber}
-              setEditingJammerModelNumber={setEditingJammerModelNumber}
-              editingJammerSerialNumber={editingJammerSerialNumber}
-              setEditingJammerSerialNumber={setEditingJammerSerialNumber}
-              editingJammerSubtype={editingJammerSubtype}
-              setEditingJammerSubtype={setEditingJammerSubtype}
-              editingJammerMissionDomain={editingJammerMissionDomain}
-              setEditingJammerMissionDomain={setEditingJammerMissionDomain}
-              editingJammerPlatformType={editingJammerPlatformType}
-              setEditingJammerPlatformType={setEditingJammerPlatformType}
-              editingJammerIpAddress={editingJammerIpAddress}
-              setEditingJammerIpAddress={setEditingJammerIpAddress}
-              editingJammerPort={editingJammerPort}
-              setEditingJammerPort={setEditingJammerPort}
-              editingJammerRfMinMhz={editingJammerRfMinMhz}
-              setEditingJammerRfMinMhz={setEditingJammerRfMinMhz}
-              editingJammerRfMaxMhz={editingJammerRfMaxMhz}
-              setEditingJammerRfMaxMhz={setEditingJammerRfMaxMhz}
-              editingJammerSecurityClassification={editingJammerSecurityClassification}
-              setEditingJammerSecurityClassification={setEditingJammerSecurityClassification}
-              editingElectricFenceIpAddress={editingElectricFenceIpAddress}
-              setEditingElectricFenceIpAddress={setEditingElectricFenceIpAddress}
-              editingElectricFencePort={editingElectricFencePort}
-              setEditingElectricFencePort={setEditingElectricFencePort}
-              editingElectricFenceFirmware={editingElectricFenceFirmware}
-              setEditingElectricFenceFirmware={setEditingElectricFenceFirmware}
-              signalSource={signalSource}
-              setSignalSource={setSignalSource}
-              frequency={frequency}
-              setFrequency={setFrequency}
-              ipAddress={ipAddress}
-              setIpAddress={setIpAddress}
-              port={port}
-              setPort={setPort}
-              signalAnalyzerStatus={signalAnalyzerStatus}
-              setSignalAnalyzerStatus={setSignalAnalyzerStatus}
-              operatorId={operatorId}
-              setOperatorId={setOperatorId}
-              editingPidsIpAddress={editingPidsIpAddress}
-              setEditingPidsIpAddress={setEditingPidsIpAddress}
-              editingPidsPort={editingPidsPort}
-              setEditingPidsPort={setEditingPidsPort}
-              editingPidsUnitId={editingPidsUnitId}
-              setEditingPidsUnitId={setEditingPidsUnitId}
-              editingPidsExcelFile={editingPidsExcelFile}
-              setEditingPidsExcelFile={setEditingPidsExcelFile}
-              editingC2Status={editingC2Status}
-              setEditingC2Status={setEditingC2Status}
-              editingHeightM={editingHeightM}
-              setEditingHeightM={setEditingHeightM}
-              editingBearingDeg={editingBearingDeg}
-              setEditingBearingDeg={setEditingBearingDeg}
-              editingFovDeg={editingFovDeg}
-              setEditingFovDeg={setEditingFovDeg}
-              editingRadarIpAddress={editingRadarIpAddress}
-              setEditingRadarIpAddress={setEditingRadarIpAddress}
-              editingRadarTcpPort={editingRadarTcpPort}
-              setEditingRadarTcpPort={setEditingRadarTcpPort}
-              editVehicleNumber={editVehicleNumber}
-              setEditVehicleNumber={setEditVehicleNumber}
-              editVehicleSubType={editVehicleSubType}
-              setEditVehicleSubType={setEditVehicleSubType}
-              editVehicleManufacturer={editVehicleManufacturer}
-              setEditVehicleManufacturer={setEditVehicleManufacturer}
-              editVehicleModel={editVehicleModel}
-              setEditVehicleModel={setEditVehicleModel}
-              editVehicleFuelType={editVehicleFuelType}
-              setEditVehicleFuelType={setEditVehicleFuelType}
-              editVehicleCrew={editVehicleCrew}
-              setEditVehicleCrew={setEditVehicleCrew}
-              editVehicleMaxSpeed={editVehicleMaxSpeed}
-              setEditVehicleMaxSpeed={setEditVehicleMaxSpeed}
-              editVehicleImei={editVehicleImei}
-              setEditVehicleImei={setEditVehicleImei}
-              editVehicleSim={editVehicleSim}
-              setEditVehicleSim={setEditVehicleSim}
-              // editingSandBoxIpAddress={editingSandBoxIpAddress}
-              // setEditingSandBoxIpAddress={setEditingSandBoxIpAddress}
-              // editingSandBoxPort={editingSandBoxPort}
-              // setEditingSandBoxPort={setEditingSandBoxPort}
-              editingSandBoxSiteId={editingSandBoxSiteId}
-              setEditingSandBoxSiteId={setEditingSandBoxSiteId}
-              editingSandBoxGatewayId={editingSandBoxGatewayId}
-              setEditingSandBoxGatewayId={setEditingSandBoxGatewayId}
-
-              editingSandBoxChannelCount={editingSandBoxChannelCount}
-              setEditingSandBoxChannelCount={setEditingSandBoxChannelCount}
-              // editingLightSandboxId={editingLightSandboxId}
-              editingLightId={editingLightId}
-              setEditingLightId={setEditingLightId}
-              editingLightSandboxId={editingLightSandboxId}
-
-              setEditingLightSandboxId={setEditingLightSandboxId}
-              sandBoxOptions={sandBoxOptions}
-              onSave={handleSaveAsset}
-              onCancel={cancelEdit}
-            />
-          )}
-        </div>
-
-
-
-      {pathModalOpen && selectedFenceAssetId && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 3000,
-            background: "rgba(0,0,0,0.5)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-          onClick={closePathModal}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: theme.colors.surface,
-              borderRadius: theme.radius.lg,
-              border: `1px solid ${theme.colors.border}`,
-              width: "min(640px, calc(100vw - 32px))",
-              maxWidth: "calc(100vw - 32px)",
-              maxHeight: "calc(100vh - 32px)",
-              minHeight: 0,
-              display: "grid",
-              gridTemplateRows: "auto minmax(0, 1fr) auto",
-              overflow: "hidden",
-              minWidth: 0,
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                padding: theme.spacing.md,
-                borderBottom: `1px solid ${theme.colors.border}`,
-              }}
-            >
-              <div>
-                <div style={{ fontWeight: 700 }}>
-                  {pathModalMode === "edit"
-                    ? "Edit Fence Path"
-                    : "Fence Path"}{" "}
-                  —{" "}
-                  {
-                    filteredAssets.find(
-                      (a) => a.id === selectedFenceAssetId,
-                    )?.name
-                  }
-                </div>
-                <div
-                  style={{
-                    fontSize: 12,
-                    color: theme.colors.textSecondary,
-                  }}
-                >
-                  {pathModalPoints.length} point
-                  {pathModalPoints.length === 1 ? "" : "s"} (start →
-                  end)
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={closePathModal}
-                style={{
-                  border: "none",
-                  background: "transparent",
-                  cursor: "pointer",
-                  color: theme.colors.textSecondary,
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div
-              style={{
-                overflowY: "auto",
-                padding: theme.spacing.md,
-                display: "grid",
-                gap: 8,
-              }}
-            >
-              {pathModalError && (
-                <div
-                  style={{ color: theme.colors.danger, fontSize: 13 }}
-                >
-                  {pathModalError}
-                </div>
-              )}
-              {pathModalPoints.map((point, index) => {
-                const isEndpoint =
-                  index === 0 || index === pathModalPoints.length - 1;
-                const label =
-                  index === 0
-                    ? "Start"
-                    : index === pathModalPoints.length - 1
-                      ? "End"
-                      : `Mid ${index}`;
-                return (
-                  <div
-                    key={point.id}
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns:
-                        pathModalMode === "edit"
-                          ? "70px 1fr 1fr auto"
-                          : "70px 1fr 1fr",
-                      gap: 8,
-                      alignItems: "center",
-                      padding: "6px 8px",
-                      border: `1px solid ${theme.colors.border}`,
-                      borderRadius: theme.radius.sm,
-                      background: theme.colors.surfaceAlt,
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: 12,
-                        fontWeight: 600,
-                        color: theme.colors.textSecondary,
-                      }}
-                    >
-                      {label}
-                    </span>
-                    {pathModalMode === "edit" ? (
-                      <>
-                        <input
-                          type="number"
-                          defaultValue={point.lat}
-                          disabled={pathModalSaving === point.id}
-                          onBlur={(e) => {
-                            const lat = Number(e.target.value);
-                            if (
-                              Number.isFinite(lat) &&
-                              lat !== point.lat
-                            )
-                              handleUpdatePathPoint(
-                                point.id,
-                                lat,
-                                point.lon,
-                              );
-                          }}
+                    {pathModalOpen && selectedFenceAssetId && (
+                      <div
+                        style={{
+                          position: "fixed",
+                          inset: 0,
+                          zIndex: 3000,
+                          background: "rgba(0,0,0,0.5)",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                        onClick={closePathModal}
+                      >
+                        <div
+                          onClick={(e) => e.stopPropagation()}
                           style={{
-                            width: "100%",
-                            minWidth: 0,
-                            boxSizing: "border-box",
-                            padding: "6px 8px",
-                            borderRadius: 4,
-                            border: `1px solid ${theme.colors.border}`,
                             background: theme.colors.surface,
-                          }}
-                        />
-                        <input
-                          type="number"
-                          defaultValue={point.lon}
-                          disabled={pathModalSaving === point.id}
-                          onBlur={(e) => {
-                            const lon = Number(e.target.value);
-                            if (
-                              Number.isFinite(lon) &&
-                              lon !== point.lon
-                            )
-                              handleUpdatePathPoint(
-                                point.id,
-                                point.lat,
-                                lon,
-                              );
-                          }}
-                          style={{
-                            width: "100%",
-                            minWidth: 0,
-                            boxSizing: "border-box",
-                            padding: "6px 8px",
-                            borderRadius: 4,
+                            borderRadius: theme.radius.lg,
                             border: `1px solid ${theme.colors.border}`,
-                            background: theme.colors.surface,
-                          }}
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleDeletePathPoint(point.id)
-                          }
-                          disabled={
-                            isEndpoint || pathModalSaving === point.id
-                          }
-                          title={
-                            isEndpoint
-                              ? "Start/End point can't be removed - edit its coordinates instead"
-                              : "Remove point"
-                          }
-                          style={{
-                            border: "none",
-                            background: "transparent",
-                            color: isEndpoint
-                              ? theme.colors.textSecondary
-                              : theme.colors.danger,
-                            cursor: isEndpoint
-                              ? "not-allowed"
-                              : "pointer",
-                            opacity: isEndpoint ? 0.4 : 1,
+                            width: "min(640px, calc(100vw - 32px))",
+                            maxWidth: "calc(100vw - 32px)",
+                            maxHeight: "calc(100vh - 32px)",
+                            minHeight: 0,
+                            display: "grid",
+                            gridTemplateRows: "auto minmax(0, 1fr) auto",
+                            overflow: "hidden",
+                            minWidth: 0,
                           }}
                         >
-                          <Trash2 size={16} />
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <span style={{ fontSize: 13 }}>
-                          {point.lat}
-                        </span>
-                        <span style={{ fontSize: 13 }}>
-                          {point.lon}
-                        </span>
-                      </>
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              padding: theme.spacing.md,
+                              borderBottom: `1px solid ${theme.colors.border}`,
+                            }}
+                          >
+                            <div>
+                              <div style={{ fontWeight: 700 }}>
+                                {pathModalMode === "edit"
+                                  ? "Edit Fence Path"
+                                  : "Fence Path"}{" "}
+                                —{" "}
+                                {
+                                  filteredAssets.find(
+                                    (a) => a.id === selectedFenceAssetId,
+                                  )?.name
+                                }
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: 12,
+                                  color: theme.colors.textSecondary,
+                                }}
+                              >
+                                {pathModalPoints.length} point
+                                {pathModalPoints.length === 1 ? "" : "s"} (start →
+                                end)
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={closePathModal}
+                              style={{
+                                border: "none",
+                                background: "transparent",
+                                cursor: "pointer",
+                                color: theme.colors.textSecondary,
+                              }}
+                            >
+                              <X size={18} />
+                            </button>
+                          </div>
+
+                          <div
+                            style={{
+                              overflowY: "auto",
+                              padding: theme.spacing.md,
+                              display: "grid",
+                              gap: 8,
+                            }}
+                          >
+                            {pathModalError && (
+                              <div
+                                style={{ color: theme.colors.danger, fontSize: 13 }}
+                              >
+                                {pathModalError}
+                              </div>
+                            )}
+                            {pathModalPoints.map((point, index) => {
+                              const isEndpoint =
+                                index === 0 || index === pathModalPoints.length - 1;
+                              const label =
+                                index === 0
+                                  ? "Start"
+                                  : index === pathModalPoints.length - 1
+                                    ? "End"
+                                    : `Mid ${index}`;
+                              return (
+                                <div
+                                  key={point.id}
+                                  style={{
+                                    display: "grid",
+                                    gridTemplateColumns:
+                                      pathModalMode === "edit"
+                                        ? "70px 1fr 1fr auto"
+                                        : "70px 1fr 1fr",
+                                    gap: 8,
+                                    alignItems: "center",
+                                    padding: "6px 8px",
+                                    border: `1px solid ${theme.colors.border}`,
+                                    borderRadius: theme.radius.sm,
+                                    background: theme.colors.surfaceAlt,
+                                  }}
+                                >
+                                  <span
+                                    style={{
+                                      fontSize: 12,
+                                      fontWeight: 600,
+                                      color: theme.colors.textSecondary,
+                                    }}
+                                  >
+                                    {label}
+                                  </span>
+                                  {pathModalMode === "edit" ? (
+                                    <>
+                                      <input
+                                        type="number"
+                                        defaultValue={point.lat}
+                                        disabled={pathModalSaving === point.id}
+                                        onBlur={(e) => {
+                                          const lat = Number(e.target.value);
+                                          if (
+                                            Number.isFinite(lat) &&
+                                            lat !== point.lat
+                                          )
+                                            handleUpdatePathPoint(
+                                              point.id,
+                                              lat,
+                                              point.lon,
+                                            );
+                                        }}
+                                        style={{
+                                          width: "100%",
+                                          minWidth: 0,
+                                          boxSizing: "border-box",
+                                          padding: "6px 8px",
+                                          borderRadius: 4,
+                                          border: `1px solid ${theme.colors.border}`,
+                                          background: theme.colors.surface,
+                                        }}
+                                      />
+                                      <input
+                                        type="number"
+                                        defaultValue={point.lon}
+                                        disabled={pathModalSaving === point.id}
+                                        onBlur={(e) => {
+                                          const lon = Number(e.target.value);
+                                          if (
+                                            Number.isFinite(lon) &&
+                                            lon !== point.lon
+                                          )
+                                            handleUpdatePathPoint(
+                                              point.id,
+                                              point.lat,
+                                              lon,
+                                            );
+                                        }}
+                                        style={{
+                                          width: "100%",
+                                          minWidth: 0,
+                                          boxSizing: "border-box",
+                                          padding: "6px 8px",
+                                          borderRadius: 4,
+                                          border: `1px solid ${theme.colors.border}`,
+                                          background: theme.colors.surface,
+                                        }}
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleDeletePathPoint(point.id)
+                                        }
+                                        disabled={
+                                          isEndpoint || pathModalSaving === point.id
+                                        }
+                                        title={
+                                          isEndpoint
+                                            ? "Start/End point can't be removed - edit its coordinates instead"
+                                            : "Remove point"
+                                        }
+                                        style={{
+                                          border: "none",
+                                          background: "transparent",
+                                          color: isEndpoint
+                                            ? theme.colors.textSecondary
+                                            : theme.colors.danger,
+                                          cursor: isEndpoint
+                                            ? "not-allowed"
+                                            : "pointer",
+                                          opacity: isEndpoint ? 0.4 : 1,
+                                        }}
+                                      >
+                                        <Trash2 size={16} />
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <span style={{ fontSize: 13 }}>
+                                        {point.lat}
+                                      </span>
+                                      <span style={{ fontSize: 13 }}>
+                                        {point.lon}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {pathModalMode === "edit" && (
+                            <div
+                              style={{
+                                padding: theme.spacing.md,
+                                borderTop: `1px solid ${theme.colors.border}`,
+                                display: "grid",
+                                gap: 8,
+                              }}
+                            >
+                              <div
+                                style={{
+                                  fontSize: 12,
+                                  fontWeight: 600,
+                                  color: theme.colors.textSecondary,
+                                }}
+                              >
+                                Add new point (nearest-fit will place it
+                                automatically)
+                              </div>
+                              <div style={{ display: "flex", gap: 8 }}>
+                                <input
+                                  type="number"
+                                  placeholder="Latitude"
+                                  value={newPointLat}
+                                  onChange={(e) => setNewPointLat(e.target.value)}
+                                  style={{
+                                    flex: 1,
+                                    padding: "8px 10px",
+                                    borderRadius: 6,
+                                    border: `1px solid ${theme.colors.border}`,
+                                    background: theme.colors.surfaceAlt,
+                                  }}
+                                />
+                                <input
+                                  type="number"
+                                  placeholder="Longitude"
+                                  value={newPointLon}
+                                  onChange={(e) => setNewPointLon(e.target.value)}
+                                  style={{
+                                    flex: 1,
+                                    padding: "8px 10px",
+                                    borderRadius: 6,
+                                    border: `1px solid ${theme.colors.border}`,
+                                    background: theme.colors.surfaceAlt,
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={handleAddPathPoint}
+                                  disabled={pathModalSaving === "new"}
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 6,
+                                    border: "none",
+                                    borderRadius: 6,
+                                    background: theme.colors.primary,
+                                    color: "#fff",
+                                    padding: "8px 14px",
+                                    cursor:
+                                      pathModalSaving === "new"
+                                        ? "not-allowed"
+                                        : "pointer",
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  <Plus size={14} />
+                                  Add
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     )}
-                  </div>
-                );
-              })}
-            </div>
 
-            {pathModalMode === "edit" && (
-              <div
-                style={{
-                  padding: theme.spacing.md,
-                  borderTop: `1px solid ${theme.colors.border}`,
-                  display: "grid",
-                  gap: 8,
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 600,
-                    color: theme.colors.textSecondary,
-                  }}
-                >
-                  Add new point (nearest-fit will place it
-                  automatically)
-                </div>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <input
-                    type="number"
-                    placeholder="Latitude"
-                    value={newPointLat}
-                    onChange={(e) => setNewPointLat(e.target.value)}
-                    style={{
-                      flex: 1,
-                      padding: "8px 10px",
-                      borderRadius: 6,
-                      border: `1px solid ${theme.colors.border}`,
-                      background: theme.colors.surfaceAlt,
-                    }}
-                  />
-                  <input
-                    type="number"
-                    placeholder="Longitude"
-                    value={newPointLon}
-                    onChange={(e) => setNewPointLon(e.target.value)}
-                    style={{
-                      flex: 1,
-                      padding: "8px 10px",
-                      borderRadius: 6,
-                      border: `1px solid ${theme.colors.border}`,
-                      background: theme.colors.surfaceAlt,
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddPathPoint}
-                    disabled={pathModalSaving === "new"}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 6,
-                      border: "none",
-                      borderRadius: 6,
-                      background: theme.colors.primary,
-                      color: "#fff",
-                      padding: "8px 14px",
-                      cursor:
-                        pathModalSaving === "new"
-                          ? "not-allowed"
-                          : "pointer",
-                      fontWeight: 600,
-                    }}
-                  >
-                    <Plus size={14} />
-                    Add
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+                    {createPathModalOpen && selectedFenceAssetId && (
+                      <div
+                        style={{
+                          position: "fixed",
+                          inset: 0,
+                          zIndex: 3000,
+                          background: "rgba(0,0,0,0.5)",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                        onClick={closeCreatePathModal}
+                      >
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          style={{
+                            background: theme.colors.surface,
+                            borderRadius: theme.radius.lg,
+                            border: `1px solid ${theme.colors.border}`,
+                            width: "min(640px, calc(100vw - 32px))",
+                            maxWidth: "calc(100vw - 32px)",
+                            maxHeight: "calc(100vh - 32px)",
+                            minHeight: 0,
+                            display: "grid",
+                            gridTemplateRows: "auto minmax(0, 1fr) auto",
+                            overflow: "hidden",
+                            minWidth: 0,
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              padding: theme.spacing.md,
+                              borderBottom: `1px solid ${theme.colors.border}`,
+                            }}
+                          >
+                            <div style={{ fontWeight: 700 }}>
+                              Create Fence Path —{" "}
+                              {
+                                filteredAssets.find(
+                                  (a) => a.id === selectedFenceAssetId,
+                                )?.name
+                              }
+                            </div>
+                            <button
+                              type="button"
+                              onClick={closeCreatePathModal}
+                              style={{
+                                border: "none",
+                                background: "transparent",
+                                cursor: "pointer",
+                                color: theme.colors.textSecondary,
+                              }}
+                            >
+                              <X size={18} />
+                            </button>
+                          </div>
 
-      {createPathModalOpen && selectedFenceAssetId && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 3000,
-            background: "rgba(0,0,0,0.5)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-          onClick={closeCreatePathModal}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: theme.colors.surface,
-              borderRadius: theme.radius.lg,
-              border: `1px solid ${theme.colors.border}`,
-              width: "min(640px, calc(100vw - 32px))",
-              maxWidth: "calc(100vw - 32px)",
-              maxHeight: "calc(100vh - 32px)",
-              minHeight: 0,
-              display: "grid",
-              gridTemplateRows: "auto minmax(0, 1fr) auto",
-              overflow: "hidden",
-              minWidth: 0,
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                padding: theme.spacing.md,
-                borderBottom: `1px solid ${theme.colors.border}`,
-              }}
-            >
-              <div style={{ fontWeight: 700 }}>
-                Create Fence Path —{" "}
-                {
-                  filteredAssets.find(
-                    (a) => a.id === selectedFenceAssetId,
-                  )?.name
-                }
-              </div>
-              <button
-                type="button"
-                onClick={closeCreatePathModal}
-                style={{
-                  border: "none",
-                  background: "transparent",
-                  cursor: "pointer",
-                  color: theme.colors.textSecondary,
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
+                          <div
+                            style={{
+                              overflowY: "auto",
+                              padding: theme.spacing.md,
+                              display: "grid",
+                              gap: 12,
+                            }}
+                          >
+                            {createPathError && (
+                              <div
+                                style={{ color: theme.colors.danger, fontSize: 13 }}
+                              >
+                                {createPathError}
+                              </div>
+                            )}
 
-            <div
-              style={{
-                overflowY: "auto",
-                padding: theme.spacing.md,
-                display: "grid",
-                gap: 12,
-              }}
-            >
-              {createPathError && (
-                <div
-                  style={{ color: theme.colors.danger, fontSize: 13 }}
-                >
-                  {createPathError}
-                </div>
-              )}
+                            <div
+                              style={{
+                                display: "grid",
+                                gridTemplateColumns: "1fr 1fr",
+                                gap: 8,
+                              }}
+                            >
+                              <FloatingInput
+                                type="number"
+                                label="Start Latitude*"
+                                value={createStartLat}
+                                onChange={(e: any) =>
+                                  setCreateStartLat(e.target.value)
+                                }
+                              />
+                              <FloatingInput
+                                type="number"
+                                label="Start Longitude*"
+                                value={createStartLon}
+                                onChange={(e: any) =>
+                                  setCreateStartLon(e.target.value)
+                                }
+                              />
+                              <FloatingInput
+                                type="number"
+                                label="End Latitude*"
+                                value={createEndLat}
+                                onChange={(e: any) =>
+                                  setCreateEndLat(e.target.value)
+                                }
+                              />
+                              <FloatingInput
+                                type="number"
+                                label="End Longitude*"
+                                value={createEndLon}
+                                onChange={(e: any) =>
+                                  setCreateEndLon(e.target.value)
+                                }
+                              />
+                            </div>
 
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: 8,
-                }}
-              >
-                <FloatingInput
-                  type="number"
-                  label="Start Latitude*"
-                  value={createStartLat}
-                  onChange={(e: any) =>
-                    setCreateStartLat(e.target.value)
-                  }
-                />
-                <FloatingInput
-                  type="number"
-                  label="Start Longitude*"
-                  value={createStartLon}
-                  onChange={(e: any) =>
-                    setCreateStartLon(e.target.value)
-                  }
-                />
-                <FloatingInput
-                  type="number"
-                  label="End Latitude*"
-                  value={createEndLat}
-                  onChange={(e: any) =>
-                    setCreateEndLat(e.target.value)
-                  }
-                />
-                <FloatingInput
-                  type="number"
-                  label="End Longitude*"
-                  value={createEndLon}
-                  onChange={(e: any) =>
-                    setCreateEndLon(e.target.value)
-                  }
-                />
-              </div>
+                            <div
+                              style={{
+                                fontSize: 12,
+                                fontWeight: 600,
+                                color: theme.colors.textSecondary,
+                              }}
+                            >
+                              Mid Points (optional, any order - nearest-fit will
+                              arrange them)
+                            </div>
+                            {createMidPoints.map((p, index) => (
+                              <div
+                                key={index}
+                                style={{
+                                  display: "grid",
+                                  gridTemplateColumns: "1fr 1fr auto",
+                                  gap: 8,
+                                  alignItems: "center",
+                                }}
+                              >
+                                <input
+                                  type="number"
+                                  placeholder="Latitude"
+                                  value={p.lat}
+                                  onChange={(e) =>
+                                    handleMidPointChange(
+                                      index,
+                                      "lat",
+                                      e.target.value,
+                                    )
+                                  }
+                                  style={{
+                                    width: "100%",
+                                    minWidth: 0,
+                                    boxSizing: "border-box",
+                                    padding: "8px 10px",
+                                    borderRadius: 6,
+                                    border: `1px solid ${theme.colors.border}`,
+                                    background: theme.colors.surfaceAlt,
+                                  }}
+                                />
+                                <input
+                                  type="number"
+                                  placeholder="Longitude"
+                                  value={p.lon}
+                                  onChange={(e) =>
+                                    handleMidPointChange(
+                                      index,
+                                      "lon",
+                                      e.target.value,
+                                    )
+                                  }
+                                  style={{
+                                    width: "100%",
+                                    minWidth: 0,
+                                    boxSizing: "border-box",
+                                    padding: "8px 10px",
+                                    borderRadius: 6,
+                                    border: `1px solid ${theme.colors.border}`,
+                                    background: theme.colors.surfaceAlt,
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveMidPointRow(index)}
+                                  style={{
+                                    border: "none",
+                                    background: "transparent",
+                                    color: theme.colors.danger,
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              </div>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={handleAddMidPointRow}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 6,
+                                border: `1px solid ${theme.colors.border}`,
+                                borderRadius: 6,
+                                background: theme.colors.surfaceAlt,
+                                color: theme.colors.textPrimary,
+                                padding: "8px 14px",
+                                cursor: "pointer",
+                                fontWeight: 600,
+                                width: "fit-content",
+                              }}
+                            >
+                              <Plus size={14} />
+                              Add Mid Point
+                            </button>
+                          </div>
 
-              <div
-                style={{
-                  fontSize: 12,
-                  fontWeight: 600,
-                  color: theme.colors.textSecondary,
-                }}
-              >
-                Mid Points (optional, any order - nearest-fit will
-                arrange them)
-              </div>
-              {createMidPoints.map((p, index) => (
-                <div
-                  key={index}
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr auto",
-                    gap: 8,
-                    alignItems: "center",
-                  }}
-                >
-                  <input
-                    type="number"
-                    placeholder="Latitude"
-                    value={p.lat}
-                    onChange={(e) =>
-                      handleMidPointChange(
-                        index,
-                        "lat",
-                        e.target.value,
-                      )
-                    }
-                    style={{
-                      width: "100%",
-                      minWidth: 0,
-                      boxSizing: "border-box",
-                      padding: "8px 10px",
-                      borderRadius: 6,
-                      border: `1px solid ${theme.colors.border}`,
-                      background: theme.colors.surfaceAlt,
-                    }}
-                  />
-                  <input
-                    type="number"
-                    placeholder="Longitude"
-                    value={p.lon}
-                    onChange={(e) =>
-                      handleMidPointChange(
-                        index,
-                        "lon",
-                        e.target.value,
-                      )
-                    }
-                    style={{
-                      width: "100%",
-                      minWidth: 0,
-                      boxSizing: "border-box",
-                      padding: "8px 10px",
-                      borderRadius: 6,
-                      border: `1px solid ${theme.colors.border}`,
-                      background: theme.colors.surfaceAlt,
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveMidPointRow(index)}
-                    style={{
-                      border: "none",
-                      background: "transparent",
-                      color: theme.colors.danger,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              ))}
-              <button
-                type="button"
-                onClick={handleAddMidPointRow}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  border: `1px solid ${theme.colors.border}`,
-                  borderRadius: 6,
-                  background: theme.colors.surfaceAlt,
-                  color: theme.colors.textPrimary,
-                  padding: "8px 14px",
-                  cursor: "pointer",
-                  fontWeight: 600,
-                  width: "fit-content",
-                }}
-              >
-                <Plus size={14} />
-                Add Mid Point
-              </button>
-            </div>
+                          <div
+                            style={{
+                              padding: theme.spacing.md,
+                              borderTop: `1px solid ${theme.colors.border}`,
+                              display: "flex",
+                              gap: 10,
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={handleCreatePath}
+                              disabled={createPathSaving}
+                              style={primaryBtn(theme)}
+                            >
+                              {createPathSaving ? "Creating..." : "Create"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={closeCreatePathModal}
+                              style={secondaryBtn(theme)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
-            <div
-              style={{
-                padding: theme.spacing.md,
-                borderTop: `1px solid ${theme.colors.border}`,
-                display: "flex",
-                gap: 10,
-              }}
-            >
-              <button
-                type="button"
-                onClick={handleCreatePath}
-                disabled={createPathSaving}
-                style={primaryBtn(theme)}
-              >
-                {createPathSaving ? "Creating..." : "Create"}
-              </button>
-              <button
-                type="button"
-                onClick={closeCreatePathModal}
-                style={secondaryBtn(theme)}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-{/* {pidsZoneModalOpen && selectedPidsZoneNumber !== null && (
+                    {/* {pidsZoneModalOpen && selectedPidsZoneNumber !== null && (
             <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setPidsZoneModalOpen(false)}>
               <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(560px, 92vw)", maxHeight: "80vh", display: "grid", gridTemplateRows: "auto 1fr auto", overflow: "hidden" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
@@ -4375,149 +4489,149 @@ export default function AssetsManagementPage() {
             </div>
           )} */}
 
-      {pidsZoneModalOpen && selectedPidsAssetId && (
-    <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setPidsZoneModalOpen(false)}>
-      <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(640px, 92vw)", maxHeight: "85vh", display: "grid", gridTemplateRows: "auto 1fr", overflow: "hidden" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
-          <div style={{ fontWeight: 700 }}>
-            {pidsZoneModalMode === "edit" ? "Edit Zones" : "View Zones"} — {filteredAssets.find((a) => a.id === selectedPidsAssetId)?.name}
-          </div>
-          <button type="button" onClick={() => setPidsZoneModalOpen(false)} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}><X size={18} /></button>
-        </div>
-        <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 16 }}>
-          {pidsZoneModalError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{pidsZoneModalError}</div>}
-          {(pidsZonesByAssetId[selectedPidsAssetId] ?? []).length === 0 && (
-            <div style={{ fontSize: 13, color: theme.colors.textSecondary }}>No zones yet for this device.</div>
-          )}
-          {(pidsZonesByAssetId[selectedPidsAssetId] ?? []).map((zone: any) => (
-            <div key={zone.zone_number} style={{ border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.md, padding: theme.spacing.sm, display: "grid", gap: 8 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div style={{ fontWeight: 600, fontSize: 14 }}>Zone {zone.zone_number}</div>
-                {pidsZoneModalMode === "edit" && (
-                  // <button
-                  //   type="button"
-                  //   onClick={() => handleDeleteZone(zone.zone_number)}
-                  //   disabled={deletingZoneNumber === zone.zone_number}
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteZone(zone.id)}
-                    disabled={deletingZoneNumber === (zone.id as any)}
-                    style={{ display: "flex", alignItems: "center", gap: 4, border: `1px solid ${theme.colors.danger}`, background: "transparent", color: theme.colors.danger, borderRadius: 6, padding: "4px 8px", cursor: "pointer", fontSize: 12 }}
-                  >
-                    <Trash2 size={12} /> Delete Zone
-                  </button>
-                )}
-              </div>
-              {/* {zone.points.map((point: any, index: number) => {
+                    {pidsZoneModalOpen && selectedPidsAssetId && (
+                      <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setPidsZoneModalOpen(false)}>
+                        <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(640px, 92vw)", maxHeight: "85vh", display: "grid", gridTemplateRows: "auto 1fr", overflow: "hidden" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
+                            <div style={{ fontWeight: 700 }}>
+                              {pidsZoneModalMode === "edit" ? "Edit Zones" : "View Zones"} — {filteredAssets.find((a) => a.id === selectedPidsAssetId)?.name}
+                            </div>
+                            <button type="button" onClick={() => setPidsZoneModalOpen(false)} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}><X size={18} /></button>
+                          </div>
+                          <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 16 }}>
+                            {pidsZoneModalError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{pidsZoneModalError}</div>}
+                            {(pidsZonesByAssetId[selectedPidsAssetId] ?? []).length === 0 && (
+                              <div style={{ fontSize: 13, color: theme.colors.textSecondary }}>No zones yet for this device.</div>
+                            )}
+                            {(pidsZonesByAssetId[selectedPidsAssetId] ?? []).map((zone: any) => (
+                              <div key={zone.zone_number} style={{ border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.md, padding: theme.spacing.sm, display: "grid", gap: 8 }}>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                                  <div style={{ fontWeight: 600, fontSize: 14 }}>Zone {zone.zone_number}</div>
+                                  {pidsZoneModalMode === "edit" && (
+                                    // <button
+                                    //   type="button"
+                                    //   onClick={() => handleDeleteZone(zone.zone_number)}
+                                    //   disabled={deletingZoneNumber === zone.zone_number}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteZone(zone.id)}
+                                      disabled={deletingZoneNumber === (zone.id as any)}
+                                      style={{ display: "flex", alignItems: "center", gap: 4, border: `1px solid ${theme.colors.danger}`, background: "transparent", color: theme.colors.danger, borderRadius: 6, padding: "4px 8px", cursor: "pointer", fontSize: 12 }}
+                                    >
+                                      <Trash2 size={12} /> Delete Zone
+                                    </button>
+                                  )}
+                                </div>
+                                {/* {zone.points.map((point: any, index: number) => {
                         const isEndpoint = index === 0 || index === zone.points.length - 1;
                         const label = index === 0 ? "Start" : index === zone.points.length - 1 ? "End" : `Mid ${index}`; */}
-              {zoneToOrderedPoints(zone).map((point, index, arr) => {
-                const isEndpoint = index === 0 || index === arr.length - 1;
-                const label = index === 0 ? "Start" : index === arr.length - 1 ? "End" : `Mid ${index}`;
-                return (
-                  <div key={point.id ?? index} style={{ display: "grid", gridTemplateColumns: pidsZoneModalMode === "edit" ? "60px 1fr 1fr auto" : "60px 1fr 1fr", gap: 8, alignItems: "center" }}>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>{label}</span>
-                    {pidsZoneModalMode === "edit" ? (
-                      <>
-                        {/* <input type="number" defaultValue={point.lat} style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }} />
+                                {zoneToOrderedPoints(zone).map((point, index, arr) => {
+                                  const isEndpoint = index === 0 || index === arr.length - 1;
+                                  const label = index === 0 ? "Start" : index === arr.length - 1 ? "End" : `Mid ${index}`;
+                                  return (
+                                    <div key={point.id ?? index} style={{ display: "grid", gridTemplateColumns: pidsZoneModalMode === "edit" ? "60px 1fr 1fr auto" : "60px 1fr 1fr", gap: 8, alignItems: "center" }}>
+                                      <span style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>{label}</span>
+                                      {pidsZoneModalMode === "edit" ? (
+                                        <>
+                                          {/* <input type="number" defaultValue={point.lat} style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }} />
                                 <input type="number" defaultValue={point.lon} style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }} />
                                 <button type="button" disabled={isEndpoint} title={isEndpoint ? "Start/End can't be removed" : "Remove point"} style={{ border: "none", background: "transparent", color: isEndpoint ? theme.colors.textSecondary : theme.colors.danger, cursor: isEndpoint ? "not-allowed" : "pointer", opacity: isEndpoint ? 0.4 : 1 }}><Trash2 size={14} /></button> */}
-                        <input
-                          type="number"
-                          defaultValue={point.lat}
-                          onBlur={async (e) => {
-                            const lat = Number(e.target.value);
-                            if (Number.isFinite(lat) && lat !== point.lat && selectedPidsAssetId) {
-                              await updatePidsZonePoint(point.id, lat, point.lon);
-                              await loadPidsZonesForAsset(selectedPidsAssetId);
-                            }
-                          }}
-                          style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }}
-                        />
-                        <input
-                          type="number"
-                          defaultValue={point.lon}
-                          onBlur={async (e) => {
-                            const lon = Number(e.target.value);
-                            if (Number.isFinite(lon) && lon !== point.lon && selectedPidsAssetId) {
-                              await updatePidsZonePoint(point.id, point.lat, lon);
-                              await loadPidsZonesForAsset(selectedPidsAssetId);
-                            }
-                          }}
-                          style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }}
-                        />
-                        <button
-                          type="button"
-                          disabled={isEndpoint}
-                          onClick={async () => {
-                            if (isEndpoint || !selectedPidsAssetId) return;
-                            await deletePidsZonePoint(point.id);
-                            await loadPidsZonesForAsset(selectedPidsAssetId);
-                          }}
-                          title={isEndpoint ? "Start/End can't be removed" : "Remove point"}
-                          style={{ border: "none", background: "transparent", color: isEndpoint ? theme.colors.textSecondary : theme.colors.danger, cursor: isEndpoint ? "not-allowed" : "pointer", opacity: isEndpoint ? 0.4 : 1 }}
-                        ><Trash2 size={14} /></button>
-                      </>
-                    ) : (
-                      <>
-                        <span style={{ fontSize: 13 }}>{point.lat}</span>
-                        <span style={{ fontSize: 13 }}>{point.lon}</span>
-                      </>
+                                          <input
+                                            type="number"
+                                            defaultValue={point.lat}
+                                            onBlur={async (e) => {
+                                              const lat = Number(e.target.value);
+                                              if (Number.isFinite(lat) && lat !== point.lat && selectedPidsAssetId) {
+                                                await updatePidsZonePoint(point.id, lat, point.lon);
+                                                await loadPidsZonesForAsset(selectedPidsAssetId);
+                                              }
+                                            }}
+                                            style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }}
+                                          />
+                                          <input
+                                            type="number"
+                                            defaultValue={point.lon}
+                                            onBlur={async (e) => {
+                                              const lon = Number(e.target.value);
+                                              if (Number.isFinite(lon) && lon !== point.lon && selectedPidsAssetId) {
+                                                await updatePidsZonePoint(point.id, point.lat, lon);
+                                                await loadPidsZonesForAsset(selectedPidsAssetId);
+                                              }
+                                            }}
+                                            style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }}
+                                          />
+                                          <button
+                                            type="button"
+                                            disabled={isEndpoint}
+                                            onClick={async () => {
+                                              if (isEndpoint || !selectedPidsAssetId) return;
+                                              await deletePidsZonePoint(point.id);
+                                              await loadPidsZonesForAsset(selectedPidsAssetId);
+                                            }}
+                                            title={isEndpoint ? "Start/End can't be removed" : "Remove point"}
+                                            style={{ border: "none", background: "transparent", color: isEndpoint ? theme.colors.textSecondary : theme.colors.danger, cursor: isEndpoint ? "not-allowed" : "pointer", opacity: isEndpoint ? 0.4 : 1 }}
+                                          ><Trash2 size={14} /></button>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <span style={{ fontSize: 13 }}>{point.lat}</span>
+                                          <span style={{ fontSize: 13 }}>{point.lon}</span>
+                                        </>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                                {pidsZoneModalMode === "edit" && (
+                                  <AddZonePointRow
+                                    onAdd={async (lat, lon) => {
+                                      await addPidsZonePoint(zone.id, lat, lon);
+                                      if (selectedPidsAssetId) await loadPidsZonesForAsset(selectedPidsAssetId);
+                                    }}
+                                  />
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
                     )}
-                  </div>
-                );
-              })}
-              {pidsZoneModalMode === "edit" && (
-                <AddZonePointRow
-                  onAdd={async (lat, lon) => {
-                    await addPidsZonePoint(zone.id, lat, lon);
-                    if (selectedPidsAssetId) await loadPidsZonesForAsset(selectedPidsAssetId);
-                  }}
-                />
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  )}
 
-  {createZoneModalOpen && selectedPidsAssetId && (
-    <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setCreateZoneModalOpen(false)}>
-      <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(560px, 92vw)", maxHeight: "80vh", display: "grid", gridTemplateRows: "auto 1fr auto", overflow: "hidden" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
-          <div style={{ fontWeight: 700 }}>Create Zone</div>
-          <button type="button" onClick={() => setCreateZoneModalOpen(false)} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}><X size={18} /></button>
-        </div>
-        <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 12 }}>
-          {createZoneError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{createZoneError}</div>}
-          <FloatingInput label="Zone Number*" type="number" value={createZoneNumber} onChange={(e: any) => setCreateZoneNumber(e.target.value)} />
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-            <FloatingInput type="number" label="Start Latitude*" value={createZoneStartLat} onChange={(e: any) => setCreateZoneStartLat(e.target.value)} />
-            <FloatingInput type="number" label="Start Longitude*" value={createZoneStartLon} onChange={(e: any) => setCreateZoneStartLon(e.target.value)} />
-            <FloatingInput type="number" label="End Latitude*" value={createZoneEndLat} onChange={(e: any) => setCreateZoneEndLat(e.target.value)} />
-            <FloatingInput type="number" label="End Longitude*" value={createZoneEndLon} onChange={(e: any) => setCreateZoneEndLon(e.target.value)} />
-          </div>
-          <div style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>Mid Points (optional)</div>
-          {createZoneMidPoints.map((p, index) => (
-            <div key={index} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "center" }}>
-              <input type="number" placeholder="Latitude" value={p.lat} onChange={(e) => setCreateZoneMidPoints((prev) => prev.map((pt, i) => i === index ? { ...pt, lat: e.target.value } : pt))} style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
-              <input type="number" placeholder="Longitude" value={p.lon} onChange={(e) => setCreateZoneMidPoints((prev) => prev.map((pt, i) => i === index ? { ...pt, lon: e.target.value } : pt))} style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
-              <button type="button" onClick={() => setCreateZoneMidPoints((prev) => prev.filter((_, i) => i !== index))} style={{ border: "none", background: "transparent", color: theme.colors.danger, cursor: "pointer" }}><Trash2 size={16} /></button>
-            </div>
-          ))}
-          <button type="button" onClick={() => setCreateZoneMidPoints((prev) => [...prev, { lat: "", lon: "" }])} style={{ ...secondaryBtn(theme), width: "fit-content", display: "flex", alignItems: "center", gap: 6 }}><Plus size={14} /> Add Mid Point</button>
-        </div>
-        <div style={{ padding: theme.spacing.md, borderTop: `1px solid ${theme.colors.border}`, display: "flex", gap: 10 }}>
-          {/* <button type="button" disabled={createZoneSaving} style={primaryBtn(theme)}>{createZoneSaving ? "Creating..." : "Create"}</button> */}
-          <button type="button" onClick={handleCreateZoneSave} disabled={createZoneSaving} style={primaryBtn(theme)}>{createZoneSaving ? "Creating..." : "Create"}</button>
-          <button type="button" onClick={() => setCreateZoneModalOpen(false)} style={secondaryBtn(theme)}>Cancel</button>
-        </div>
-      </div>
-    </div>
-  )}
+                    {createZoneModalOpen && selectedPidsAssetId && (
+                      <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setCreateZoneModalOpen(false)}>
+                        <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(560px, 92vw)", maxHeight: "80vh", display: "grid", gridTemplateRows: "auto 1fr auto", overflow: "hidden" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
+                            <div style={{ fontWeight: 700 }}>Create Zone</div>
+                            <button type="button" onClick={() => setCreateZoneModalOpen(false)} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}><X size={18} /></button>
+                          </div>
+                          <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 12 }}>
+                            {createZoneError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{createZoneError}</div>}
+                            <FloatingInput label="Zone Number*" type="number" value={createZoneNumber} onChange={(e: any) => setCreateZoneNumber(e.target.value)} />
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                              <FloatingInput type="number" label="Start Latitude*" value={createZoneStartLat} onChange={(e: any) => setCreateZoneStartLat(e.target.value)} />
+                              <FloatingInput type="number" label="Start Longitude*" value={createZoneStartLon} onChange={(e: any) => setCreateZoneStartLon(e.target.value)} />
+                              <FloatingInput type="number" label="End Latitude*" value={createZoneEndLat} onChange={(e: any) => setCreateZoneEndLat(e.target.value)} />
+                              <FloatingInput type="number" label="End Longitude*" value={createZoneEndLon} onChange={(e: any) => setCreateZoneEndLon(e.target.value)} />
+                            </div>
+                            <div style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>Mid Points (optional)</div>
+                            {createZoneMidPoints.map((p, index) => (
+                              <div key={index} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "center" }}>
+                                <input type="number" placeholder="Latitude" value={p.lat} onChange={(e) => setCreateZoneMidPoints((prev) => prev.map((pt, i) => i === index ? { ...pt, lat: e.target.value } : pt))} style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
+                                <input type="number" placeholder="Longitude" value={p.lon} onChange={(e) => setCreateZoneMidPoints((prev) => prev.map((pt, i) => i === index ? { ...pt, lon: e.target.value } : pt))} style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
+                                <button type="button" onClick={() => setCreateZoneMidPoints((prev) => prev.filter((_, i) => i !== index))} style={{ border: "none", background: "transparent", color: theme.colors.danger, cursor: "pointer" }}><Trash2 size={16} /></button>
+                              </div>
+                            ))}
+                            <button type="button" onClick={() => setCreateZoneMidPoints((prev) => [...prev, { lat: "", lon: "" }])} style={{ ...secondaryBtn(theme), width: "fit-content", display: "flex", alignItems: "center", gap: 6 }}><Plus size={14} /> Add Mid Point</button>
+                          </div>
+                          <div style={{ padding: theme.spacing.md, borderTop: `1px solid ${theme.colors.border}`, display: "flex", gap: 10 }}>
+                            {/* <button type="button" disabled={createZoneSaving} style={primaryBtn(theme)}>{createZoneSaving ? "Creating..." : "Create"}</button> */}
+                            <button type="button" onClick={handleCreateZoneSave} disabled={createZoneSaving} style={primaryBtn(theme)}>{createZoneSaving ? "Creating..." : "Create"}</button>
+                            <button type="button" onClick={() => setCreateZoneModalOpen(false)} style={secondaryBtn(theme)}>Cancel</button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
-{/* {assetType !== "CAMERA" && (
+                    {/* {assetType !== "CAMERA" && (
             <div
               style={{
                 display: "flex",
@@ -4544,12 +4658,12 @@ export default function AssetsManagementPage() {
           )} */}
 
 
-            </>
-          )}
-        </div>
-      </div>
-    </PageContainer>
-  </AppLayout>
-</>
-  );
-}
+                  </>
+                )}
+              </div>
+            </div>
+          </PageContainer>
+        </AppLayout>
+      </>
+    );
+  }
