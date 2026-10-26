@@ -738,9 +738,590 @@ body,
   border-left: 1px solid rgba(56, 189, 248, 0.2);
 }
 
-.leaflet-popup-close-button {
-  color: #94a3b8 !important;
+/* APU Positioner Control Popup */
+/* =========================================================
+   APU POSITIONER — PREMIUM MIDNIGHT TACTICAL THEME
+   Soft dark glass | Premium game UI | Crisp edges
+   Eye-friendly colors | Compact scrollable popup
+   ========================================================= */
+
+.leaflet-popup.apu-control-popup {
+  --apu-bg: #101a28;
+  --apu-bg-deep: #0b1420;
+  --apu-panel: #152335;
+  --apu-panel-hover: #1b2d40;
+
+  --apu-text: #e4edf7;
+  --apu-secondary: #a9c3d8;
+  --apu-heading: #8ce4e8;
+  --apu-accent: #63d6d8;
+  --apu-accent-soft: #a4e7d9;
+  --apu-border: #344a60;
+  --apu-border-light: #47647b;
+
+  color-scheme: dark !important;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  max-width: calc(100vw - 24px) !important;
 }
+
+/* ---------- PREMIUM POPUP FRAME ---------- */
+
+.leaflet-popup.apu-control-popup .leaflet-popup-content-wrapper {
+  position: relative;
+  overflow: hidden;
+
+  background: linear-gradient(
+    145deg,
+    #192a3c 0%,
+    #111d2c 48%,
+    #0c1623 100%
+  ) !important;
+
+  color: var(--apu-text) !important;
+  border: 1px solid var(--apu-border-light) !important;
+  border-radius: 8px !important;
+
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.42),
+    0 0 0 1px rgba(164, 231, 217, 0.045),
+    inset 0 1px 0 rgba(226, 244, 255, 0.10),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.30) !important;
+
+  backdrop-filter: blur(16px) saturate(115%);
+  -webkit-backdrop-filter: blur(16px) saturate(115%);
+}
+
+/* Fine premium top edge */
+
+.leaflet-popup.apu-control-popup
+.leaflet-popup-content-wrapper::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 9%;
+  right: 9%;
+  height: 2px;
+
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #5cbdc5,
+    #a4e7d9,
+    #5cbdc5,
+    transparent
+  );
+
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+/* Soft glass reflection */
+
+.leaflet-popup.apu-control-popup
+.leaflet-popup-content-wrapper::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 0;
+  right: 0;
+  height: 38px;
+
+  background: linear-gradient(
+    180deg,
+    rgba(204, 235, 255, 0.045),
+    transparent
+  );
+
+  pointer-events: none;
+}
+
+/* ---------- COMPACT SCROLLABLE CONTENT ---------- */
+
+.leaflet-popup.apu-control-popup .leaflet-popup-content {
+  position: relative;
+  z-index: 1;
+
+  width: 340px !important;
+  max-width: calc(100vw - 48px) !important;
+  max-height: 300px !important;
+
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+
+  box-sizing: border-box;
+  margin: 0 !important;
+  padding: 8px !important;
+
+  background: transparent !important;
+  color: var(--apu-text) !important;
+
+  scrollbar-width: thin;
+  scrollbar-color: #527f91 #111d2c;
+}
+
+/* ---------- INNER GLASS PANEL ---------- */
+
+.leaflet-popup.apu-control-popup .apu-glass-panel {
+  position: relative;
+  isolation: isolate;
+
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0 !important;
+  padding: 8px !important;
+
+  background: linear-gradient(
+    145deg,
+    rgba(25, 42, 60, 0.98),
+    rgba(15, 27, 41, 0.99)
+  ) !important;
+
+  color: var(--apu-text) !important;
+  border: 1px solid var(--apu-border) !important;
+  border-radius: 6px !important;
+
+  box-shadow:
+    inset 0 1px 0 rgba(226, 244, 255, 0.045),
+    0 4px 12px rgba(0, 0, 0, 0.14);
+}
+
+/* ---------- EYE-FRIENDLY TYPOGRAPHY ---------- */
+
+.leaflet-popup.apu-control-popup .apu-glass-panel,
+.leaflet-popup.apu-control-popup .apu-glass-panel p,
+.leaflet-popup.apu-control-popup .apu-glass-panel span,
+.leaflet-popup.apu-control-popup .apu-glass-panel label,
+.leaflet-popup.apu-control-popup .apu-glass-panel strong,
+.leaflet-popup.apu-control-popup .apu-glass-panel b {
+  color: var(--apu-text);
+}
+
+/* Distinct but gentle headings */
+
+.leaflet-popup.apu-control-popup .apu-glass-panel h1,
+.leaflet-popup.apu-control-popup .apu-glass-panel h2,
+.leaflet-popup.apu-control-popup .apu-glass-panel h3,
+.leaflet-popup.apu-control-popup .apu-glass-panel h4 {
+  color: var(--apu-heading) !important;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+/* Supporting labels — blue, not grey */
+
+.leaflet-popup.apu-control-popup .apu-glass-panel small,
+.leaflet-popup.apu-control-popup .apu-glass-panel .muted,
+.leaflet-popup.apu-control-popup .apu-glass-panel .subtitle,
+.leaflet-popup.apu-control-popup .apu-glass-panel .secondary-text {
+  color: var(--apu-secondary) !important;
+}
+
+/* ---------- INPUTS AND SELECTS ---------- */
+
+.leaflet-popup.apu-control-popup .apu-glass-panel input,
+.leaflet-popup.apu-control-popup .apu-glass-panel select,
+.leaflet-popup.apu-control-popup .apu-glass-panel textarea {
+  box-sizing: border-box;
+  max-width: 100%;
+
+  color: var(--apu-text) !important;
+  background: #0d1927 !important;
+
+  border: 1px solid #3b5268 !important;
+  border-radius: 5px !important;
+
+  outline: none;
+  color-scheme: dark;
+  caret-color: var(--apu-accent-soft);
+
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background 160ms ease;
+}
+
+.leaflet-popup.apu-control-popup
+.apu-glass-panel input::placeholder,
+.leaflet-popup.apu-control-popup
+.apu-glass-panel textarea::placeholder {
+  color: #91b4ca !important;
+  opacity: 1;
+}
+
+.leaflet-popup.apu-control-popup .apu-glass-panel input:focus,
+.leaflet-popup.apu-control-popup .apu-glass-panel select:focus,
+.leaflet-popup.apu-control-popup .apu-glass-panel textarea:focus {
+  border-color: var(--apu-accent) !important;
+  box-shadow: 0 0 0 2px rgba(99, 214, 216, 0.12);
+  background: #112235 !important;
+}
+
+.leaflet-popup.apu-control-popup .apu-glass-panel option {
+  color: var(--apu-text) !important;
+  background: #101c2b !important;
+}
+
+/* ---------- PREMIUM BUTTON DETAILS ---------- */
+
+.leaflet-popup.apu-control-popup .apu-glass-panel button {
+  border-radius: 5px;
+  transition:
+    border-color 160ms ease,
+    background 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms ease;
+}
+
+.leaflet-popup.apu-control-popup .apu-glass-panel button:hover {
+  border-color: var(--apu-accent) !important;
+}
+
+.leaflet-popup.apu-control-popup
+.apu-glass-panel button:focus-visible {
+  outline: 2px solid var(--apu-accent);
+  outline-offset: 2px;
+}
+
+/* ---------- SCROLLBAR ---------- */
+
+.leaflet-popup.apu-control-popup .leaflet-popup-content,
+.leaflet-popup.apu-control-popup .apu-glass-panel {
+  scrollbar-width: thin;
+  scrollbar-color: #527f91 #111d2c;
+}
+
+.leaflet-popup.apu-control-popup
+.leaflet-popup-content::-webkit-scrollbar,
+.leaflet-popup.apu-control-popup
+.apu-glass-panel::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.leaflet-popup.apu-control-popup
+.leaflet-popup-content::-webkit-scrollbar-track,
+.leaflet-popup.apu-control-popup
+.apu-glass-panel::-webkit-scrollbar-track {
+  background: #111d2c;
+  border-radius: 4px;
+}
+
+.leaflet-popup.apu-control-popup
+.leaflet-popup-content::-webkit-scrollbar-thumb,
+.leaflet-popup.apu-control-popup
+.apu-glass-panel::-webkit-scrollbar-thumb {
+  background: #527f91;
+  border: 1px solid #111d2c;
+  border-radius: 4px;
+}
+
+.leaflet-popup.apu-control-popup
+.leaflet-popup-content::-webkit-scrollbar-thumb:hover,
+.leaflet-popup.apu-control-popup
+.apu-glass-panel::-webkit-scrollbar-thumb:hover {
+  background: #79b9bd;
+}
+
+/* ---------- POPUP ARROW ---------- */
+
+.leaflet-popup.apu-control-popup .leaflet-popup-tip {
+  background: #111d2c !important;
+  border: 1px solid #47647b !important;
+  box-shadow: none !important;
+}
+
+/* ---------- CLOSE BUTTON ---------- */
+
+.leaflet-popup.apu-control-popup .leaflet-popup-close-button {
+  z-index: 5;
+  top: 5px !important;
+  right: 6px !important;
+
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+
+  width: 23px !important;
+  height: 23px !important;
+  padding: 0 !important;
+
+  color: #a4e7d9 !important;
+  background: #142538 !important;
+
+  border: 1px solid #3b596e !important;
+  border-radius: 5px !important;
+
+  font-size: 18px !important;
+  line-height: 1 !important;
+  text-decoration: none !important;
+}
+
+.leaflet-popup.apu-control-popup
+.leaflet-popup-close-button:hover {
+  color: #e4edf7 !important;
+  background: #20394d !important;
+  border-color: #63d6d8 !important;
+}
+
+/* ---------- SMALL SCREENS ---------- */
+
+@media (max-width: 600px) {
+  .leaflet-popup.apu-control-popup .leaflet-popup-content {
+    width: min(300px, calc(100vw - 48px)) !important;
+    max-width: calc(100vw - 48px) !important;
+    max-height: 270px !important;
+    padding: 6px !important;
+  }
+
+  .leaflet-popup.apu-control-popup .apu-glass-panel {
+    padding: 6px !important;
+  }
+}
+
+
+/* =========================================================
+   CLASSIC DARK MAP POPUP — APU / JAMMER
+   Styling only: no changes to API or controller logic
+   ========================================================= */
+
+.apu-control-popup {
+  --popup-bg: #0b1220;
+  --popup-panel: #111c2d;
+  --popup-panel-hover: #17263a;
+  --popup-border: rgba(148, 163, 184, 0.22);
+  --popup-border-accent: rgba(56, 189, 248, 0.4);
+  --popup-text: #f1f5f9;
+  --popup-muted: #a8b7ca;
+  --popup-accent: #67d5f8;
+  --popup-green: #4adea4;
+  --popup-red: #fb7185;
+
+  color: var(--popup-text);
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
+  box-sizing: border-box;
+}
+
+.apu-control-popup,
+.apu-control-popup * {
+  box-sizing: border-box;
+}
+
+.apu-control-popup .leaflet-popup-content-wrapper,
+.apu-control-popup .leaflet-popup-content {
+  background: transparent;
+  color: inherit;
+}
+
+.apu-control-popup .leaflet-popup-content {
+  width: auto !important;
+  margin: 0;
+  min-width: 0;
+}
+
+.apu-control-popup .leaflet-popup-content-wrapper {
+  padding: 0;
+  border: 1px solid var(--popup-border-accent);
+  border-radius: 12px;
+  overflow: hidden;
+  background:
+    linear-gradient(145deg, #142238 0%, #0b1220 65%, #0a1423 100%);
+  box-shadow:
+    0 16px 38px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.apu-control-popup .leaflet-popup-tip {
+  background: #0e1a2b;
+  box-shadow: 2px 2px 5px rgba(0, 0, 0, 0.18);
+}
+
+.apu-control-popup .leaflet-popup-close-button {
+  z-index: 10;
+  top: 8px !important;
+  right: 9px !important;
+  width: 26px !important;
+  height: 26px !important;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 7px;
+  color: #cbd5e1 !important;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 19px !important;
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.apu-control-popup .leaflet-popup-close-button:hover {
+  color: #fff !important;
+  background: rgba(56, 189, 248, 0.16);
+}
+
+/* Popup content shell */
+.apu-control-popup > div,
+.apu-control-popup .leaflet-popup-content > div {
+  color: var(--popup-text);
+}
+
+/* Metadata header */
+.apu-control-popup strong {
+  color: #8be0ff;
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: 0.65px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.apu-control-popup span {
+  line-height: 1.45;
+}
+
+.apu-control-popup label {
+  color: var(--popup-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.55px;
+}
+
+/* Consistent form controls */
+.apu-control-popup select,
+.apu-control-popup input {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 7px 9px !important;
+  border: 1px solid #35465e !important;
+  border-radius: 6px !important;
+  outline: none;
+  color: #f1f5f9 !important;
+  background: #101b2b !important;
+  font: inherit;
+  font-size: 12px !important;
+  line-height: 1.4;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background 160ms ease;
+}
+
+.apu-control-popup select {
+  cursor: pointer;
+}
+
+.apu-control-popup select option {
+  color: #f1f5f9;
+  background: #101b2b;
+}
+
+.apu-control-popup input::placeholder {
+  color: #8292a8;
+}
+
+.apu-control-popup select:focus,
+.apu-control-popup input:focus {
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14);
+  background: #142238 !important;
+}
+
+.apu-control-popup select:disabled,
+.apu-control-popup input:disabled,
+.apu-control-popup button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed !important;
+}
+
+/* Buttons */
+.apu-control-popup button {
+  font-family: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.apu-control-popup button:not(.leaflet-popup-close-button) {
+  min-height: 36px;
+  border-radius: 7px;
+  font-weight: 750;
+  letter-spacing: 0.45px;
+  transition:
+    transform 150ms ease,
+    filter 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.apu-control-popup button:not(:disabled):not(.leaflet-popup-close-button):hover {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+}
+
+.apu-control-popup button:not(:disabled):not(.leaflet-popup-close-button):active {
+  transform: translateY(0);
+  filter: brightness(0.96);
+}
+
+.apu-control-popup button:focus-visible {
+  outline: 2px solid #67d5f8;
+  outline-offset: 3px;
+}
+
+/* APU controller outer panel */
+.apu-control-popup .apu-glass-panel {
+  width: 100%;
+  min-width: 0;
+  margin-top: 2px;
+  padding: 9px;
+  overflow: hidden;
+  border: 1px solid rgba(103, 213, 248, 0.24);
+  border-radius: 8px;
+  background:
+    linear-gradient(
+      145deg,
+      rgba(23, 38, 58, 0.88),
+      rgba(10, 19, 32, 0.96)
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.045),
+    0 5px 14px rgba(0, 0, 0, 0.2);
+}
+
+/* Prevent the embedded controller from forcing the popup wider */
+.apu-control-popup .apu-glass-panel > * {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Controller typography */
+.apu-control-popup .apu-glass-panel h1,
+.apu-control-popup .apu-glass-panel h2,
+.apu-control-popup .apu-glass-panel h3 {
+  color: #eaf6ff;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.apu-control-popup .apu-glass-panel p,
+.apu-control-popup .apu-glass-panel small {
+  line-height: 1.5;
+}
+
+/* Keep small map popups usable on narrow screens */
+@media (max-width: 480px) {
+  .apu-control-popup .leaflet-popup-content {
+    max-width: min(88vw, 350px);
+  }
+
+  .apu-control-popup .apu-glass-panel {
+    padding: 7px;
+  }
+
+  .apu-control-popup select,
+  .apu-control-popup input {
+    min-height: 32px;
+  }
+}
+
 
 /* Dark Map Filter */
 .map-tiles-dark-filter {

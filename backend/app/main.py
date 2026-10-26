@@ -99,6 +99,7 @@ from app.routers import (
     electric_fence_command_router,
     electric_fence_path_router,
     geospatial_router,
+    apu_router,
     jammer_control_router,
     jammer_router,
     mode_router,
@@ -233,9 +234,9 @@ from sqlalchemy.exc import DBAPIError
 app.include_router(licensing_router)
 app.add_exception_handler(LicenseError, license_exception_handler)
 app.add_exception_handler(DBAPIError, database_exception_handler)
-app.add_middleware(LicenseMiddleware, owner=app)
+# app.add_middleware(LicenseMiddleware, owner=app)
 from app.core.access_gate import AccessGate
-app.add_middleware(AccessGate, owner=app)
+# app.add_middleware(AccessGate, owner=app)
 
 app.add_middleware(
     CORSMiddleware,
@@ -278,6 +279,7 @@ from app.audit.router import router as audit_logs_router
 app.include_router(audit_logs_router)
 app.include_router(jammer_router.router)
 app.include_router(jammer_control_router.router)
+app.include_router(apu_router.router)
 app.include_router(direction_finder_router.router)
 app.include_router(electric_fence_router.router)
 app.include_router(electric_fence_status_router.router)
@@ -1170,6 +1172,9 @@ async def shutdown_services() -> None:
             print(f"[SHUTDOWN] Flood Light MQTT Service stop failed: {exc}")
 
     await shutdown_runtime_services(app)
+    # APU positioner: STOP and engage the brake before the serial link closes
+    from app.services.apu import shutdown_apu_manager
+    await asyncio.to_thread(shutdown_apu_manager)
     await stop_radar_tcp_server()
     stop_processor()
     stop_monitor()

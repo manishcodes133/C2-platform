@@ -44,6 +44,7 @@ def _to_asset_read(row):
 		ip_address=getattr(row, "ip_address", None),
 		port=getattr(row, "port", None),
 		operator_id=getattr(row, "operator_id", None),
+		device_code=getattr(row, "device_code", None),
 		df_radius_m=getattr(row, "df_radius_m", None),
 
 		created_at=row.created_at,
@@ -64,6 +65,22 @@ async def create(
         await sync_decodio_config_from_asset(db, row, app=request.app)
     if row.type == "PIDS_NODE" and pids_runtime._manager:
         await pids_runtime._manager.start_runtime(row)
+    if (row.type or "").upper().replace("-", "_") == "APU":
+        try:
+            from app.services.apu import get_apu_manager
+            apu_mgr = get_apu_manager()
+            if getattr(row, "status", "ACTIVE") == "ACTIVE":
+                if row.ip_address:
+                    port = row.port or 5004
+                    apu_mgr.connect("simulator", sim_url=f"{row.ip_address}:{port}")
+                elif row.device_code:
+                    baud = int(row.signal_source) if row.signal_source and str(row.signal_source).isdigit() else 9600
+                    slave = int(row.operator_id) if row.operator_id else 32
+                    apu_mgr.connect("hardware", port=row.device_code, baudrate=baud, slave=slave)
+            else:
+                apu_mgr.disconnect()
+        except Exception as exc:
+            print(f"[APU] Auto-connect on asset create error: {exc}")
     return _to_asset_read(row)
 
 
@@ -85,6 +102,22 @@ async def update(
         else:
             # Asset was set to INACTIVE — tear down any existing TCP connection
             await pids_runtime._manager.stop_runtime(row.id)
+    if (row.type or "").upper().replace("-", "_") == "APU":
+        try:
+            from app.services.apu import get_apu_manager
+            apu_mgr = get_apu_manager()
+            if getattr(row, "status", "ACTIVE") == "ACTIVE":
+                if row.ip_address:
+                    port = row.port or 5004
+                    apu_mgr.connect("simulator", sim_url=f"{row.ip_address}:{port}")
+                elif row.device_code:
+                    baud = int(row.signal_source) if row.signal_source and str(row.signal_source).isdigit() else 9600
+                    slave = int(row.operator_id) if row.operator_id else 32
+                    apu_mgr.connect("hardware", port=row.device_code, baudrate=baud, slave=slave)
+            else:
+                apu_mgr.disconnect()
+        except Exception as exc:
+            print(f"[APU] Auto-connect on asset update error: {exc}")
     return _to_asset_read(row)
 
 

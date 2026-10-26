@@ -28,6 +28,7 @@ from app.schemas import (
     DFSensorStatus,
 )
 from app.services.df_resolver import df_resolver, _extract_coords_from_obj
+from app.integrations.tcp_listener.client_manager import df_tcp_client_manager
 
 
 import re
@@ -227,6 +228,7 @@ async def create_sensor(data: DFSensorCreate, db: AsyncSession) -> DFSensorRead:
 
     # Invalidate resolver cache so incoming messages immediately resolve to this sensor
     df_resolver.invalidate_asset(asset_id=asset.id, network_node_id=data.system_id)
+    df_tcp_client_manager.sync_from_database_background()
 
     return _to_sensor_read(asset, profile)
 
@@ -313,6 +315,7 @@ async def update_sensor(identifier: str, data: DFSensorUpdate, db: AsyncSession)
     # Invalidate cache for both old and current identifiers
     df_resolver.invalidate_asset(asset_id=asset.id, network_node_id=old_network_node_id)
     df_resolver.invalidate_asset(asset_id=asset.id, network_node_id=profile.network_node_id)
+    df_tcp_client_manager.sync_from_database_background()
 
     return _to_sensor_read(asset, profile)
 

@@ -280,12 +280,13 @@ class AssetCreate(BaseModel):
     icon: str | None = None
     color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
-    # SIGNAL_ANALYZER specific fields
+    # SIGNAL_ANALYZER / APU specific fields
     signal_source: str | None = None
     frequency: float | None = Field(default=None, gt=0)
     ip_address: str | None = None
     port: int | None = Field(default=None, ge=1, le=65535)
     operator_id: int | None = None
+    device_code: str | None = None
 
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
@@ -321,12 +322,13 @@ class AssetUpdate(BaseModel):
     icon: str | None = None
     color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
-    # SIGNAL_ANALYZER specific fields
+    # SIGNAL_ANALYZER / APU specific fields
     signal_source: str | None = None
     frequency: float | None = Field(default=None, gt=0)
     ip_address: str | None = None
     port: int | None = Field(default=None, ge=1, le=65535)
     operator_id: int | None = None
+    device_code: str | None = None
 
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
@@ -351,12 +353,13 @@ class AssetRead(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-    # SIGNAL_ANALYZER specific fields
+    # SIGNAL_ANALYZER / APU specific fields
     signal_source: str | None = None
     frequency: float | None = None
     ip_address: str | None = None
     port: int | None = None
     operator_id: int | None = None
+    device_code: str | None = None
 
     latitude: float | None = None
     longitude: float | None = None

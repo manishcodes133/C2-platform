@@ -86,6 +86,8 @@ import {
 } from "./mapViewUtils";
 import MapOverlaysPanel from "./MapOverlaysPanel";
 import MapFlyTo from "./MapFlyTo";
+import AntennaPositionerControl from "./jammer/AntennaPositionerControl";
+import { apuApi } from "../api/apu";
 import {
   Save,
   RotateCcw,
@@ -2886,6 +2888,12 @@ export default function MapView({
   const directionFinderAssets = visibleAssets.filter(
     (asset) => (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER",
   );
+  const apuAssets = useMemo(() => {
+    return visibleAssets.filter((asset) => {
+      const t = (asset.type ?? "").trim().toUpperCase();
+      return t === "APU" || t.includes("APU") || t.includes("POSITIONER");
+    });
+  }, [visibleAssets]);
   const pointerAnchorAsset =
     directionFinderAssets.find((asset) =>
       asset.name?.toLowerCase().includes("bravo east"),
@@ -4046,6 +4054,146 @@ if (
     return geomMap;
   }, [showAssets, showRangeOverlays, showTriangulationOverlay, directionFinderAssets, COMPASS_DEGREE_HEADINGS, COMPASS_CARDINAL_HEADINGS, mapZoom]);
 
+  const apuCompassGeometry = useMemo(() => {
+    if (!showAssets || !showRangeOverlays || !apuAssets || apuAssets.length === 0) {
+      return new Map();
+    }
+    const geomMap = new Map<string, {
+      visibilityMode: "HIGH" | "MEDIUM" | "LOW";
+      degreeLabels: { heading: number; label: string; pos: [number, number] }[];
+      cardinalLabels: { heading: number; label: string; pos: [number, number] }[];
+      majorTicks: [[number, number], [number, number]][];
+      mediumTicks: [[number, number], [number, number]][];
+      minorTicks: [[number, number], [number, number]][];
+      northPointerPos: [number, number];
+      radiusM: number;
+    }>();
+
+    apuAssets.forEach((asset) => {
+      const radiusM = getAssetCircleRadiusMeters(asset) || 500;
+      const center: [number, number] = [asset.latitude, asset.longitude];
+
+      const latRad = (asset.latitude * Math.PI) / 180;
+      const metersPerPixel = (156543.033928 * Math.cos(latRad)) / Math.pow(2, mapZoom || 13);
+      const radiusInPixels = radiusM / metersPerPixel;
+
+      let visibilityMode: "HIGH" | "MEDIUM" | "LOW" = "HIGH";
+      if (radiusInPixels < 35) {
+        visibilityMode = "LOW";
+      } else if (radiusInPixels < 75) {
+        visibilityMode = "MEDIUM";
+      }
+
+      if (visibilityMode === "LOW") {
+        geomMap.set(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`, {
+          visibilityMode,
+          degreeLabels: [],
+          cardinalLabels: [],
+          majorTicks: [],
+          mediumTicks: [],
+          minorTicks: [],
+          northPointerPos: [0, 0],
+          radiusM,
+        });
+        return;
+      }
+
+      const activeDegreeHeadings =
+        visibilityMode === "MEDIUM"
+          ? COMPASS_DEGREE_HEADINGS.filter((h) => h % 90 === 0)
+          : COMPASS_DEGREE_HEADINGS;
+
+      const degreeLabels = activeDegreeHeadings.map((heading) => {
+        let offsetMultiplier = 0.81;
+        if (heading === 270) {
+          offsetMultiplier = 0.66;
+        } else if (heading % 90 === 0) {
+          offsetMultiplier = 0.71;
+        }
+        return {
+          heading,
+          label: `${heading}°`,
+          pos: destinationPointFromBearing(center, heading, radiusM * offsetMultiplier),
+        };
+      });
+
+      const cardinalLabels = COMPASS_CARDINAL_HEADINGS.map(({ heading, label }) => ({
+        heading,
+        label,
+        pos: destinationPointFromBearing(center, heading, radiusM * 0.88),
+      }));
+
+      const northPointerPos = destinationPointFromBearing(center, 0, radiusM * 1.05);
+
+      const majorTicks: [[number, number], [number, number]][] = [];
+      const mediumTicks: [[number, number], [number, number]][] = [];
+      const minorTicks: [[number, number], [number, number]][] = [];
+
+      for (let deg = 0; deg < 360; deg += 5) {
+        if (deg % 45 === 0) {
+          const pStart = destinationPointFromBearing(center, deg, radiusM * 0.94);
+          const pEnd = destinationPointFromBearing(center, deg, radiusM * 1.00);
+          majorTicks.push([pStart, pEnd]);
+        } else if (deg % 15 === 0) {
+          const pStart = destinationPointFromBearing(center, deg, radiusM * 0.96);
+          const pEnd = destinationPointFromBearing(center, deg, radiusM * 1.00);
+          mediumTicks.push([pStart, pEnd]);
+        } else {
+          if (visibilityMode === "HIGH") {
+            const pStart = destinationPointFromBearing(center, deg, radiusM * 0.975);
+            const pEnd = destinationPointFromBearing(center, deg, radiusM * 1.00);
+            minorTicks.push([pStart, pEnd]);
+          }
+        }
+      }
+
+      geomMap.set(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`, {
+        visibilityMode,
+        degreeLabels,
+        cardinalLabels,
+        majorTicks,
+        mediumTicks,
+        minorTicks,
+        northPointerPos,
+        radiusM,
+      });
+    });
+
+    return geomMap;
+  }, [showAssets, showRangeOverlays, apuAssets, COMPASS_DEGREE_HEADINGS, COMPASS_CARDINAL_HEADINGS, mapZoom]);
+
+  // Real-time APU Positioner angle tracking for the map compass needle
+  const [apuLiveAngle, setApuLiveAngle] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!apuAssets || apuAssets.length === 0) return;
+    let alive = true;
+    let timer: number | undefined;
+
+    const pollApu = async () => {
+      try {
+        const s = await apuApi.status();
+        if (alive && s) {
+          const rawAngle = typeof s.angle === "number" ? s.angle : (typeof s.target === "number" && s.moving ? s.target : null);
+          if (rawAngle !== null) {
+            setApuLiveAngle(((rawAngle % 360) + 360) % 360);
+          }
+        }
+      } catch {
+        // ignore background poll failure
+      }
+      if (alive) {
+        timer = window.setTimeout(pollApu, 250);
+      }
+    };
+
+    pollApu();
+    return () => {
+      alive = false;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [apuAssets]);
+
   console.log("STATIONS:", stations);
   // Merged fullscreen: native browser FS state OR external isFullscreen prop
   const fullscreen = isFs || isFullscreen;
@@ -4197,6 +4345,7 @@ if (
             const jammerLifecycleState =
               jammerLifecycleByAssetId[asset.id] ?? "ACTIVE_SERVICE";
             const isJammer = assetTypeKey === "JAMMER";
+            const isApu = assetTypeKey === "APU" || assetTypeKey.includes("APU") || assetTypeKey.includes("POSITIONER");
             const isJamming = jammerLifecycleState.toUpperCase() === "JAMMING";
             const actionPending = jammerActionInProgressId === asset.id;
             const markerStatus =
@@ -4229,326 +4378,550 @@ if (
                   icon={buildAssetIcon(assetSettings, markerStatus, mapZoom, asset.type, asset.bearing_deg ?? undefined, asset.icon)}
                   zIndexOffset={highlightedAssetId === asset.id ? 1000 : 0}
                 >
-                  <Popup className={isJammer ? "jammer-flash-popup" : undefined}>
-                    <div
-                      style={{
-                        minWidth: isJammer ? 280 : 200,
-                        color: "#f8fafc",
-                        fontFamily: "'Inter', 'Segoe UI', sans-serif",
-                        background: "rgba(15, 23, 42, 0.95)", // Deep navy glass effect
-                        padding: "12px",
-                        borderRadius: "8px",
-                        boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.5)",
-                        border: "1px solid rgba(56, 189, 248, 0.3)",
-                      }}
-                    >
-                      {/* Header Section */}
-                      <div
-                        style={{
-                          marginBottom: "10px",
-                          borderBottom: "1px solid rgba(56, 189, 248, 0.2)",
-                          paddingBottom: "8px",
-                        }}
-                      >
-                        <strong
-                          style={{
-                            color: "#38bdf8",
-                            fontSize: "15px",
-                            letterSpacing: "0.5px",
-                            textTransform: "uppercase",
-                          }}
-                        >
-                          {asset.name}
-                        </strong>
-                      </div>
+                
+<Popup
+  className={
+    isApu
+      ? "apu-control-popup"
+      : isJammer
+        ? "jammer-flash-popup"
+        : undefined
+  }
+  maxWidth={isApu ? 550 : isJammer ? 320 : 300}
+  minWidth={isApu ? 320 : isJammer ? 280 : 200}
+>
+                
+<div
+  onPointerDown={(e) => e.stopPropagation()}
+  onMouseDown={(e) => e.stopPropagation()}
+  onTouchStart={(e) => e.stopPropagation()}
+  onClick={(e) => e.stopPropagation()}
+  onDoubleClick={(e) => e.stopPropagation()}
+ 
+style={{
+  minWidth: isApu ? 320 : isJammer ? 280 : 200,
+  width: "100%",
+  maxWidth: isApu ? "100%" : undefined,
+  boxSizing: "border-box",
 
-                      {/* Metadata Grid */}
-                      <div style={{ display: "grid", gap: "6px" }}>
-                        <div
-                          style={{
-                            fontSize: "12px",
-                            display: "flex",
-                            justifyContent: "space-between",
-                          }}
-                        >
-                          <span style={{ color: "#94a3b8" }}>Type:</span>
-                          <span style={{ fontWeight: 500 }}>
-                            {asset.type ?? "UNKNOWN"}
-                          </span>
-                        </div>
+  // Fixed premium dark theme
+  color: "#EAF2FF",
+  fontFamily: "'Inter', 'Segoe UI', sans-serif",
+  background:
+    "linear-gradient(145deg, #101C30 0%, #091321 55%, #070F1C 100%)",
 
-                        <div
-                          style={{
-                            fontSize: "12px",
-                            display: "flex",
-                            justifyContent: "space-between",
-                          }}
-                        >
-                          <span style={{ color: "#94a3b8" }}>Status:</span>
-                          <span
-                            style={{
-                              color:
-                                asset.status === "ACTIVE" ? "#4ade80" : "#fb7185",
-                              fontWeight: "bold",
-                              fontSize: "11px",
-                              background:
-                                asset.status === "ACTIVE"
-                                  ? "rgba(74, 222, 128, 0.1)"
-                                  : "rgba(251, 113, 133, 0.1)",
-                              padding: "1px 6px",
-                              borderRadius: "10px",
-                            }}
-                          >
-                            {asset.status}
-                          </span>
-                        </div>
+  padding: isApu ? "12px" : "12px",
+  borderRadius: "4px",
 
-                        <div
-                          style={{
-                            fontSize: "12px",
-                            display: "flex",
-                            justifyContent: "space-between",
-                          }}
-                        >
-                          <span style={{ color: "#94a3b8" }}>Profile:</span>
-                          <span style={{ color: "#e2e8f0" }}>
-                            {assetSettings.label}
-                          </span>
-                        </div>
+  // Sharp, defined cyan edge
+  border: "1px solid rgba(56, 189, 248, 0.55)",
+  outline: "1px solid rgba(255, 255, 255, 0.035)",
+  outlineOffset: "-4px",
 
+  // Premium depth without excessive glow
+  boxShadow:
+    "0 14px 32px rgba(0, 0, 0, 0.55), " +
+    "0 0 0 1px rgba(0, 0, 0, 0.45), " +
+    "inset 0 1px 0 rgba(255, 255, 255, 0.07), " +
+    "inset 0 -1px 0 rgba(0, 0, 0, 0.35)",
 
-                        <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
-                          <span style={{ color: "#94a3b8" }}>Lat:</span>
-                          <span style={{ color: "#e2e8f0" }}>{asset.latitude?.toFixed(6) ?? "—"}</span>
-                        </div>
+  // Keep the text independent of app theme variables
+  WebkitFontSmoothing: "antialiased",
+}}
+>
+  {/* Header Section */}
+  <div
+    style={{
+      marginBottom: "10px",
+borderBottom: "1px solid rgba(56, 189, 248, 0.3)",
+      paddingBottom: "8px",
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+    }}
+  >
+    <div style={{ display: "flex", flexDirection: "column" }}>
+      <strong
+        style={{
+          color: "#38BDF8",
+          fontSize: "14px",
+          letterSpacing: "0.5px",
+          textTransform: "uppercase",
+          fontFamily: "'Rajdhani', 'Inter', monospace",
+          fontWeight: 800,
+        }}
+      >
+        {asset.name}
+      </strong>
 
-                        <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
-                          <span style={{ color: "#94a3b8" }}>Lon:</span>
-                          <span style={{ color: "#e2e8f0" }}>{asset.longitude?.toFixed(6) ?? "—"}</span>
-                        </div>
+      {isApu && (
+        <span
+          style={{
+            fontSize: "10px",
+            color: "#94A3B8",
+            fontWeight: 600,
+            marginTop: "3px",
+          }}
+        >
+          Antenna Positioner Control
+        </span>
+      )}
+    </div>
+  </div>
 
-                        <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
-                          <span style={{ color: "#94a3b8" }}>FOV:</span>
-                          <span style={{ color: "#e2e8f0" }}>{asset.fov_deg != null ? `${asset.fov_deg}°` : "—"}</span>
-                        </div>
+  {/* Metadata Grid */}
+  <div style={{ display: "grid", gap: "6px" }}>
+    {/* Type */}
+    <div
+      style={{
+        fontSize: "12px",
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "flex-start",
+        gap: "12px",
+        lineHeight: 1.5,
+      }}
+    >
+      <span style={{ color: "#94A3B8", flexShrink: 0 }}>Type:</span>
+      <span
+        style={{
+          color: "#E2E8F0",
+          fontWeight: 500,
+          textAlign: "right",
+          overflowWrap: "anywhere",
+        }}
+      >
+        {asset.type ?? "UNKNOWN"}
+      </span>
+    </div>
 
-                        <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between" }}>
-                          <span style={{ color: "#94a3b8" }}>Created:</span>
-                          <span style={{ color: "#e2e8f0" }}>
-                            {asset.created_at ? new Date(asset.created_at).toLocaleString() : "—"}
-                          </span>
-                        </div>
+    {/* Status */}
+    <div
+      style={{
+        fontSize: "12px",
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        gap: "12px",
+        lineHeight: 1.5,
+      }}
+    >
+      <span style={{ color: "#94A3B8", flexShrink: 0 }}>Status:</span>
 
+      <span
+        style={{
+          color: asset.status === "ACTIVE" ? "#00FF9C" : "#FF6B6B",
+          fontWeight: "bold",
+          fontSize: "11px",
+          background:
+            asset.status === "ACTIVE"
+              ? "rgba(0, 255, 156, 0.1)"
+              : "rgba(255, 59, 59, 0.12)",
+          border:
+            asset.status === "ACTIVE"
+              ? "1px solid rgba(0, 255, 156, 0.25)"
+              : "1px solid rgba(255, 59, 59, 0.25)",
+          padding: "2px 7px",
+          borderRadius: "10px",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "5px",
+          textAlign: "right",
+        }}
+      >
+        <span
+          style={{
+            width: "5px",
+            height: "5px",
+            flexShrink: 0,
+            borderRadius: "50%",
+            background:
+              asset.status === "ACTIVE" ? "#00FF9C" : "#FF3B3B",
+          }}
+        />
+        {asset.status === "ACTIVE"
+          ? "ACTIVE (ONLINE)"
+          : "INACTIVE (OFFLINE)"}
+      </span>
+    </div>
 
-                        {isJammer && (
-                          <div
-                            style={{
-                              fontSize: "11px",
-                              fontWeight: "bold",
-                              marginTop: "4px",
-                              color: isJamming ? "#f87171" : "#38bdf8",
-                              display: "flex",
-                              alignItems: "center",
-                              gap: "4px",
-                            }}
-                          >
-                            <span
-                              style={{
-                                width: "6px",
-                                height: "6px",
-                                borderRadius: "50%",
-                                background: isJamming ? "#f87171" : "#38bdf8",
-                                boxShadow: isJamming ? "0 0 8px #ef4444" : "none",
-                              }}
-                            />
-                            State: {jammerLifecycleState}
-                          </div>
-                        )}
-                      </div>
+    {/* Profile */}
+    <div
+      style={{
+        fontSize: "12px",
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "flex-start",
+        gap: "12px",
+        lineHeight: 1.5,
+      }}
+    >
+      <span style={{ color: "#94A3B8", flexShrink: 0 }}>Profile:</span>
+      <span
+        style={{
+          color: "#E2E8F0",
+          fontWeight: 500,
+          textAlign: "right",
+          overflowWrap: "anywhere",
+        }}
+      >
+        {assetSettings.label}
+      </span>
+    </div>
 
-                      {/* Controls Section */}
-                      {isJammer && onJammerToggle && (
-                        <div
-                          style={{
-                            marginTop: 12,
-                            display: "grid",
-                            gap: 10,
-                            borderTop: "1px solid rgba(56, 189, 248, 0.2)",
-                            paddingTop: 12,
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: "grid",
-                              gridTemplateColumns: "1fr 1fr",
-                              gap: 8,
-                            }}
-                          >
-                            <label
-                              style={{
-                                display: "grid",
-                                gap: 4,
-                                fontSize: 10,
-                                color: "#94a3b8",
-                                textTransform: "uppercase",
-                              }}
-                            >
-                              Module
-                              <select
-                                style={{
-                                  background: "#1e293b",
-                                  color: "#f8fafc",
-                                  border: "1px solid #334155",
-                                  borderRadius: "4px",
-                                  padding: "4px",
-                                  cursor: "pointer",
-                                  fontSize: "11px",
-                                }}
-                                value={jammerControl.moduleId}
-                                onChange={(event) =>
-                                  setJammerControlField(
-                                    asset.id,
-                                    "moduleId",
-                                    event.target.value,
-                                  )
-                                }
-                                disabled={actionPending}
-                              >
-                                {MODULE_ID_OPTIONS.map((moduleId) => (
-                                  <option key={moduleId} value={moduleId}>
-                                    {moduleId}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
+    {/* Latitude */}
+    <div
+      style={{
+        fontSize: "12px",
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "flex-start",
+        gap: "12px",
+        lineHeight: 1.5,
+      }}
+    >
+      <span style={{ color: "#94A3B8", flexShrink: 0 }}>Lat:</span>
+      <span style={{ color: "#E2E8F0", textAlign: "right" }}>
+        {asset.latitude?.toFixed(6) ?? "—"}
+      </span>
+    </div>
 
-                            <label
-                              style={{
-                                display: "grid",
-                                gap: 4,
-                                fontSize: 10,
-                                color: "#94a3b8",
-                                textTransform: "uppercase",
-                              }}
-                            >
-                              Freq (MHz)
-                              <input
-                                style={{
-                                  background: "#1e293b",
-                                  color: "#f8fafc",
-                                  border: "1px solid #334155",
-                                  borderRadius: "4px",
-                                  padding: "4px",
-                                  fontSize: "11px",
-                                }}
-                                type="number"
-                                step="0.1"
-                                value={jammerControl.frequency}
-                                onChange={(event) =>
-                                  setJammerControlField(
-                                    asset.id,
-                                    "frequency",
-                                    event.target.value,
-                                  )
-                                }
-                                disabled={actionPending}
-                              />
-                            </label>
-                          </div>
+    {/* Longitude */}
+    <div
+      style={{
+        fontSize: "12px",
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "flex-start",
+        gap: "12px",
+        lineHeight: 1.5,
+      }}
+    >
+      <span style={{ color: "#94A3B8", flexShrink: 0 }}>Lon:</span>
+      <span style={{ color: "#E2E8F0", textAlign: "right" }}>
+        {asset.longitude?.toFixed(6) ?? "—"}
+      </span>
+    </div>
 
-                          <label
-                            style={{
-                              display: "grid",
-                              gap: 4,
-                              fontSize: 10,
-                              color: "#94a3b8",
-                              textTransform: "uppercase",
-                            }}
-                          >
-                            Jamming Code
-                            <select
-                              style={{
-                                background: "#1e293b",
-                                color: "#f8fafc",
-                                border: "1px solid #334155",
-                                borderRadius: "4px",
-                                padding: "4px",
-                                cursor: "pointer",
-                                fontSize: "11px",
-                              }}
-                              value={jammerControl.jammingCode}
-                              onChange={(event) =>
-                                setJammerControlField(
-                                  asset.id,
-                                  "jammingCode",
-                                  event.target.value,
-                                )
-                              }
-                              disabled={actionPending}
-                            >
-                              {JAMMING_CODE_OPTIONS.map((option) => (
-                                <option
-                                  key={option.code}
-                                  value={String(option.code)}
-                                >
-                                  {option.code} - {option.name}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
+    {/* Field of View */}
+    <div
+      style={{
+        fontSize: "12px",
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "flex-start",
+        gap: "12px",
+        lineHeight: 1.5,
+      }}
+    >
+      <span style={{ color: "#94A3B8", flexShrink: 0 }}>FOV:</span>
+      <span style={{ color: "#E2E8F0", textAlign: "right" }}>
+        {asset.fov_deg != null ? `${asset.fov_deg}°` : "—"}
+      </span>
+    </div>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (isJamming) {
-                                onJammerToggle(asset.id, "stop");
-                                return;
-                              }
-                              const parsedFrequency =
-                                jammerControl.frequency.trim()
-                                  ? Number(jammerControl.frequency)
-                                  : undefined;
-                              onJammerToggle(asset.id, "start", {
-                                moduleId: Number(jammerControl.moduleId),
-                                jammingCode: Number(jammerControl.jammingCode),
-                                frequency: Number.isFinite(
-                                  parsedFrequency as number,
-                                )
-                                  ? parsedFrequency
-                                  : undefined,
-                                gain: Number(jammerControl.gain),
-                              });
-                            }}
-                            disabled={actionPending}
-                            style={{
-                              marginTop: 4,
-                              padding: "8px",
-                              borderRadius: 4,
-                              border: "none",
-                              background: isJamming
-                                ? "linear-gradient(to right, #ef4444, #b91c1c)"
-                                : "linear-gradient(to right, #0ea5e9, #2563eb)",
-                              color: "#ffffff",
-                              fontWeight: "bold",
-                              fontSize: "11px",
-                              cursor: actionPending ? "not-allowed" : "pointer",
-                              transition: "all 0.2s ease",
-                              boxShadow: isJamming
-                                ? "0 4px 12px rgba(239, 68, 68, 0.3)"
-                                : "0 4px 12px rgba(14, 165, 233, 0.3)",
-                              textTransform: "uppercase",
-                              letterSpacing: "0.5px",
-                            }}
-                          >
-                            {actionPending
-                              ? "SYNCING..."
-                              : isJamming
-                                ? "STOP JAMMING"
-                                : "START JAMMING"}
-                          </button>
-                        </div>
-                      )}
-                    </div>
+    {/* Created */}
+    <div
+      style={{
+        fontSize: "12px",
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "flex-start",
+        gap: "12px",
+        lineHeight: 1.5,
+      }}
+    >
+      <span style={{ color: "#94A3B8", flexShrink: 0 }}>Created:</span>
+      <span
+        style={{
+          color: "#E2E8F0",
+          textAlign: "right",
+          overflowWrap: "anywhere",
+        }}
+      >
+        {asset.created_at
+          ? new Date(asset.created_at).toLocaleString()
+          : "—"}
+      </span>
+    </div>
+
+    {/* Jammer State */}
+    {isJammer && (
+      <div
+        style={{
+          fontSize: "11px",
+          fontWeight: "bold",
+          marginTop: "4px",
+          color: isJamming ? "#F87171" : "#38BDF8",
+          display: "flex",
+          alignItems: "center",
+          gap: "4px",
+        }}
+      >
+        <span
+          style={{
+            width: "6px",
+            height: "6px",
+            flexShrink: 0,
+            borderRadius: "50%",
+            background: isJamming ? "#F87171" : "#38BDF8",
+            boxShadow: isJamming ? "0 0 8px #EF4444" : "none",
+          }}
+        />
+        State: {jammerLifecycleState}
+      </div>
+    )}
+  </div>
+
+  {/* Manual Antenna Positioner Control */}
+  {/* Existing controller behavior is preserved */}
+  {isApu && (
+    <div
+      style={{
+        position: "relative",
+        isolation: "isolate",
+        marginTop: "8px",
+        width: "100%",
+        maxWidth: "100%",
+        minWidth: 0,
+        boxSizing: "border-box",
+        padding: "10px",
+        borderRadius: "8px",
+        overflow: "hidden",
+        background:
+          "linear-gradient(145deg, rgba(17, 34, 56, 0.97), rgba(6, 15, 29, 0.97))",
+        border: "1px solid rgba(0, 229, 255, 0.48)",
+        boxShadow:
+          "0 10px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255,255,255,0.13), inset 0 0 0 1px rgba(0,229,255,0.05)",
+        backdropFilter: "blur(20px) saturate(155%)",
+        WebkitBackdropFilter: "blur(20px) saturate(155%)",
+        color: "#F1F7FF",
+      }}
+    >
+      {/* Cyan / mint top accent */}
+      <div
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          top: 0,
+          left: "8%",
+          right: "8%",
+          height: "2px",
+          background:
+            "linear-gradient(90deg, transparent, #00E5FF, #35FFB5, #00E5FF, transparent)",
+          boxShadow: "0 0 10px rgba(0, 229, 255, 0.38)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Glossy surface reflection */}
+      <div
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "linear-gradient(130deg, rgba(255,255,255,0.075), transparent 34%, rgba(0,229,255,0.035) 75%, transparent)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* APU Controller */}
+      <div className="apu-glass-panel">
+        <AntennaPositionerControl
+          asset={asset}
+          compact
+          showDial={false}
+          onAzimuthChange={(az) => setApuLiveAngle(az)}
+        />
+      </div>
+    </div>
+  )}
+
+  {/* Jammer Controls */}
+  {isJammer && onJammerToggle && (
+    <div
+      style={{
+        marginTop: "12px",
+        display: "grid",
+        gap: "10px",
+        borderTop: "1px solid rgba(56, 189, 248, 0.2)",
+        paddingTop: "12px",
+      }}
+    >
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr",
+          gap: "8px",
+        }}
+      >
+        {/* Module */}
+        <label
+          style={{
+            display: "grid",
+            gap: "4px",
+            fontSize: "10px",
+            color: "#94A3B8",
+            textTransform: "uppercase",
+          }}
+        >
+          Module
+          <select
+            style={{
+              background: "#1E293B",
+              color: "#F8FAFC",
+              border: "1px solid #334155",
+              borderRadius: "4px",
+              padding: "4px",
+              cursor: "pointer",
+              fontSize: "11px",
+            }}
+            value={jammerControl.moduleId}
+            onChange={(event) =>
+              setJammerControlField(
+                asset.id,
+                "moduleId",
+                event.target.value,
+              )
+            }
+            disabled={actionPending}
+          >
+            {MODULE_ID_OPTIONS.map((moduleId) => (
+              <option key={moduleId} value={moduleId}>
+                {moduleId}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {/* Frequency */}
+        <label
+          style={{
+            display: "grid",
+            gap: "4px",
+            fontSize: "10px",
+            color: "#94A3B8",
+            textTransform: "uppercase",
+          }}
+        >
+          Freq (MHz)
+          <input
+            style={{
+              background: "#1E293B",
+              color: "#F8FAFC",
+              border: "1px solid #334155",
+              borderRadius: "4px",
+              padding: "4px",
+              fontSize: "11px",
+            }}
+            type="number"
+            step="0.1"
+            value={jammerControl.frequency}
+            onChange={(event) =>
+              setJammerControlField(
+                asset.id,
+                "frequency",
+                event.target.value,
+              )
+            }
+            disabled={actionPending}
+          />
+        </label>
+      </div>
+
+      {/* Jamming Code */}
+      <label
+        style={{
+          display: "grid",
+          gap: "4px",
+          fontSize: "10px",
+          color: "#94A3B8",
+          textTransform: "uppercase",
+        }}
+      >
+        Jamming Code
+        <select
+          style={{
+            background: "#1E293B",
+            color: "#F8FAFC",
+            border: "1px solid #334155",
+            borderRadius: "4px",
+            padding: "4px",
+            cursor: "pointer",
+            fontSize: "11px",
+          }}
+          value={jammerControl.jammingCode}
+          onChange={(event) =>
+            setJammerControlField(
+              asset.id,
+              "jammingCode",
+              event.target.value,
+            )
+          }
+          disabled={actionPending}
+        >
+          {JAMMING_CODE_OPTIONS.map((option) => (
+            <option key={option.code} value={String(option.code)}>
+              {option.code} - {option.name}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {/* Start / Stop Jammer */}
+      <button
+        type="button"
+        onClick={() => {
+          if (isJamming) {
+            onJammerToggle(asset.id, "stop");
+            return;
+          }
+
+          const parsedFrequency = jammerControl.frequency.trim()
+            ? Number(jammerControl.frequency)
+            : undefined;
+
+          onJammerToggle(asset.id, "start", {
+            moduleId: Number(jammerControl.moduleId),
+            jammingCode: Number(jammerControl.jammingCode),
+            frequency: Number.isFinite(parsedFrequency as number)
+              ? parsedFrequency
+              : undefined,
+            gain: Number(jammerControl.gain),
+          });
+        }}
+        disabled={actionPending}
+        style={{
+          marginTop: "4px",
+          padding: "8px",
+          borderRadius: "4px",
+          border: "none",
+          background: isJamming
+            ? "linear-gradient(to right, #EF4444, #B91C1C)"
+            : "linear-gradient(to right, #0EA5E9, #2563EB)",
+          color: "#FFFFFF",
+          fontWeight: "bold",
+          fontSize: "11px",
+          cursor: actionPending ? "not-allowed" : "pointer",
+          transition: "all 0.2s ease",
+          boxShadow: isJamming
+            ? "0 4px 12px rgba(239, 68, 68, 0.3)"
+            : "0 4px 12px rgba(14, 165, 233, 0.3)",
+          textTransform: "uppercase",
+          letterSpacing: "0.5px",
+        }}
+      >
+        {actionPending
+          ? "SYNCING..."
+          : isJamming
+            ? "STOP JAMMING"
+            : "START JAMMING"}
+      </button>
+    </div>
+  )}
+</div>
+
                   </Popup>
                 </Marker>
 
@@ -4648,6 +5021,44 @@ if (
                 }}
               />
             ) : null;
+          })}
+
+        {/* ── APU Compass Outer Range Circles ── */}
+        {showAssets &&
+          showRangeOverlays &&
+          apuAssets.map((asset) => {
+            const compassGeom = apuCompassGeometry.get(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`);
+            const radiusM = compassGeom?.radiusM || getAssetCircleRadiusMeters(asset) || 500;
+            const isLightMode = mode === "light";
+            return (
+              // <Circle
+              //   key={`apu-compass-circle-${asset.id}`}
+              //   center={[asset.latitude, asset.longitude]}
+              //   radius={radiusM}
+              //   pathOptions={{
+              //     color: "#00030394",
+              //     weight: 2,
+              //     fillColor: isLightMode ? "#0284c7" : "#000000",
+              //     fillOpacity: isLightMode ? 0.22 : 0.28,
+              //   }}
+              // />
+<Circle
+  key={`apu-compass-circle-${asset.id}`}
+  center={[asset.latitude, asset.longitude]}
+  radius={radiusM}
+  pathOptions={{
+    color: isLightMode ? "#080808" : "#050000b7",
+    weight: 3.5,
+    opacity: 1,
+    fillColor: isLightMode ? "#818181b4" : "#202727",
+    fillOpacity: isLightMode ? 0.26 : 0.42,
+    lineCap: "round",
+    lineJoin: "round",
+  }}
+/>
+              
+
+            );
           })}
 
         {showAssets &&
@@ -5656,6 +6067,209 @@ if (
                {compassGeom && compassGeom.degreeLabels.map( ( item: { heading: number; pos: [number, number]; label: string; } ) => ( <Marker key={`compass-deg-${asset.id}-${item.heading}`} position={item.pos} icon={L.divIcon({ className: "", html: ` <div style=" color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center; " > ${item.label} </div> `, iconSize: [30, 18], iconAnchor: [15, 9], })} interactive={false} /> ) )}
 
               {compassGeom && compassGeom.cardinalLabels.map( ( item: { heading: number; pos: [number, number]; label: string; } ) => ( <Marker key={`compass-cardinal-${asset.id}-${item.heading}`} position={item.pos} icon={L.divIcon({ className: "", html: ` <div style=" color: #FF3B30; font-weight: 900; font-size: 18px; white-space: nowrap; text-align: center; font-family: monospace, sans-serif; letter-spacing: 1px; " > ${item.label} </div> `, iconSize: [26, 26], iconAnchor: [13, 13], })} interactive={false} /> ) )}
+              </Fragment>
+            );
+          })}
+
+        {/* ── APU TACTICAL COMPASS OVERLAY (Perimeter ticks, degree labels, cardinal markers, and antenna pointer) ── */}
+        {showAssets &&
+          showRangeOverlays &&
+          apuAssets.map((asset) => {
+            const compassGeom = apuCompassGeometry.get(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`);
+            if (!compassGeom || compassGeom.visibilityMode === "LOW") return null;
+
+            const radiusM = compassGeom.radiusM || 500;
+            const center: [number, number] = [asset.latitude, asset.longitude];
+
+            // 1. North Reference Line (0° True North)
+            const northEnd = destinationPointFromBearing(center, 0, radiusM);
+            const northLabelPos = destinationPointFromBearing(center, 0, radiusM * 0.76);
+
+            // Antenna angle/bearing (live APU angle, or asset.bearing_deg, or 0)
+            const antBearing = apuLiveAngle !== null
+              ? apuLiveAngle
+              : typeof asset.bearing_deg === "number" && !isNaN(asset.bearing_deg)
+                ? ((asset.bearing_deg % 360) + 360) % 360
+                : 0;
+
+            // Angle arc if bearing is available
+            const arcPositions: [number, number][] = [];
+            const arcRadiusM = radiusM * 0.35;
+            if (antBearing !== null) {
+              const steps = Math.max(15, Math.ceil(antBearing / 3));
+              for (let i = 0; i <= steps; i++) {
+                const angle = (i / steps) * antBearing;
+                arcPositions.push(destinationPointFromBearing(center, angle, arcRadiusM));
+              }
+            }
+
+            const midAngleDeg = antBearing !== null ? antBearing / 2 : 0;
+            const labelRadiusM = arcRadiusM * 1.18;
+            const antLabelPos = antBearing !== null
+              ? destinationPointFromBearing(center, midAngleDeg, labelRadiusM)
+              : null;
+
+            const arrowStart = antBearing !== null ? destinationPointFromBearing(center, antBearing, radiusM * 0.04) : null;
+            const arrowEnd = antBearing !== null ? destinationPointFromBearing(center, antBearing, radiusM * 0.94) : null;
+
+            return (
+              <Fragment key={`apu-tactical-compass-${asset.id}`}>
+                {/* North Reference Line */}
+                <Polyline
+                  positions={[center, northEnd]}
+                  pathOptions={{
+                    color: "#38bdf8",
+                    weight: 2,
+                    dashArray: "3 5",
+                    opacity: 0.85,
+                    interactive: false,
+                  }}
+                />
+
+                {/* 0° Label */}
+                <Marker
+                  position={northLabelPos}
+                  icon={L.divIcon({
+                    className: "",
+                    html: `<div style="color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center;">0°</div>`,
+                    iconSize: [26, 18],
+                    iconAnchor: [13, 9],
+                  })}
+                  interactive={false}
+                />
+
+                {/* Antenna Bearing Arc */}
+                {antBearing !== null && arcPositions.length > 1 && (
+                  <Polyline
+                    positions={arcPositions}
+                    pathOptions={{
+                      color: "#38bdf8",
+                      weight: 3,
+                      opacity: 0.95,
+                      lineCap: "round",
+                      lineJoin: "round",
+                      interactive: false,
+                    }}
+                  />
+                )}
+
+                {/* Antenna Degree Label */}
+                {antBearing !== null && antLabelPos && (
+                  <Marker
+                    position={antLabelPos}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<div style="color: #38bdf8; font-weight: 800; font-size: 12px; background: rgba(15, 23, 42, 0.9); padding: 1px 6px; border-radius: 4px; border: 1.5px solid #38bdf8; box-shadow: 0 1px 4px rgba(0,0,0,0.4); white-space: nowrap; text-align: center;">${Math.round(antBearing)}°</div>`,
+                      iconSize: [40, 20],
+                      iconAnchor: [20, 10],
+                    })}
+                    interactive={false}
+                  />
+                )}
+
+                {/* ── VISUAL COMPASS PERIMETER TICKS ── */}
+                {compassGeom.majorTicks && compassGeom.majorTicks.length > 0 && (
+                  <Polyline
+                    positions={compassGeom.majorTicks}
+                    pathOptions={{
+                      color: "#f8fafc",
+                      weight: 2.5,
+                      opacity: 0.9,
+                      interactive: false,
+                    }}
+                  />
+                )}
+                {compassGeom.mediumTicks && compassGeom.mediumTicks.length > 0 && (
+                  <Polyline
+                    positions={compassGeom.mediumTicks}
+                    pathOptions={{
+                      color: "#cbd5e1",
+                      weight: 1.5,
+                      opacity: 0.7,
+                      interactive: false,
+                    }}
+                  />
+                )}
+                {compassGeom.minorTicks && compassGeom.minorTicks.length > 0 && (
+                  <Polyline
+                    positions={compassGeom.minorTicks}
+                    pathOptions={{
+                      color: "#94a3b8",
+                      weight: 1,
+                      opacity: 0.45,
+                      interactive: false,
+                    }}
+                  />
+                )}
+
+                {/* ── TACTICAL NORTH POINTER ABOVE 0° ── */}
+                {compassGeom.northPointerPos && compassGeom.northPointerPos[0] !== 0 && (
+                  <Marker
+                    position={compassGeom.northPointerPos}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<div style="display: flex; align-items: center; justify-content: center; width: 16px; height: 22px;"><svg viewBox="0 0 16 22" width="14" height="20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M7 0L14 11L7 22L0 11L7 0Z" fill="#0284c7" stroke="#38bdf8" stroke-width="1.5"/><path d="M7 4L10 11L7 18L4 11L7 4Z" fill="#f8fafc" opacity="0.6"/></svg></div>`,
+                      iconSize: [16, 22],
+                      iconAnchor: [8, 11],
+                    })}
+                    interactive={false}
+                  />
+                )}
+
+                {/* ── ANTENNA POSITIONER ARROW ── */}
+                {antBearing !== null && arrowStart && arrowEnd && (
+                  <>
+                    <Polyline
+                      positions={[arrowStart, arrowEnd]}
+                      pathOptions={{
+                        color: "#38bdf8",
+                        weight: 3.5,
+                        opacity: 0.95,
+                        interactive: false,
+                      }}
+                    />
+                    <Marker
+                      position={arrowEnd}
+                      icon={L.divIcon({
+                        className: "",
+                        html: `<div style="display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; transform: rotate(${antBearing}deg); transform-origin: center center;"><svg viewBox="0 0 22 22" width="20" height="20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M11 2L18 19L11 15L4 19L11 2Z" fill="#38bdf8" stroke="#0f172a" stroke-width="1.5" stroke-linejoin="round"/></svg></div>`,
+                        iconSize: [22, 22],
+                        iconAnchor: [11, 11],
+                      })}
+                      interactive={false}
+                    />
+                  </>
+                )}
+
+                {/* ── VISUAL COMPASS DEGREE LABELS ── */}
+                {compassGeom.degreeLabels.map((item) => (
+                  <Marker
+                    key={`apu-compass-deg-${asset.id}-${item.heading}`}
+                    position={item.pos}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<div style="color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center;">${item.label}</div>`,
+                      iconSize: [30, 18],
+                      iconAnchor: [15, 9],
+                    })}
+                    interactive={false}
+                  />
+                ))}
+
+                {/* ── VISUAL COMPASS CARDINAL MARKERS (N, E, S, W) ── */}
+                {compassGeom.cardinalLabels.map((item) => (
+                  <Marker
+                    key={`apu-compass-cardinal-${asset.id}-${item.heading}`}
+                    position={item.pos}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<div style="color: ${item.label === "N" ? "#FF3B30" : "#38bdf8"}; font-weight: 900; font-size: 18px; white-space: nowrap; text-align: center; font-family: monospace, sans-serif; letter-spacing: 1px;">${item.label}</div>`,
+                      iconSize: [26, 26],
+                      iconAnchor: [13, 13],
+                    })}
+                    interactive={false}
+                  />
+                ))}
               </Fragment>
             );
           })}

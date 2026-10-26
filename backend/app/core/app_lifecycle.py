@@ -13,6 +13,7 @@ from app.integrations.crfs.service import CrfsIngestService
 from app.integrations.decodio.service import DecodioIntegrationService
 from app.integrations.sms.stream_worker import SmsStreamWorkerService
 from app.integrations.tcp_listener.service import TcpListenerService
+from app.integrations.df_stream import service as df_stream
 from app.services.decodio_config_service import ensure_decodio_config
 from app.services.jammer_service import ensure_default_jammer
 from app.modules.pids.runtime import start_runtime as start_pids_runtime, stop_runtime as stop_pids_runtime
@@ -98,14 +99,26 @@ async def initialize_runtime_services(app: FastAPI) -> None:
         #       (assets.location geometry, assets.device_code).
         # await ensure_default_jammer(session)
 
+        server_ports = []
         if check_table_exists("direction_finder_profiles") and check_column_exists(
             "direction_finder_profiles", "port"
         ):
-            result = await session.execute(
-                select(DirectionFinderProfile.port)
-                .where(DirectionFinderProfile.port.isnot(None))
-            )
-            ports = [row[0] for row in result.fetchall()]
+            has_ip = check_column_exists("direction_finder_profiles", "primary_ipv4")
+            if has_ip:
+                result = await session.execute(
+                    select(DirectionFinderProfile.port, DirectionFinderProfile.primary_ipv4)
+                    .where(DirectionFinderProfile.port.isnot(None))
+                )
+                for port, ip in result.fetchall():
+                    ip_str = (ip or "").strip()
+                    if not ip_str or ip_str == "0.0.0.0":
+                        server_ports.append(port)
+            else:
+                result = await session.execute(
+                    select(DirectionFinderProfile.port)
+                    .where(DirectionFinderProfile.port.isnot(None))
+                )
+                server_ports = [row[0] for row in result.fetchall()]
         else:
             logger.warning(
                 "[startup] Skipping DF port query — 'direction_finder_profiles.port' "
@@ -127,10 +140,49 @@ async def initialize_runtime_services(app: FastAPI) -> None:
         decodio_service_instance = None
         app.state.decodio_service = None
 
-    # ── Start TCP listeners for DF profiles ───────────────────────────────────
-    # Listeners + outbound streams are synced to the DF profiles at runtime.
-    from app.integrations.tcp_listener.df_connection_manager import df_connection_manager
-    await register('direction_finder', ('direction_finder', 'tcp_listener'), df_connection_manager.start, df_connection_manager.stop)
+    # ── DF stream server (pushes DF data to connected TCP clients as JSON) ────
+    df_stream.df_stream_server = df_stream.DfStreamServer(
+        enabled=settings.DF_STREAM_ENABLED,
+        host=settings.DF_STREAM_HOST,
+        port=settings.DF_STREAM_PORT,
+    )
+    app.state.df_stream_server = df_stream.df_stream_server
+    await register('df_stream', ('direction_finder',), df_stream.df_stream_server.start, df_stream.df_stream_server.stop)
+
+    # ── Start TCP listeners for inbound DF profiles (0.0.0.0 / local) ─────────
+    app.state.tcp_listener_services = []
+    for port in set(server_ports):
+        service = TcpListenerService(
+            enabled=settings.TCP_LISTENER_ENABLED,
+            host=settings.TCP_LISTENER_HOST,
+            port=port,
+            idle_timeout_seconds=settings.TCP_LISTENER_IDLE_TIMEOUT_SECONDS,
+            max_line_bytes=settings.TCP_LISTENER_MAX_LINE_BYTES,
+        )
+        app.state.tcp_listener_services.append(service)
+
+    for service in app.state.tcp_listener_services:
+        await register(f'direction_finder:{service.port}', ('direction_finder', 'tcp_listener'), service.start, service.stop)
+
+    # ── Start DF Outbound TCP Client Manager (connects to remote DF devices) ──
+    from app.integrations.tcp_listener.client_manager import df_tcp_client_manager
+    app.state.df_tcp_client_manager = df_tcp_client_manager
+    await register(
+        'df_tcp_client_manager',
+        ('direction_finder',),
+        df_tcp_client_manager.start,
+        df_tcp_client_manager.stop,
+    )
+
+    # ── Start DF TCP Forwarder Stream Server (port 9300 for Hercules / clients) ──
+    from app.services.df_tcp_forwarder import df_tcp_forwarder
+    app.state.df_tcp_forwarder = df_tcp_forwarder
+    await register(
+        'df_tcp_forwarder',
+        ('direction_finder',),
+        lambda: df_tcp_forwarder.start_server(settings.TCP_LISTENER_HOST, settings.TCP_LISTENER_PORT),
+        df_tcp_forwarder.stop_server,
+    )
 
     # Start PIDS multi-TCP runtimes
     try:
@@ -141,8 +193,12 @@ async def initialize_runtime_services(app: FastAPI) -> None:
 
 async def shutdown_runtime_services(app: FastAPI) -> None:
     await _stop_state_service(app, "decodio_service")
-    from app.integrations.tcp_listener.df_connection_manager import df_connection_manager
-    await df_connection_manager.stop()
+    for service in getattr(app.state, "tcp_listener_services", []):
+        await service.stop()
+    await _stop_state_service(app, "df_tcp_client_manager")
+    await _stop_state_service(app, "df_stream_server")
+    if hasattr(app.state, "df_tcp_forwarder"):
+        await app.state.df_tcp_forwarder.stop_server()
     await _stop_state_service(app, "crfs_ingest_service")
     await _stop_state_service(app, "sms_stream_worker_service")
     await stop_pids_runtime()
