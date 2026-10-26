@@ -127,6 +127,8 @@ class Asset(Base):
     operator_id = Column(Integer, nullable=True, index=True)
 
     device_code = Column(String, nullable=True, index=True)
+    icon = Column(String, nullable=True)
+    color = Column(String(7), nullable=True)
 
     location = Column(Geography("POINT", srid=4326))
     height_m = Column(Float)

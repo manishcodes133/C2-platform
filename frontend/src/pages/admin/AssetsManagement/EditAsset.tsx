@@ -2,6 +2,8 @@ import React, { useState, createContext, useContext } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import { type AssetTypeOption } from "../assetsManagementUtils";
 import { Edit } from "lucide-react";
+import AssetIconPicker from "./AssetIconPicker";
+import AssetColorPicker from "./AssetColorPicker";
 
 const FloatingInput = ({
   label,
@@ -120,6 +122,10 @@ interface EditAssetProps {
   // Common edit fields
   editingName: string;
   setEditingName: (v: string) => void;
+  editingIcon: string;
+  setEditingIcon: (v: string) => void;
+  editingColor: string;
+  setEditingColor: (v: string) => void;
   editingLatitude: string;
   setEditingLatitude: (v: string) => void;
   editingLongitude: string;
@@ -272,6 +278,10 @@ export default function EditAsset({
   editError,
   editingName,
   setEditingName,
+  editingIcon,
+  setEditingIcon,
+  editingColor,
+  setEditingColor,
   editingLatitude,
   setEditingLatitude,
   editingLongitude,
@@ -577,6 +587,13 @@ export default function EditAsset({
                   label="Name*"
                 />
               </EditField>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 4, gridColumn: "1 / -1" }}>
+                <label style={{ fontSize: 11, color: theme.colors.textSecondary, marginLeft: 4 }}>Icon</label>
+                <AssetIconPicker value={editingIcon} onChange={setEditingIcon} showLabels={false} />
+                                <label style={{ fontSize: 11, color: theme.colors.textSecondary, marginLeft: 4, marginTop: 6 }}>Color</label>
+                                <AssetColorPicker value={editingColor} onChange={setEditingColor} />
+              </div>
 
               <EditField field="latitude">
                 <FloatingInput

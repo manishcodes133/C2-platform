@@ -69,6 +69,7 @@ import {
   type SavedMapView,
   JAMMING_CODE_OPTIONS,
   DELHI_CENTER,
+  DEFAULT_ASSET_COLOR,
   TRIANGULATION_RAY_COLORS,
 } from "./mapViewConfig";
 import {
@@ -1565,14 +1566,14 @@ type DFSystemRecord = {
   lastUpdate?: number;
 };
 
-function customAssetIcon(source: string, color: string) {
-  const marker = document.createElement('div');
-  Object.assign(marker.style, {width:'36px', height:'36px', borderRadius:'50%', background:'var(--panel-bg)', border:`3px solid ${color}`, display:'grid', placeItems:'center'});
-  const image = document.createElement('img');
-  image.src = source; image.alt = ''; image.width = 26; image.height = 26;
-  image.style.objectFit = 'contain'; marker.appendChild(image);
-  return L.divIcon({html:marker,className:'asset-custom-icon',iconSize:[36,36],iconAnchor:[18,18],popupAnchor:[0,-18]});
-}
+// function customAssetIcon(source: string, color: string) {
+//   const marker = document.createElement('div');
+//   Object.assign(marker.style, {width:'36px', height:'36px', borderRadius:'50%', background:'var(--panel-bg)', border:`3px solid ${color}`, display:'grid', placeItems:'center'});
+//   const image = document.createElement('img');
+//   image.src = source; image.alt = ''; image.width = 26; image.height = 26;
+//   image.style.objectFit = 'contain'; marker.appendChild(image);
+//   return L.divIcon({html:marker,className:'asset-custom-icon',iconSize:[36,36],iconAnchor:[18,18],popupAnchor:[0,-18]});
+// }
 
 export default function MapView({
   assets = [],
@@ -4207,10 +4208,13 @@ if (
             const assetSettings = {
               ...baseAssetSettings,
               markerColor:
-                asset.marker_color ?? overrideColor ??
+                // asset.marker_color ?? overrideColor ??
+                // overrideColor ??
+                asset.color ??
                 (assetTypeKey === "DIRECTION_FINDER"
                   ? dfRangeColor
-                  : baseAssetSettings.markerColor),
+                  // : baseAssetSettings.markerColor),
+                  : DEFAULT_ASSET_COLOR),
             } as AssetTypeSettings;
 
             const jammerControl =
@@ -4222,7 +4226,7 @@ if (
                 <Marker
                   key={asset.id}
                   position={[asset.latitude, asset.longitude]}
-                  icon={asset.marker_icon ? customAssetIcon(asset.marker_icon, assetSettings.markerColor) : buildAssetIcon(assetSettings, markerStatus, mapZoom, asset.type, asset.bearing_deg ?? undefined, asset.marker_color)}
+                  icon={buildAssetIcon(assetSettings, markerStatus, mapZoom, asset.type, asset.bearing_deg ?? undefined, asset.icon)}
                   zIndexOffset={highlightedAssetId === asset.id ? 1000 : 0}
                 >
                   <Popup className={isJammer ? "jammer-flash-popup" : undefined}>
