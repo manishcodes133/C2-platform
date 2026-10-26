@@ -206,7 +206,9 @@ logging.getLogger("uvicorn.access").addFilter(SignalAnalyzerAccessLogFilter())
 from fastapi.responses import JSONResponse
 from app.modules.vms.adapters.factory import VMSProviderError
 
-app = FastAPI(title="C2 Platform")
+app = FastAPI(title="C2 Platform", docs_url=None, redoc_url=None, openapi_url=None)
+from app.core.admin_docs import install_admin_docs
+install_admin_docs(app)
 from app.modules.vms.api.media_security import router as media_security_router
 app.include_router(media_security_router)
 app.state.limiter = limiter
@@ -259,6 +261,8 @@ from app.routers.sso_router import router as sso_router
 app.include_router(sso_router)
 from app.routers.auth_configuration_router import router as auth_configuration_router
 app.include_router(auth_configuration_router)
+from app.routers.software_agreement_router import router as software_agreement_router
+app.include_router(software_agreement_router)
 from app.routers.database_configuration_router import router as database_configuration_router
 app.include_router(database_configuration_router)
 app.include_router(alerts_router.router)

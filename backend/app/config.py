@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     REDIS_PASSWORD_FILE: str | None = None
 
     APP_NAME: str = "C2 Platform"
+    APP_VERSION: str = "1.0.0"
     ENVIRONMENT: str = "development"
     DEBUG: bool = False
 
@@ -52,6 +53,7 @@ class Settings(BaseSettings):
 
     SECRET_KEY: str = ""
     SECRET_KEY_FILE: str | None = None
+    SOFTWARE_AGREEMENT_RECEIPT_KEY_FILE: str | None = None
 
     ALGORITHM: str = "HS256"
 

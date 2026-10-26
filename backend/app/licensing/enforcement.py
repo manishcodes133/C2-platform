@@ -20,6 +20,7 @@ RECOVERY = {'/api/vms/media-authorize', '/licensing/authorize/tracking', '/auth/
             '/auth/sso/windows/start', '/auth/sso/windows/callback',
             '/licensing/stage', '/licensing/revocations/import', '/licensing/status', '/licensing/machine', '/licensing/catalog', '/licensing/validate', '/licensing/import'}
 HEALTH = {'/healthz', '/readyz', '/health'}
+RECOVERY.update({'/legal/agreement', '/legal/acceptance'})
 
 
 def error_response(exc):
@@ -109,11 +110,15 @@ class LicenseMiddleware:
             return await self.app(scope, receive, send)
         path = scope['path'].rstrip('/') or '/'
         # Database administration currently does not require a license grant.
+        if scope['type'] == 'http' and scope.get('method') in ('GET', 'HEAD') and path in {'/docs', '/openapi.json'}:
+            # AccessGate authenticates these exact documentation routes as ADMIN.
+            return await self.app(scope, receive, send)
         # AccessGate, CSRF checks, and require_admin_role still protect these APIs.
         database_admin = (path, scope.get('method')) in {
             ('/database-configuration', 'GET'), ('/database-configuration', 'PUT'),
             ('/database-configuration/test', 'POST'), ('/database-configuration/backup', 'POST'),
             ('/database-configuration/restore', 'POST'),
+            ('/database-configuration/restart', 'POST'),
         }
         if scope['type'] == 'http' and (database_admin or path in RECOVERY or path in HEALTH or scope['method'] == 'OPTIONS'):
             return await self.app(scope, receive, send)

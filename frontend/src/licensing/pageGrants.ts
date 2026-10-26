@@ -1,8 +1,6 @@
 // Catalog of primary page features. Keep aligned with backend/app/licensing/catalog.py.
 export const pageFeatures: Record<string, string> = {
-  "/admin": "dashboard",
-  "/admin/command-center": "dashboard",
-  "/admin/overview": "dashboard",
+  "/admin": "assets",
   "/admin/users": "users",
   "/admin/database": "system",
   "/admin/assets": "assets",
@@ -24,9 +22,7 @@ export const pageFeatures: Record<string, string> = {
   "/operator": "dashboard",
   "/operator/command-center": "dashboard",
   "/operator/dashboard": "dashboard",
-  "/operator/simulation": "simulator",
   "/operator/sms": "sms",
-  "/operator/interception": "telecom",
   "/operator/map": "tactical",
   "/operator/electric-fence": "electric_fence",
   "/operator/floodlight": "flood_light",
@@ -36,10 +32,9 @@ export const pageFeatures: Record<string, string> = {
   "/operator/tcp-client": "tcp_listener",
   "/operator/tcpclient": "tcp_listener",
   "/operator/signal-analyzer": "signal_analyzer",
-  "/operator/simulation-testing": "simulator",
   "/reports": "reports",
   "/planning": "tactical",
-  "/crfs/live": "crfs",
+
   "/jammer/control": "jammer",
   "/cellular/interception": "crfs",
   "/telecom/intelligence": "telecom",

@@ -1466,15 +1466,6 @@ class CrfsIngestControlResponse(BaseModel):
     health: CrfsIngestHealthRead
 
 
-class CrfsOperatorDashboardRead(BaseModel):
-    streams: list[CrfsStreamRead] = Field(default_factory=list)
-    signals: list[CrfsSignalRead] = Field(default_factory=list)
-    locations: list[CrfsLocationRead] = Field(default_factory=list)
-    events: list[CrfsEventRead] = Field(default_factory=list)
-    alerts: list[CrfsAlertRead] = Field(default_factory=list)
-    realtime_events: list[dict[str, Any]] = Field(default_factory=list)
-
-
 class RFData(BaseModel):
     id: int
     freq: float

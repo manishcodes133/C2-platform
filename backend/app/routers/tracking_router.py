@@ -213,3 +213,35 @@ async def ws_tracking_alerts(websocket: WebSocket):
         manager.disconnect(websocket)
     except Exception:
         manager.disconnect(websocket)
+
+@router.websocket('/live-locations')
+async def live_locations_proxy(websocket: WebSocket):
+    """Read-only TrackFit stream; AccessGate enforces session, license and tracking read."""
+    import asyncio
+    import websockets
+    from websockets.exceptions import ConnectionClosed
+    try:
+        async with websockets.connect('ws://trackfit:8001/api/v1/locations/ws/locations', open_timeout=5, max_size=1048576) as upstream:
+            await websocket.accept()
+            async def forward():
+                async for message in upstream:
+                    if isinstance(message, str):
+                        await websocket.send_text(message)
+            async def disconnected():
+                while True:
+                    await websocket.receive_text()
+            tasks = [asyncio.create_task(forward()), asyncio.create_task(disconnected())]
+            try:
+                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    task.result()
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+    except (OSError, TimeoutError, ConnectionClosed, WebSocketDisconnect):
+        pass
+    finally:
+        from starlette.websockets import WebSocketState
+        if websocket.client_state != WebSocketState.DISCONNECTED:
+            await websocket.close(code=1011)

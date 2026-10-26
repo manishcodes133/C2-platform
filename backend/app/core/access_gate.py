@@ -4,6 +4,7 @@ Licensing is an additional, independent boundary. No operational imports at impo
 """
 import asyncio
 import hmac
+import re
 from http.cookies import SimpleCookie
 
 from fastapi import HTTPException
@@ -21,7 +22,9 @@ PUBLIC = {('/api/vms/media-authorize', 'POST'), ('/health', 'GET'), ('/healthz',
           ('/auth/password-reset/confirm', 'POST'), ('/auth/providers', 'GET'),
           ('/auth/sso/entra/start', 'GET'), ('/auth/sso/entra/callback', 'GET'),
           ('/auth/sso/windows/start', 'GET'), ('/auth/sso/windows/callback', 'GET')}
+PUBLIC.add(('/legal/agreement', 'GET'))
 USER_RECOVERY = {'/auth/me', '/auth/logout', '/auth/change-password', '/licensing/status'}
+AGREEMENT_ENDPOINTS = {('/legal/acceptance', 'GET'), ('/legal/acceptance', 'POST')}
 
 
 def credentials(scope):
@@ -66,6 +69,15 @@ class AccessGate:
         claims = await live_claims(token)
         scope.setdefault('state', {})['live_claims'] = claims
         path = scope['path'].rstrip('/') or '/'
+        if scope['type'] == 'http' and scope.get('method') in ('GET', 'HEAD') and path in {'/docs', '/openapi.json'}:
+            if claims['role'] != 'ADMIN':
+                raise HTTPException(403, 'Administrator role required')
+            return
+        if scope['type'] == 'http' and (path, scope.get('method')) in AGREEMENT_ENDPOINTS:
+            return
+        if path not in USER_RECOVERY:
+            from app.core.software_agreement import require_acceptance
+            await require_acceptance(claims['sub'])
         if path in USER_RECOVERY or path == '/licensing/authorize/tracking':
             return
         if path.startswith('/licensing/') or path == '/auth/register':
@@ -74,7 +86,13 @@ class AccessGate:
             return
         from app.licensing.enforcement import LicenseMiddleware
         feature = LicenseMiddleware(self.app, self.owner).route_feature(scope)
-        action = 'read' if path == '/api/vms/media-ticket' or scope['type'] == 'websocket' or scope.get('method') in ('GET', 'HEAD') else 'write'
+        # Query bodies use POST, but search only reads operational data.
+        read_query = (scope['type'] == 'http' and scope.get('method') == 'POST'
+                      and path == '/api/intelli-search/chat' and feature == 'intelli_search')
+        read_query = read_query or (scope['type'] == 'http' and scope.get('method') == 'POST'
+                                   and feature == 'vms' and bool(re.fullmatch(
+                                       r'/api/vms/cameras/[A-Za-z0-9-]+/stream/webrtc', path)))
+        action = 'read' if read_query or path == '/api/vms/media-ticket' or scope['type'] == 'websocket' or scope.get('method') in ('GET', 'HEAD') else 'write'
         if not feature or not allowed(claims, feature, action):
             raise HTTPException(403, 'Operation permission required')
 
