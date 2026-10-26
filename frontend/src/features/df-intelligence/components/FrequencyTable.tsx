@@ -1438,7 +1438,7 @@ import { systemColor } from "../utils/triangulation";
 import { useTheme } from "../../../context/ThemeContext";
 import api from "../../../api/axios";
 import { sendDfForwarderNow } from "../services/dfForwarderApi";
-import { apuApi, apuErrorMessage, type ApuTrackStatus } from "../../../api/apu";
+import { apuApi, apuErrorMessage, type ApuTrackStatus } from "../../../api/apuApi";
 import { Radio, ChevronDown, Filter, Zap } from "lucide-react";
 
 export default function FrequencyTable() {
@@ -1481,7 +1481,6 @@ export default function FrequencyTable() {
   );
 
   const [showFilter, setShowFilter] = useState(false);
-  const [selectedTargetId, setSelectedTargetId] = useState("ALL");
   const [jammerLoading, setJammerLoading] = useState(false);
 
   // Send exactly one data packet for the selected target to Jammer Simulator (one click = one data share)
@@ -1669,17 +1668,6 @@ export default function FrequencyTable() {
   const simulatorButtonRef = useRef<HTMLButtonElement>(null);
   const [simulatorPosition, setSimulatorPosition] = useState({ top: 0, left: 0 });
 
-  // 🎨 THEME COLORS
-  const colors = useMemo(() => ({
-    bg: isDark ? "#060d1a" : "#f5f7fb",
-    border: isDark ? "#0e2a45" : "#d6dee8",
-    text: isDark ? "#e2f0ff" : "#111827",
-    muted: isDark ? "#8ba3c0" : "#374151",
-    headerBg: isDark ? "rgba(0,229,255,0.04)" : "#eef2ff",
-    rowAlt: isDark ? "rgba(11,26,46,0.5)" : "#f3f4f6",
-    primary: theme?.colors?.primary || (isDark ? "#00e5ff" : "#0284c7"),
-  }), [isDark, theme]);
-
   // Re-evaluate target expiry every second
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => {
@@ -1779,7 +1767,7 @@ export default function FrequencyTable() {
 
   const filterButtonRef = useRef<HTMLButtonElement>(null);
   const filterDropdownRef = useRef<HTMLDivElement>(null);
-  const simulatorButtonRef = useRef<HTMLButtonElement>(null);
+  const [filterPosition, setFilterPosition] = useState<React.CSSProperties>({});
 
   const colors = useMemo(
     () => ({
@@ -1794,8 +1782,6 @@ export default function FrequencyTable() {
     }),
     [isDark, theme]
   );
-
-  ;
 
   const activeCount =
     selectedSystems.length > 0 ? selectedSystems.length : systemIds.length;
@@ -1838,33 +1824,6 @@ export default function FrequencyTable() {
     whiteSpace: "nowrap",
     cursor: "pointer",
     transition: "all 150ms ease",
-  };
-
-  const openSimulatorMenu = () => {
-    if (simulatorMenuOpen) {
-      setSimulatorMenuOpen(false);
-      return;
-    }
-
-    const rect = simulatorButtonRef.current?.getBoundingClientRect();
-
-    if (rect) {
-      const menuWidth = 205;
-      const menuHeight = 135;
-      const openAbove = window.innerHeight - rect.bottom < menuHeight;
-
-      setSimulatorPosition({
-        top: openAbove
-          ? Math.max(8, rect.top - menuHeight - 6)
-          : Math.min(rect.bottom + 6, window.innerHeight - menuHeight - 8),
-        left: Math.max(
-          8,
-          Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8)
-        ),
-      });
-    }
-
-    setSimulatorMenuOpen(true);
   };
 
   const updateFilterPosition = () => {
@@ -1922,33 +1881,6 @@ export default function FrequencyTable() {
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [simulatorMenuOpen]);
-
-
-  const targetOptions = useMemo(() => {
-    return Array.from(
-      new Set(
-        frequencyFilteredRecords
-          .map((record) => String(record.target_id ?? "").trim())
-          .filter(Boolean)
-      )
-    ).sort((a, b) => a.localeCompare(b));
-  }, [frequencyFilteredRecords]);
-
-  const rows = useMemo(() => {
-    return [...frequencyFilteredRecords]
-      .filter((record) => {
-        if (selectedTargetId === "ALL") return true;
-
-        return String(record.target_id ?? "").trim() === selectedTargetId;
-      })
-      .sort((a, b) => {
-        const timeA = new Date(a.timestamp ?? 0).getTime();
-        const timeB = new Date(b.timestamp ?? 0).getTime();
-        return timeB - timeA;
-      })
-      .slice(0, 100);
-  }, [frequencyFilteredRecords, selectedTargetId]);
-
 
   return (
     <div
@@ -2083,7 +2015,7 @@ export default function FrequencyTable() {
 
           {/* COLUMN FILTER BUTTON */}
           <button
-            ref={buttonRef}
+            ref={filterButtonRef}
             type="button"
             aria-expanded={showFilter}
             onClick={() => setShowFilter((previous) => !previous)}
@@ -2117,7 +2049,7 @@ export default function FrequencyTable() {
       {/* COLUMN FILTER DROPDOWN */}
       {showFilter &&
         createPortal(
-          <div ref={dropdownRef} style={popoverStyle}>
+          <div ref={filterDropdownRef} style={filterPosition}>
             {ALL_COLUMNS.map((col) => (
               <label
                 key={col.id}
