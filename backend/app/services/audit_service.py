@@ -1,10 +1,26 @@
+from app import audit
 from app.models import AuditLog
 from app.models import User
 from sqlalchemy import select
 from datetime import datetime
 
 
+def _dotted_action(action: str) -> str:
+    """SMS_TRACK_CLASSIFY -> sms.track_classify (the audit log's naming)."""
+    head, sep, tail = (action or "").lower().partition("_")
+    return f"{head}.{tail}" if sep else head
+
+
 async def write_audit_log(db, user_id, action, entity, entity_id=None, details=None):
+    # Inside an HTTP request the audit middleware already records the request
+    # with the session user, IP, status and request id. Fold this call's action
+    # and details into that one row instead of writing a second one.
+    if audit.in_request():
+        audit.log(_dotted_action(action), (entity or "").lower() or None, entity_id, details)
+        return None
+
+    # Outside a request (a background job) there is no middleware row: keep the
+    # original behaviour and write the row directly.
     log = AuditLog(
         user_id=user_id,
         action=action,

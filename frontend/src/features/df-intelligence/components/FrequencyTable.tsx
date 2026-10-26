@@ -100,6 +100,15 @@ export default function FrequencyTable() {
 
   const ALL_COLUMNS = [
     { id: "SYSTEM ID", label: "System ID" },
+    { id: "TARGET ID", label: "Target ID" },
+    { id: "MODULATION", label: "Modulation" },
+    { id: "TARGET TYPE", label: "Target Type" },
+    { id: "CATEGORY", label: "Category" },
+    { id: "COUNTRY", label: "Country" },
+    { id: "PROFILE ID", label: "Profile ID" },
+    { id: "SOURCE", label: "Source" },
+    { id: "SEQ", label: "Sequence" },
+    { id: "SCHEMA", label: "Schema" },
     { id: "FREQUENCY", label: "Frequency" },
     { id: "BW", label: "BW" },
     { id: "POWER", label: "Power" },
@@ -113,6 +122,7 @@ export default function FrequencyTable() {
     { id: "LAT", label: "Latitude" },
     { id: "LON", label: "Longitude" },
     { id: "TIME", label: "Time" },
+    { id: "PACKET TIME", label: "Packet Time" },
   ];
 
   const [visibleCols, setVisibleCols] = useState<Record<string, boolean>>(
@@ -396,6 +406,31 @@ export default function FrequencyTable() {
                       {r.system_id}
                     </td>
                   )}
+                  {visibleCols["TARGET ID"] && (
+                    <td style={{ ...TD, color: colors.text }}>
+                      {r.target_id ?? "—"}
+                    </td>
+                  )}
+                  {visibleCols["MODULATION"] && (
+                    <td style={{ ...TD, color: colors.text }}>
+                      {r.modulation ?? "—"}
+                    </td>
+                  )}
+                  {([
+                    ["TARGET TYPE", r.target_type],
+                    ["CATEGORY", r.category],
+                    ["COUNTRY", r.country],
+                    ["PROFILE ID", r.profile_id],
+                    ["SOURCE", r.source],
+                    ["SEQ", r.sequence],
+                    ["SCHEMA", r.schema_version],
+                  ] as [string, string | number | undefined][]).map(([col, val]) =>
+                    visibleCols[col] ? (
+                      <td key={col} style={{ ...TD, color: colors.text }}>
+                        {val ?? "—"}
+                      </td>
+                    ) : null
+                  )}
                   {visibleCols["FREQUENCY"] && (
                     <td style={{ ...TD, color: "#7dd3fc", fontWeight: 700 }}>
                       {r.freq.toFixed(1)} MHz
@@ -471,6 +506,13 @@ export default function FrequencyTable() {
                     <td style={{ ...TD, color: colors.muted }}>
                       {r.timestamp
                         ? new Date(r.timestamp).toLocaleTimeString()
+                        : "—"}
+                    </td>
+                  )}
+                  {visibleCols["PACKET TIME"] && (
+                    <td style={{ ...TD, color: colors.muted }}>
+                      {r.packet_time && !isNaN(new Date(r.packet_time).getTime())
+                        ? new Date(r.packet_time).toLocaleTimeString()
                         : "—"}
                     </td>
                   )}

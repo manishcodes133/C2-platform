@@ -5,6 +5,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException, status
+from app import audit
 from app.models import AuditLog
 from app.models import Role, Permission, User, role_permissions, role_inheritance
 
@@ -213,21 +214,26 @@ async def grant_decodio_read_to_operator(db: AsyncSession, actor_user_id: str | 
 		except (ValueError, TypeError):
 			audit_user_id = None
 
-	db.add(
-		AuditLog(
-			user_id=audit_user_id,
-			action="PERMISSION_WORKFLOW_APPLY",
-			entity="ROLE",
-			entity_id=None,
-			details={
-				"workflow": "decodio-read-operator",
-				"target_role": "OPERATOR",
-				"granted": "decodio:read",
-				"removed": ["decodio:write"] if removed_write > 0 else [],
-				"removed_write_assignments": removed_write,
-			},
+	workflow_details = {
+		"workflow": "decodio-read-operator",
+		"target_role": "OPERATOR",
+		"granted": "decodio:read",
+		"removed": ["decodio:write"] if removed_write > 0 else [],
+		"removed_write_assignments": removed_write,
+	}
+	if audit.in_request():
+		# The audit middleware writes the single row for this request; fold the detail into it.
+		audit.log("role.workflow_apply", "role", None, workflow_details)
+	else:
+		db.add(
+			AuditLog(
+				user_id=audit_user_id,
+				action="PERMISSION_WORKFLOW_APPLY",
+				entity="ROLE",
+				entity_id=None,
+				details=workflow_details,
+			)
 		)
-	)
 
 	await db.commit()
 

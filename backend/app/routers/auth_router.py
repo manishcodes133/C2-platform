@@ -5,6 +5,7 @@ import re
 import threading
 import time
 
+from app import audit
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 import jwt
 from jwt import InvalidTokenError as JWTError
@@ -170,11 +171,27 @@ def _clear_login_failures(username: str) -> None:
         _FAILED_LOGIN_ATTEMPTS.pop(key, None)
 
 
+def _audit_login_failed(username: str, user, reason: str, status_code: int) -> None:
+    """Record a failed login. Only the attempted username — never the password."""
+    audit.log_auth(
+        "auth.login_failed",
+        user_id=user.id if user is not None else None,
+        username=(username or "")[:255],
+        success=False,
+        status_code=status_code,
+        details={"reason": reason, "attempted_username": (username or "")[:255]},
+    )
+
+
 @router.post("/login")
 @limiter.limit(LOGIN_RATE_LIMIT)
 async def login(request: Request, response: Response, data: LoginRequest, db: AsyncSession = Depends(get_db)):
     username_clean = (data.username or "").strip()
-    _assert_login_not_locked(username_clean)
+    try:
+        _assert_login_not_locked(username_clean)
+    except HTTPException as exc:
+        _audit_login_failed(username_clean, None, "locked", exc.status_code)
+        raise
 
     result = await db.execute(
         select(User)
@@ -188,12 +205,11 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
     )
     user = result.scalar_one_or_none()
 
-    if not user:
-        _record_login_failure(username_clean)
-        raise HTTPException(status_code=401, detail="Invalid credentials")
-
+    # `user is None` is checked first: an unknown username used to raise
+    # AttributeError here (a 500) instead of the intended 401.
     if user is None or not user.is_active:
         _record_login_failure(username_clean)
+        _audit_login_failed(username_clean, user, "unknown_user" if user is None else "inactive", 401)
         raise HTTPException(status_code=401, detail="User is inactive or does not exist")
 
     if directory_dn(user, settings) is not None:
@@ -205,6 +221,7 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
         password_valid = verify_password(data.password, user.hashed_password)
     if not password_valid:
         _record_login_failure(username_clean)
+        _audit_login_failed(username_clean, user, "invalid_credentials", 401)
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     _clear_login_failures(username_clean)
@@ -216,12 +233,25 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
 
     if  user.is_mobile_user:
         if user.imei_number != data.imei_number:
-            _record_login_failure(data.username)
+            _record_login_failure(username_clean)
+            _audit_login_failed(username_clean, user, "imei_mismatch", 401)
             raise HTTPException(status_code=401, detail="Invalid IMEI number for mobile user")
 
-    login_response = await _build_login_response(user, db)
+    try:
+        login_response = await _build_login_response(user, db)
+    except HTTPException as exc:
+        _audit_login_failed(username_clean, user, "role_misconfigured", exc.status_code)
+        raise
     if login_response.token:
         _set_access_cookie(response, login_response.token)
+    audit.log_auth(
+        "auth.login",
+        user_id=user.id,
+        username=user.username,
+        role=login_response.role,
+        status_code=200,
+        details={"method": "mobile" if user.is_mobile_user else "password"},
+    )
     return login_response
 
 
@@ -260,6 +290,12 @@ async def logout(request: Request, response: Response):
                 settings.SECRET_KEY,
                 algorithms=[settings.ALGORITHM],
                 options={"verify_exp": False},
+            )
+            audit.log_auth(
+                "auth.logout",
+                user_id=payload.get("sub"),
+                role=payload.get("role"),
+                status_code=200,
             )
             raw_jti = payload.get("jti")
             token_jti = str(raw_jti) if raw_jti else None
@@ -354,6 +390,15 @@ async def request_password_reset(
         )
         await db.commit()
 
+    # Record the request (who asked, never the token). The response stays generic.
+    audit.log_auth(
+        "auth.password_reset_request",
+        user_id=user.id if user is not None else None,
+        username=(user.username if user is not None else identifier)[:255],
+        status_code=200,
+        details={"user_found": user is not None},
+    )
+
     if raw_token:
         await deliver_reset_token(user.email, raw_token)
     return {"message": "If the account exists, recovery instructions have been sent."}
@@ -366,7 +411,11 @@ async def confirm_password_reset(
     payload: PasswordResetConfirmRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    _validate_strong_password(payload.new_password)
+    try:
+        _validate_strong_password(payload.new_password)
+    except HTTPException as exc:
+        audit.log_auth("auth.password_reset_confirm", success=False, status_code=exc.status_code, details={"reason": "weak_password"})
+        raise
 
     token_hash = hash_reset_token(payload.token)
     result = await db.execute(
@@ -385,14 +434,38 @@ async def confirm_password_reset(
         or not reset_token.user.is_active
         or directory_dn(reset_token.user, settings) is not None
     ):
+        # Never record the token itself; the user is known only if the token matched a row.
+        audit.log_auth(
+            "auth.password_reset_confirm",
+            user_id=reset_token.user_id if reset_token is not None else None,
+            username=reset_token.user.username if reset_token is not None and reset_token.user is not None else None,
+            success=False,
+            status_code=400,
+            details={"reason": "invalid_or_expired_token"},
+        )
         raise HTTPException(status_code=400, detail="Invalid or expired reset token")
 
     if verify_password(payload.new_password, reset_token.user.hashed_password):
+        audit.log_auth(
+            "auth.password_reset_confirm",
+            user_id=reset_token.user.id,
+            username=reset_token.user.username,
+            success=False,
+            status_code=400,
+            details={"reason": "same_password"},
+        )
         raise HTTPException(status_code=400, detail="New password must be different from current password")
 
     reset_token.user.hashed_password = hash_password(payload.new_password)
     reset_token.used_at = now
     await db.commit()
+
+    audit.log_auth(
+        "auth.password_reset_confirm",
+        user_id=reset_token.user.id,
+        username=reset_token.user.username,
+        status_code=200,
+    )
 
     return {"message": "Password reset successfully"}
 
@@ -428,4 +501,13 @@ async def register_user(
     db.add(new_user)
     await db.commit()
 
+    # Public self-registration has no session user; record it as an auth event
+    # for the new (inactive) account.
+    audit.log_auth(
+        "auth.register",
+        user_id=new_user.id,
+        username=payload.username[:255],
+        status_code=200,
+        details={"method": "self_registration"},
+    )
     return {"message": "User registered successfully"}
