@@ -2,6 +2,7 @@
 import asyncio
 import ipaddress
 import io
+import logging
 import socket
 import ssl
 import warnings
@@ -11,6 +12,8 @@ from fastapi import HTTPException
 from fastapi.responses import Response, StreamingResponse
 from PIL import Image, UnidentifiedImageError
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 SAFE_HEADERS = {'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
                 'Content-Security-Policy': "default-src 'none'; sandbox; frame-ancestors 'none'",
@@ -22,6 +25,7 @@ def origin(url):
     return (url.scheme, url.host, url.port or (443 if url.scheme == 'https' else 80))
 
 async def approved_destination(value, config=settings):
+    url = None
     try:
         if any(ord(c) < 32 for c in value) or '\\' in value:
             raise ValueError()
@@ -41,6 +45,9 @@ async def approved_destination(value, config=settings):
         # Connect to the checked literal address, so DNS cannot change after validation.
         return url, url.copy_with(host=str(sorted(resolved, key=str)[0]))
     except (ValueError, httpx.InvalidURL, OSError):
+        # Origin only: paths, queries and userinfo may carry evidence identifiers or credentials.
+        where = f'{url.scheme}://{url.host}:{url.port or "default"}' if url is not None and url.host else 'unparseable URL'
+        logger.warning('Media proxy denied destination %s (not in VMS_PROXY_ALLOWED_ORIGINS/IPS or unsafe)', where)
         raise HTTPException(403, 'Media destination is not approved') from None
 
 async def open_media(value, *, range_header=None):
@@ -62,12 +69,22 @@ async def open_media(value, *, range_header=None):
                                      extensions={'sni_hostname': original.host})
         response=await client.send(request, stream=True)
         if response.status_code not in (200, 206):
+            status=response.status_code
             await response.aclose()
+            logger.warning('Media upstream %s returned HTTP %s', original.host, status)
+            if status == 404:
+                raise HTTPException(404, 'Media not found on upstream server')
+            if status in (401, 403):
+                raise HTTPException(502, 'Media upstream denied access')
             raise HTTPException(502, 'Media upstream rejected the request or redirected')
         return client,response
     except BaseException as exc:
         await client.aclose()
+        if isinstance(exc, httpx.TimeoutException):
+            logger.warning('Media upstream %s timed out', original.host)
+            raise HTTPException(504, 'Media upstream timed out') from None
         if isinstance(exc, httpx.HTTPError):
+            logger.warning('Media upstream %s unavailable: %s', original.host, type(exc).__name__)
             raise HTTPException(502, 'Media upstream unavailable') from None
         raise
 
