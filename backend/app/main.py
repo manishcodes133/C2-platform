@@ -1113,6 +1113,7 @@ async def startup_services() -> None:
 
     # 🔥 Database bootstrap with graceful error handling
     try:
+        from app.core.db_bootstrap import bootstrap_database
         async with engine.begin() as conn:
             await bootstrap_database(conn)
     except Exception as exc:
@@ -1136,22 +1137,6 @@ async def startup_services() -> None:
     except Exception as exc:
         print(f"[STARTUP] [WARNING] Failed to load radar cache: {exc}")
 
-    try:
-        from app.modules.pids.services.map_config import MapConfigService
-        from app.modules.pids.api.router import TRACE_FILE
-        async def dump_map_config():
-            try:
-                async with AsyncSessionLocal() as session:
-                    summary = await MapConfigService(session).get_summary()
-                    with open(TRACE_FILE, "w") as f:
-                        f.write(summary.model_dump_json(indent=2))
-            except Exception as inner_e:
-                with open(TRACE_FILE, "w") as f:
-                    f.write(f"INNER ERROR: {inner_e}")
-        asyncio.create_task(dump_map_config())
-    except Exception as exc:
-        with open(TRACE_FILE, "w") as f:
-            f.write(f"OUTER ERROR: {exc}")
 
     try:
         await initialize_runtime_services(app)
