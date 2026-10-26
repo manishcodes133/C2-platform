@@ -12,7 +12,7 @@ from app.services.asset_service import (
     get_asset_count,
 )
 from app.services.decodio_config_service import sync_decodio_config_from_asset
-from app.core.asset_appearance import AssetAppearance, read_appearances, save_appearance
+# from app.core.asset_appearance import AssetAppearance, read_appearances, save_appearance
 import asyncio
 from fastapi import HTTPException
 import app.modules.pids.runtime as pids_runtime
@@ -20,16 +20,19 @@ import app.modules.pids.runtime as pids_runtime
 router = APIRouter(prefix="/assets", tags=["assets"])
 
 
-def _to_asset_read(row, appearance=None):
-	if appearance is None:
-		appearance = read_appearances().get(str(row.id), {})
+# def _to_asset_read(row, appearance=None):
+def _to_asset_read(row):
+	# if appearance is None:
+	# 	appearance = read_appearances().get(str(row.id), {})
 	return AssetRead(
-		marker_color=(appearance or {}).get('color'),
-		marker_icon=(appearance or {}).get('icon'),
+		# marker_color=(appearance or {}).get('color'),
+		# marker_icon=(appearance or {}).get('icon'),
 		id=row.id,
 		name=row.name,
 		type=row.type,
 		status=row.status,
+        icon=getattr(row, "icon", None),
+        color=getattr(row, "color", None),
 		latitude=float(row.latitude) if row.latitude is not None else None,
 		longitude=float(row.longitude) if row.longitude is not None else None,
 		height_m=row.height_m,
@@ -41,6 +44,7 @@ def _to_asset_read(row, appearance=None):
 		ip_address=getattr(row, "ip_address", None),
 		port=getattr(row, "port", None),
 		operator_id=getattr(row, "operator_id", None),
+		device_code=getattr(row, "device_code", None),
 		df_radius_m=getattr(row, "df_radius_m", None),
 
 		created_at=row.created_at,
@@ -61,6 +65,22 @@ async def create(
         await sync_decodio_config_from_asset(db, row, app=request.app)
     if row.type == "PIDS_NODE" and pids_runtime._manager:
         await pids_runtime._manager.start_runtime(row)
+    if (row.type or "").upper().replace("-", "_") == "APU":
+        try:
+            from app.services.apu import get_apu_manager
+            apu_mgr = get_apu_manager()
+            if getattr(row, "status", "ACTIVE") == "ACTIVE":
+                if row.ip_address:
+                    port = row.port or 5004
+                    apu_mgr.connect("simulator", sim_url=f"{row.ip_address}:{port}")
+                elif row.device_code:
+                    baud = int(row.signal_source) if row.signal_source and str(row.signal_source).isdigit() else 9600
+                    slave = int(row.operator_id) if row.operator_id else 32
+                    apu_mgr.connect("hardware", port=row.device_code, baudrate=baud, slave=slave)
+            else:
+                apu_mgr.disconnect()
+        except Exception as exc:
+            print(f"[APU] Auto-connect on asset create error: {exc}")
     return _to_asset_read(row)
 
 
@@ -82,6 +102,22 @@ async def update(
         else:
             # Asset was set to INACTIVE — tear down any existing TCP connection
             await pids_runtime._manager.stop_runtime(row.id)
+    if (row.type or "").upper().replace("-", "_") == "APU":
+        try:
+            from app.services.apu import get_apu_manager
+            apu_mgr = get_apu_manager()
+            if getattr(row, "status", "ACTIVE") == "ACTIVE":
+                if row.ip_address:
+                    port = row.port or 5004
+                    apu_mgr.connect("simulator", sim_url=f"{row.ip_address}:{port}")
+                elif row.device_code:
+                    baud = int(row.signal_source) if row.signal_source and str(row.signal_source).isdigit() else 9600
+                    slave = int(row.operator_id) if row.operator_id else 32
+                    apu_mgr.connect("hardware", port=row.device_code, baudrate=baud, slave=slave)
+            else:
+                apu_mgr.disconnect()
+        except Exception as exc:
+            print(f"[APU] Auto-connect on asset update error: {exc}")
     return _to_asset_read(row)
 
 
@@ -112,22 +148,23 @@ async def list_all(
     _claims: dict = Depends(require_permission("assets", "read")),
 ):
     rows = await list_assets(db, exclude_unselected_cameras=exclude_unselected_cameras)
-    appearances = await asyncio.to_thread(read_appearances)
-    return [_to_asset_read(row, appearances.get(str(row.id), {})) for row in rows]
+    # appearances = await asyncio.to_thread(read_appearances)
+    # return [_to_asset_read(row, appearances.get(str(row.id), {})) for row in rows]
+    return [_to_asset_read(row) for row in rows]
 
 
-@router.put('/{asset_id}/appearance', response_model=AssetAppearance)
-async def update_appearance(asset_id: uuid.UUID, payload: AssetAppearance,
-                            db: AsyncSession = Depends(get_db),
-                            claims: dict = Depends(require_permission('assets', 'write'))):
-    from app.models import Asset
-    from sqlalchemy import select
-    if not (await db.execute(select(Asset.id).where(Asset.id == asset_id))).scalar_one_or_none():
-        raise HTTPException(404, 'Asset not found')
-    result = await asyncio.to_thread(save_appearance, asset_id, payload)
-    from app.core.websocket_manager import manager
-    await manager.broadcast({'type': 'asset_created', 'data': {'id': str(asset_id)}})
-    return result
+# @router.put('/{asset_id}/appearance', response_model=AssetAppearance)
+# async def update_appearance(asset_id: uuid.UUID, payload: AssetAppearance,
+#                             db: AsyncSession = Depends(get_db),
+#                             claims: dict = Depends(require_permission('assets', 'write'))):
+#     from app.models import Asset
+#     from sqlalchemy import select
+#     if not (await db.execute(select(Asset.id).where(Asset.id == asset_id))).scalar_one_or_none():
+#         raise HTTPException(404, 'Asset not found')
+#     result = await asyncio.to_thread(save_appearance, asset_id, payload)
+#     from app.core.websocket_manager import manager
+#     await manager.broadcast({'type': 'asset_created', 'data': {'id': str(asset_id)}})
+#     return result
 
 @router.get("/count")
 async def asset_count(

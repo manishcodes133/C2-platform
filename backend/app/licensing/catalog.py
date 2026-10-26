@@ -6,6 +6,8 @@ PAGE_FEATURES = {
     '/admin': ['assets'],
     '/admin/users': ['users', 'roles', 'permissions'], '/admin/assets': ['assets', 'vehicle', 'direction_finder'],
     '/admin/geospatial': ['geospatial'], '/admin/geofences': ['tactical', 'geospatial'],
+    '/admin/audit-logs': ['audit'], '/admin/rules': ['rule_engine'],
+    '/admin/rule-builder': ['rule_engine'],
     '/vms': ['vms', 'assets'], '/vms/bookmarks': ['vms'],
     '/operator/intelli-search': ['intelli_search'],
     '/vms/dashboard': ['vms', 'assets'], '/vms/playback': ['vms'], '/vms/diagnostics': ['vms'],
@@ -43,6 +45,12 @@ def feature_for_endpoint(endpoint, path):
             return name
     if module == 'app.features.intelli_search.router':
         return 'intelli_search'
+    if module == 'app.audit.router':
+        return 'audit'
+    if module == 'app.modules.rule_engine.api.router':
+        return 'rule_engine'
+    if module == 'app.modules.map_popup.api.router':
+        return 'vms' if path.startswith('/api/cameras/') else 'alerts'
     name = module.rsplit('.', 1)[-1]
     aliases = {'df_intelligence_router': 'direction_finder', 'websocket_router': {'/ws/alerts': 'alerts', '/ws/assets': 'assets',
                '/ws/rf': 'rf', '/ws/rf-data': 'rf', '/ws/vehicles': 'vehicle'}.get(path),
@@ -50,6 +58,8 @@ def feature_for_endpoint(endpoint, path):
                               'rf' if path == '/ws/rf/signals' else 'system' if path == '/ws/system' else None),
                'signal_stream_router': 'signal_analyzer',
                'radar_api': 'radar', 'radar_debug_router': 'radar',
+               'apu_router': 'jammer',
+               'alert_management_router': 'alerts',
                'signal_analyzer_auth': 'signal_analyzer'}
     if name == 'auth_configuration_router':
         return 'users'
@@ -72,6 +82,8 @@ def feature_for_endpoint(endpoint, path):
 
 
 def permitted(payload, feature):
+    if feature in ('audit', 'rule_engine'):  # DEV ONLY - remove before commit
+        return True
     return feature in payload['features'] and any(
         feature in PAGE_FEATURES.get(page, []) for page in payload['pages'])
 

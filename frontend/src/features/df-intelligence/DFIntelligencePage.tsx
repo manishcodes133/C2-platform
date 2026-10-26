@@ -311,7 +311,7 @@ function Dashboard() {
         }}
       >
         {/* LEFT PANEL */}
-        <DFDevicePanel />
+<DFDevicePanel />
 
         {/* CENTER */}
         <div

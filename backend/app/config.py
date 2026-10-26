@@ -129,7 +129,7 @@ class Settings(BaseSettings):
     #   "http://localhost:5173"
     # ]
     #
-    BACKEND_CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    BACKEND_CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000","http://100.72.149.78:3000"]
 
     #
     # Automatically allow ANY HTTP/HTTPS hostname or IP address.
@@ -206,6 +206,11 @@ class Settings(BaseSettings):
     TCP_LISTENER_MAX_LINE_BYTES: int = 16384
 
     TCP_LISTENER_ENABLED: bool = True
+
+    # DF stream server: clients connecting here receive DF data as JSON lines
+    DF_STREAM_ENABLED: bool = True
+    DF_STREAM_HOST: str = "0.0.0.0"
+    DF_STREAM_PORT: int = 9500
 
     # ── Direction Finder Resolver Cache ──────────────────────────────────
     DF_ASSET_CACHE_TTL_SECONDS: int = 300

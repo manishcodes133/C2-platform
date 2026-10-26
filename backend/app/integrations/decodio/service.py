@@ -259,7 +259,7 @@ class DecodioIntegrationService:
                 logger.warning(f"[STAGE 3: COMPRESSION CHECK] payload_len ({payload_len}) < 4 bytes threshold")
 
             # logger.info(f"[STAGE 4: DECOMPRESSION START] Attempting payload decoding on {payload_len} bytes...")
-            decoded_bytes = decode_payload(payload_bytes)
+            decoded_bytes = decode_payload(bpayload_bytes)
             decoded_len = len(decoded_bytes)
             # logger.info(f"[STAGE 4: DECOMPRESSION SUCCESS] Decoded payload into {decoded_len} bytes")
 

@@ -34,6 +34,8 @@ def _asset_projection():
             Asset.name,
             Asset.type,
             Asset.status,
+            Asset.icon,
+            Asset.color,
             case(
                 (Asset.type == "DIRECTION_FINDER", func.coalesce(Asset.name, DirectionFinderProfile.network_node_id, Asset.signal_source)),
                 else_=Asset.signal_source
@@ -42,6 +44,7 @@ def _asset_projection():
             Asset.ip_address.label("ip_address"),
             Asset.port.label("port"),
             Asset.operator_id.label("operator_id"),
+            Asset.device_code.label("device_code"),
 
             func.ST_Y(Asset.location.cast(Geometry)).label("latitude"),
             func.ST_X(Asset.location.cast(Geometry)).label("longitude"),
@@ -65,11 +68,14 @@ async def create_asset(data, db: AsyncSession):
         name=data.name,
         type=_normalize_asset_type(data.type),
         status=data.status,
+        icon=getattr(data, "icon", None),
+        color=getattr(data, "color", None),
         signal_source=data.signal_source,
         frequency=data.frequency,
         ip_address=getattr(data, "ip_address", None),
         port=getattr(data, "port", None),
         operator_id=getattr(data, "operator_id", None),
+        device_code=getattr(data, "device_code", None),
 
         location=WKTElement(f"POINT({data.longitude} {data.latitude})", srid=4326),
         height_m=data.height_m,
@@ -95,6 +101,7 @@ async def create_asset(data, db: AsyncSession):
         "id": str(result.id),
         "name": result.name,
         "type": result.type,
+        "icon": result.icon,
         "status": result.status,
         "latitude": result.latitude,
         "longitude": result.longitude,
@@ -102,6 +109,7 @@ async def create_asset(data, db: AsyncSession):
         "range_m": result.range_m,
         "bearing_deg": result.bearing_deg,
         "fov_deg": result.fov_deg,
+        "color": result.color,
     }
 
     # Operator tactical map merges position updates in real-time
@@ -130,11 +138,14 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
     asset.name = data.name
     asset.type = _normalize_asset_type(data.type)
     asset.status = data.status
+    asset.icon = getattr(data, "icon", None)
+    asset.color = getattr(data, "color", None)
     asset.signal_source = data.signal_source
     asset.frequency = data.frequency
     asset.ip_address = getattr(data, "ip_address", None)
     asset.port = getattr(data, "port", None)
     asset.operator_id = getattr(data, "operator_id", None)
+    asset.device_code = getattr(data, "device_code", None)
 
     asset.location = WKTElement(f"POINT({data.longitude} {data.latitude})", srid=4326)
 
@@ -163,6 +174,7 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
                 "id": str(asset_id),
                 "name": result.name,
                 "type": result.type,
+                "icon": result.icon,
                 "status": result.status,
                 "latitude": result.latitude,
                 "longitude": result.longitude,
@@ -170,6 +182,7 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
                 "range_m": result.range_m,
                 "bearing_deg": result.bearing_deg,
                 "fov_deg": result.fov_deg,
+                "color": result.color,
             },
         }
     )

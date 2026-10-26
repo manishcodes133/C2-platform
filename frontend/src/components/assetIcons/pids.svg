@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect x="4"  y="10" width="2.6" height="18" rx="1" fill="{{COLOR}}"/>
+  <rect x="14.7" y="10" width="2.6" height="18" rx="1" fill="{{COLOR}}"/>
+  <rect x="25.4" y="10" width="2.6" height="18" rx="1" fill="{{COLOR}}"/>
+  <path d="M 3 14 Q 9 11, 15 14 T 29 14" fill="none" stroke="{{COLOR}}" stroke-width="1.5"/>
+  <path d="M 3 20 Q 9 17, 15 20 T 29 20" fill="none" stroke="{{COLOR}}" stroke-width="1.5"/>
+  <path d="M 10 8 l 1.5 2 l -1.5 2" fill="none" stroke="{{COLOR}}" stroke-width="1" opacity="0.6"/>
+  <path d="M 22 24 l 1.5 2 l -1.5 2" fill="none" stroke="{{COLOR}}" stroke-width="1" opacity="0.6"/>
+</svg>

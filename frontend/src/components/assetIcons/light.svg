@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect x="14.5" y="14" width="3" height="16" rx="1" fill="{{COLOR}}"/>
+  <ellipse cx="16" cy="30" rx="5" ry="1.4" fill="{{COLOR}}" opacity="0.5"/>
+  <path d="M 8 14 L 16 6 L 24 14 Z" fill="{{COLOR}}"/>
+  <line x1="16" y1="1" x2="16" y2="5" stroke="{{COLOR}}" stroke-width="1.4"/>
+  <line x1="10" y1="4" x2="12.5" y2="7" stroke="{{COLOR}}" stroke-width="1.2"/>
+  <line x1="22" y1="4" x2="19.5" y2="7" stroke="{{COLOR}}" stroke-width="1.2"/>
+</svg>

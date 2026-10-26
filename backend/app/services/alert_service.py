@@ -4,12 +4,18 @@ from sqlalchemy import select, func, null, or_, case, cast, String, text
 from sqlalchemy.orm.attributes import flag_modified
 from fastapi import HTTPException
 from datetime import datetime
+import logging
+import random
 
 from geoalchemy2 import Geometry
 from geoalchemy2.elements import WKTElement
 
 from app.models import Alert, User, VMSCamera
 from app.core.websocket_manager import manager
+
+from sqlalchemy import text
+
+logger = logging.getLogger(__name__)
 
 
 VALID_TRANSITIONS = {
@@ -384,7 +390,39 @@ async def create_module_alert(
         }
     )
 
+    await _emit_alert_created_event(alert_data, other)
+
     return alert_data
+
+
+async def _emit_alert_created_event(alert_data: dict | None, other: dict | None) -> None:
+    """Best-effort ``alert.created`` rule-engine emission.
+
+    Runs after the alert row is already committed and broadcast — must never
+    raise or slow down the caller, so every failure mode (kill switch off,
+    normalizer bug, a down queue) is swallowed here rather than propagating
+    into the alert-creation path every module in the platform depends on.
+    """
+    if not alert_data:
+        return
+
+    try:
+        from app.modules.rule_engine.config import settings as rule_engine_settings
+
+        if not rule_engine_settings.enabled:
+            return
+
+        from app.modules.rule_engine.engine.dispatcher import handle_event
+        from app.modules.rule_engine.engine.normalizers import normalize_alert_created_event
+
+        event = normalize_alert_created_event(alert_data, other)
+        if event is not None:
+            await handle_event(event)
+    except Exception:
+        logger.exception(
+            "alert_service.alert_created_emit_failed alert_id=%s",
+            alert_data.get("id"),
+        )
 
 
 async def update_module_alert(

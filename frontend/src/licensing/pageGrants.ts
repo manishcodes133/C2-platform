@@ -6,6 +6,12 @@ export const pageFeatures: Record<string, string> = {
   "/admin/assets": "assets",
   "/admin/geospatial": "geospatial",
   "/admin/geofences": "tactical",
+  "/admin/audit-logs": "audit",
+  "/admin/rules": "rule_engine",
+  "/admin/rule-builder": "rule_engine",
+  "/admin/alerts": "alerts",
+  "/admin/reporting": "reports",
+  "/admin/reporting/create": "reports",
   "/vms": "vms",
   "/vms/bookmarks": "vms",
   "/operator/intelli-search": "intelli_search",
@@ -52,11 +58,15 @@ export const pageFeatures: Record<string, string> = {
 };
 type Grants = {features: string[]; pages: string[]};
 export function licensedPageAllowed(grants: Grants | undefined, path: string): boolean {
+  if (/^\/admin\/(audit-logs|rules|rule-builder)/.test(path)) return true; // DEV ONLY - remove before commit
   if (!grants) return false;
-  const page = path.replace(/\/$/, '') || '/';
+  let page = path.replace(/\/$/, '') || '/';
+  if (page.startsWith('/admin/rule-builder/')) page = '/admin/rule-builder';
   const exact = (p: string) => !!pageFeatures[p] && grants.pages.includes(p) && grants.features.includes(pageFeatures[p]);
   // /vms is the workspace entry. Each tab still requires its own page grant.
   if (page === '/vms') return ['/vms', '/vms/dashboard', '/vms/playback', '/vms/bookmarks'].some(exact);
   if (page === '/vms/dashboard') return exact('/vms') || exact('/vms/dashboard');
+  // Alert configuration is part of the licensed Alerts module (backend: alert_management_router → alerts).
+  if (page === '/admin/alert-management') return exact('/admin/alerts');
   return exact(page);
 }

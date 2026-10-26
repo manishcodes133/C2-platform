@@ -3,16 +3,17 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useState, useEffect } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { changePassword } from "../../api/auth";
+import AlertsHeaderButton from "../../features/mapPopup/components/AlertsHeaderButton";
 import { SoftwareHelp } from "../legal/SoftwareLegal";
 import {
   Settings,
   LogOut,
   Moon,
   Sun,
-  Bell,
   Wifi,
   Clock,
   ShieldCheck,
+  Bell,
 } from "lucide-react";
 
 type TopbarProps = {
@@ -247,6 +248,7 @@ export default function Topbar({ }: TopbarProps) {
 
       {/* ================= RIGHT ================= */}
       <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+        <AlertsHeaderButton baseStyle={glassItemStyle} />
 
         {/* NOTIFICATIONS */}
         {user?.role !== "ADMIN" && <div
