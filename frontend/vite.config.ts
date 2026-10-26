@@ -21,7 +21,17 @@ function matchesAnyPackage(id: string, packages: string[]) {
 }
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), {
+    name: "csp-safe-global-object",
+    // Legacy dependency fallbacks dynamically evaluate a constant just to find
+    // the global object. Our ES2020 browser target provides globalThis directly.
+    enforce: "pre",
+    transform(code, id) {
+      if (!id.replace(/\\/g, "/").includes("/node_modules/")) return null;
+      const updated = code.replace(/\bFunction\(\s*(['"`])return this;?\1\s*\)\(\)/g, "globalThis");
+      return updated === code ? null : { code: updated, map: null };
+    },
+  }],
   build: {
     // Target modern browsers for smaller output
     target: "es2020",

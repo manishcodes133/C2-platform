@@ -7,23 +7,17 @@ import AppLayout from "../../components/layout/AppLayout";
 import PageContainer from "../../components/layout/PageContainer";
 import Card from "../../components/ui/Card";
 import AlertTable from "../../components/AlertTable";
-import InterceptionDashboardView from "../../features/interception-dashboard/components/InterceptionDashboardView";
-import { useInterceptionDashboardState } from "../../features/interception-dashboard/state/useInterceptionDashboardState";
-import SimulationTestingDashboardView from "../../features/simulation-testing/components/SimulationTestingDashboardView";
-import { useSimulationTestingDashboard } from "../../features/simulation-testing/state/useSimulationTestingDashboard";
 import { useTheme } from "../../context/ThemeContext";
 
-type CommandSection = "overview" | "interception" | "alerts" | "validation";
+type CommandSection = "overview" | "alerts";
 
 const SECTION_LABELS: Record<CommandSection, string> = {
   overview: "Mission Overview",
-  interception: "Interception",
   alerts: "Alert Triage",
-  validation: "Simulation Validation",
 };
 
 function parseSection(value: string | null): CommandSection {
-  if (value === "interception" || value === "alerts" || value === "validation") {
+  if (value === "alerts") {
     return value;
   }
   return "overview";
@@ -173,7 +167,7 @@ function MissionOverview() {
               Command & Control Workflow
             </h2>
             <p style={{ color: theme.colors.textSecondary, fontSize: "14px" }}>
-              Unified intelligence, alerts, and simulation in one interface.
+              Unified intelligence and alerts in one interface.
             </p>
           </div>
         </GlassInner>
@@ -197,11 +191,6 @@ function MissionOverview() {
             title: "Map and Field Picture",
             desc: "Visualize signals, assets and overlays.",
             link: "/operator/map",
-          },
-          {
-            title: "RF Scenario Lab",
-            desc: "Generate synthetic RF conditions.",
-            link: "/operator/simulation",
           },
           {
             title: "Network Sensor Link",
@@ -238,51 +227,7 @@ function MissionOverview() {
   );
 }
 
-function InterceptionSection() {
-  const state = useInterceptionDashboardState();
 
-  return (
-    <InterceptionDashboardView
-      snapshot={state.snapshot}
-      filterCounts={state.filterCounts}
-      selectedContact={state.selectedContact}
-      selectedContactId={state.selectedContactId}
-      activeServiceTypes={state.activeServiceTypes}
-      availableServiceTypes={state.availableServiceTypes}
-      timeWindowPreset={state.timeWindowPreset}
-      onToggleServiceType={state.toggleServiceType}
-      onSetTimeWindowPreset={state.setTimeWindowPreset}
-      onSelectContact={state.setSelectedContactId}
-    />
-  );
-}
-
-function SimulationValidationSection() {
-  const state = useSimulationTestingDashboard();
-
-  return (
-    <SimulationTestingDashboardView
-      templates={state.templates}
-      selectedTemplateId={state.selectedTemplateId}
-      config={state.config}
-      activeRun={state.activeRun}
-      runHistory={state.runHistory}
-      guardrails={state.guardrails}
-      canExecute={state.canExecute}
-      publishedRunId={state.publishedRunId}
-      onTemplateChange={state.applyTemplate}
-      onConfigChange={state.updateConfig}
-      onVolumeChange={state.updateVolumes}
-      onErrorToggle={state.updateErrors}
-      onGenerateRun={state.generateRun}
-      onRerunFailedChecks={state.rerunFailedChecks}
-      onPublishActiveRun={state.publishActiveRun}
-      onOpenHistoricalRun={state.openHistoricalRun}
-      onPublishHistoricalRun={state.publishHistoricalRun}
-      onClearPublishedRun={state.clearPublishedRun}
-    />
-  );
-}
 
 export default function OperatorCommandCenterPage() {
   const { theme } = useTheme();
@@ -327,7 +272,7 @@ return (
           </h1>
 
           <p style={{ color: theme.colors.textSecondary, fontSize: "14px" }}>
-            Unified operations, alerts and simulation dashboard
+            Unified operations and alerts dashboard
           </p>
         </div>
 
@@ -387,11 +332,6 @@ return (
                   link: "/operator/map",
                 },
                 {
-                  title: "RF Scenario Lab",
-                  desc: "Generate synthetic RF conditions.",
-                  link: "/operator/simulation",
-                },
-                {
                   title: "Network Sensor Link",
                   desc: "Monitor connectivity and reliability.",
                   link: "/operator/tcp-client",
@@ -448,8 +388,6 @@ return (
             </div>
           )}
 
-          {/* INTERCEPTION */}
-          {activeSection === "interception" && <InterceptionSection />}
 
           {/* ALERTS */}
           {activeSection === "alerts" && (
@@ -469,10 +407,7 @@ return (
             </Card>
           )}
 
-          {/* VALIDATION */}
-          {activeSection === "validation" && (
-            <SimulationValidationSection />
-          )}
+
 
         </div>
       </div>

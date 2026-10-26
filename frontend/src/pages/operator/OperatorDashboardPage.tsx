@@ -33,13 +33,6 @@ import {
 } from "../../api/operatorDashboard";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
-import {
-  getDashboardSimulationSnapshot,
-  isDashboardSimulationActive,
-  stopDashboardSimulation,
-  subscribeDashboardSimulation,
-  type DashboardSimulationSnapshot,
-} from "../../features/signal-simulation/state/dashboardSimulationBridge";
 
 const WS_RECONNECT_BASE_MS = 1200;
 const WS_RECONNECT_MAX_MS = 10000;
@@ -96,7 +89,6 @@ export default function OperatorDashboardPage() {
   const [streamActive, setStreamActive] = useState(false);
   const [streamSessionId, setStreamSessionId] = useState<string | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
-  const [simulationMode, setSimulationMode] = useState(false);
 
   const [uploadingFile, setUploadingFile] = useState(false);
   const [streamBusy, setStreamBusy] = useState(false);
@@ -147,7 +139,7 @@ export default function OperatorDashboardPage() {
 
   const canReadSms = hasPermission("sms:read");
   const canWriteSms = hasPermission("sms:write");
-  const canRenderTelemetry = canReadSms || simulationMode;
+  const canRenderTelemetry = canReadSms;
 
   const applyIngestStatus = useCallback(
     (
@@ -182,40 +174,8 @@ export default function OperatorDashboardPage() {
     []
   );
 
-  const applySimulationSnapshot = useCallback((snapshot: DashboardSimulationSnapshot) => {
-    setSpectrumBins(snapshot.spectrumBins);
-    setDetections(snapshot.detections);
-    setAlerts(snapshot.alerts);
-    setDfAssets(snapshot.directionFinderAssets);
-    setHeatCells(snapshot.heatCells);
-    setTriangulation(snapshot.triangulation);
-    setTriangulations(snapshot.triangulations.length > 0 ? snapshot.triangulations : snapshot.triangulation ? [snapshot.triangulation] : []);
-    setLastTelemetryUpdate(snapshot.lastUpdatedAt);
-    setTelemetryError(null);
-    setTelemetryLoading(false);
-    setStreamSessionId(null);
-    setStreamActive(false);
-
-    setStatus((previous) => ({
-      ...previous,
-      mode: "idle",
-      sourceNode: "simulation_engine",
-      accepted: snapshot.detections.length,
-      rejected: 0,
-      errors: [],
-      streamActive: false,
-      nodeOnline: true,
-      updatedAt: snapshot.lastUpdatedAt,
-      streamUrl: "sim://rf-df-dashboard-feed",
-      message: "Simulation feed is active on Operator Dashboard.",
-    }));
-  }, []);
 
   const refreshTelemetry = useCallback(async (silent = false) => {
-    if (isDashboardSimulationActive()) {
-      setTelemetryLoading(false);
-      return;
-    }
 
     if (!canReadSms) {
       setTelemetryLoading(false);
@@ -251,33 +211,9 @@ export default function OperatorDashboardPage() {
     }
   }, [canReadSms]);
 
-  useEffect(() => {
-    const unsubscribe = subscribeDashboardSimulation((snapshot) => {
-      if (!snapshot) {
-        setSimulationMode(false);
-        void refreshTelemetry(false);
-        return;
-      }
-
-      setSimulationMode(true);
-      applySimulationSnapshot(snapshot);
-    });
-
-    if (isDashboardSimulationActive()) {
-      setSimulationMode(true);
-      const snapshot = getDashboardSimulationSnapshot();
-      if (snapshot) {
-        applySimulationSnapshot(snapshot);
-      }
-    }
-
-    return () => {
-      unsubscribe();
-    };
-  }, [applySimulationSnapshot, refreshTelemetry]);
 
   useEffect(() => {
-    if (!canReadSms || simulationMode) {
+    if (!canReadSms) {
       setTelemetryLoading(false);
       return;
     }
@@ -311,10 +247,10 @@ export default function OperatorDashboardPage() {
     };
 
     void loadExistingSession();
-  }, [canReadSms, simulationMode, refreshTelemetry]);
+  }, [canReadSms, refreshTelemetry]);
 
   useEffect(() => {
-    if (!canReadSms || simulationMode) {
+    if (!canReadSms) {
       return;
     }
 
@@ -480,10 +416,10 @@ export default function OperatorDashboardPage() {
         activeSocket.close();
       }
     };
-  }, [canReadSms, simulationMode, refreshTelemetry]);
+  }, [canReadSms, refreshTelemetry]);
 
   useEffect(() => {
-    if (!canReadSms || wsConnected || simulationMode) {
+    if (!canReadSms || wsConnected) {
       return;
     }
 
@@ -494,10 +430,10 @@ export default function OperatorDashboardPage() {
     return () => {
       window.clearInterval(timer);
     };
-  }, [canReadSms, wsConnected, simulationMode, refreshTelemetry]);
+  }, [canReadSms, wsConnected, refreshTelemetry]);
 
   useEffect(() => {
-    if (!canReadSms || simulationMode) {
+    if (!canReadSms) {
       return;
     }
 
@@ -509,22 +445,8 @@ export default function OperatorDashboardPage() {
     return () => {
       websocket.close();
     };
-  }, [canReadSms, simulationMode, refreshTelemetry]);
+  }, [canReadSms, refreshTelemetry]);
 
-  const handleStopSimulationMode = useCallback(() => {
-    stopDashboardSimulation();
-    setSimulationMode(false);
-    setHeatCells([]);
-    setTriangulation(null);
-    setTriangulations([]);
-    setStatus((previous) => ({
-      ...previous,
-      streamUrl: null,
-      message: "Simulation feed stopped. Restoring live telemetry.",
-      updatedAt: new Date().toISOString(),
-    }));
-    void refreshTelemetry(false);
-  }, [refreshTelemetry]);
 
   const handleUpload = useCallback(
     async (file: File, sourceNode: string) => {
@@ -686,38 +608,6 @@ export default function OperatorDashboardPage() {
                 {wsConnected ? "WebSocket Live" : "WebSocket Reconnecting"}
               </span>
 
-              {simulationMode && (
-                <span
-                  style={{
-                    padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                    borderRadius: theme.radius.md,
-                    border: `1px solid ${theme.colors.warning}`,
-                    background: theme.colors.surfaceAlt,
-                    color: theme.colors.warning,
-                    fontSize: theme.typography.body.fontSize,
-                  }}
-                >
-                  Simulation Feed Active
-                </span>
-              )}
-
-              {simulationMode && (
-                <button
-                  type="button"
-                  onClick={handleStopSimulationMode}
-                  style={{
-                    border: `1px solid ${theme.colors.border}`,
-                    borderRadius: theme.radius.md,
-                    background: theme.colors.surfaceAlt,
-                    color: theme.colors.textPrimary,
-                    cursor: "pointer",
-                    padding: `${theme.spacing.sm} ${theme.spacing.md}`,
-                  }}
-                >
-                  Stop Simulation
-                </button>
-              )}
-
               <button
                 type="button"
                 onClick={() => {
@@ -749,7 +639,7 @@ export default function OperatorDashboardPage() {
             {/* <RFUploader
               sourceNode={fileSourceNode}
               uploading={uploadingFile}
-              disabled={!canWriteSms || simulationMode}
+              disabled={!canWriteSms}
               lastUploadedFile={status.fileName ?? null}
               onSourceNodeChange={setFileSourceNode}
               onUpload={handleUpload}
@@ -760,7 +650,7 @@ export default function OperatorDashboardPage() {
               sourceNode={streamSourceNode}
               active={streamActive}
               busy={streamBusy}
-              disabled={!canWriteSms || simulationMode}
+              disabled={!canWriteSms}
               onStreamUrlChange={setStreamUrl}
               onSourceNodeChange={setStreamSourceNode}
               onConnect={handleConnectStream}

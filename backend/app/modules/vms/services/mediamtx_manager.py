@@ -91,6 +91,7 @@ class MediaMTXManager:
     
     async def _get_client(self) -> httpx.AsyncClient:
         """Get or create HTTP client."""
+        from app.modules.vms.media_credentials import media_api_secret
         if self._client is None or self._client.is_closed:
             secret = os.environ.get("MEDIAMTX_API_SECRET", "")
             if len(secret) < 32:
@@ -101,7 +102,7 @@ class MediaMTXManager:
                 )
             self._client = httpx.AsyncClient(
                 base_url=self.config.api_url,
-                auth=("c2-api", secret),
+                auth=("c2-api", media_api_secret()),
                 timeout=10.0,
             )
         return self._client

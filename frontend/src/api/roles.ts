@@ -40,3 +40,5 @@ export const removePermissionFromRole = (
   permissionId: number
 ) =>
   api.delete(`/roles/${roleId}/permissions/${permissionId}`);
+
+export const getDirectPermissions = (roleId: number) => api.get<number[]>(`/roles/${roleId}/direct-permissions`);

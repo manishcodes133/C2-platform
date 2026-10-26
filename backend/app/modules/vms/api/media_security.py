@@ -40,7 +40,8 @@ async def ticket(data: TicketRequest, claims=Depends(get_current_user_claims)):
 async def media_authorize(data: MediaAuthorization):
     # Separate service credential permits management cleanup after license expiry.
     if data.action=='api':
-        secret=os.environ.get('MEDIAMTX_API_SECRET','')
+        from app.modules.vms.media_credentials import media_api_secret
+        secret=media_api_secret()
         if len(secret)<32 or data.user!='c2-api' or not hmac.compare_digest(data.password,secret):
             raise HTTPException(401,'Media service authentication required')
         return {'authorized':True}

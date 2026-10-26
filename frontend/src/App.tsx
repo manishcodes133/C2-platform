@@ -7,16 +7,14 @@ import { AuthProvider, useAuth } from "./context/AuthContext";
 import AppLayoutRoute from "./components/layout/AppLayoutRoute";
 import { Toaster } from "react-hot-toast";
 import { GameToast } from "./components/layout/GameToast";
+import { AgreementGate, SoftwareLegalProvider, CopyrightFooter } from "./components/legal/SoftwareLegal";
 
 // ─── Lazy-loaded page components ─────────────────────────────────────────────
 
 const LoginPage = lazy(() => import("./pages/LoginPage"));
-const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 const DatabaseConfigurationPage = lazy(() => import("./pages/admin/DatabaseConfigurationPage"));
-const AdminCommandCenterPage = lazy(() => import("./pages/admin/AdminCommandCenterPage"));
 const UserManagement = lazy(() => import("./pages/admin/UserManagement"));
 const AssetsManagementPage = lazy(() => import("./pages/admin/AssetsManagementPage"));
-const OperatorUnifiedDashboardPage = lazy(() => import("./pages/operator/OperatorUnifiedDashboardPage"));
 const OperatorCommandCenterPage = lazy(() => import("./pages/operator/OperatorCommandCenterPage"));
 const OperatorMapPage = lazy(() => import("./pages/operator/OperatorMapPage"));
 const OperatorAlertsPage = lazy(() => import("./pages/operator/OperatorAlertsPage"));
@@ -32,7 +30,7 @@ const OperatorSignalAnalyzerPage = lazy(() => import("./pages/operator/OperatorS
 // END TEMPORARY DISABLE
 // ======================================================
 const ReportingCenterPage = lazy(() => import("./pages/ReportingCenterPage"));
-const CrfsLivePage = lazy(() => import("./pages/CrfsLivePage"));
+
 const JammerControlPage = lazy(() => import("./pages/JammerControlPage"));
 const GeospatialSourcesPage = lazy(() => import("./pages/admin/GeospatialSourcesPage"));
 const GeofenceManagementPage = lazy(() => import("./pages/admin/GeofenceManagementPage"));
@@ -79,7 +77,7 @@ const ReportSuccessPage = lazy(
 // ─── Fallbacks ───────────────────────────────────────────────────────────────
 
 function RouteFallback() {
-  return <div style={{ minHeight: "100vh", background: "#071120" }} />;
+  return <div style={{ minHeight: "100vh", background: "#071120" }}><p role="status">Loading application…</p><CopyrightFooter links={false} /></div>;
 }
 
 function FallbackRedirect() {
@@ -90,7 +88,7 @@ function FallbackRedirect() {
   }
 
   if (user.role === "ADMIN") {
-    return <Navigate to="/admin" replace />;
+    return <Navigate to="/admin/assets" replace />;
   }
 
   if ((user.role as string) === "OPERATOR2") {
@@ -129,6 +127,7 @@ export default function App() {
     <AuthProvider>
       <LicenseProvider>
       <BrowserRouter>
+        <SoftwareLegalProvider><AgreementGate>
         <GlobalAlertSocketListener />
         <MapPopupHost />
           {/* Toast notifications — available on every route */}
@@ -168,23 +167,7 @@ export default function App() {
                 path="/admin"
                 element={
                   <ProtectedRoute requiredRoles={["ADMIN"]}>
-                    <Navigate to="/admin/command-center" replace />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/admin/command-center"
-                element={
-                  <ProtectedRoute requiredRoles={["ADMIN"]}>
-                    <AdminCommandCenterPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/admin/overview"
-                element={
-                  <ProtectedRoute requiredRoles={["ADMIN"]}>
-                    <AdminDashboard />
+                    <Navigate to="/admin/assets" replace />
                   </ProtectedRoute>
                 }
               />
@@ -343,26 +326,10 @@ export default function App() {
                 }
               />
               <Route
-                path="/operator/simulation"
-                element={
-                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
-                    <OperatorUnifiedDashboardPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
                 path="/operator/sms"
                 element={
                   <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
                     <OperatorSMSPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/operator/interception"
-                element={
-                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2"]}>
-                    <Navigate to="/operator/command-center?section=interception" replace />
                   </ProtectedRoute>
                 }
               />
@@ -450,14 +417,6 @@ export default function App() {
               // END TEMPORARY DISABLE
               // ====================================================== */}
               <Route
-                path="/operator/simulation-testing"
-                element={
-                  <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
-                    <Navigate to="/operator/command-center?section=validation" replace />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
                 path="/operator/tcpclient"
                 element={
                   <ProtectedRoute requiredRoles={["OPERATOR", "OPERATOR2", "SUPERVISOR"]}>
@@ -481,14 +440,8 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
-              <Route
-                path="/crfs/live"
-                element={
-                  <ProtectedRoute requiredPermission="crfs:read">
-                    <CrfsLivePage />
-                  </ProtectedRoute>
-                }
-              />
+
+
               <Route
                 path="/jammer/control"
                 element={
@@ -599,6 +552,7 @@ export default function App() {
             <Route path="*" element={<FallbackRedirect />} />
           </Routes></LicenseBoundary>
         </Suspense>
+        </AgreementGate></SoftwareLegalProvider>
       </BrowserRouter>
       </LicenseProvider>
     </AuthProvider>
