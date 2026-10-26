@@ -1442,6 +1442,51 @@ class TcpListenerService:
                         pass
             await asyncio.sleep(3)
 
+    async def stream_from(self, host: str, port: int) -> None:
+        """Connect out to a device that serves JSON lines and feed every line into the DF pipeline.
+
+        Runs until cancelled; reconnects with a short backoff when the device is down or drops.
+        """
+        last_system_id = None
+        while True:
+            writer = None
+            try:
+                reader, writer = await asyncio.open_connection(host, port, limit=self.max_line_bytes)
+                logger.info("DF outbound connection established to %s:%s", host, port)
+                conn_id = f"{host}:{port}"
+                while True:
+                    try:
+                        raw = await asyncio.wait_for(reader.readline(), timeout=max(self.idle_timeout_seconds, 30))
+                    except asyncio.TimeoutError:
+                        continue
+                    if not raw:
+                        break
+                    line = raw.decode("utf-8", errors="replace").strip()
+                    if not line:
+                        continue
+                    try:
+                        last_system_id = json.loads(line).get("system_id") or last_system_id
+                    except Exception:
+                        pass
+                    await self._process_message_line(line, conn_id)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("DF outbound connection to %s:%s failed: %s", host, port, exc)
+            finally:
+                if writer is not None:
+                    writer.close()
+                    try:
+                        await writer.wait_closed()
+                    except Exception:
+                        pass
+                if last_system_id:
+                    try:
+                        await self.set_df_status(last_system_id, "INACTIVE")
+                    except Exception:
+                        pass
+            await asyncio.sleep(3)
+
     def get_client_snapshot(self) -> dict[str, Any]:
         return {
             "connected": self._client_writer is not None,

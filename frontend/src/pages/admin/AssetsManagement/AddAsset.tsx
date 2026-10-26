@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import { type AssetTypeOption } from "../assetsManagementUtils";
+import AssetIconPicker from "./AssetIconPicker";
+import AssetColorPicker from "./AssetColorPicker";
 import { ComPortSelector } from "./ComPortSelector";
 
 const FloatingInput = ({
@@ -75,6 +77,10 @@ interface AddAssetProps {
   // Common fields
   name: string;
   setName: (v: string) => void;
+  icon: string;
+  setIcon: (v: string) => void;
+  color: string;
+  setColor: (v: string) => void;
   latitude: string;
   setLatitude: (v: string) => void;
   longitude: string;
@@ -236,6 +242,10 @@ export default function AddAsset({
   clearFieldError,
   name,
   setName,
+  icon,
+  setIcon,
+  color,
+  setColor,
   latitude,
   setLatitude,
   longitude,
@@ -466,6 +476,13 @@ export default function AddAsset({
             style={inputWithErrorStyle("name")}
           />
           <FieldError field="name" />
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 4, gridColumn: "1 / -1" }}>
+          <label style={{ fontSize: 11, color: theme.colors.textSecondary, marginLeft: 4 }}>Icon</label>
+          <AssetIconPicker value={icon} onChange={setIcon} showLabels={false} />
+                    <label style={{ fontSize: 11, color: theme.colors.textSecondary, marginLeft: 4, marginTop: 6 }}>Color</label>
+                    <AssetColorPicker value={color} onChange={setColor} />
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>

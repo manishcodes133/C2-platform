@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Alert, Asset, VMSCamera, SignalIncident, RadarTrack
 from app.modules.vms.models.event import VMSCameraEvent
 from app.modules.vms.models.incident import VMSIncident
-from app.modules.access_control.models import AccessDoor
+from app.modules.access_control.models import AccessDoor, AccessBuilding
 
 logger = logging.getLogger(__name__)
 
@@ -287,6 +287,8 @@ class ContextBuilder:
                 stmt = stmt.where(or_(func.lower(Alert.alert_type).like("%optical%"), func.lower(Alert.alert_name).like("%optical%")))
             elif "signal" in q_lower:
                 stmt = stmt.where(or_(func.lower(Alert.alert_type).like("%signal%"), func.lower(Alert.alert_name).like("%signal%")))
+            elif "camera" in q_lower or "cameras" in q_lower or "vms" in q_lower:
+                stmt = stmt.where(or_(func.lower(Alert.alert_type).like("%camera%"), func.lower(Alert.alert_name).like("%camera%")))
             elif "access control" in q_lower or "access_control" in q_lower or "access" in q_lower or "door" in q_lower:
                 stmt = stmt.where(or_(func.lower(Alert.alert_type).like("%access_control%"), func.lower(Alert.alert_name).like("%access control%")))
             return stmt
@@ -377,11 +379,45 @@ class ContextBuilder:
         except Exception:
             time_series_formatted = []
 
+        # 8. Occurrence-count spread per severity — feeds the range/dumbbell/
+        # bullet/box-ish chart families with a real min/avg/max instead of a
+        # single flat count.
+        stmt_occ = _apply_filters(
+            select(
+                Alert.severity,
+                func.min(Alert.occurrence_count),
+                func.avg(Alert.occurrence_count),
+                func.max(Alert.occurrence_count),
+            )
+        ).group_by(Alert.severity)
+        occ_res = (await self.session.execute(stmt_occ)).all()
+        occurrence_stats_by_severity = {
+            str(sev).upper(): {
+                "min": float(mn) if mn is not None else 0.0,
+                "avg": float(av) if av is not None else 0.0,
+                "max": float(mx) if mx is not None else 0.0,
+            }
+            for sev, mn, av, mx in occ_res if sev
+        }
+
+        # 9. Severity x Status matrix — feeds heatmap/matrix/treemap/sankey/
+        # network/chord/venn families with a real 2-dimensional breakdown.
+        stmt_matrix = _apply_filters(
+            select(Alert.severity, Alert.status, func.count(Alert.id))
+        ).group_by(Alert.severity, Alert.status)
+        matrix_res = (await self.session.execute(stmt_matrix)).all()
+        severity_status_matrix = [
+            {"severity": str(sev).upper(), "status": str(stat).upper(), "count": cnt}
+            for sev, stat, cnt in matrix_res if sev and stat
+        ]
+
         data["total_in_period"] = total_alerts
         data["severity_breakdown"] = severity_breakdown
         data["status_breakdown"] = status_breakdown
         data["most_frequent_alert_types"] = most_frequent_types
         data["time_series_buckets"] = time_series_formatted
+        data["occurrence_stats_by_severity"] = occurrence_stats_by_severity
+        data["severity_status_matrix"] = severity_status_matrix
         data["offset"] = offset_n
         data["limit"] = limit_n
         if top_cameras_list:
@@ -555,53 +591,58 @@ class ContextBuilder:
         limit_n = parse_limit_from_query(q_lower, default_limit=10)
         ordinal_idx = parse_ordinal_from_query(q_lower)
 
+        # 4. Target Asset Type filtering & Query
+        query_assets = select(
+            Asset.id, Asset.name, Asset.type, Asset.status, Asset.signal_source, Asset.frequency,
+            Asset.ip_address, Asset.device_code, Asset.height_m, Asset.range_m, Asset.bearing_deg, Asset.fov_deg, Asset.created_at
+        )
+
+        if "motion" in q_lower:
+            query_assets = query_assets.where(func.upper(Asset.type).like("%MOTION%"))
+        elif "direction" in q_lower or "df" in q_lower:
+            query_assets = query_assets.where(or_(func.upper(Asset.type).like("%DIRECTION%"), func.upper(Asset.type).like("%DF%")))
+        elif "jammer" in q_lower:
+            query_assets = query_assets.where(func.upper(Asset.type).like("%JAMMER%"))
+        elif "radar" in q_lower:
+            query_assets = query_assets.where(func.upper(Asset.type).like("%RADAR%"))
+        elif "signal" in q_lower:
+            query_assets = query_assets.where(func.upper(Asset.type).like("%SIGNAL%"))
+        elif "camera" in q_lower:
+            query_assets = query_assets.where(func.upper(Asset.type).like("%CAMERA%"))
+
+        if "active" in q_lower or "online" in q_lower:
+            query_assets = query_assets.where(func.upper(Asset.status).in_(["ACTIVE", "ONLINE"]))
+        elif "inactive" in q_lower or "offline" in q_lower or "degraded" in q_lower:
+            query_assets = query_assets.where(func.upper(Asset.status).in_(["INACTIVE", "OFFLINE", "DEGRADED"]))
+
+        query_assets = query_assets.order_by(Asset.name)
+        asset_rows = (await self.session.execute(query_assets)).all()
+        matching_count = len(asset_rows)
+
+        if ordinal_idx is not None and 0 <= ordinal_idx < len(asset_rows):
+            selected_rows = [asset_rows[ordinal_idx]]
+        elif limit_n is not None:
+            selected_rows = asset_rows[:limit_n]
+        else:
+            selected_rows = asset_rows
+
         formatted_assets = []
-
-        # 4. Target Asset Type filtering & Query (skipped entirely when the
-        # query is scoped to access control / doors — those live below).
-        if not wants_access_only:
-            query_assets = select(
-                Asset.id, Asset.name, Asset.type, Asset.status, Asset.signal_source, Asset.frequency,
-                Asset.ip_address, Asset.device_code, Asset.height_m, Asset.range_m, Asset.bearing_deg, Asset.fov_deg, Asset.created_at
-            )
-
-            if "motion" in q_lower:
-                query_assets = query_assets.where(func.upper(Asset.type).like("%MOTION%"))
-            elif "direction" in q_lower or "df" in q_lower:
-                query_assets = query_assets.where(or_(func.upper(Asset.type).like("%DIRECTION%"), func.upper(Asset.type).like("%DF%")))
-            elif "jammer" in q_lower:
-                query_assets = query_assets.where(func.upper(Asset.type).like("%JAMMER%"))
-            elif "radar" in q_lower:
-                query_assets = query_assets.where(func.upper(Asset.type).like("%RADAR%"))
-            elif "signal" in q_lower:
-                query_assets = query_assets.where(func.upper(Asset.type).like("%SIGNAL%"))
-            elif "camera" in q_lower:
-                query_assets = query_assets.where(func.upper(Asset.type).like("%CAMERA%"))
-
-            if "active" in q_lower or "online" in q_lower:
-                query_assets = query_assets.where(func.upper(Asset.status).in_(["ACTIVE", "ONLINE"]))
-            elif "inactive" in q_lower or "offline" in q_lower or "degraded" in q_lower:
-                query_assets = query_assets.where(func.upper(Asset.status).in_(["INACTIVE", "OFFLINE", "DEGRADED"]))
-
-            query_assets = query_assets.order_by(Asset.name)
-            asset_rows = (await self.session.execute(query_assets)).all()
-
-            for aid, name, atype, astat, sig, freq, ip, dcode, h_m, r_m, b_deg, fov, created_at in asset_rows:
-                formatted_assets.append({
-                    "id": str(aid) if aid else None,
-                    "name": name or "Unnamed Asset",
-                    "type": atype or "UNKNOWN",
-                    "status": astat or "UNKNOWN",
-                    "signal_source": sig,
-                    "frequency": freq,
-                    "ip_address": ip,
-                    "device_code": dcode,
-                    "height_m": h_m,
-                    "range_m": r_m,
-                    "bearing_deg": b_deg,
-                    "fov_deg": fov,
-                    "created_at": created_at.strftime("%Y-%m-%d %H:%M:%S UTC") if created_at else None,
-                })
+        for aid, name, atype, astat, sig, freq, ip, dcode, h_m, r_m, b_deg, fov, created_at in selected_rows:
+            formatted_assets.append({
+                "id": str(aid) if aid else None,
+                "name": name or "Unnamed Asset",
+                "type": atype or "UNKNOWN",
+                "status": astat or "UNKNOWN",
+                "signal_source": sig,
+                "frequency": freq,
+                "ip_address": ip,
+                "device_code": dcode,
+                "height_m": h_m,
+                "range_m": r_m,
+                "bearing_deg": b_deg,
+                "fov_deg": fov,
+                "created_at": created_at.strftime("%Y-%m-%d %H:%M:%S UTC") if created_at else None,
+            })
 
         # 5. Access-control doors, included whenever the query isn't scoped to
         # another specific asset type (motion/DF/jammer/radar/signal/camera),

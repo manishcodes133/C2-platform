@@ -45,7 +45,7 @@ async function patchAnswer(
   });
   const resp = await fetch(
     `${API}/api/vms/cameras/${cameraId}/webrtc/answer?${params}`,
-    { method: "PATCH", signal }
+    { method: "PATCH", credentials: "include", signal }
   );
   if (!resp.ok) {
     const text = await resp.text().catch(() => "");
@@ -69,6 +69,7 @@ async function postIceCandidates(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      credentials: "include",
       signal,
     }
   );
@@ -85,7 +86,7 @@ async function pollIceCandidates(
 ): Promise<RTCIceCandidateInit[]> {
   const resp = await fetch(
     `${API}/api/vms/cameras/${cameraId}/webrtc/ice?session_id=${sessionId}`,
-    { signal }
+    { credentials: "include", signal }
   );
   if (!resp.ok) return [];
   const data = await resp.json().catch(() => ({}));
