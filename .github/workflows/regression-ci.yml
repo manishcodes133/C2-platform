@@ -110,8 +110,8 @@ jobs:
 
     timeout-minutes: 35
 
-    needs:
-      - frontend-build
+    # needs:
+    #   - frontend-build
 
     steps:
 
