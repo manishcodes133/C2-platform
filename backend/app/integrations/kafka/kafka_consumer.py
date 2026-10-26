@@ -1008,6 +1008,7 @@ def save_to_db(data: dict):
             "modulation": data.get("modulation"),
             "target_type": data.get("target_type"),
             **{k: data.get(k) for k in _EXTRA_KEYS},
+            "raw": data.get("raw_df_payload"),
         }
 
     except Exception as e:
@@ -1093,6 +1094,7 @@ async def process_df_message(data: dict) -> None:
                     "modulation": data.get("modulation"),
                     "target_type": data.get("target_type"),
                     **{k: data.get(k) for k in _EXTRA_KEYS},
+                    "raw": data.get("raw_df_payload"),
                 }
                 await manager.broadcast({
                     "type": "df_reading",

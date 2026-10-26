@@ -25,7 +25,7 @@ export interface DFTcpForwarderToggleRequest {
 
 export interface DFTcpForwarderSendNowRequest {
   system_id: string;
-  reading: Record<string, unknown>;
+  reading: Record<string, any>;
   target_host?: string;
   target_port?: number;
 }
@@ -44,8 +44,8 @@ export const toggleDfForwarder = async (
 
 export const sendDfForwarderNow = async (
   payload: DFTcpForwarderSendNowRequest
-): Promise<{ ok: boolean; system_id: string }> => {
-  const res = await api.post<{ ok: boolean; system_id: string }>(
+): Promise<{ ok: boolean; system_id: string; clients_count?: number; sent?: boolean }> => {
+  const res = await api.post<{ ok: boolean; system_id: string; clients_count?: number; sent?: boolean }>(
     "/direction-finders/tcp-forwarder/send-now",
     payload
   );

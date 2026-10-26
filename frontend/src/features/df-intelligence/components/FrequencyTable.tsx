@@ -1437,6 +1437,7 @@ import { useDFContext } from "../context/DFContext";
 import { systemColor } from "../utils/triangulation";
 import { useTheme } from "../../../context/ThemeContext";
 import api from "../../../api/axios";
+import { sendDfForwarderNow } from "../services/dfForwarderApi";
 import { apuApi, apuErrorMessage, type ApuTrackStatus } from "../../../api/apu";
 import { Radio, ChevronDown, Filter, Zap } from "lucide-react";
 
@@ -1479,24 +1480,25 @@ export default function FrequencyTable() {
   const [showFilter, setShowFilter] = useState(false);
   const [selectedTargetId, setSelectedTargetId] = useState("ALL");
   const [jammerLoading, setJammerLoading] = useState(false);
-  // Tracks the target this component most recently enabled/disabled.
-  const [jammerEnabledTargetId, setJammerEnabledTargetId] = useState<string | null>(null);
-  const isJammerEnabledForSelected =
-    jammerEnabledTargetId !== null && jammerEnabledTargetId === selectedTargetId;
 
-  // Toggle Jammer TCP forwarding for the selected target.
-  // Clicking again while the same target is enabled sends enabled=false.
+  // Send exactly one data packet for the selected target to Jammer Simulator (one click = one data share)
   const handleJammerSimulatorClick = async () => {
     if (selectedTargetId === "ALL") {
-      window.alert("Please select a specific Target ID before starting or stopping Jammer TCP forwarding.");
+      window.alert("Please select a specific Target ID before sharing data with Jammer Simulator.");
       return;
     }
 
-    const matchingRecord = rows.find(
-      (row) => row.target_id === selectedTargetId
-    );
+    const matchingRecord =
+      rows.find((row) => row.target_id === selectedTargetId) ||
+      frequencyFilteredRecords.find((row) => row.target_id === selectedTargetId);
+
+    if (!matchingRecord) {
+      window.alert(`No live reading available for ${selectedTargetId}.`);
+      return;
+    }
+
     const systemId =
-      matchingRecord?.system_id ||
+      matchingRecord.system_id ||
       selectedSystems[0] ||
       systemIds[0];
 
@@ -1505,24 +1507,90 @@ export default function FrequencyTable() {
       return;
     }
 
-    const shouldEnable = !isJammerEnabledForSelected;
+    // Send the exact data received from the DF without adding anything in between
+    const raw = matchingRecord.raw && typeof matchingRecord.raw === "object" ? matchingRecord.raw : {};
+    const stationId = raw.station_id || (matchingRecord as any).station_id || systemId;
+    const freqHz = raw.frequency_hz !== undefined
+      ? Number(raw.frequency_hz)
+      : matchingRecord.freq
+        ? Number(matchingRecord.freq) * 1e6
+        : undefined;
+    const bwHz = raw.bandwidth_hz !== undefined
+      ? Number(raw.bandwidth_hz)
+      : matchingRecord.bw !== undefined
+        ? Number(matchingRecord.bw) * 1e3
+        : undefined;
+    const azimuthDeg = raw.azimuth_deg !== undefined
+      ? Number(raw.azimuth_deg)
+      : matchingRecord.doa !== undefined && !isNaN(matchingRecord.doa)
+        ? Number(matchingRecord.doa)
+        : undefined;
+    const rssiDbm = raw.rssi_dbm !== undefined
+      ? Number(raw.rssi_dbm)
+      : matchingRecord.power !== undefined
+        ? Number(matchingRecord.power)
+        : undefined;
+    const snrDb = raw.snr_db !== undefined
+      ? Number(raw.snr_db)
+      : matchingRecord.snr !== undefined
+        ? Number(matchingRecord.snr)
+        : undefined;
+    const bearingStddev = raw.bearing_stddev_deg !== undefined
+      ? Number(raw.bearing_stddev_deg)
+      : matchingRecord.doa_std !== undefined
+        ? Number(matchingRecord.doa_std)
+        : 0.0;
+
+    const rawDataToSend: Record<string, any> = {
+      schema_version: raw.schema_version ?? matchingRecord.schema_version ?? 1,
+      source: raw.source ?? matchingRecord.source ?? "simulation",
+      country: raw.country ?? matchingRecord.country,
+      station_id: stationId,
+      target_id: matchingRecord.target_id,
+      profile_id: raw.profile_id ?? matchingRecord.profile_id,
+      target_type: raw.target_type ?? matchingRecord.target_type,
+      category: raw.category ?? matchingRecord.category,
+      sequence: raw.sequence ?? matchingRecord.sequence,
+      timestamp: raw.timestamp ?? matchingRecord.packet_time ?? matchingRecord.timestamp,
+      frequency_hz: freqHz,
+      min_hz: raw.min_hz,
+      max_hz: raw.max_hz,
+      bandwidth_hz: bwHz,
+      modulation: raw.modulation ?? matchingRecord.modulation,
+      azimuth_deg: azimuthDeg,
+      rssi_dbm: rssiDbm,
+      snr_db: snrDb,
+      bearing_stddev_deg: bearingStddev,
+      detected: raw.detected ?? true,
+    };
+
+    // Remove any undefined keys so only authentic DF fields are forwarded
+    Object.keys(rawDataToSend).forEach((k) => {
+      if (rawDataToSend[k] === undefined) {
+        delete rawDataToSend[k];
+      }
+    });
+
     setJammerLoading(true);
     try {
-      await api.post(
-        "http://localhost:8000/direction-finders/tcp-forwarder/toggle",
-        {
-          system_id: systemId,
-          enabled: shouldEnable,
-          target_id: selectedTargetId,
-        }
-      );
+      const res = await sendDfForwarderNow({
+        system_id: systemId,
+        reading: rawDataToSend,
+      });
 
-      setJammerEnabledTargetId(shouldEnable ? selectedTargetId : null);
       setSimulatorMenuOpen(false);
+      const clientsCount = res?.clients_count ?? 0;
+      const doaVal = matchingRecord.doa ?? rawDataToSend.azimuth_deg;
+      const doaStr =
+        doaVal !== undefined && !isNaN(doaVal)
+          ? ` (Azimuth ${Number(doaVal).toFixed(0)}°)`
+          : "";
       window.alert(
-        shouldEnable
-          ? `Jammer TCP forwarding enabled for ${selectedTargetId}.`
-          : `Jammer TCP forwarding stopped for ${selectedTargetId}.`
+        `Jammer Simulator: Shared 1 DF data record for ${selectedTargetId}${doaStr}.${
+          clientsCount > 0
+            ? ` Dispatched to ${clientsCount} connected TCP client(s).`
+            : " Listening on port 9300."
+        }`
       );
     } catch (error: any) {
       const detail =
@@ -1530,9 +1598,7 @@ export default function FrequencyTable() {
         error?.response?.data?.message ||
         error?.message ||
         "Unknown error";
-      window.alert(
-        `Failed to ${shouldEnable ? "enable" : "stop"} Jammer TCP forwarding: ${detail}`
-      );
+      window.alert(`Failed to send data to Jammer Simulator: ${detail}`);
     } finally {
       setJammerLoading(false);
     }
@@ -2107,11 +2173,7 @@ export default function FrequencyTable() {
                 }}
               >
                 <Zap size={16} />
-                {jammerLoading
-                  ? (isJammerEnabledForSelected ? "Stopping Jammer..." : "Enabling TCP...")
-                  : isJammerEnabledForSelected
-                    ? "Stop Jammer"
-                    : "Jammer Simulator"}
+                {jammerLoading ? "Sharing 1 Data..." : "Jammer Simulator"}
               </button>
             </div>
           </>,

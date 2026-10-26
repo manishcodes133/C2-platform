@@ -177,10 +177,13 @@ async def initialize_runtime_services(app: FastAPI) -> None:
     # ── Start DF TCP Forwarder Stream Server (port 9300 for Hercules / clients) ──
     from app.services.df_tcp_forwarder import df_tcp_forwarder
     app.state.df_tcp_forwarder = df_tcp_forwarder
+    async def _start_df_tcp_forwarder():
+        await df_tcp_forwarder.start_server(settings.TCP_LISTENER_HOST, settings.TCP_LISTENER_PORT)
+
     await register(
         'df_tcp_forwarder',
         ('direction_finder',),
-        lambda: df_tcp_forwarder.start_server(settings.TCP_LISTENER_HOST, settings.TCP_LISTENER_PORT),
+        _start_df_tcp_forwarder,
         df_tcp_forwarder.stop_server,
     )
 

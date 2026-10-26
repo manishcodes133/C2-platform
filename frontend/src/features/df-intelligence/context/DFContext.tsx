@@ -572,6 +572,7 @@ import { getDirectionFinderProfiles, type DirectionFinderProfileRecord } from ".
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface RFRecord {
+  raw?: Record<string, any>;
   id: number;
   system_id: string;
   network_node_id?: string;
@@ -903,10 +904,10 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
           // Skip anti-drone demo rf_update frames (they carry signals[], not DF data)
           if (parsed.type === "rf_update") return;
           // Skip any message with no identifiable DF source
-          if (!det.system_id && !det.source_node && !det.network_node_id) return;
+          if (!det.system_id && !det.source_node && !det.network_node_id && !det.station_id) return;
 
           // ── Safe extraction with canonical asset name mapping ──────────
-          const rawSid = String(det.system_id ?? det.source_node ?? "UNKNOWN");
+          const rawSid = String(det.system_id ?? det.station_id ?? det.source_node ?? "UNKNOWN");
           const rawNodeId = det.network_node_id !== undefined && det.network_node_id !== null
             ? String(det.network_node_id)
             : undefined;
@@ -927,21 +928,21 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
           const rawFreq = Number(det.freq ?? det.frequency_hz ?? NaN);
           const freq = !isNaN(rawFreq) && rawFreq > 100000 ? rawFreq / 1e6 : rawFreq;
           // power: GNU Radio often sends null — treat null/missing as 0 (not required)
-          const powerRaw = det.power ?? det.power_dbm;
+          const powerRaw = det.power ?? det.power_dbm ?? det.rssi_dbm;
           const power = (powerRaw !== null && powerRaw !== undefined) ? Number(powerRaw) : 0;
-          const snr = Number(det.snr ?? 0);
+          const snr = Number(det.snr ?? det.snr_db ?? 0);
           const lat = Number(det.lat ?? det.latitude ?? 0);
           const lon = Number(det.lon ?? det.longitude ?? 0);
           // doa: backend sends "DOA" (uppercase) OR "doa" (lowercase) — check both
-          const doaRaw = det.DOA ?? det.doa ?? det.doa_azimuth_deg ?? det.doa_deg;
+          const doaRaw = det.DOA ?? det.doa ?? det.doa_azimuth_deg ?? det.doa_deg ?? det.azimuth_deg;
           const doa = (doaRaw !== undefined && doaRaw !== null) ? Number(doaRaw) : NaN;
 
           // bw: also convert Hz → MHz if > 100000
-          const rawBw = det.bw !== undefined ? Number(det.bw) : undefined;
+          const rawBw = det.bw !== undefined ? Number(det.bw) : det.bandwidth_hz !== undefined ? Number(det.bandwidth_hz) : undefined;
           const bw = rawBw !== undefined ? (!isNaN(rawBw) && rawBw > 100000 ? rawBw / 1e6 : rawBw) : undefined;
           const duration = det.duration !== undefined ? Number(det.duration) : undefined;
           const doa_avg = det.doa_avg !== undefined ? Number(det.doa_avg) : undefined;
-          const doa_std = det.doa_std !== undefined ? Number(det.doa_std) : undefined;
+          const doa_std = det.doa_std !== undefined ? Number(det.doa_std) : det.bearing_stddev_deg !== undefined ? Number(det.bearing_stddev_deg) : undefined;
           const peak = det.peak !== undefined ? Number(det.peak) : undefined;
 
           // ── Validation — only require a valid frequency ────────────
@@ -950,6 +951,7 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
           }
 
           const rec: RFRecord = {
+            raw: det.raw ?? det.raw_df_payload ?? det,
             id: Number(det.id) || Date.now() + Math.random(),
             system_id: sid,
             network_node_id: rawNodeId ?? (rawSid !== sid ? rawSid : undefined),
