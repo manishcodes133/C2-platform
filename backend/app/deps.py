@@ -135,3 +135,15 @@ def require_permission(resource: str, action: str):
 		return claims
 
 	return permission_checker
+
+
+def session_user_id(claims: dict[str, Any]) -> uuid.UUID:
+	"""The authenticated session's user id (the JWT subject). Endpoints that
+	record an actor use this instead of any user id supplied in the request."""
+	try:
+		return uuid.UUID(str(claims["sub"]))
+	except (KeyError, ValueError, TypeError):
+		raise HTTPException(
+			status_code=status.HTTP_401_UNAUTHORIZED,
+			detail="Invalid token subject",
+		)

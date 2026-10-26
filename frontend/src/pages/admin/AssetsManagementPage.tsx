@@ -1,7 +1,7 @@
 import { SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import AppLayout from "../../components/layout/AppLayout";
 import PageContainer from "../../components/layout/PageContainer";
-import AssetAppearanceCells from './AssetsManagement/AssetAppearanceCells';
+// import AssetAppearanceCells from './AssetsManagement/AssetAppearanceCells';
 import { useTheme } from "../../context/ThemeContext";
 import {
   type AssetRecord,
@@ -150,6 +150,11 @@ export default function AssetsManagementPage() {
   const [assetType, setAssetType] = useState<AssetTypeOption>("RADAR");
 
   const [name, setName] = useState("");
+
+  const [icon, setIcon] = useState("");
+  const [editingIcon, setEditingIcon] = useState("");
+  const [color, setColor] = useState("");
+  const [editingColor, setEditingColor] = useState("");
 
   const {
     assets,
@@ -920,6 +925,8 @@ const handleFlyToLocation = (
 
   const clearCreateForm = () => {
     setName("");
+    setIcon("");
+    setColor("");
     setLatitude("");
     setLongitude("");
     setC2Status("ACTIVE");
@@ -1325,6 +1332,8 @@ const handleFlyToLocation = (
 
       const commonFields = { name, latitude, longitude, rangeM };
       const assetSpecificPayload = {
+        icon,
+        color,
         // Vehicle fields
         vehicleNumber,
         vehicleSubType,
@@ -1502,6 +1511,8 @@ const handleFlyToLocation = (
 
     setEditingAssetId(asset.id);
     setEditingName(asset.name);
+    setEditingIcon((asset as any).icon ?? "");
+    setEditingColor((asset as any).color ?? "");
     setEditingLatitude(String(asset.latitude ?? ""));
     setEditingLongitude(String(asset.longitude ?? ""));
     setEditingC2Status(asset.status ?? "ACTIVE");
@@ -1635,6 +1646,8 @@ const handleFlyToLocation = (
   const cancelEdit = () => {
     setEditingAssetId(null);
     setEditingName("");
+    setEditingIcon("");
+    setEditingColor("");
     setEditingLatitude("");
     setEditingLongitude("");
     setEditingC2Status("ACTIVE");
@@ -2132,6 +2145,8 @@ const handleFlyToLocation = (
       };
 
       const assetSpecificPayload = {
+        editingIcon,
+        editingColor,
         // C2/Radar fields
         editingC2Status,
         editingHeightM,
@@ -3082,8 +3097,8 @@ const handleFlyToLocation = (
               <div className="admin-panel admin-table-scroll">
                 <h2 className="admin-panel-heading">Registered {ASSET_TYPE_OPTIONS.find(option=>option.value === assetType)?.label} assets</h2>
                 <table><thead><tr><th>Name</th><th>Icon</th><th>Color</th></tr></thead>
-                  <tbody>{filteredAssets.map(asset=><tr key={asset.id}><td>{asset.name}</td><AssetAppearanceCells asset={asset}/></tr>)}
-                  {!filteredAssets.length && <tr><td colSpan={3}>No registered assets of this type.</td></tr>}</tbody>
+                  {/* <tbody>{filteredAssets.map(asset=><tr key={asset.id}><td>{asset.name}</td><AssetAppearanceCells asset={asset}/></tr>)} */}
+                  {/* {!filteredAssets.length && <tr><td colSpan={3}>No registered assets of this type.</td></tr>}</tbody> */}
                 </table>
               </div>
             )}
@@ -3215,6 +3230,10 @@ const handleFlyToLocation = (
                       clearFieldError={clearFieldError}
                       name={name}
                       setName={setName}
+                      icon={icon}
+                      setIcon={setIcon}
+                      color={color}
+                      setColor={setColor}
                       latitude={latitude}
                       setLatitude={setLatitude}
                       longitude={longitude}
@@ -3603,6 +3622,10 @@ const handleFlyToLocation = (
                         editError={editError}
                         editingName={editingName}
                         setEditingName={setEditingName}
+                        editingIcon={editingIcon}
+                        setEditingIcon={setEditingIcon}
+                        editingColor={editingColor}
+                        setEditingColor={setEditingColor}
                         editingLatitude={editingLatitude}
                         setEditingLatitude={setEditingLatitude}
                         editingLongitude={editingLongitude}

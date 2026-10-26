@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <path d="M4 11 V6 a2 2 0 0 1 2-2 H11" fill="none" stroke="{{COLOR}}" stroke-width="2" stroke-linecap="round"/>
+  <path d="M21 4 H26 a2 2 0 0 1 2 2 V11" fill="none" stroke="{{COLOR}}" stroke-width="2" stroke-linecap="round"/>
+  <path d="M28 21 V26 a2 2 0 0 1 -2 2 H21" fill="none" stroke="{{COLOR}}" stroke-width="2" stroke-linecap="round"/>
+  <path d="M11 28 H6 a2 2 0 0 1 -2 -2 V21" fill="none" stroke="{{COLOR}}" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="16" cy="12.5" r="4" fill="{{COLOR}}"/>
+  <path d="M8.5 24 Q8.5 18.5 16 18.5 Q23.5 18.5 23.5 24 Z" fill="{{COLOR}}"/>
+  <line x1="2" y1="16" x2="30" y2="16" stroke="{{COLOR}}" stroke-width="1.4" stroke-linecap="round" opacity="0.6"/>
+</svg>

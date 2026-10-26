@@ -196,10 +196,14 @@ class DecodioConfigRead(DecodioConfigUpdate):
 
 
 class AlertAcknowledgeRequest(BaseModel):
-    user_id: uuid.UUID
+    # Deprecated and ignored: the acknowledging user comes from the
+    # authenticated session. Kept optional so older clients don't break.
+    user_id: uuid.UUID | None = None
 
 class SopLaunchRequest(BaseModel):
-    user_id: uuid.UUID
+    # Accepted for backward compatibility but ignored: the launching user is
+    # always the authenticated session's user.
+    user_id: uuid.UUID | None = None
 
 
 class SopStepCompleteRequest(BaseModel):
@@ -273,6 +277,8 @@ class AssetCreate(BaseModel):
     name: str
     type: str | None = None
     status: str = Field(default='INACTIVE', pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
+    icon: str | None = None
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
     # SIGNAL_ANALYZER specific fields
     signal_source: str | None = None
@@ -312,6 +318,8 @@ class AssetUpdate(BaseModel):
 
     type: str | None = None
     status: str = Field(default='ACTIVE', pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
+    icon: str | None = None
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
     # SIGNAL_ANALYZER specific fields
     signal_source: str | None = None
@@ -332,12 +340,14 @@ class AssetUpdate(BaseModel):
 
 
 class AssetRead(BaseModel):
-    marker_color: str | None = None
-    marker_icon: str | None = None
+    # marker_color: str | None = None
+    # marker_icon: str | None = None
     id: uuid.UUID
     name: str
     type: str | None = None
     status: str
+    icon: str | None = None
+    color: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
