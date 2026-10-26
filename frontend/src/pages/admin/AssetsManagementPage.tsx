@@ -9,7 +9,7 @@ import {
 
 import toast from "react-hot-toast";
 import { GameToast } from "../../components/layout/GameToast";
-
+import { createApu } from "../../api/apuApi";
 import {
   getElectricFenceStatuses,
   getElectricFencePaths,
@@ -54,6 +54,8 @@ import AssetTable from "./AssetsManagement/AssetTable";
 import AddAsset from "./AssetsManagement/AddAsset";
 import EditAsset from "./AssetsManagement/EditAsset";
 import { useAssetsData } from "./AssetsManagement/useAssetsData";
+
+
 
 const FloatingInput = ({
   label,
@@ -153,23 +155,55 @@ export default function AssetsManagementPage() {
   const [name, setName] = useState("");
 
 
-  // APU Configuration fields — ADD form
-  const [apuConnectionMode, setApuConnectionMode] = useState("");
-  const [apuComPort, setApuComPort] = useState("");
-  const [apuBaudRate, setApuBaudRate] = useState("");
-  const [apuComAddress, setApuComAddress] = useState("");
-  const [apuIpAddress, setApuIpAddress] = useState("");
-  const [apuPort, setApuPort] = useState("");
-  const [apuStatus, setApuStatus] = useState("ACTIVE");
 
-  // APU Configuration fields — EDIT form
-  const [editingApuConnectionMode, setEditingApuConnectionMode] = useState("");
-  const [editingApuComPort, setEditingApuComPort] = useState("");
-  const [editingApuBaudRate, setEditingApuBaudRate] = useState("");
-  const [editingApuComAddress, setEditingApuComAddress] = useState("");
-  const [editingApuIpAddress, setEditingApuIpAddress] = useState("");
-  const [editingApuPort, setEditingApuPort] = useState("");
-  const [editingApuStatus, setEditingApuStatus] = useState("ACTIVE");
+ // APU Configuration fields — ADD form
+const [apuConnectionMode, setApuConnectionMode] = useState("");
+const [apuBaudRate, setApuBaudRate] = useState("");
+const [apuComAddress, setApuComAddress] = useState("");
+const [apuIpAddress, setApuIpAddress] = useState("");
+const [apuStatus, setApuStatus] = useState("ACTIVE");
+const [apuConnectionType, setApuConnectionType] =
+  useState<string>("");
+
+const [apuComPort, setApuComPort] =
+  useState<string>("");
+
+const [apuPort, setApuPort] =
+  useState<string>("");
+
+// Asset currently being edited
+const [assetBeingEdited, setAssetBeingEdited] =
+  useState<AssetRecord | null>(null);
+
+// APU Configuration fields — EDIT form
+const [editingApuConnectionMode, setEditingApuConnectionMode] =
+  useState("COM");
+const [editingApuBaudRate, setEditingApuBaudRate] = useState("");
+const [editingApuComAddress, setEditingApuComAddress] = useState("");
+const [editingApuIpAddress, setEditingApuIpAddress] = useState("");
+const [editingApuPort, setEditingApuPort] = useState("");
+const [editingApuStatus, setEditingApuStatus] = useState("ACTIVE");
+const [editingApuConnectionType, setEditingApuConnectionType] =
+  useState("SINGLE");
+// APU initial data passed to EditAsset
+const [apuInitialData, setApuInitialData] = useState<{
+  apuConnectionMode: string;
+  apuBaudRate: string | number;
+  apuComAddress: string | number;
+  apuIpAddress: string;
+  apuPort: string | number;
+  apuStatus: string;
+}>({
+  apuConnectionMode: "COM",
+  apuBaudRate: "",
+  apuComAddress: "",
+  apuIpAddress: "",
+  apuPort: "",
+  apuStatus: "ACTIVE",
+
+  // NEW
+  apuConnectionType: "SINGLE",
+});
 
 
 
@@ -1032,6 +1066,8 @@ const handleFlyToLocation = (
   String(assetType ?? "").trim().toLowerCase() === "apu" ||
   String(assetType ?? "").trim().toLowerCase() === "apu configuration";
 
+
+
 const handleCreateAsset = async () => {
   const errors: Record<string, string> = {};
 
@@ -1127,13 +1163,18 @@ const handleCreateAsset = async () => {
     }
 
     // Circle range is not required for these asset types.
+    const isCurrentAssetApu = 
+      String(assetType ?? "").trim().toUpperCase() === "APU" ||
+      String(assetType ?? "").trim().toUpperCase().includes("APU");
+
     const rangeNotRequired =
       isPidsSelected ||
       isSignalAnalyzerSelected ||
       isElectricFenceSelected ||
       isVehicleSelected ||
       isSandBoxSelected ||
-      isLightSelected;
+      isLightSelected ||
+      isCurrentAssetApu;
 
     if (!rangeNotRequired) {
       requiredNumber(
@@ -1348,32 +1389,112 @@ const handleCreateAsset = async () => {
     // APU — CONNECTION DETAILS ARE OPTIONAL
     // ============================================================
 
-    if (isApuSelected) {
-      if (apuConnectionMode === "SERIAL") {
-        // Baud rate and COM address are optional.
-        if (
-          String(apuBaudRate).trim() !== "" &&
-          ![
-            "1200",
-            "2400",
-            "4800",
-            "9600",
-            "19200",
-            "38400",
-            "57600",
-            "115200",
-          ].includes(String(apuBaudRate))
-        ) {
-          errors.apuBaudRate = "Select a valid baud rate.";
+    if (isCurrentAssetApu) {
+      try {
+        const mode = String(apuConnectionMode).trim().toUpperCase();
+
+        if (!name.trim()) {
+          toast.error("Please enter the APU name.");
+          return;
         }
-      } else if (apuConnectionMode === "TCP") {
-        // IP address and port are optional.
-        validatePort("apuPort", apuPort);
-      } else if (
-        apuConnectionMode !== "" &&
-        apuConnectionMode !== undefined
-      ) {
-        errors.apuConnectionMode = "Select a valid connection mode.";
+
+        if (mode !== "SERIAL" && mode !== "TCP") {
+          toast.error("Please select a valid APU connection mode (COM Port or IP Address).");
+          return;
+        }
+
+        // Include latitude and longitude properly in payload
+        const payload: ApuPayload = {
+          name: name.trim(),
+          status: apuStatus || "ACTIVE",
+          connection_mode: mode as "SERIAL" | "TCP",
+          latitude: latitude !== "" && latitude != null ? Number(latitude) : null,
+          longitude: longitude !== "" && longitude != null ? Number(longitude) : null,
+
+          ...(mode === "SERIAL"
+            ? {
+                baud_rate: apuBaudRate !== "" && apuBaudRate != null ? Number(apuBaudRate) : null,
+                com_address: apuComAddress !== "" && apuComAddress != null ? Number(apuComAddress) : null,
+              }
+            : {
+                ip_address: apuIpAddress.trim() || null,
+                port: apuPort !== "" && apuPort != null ? Number(apuPort) : null,
+              }),
+        };
+
+        if (
+          mode === "SERIAL" &&
+          payload.baud_rate != null &&
+          ![1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].includes(payload.baud_rate)
+        ) {
+          toast.error("Please select a valid baud rate.");
+          return;
+        }
+
+        if (mode === "TCP") {
+          if (!payload.ip_address) {
+            toast.error("Please enter the IP address.");
+            return;
+          }
+
+          if (
+            payload.port == null ||
+            !Number.isInteger(payload.port) ||
+            payload.port < 1 ||
+            payload.port > 65535
+          ) {
+            toast.error("Please enter a valid port between 1 and 65535.");
+            return;
+          }
+        }
+
+        console.log("Creating APU with payload:", payload);
+
+        await createApu(payload);
+
+        toast.custom(
+          (t) => (
+            <GameToast
+              t={t}
+              type="save"
+              title="APU SAVED"
+              message="APU added successfully"
+            />
+          ),
+          { duration: 3500 }
+        );
+
+        clearCreateForm();
+        setFieldErrors({});
+        setIsAddModalOpen(false);
+        await loadAssets();
+
+        return; // Prevent fallback to generic /assets API
+      } catch (error: unknown) {
+        console.error("APU creation failed:", error);
+        let message = "Failed to create APU.";
+
+        if (typeof error === "object" && error !== null) {
+          const apiError = error as {
+            response?: {
+              data?: {
+                detail?: string | { msg?: string }[];
+              } | string;
+            };
+            message?: string;
+          };
+
+          const detail = apiError.response?.data;
+          if (typeof detail === "string") {
+            message = detail;
+          } else if (detail && typeof detail === "object" && typeof detail.detail === "string") {
+            message = detail.detail;
+          }
+        }
+
+        toast.error(message);
+        setError(message);
+        return;
       }
     }
 
@@ -1403,7 +1524,6 @@ const handleCreateAsset = async () => {
     };
 
     const assetSpecificPayload = {
-      // Direction Finder
       dfManufacturer,
       dfNetworkNodeId,
       dfIpv4,
@@ -1417,8 +1537,6 @@ const handleCreateAsset = async () => {
       dfRfMinMhz,
       dfRfMaxMhz,
       dfSecurityClassification,
-
-      // Jammer
       jammerManufacturer,
       jammerModelNumber,
       jammerSerialNumber,
@@ -1430,33 +1548,23 @@ const handleCreateAsset = async () => {
       jammerRfMinMhz,
       jammerRfMaxMhz,
       jammerSecurityClassification,
-
-      // Electric Fence
       electricFenceIpAddress,
       electricFencePort,
       electricFenceFirmware,
-
-      // Signal Analyzer
       signalSource,
       frequency,
       ipAddress,
       port,
       signalAnalyzerStatus,
       operatorId,
-
-      // PIDS
       pidsIpAddress,
       pidsPort,
       pidsUnitId,
       pidsExcelFile,
-
-      // Radar / C2
       c2Status,
       heightM,
       bearingDeg,
       fovDeg,
-
-      // Vehicle
       vehicleNumber,
       vehicleSubType,
       vehicleManufacturer,
@@ -1466,19 +1574,12 @@ const handleCreateAsset = async () => {
       vehicleMaxSpeed,
       vehicleImei,
       vehicleSim,
-
-      // Sandbox
       sandBoxSiteId,
       sandBoxGatewayId,
       sandBoxChannelCount,
-
-      // Light
       lightId,
       lightSandboxId,
-
-      // APU
       apuConnectionMode,
-      apuComPort,
       apuBaudRate,
       apuComAddress,
       apuIpAddress,
@@ -1486,23 +1587,11 @@ const handleCreateAsset = async () => {
       apuStatus,
     };
 
-    console.log("Creating asset:", {
-      assetType,
-      commonFields,
-      assetSpecificPayload,
-    });
-
-    // ============================================================
-    // CREATE ASSET
-    // ============================================================
-
     await executeCreateAsset(
       assetType,
       commonFields,
       assetSpecificPayload
     );
-
-    console.log("Asset created successfully:", assetType);
 
     if (isVehicleSelected) {
       toast.success("Vehicle added successfully.");
@@ -1544,7 +1633,7 @@ const handleCreateAsset = async () => {
   } finally {
     setCreating(false);
   }
-};
+};  
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [editFieldErrors, setEditFieldErrors] = useState<
@@ -1569,183 +1658,431 @@ const handleCreateAsset = async () => {
         clearFieldError(field);
       };
 
-  const startEdit = (asset: AssetRecord) => {
-    const directionFinderProfile = directionFinderProfileByAssetId[asset.id];
-    if (assetType === "SIGNAL_ANALYZER") {
-      setSignalSource((asset as any).signal_source ?? "");
-      setFrequency((asset as any).frequency ?? 0);
-      setIpAddress((asset as any).ip_address ?? "");
-      setPort(
-        (asset as any).port !== undefined && (asset as any).port !== null
-          ? String((asset as any).port)
-          : "",
-      );
-      setSignalAnalyzerStatus(asset.status ?? "ACTIVE");
-      setOperatorId(
-        (asset as any).operator_id !== undefined &&
-          (asset as any).operator_id !== null
-          ? String((asset as any).operator_id)
-          : "",
-      );
+
+
+
+
+
+const startEdit = (asset: AssetRecord) => {
+  const assetData = asset as AssetRecord & Record<string, any>;
+
+  // Read the APU profile if the API includes it.
+  const apuProfile =
+    assetData.apu_profile ??
+    assetData.apuProfile ??
+    assetData.apu ??
+    {};
+
+  // Normalize APU Connection Mode.
+  const normalizeApuConnectionMode = (
+    value: unknown
+  ): string => {
+    const mode = String(value ?? "")
+      .trim()
+      .toUpperCase()
+      .replace(/[_-]+/g, " ")
+      .replace(/\s+/g, " ");
+
+    if (
+      ["COM", "COM PORT", "SERIAL", "SERIAL PORT"].includes(mode)
+    ) {
+      return "SERIAL";
     }
 
-    if (assetType === "APU") {
-      const isTcp = Boolean((asset as any).ip_address || (asset as any).port);
-      setEditingApuConnectionMode(isTcp ? "TCP" : "SERIAL");
-      setEditingApuComPort((asset as any).device_code ?? "");
-      setEditingApuBaudRate((asset as any).signal_source ? String((asset as any).signal_source) : "9600");
-      setEditingApuComAddress(
-        (asset as any).operator_id !== undefined && (asset as any).operator_id !== null && String((asset as any).operator_id) !== ""
-          ? String((asset as any).operator_id)
-          : "32"
-      );
-      setEditingApuIpAddress((asset as any).ip_address ?? "");
-      setEditingApuPort((asset as any).port ? String((asset as any).port) : "");
-      setEditingApuStatus(asset.status ?? "ACTIVE");
+    if (
+      [
+        "IP",
+        "IP ADDRESS",
+        "TCP",
+        "TCP/IP",
+        "TCP IP",
+        "NETWORK",
+        "ETHERNET",
+      ].includes(mode)
+    ) {
+      return "TCP";
     }
 
-    const jammerProfile = jammerProfileByAssetId[asset.id];
-
-    const vehicleProfile = vehicleProfileByAssetId[asset.id];
-
-    const electricFenceProfile = electricFenceProfileByAssetId[asset.id];
-
-    const sandBoxProfile = sandBoxProfileByAssetId[asset.id];
-    const lightProfile = lightProfileByAssetId[asset.id];
-
-
-
-    setEditingAssetId(asset.id);
-    setEditingName(asset.name);
-    setEditingLatitude(String(asset.latitude ?? ""));
-    setEditingLongitude(String(asset.longitude ?? ""));
-    setEditingC2Status(asset.status ?? "ACTIVE");
-    setEditingHeightM(String((asset as any).height_m ?? ""));
-    setEditingRangeM(metersToKmInput((asset as any).range_m));
-    setEditingBearingDeg(String((asset as any).bearing_deg ?? ""));
-    setEditingFovDeg(String((asset as any).fov_deg ?? ""));
-
-    setEditingDfManufacturer(directionFinderProfile?.manufacturer ?? "");
-    setEditingdfNetworkNodeId(directionFinderProfile?.network_node_id ?? "");
-    setEditingdfIpv4(directionFinderProfile?.primary_ipv4 ?? "");
-    setEditingdfPort(String(directionFinderProfile?.port ?? ""));
-    setEditingDfModelNumber(directionFinderProfile?.model_number ?? "");
-    setEditingDfSerialNumber(directionFinderProfile?.serial_number ?? "");
-    setEditingDfPlatformClass(directionFinderProfile?.platform_class ?? "");
-    setEditingDfMobilityClass(directionFinderProfile?.mobility_class ?? "");
-    setEditingDfMissionDomain(directionFinderProfile?.mission_domain ?? "");
-    setEditingDfAntennaArrayType(
-      directionFinderProfile?.antenna_array_type ?? "",
-    );
-
-    setEditingDfRfMinMhz(
-      directionFinderProfile?.rf_min_mhz !== undefined &&
-        directionFinderProfile?.rf_min_mhz !== null
-        ? String(directionFinderProfile.rf_min_mhz)
-        : "",
-    );
-    setEditingDfRfMaxMhz(
-      directionFinderProfile?.rf_max_mhz !== undefined &&
-        directionFinderProfile?.rf_max_mhz !== null
-        ? String(directionFinderProfile.rf_max_mhz)
-        : "",
-    );
-    setEditingDfSecurityClassification(
-      directionFinderProfile?.security_classification ?? "",
-    );
-
-    setEditingJammerManufacturer(jammerProfile?.manufacturer ?? "");
-    setEditingJammerModelNumber(jammerProfile?.model_number ?? "");
-    setEditingJammerSerialNumber(jammerProfile?.serial_number ?? "");
-    setEditingJammerSubtype(jammerProfile?.jammer_subtype ?? "");
-    setEditingJammerMissionDomain(jammerProfile?.mission_domain ?? "");
-    setEditingJammerPlatformType(jammerProfile?.platform_type ?? "");
-    setEditingJammerIpAddress(jammerProfile?.ip_address ?? "");
-    setEditingJammerPort(
-      jammerProfile?.port !== undefined && jammerProfile?.port !== null
-        ? String(jammerProfile.port)
-        : "",
-    );
-    setEditingJammerRfMinMhz(
-      jammerProfile?.rf_coverage_min_mhz !== undefined &&
-        jammerProfile?.rf_coverage_min_mhz !== null
-        ? String(jammerProfile.rf_coverage_min_mhz)
-        : "",
-    );
-    setEditingJammerRfMaxMhz(
-      jammerProfile?.rf_coverage_max_mhz !== undefined &&
-        jammerProfile?.rf_coverage_max_mhz !== null
-        ? String(jammerProfile.rf_coverage_max_mhz)
-        : "",
-    );
-    setEditingJammerSecurityClassification(
-      jammerProfile?.security_classification ?? "",
-    );
-
-    setEditingElectricFenceIpAddress(electricFenceProfile?.ip_address ?? "");
-    setEditingElectricFencePort(
-      electricFenceProfile?.port !== undefined &&
-        electricFenceProfile?.port !== null
-        ? String(electricFenceProfile.port)
-        : "",
-    );
-    // setEditingElectricFenceFirmware(
-    //   electricFenceProfile?.firmware_version ?? "new",
-    // );
-    setEditingElectricFenceFirmware(
-      electricFenceProfile?.firmware_version ?? "",
-    );
-
-    setEditVehicleNumber(vehicleProfile?.vehicle_number ?? "");
-    setEditVehicleSubType(vehicleProfile?.vehicle_sub_type ?? asset.type ?? "VEHICLE_PATROL");
-    setEditVehicleManufacturer(vehicleProfile?.manufacturer ?? "");
-    setEditVehicleModel(vehicleProfile?.model ?? "");
-    setEditVehicleFuelType(vehicleProfile?.fuel_type ?? "");
-    setEditVehicleCrew(
-      vehicleProfile?.crew_capacity !== undefined && vehicleProfile?.crew_capacity !== null
-        ? String(vehicleProfile.crew_capacity)
-        : "",
-    );
-    setEditVehicleMaxSpeed(
-      vehicleProfile?.max_speed !== undefined && vehicleProfile?.max_speed !== null
-        ? String(vehicleProfile.max_speed)
-        : "",
-    );
-    setEditVehicleImei(vehicleProfile?.imei_number ?? "");
-    setEditVehicleSim(vehicleProfile?.sim_number ?? "");
-
-    // setEditingSandBoxIpAddress(sandBoxProfile?.ip_address ?? "");
-    // setEditingSandBoxPort(
-    //   sandBoxProfile?.port !== undefined && sandBoxProfile?.port !== null
-    //     ? String(sandBoxProfile.port)
-    //     : "",
-    // );
-    setEditingSandBoxSiteId(sandBoxProfile?.site_id ?? "");
-    setEditingSandBoxGatewayId(sandBoxProfile?.gateway_id ?? "");
-
-    setEditingSandBoxChannelCount(
-      sandBoxProfile?.channel_count !== undefined && sandBoxProfile?.channel_count !== null
-        ? String(sandBoxProfile.channel_count)
-        : "",
-    );
-    // setEditingLightSandboxId(lightProfile?.sandbox_asset_id ?? "");
-    setEditingLightId(lightProfile?.light_id ?? "");
-    setEditingLightSandboxId(lightProfile?.sandbox_asset_id ?? "");
-
-    setEditingLightSandboxName(lightProfile?.sandbox_name ?? "");
-
-    if (asset.type === "PIDS_NODE") {
-      setEditingPidsIpAddress(asset.ip_address ?? "");
-      setEditingPidsPort(asset.port ? String(asset.port) : "");
-      setEditingPidsUnitId(asset.port ? String(asset.port - 849) : "");
-      setEditingPidsExcelFile(null);
-    }
-
-    setError(null);
-    setSuccess(null);
-    setEditError(null);
-    setEditFieldErrors({});
+    return "";
   };
+
+  // Read saved APU Connection Mode.
+  // Do not use connection_type here because it represents
+  // Single / Dual Access, not SERIAL / TCP.
+  const rawApuMode =
+    assetData.apu_connection_mode ??
+    assetData.apuConnectionMode ??
+    assetData.connection_mode ??
+    assetData.connectionMode ??
+    apuProfile.connection_mode ??
+    apuProfile.connectionMode ??
+    "";
+
+  // Read saved APU connection values.
+  const savedApuBaudRate =
+    assetData.apu_baud_rate ??
+    assetData.apuBaudRate ??
+    apuProfile.baud_rate ??
+    apuProfile.baudRate ??
+    "";
+
+  const savedApuComAddress =
+    assetData.apu_com_address ??
+    assetData.apuComAddress ??
+    apuProfile.com_address ??
+    apuProfile.comAddress ??
+    "";
+
+  const savedApuComPort =
+    assetData.apu_com_port ??
+    assetData.apuComPort ??
+    assetData.apu_com_address ??
+    assetData.apuComAddress ??
+    apuProfile.com_port ??
+    apuProfile.comPort ??
+    "";
+
+  const savedApuIpAddress =
+    assetData.apu_ip_address ??
+    assetData.apuIpAddress ??
+    apuProfile.ip_address ??
+    apuProfile.ipAddress ??
+    "";
+
+  const savedApuPort =
+    assetData.apu_port ??
+    assetData.apuPort ??
+    apuProfile.port ??
+    "";
+
+  const normalizedMode =
+    normalizeApuConnectionMode(rawApuMode);
+
+  // Infer mode only when the saved mode is unavailable.
+  const resolvedApuMode =
+    normalizedMode ||
+    (
+      String(savedApuIpAddress).trim() ||
+      String(savedApuPort).trim()
+        ? "TCP"
+        : String(savedApuBaudRate).trim() ||
+            String(savedApuComAddress).trim() ||
+            String(savedApuComPort).trim()
+          ? "SERIAL"
+          : ""
+    );
+
+  // Read Connection Type separately: SINGLE / DUAL.
+  const rawApuConnectionType = String(
+    assetData.apu_connection_type ??
+      assetData.apuConnectionType ??
+      apuProfile.connection_type ??
+      apuProfile.connectionType ??
+      "SINGLE"
+  )
+    .trim()
+    .toUpperCase();
+
+  const resolvedApuConnectionType =
+    rawApuConnectionType === "DUAL" ? "DUAL" : "SINGLE";
+
+  // APU status.
+  const rawApuStatus = String(
+    assetData.apu_status ??
+      assetData.apuStatus ??
+      apuProfile.status ??
+      asset.status ??
+      "ACTIVE"
+  )
+    .trim()
+    .toUpperCase();
+
+  const normalizedApuStatus =
+    rawApuStatus === "INACTIVE" ? "INACTIVE" : "ACTIVE";
+
+  // ---------------------------------------------
+  // APU ADD FORM STATE
+  // ---------------------------------------------
+  setApuConnectionMode(resolvedApuMode);
+  setApuBaudRate(String(savedApuBaudRate ?? ""));
+  setApuComAddress(String(savedApuComAddress ?? ""));
+  setApuIpAddress(String(savedApuIpAddress ?? ""));
+  setApuPort(String(savedApuPort ?? ""));
+  setApuStatus(normalizedApuStatus);
+
+  // ---------------------------------------------
+  // APU EDIT FORM STATE
+  // ---------------------------------------------
+  setEditingApuConnectionType(resolvedApuConnectionType);
+  setEditingApuConnectionMode(resolvedApuMode);
+  setEditingApuBaudRate(String(savedApuBaudRate ?? ""));
+  setEditingApuComAddress(String(savedApuComAddress ?? ""));
+  setEditingApuIpAddress(String(savedApuIpAddress ?? ""));
+  setEditingApuPort(String(savedApuPort ?? ""));
+  setEditingApuStatus(normalizedApuStatus);
+
+  // ---------------------------------------------
+  // INITIAL VALUES SUPPLIED TO EDIT ASSET
+  // ---------------------------------------------
+  setApuInitialData({
+    apuConnectionType: resolvedApuConnectionType,
+    apuConnectionMode: resolvedApuMode,
+    apuBaudRate: String(savedApuBaudRate ?? ""),
+    apuComAddress: String(savedApuComAddress ?? ""),
+    apuComPort: String(savedApuComPort ?? ""),
+    apuIpAddress: String(savedApuIpAddress ?? ""),
+    apuPort: String(savedApuPort ?? ""),
+    apuStatus: normalizedApuStatus,
+  });
+
+  // Store selected asset.
+  setAssetBeingEdited(asset);
+
+  // ---------------------------------------------
+  // LOAD EXISTING PROFILES
+  // ---------------------------------------------
+  const directionFinderProfile =
+    directionFinderProfileByAssetId[asset.id];
+
+  const jammerProfile = jammerProfileByAssetId[asset.id];
+  const vehicleProfile = vehicleProfileByAssetId[asset.id];
+  const electricFenceProfile =
+    electricFenceProfileByAssetId[asset.id];
+  const sandBoxProfile = sandBoxProfileByAssetId[asset.id];
+  const lightProfile = lightProfileByAssetId[asset.id];
+
+  // ---------------------------------------------
+  // SIGNAL ANALYZER
+  // ---------------------------------------------
+  if (String(asset.type ?? "").toUpperCase() === "SIGNAL_ANALYZER") {
+    setSignalSource(assetData.signal_source ?? "");
+    setFrequency(assetData.frequency ?? 0);
+    setIpAddress(assetData.ip_address ?? "");
+    setPort(
+      assetData.port != null
+        ? String(assetData.port)
+        : ""
+    );
+    setSignalAnalyzerStatus(asset.status ?? "ACTIVE");
+    setOperatorId(
+      assetData.operator_id != null
+        ? String(assetData.operator_id)
+        : ""
+    );
+  }
+
+  // ---------------------------------------------
+  // COMMON ASSET FIELDS
+  // ---------------------------------------------
+  setEditingAssetId(asset.id);
+  setEditingName(asset.name);
+  setEditingLatitude(String(asset.latitude ?? ""));
+  setEditingLongitude(String(asset.longitude ?? ""));
+  setEditingC2Status(asset.status ?? "ACTIVE");
+  setEditingHeightM(String(assetData.height_m ?? ""));
+  setEditingRangeM(metersToKmInput(assetData.range_m));
+  setEditingBearingDeg(String(assetData.bearing_deg ?? ""));
+  setEditingFovDeg(String(assetData.fov_deg ?? ""));
+
+  // ---------------------------------------------
+  // DIRECTION FINDER
+  // ---------------------------------------------
+  setEditingDfManufacturer(
+    directionFinderProfile?.manufacturer ?? ""
+  );
+  setEditingdfNetworkNodeId(
+    directionFinderProfile?.network_node_id ?? ""
+  );
+  setEditingdfIpv4(
+    directionFinderProfile?.primary_ipv4 ?? ""
+  );
+  setEditingdfPort(
+    directionFinderProfile?.port != null
+      ? String(directionFinderProfile.port)
+      : ""
+  );
+  setEditingDfModelNumber(
+    directionFinderProfile?.model_number ?? ""
+  );
+  setEditingDfSerialNumber(
+    directionFinderProfile?.serial_number ?? ""
+  );
+  setEditingDfPlatformClass(
+    directionFinderProfile?.platform_class ?? ""
+  );
+  setEditingDfMobilityClass(
+    directionFinderProfile?.mobility_class ?? ""
+  );
+  setEditingDfMissionDomain(
+    directionFinderProfile?.mission_domain ?? ""
+  );
+  setEditingDfAntennaArrayType(
+    directionFinderProfile?.antenna_array_type ?? ""
+  );
+
+  setEditingDfRfMinMhz(
+    directionFinderProfile?.rf_min_mhz != null
+      ? String(directionFinderProfile.rf_min_mhz)
+      : ""
+  );
+  setEditingDfRfMaxMhz(
+    directionFinderProfile?.rf_max_mhz != null
+      ? String(directionFinderProfile.rf_max_mhz)
+      : ""
+  );
+  setEditingDfSecurityClassification(
+    directionFinderProfile?.security_classification ?? ""
+  );
+
+  // ---------------------------------------------
+  // JAMMER
+  // ---------------------------------------------
+  setEditingJammerManufacturer(
+    jammerProfile?.manufacturer ?? ""
+  );
+  setEditingJammerModelNumber(
+    jammerProfile?.model_number ?? ""
+  );
+  setEditingJammerSerialNumber(
+    jammerProfile?.serial_number ?? ""
+  );
+  setEditingJammerSubtype(
+    jammerProfile?.jammer_subtype ?? ""
+  );
+  setEditingJammerMissionDomain(
+    jammerProfile?.mission_domain ?? ""
+  );
+  setEditingJammerPlatformType(
+    jammerProfile?.platform_type ?? ""
+  );
+  setEditingJammerIpAddress(
+    jammerProfile?.ip_address ?? ""
+  );
+  setEditingJammerPort(
+    jammerProfile?.port != null
+      ? String(jammerProfile.port)
+      : ""
+  );
+  setEditingJammerRfMinMhz(
+    jammerProfile?.rf_coverage_min_mhz != null
+      ? String(jammerProfile.rf_coverage_min_mhz)
+      : ""
+  );
+  setEditingJammerRfMaxMhz(
+    jammerProfile?.rf_coverage_max_mhz != null
+      ? String(jammerProfile.rf_coverage_max_mhz)
+      : ""
+  );
+  setEditingJammerSecurityClassification(
+    jammerProfile?.security_classification ?? ""
+  );
+
+  // ---------------------------------------------
+  // ELECTRIC FENCE
+  // ---------------------------------------------
+  setEditingElectricFenceIpAddress(
+    electricFenceProfile?.ip_address ?? ""
+  );
+  setEditingElectricFencePort(
+    electricFenceProfile?.port != null
+      ? String(electricFenceProfile.port)
+      : ""
+  );
+  setEditingElectricFenceFirmware(
+    electricFenceProfile?.firmware_version ?? ""
+  );
+
+  // ---------------------------------------------
+  // VEHICLE
+  // ---------------------------------------------
+  setEditVehicleNumber(
+    vehicleProfile?.vehicle_number ?? ""
+  );
+  setEditVehicleSubType(
+    vehicleProfile?.vehicle_sub_type ??
+      asset.type ??
+      "VEHICLE_PATROL"
+  );
+  setEditVehicleManufacturer(
+    vehicleProfile?.manufacturer ?? ""
+  );
+  setEditVehicleModel(vehicleProfile?.model ?? "");
+  setEditVehicleFuelType(vehicleProfile?.fuel_type ?? "");
+  setEditVehicleCrew(
+    vehicleProfile?.crew_capacity != null
+      ? String(vehicleProfile.crew_capacity)
+      : ""
+  );
+  setEditVehicleMaxSpeed(
+    vehicleProfile?.max_speed != null
+      ? String(vehicleProfile.max_speed)
+      : ""
+  );
+  setEditVehicleImei(
+    vehicleProfile?.imei_number ?? ""
+  );
+  setEditVehicleSim(
+    vehicleProfile?.sim_number ?? ""
+  );
+
+  // ---------------------------------------------
+  // SAND BOX
+  // ---------------------------------------------
+  setEditingSandBoxSiteId(
+    sandBoxProfile?.site_id ?? ""
+  );
+  setEditingSandBoxGatewayId(
+    sandBoxProfile?.gateway_id ?? ""
+  );
+  setEditingSandBoxChannelCount(
+    sandBoxProfile?.channel_count != null
+      ? String(sandBoxProfile.channel_count)
+      : ""
+  );
+
+  // ---------------------------------------------
+  // LIGHT
+  // ---------------------------------------------
+  setEditingLightId(lightProfile?.light_id ?? "");
+  setEditingLightSandboxId(
+    lightProfile?.sandbox_asset_id ?? ""
+  );
+  setEditingLightSandboxName(
+    lightProfile?.sandbox_name ?? ""
+  );
+
+  // ---------------------------------------------
+  // PIDS NODE
+  // ---------------------------------------------
+  if (String(asset.type ?? "").toUpperCase() === "PIDS_NODE") {
+    setEditingPidsIpAddress(
+      assetData.ip_address ?? ""
+    );
+    setEditingPidsPort(
+      assetData.port != null
+        ? String(assetData.port)
+        : ""
+    );
+    setEditingPidsUnitId(
+      assetData.port != null
+        ? String(assetData.port - 849)
+        : ""
+    );
+    setEditingPidsExcelFile(null);
+  }
+
+  // ---------------------------------------------
+  // RESET ERRORS AND MESSAGES
+  // ---------------------------------------------
+  setError(null);
+  setSuccess(null);
+  setEditError(null);
+  setEditFieldErrors({});
+};
+
+
+
+
 
   const cancelEdit = () => {
     setEditingAssetId(null);
@@ -2246,6 +2583,7 @@ const handleCreateAsset = async () => {
         editingRangeM,
       };
 
+      
       const assetSpecificPayload = {
         // C2/Radar fields
         editingC2Status,
@@ -2316,14 +2654,6 @@ const handleCreateAsset = async () => {
         // Light fields
         editingLightId,
         editingLightSandboxId,
-        // APU fields
-        apuConnectionMode: editingApuConnectionMode,
-        apuComPort: editingApuComPort,
-        apuBaudRate: editingApuBaudRate,
-        apuComAddress: editingApuComAddress,
-        apuIpAddress: editingApuIpAddress,
-        apuPort: editingApuPort,
-        apuStatus: editingApuStatus,
       };
 
       await executeUpdateAsset(assetId, assetType, commonFields, assetSpecificPayload);
@@ -3465,8 +3795,6 @@ const handleCreateAsset = async () => {
 // APU Configuration fields
 apuConnectionMode={apuConnectionMode}
 setApuConnectionMode={setApuConnectionMode}
-apuComPort={apuComPort}
-setApuComPort={setApuComPort}
 apuBaudRate={apuBaudRate}
 setApuBaudRate={setApuBaudRate}
 apuComAddress={apuComAddress}
@@ -3477,6 +3805,8 @@ apuPort={apuPort}
 setApuPort={setApuPort}
 apuStatus={apuStatus}
 setApuStatus={setApuStatus}
+apuConnectionType={apuConnectionType}
+setApuConnectionType={setApuConnectionType}
 
 onCreate={handleCreateAsset}                      
                     />
@@ -3866,20 +4196,83 @@ onCreate={handleCreateAsset}
                         
                         setEditingLightSandboxId={setEditingLightSandboxId}
                         sandBoxOptions={sandBoxOptions}
-                        editingApuConnectionMode={editingApuConnectionMode}
-                        setEditingApuConnectionMode={setEditingApuConnectionMode}
-                        editingApuComPort={editingApuComPort}
-                        setEditingApuComPort={setEditingApuComPort}
-                        editingApuBaudRate={editingApuBaudRate}
-                        setEditingApuBaudRate={setEditingApuBaudRate}
-                        editingApuComAddress={editingApuComAddress}
-                        setEditingApuComAddress={setEditingApuComAddress}
-                        editingApuIpAddress={editingApuIpAddress}
-                        setEditingApuIpAddress={setEditingApuIpAddress}
-                        editingApuPort={editingApuPort}
-                        setEditingApuPort={setEditingApuPort}
-                        editingApuStatus={editingApuStatus}
-                        setEditingApuStatus={setEditingApuStatus}
+
+                        
+
+apuInitialData={{
+  apuConnectionMode: (() => {
+    const rawMode = String(
+      assetBeingEdited?.apuConnectionMode ??
+      assetBeingEdited?.apu_connection_mode ??
+      assetBeingEdited?.connectionMode ??
+      assetBeingEdited?.connection_mode ??
+      assetBeingEdited?.connectionType ??
+      assetBeingEdited?.connection_type ??
+      apuInitialData.apuConnectionMode ??
+      ""
+    )
+      .trim()
+      .toUpperCase()
+      .replace(/[_-]+/g, " ")
+      .replace(/\s+/g, " ");
+
+    if (
+      ["COM", "COM PORT", "SERIAL", "SERIAL PORT"].includes(rawMode)
+    ) {
+      return "SERIAL";
+    }
+
+    if (
+      ["IP", "IP ADDRESS", "TCP", "TCP/IP", "NETWORK", "ETHERNET"].includes(
+        rawMode
+      )
+    ) {
+      return "TCP";
+    }
+
+    return "";
+  })(),
+
+  apuBaudRate:
+    assetBeingEdited?.apuBaudRate ??
+    assetBeingEdited?.apu_baud_rate ??
+    apuInitialData.apuBaudRate ??
+    "",
+
+  apuComAddress:
+    assetBeingEdited?.apuComAddress ??
+    assetBeingEdited?.apu_com_address ??
+    apuInitialData.apuComAddress ??
+    "",
+
+  apuIpAddress: String(
+    assetBeingEdited?.apuIpAddress ??
+    assetBeingEdited?.apu_ip_address ??
+    assetBeingEdited?.ip_address ??
+    apuInitialData.apuIpAddress ??
+    ""
+  ),
+
+  apuPort:
+    assetBeingEdited?.apuPort ??
+    assetBeingEdited?.apu_port ??
+    assetBeingEdited?.port ??
+    apuInitialData.apuPort ??
+    "",
+
+  apuStatus: String(
+    assetBeingEdited?.apuStatus ??
+    assetBeingEdited?.apu_status ??
+    assetBeingEdited?.status ??
+    apuInitialData.apuStatus ??
+    "ACTIVE"
+  ).toUpperCase() === "INACTIVE"
+    ? "INACTIVE"
+    : "ACTIVE",
+}}
+
+
+
                         onSave={handleSaveAsset}
                         onCancel={cancelEdit}
                       />
@@ -4799,3 +5192,5 @@ onCreate={handleCreateAsset}
     </>
   );
 }
+
+

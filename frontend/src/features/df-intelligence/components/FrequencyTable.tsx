@@ -1437,7 +1437,7 @@ import { useDFContext } from "../context/DFContext";
 import { systemColor } from "../utils/triangulation";
 import { useTheme } from "../../../context/ThemeContext";
 import api from "../../../api/axios";
-import { apuApi, apuErrorMessage, type ApuTrackStatus } from "../../../api/apu";
+import { apuApi, apuErrorMessage, type ApuTrackStatus } from "../../../api/apuApi";
 import { Radio, ChevronDown, Filter, Zap } from "lucide-react";
 
 export default function FrequencyTable() {

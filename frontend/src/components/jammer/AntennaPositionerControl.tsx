@@ -984,7 +984,7 @@ import {
   apuApi,
   apuErrorMessage,
   type ApuStatus,
-} from "../../api/apu";
+} from "../../api/apuApi";
 import {
   getAssets,
   type AssetRecord,

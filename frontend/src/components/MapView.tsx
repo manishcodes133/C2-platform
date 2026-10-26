@@ -85,7 +85,7 @@ import {
 import MapOverlaysPanel from "./MapOverlaysPanel";
 import MapFlyTo from "./MapFlyTo";
 import AntennaPositionerControl from "./jammer/AntennaPositionerControl";
-import { apuApi } from "../api/apu";
+import { apuApi } from "../api/apuApi";
 import {
   Save,
   RotateCcw,

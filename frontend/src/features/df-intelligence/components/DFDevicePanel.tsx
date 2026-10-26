@@ -394,7 +394,7 @@
 // }
 import React, { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
-import { apuApi, apuErrorMessage } from "../../../api/apu";
+import { apuApi, apuErrorMessage } from "../../../api/apuApi";
 import {
   getDfForwarderStatus,
   toggleDfForwarder,
