@@ -1100,6 +1100,18 @@ async def process_df_message(data: dict) -> None:
                 })
                 print("[DF KAFKA] No profile found — broadcasting raw fallback for system:", fallback["system_id"])
 
+            try:
+                from app.services.df_tcp_forwarder import df_tcp_forwarder
+                df_tcp_forwarder.forward_reading(result if result else fallback)
+            except Exception as forward_err:
+                print(f"[DF TCP FORWARDER] Forwarding hook error: {forward_err}")
+
+            try:
+                from app.services.apu.df_tracker import df_apu_tracker
+                df_apu_tracker.on_reading(result if result else fallback)
+            except Exception as track_err:
+                print(f"[APU TRACK] Tracking hook error: {track_err}")
+
             if result:
                 update_station(result)
                 triangulation_result = triangulate()

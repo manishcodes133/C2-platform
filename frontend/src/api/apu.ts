@@ -48,7 +48,18 @@ export type ApuStatus = {
 
 export type ApuPort = { device: string; description: string };
 
-type CommandResponse = { ok: boolean; status: ApuStatus };
+export type ApuTrackStatus = {
+  enabled: boolean;
+  target_id: string | null;
+  system_id: string | null;
+  last_doa: number | null;
+  last_command: number | null;
+  last_command_at: number | null;
+  last_error: string | null;
+  moves: number;
+};
+
+type CommandResponse ={ ok: boolean; status: ApuStatus };
 
 const post = async (path: string, body: Record<string, unknown> = {}) =>
   (await api.post<CommandResponse>(`/apu${path}`, body)).data;
@@ -68,6 +79,10 @@ export const apuApi = {
   resetAlarm: () => post("/reset-alarm"),
   compassConnect: (port: string) => post("/compass/connect", { port }),
   compassDisconnect: () => post("/compass/disconnect"),
+  trackStatus: async () => (await api.get<ApuTrackStatus>("/apu/track")).data,
+  trackTarget: async (targetId: string, systemId?: string, doa?: number) =>
+    (await api.post<ApuTrackStatus>("/apu/track", { target_id: targetId, system_id: systemId, doa })).data,
+  trackStop: async () => (await api.post<ApuTrackStatus>("/apu/track/stop")).data,
 };
 
 /** Extract the operator-facing reason from a refused command (HTTP 409) or other error. */

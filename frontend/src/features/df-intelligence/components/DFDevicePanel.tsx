@@ -392,17 +392,19 @@
 //     </div>
 //   );
 // }
-import React from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import toast from "react-hot-toast";
+import { apuApi, apuErrorMessage } from "../../../api/apu";
+import {
+  getDfForwarderStatus,
+  toggleDfForwarder,
+  sendDfForwarderNow,
+  type DFTcpTargetStatus,
+} from "../services/dfForwarderApi";
 import { useDFContext } from "../context/DFContext";
 import { systemColor } from "../utils/triangulation";
 import { useTheme } from "../../../context/ThemeContext";
-
-
-
-import { Maximize, Radio, Zap  } from "lucide-react";
-{/* Add these imports if not already present */}
-import {Play, Pause, Square, X } from "lucide-react";
-import { useState } from "react";
+import { Loader2, Maximize, Radio, Zap } from "lucide-react";
 
 interface Props {
   onToggleFullscreen?: () => void;
@@ -422,6 +424,95 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
   } = useDFContext();
 
   const { theme } = useTheme();
+
+  const [apuLoading, setApuLoading] = useState<Record<string, boolean>>({});
+  const [forwarderLoading, setForwarderLoading] = useState<Record<string, boolean>>({});
+  const [forwarderTargets, setForwarderTargets] = useState<Record<string, DFTcpTargetStatus>>({});
+
+  // Sync active forwarder status from backend
+  const refreshForwarderStatus = useCallback(async () => {
+    try {
+      const data = await getDfForwarderStatus();
+      setForwarderTargets(data.targets || {});
+    } catch {
+      // background poll
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshForwarderStatus();
+    const timer = setInterval(refreshForwarderStatus, 4000);
+    return () => clearInterval(timer);
+  }, [refreshForwarderStatus]);
+
+  // Handle APU Goto angle
+  const handleApuGoto = async (sid: string) => {
+    const latest = allLatestBySystem?.[sid] ?? latestBySystem[sid];
+    if (!latest || latest.doa === undefined || isNaN(latest.doa)) {
+      toast.error(`No valid DOA angle received for ${sid} yet`);
+      return;
+    }
+
+    const angle = Number(latest.doa);
+    setApuLoading((prev) => ({ ...prev, [sid]: true }));
+    try {
+      await apuApi.goto(angle);
+      toast.success(`APU positioning to ${angle.toFixed(0)}° (${sid})`);
+    } catch (err: unknown) {
+      toast.error(`APU: ${apuErrorMessage(err)}`);
+    } finally {
+      setApuLoading((prev) => ({ ...prev, [sid]: false }));
+    }
+  };
+
+  // Handle toggling Jammer TCP Sender
+  const handleJammerToggle = async (sid: string) => {
+    const current = forwarderTargets[sid];
+    const nextEnabled = !Boolean(current?.enabled);
+
+    setForwarderLoading((prev) => ({ ...prev, [sid]: true }));
+    try {
+      const updated = await toggleDfForwarder({
+        system_id: sid,
+        enabled: nextEnabled,
+      });
+
+      setForwarderTargets((prev) => ({
+        ...prev,
+        [sid]: updated,
+      }));
+
+      if (nextEnabled) {
+        toast.success(
+          `Jammer TCP Sender ENABLED for ${sid} → ${updated.host}:${updated.port}`
+        );
+        // Immediately push current reading if available
+        const latest = allLatestBySystem?.[sid] ?? latestBySystem[sid];
+        if (latest) {
+          try {
+            await sendDfForwarderNow({
+              system_id: sid,
+              reading: latest as unknown as Record<string, unknown>,
+            });
+          } catch {
+            // logged on backend
+          }
+        }
+      } else {
+        toast(`Jammer TCP Sender DISABLED for ${sid}`, {
+          icon: "🔌",
+        });
+      }
+    } catch (err: unknown) {
+      toast.error(
+        `Failed to toggle TCP sender: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+    } finally {
+      setForwarderLoading((prev) => ({ ...prev, [sid]: false }));
+    }
+  };
 
   const colors = theme?.colors || {
     background: "#060d1a",
@@ -777,6 +868,11 @@ const handleSimulatorAction = (
     const latest = allLatestBySystem?.[sid] ?? latestBySystem[sid];
     const records = rfData[sid] ?? [];
 
+    const isApuBusy = Boolean(apuLoading[sid]);
+    const isForwarderBusy = Boolean(forwarderLoading[sid]);
+    const fwdTarget = forwarderTargets[sid];
+    const isForwardingActive = Boolean(fwdTarget?.enabled);
+
     return (
       <div
         key={sid}
@@ -823,7 +919,100 @@ const handleSimulatorAction = (
               flexShrink: 0,
             }}
           >
-     
+            {/* APU SIMULATOR ICON */}
+            {/* <button
+              type="button"
+              disabled={isApuBusy}
+              title={
+                latest && !isNaN(latest.doa)
+                  ? `${sid} - APU Simulator: Send ${latest.doa.toFixed(0)}° to APU`
+                  : `${sid} - APU Simulator: No valid DOA angle yet`
+              }
+              aria-label={`${sid} APU Simulator`}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleApuGoto(sid);
+              }}
+              style={{
+                width: 27,
+                height: 27,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: 0,
+                borderRadius: 6,
+                border: isApuBusy
+                  ? "1px solid #fbbf24"
+                  : "1px solid rgba(17,193,202,0.5)",
+                background: isApuBusy
+                  ? "rgba(251,191,36,0.15)"
+                  : "rgba(17,193,202,0.10)",
+                color: isApuBusy ? "#fbbf24" : "#11C1CA",
+                cursor: isApuBusy ? "wait" : "pointer",
+                transition: "all 0.15s ease",
+              }}
+            >
+              {isApuBusy ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Radio size={15} strokeWidth={2} />
+              )}
+            </button> */}
+
+            {/* JAMMER SIMULATOR ICON */}
+            {/* <button
+              type="button"
+              disabled={isForwarderBusy}
+              title={
+                isForwardingActive
+                  ? `${sid} - Jammer TCP Sender ACTIVE (Sending to ${fwdTarget?.host}:${fwdTarget?.port}) — Click to DISABLE`
+                  : `${sid} - Jammer TCP Sender OFF — Click to ENABLE sending DF data to TCP`
+              }
+              aria-label={`${sid} Jammer Simulator`}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleJammerToggle(sid);
+              }}
+              style={{
+                width: 27,
+                height: 27,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: 0,
+                borderRadius: 6,
+                border: isForwardingActive
+                  ? "1px solid #10b981"
+                  : isForwarderBusy
+                    ? "1px solid #fbbf24"
+                    : "1px solid rgba(17,193,202,0.5)",
+                background: isForwardingActive
+                  ? "rgba(16,185,129,0.22)"
+                  : isForwarderBusy
+                    ? "rgba(251,191,36,0.15)"
+                    : "rgba(17,193,202,0.10)",
+                color: isForwardingActive
+                  ? "#34d399"
+                  : isForwarderBusy
+                    ? "#fbbf24"
+                    : "#11C1CA",
+                boxShadow: isForwardingActive
+                  ? "0 0 8px rgba(16,185,129,0.5)"
+                  : "none",
+                cursor: isForwarderBusy ? "wait" : "pointer",
+                transition: "all 0.15s ease",
+              }}
+            >
+              {isForwarderBusy ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Zap
+                  size={15}
+                  strokeWidth={2}
+                  fill={isForwardingActive ? "#34d399" : "none"}
+                />
+              )}
+            </button> */}
 
             <span
               style={{
@@ -846,6 +1035,36 @@ const handleSimulatorAction = (
             DOA: {isNaN(latest.doa)
               ? "—"
               : `${latest.doa.toFixed(0)}°`}
+            {isForwardingActive && (
+              <div
+                style={{
+                  marginTop: 4,
+                  fontSize: 10,
+                  fontWeight: 600,
+                  color: "#34d399",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 4,
+                }}
+              >
+                <span
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: "50%",
+                    backgroundColor: "#34d399",
+                    boxShadow: "0 0 6px #34d399",
+                    display: "inline-block",
+                  }}
+                />
+                TCP SENDER ACTIVE
+                {typeof fwdTarget?.packets_sent === "number" && (
+                  <span style={{ color: C.muted, fontWeight: 400 }}>
+                    ({fwdTarget.packets_sent} pkts)
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

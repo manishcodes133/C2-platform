@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from app.deps import require_permission
 from app.services.apu import APURefusal, get_apu_manager, list_serial_ports
+from app.services.apu.df_tracker import df_apu_tracker
 
 router = APIRouter(prefix="/apu", tags=["apu"])
 
@@ -35,6 +36,7 @@ class HomeRequest(BaseModel):
 class GotoRequest(BaseModel):
     angle: float
     dps: float | None = Field(default=None, gt=0)
+    # target_id = str
 
 
 class MoveByRequest(BaseModel):
@@ -45,6 +47,12 @@ class MoveByRequest(BaseModel):
 class JogRequest(BaseModel):
     direction: Literal["+", "-"]
     dps: float | None = Field(default=None, gt=0)
+
+
+class TrackRequest(BaseModel):
+    target_id: str
+    system_id: str | None = None
+    doa: float | None = None
 
 
 class CompassConnectRequest(BaseModel):
@@ -130,6 +138,22 @@ async def brake_release(_: dict = _write):
 @router.post("/reset-alarm")
 async def reset_alarm(_: dict = _write):
     return await _run(lambda c: c.reset_alarm())
+
+
+@router.get("/track")
+async def track_status(_: dict = _read):
+    return df_apu_tracker.status()
+
+
+@router.post("/track")
+async def track_start(body: TrackRequest, _: dict = _write):
+    """Follow the live DOA of one DF target with the APU."""
+    return await asyncio.to_thread(df_apu_tracker.start, body.target_id, body.system_id, body.doa)
+
+
+@router.post("/track/stop")
+async def track_stop(_: dict = _write):
+    return df_apu_tracker.stop()
 
 
 @router.post("/compass/connect")

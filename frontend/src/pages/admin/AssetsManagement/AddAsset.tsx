@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import { type AssetTypeOption } from "../assetsManagementUtils";
+import { ComPortSelector } from "./ComPortSelector";
 
 const FloatingInput = ({
   label,
@@ -987,15 +988,14 @@ export default function AddAsset({
     {/* Serial fields — Optional */}
     {apuConnectionMode === "SERIAL" && (
       <>
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <FloatingInput
-            label="COM Port (e.g. COM1, COM4)"
-            value={apuComPort}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-              setApuComPort(e.target.value)
-            }
-          />
-        </div>
+        <ComPortSelector
+          value={apuComPort}
+          onChange={(val) => {
+            setApuComPort(val);
+            clearFieldError("apuComPort");
+          }}
+          onClearError={() => clearFieldError("apuComPort")}
+        />
 
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <label style={{ fontSize: 12, color: theme.colors.textSecondary }}>
@@ -1022,7 +1022,7 @@ export default function AddAsset({
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <FloatingInput
             type="number"
-            label="COM Address / Slave ID (Optional)"
+            label="COM Address / Slave ID (APU default: 32)"
             value={apuComAddress}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
               setApuComAddress(e.target.value)

@@ -2,6 +2,7 @@ import React, { useState, createContext, useContext } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import { type AssetTypeOption } from "../assetsManagementUtils";
 import { Edit } from "lucide-react";
+import { ComPortSelector } from "./ComPortSelector";
 
 const FloatingInput = ({
   label,
@@ -1419,13 +1420,13 @@ export default function EditAsset({
                   {editingApuConnectionMode === "SERIAL" && (
                     <>
                       <EditField field="editingApuComPort">
-                        <FloatingInput
-                          label="COM Port (e.g. COM1, COM4)"
+                        <ComPortSelector
                           value={editingApuComPort}
-                          onChange={(e: any) => {
-                            setEditingApuComPort(e.target.value);
+                          onChange={(val) => {
+                            setEditingApuComPort(val);
                             clearEditFieldError("editingApuComPort");
                           }}
+                          onClearError={() => clearEditFieldError("editingApuComPort")}
                         />
                       </EditField>
 
@@ -1456,7 +1457,7 @@ export default function EditAsset({
                       <EditField field="editingApuComAddress">
                         <FloatingInput
                           type="number"
-                          label="COM Address / Slave ID"
+                          label="COM Address / Slave ID (APU default: 32)"
                           value={editingApuComAddress}
                           onChange={(e: any) => {
                             setEditingApuComAddress(e.target.value);

@@ -7,6 +7,7 @@ Raw DF Measurements history.
 
 from __future__ import annotations
 
+from dataclasses import Field
 from datetime import datetime, timezone
 import math
 from typing import Any
@@ -2225,6 +2226,8 @@ async def get_event_target_summary_endpoint(
 
 
 from app.integrations.tcp_listener.client_manager import df_tcp_client_manager
+from app.services.df_tcp_forwarder import df_tcp_forwarder
+from pydantic import BaseModel
 
 
 @router.get(
@@ -2239,6 +2242,69 @@ async def get_df_tcp_devices_endpoint(
     Returns connected state, packet counters, last packet timestamp, and any connection errors.
     """
     return df_tcp_client_manager.get_device_status()
+
+
+class DFTcpForwarderToggleRequest(BaseModel):
+    system_id: str
+    enabled: bool
+    target_host: str | None = None
+    target_port: int | None = None
+    target_id: str = Field(
+        ...,
+        description="Only forward readings matching this target ID",
+    )
+
+
+class DFTcpForwarderSendNowRequest(BaseModel):
+    system_id: str
+    reading: dict[str, Any]
+    target_host: str | None = None
+    target_port: int | None = None
+
+
+@router.get(
+    "/tcp-forwarder/status",
+    summary="Get active status of DF TCP forwarder for all systems",
+)
+async def get_df_tcp_forwarder_status(
+    _claims: dict[str, Any] = Depends(df_read_perm),
+):
+    return df_tcp_forwarder.get_status()
+
+
+@router.post(
+    "/tcp-forwarder/toggle",
+    summary="Enable or disable forwarding DF readings for a given system to a TCP target",
+)
+async def toggle_df_tcp_forwarder(
+    payload: DFTcpForwarderToggleRequest,
+    _claims: dict[str, Any] = Depends(df_write_perm),
+):
+    return df_tcp_forwarder.set_forwarding(
+        system_id=payload.system_id,
+        enabled=payload.enabled,
+        host=payload.target_host,
+        port=payload.target_port,
+        target_id=payload.target_id,
+    )
+
+
+@router.post(
+    "/tcp-forwarder/send-now",
+    summary="Immediately forward a single DF reading to a TCP target",
+)
+async def send_now_df_tcp_forwarder(
+    payload: DFTcpForwarderSendNowRequest,
+    _claims: dict[str, Any] = Depends(df_write_perm),
+):
+    success = await df_tcp_forwarder.send_immediate(
+        system_id=payload.system_id,
+        reading=payload.reading,
+        host=payload.target_host,
+        port=payload.target_port,
+    )
+    return {"ok": success, "system_id": payload.system_id}
+
 
 
 
