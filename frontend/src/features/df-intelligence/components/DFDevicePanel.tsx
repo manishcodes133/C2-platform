@@ -400,6 +400,9 @@ import { useTheme } from "../../../context/ThemeContext";
 
 
 import { Maximize, Radio, Zap  } from "lucide-react";
+{/* Add these imports if not already present */}
+import {Play, Pause, Square, X } from "lucide-react";
+import { useState } from "react";
 
 interface Props {
   onToggleFullscreen?: () => void;
@@ -457,6 +460,27 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
     selectedSystems.length > 0
       ? systemIds.filter((sid) => selectedSystems.includes(sid))
       : systemIds;
+
+
+
+// Inside your component:
+const [simulatorMenu, setSimulatorMenu] = useState<{
+  sid: string;
+  type: "APU" | "JAMMER";
+} | null>(null);
+
+const handleSimulatorAction = (
+  action: "START" | "PAUSE" | "STOP",
+  type: "APU" | "JAMMER",
+  sid: string
+) => {
+  // Connect these actions to the appropriate simulator API.
+  console.log(`${action} ${type} simulator for ${sid}`);
+
+  // Navigate to the operator page.
+  window.location.href = "/operator/jammer";
+};
+
 
   return (
     <div
@@ -799,55 +823,7 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
               flexShrink: 0,
             }}
           >
-            {/* APU SIMULATOR ICON */}
-            <button
-              type="button"
-              title={`${sid} - APU Simulator`}
-              aria-label={`${sid} APU Simulator`}
-              onClick={(e) => {
-                e.stopPropagation();
-              }}
-              style={{
-                width: 27,
-                height: 27,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                padding: 0,
-                borderRadius: 6,
-                border: "1px solid rgba(17,193,202,0.5)",
-                background: "rgba(17,193,202,0.10)",
-                color: "#11C1CA",
-                cursor: "pointer",
-              }}
-            >
-              <Radio size={15} strokeWidth={2} />
-            </button>
-
-            {/* JAMMER SIMULATOR ICON */}
-            <button
-              type="button"
-              title={`${sid} - Jammer Simulator`}
-              aria-label={`${sid} Jammer Simulator`}
-              onClick={(e) => {
-                e.stopPropagation();
-              }}
-              style={{
-                width: 27,
-                height: 27,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                padding: 0,
-                borderRadius: 6,
-                border: "1px solid rgba(17,193,202,0.5)",
-                background: "rgba(17,193,202,0.10)",
-                color: "#11C1CA",
-                cursor: "pointer",
-              }}
-            >
-              <Zap size={15} strokeWidth={2} />
-            </button>
+     
 
             <span
               style={{
@@ -875,12 +851,8 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
       </div>
     );
   })}
+  
 </div>
-
-
-   
-
-
-    </div>
+</div>
   );
 }
