@@ -128,19 +128,9 @@ async def initialize_runtime_services(app: FastAPI) -> None:
         app.state.decodio_service = None
 
     # ── Start TCP listeners for DF profiles ───────────────────────────────────
-    app.state.tcp_listener_services = []
-    for port in set(ports):
-        service = TcpListenerService(
-            enabled=settings.TCP_LISTENER_ENABLED,
-            host=settings.TCP_LISTENER_HOST,
-            port=port,
-            idle_timeout_seconds=settings.TCP_LISTENER_IDLE_TIMEOUT_SECONDS,
-            max_line_bytes=settings.TCP_LISTENER_MAX_LINE_BYTES,
-        )
-        app.state.tcp_listener_services.append(service)
-
-    for service in app.state.tcp_listener_services:
-        await register(f'direction_finder:{service.port}', ('direction_finder', 'tcp_listener'), service.start, service.stop)
+    # Listeners + outbound streams are synced to the DF profiles at runtime.
+    from app.integrations.tcp_listener.df_connection_manager import df_connection_manager
+    await register('direction_finder', ('direction_finder', 'tcp_listener'), df_connection_manager.start, df_connection_manager.stop)
 
     # Start PIDS multi-TCP runtimes
     try:
@@ -151,8 +141,8 @@ async def initialize_runtime_services(app: FastAPI) -> None:
 
 async def shutdown_runtime_services(app: FastAPI) -> None:
     await _stop_state_service(app, "decodio_service")
-    for service in getattr(app.state, "tcp_listener_services", []):
-        await service.stop()
+    from app.integrations.tcp_listener.df_connection_manager import df_connection_manager
+    await df_connection_manager.stop()
     await _stop_state_service(app, "crfs_ingest_service")
     await _stop_state_service(app, "sms_stream_worker_service")
     await stop_pids_runtime()

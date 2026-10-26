@@ -9,7 +9,6 @@ import {
   Tag,
   Server,
   Radio,
-  Cpu,
   Camera,
   List,
   Map,
@@ -25,6 +24,7 @@ import {
 
 import { useTheme } from "../../../context/ThemeContext";
 import { IntelliAlertMap } from "./IntelliAlertMap";
+import { IntelliAssetMap } from "./IntelliAssetMap";
 import { IntelliAlertGraph } from "./IntelliAlertGraph";
 
 export interface Message {
@@ -349,7 +349,13 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message }) => {
                 </span>
               </div>
 
-              {assets.map((item, idx) => {
+              {message.is_map_only ? (
+                <IntelliAssetMap
+                  assets={assets}
+                  totalInDb={totalAssets}
+                />
+              ) : (
+                assets.map((item, idx) => {
                 const normalizedStatus = (
                   item.status || ""
                 ).toUpperCase();
@@ -431,7 +437,11 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message }) => {
                               : "1px solid rgba(239, 68, 68, 0.3)",
                         }}
                       >
-                        {item.status || "UNKNOWN"}
+                        {isActive
+                          ? "ONLINE"
+                          : isDegraded
+                            ? "DEGRADED"
+                            : "OFFLINE"}
                       </span>
                     </div>
 
@@ -468,46 +478,6 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message }) => {
                         </span>
                       </span>
 
-                      {item.id && (
-                        <span
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 4,
-                          }}
-                        >
-                          <Cpu size={11} />
-
-                          <span>
-                            ID:{" "}
-                            <strong
-                              style={{
-                                color: isDark
-                                  ? "#cbd5e1"
-                                  : "#1e293b",
-                              }}
-                            >
-                              {item.id.slice(0, 8)}...
-                            </strong>
-                          </span>
-                        </span>
-                      )}
-
-                      {item.ip_address && (
-                        <span>
-                          IP:{" "}
-                          <strong
-                            style={{
-                              color: isDark
-                                ? "#cbd5e1"
-                                : "#1e293b",
-                            }}
-                          >
-                            {item.ip_address}
-                          </strong>
-                        </span>
-                      )}
-
                       {item.frequency && (
                         <span>
                           Freq:{" "}
@@ -537,25 +507,11 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message }) => {
                           </strong>
                         </span>
                       )}
-
-                      {item.device_code && (
-                        <span>
-                          Code:{" "}
-                          <strong
-                            style={{
-                              color: isDark
-                                ? "#cbd5e1"
-                                : "#1e293b",
-                            }}
-                          >
-                            {item.device_code}
-                          </strong>
-                        </span>
-                      )}
                     </div>
                   </div>
                 );
-              })}
+                })
+              )}
             </div>
           )}
 
@@ -836,21 +792,6 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message }) => {
                                 "MEDIUM"}
                             </span>
                           </div>
-
-                          {/* Description */}
-                          {item.description && (
-                            <div
-                              style={{
-                                fontSize: 11,
-                                color: isDark
-                                  ? "#94a3b8"
-                                  : "#334155",
-                                opacity: 0.9,
-                              }}
-                            >
-                              {item.description}
-                            </div>
-                          )}
 
                           {/* Alert metadata */}
                           <div

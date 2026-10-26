@@ -22,6 +22,9 @@ from app.services.df_resolver import df_resolver
 
 
 KAFKA_BOOTSTRAP = "localhost:29092"
+
+# Extra packet fields passed through to the DF table untouched
+_EXTRA_KEYS = ("category", "country", "profile_id", "source", "sequence", "schema_version")
 TOPIC = "tcp_events"
 
 
@@ -181,7 +184,11 @@ def save_to_db(data: dict):
             "duration": data.get("duration"),
             "doa_avg": data.get("doa_avg"),
             "doa_std": data.get("doa_std"),
-            "peak": data.get("peak")
+            "peak": data.get("peak"),
+            "target_id": data.get("target_id"),
+            "modulation": data.get("modulation"),
+            "target_type": data.get("target_type"),
+            **{k: data.get(k) for k in _EXTRA_KEYS},
         }
 
     except Exception as e:
@@ -213,13 +220,29 @@ async def kafka_listener():
         return
 
     print("[KAFKA] Consumer started...")
-    loop = asyncio.get_running_loop()
 
     try:
         async for msg in consumer:
             data = msg.value
             print("[KAFKA] Data:", data)
+            await process_df_message(data)
 
+    except Exception as e:
+        print(f"[KAFKA] Consumer error: {e}")
+    finally:
+        try:
+            await consumer.stop()
+        except Exception:
+            pass
+        print("[KAFKA] Consumer stopped")
+
+
+async def process_df_message(data: dict) -> None:
+    """Persist a DF reading and push it to the operator UI. Used by the Kafka consumer and,
+    when Kafka is unavailable, directly by the TCP listener."""
+    loop = asyncio.get_running_loop()
+    try:
+        if True:
             result = await loop.run_in_executor(None, save_to_db, data)
 
             if result:
@@ -247,6 +270,10 @@ async def kafka_listener():
                     "doa_avg": data.get("doa_avg"),
                     "doa_std": data.get("doa_std"),
                     "peak": data.get("peak"),
+                    "target_id": data.get("target_id"),
+                    "modulation": data.get("modulation"),
+                    "target_type": data.get("target_type"),
+                    **{k: data.get(k) for k in _EXTRA_KEYS},
                 }
                 await manager.broadcast({
                     "type": "df_reading",
@@ -268,13 +295,7 @@ async def kafka_listener():
                     create_triangulation_alert(triangulation_result)
 
     except Exception as e:
-        print(f"[KAFKA] Consumer error: {e}")
-    finally:
-        try:
-            await consumer.stop()
-        except Exception:
-            pass
-        print("[KAFKA] Consumer stopped")
+        print(f"[DF] Failed to process reading: {e}")
 
 
 

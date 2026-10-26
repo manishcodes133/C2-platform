@@ -7,8 +7,9 @@ from typing import Dict, Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.features.intelli_search.schemas import ChatRequest, ChatResponse, SourceInfo, AlertDetail, AssetDetail, GraphData, GraphDataItem
+from app.features.intelli_search.schemas import ChatRequest, ChatResponse, SourceInfo, AlertDetail, AssetDetail
 from app.features.intelli_search.context_builder import ContextBuilder
+from app.features.intelli_search.chart_builder import resolve_chart_type, resolve_chart_type_strict, build_graph_data
 from app.features.intelli_search.ollama_client import OllamaClient
 
 logger = logging.getLogger(__name__)
@@ -186,6 +187,8 @@ class IntelliSearchService:
                 fov_deg=a.get("fov_deg"),
                 location=str(a.get("location")) if a.get("location") else None,
                 created_at=a.get("created_at"),
+                latitude=a.get("latitude"),
+                longitude=a.get("longitude"),
             )
             for a in raw_asset_display
         ]
@@ -264,44 +267,38 @@ class IntelliSearchService:
         graph_keywords = [
             "graph", "graphs", "chart", "charts", "trend", "trends", "analytics",
             "visualize", "visualisation", "visualization", "show as graph",
-            "as a graph", "on a graph", "show alert trend"
+            "as a graph", "on a graph", "show alert trend", "diagram", "plot",
         ]
-        is_graph_only = any(kw in q_lower for kw in graph_keywords)
+        # A distinctive chart-type phrase ("sankey", "treemap", "word cloud", ...)
+        # is itself a strong enough graph-intent signal even without the word
+        # "graph"/"chart" showing up too — resolve_chart_type_strict() only
+        # matches phrases that couldn't plausibly appear in an unrelated
+        # alert/asset query, so it's safe to use for intent detection.
+        is_graph_only = any(kw in q_lower for kw in graph_keywords) or resolve_chart_type_strict(q_lower) is not None
         graph_data = None
 
-        if is_graph_only:
-            severity_breakdown = alerts_summary.get("severity_breakdown", {})
-            status_breakdown = alerts_summary.get("status_breakdown", {})
-            top_cameras_list = alerts_summary.get("top_cameras_by_alerts", [])
-            time_series_buckets = alerts_summary.get("time_series_buckets", [])
+        # The chart's VISUAL shape ("donut graph", "sankey diagram", "box
+        # plot", ...) is independent of which DATA dimension it plots
+        # (severity/status/camera/time) — resolve_chart_type() matches
+        # against ~77 canonical chart types; build_graph_data() picks the
+        # dimension and shapes the payload (data/series/points/nodes-links/
+        # hierarchy) to fit whichever render family that chart_type belongs to.
+        resolved_chart_type = resolve_chart_type(q_lower) if is_graph_only else None
 
-            if "severity" in q_lower:
-                g_items = [
-                    GraphDataItem(
-                        label=k,
-                        count=v,
-                        color="#ff4d4f" if k.upper() == "CRITICAL" else ("#fa8c16" if k.upper() == "HIGH" else ("#11c1ca" if k.upper() == "MEDIUM" else "#10b981"))
-                    )
-                    for k, v in severity_breakdown.items()
-                ]
-                graph_data = GraphData(graph_type="severity", title="Alerts by Severity", total=total_alerts, data=g_items)
-            elif "status" in q_lower:
-                g_items = [GraphDataItem(label=k, count=v) for k, v in status_breakdown.items()]
-                graph_data = GraphData(graph_type="status", title="Alerts by Status", total=total_alerts, data=g_items)
-            elif any(w in q_lower for w in ["camera", "cameras", "intersection", "intersections", "source"]):
-                g_items = [GraphDataItem(label=item.get("camera_name", "Unknown"), count=item.get("alert_count", 0)) for item in top_cameras_list]
-                graph_data = GraphData(graph_type="camera", title="Alerts by Camera / Source", total=total_alerts, data=g_items)
-            else:
-                if time_series_buckets:
-                    g_items = [GraphDataItem(label=item["label"], count=item["count"]) for item in time_series_buckets]
-                else:
-                    hour_counts = {}
-                    for a in raw_alert_samples:
-                        t_str = a.get("created_at", "")
-                        h = t_str[11:13] + ":00" if len(t_str) >= 13 else "N/A"
-                        hour_counts[h] = hour_counts.get(h, 0) + 1
-                    g_items = [GraphDataItem(label=k, count=v) for k, v in sorted(hour_counts.items())]
-                graph_data = GraphData(graph_type="time", title="Alerts Over Time", total=total_alerts, data=g_items)
+        if is_graph_only:
+            graph_data = build_graph_data(
+                chart_type=resolved_chart_type,
+                q_lower=q_lower,
+                alerts_summary=alerts_summary,
+                raw_alert_samples=raw_alert_samples,
+                total_alerts=total_alerts,
+            )
+
+        # Geospatial chart requests ("geographic heatmap", "choropleth map",
+        # "tile map") have nothing meaningful to draw as a cartesian/radial
+        # chart — they route through the existing Leaflet alert map instead,
+        # reusing real alert lat/lon rather than inventing a new renderer.
+        is_map_only = is_map_only or (resolved_chart_type in ("geographic_heatmap", "choropleth_map", "tile_map"))
 
         # Whenever there's real matching data to report (or the question explicitly
         # asks for a count), the answer is generated deterministically from the

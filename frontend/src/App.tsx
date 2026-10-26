@@ -37,6 +37,9 @@ const JammerControlPage = lazy(() => import("./pages/JammerControlPage"));
 const GeospatialSourcesPage = lazy(() => import("./pages/admin/GeospatialSourcesPage"));
 const GeofenceManagementPage = lazy(() => import("./pages/admin/GeofenceManagementPage"));
 const AlertManagementPage = lazy(() => import("./pages/admin/AlertManagementPage"));
+const RulesListPage = lazy(() => import("./pages/admin/RulesListPage"));
+const RuleBuilderPage = lazy(() => import("./pages/admin/RuleBuilderPage"));
+const AuditLogsPage = lazy(() => import("./pages/admin/AuditLogsPage"));
 const ElectricFencePage = lazy(() => import("./pages/operator/ElectricFencePage"));
 const TelecomIntelligencePage = lazy(() => import("./pages/TelecomIntelligencePage"));
 const DFIntelligencePage = lazy(() => import("./pages/operator/DFIntelligencePage"));
@@ -117,6 +120,7 @@ function GlobalAlertSocketListener() {
   const { canFeature } = useLicense();
   return canFeature("alerts") ? <ActiveAlertSocketListener /> : null;
 }
+import MapPopupHost from "./features/mapPopup/components/MapPopupHost";
 
 // ─── App ─────────────────────────────────────────────────────────────────────
 
@@ -126,6 +130,7 @@ export default function App() {
       <LicenseProvider>
       <BrowserRouter>
         <GlobalAlertSocketListener />
+        <MapPopupHost />
           {/* Toast notifications — available on every route */}
       <Toaster
   position="top-right"
@@ -220,6 +225,38 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredRoles={["ADMIN"]}>
                     <AlertManagementPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/rules"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <RulesListPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/audit-logs"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <AuditLogsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/rule-builder"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <RuleBuilderPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/rule-builder/:ruleId"
+                element={
+                  <ProtectedRoute requiredRoles={["ADMIN"]}>
+                    <RuleBuilderPage />
                   </ProtectedRoute>
                 }
               />

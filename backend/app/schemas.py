@@ -196,10 +196,14 @@ class DecodioConfigRead(DecodioConfigUpdate):
 
 
 class AlertAcknowledgeRequest(BaseModel):
-    user_id: uuid.UUID
+    # Deprecated and ignored: the acknowledging user comes from the
+    # authenticated session. Kept optional so older clients don't break.
+    user_id: uuid.UUID | None = None
 
 class SopLaunchRequest(BaseModel):
-    user_id: uuid.UUID
+    # Accepted for backward compatibility but ignored: the launching user is
+    # always the authenticated session's user.
+    user_id: uuid.UUID | None = None
 
 
 class SopStepCompleteRequest(BaseModel):

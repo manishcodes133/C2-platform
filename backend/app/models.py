@@ -72,7 +72,12 @@ class User(Base):
     role = relationship("Role", back_populates="users")
     password_reset_tokens = relationship("PasswordResetToken", back_populates="user")
     acknowledged_alerts = relationship("Alert", back_populates="acknowledger")
-    audit_logs = relationship("AuditLog", back_populates="user")
+    audit_logs = relationship(
+        "AuditLog",
+        primaryjoin="User.id == foreign(AuditLog.user_id)",
+        back_populates="user",
+        viewonly=True,
+    )
 
     imei_number = Column(String(30), unique=True, nullable=True)
     ip_address = Column(String(45), nullable=True)
@@ -939,16 +944,52 @@ class EOBEntry(Base):
 
 
 class AuditLog(Base):
+    """Append-only audit trail ("who did what, when, from where").
+
+    The first six columns are the original table (legacy writers in
+    sms_router / geospatial_service / role_service still use them via
+    ``entity`` / ``entity_id``). The rest were added by the
+    ``audit_logs_extend`` migration. ``user_id`` deliberately has no foreign
+    key: audit rows must outlive a deleted user.
+
+    Nothing in the app updates or deletes rows (see ``app.audit.models_guard``);
+    the retention prune in ``app.audit.writer`` is the single exception.
+    """
+
     __tablename__ = "audit_logs"
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"))
+    user_id = Column(UUID(as_uuid=True))
     action = Column(String)
     entity = Column(String)
     entity_id = Column(UUID(as_uuid=True))
     details = Column(JSONB, default=dict)
     timestamp = Column(TIMESTAMP(timezone=True), server_default=func.now())
 
-    user = relationship("User", back_populates="audit_logs")
+    username = Column(String(255), nullable=True)
+    role = Column(String(64), nullable=True)
+    actor_type = Column(String(16), nullable=False, server_default="user")
+    resource_type = Column(String(64), nullable=True)
+    resource_id = Column(String(128), nullable=True)
+    http_method = Column(String(10), nullable=True)
+    path = Column(String(512), nullable=True)
+    status_code = Column(Integer, nullable=True)
+    success = Column(Boolean, nullable=False, server_default="true")
+    ip_address = Column(String(64), nullable=True)
+    user_agent = Column(String(512), nullable=True)
+    request_id = Column(String(64), nullable=True)
+
+    user = relationship(
+        "User",
+        primaryjoin="User.id == foreign(AuditLog.user_id)",
+        back_populates="audit_logs",
+        viewonly=True,
+    )
+
+    __table_args__ = (
+        Index("ix_audit_logs_timestamp", "timestamp"),
+        Index("ix_audit_logs_user_id_timestamp", "user_id", "timestamp"),
+        Index("ix_audit_logs_action_timestamp", "action", "timestamp"),
+    )
 
 
 class RFDataModel(Base):

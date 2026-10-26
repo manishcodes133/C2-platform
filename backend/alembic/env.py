@@ -47,6 +47,7 @@ import app.modules.pids.models                    # noqa: E402, F401  — PIDS m
 
 import app.modules.access_control.models          # noqa: E402, F401  — Access Control module
 import app.modules.flood_light.models             # noqa: E402, F401  — Flood Light module
+import app.modules.rule_engine.models             # noqa: E402, F401  — Rule Engine module
 
 # ── Alembic config ─────────────────────────────────────────────────────────────
 config = context.config

@@ -27,6 +27,12 @@ def _normalize_integrity_error(error: IntegrityError) -> ValueError:
     return ValueError("Direction finder profile violates database constraints")
 
 
+def _resync_df_connections() -> None:
+    """Open/close DF TCP listeners and outbound streams for the new IP/port without a restart."""
+    from app.integrations.tcp_listener.df_connection_manager import df_connection_manager
+    df_connection_manager.request_reconcile()
+
+
 async def create_direction_finder_profile(data, db: AsyncSession):
     asset = await db.get(Asset, data.asset_id)
     if asset is None:
@@ -50,6 +56,7 @@ async def create_direction_finder_profile(data, db: AsyncSession):
     await db.refresh(profile)
     from app.services.df_resolver import df_resolver
     df_resolver.invalidate_asset(asset_id=profile.asset_id, network_node_id=profile.network_node_id)
+    _resync_df_connections()
     return profile
 
 
@@ -90,6 +97,7 @@ async def update_direction_finder_profile(profile_id, data, db: AsyncSession):
     from app.services.df_resolver import df_resolver
     df_resolver.invalidate_asset(asset_id=asset_id, network_node_id=old_network_node_id)
     df_resolver.invalidate_asset(asset_id=asset_id, network_node_id=row.network_node_id)
+    _resync_df_connections()
 
     return row
 
@@ -107,6 +115,7 @@ async def delete_direction_finder_profile(profile_id, db: AsyncSession):
 
     from app.services.df_resolver import df_resolver
     df_resolver.invalidate_asset(asset_id=asset_id, network_node_id=old_network_node_id)
+    _resync_df_connections()
 
     return True
 
