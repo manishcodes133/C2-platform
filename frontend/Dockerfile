@@ -3,8 +3,8 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
-ARG VITE_API_BASE_URL=https://intelli:8443
-ARG VITE_WS_URL=wss://intelli:8443
+ARG VITE_API_BASE_URL=https://intelli.s:8443
+ARG VITE_WS_URL=wss://intelli.s:8443
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL VITE_WS_URL=$VITE_WS_URL
 RUN npm run build:ci
 FROM nginx:stable-alpine
