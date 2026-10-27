@@ -123,6 +123,10 @@ class Asset(Base):
 
     device_code = Column(String, nullable=True, index=True)
 
+    # APU: "SINGLE" or "DUAL" axis; for DUAL, the elevation drive's COM port or ip:port
+    apu_connection_type = Column(String, nullable=True)
+    apu_el_port = Column(String, nullable=True)
+
     location = Column(Geography("POINT", srid=4326))
     height_m = Column(Float)
     range_m = Column(Float)

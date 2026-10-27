@@ -228,6 +228,15 @@ setApuIpAddress: (v: string) => void;
 apuComPort: string;
 setApuComPort: (v: string) => void;
 
+apuPort: string;
+setApuPort: (v: string) => void;
+
+// Dual axis only — elevation drive COM port (SERIAL) or TCP port (TCP, same IP as azimuth)
+apuElComPort: string;
+setApuElComPort: (v: string) => void;
+apuElPort: string;
+setApuElPort: (v: string) => void;
+
 apuStatus: string;
 setApuStatus: (v: string) => void;
 }
@@ -372,6 +381,12 @@ setApuConnectionType,
   setApuIpAddress,
 apuComPort, 
 setApuComPort,
+  apuPort,
+  setApuPort,
+  apuElComPort,
+  setApuElComPort,
+  apuElPort,
+  setApuElPort,
   apuStatus,
   setApuStatus,
 
@@ -394,6 +409,7 @@ setApuComPort,
   const isLightSelected = assetType === "LIGHT";
 const isApuSelected =
   String(assetType ?? "").trim().toUpperCase() === "APU";
+  const isDualApu = apuConnectionType === "DUAL";
 
   const inputWithErrorStyle = (field: string): React.CSSProperties => {
     if (fieldErrors[field]) {
@@ -1017,8 +1033,8 @@ const isApuSelected =
         style={selectStyle}
       >
         <option value="">Select Connection Type</option>
-        <option value="SINGLE">Single Access</option>
-        <option value="DUAL">Dual Access</option>
+        <option value="SINGLE">Single Axis</option>
+        <option value="DUAL">Dual Axis (Azimuth + Elevation)</option>
       </select>
     </div>
 
@@ -1048,17 +1064,21 @@ const isApuSelected =
 
           if (mode === "SERIAL") {
             setApuIpAddress("");
-            setPort("");
+            setApuPort("");
+            setApuElPort("");
           } else if (mode === "TCP") {
             setApuComPort("");
+            setApuElComPort("");
             setApuBaudRate("");
             setApuComAddress("");
           } else {
             setApuComPort("");
+            setApuElComPort("");
             setApuBaudRate("");
             setApuComAddress("");
             setApuIpAddress("");
-            setPort("");
+            setApuPort("");
+            setApuElPort("");
           }
         }}
         style={selectStyle}
@@ -1073,6 +1093,11 @@ const isApuSelected =
     {apuConnectionMode === "SERIAL" && (
       <>
         {/* COM Port Detection */}
+        {isDualApu && (
+          <label style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+            Azimuth Drive COM Port
+          </label>
+        )}
         <ComPortSelector
           value={apuComPort}
           onChange={(val) => {
@@ -1081,6 +1106,23 @@ const isApuSelected =
           }}
           onClearError={() => clearFieldError("apuComPort")}
         />
+
+        {isDualApu && (
+          <>
+            <label style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+              Elevation Drive COM Port
+            </label>
+            <ComPortSelector
+              value={apuElComPort}
+              onChange={(val) => {
+                setApuElComPort(val);
+                clearFieldError("apuElComPort");
+              }}
+              onClearError={() => clearFieldError("apuElComPort")}
+            />
+            <FieldError field="apuElComPort" />
+          </>
+        )}
 
         {/* Baud Rate */}
         <div
@@ -1123,7 +1165,8 @@ const isApuSelected =
           </select>
         </div>
 
-        {/* COM Address / Slave ID */}
+        {/* COM Address / Slave ID (single axis only) */}
+        {!isDualApu && (
         <div
           style={{
             display: "flex",
@@ -1141,6 +1184,7 @@ const isApuSelected =
             }
           />
         </div>
+        )}
       </>
     )}
 
@@ -1176,13 +1220,36 @@ const isApuSelected =
         >
           <FloatingInput
             type="number"
-            label="Port"
+            label={isDualApu ? "Azimuth Port" : "Port"}
             value={apuPort}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
               setApuPort(e.target.value)
             }
           />
         </div>
+
+        {/* Elevation drive TCP port — dual axis only */}
+        {isDualApu && (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+              minWidth: 0,
+            }}
+          >
+            <FloatingInput
+              type="number"
+              label="Elevation Port"
+              value={apuElPort}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                setApuElPort(e.target.value);
+                clearFieldError("apuElPort");
+              }}
+            />
+            <FieldError field="apuElPort" />
+          </div>
+        )}
       </>
     )}
 

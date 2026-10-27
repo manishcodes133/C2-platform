@@ -8,6 +8,8 @@ import React, { useState, useCallback, useRef, useEffect } from "react";
 import { useJammerTheme } from "../../../context/JammerThemeContext";
 import type { JammerTelemetry } from "../../../hooks/jammer/useJammerWebSocket";
 import AntennaPositionerControl from "../AntennaPositionerControl";
+import DualAxisPositionerControl from "../DualAxisPositionerControl";
+import { getAssets } from "../../../api/assets";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface JamMode {
@@ -18,6 +20,10 @@ interface JamMode {
   active: boolean;
   color: string;
 }
+
+type ApuAxisType = "SINGLE" | "DUAL";
+
+const APU_TYPE_KEY = "jammer.apuAxisType";
 
 interface CmdEntry {
   id: number;
@@ -37,8 +43,8 @@ function mkCmd(cmd: string, status: CmdEntry["status"] = "OK"): CmdEntry {
 }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
-function Panel({ children, title, accent, area, style }: {
-  children: React.ReactNode; title: string; accent?: string; area?: string; style?: React.CSSProperties;
+function Panel({ children, title, accent, area, style, actions }: {
+  children: React.ReactNode; title: string; accent?: string; area?: string; style?: React.CSSProperties; actions?: React.ReactNode;
 }) {
   const { t } = useJammerTheme();
   const a = accent ?? t.accent;
@@ -49,8 +55,11 @@ function Panel({ children, title, accent, area, style }: {
       display: "flex", flexDirection: "column", gap: 8,
       boxShadow: t.cardShadow, minWidth: 0, minHeight: 0, gridArea: area, ...style,
     }}>
-      <div style={{ fontSize: 9, color: a, letterSpacing: "2px", textTransform: "uppercase", fontWeight: 800 }}>
-        {title}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ fontSize: 9, color: a, letterSpacing: "2px", textTransform: "uppercase", fontWeight: 800 }}>
+          {title}
+        </div>
+        {actions}
       </div>
       <div style={{ height: 1, background: `linear-gradient(90deg,transparent,${a}40,transparent)` }} />
       {children}
@@ -117,6 +126,24 @@ export default function JammerControlSection({ telemetry }: { telemetry: JammerT
   const [antAz,      setAntAz]      = useState(180);
   const [antEl,      setAntEl]      = useState(45);
   const [polar,      setPolar]      = useState<"LINEAR"|"CIRCULAR"|"ELLIPTICAL">("LINEAR");
+  const [apuType,    setApuType]    = useState<ApuAxisType>(() => {
+    try { return localStorage.getItem(APU_TYPE_KEY) === "DUAL" ? "DUAL" : "SINGLE"; } catch { return "SINGLE"; }
+  });
+
+  // No saved choice yet: open the Dual Axis view when a dual-axis APU asset is configured.
+  useEffect(() => {
+    let saved: string | null = null;
+    try { saved = localStorage.getItem(APU_TYPE_KEY); } catch { /* storage unavailable */ }
+    if (saved) return;
+    let alive = true;
+    getAssets()
+      .then(res => {
+        const hasDual = res.data.some(a => (a.type || "").toUpperCase() === "APU" && a.apu_connection_type === "DUAL");
+        if (alive && hasDual) setApuType("DUAL");
+      })
+      .catch(() => { /* keep the single-axis default */ });
+    return () => { alive = false; };
+  }, []);
   const [hopRate,    setHopRate]    = useState(100);
   const [dwellTime,  setDwellTime]  = useState(10);
   const [autoResp,   setAutoResp]   = useState(true);
@@ -174,6 +201,12 @@ export default function JammerControlSection({ telemetry }: { telemetry: JammerT
         break;
     }
   }, [addCmd, adaptMode, tacMode]);
+
+  const handleApuTypeChange = useCallback((next: ApuAxisType) => {
+    setApuType(next);
+    try { localStorage.setItem(APU_TYPE_KEY, next); } catch { /* storage unavailable */ }
+    addCmd(`APU SELECTED: ${next === "DUAL" ? "DUAL AXIS (AZ + EL)" : "SINGLE AXIS (AZ)"}`, "OK");
+  }, [addCmd]);
 
   const activeCount = modes.filter(m => m.active).length;
 
@@ -306,16 +339,46 @@ export default function JammerControlSection({ telemetry }: { telemetry: JammerT
         </Panel>
 
         {/* Antenna Control (APU-100KG Physical Hardware & Positioner) */}
-        <Panel title="Antenna Control" accent={t.accent} area="antenna">
-          <AntennaPositionerControl
-            azimuth={antAz}
-            elevation={antEl}
-            polarization={polar}
-            onAzimuthChange={setAntAz}
-            onElevationChange={setAntEl}
-            onPolarizationChange={setPolar}
-            onCommand={addCmd}
-          />
+        <Panel
+          title="Antenna Control"
+          accent={t.accent}
+          area="antenna"
+          actions={
+            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 9, color: t.muted, fontWeight: 700, letterSpacing: "1px" }}>
+              APU
+              <select
+                aria-label="Antenna positioning unit type"
+                value={apuType}
+                onChange={e => handleApuTypeChange(e.target.value as ApuAxisType)}
+                style={{
+                  padding: "4px 8px", borderRadius: 6,
+                  border: `1px solid ${t.accent}55`, background: t.panelElevated,
+                  color: t.accent, fontSize: 10, fontWeight: 700, cursor: "pointer", outline: "none",
+                }}
+              >
+                <option value="SINGLE">Single Axis APU</option>
+                <option value="DUAL">Dual Axis APU</option>
+              </select>
+            </label>
+          }
+        >
+          {apuType === "DUAL" ? (
+            <DualAxisPositionerControl
+              onAzimuthChange={setAntAz}
+              onElevationChange={setAntEl}
+              onCommand={addCmd}
+            />
+          ) : (
+            <AntennaPositionerControl
+              azimuth={antAz}
+              elevation={antEl}
+              polarization={polar}
+              onAzimuthChange={setAntAz}
+              onElevationChange={setAntEl}
+              onPolarizationChange={setPolar}
+              onCommand={addCmd}
+            />
+          )}
         </Panel>
 
         {/* Presets */}

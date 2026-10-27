@@ -43,6 +43,8 @@ def _asset_projection():
             Asset.port.label("port"),
             Asset.operator_id.label("operator_id"),
             Asset.device_code.label("device_code"),
+            Asset.apu_connection_type,
+            Asset.apu_el_port,
 
             func.ST_Y(Asset.location.cast(Geometry)).label("latitude"),
             func.ST_X(Asset.location.cast(Geometry)).label("longitude"),
@@ -72,6 +74,8 @@ async def create_asset(data, db: AsyncSession):
         port=getattr(data, "port", None),
         operator_id=getattr(data, "operator_id", None),
         device_code=getattr(data, "device_code", None),
+        apu_connection_type=getattr(data, "apu_connection_type", None),
+        apu_el_port=getattr(data, "apu_el_port", None),
 
         location=WKTElement(f"POINT({data.longitude} {data.latitude})", srid=4326),
         height_m=data.height_m,
@@ -138,6 +142,11 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
     asset.port = getattr(data, "port", None)
     asset.operator_id = getattr(data, "operator_id", None)
     asset.device_code = getattr(data, "device_code", None)
+    # Older clients do not send the APU axis fields; keep the stored values then.
+    if "apu_connection_type" in data.model_fields_set:
+        asset.apu_connection_type = data.apu_connection_type
+    if "apu_el_port" in data.model_fields_set:
+        asset.apu_el_port = data.apu_el_port
 
     asset.location = WKTElement(f"POINT({data.longitude} {data.latitude})", srid=4326)
 

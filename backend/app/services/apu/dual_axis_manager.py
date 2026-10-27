@@ -97,6 +97,39 @@ class DualAxisAPUManager:
         self.controller.shutdown()
 
 
+def is_dual_axis_asset(asset: Any) -> bool:
+    return (getattr(asset, "apu_connection_type", None) or "").upper() == "DUAL"
+
+
+def asset_dual_ports(asset: Any) -> tuple[str | None, str | None, int]:
+    """Return (az_port, el_port, baudrate) configured on a dual-axis APU asset.
+
+    Serial: azimuth COM port in ``device_code``, baud rate in ``signal_source``.
+    TCP: azimuth at ``ip_address:port``. Elevation is always ``apu_el_port``.
+    """
+    ip = getattr(asset, "ip_address", None)
+    port = getattr(asset, "port", None)
+    if ip:
+        az = f"{ip}:{port}" if port else ip
+    else:
+        az = getattr(asset, "device_code", None) or None
+    el = getattr(asset, "apu_el_port", None) or None
+    raw_baud = str(getattr(asset, "signal_source", "") or "")
+    baud = int(raw_baud) if raw_baud.isdigit() else 9600
+    return az, el, baud
+
+
+def connect_dual_axis_asset(asset: Any) -> dict[str, Any]:
+    """Connect (or, for an inactive asset, disconnect) the dual-axis manager for an asset."""
+    manager = get_dual_axis_apu_manager()
+    if (getattr(asset, "status", None) or "ACTIVE").upper() != "ACTIVE":
+        return manager.disconnect()
+    az, el, baud = asset_dual_ports(asset)
+    if not az or not el:
+        return {"ok": False, "error": "Dual-axis APU asset needs both an azimuth and an elevation port."}
+    return manager.connect(az, el, baud)
+
+
 _dual_manager: DualAxisAPUManager | None = None
 _dual_manager_lock = threading.Lock()
 

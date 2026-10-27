@@ -9,7 +9,8 @@ import {
 
 import toast from "react-hot-toast";
 import { GameToast } from "../../components/layout/GameToast";
-import { createApu } from "../../api/apuApi";
+import { dualApuApi } from "../../api/dualApuApi";
+import { createAsset } from "../../api/assets";
 import {
   getElectricFenceStatuses,
   getElectricFencePaths,
@@ -49,7 +50,6 @@ import VMSConfigurationsSection from "./vms/VMSConfigurationsSection";
 import CamerasManagementPage from "../../modules/cameras/pages/CamerasManagementPage";
 import AccessControlManagementPage from "../../modules/access-control/pages/AccessControlManagementPage";
 import LocationPicker from "../../components/layout/LocationPicker";
-import ApuConfigAdmin from "./AssetsManagement/ApuConfigAdmin";
 import AssetTable from "./AssetsManagement/AssetTable";
 import AddAsset from "./AssetsManagement/AddAsset";
 import EditAsset from "./AssetsManagement/EditAsset";
@@ -170,6 +170,10 @@ const [apuComPort, setApuComPort] =
 
 const [apuPort, setApuPort] =
   useState<string>("");
+
+// Dual-axis APU: elevation drive COM port (SERIAL) or TCP port (TCP)
+const [apuElComPort, setApuElComPort] = useState("");
+const [apuElPort, setApuElPort] = useState("");
 
 // Asset currently being edited
 const [assetBeingEdited, setAssetBeingEdited] =
@@ -976,6 +980,16 @@ const handleFlyToLocation = (
 
   const clearCreateForm = () => {
     setName("");
+    setApuConnectionType("");
+    setApuConnectionMode("");
+    setApuBaudRate("");
+    setApuComAddress("");
+    setApuComPort("");
+    setApuIpAddress("");
+    setApuPort("");
+    setApuElComPort("");
+    setApuElPort("");
+    setApuStatus("ACTIVE");
     setLatitude("");
     setLongitude("");
     setC2Status("ACTIVE");
@@ -1392,6 +1406,7 @@ const handleCreateAsset = async () => {
     if (isCurrentAssetApu) {
       try {
         const mode = String(apuConnectionMode).trim().toUpperCase();
+        const isDualApu = apuConnectionType === "DUAL";
 
         if (!name.trim()) {
           toast.error("Please enter the APU name.");
@@ -1403,54 +1418,100 @@ const handleCreateAsset = async () => {
           return;
         }
 
-        // Include latitude and longitude properly in payload
-        const payload: ApuPayload = {
-          name: name.trim(),
-          status: apuStatus || "ACTIVE",
-          connection_mode: mode as "SERIAL" | "TCP",
-          latitude: latitude !== "" && latitude != null ? Number(latitude) : null,
-          longitude: longitude !== "" && longitude != null ? Number(longitude) : null,
+        if (latitude === "" || longitude === "" || latitude == null || longitude == null) {
+          toast.error("Please pick the APU location on the map.");
+          return;
+        }
 
-          ...(mode === "SERIAL"
-            ? {
-                baud_rate: apuBaudRate !== "" && apuBaudRate != null ? Number(apuBaudRate) : null,
-                com_address: apuComAddress !== "" && apuComAddress != null ? Number(apuComAddress) : null,
-              }
-            : {
-                ip_address: apuIpAddress.trim() || null,
-                port: apuPort !== "" && apuPort != null ? Number(apuPort) : null,
-              }),
-        };
-
+        const baud = apuBaudRate !== "" && apuBaudRate != null ? Number(apuBaudRate) : null;
         if (
           mode === "SERIAL" &&
-          payload.baud_rate != null &&
-          ![1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].includes(payload.baud_rate)
+          baud != null &&
+          ![1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].includes(baud)
         ) {
           toast.error("Please select a valid baud rate.");
           return;
         }
 
+        const isValidPort = (v: string) => {
+          const n = Number(v);
+          return v !== "" && Number.isInteger(n) && n >= 1 && n <= 65535;
+        };
+
+        const ip = apuIpAddress.trim();
+        const azCom = apuComPort.trim();
+        const elCom = apuElComPort.trim();
+
         if (mode === "TCP") {
-          if (!payload.ip_address) {
+          if (!ip) {
             toast.error("Please enter the IP address.");
             return;
           }
-
-          if (
-            payload.port == null ||
-            !Number.isInteger(payload.port) ||
-            payload.port < 1 ||
-            payload.port > 65535
-          ) {
-            toast.error("Please enter a valid port between 1 and 65535.");
+          if (!isValidPort(String(apuPort))) {
+            toast.error(`Please enter a valid ${isDualApu ? "azimuth " : ""}port between 1 and 65535.`);
+            return;
+          }
+          if (isDualApu) {
+            if (!isValidPort(apuElPort)) {
+              setFieldErrors({ apuElPort: "Enter the elevation drive port (1-65535)." });
+              return;
+            }
+            if (Number(apuElPort) === Number(apuPort)) {
+              setFieldErrors({ apuElPort: "Azimuth and elevation need different ports." });
+              return;
+            }
+          }
+        } else if (isDualApu) {
+          if (!azCom || !elCom) {
+            setFieldErrors({ apuElComPort: "Select both the azimuth and elevation COM ports." });
+            return;
+          }
+          if (azCom === elCom) {
+            setFieldErrors({ apuElComPort: "Azimuth and elevation need different COM ports." });
             return;
           }
         }
 
-        console.log("Creating APU with payload:", payload);
+        const created = await createAsset({
+          name: name.trim(),
+          type: "APU",
+          status: apuStatus || "ACTIVE",
+          latitude: Number(latitude),
+          longitude: Number(longitude),
+          apu_connection_type: isDualApu ? "DUAL" : "SINGLE",
+          ...(mode === "SERIAL"
+            ? {
+                // device_code is unique per asset, so only serial units store their COM port there
+                device_code: azCom || undefined,
+                signal_source: baud != null ? String(baud) : undefined,
+                operator_id:
+                  !isDualApu && apuComAddress !== "" && apuComAddress != null
+                    ? Number(apuComAddress)
+                    : undefined,
+                apu_el_port: isDualApu ? elCom : undefined,
+              }
+            : {
+                ip_address: ip,
+                port: Number(apuPort),
+                apu_el_port: isDualApu ? `${ip}:${Number(apuElPort)}` : undefined,
+              }),
+        });
 
-        await createApu(payload);
+        // The backend connects an ACTIVE APU as soon as it is saved; report the outcome.
+        if (isDualApu && (apuStatus || "ACTIVE") === "ACTIVE") {
+          try {
+            const st = await dualApuApi.status();
+            if (st.az_available && st.el_available) {
+              toast.success(`Dual-axis APU "${created.data.name}" connected (AZ ${st.az_port}, EL ${st.el_port}).`);
+            } else {
+              toast.error(
+                `Dual-axis APU saved, but drives are not responding (AZ ${st.az_available ? "OK" : "OFFLINE"}, EL ${st.el_available ? "OK" : "OFFLINE"}). You can reconnect from Jammer Control.`
+              );
+            }
+          } catch {
+            // Saving succeeded; connection status is shown in Jammer Control.
+          }
+        }
 
         toast.custom(
           (t) => (
@@ -3803,6 +3864,12 @@ apuIpAddress={apuIpAddress}
 setApuIpAddress={setApuIpAddress}
 apuPort={apuPort}
 setApuPort={setApuPort}
+apuComPort={apuComPort}
+setApuComPort={setApuComPort}
+apuElComPort={apuElComPort}
+setApuElComPort={setApuElComPort}
+apuElPort={apuElPort}
+setApuElPort={setApuElPort}
 apuStatus={apuStatus}
 setApuStatus={setApuStatus}
 apuConnectionType={apuConnectionType}

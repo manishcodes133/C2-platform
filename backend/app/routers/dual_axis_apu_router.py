@@ -14,17 +14,27 @@ Supports:
 from __future__ import annotations
 
 import asyncio
+import uuid
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.database import get_db
 from app.deps import require_permission
+from app.models import Asset
 from app.services.apu.dual_axis_controller import (
     DualAxisAPURefusal,
     list_serial_ports,
 )
-from app.services.apu.dual_axis_manager import get_dual_axis_apu_manager
+from app.services.apu.dual_axis_manager import (
+    asset_dual_ports,
+    connect_dual_axis_asset,
+    get_dual_axis_apu_manager,
+    is_dual_axis_asset,
+)
 
 router = APIRouter(prefix="/dual-apu", tags=["dual-axis-apu"])
 
@@ -259,6 +269,29 @@ async def connect_ports(body: ConnectRequest, _: dict = _write):
 
     manager = await asyncio.to_thread(get_dual_axis_apu_manager)
     res = await asyncio.to_thread(manager.connect, az_port, el_port, body.baudrate)
+    if not res.get("ok"):
+        raise HTTPException(status_code=409, detail=res)
+    return res
+
+
+@router.post("/connect-asset/{asset_id}")
+async def connect_asset(asset_id: uuid.UUID, db: AsyncSession = Depends(get_db), _: dict = _write):
+    """Connect both drives using the ports saved on a dual-axis APU asset (Admin > Assets)."""
+    asset = (await db.execute(select(Asset).where(Asset.id == asset_id))).scalar_one_or_none()
+    if asset is None or (asset.type or "").upper() != "APU":
+        raise HTTPException(status_code=404, detail={"error": "APU asset not found."})
+    if not is_dual_axis_asset(asset):
+        raise HTTPException(status_code=400, detail={"error": f"'{asset.name}' is not a dual-axis APU."})
+    if (asset.status or "ACTIVE").upper() != "ACTIVE":
+        raise HTTPException(status_code=409, detail={"error": f"'{asset.name}' is INACTIVE. Activate it in Admin > Assets."})
+
+    az, el, _baud = asset_dual_ports(asset)
+    if not az or not el:
+        raise HTTPException(status_code=400, detail={"error": "Asset needs both an azimuth and an elevation port."})
+    if az == el:
+        raise HTTPException(status_code=400, detail={"error": "Azimuth and elevation require distinct ports."})
+
+    res = await asyncio.to_thread(connect_dual_axis_asset, asset)
     if not res.get("ok"):
         raise HTTPException(status_code=409, detail=res)
     return res
