@@ -46,6 +46,7 @@ DF_KEY_ORDER = [
     "snr_db",
     "bearing_stddev_deg",
     "detected",
+    "action",
 ]
 
 DF_WHITELIST = {
@@ -69,6 +70,7 @@ DF_WHITELIST = {
     "snr_db",
     "bearing_stddev_deg",
     "detected",
+    "action",
 }
 
 
@@ -384,6 +386,7 @@ class DFTcpForwarder:
         cfg: dict[str, Any],
         reading: dict[str, Any],
         force: bool = False,
+        prepared_payload: dict[str, Any] | None = None,
     ) -> bool:
         self._ensure_server_started_background()
 
@@ -406,15 +409,19 @@ class DFTcpForwarder:
             )
             return False
 
-        # 2. Prefer cached pristine raw packet from DF, fallback to reading
-        target_id_key = str(reading_target_id or "").strip()
-        raw_cached = self._last_raw_packets.get(target_id_key) if target_id_key else None
-        if not raw_cached:
-            sys_key = str(cfg.get("system_id") or "").strip()
-            raw_cached = self._last_raw_packets.get(sys_key)
+        # 2. Use the caller-prepared payload as-is (e.g. Jammer start/stop with action flag),
+        #    otherwise prefer the cached pristine raw packet from DF, falling back to reading.
+        if prepared_payload is not None:
+            payload = prepared_payload
+        else:
+            target_id_key = str(reading_target_id or "").strip()
+            raw_cached = self._last_raw_packets.get(target_id_key) if target_id_key else None
+            if not raw_cached:
+                sys_key = str(cfg.get("system_id") or "").strip()
+                raw_cached = self._last_raw_packets.get(sys_key)
 
-        candidate = raw_cached or reading.get("raw") or reading.get("raw_df_payload") or reading
-        payload = sanitize_df_packet(candidate)
+            candidate = raw_cached or reading.get("raw") or reading.get("raw_df_payload") or reading
+            payload = sanitize_df_packet(candidate)
 
         line = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
         sent_any = False
@@ -533,14 +540,24 @@ class DFTcpForwarder:
             if port:
                 cfg["port"] = int(port)
 
-        raw_cached = self._last_raw_packets.get(target_id_key) if target_id_key else None
-        if not raw_cached:
-            raw_cached = self._last_raw_packets.get(sys_id)
+        action = reading.get("action")
 
-        candidate = raw_cached or reading.get("raw") or reading.get("raw_df_payload") or reading
-        cleaned_packet = sanitize_df_packet(candidate)
+        if action is False:
+            # Stop Jammer: send ONLY the action flag, nothing else.
+            prepared = {"action": False}
+        else:
+            # Start Jammer: send the authentic DF data plus action: true.
+            raw_cached = self._last_raw_packets.get(target_id_key) if target_id_key else None
+            if not raw_cached:
+                raw_cached = self._last_raw_packets.get(sys_id)
 
-        return await self._broadcast_and_forward(cfg, cleaned_packet, force=True)
+            candidate = raw_cached or reading.get("raw") or reading.get("raw_df_payload") or reading
+            prepared = sanitize_df_packet(candidate)
+            prepared["action"] = True if action is None else action
+
+        return await self._broadcast_and_forward(
+            cfg, reading, force=True, prepared_payload=prepared
+        )
 
 
 df_tcp_forwarder = DFTcpForwarder()

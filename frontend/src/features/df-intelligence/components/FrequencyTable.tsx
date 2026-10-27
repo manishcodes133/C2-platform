@@ -1482,9 +1482,64 @@ export default function FrequencyTable() {
 
   const [showFilter, setShowFilter] = useState(false);
   const [jammerLoading, setJammerLoading] = useState(false);
+  // Tracks whether the jammer has been started (controls Start/Stop toggle)
+  const [jammerActive, setJammerActive] = useState(false);
+
+  // Stop the jammer: send a single packet containing only action:false
+  const handleStopJammerClick = async () => {
+    const matchingRecord =
+      rows.find((row) => row.target_id === selectedTargetId) ||
+      frequencyFilteredRecords.find((row) => row.target_id === selectedTargetId);
+
+    const systemId =
+      (matchingRecord && matchingRecord.system_id) ||
+      selectedSystems[0] ||
+      systemIds[0];
+
+    if (!systemId) {
+      window.alert("No DF system is available to stop the jammer.");
+      return;
+    }
+
+    // Stop Jammer: send ONLY the action flag set to false.
+    const nullPayload: Record<string, any> = { action: false };
+
+    setJammerLoading(true);
+    try {
+      const res = await sendDfForwarderNow({
+        system_id: systemId,
+        reading: nullPayload,
+      });
+
+      setJammerActive(false);
+      setSimulatorMenuOpen(false);
+      const clientsCount = res?.clients_count ?? 0;
+      window.alert(
+        `Stop Jammer: Sent stop command (action: false).${clientsCount > 0
+          ? ` Dispatched to ${clientsCount} connected TCP client(s).`
+          : " Listening on port 9300."
+        }`
+      );
+    } catch (error: any) {
+      const detail =
+        error?.response?.data?.detail ||
+        error?.response?.data?.message ||
+        error?.message ||
+        "Unknown error";
+      window.alert(`Failed to stop Jammer: ${detail}`);
+    } finally {
+      setJammerLoading(false);
+    }
+  };
 
   // Send exactly one data packet for the selected target to Jammer Simulator (one click = one data share)
   const handleJammerSimulatorClick = async () => {
+    // When already started, this click acts as Stop Jammer
+    if (jammerActive) {
+      await handleStopJammerClick();
+      return;
+    }
+
     if (selectedTargetId === "ALL") {
       window.alert("Please select a specific Target ID before sharing data with Jammer Simulator.");
       return;
@@ -1509,62 +1564,40 @@ export default function FrequencyTable() {
       return;
     }
 
-    // Send the exact data received from the DF without adding anything in between
+    // Forward the EXACT data received from the DF, adding only action: true.
     const raw = matchingRecord.raw && typeof matchingRecord.raw === "object" ? matchingRecord.raw : {};
-    const stationId = raw.station_id || (matchingRecord as any).station_id || systemId;
-    const freqHz = raw.frequency_hz !== undefined
-      ? Number(raw.frequency_hz)
-      : matchingRecord.freq
-        ? Number(matchingRecord.freq) * 1e6
-        : undefined;
-    const bwHz = raw.bandwidth_hz !== undefined
-      ? Number(raw.bandwidth_hz)
-      : matchingRecord.bw !== undefined
-        ? Number(matchingRecord.bw) * 1e3
-        : undefined;
-    const azimuthDeg = raw.azimuth_deg !== undefined
-      ? Number(raw.azimuth_deg)
-      : matchingRecord.doa !== undefined && !isNaN(matchingRecord.doa)
-        ? Number(matchingRecord.doa)
-        : undefined;
-    const rssiDbm = raw.rssi_dbm !== undefined
-      ? Number(raw.rssi_dbm)
-      : matchingRecord.power !== undefined
-        ? Number(matchingRecord.power)
-        : undefined;
-    const snrDb = raw.snr_db !== undefined
-      ? Number(raw.snr_db)
-      : matchingRecord.snr !== undefined
-        ? Number(matchingRecord.snr)
-        : undefined;
-    const bearingStddev = raw.bearing_stddev_deg !== undefined
-      ? Number(raw.bearing_stddev_deg)
-      : matchingRecord.doa_std !== undefined
-        ? Number(matchingRecord.doa_std)
-        : 0.0;
 
-    const rawDataToSend: Record<string, any> = {
-      schema_version: raw.schema_version ?? matchingRecord.schema_version ?? 1,
-      source: raw.source ?? matchingRecord.source ?? "simulation",
-      country: raw.country ?? matchingRecord.country,
-      station_id: stationId,
-      target_id: matchingRecord.target_id,
-      profile_id: raw.profile_id ?? matchingRecord.profile_id,
-      target_type: raw.target_type ?? matchingRecord.target_type,
-      category: raw.category ?? matchingRecord.category,
-      sequence: raw.sequence ?? matchingRecord.sequence,
-      timestamp: raw.timestamp ?? matchingRecord.packet_time ?? matchingRecord.timestamp,
-      frequency_hz: freqHz,
-      min_hz: raw.min_hz,
-      max_hz: raw.max_hz,
-      bandwidth_hz: bwHz,
-      modulation: raw.modulation ?? matchingRecord.modulation,
-      azimuth_deg: azimuthDeg,
-      rssi_dbm: rssiDbm,
-      snr_db: snrDb,
-      bearing_stddev_deg: bearingStddev,
-      detected: raw.detected ?? true,
-    };
+    let rawDataToSend: Record<string, any>;
+    if (Object.keys(raw).length > 0) {
+      // Authentic DF packet available — send it as-is plus the action flag.
+      rawDataToSend = { ...raw, action: true };
+    } else {
+      // Fallback: no raw packet, reconstruct the fields from the row.
+      rawDataToSend = {
+        schema_version: matchingRecord.schema_version ?? 1,
+        source: matchingRecord.source ?? "simulation",
+        country: matchingRecord.country,
+        station_id: (matchingRecord as any).station_id || systemId,
+        target_id: matchingRecord.target_id,
+        profile_id: matchingRecord.profile_id,
+        target_type: matchingRecord.target_type,
+        category: matchingRecord.category,
+        sequence: matchingRecord.sequence,
+        timestamp: matchingRecord.packet_time ?? matchingRecord.timestamp,
+        frequency_hz: matchingRecord.freq ? Number(matchingRecord.freq) * 1e6 : undefined,
+        bandwidth_hz: matchingRecord.bw !== undefined ? Number(matchingRecord.bw) * 1e3 : undefined,
+        modulation: matchingRecord.modulation,
+        azimuth_deg:
+          matchingRecord.doa !== undefined && !isNaN(matchingRecord.doa)
+            ? Number(matchingRecord.doa)
+            : undefined,
+        rssi_dbm: matchingRecord.power !== undefined ? Number(matchingRecord.power) : undefined,
+        snr_db: matchingRecord.snr !== undefined ? Number(matchingRecord.snr) : undefined,
+        bearing_stddev_deg: matchingRecord.doa_std !== undefined ? Number(matchingRecord.doa_std) : 0.0,
+        detected: true,
+        action: true,
+      };
+    }
 
     // Remove any undefined keys so only authentic DF fields are forwarded
     Object.keys(rawDataToSend).forEach((k) => {
@@ -1580,6 +1613,7 @@ export default function FrequencyTable() {
         reading: rawDataToSend,
       });
 
+      setJammerActive(true);
       setSimulatorMenuOpen(false);
       const clientsCount = res?.clients_count ?? 0;
       const doaVal = matchingRecord.doa ?? rawDataToSend.azimuth_deg;
@@ -1588,7 +1622,7 @@ export default function FrequencyTable() {
           ? ` (Azimuth ${Number(doaVal).toFixed(0)}°)`
           : "";
       window.alert(
-        `Jammer Simulator: Shared 1 DF data record for ${selectedTargetId}${doaStr}.${clientsCount > 0
+        `Start Jammer: Shared 1 DF data record (action: true) for ${selectedTargetId}${doaStr}.${clientsCount > 0
           ? ` Dispatched to ${clientsCount} connected TCP client(s).`
           : " Listening on port 9300."
         }`
@@ -2184,7 +2218,13 @@ export default function FrequencyTable() {
                 }}
               >
                 <Zap size={16} />
-                {jammerLoading ? "Sharing 1 Data..." : "Jammer Simulator"}
+                {jammerLoading
+                  ? jammerActive
+                    ? "Stopping Jammer..."
+                    : "Starting Jammer..."
+                  : jammerActive
+                    ? "Stop Jammer"
+                    : "Start Jammer"}
               </button>
             </div>
           </>,
