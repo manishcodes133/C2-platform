@@ -44,8 +44,6 @@ export type AssetRecord = {
   apu_connection_type?: "SINGLE" | "DUAL" | null;
   apu_el_port?: string | null;
 
-  device_code?: string | null;
-
   created_at?: string | null;
 };
 

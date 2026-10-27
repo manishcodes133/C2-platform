@@ -1,5 +1,5 @@
 import React from "react";
-// import AssetAppearanceCells from './AssetAppearanceCells';
+import AssetAppearanceCells from "./AssetAppearanceCells";
 import { Pencil, Trash2, Loader2 } from "lucide-react";
 import { useTheme } from "../../../context/ThemeContext";
 import { type AssetRecord, type JammerProfileRecord } from "../../../api/assets";

@@ -159,6 +159,8 @@ export default function AssetsManagementPage() {
     ?? allowedAssetTypes[0]?.value;
 
   const [name, setName] = useState("");
+  const [icon, setIcon] = useState("");
+  const [color, setColor] = useState("");
 
 
 
@@ -417,6 +419,8 @@ export default function AssetsManagementPage() {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
   const [editingName, setEditingName] = useState("");
+  const [editingIcon, setEditingIcon] = useState("");
+  const [editingColor, setEditingColor] = useState("");
   const [editingLatitude, setEditingLatitude] = useState("");
   const [editingLongitude, setEditingLongitude] = useState("");
   const [editingC2Status, setEditingC2Status] = useState("ACTIVE");

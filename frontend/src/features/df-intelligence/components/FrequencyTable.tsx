@@ -1489,6 +1489,28 @@ export default function FrequencyTable() {
   // Tracks whether the jammer has been started (controls Start/Stop toggle)
   const [jammerActive, setJammerActive] = useState(false);
 
+  // Reusable custom toast matching APU simulator design
+  const showToast = (
+    type: "save" | "edit" | "delete" | "error",
+    title: string,
+    message: string
+  ) => {
+    toast.custom(
+      (t) => (
+        <GameToast
+          t={t}
+          type={type}
+          title={title}
+          message={message}
+        />
+      ),
+      {
+        duration: 4000,
+        position: "top-right",
+      }
+    );
+  };
+
   // Stop the jammer: send a single packet containing only action:false
   const handleStopJammerClick = async () => {
     const matchingRecord =
@@ -1501,7 +1523,11 @@ export default function FrequencyTable() {
       systemIds[0];
 
     if (!systemId) {
-      window.alert("No DF system is available to stop the jammer.");
+      showToast(
+        "error",
+        "NO SYSTEM AVAILABLE",
+        "No DF system is available to stop the jammer."
+      );
       return;
     }
 
@@ -1518,8 +1544,10 @@ export default function FrequencyTable() {
       setJammerActive(false);
       setSimulatorMenuOpen(false);
       const clientsCount = res?.clients_count ?? 0;
-      window.alert(
-        `Stop Jammer: Sent stop command (action: false).${clientsCount > 0
+      showToast(
+        "save",
+        "JAMMER STOPPED",
+        `Jammer stopped${selectedTargetId !== "ALL" ? ` for ${selectedTargetId}` : ""}.${clientsCount > 0
           ? ` Dispatched to ${clientsCount} connected TCP client(s).`
           : " Listening on port 9300."
         }`
@@ -1530,7 +1558,11 @@ export default function FrequencyTable() {
         error?.response?.data?.message ||
         error?.message ||
         "Unknown error";
-      window.alert(`Failed to stop Jammer: ${detail}`);
+      showToast(
+        "error",
+        "STOP JAMMER FAILED",
+        `Failed to stop Jammer: ${detail}`
+      );
     } finally {
       setJammerLoading(false);
     }
@@ -1545,7 +1577,11 @@ export default function FrequencyTable() {
     }
 
     if (selectedTargetId === "ALL") {
-      window.alert("Please select a specific Target ID before sharing data with Jammer Simulator.");
+      showToast(
+        "error",
+        "TARGET SELECTION REQUIRED",
+        "Please select a specific Target ID before sharing data with Jammer Simulator."
+      );
       return;
     }
 
@@ -1554,7 +1590,11 @@ export default function FrequencyTable() {
       frequencyFilteredRecords.find((row) => row.target_id === selectedTargetId);
 
     if (!matchingRecord) {
-      window.alert(`No live reading available for ${selectedTargetId}.`);
+      showToast(
+        "error",
+        "LIVE TARGET NOT FOUND",
+        `No live reading available for ${selectedTargetId}.`
+      );
       return;
     }
 
@@ -1564,7 +1604,11 @@ export default function FrequencyTable() {
       systemIds[0];
 
     if (!systemId) {
-      window.alert("No DF system is available for the selected target.");
+      showToast(
+        "error",
+        "NO SYSTEM AVAILABLE",
+        "No DF system is available for the selected target."
+      );
       return;
     }
 
@@ -1625,8 +1669,10 @@ export default function FrequencyTable() {
         doaVal !== undefined && !isNaN(doaVal)
           ? ` (Azimuth ${Number(doaVal).toFixed(0)}°)`
           : "";
-      window.alert(
-        `Start Jammer: Shared 1 DF data record (action: true) for ${selectedTargetId}${doaStr}.${clientsCount > 0
+      showToast(
+        "save",
+        "JAMMER STARTED",
+        `Jammer activated for ${selectedTargetId}${doaStr}.${clientsCount > 0
           ? ` Dispatched to ${clientsCount} connected TCP client(s).`
           : " Listening on port 9300."
         }`
@@ -1637,7 +1683,11 @@ export default function FrequencyTable() {
         error?.response?.data?.message ||
         error?.message ||
         "Unknown error";
-      window.alert(`Failed to send data to Jammer Simulator: ${detail}`);
+      showToast(
+        "error",
+        "START JAMMER FAILED",
+        `Failed to send data to Jammer Simulator: ${detail}`
+      );
     } finally {
       setJammerLoading(false);
     }
@@ -1654,26 +1704,7 @@ export default function FrequencyTable() {
   // Point the APU at the selected target's DOA; the backend keeps following
   // the target's live DOA until tracking is stopped.
   const handleApuSimulatorClick = async () => {
-    const showApuToast = (
-      type: "save" | "edit" | "delete" | "error",
-      title: string,
-      message: string
-    ) => {
-      toast.custom(
-        (t) => (
-          <GameToast
-            t={t}
-            type={type}
-            title={title}
-            message={message}
-          />
-        ),
-        {
-          duration: 4000,
-          position: "top-right",
-        }
-      );
-    };
+    const showApuToast = showToast;
 
     // Stop existing APU tracking
     if (isTrackingSelected) {

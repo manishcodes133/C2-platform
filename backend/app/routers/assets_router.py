@@ -51,9 +51,7 @@ def _sync_apu_connection(row, action: str) -> None:
 		print(f"[APU] Auto-connect on asset {action} error: {exc}")
 
 
-def _to_asset_read(row, appearance=None):
-	if appearance is None:
-		appearance = read_appearances().get(str(row.id), {})
+def _to_asset_read(row):
 	return AssetRead(
 		# marker_color=(appearance or {}).get('color'),
 		# marker_icon=(appearance or {}).get('icon'),
