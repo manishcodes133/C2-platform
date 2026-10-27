@@ -31,6 +31,9 @@ let _redirectingToLogin = false;
 api.interceptors.response.use(
   (response) => response,
   (error) => {
+    if (error?.response?.data?.detail?.code === 'AGREEMENT_REQUIRED') {
+      window.dispatchEvent(new Event('agreement-required'));
+    }
     if (String(error?.response?.data?.code || "").startsWith("LICENSE_")) {
       toast.error(error.response.data.detail || "License access denied", { id: "license-error" });
       if (!String(error.config?.url || "").startsWith("/licensing/")) window.dispatchEvent(new Event("license-denied"));

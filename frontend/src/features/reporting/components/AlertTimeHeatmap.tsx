@@ -76,7 +76,7 @@ export default function AlertTimeHeatmap() {
 
           const response =
             await fetch(
-              `${API_BASE}/alerts/calendar?view=week&date=${weekDate}`
+              `${API_BASE}/alerts/calendar?view=week&date=${weekDate}`, { credentials: "include" }
             );
 
           const data =
@@ -112,7 +112,7 @@ export default function AlertTimeHeatmap() {
             await fetch(
               `${API_BASE}/alerts/calendar?view=month&year=${selectedYear}&month=${
                 selectedMonth + 1
-              }`
+              }`, { credentials: "include" }
             );
 
           const data =
@@ -139,7 +139,7 @@ export default function AlertTimeHeatmap() {
 
       if (view === "year") {
   const response = await fetch(
-    `${API_BASE}/alerts/calendar?view=year&year=${selectedYear}`
+    `${API_BASE}/alerts/calendar?view=year&year=${selectedYear}`, { credentials: "include" }
   );
 
   const data = await response.json();

@@ -1,3 +1,4 @@
+import VideoPlayer from "./VideoPlayer";
 import { getApiBaseUrl } from "../../../api/endpoints";
 /**
  * Playback Drawer
@@ -356,16 +357,7 @@ startTime,
       }}
     >
 
-      <iframe
-        src={`http://localhost:8889/camera_${camera.id}/`}
-        width="100%"
-        height="100%"
-        allow="autoplay; fullscreen"
-        style={{
-          border:"none",
-          display:"block",
-        }}
-      />
+      <VideoPlayer cameraId={camera.id} provider={camera.provider} autoPlay muted showControls />
 
     </div>
 

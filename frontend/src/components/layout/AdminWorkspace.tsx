@@ -5,16 +5,12 @@ import { useLicense } from '../../context/LicenseContext';
 import './AdminWorkspace.css';
 
 const pages = [
-  ['/admin/command-center', 'Command Center', 'Review administrative priorities and open the tools you need.'],
-  ['/admin/overview', 'System Overview', 'Review system activity, assets, and operational readiness.'],
   ['/admin/users', 'Identity & Access', 'Manage accounts, role assignments, and organization sign-in.'],
   ['/admin/database', 'Database', 'Configure PostgreSQL connections, backups, and restores.'],
   ['/admin/assets', 'Assets & Systems', 'Register equipment and maintain device profiles and connections.'],
   ['/admin/geofences', 'Geofences', 'Define geographic boundaries and configure entry and exit alerts.'],
   ['/admin/geospatial', 'Map Providers', 'Manage basemaps, offline tile services, and geospatial sources.'],
   ['/admin/alert-management', 'Alert Configuration', 'Configure alert rules and response workflows.'],
-  ['/admin/alerts', 'Alerts', 'Review incoming alerts and coordinate the response.'],
-  ['/admin/reporting', 'Reporting', 'Review reports and prepare operational summaries.'],
   ['/admin/license', 'Installation License', 'Review entitlements and manage this installation’s license.'],
 ] as const;
 

@@ -3,7 +3,7 @@ import api from '../../api/axios';
 import { useTheme } from '../../context/ThemeContext';
 
 type Values = { host: string; port: number; database: string; username: string; sslmode: string };
-type Configuration = { values: Values; password_set: boolean; restart_required: boolean;
+type Configuration = { values: Values; password_set: boolean; restart_required: boolean; restart_available: boolean;
   active: { host: string; port: number; database: string }; backup_available: boolean; restore_available: boolean };
 const endpoint = '/database-configuration';
 
@@ -19,6 +19,7 @@ export default function DatabaseConfigurationPage() {
   const [confirmation, setConfirmation] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
   const [restored, setRestored] = useState(false);
+  const [restartRequested, setRestartRequested] = useState(false);
   const install = (data: Configuration) => { setSaved(data); setValues(data.values); setPassword(''); };
   useEffect(() => { api.get<Configuration>(endpoint).then(r => install(r.data))
     .catch(() => setError('Unable to load database configuration. Check your connection and administrator access.')); }, []);
@@ -48,6 +49,17 @@ export default function DatabaseConfigurationPage() {
         <h2>Connection details</h2>
         <p>Active connection: {saved.active.host}:{saved.active.port} / {saved.active.database}</p>
         {saved.restart_required && <p role="status">Saved changes are pending. Restart all backend services to apply this connection.</p>}
+        <button style={button} type="button" disabled={!!busy || dirty || restartRequested || !saved.restart_available}
+          onClick={() => {
+            if (!window.confirm('Restart the backend API and its background services? Active connections will be interrupted. You may need to sign in again.')) return;
+            void run('Requesting restart', async () => {
+              const response = await api.post(endpoint + '/restart');
+              setRestartRequested(true); setRestored(true); setNotice(response.data.message);
+            });
+          }}>Restart backend services</button>
+        {!saved.restart_available && <p>Restart through your deployment manager; this server does not support restarting from the portal.</p>}
+        {dirty && <p>Save connection changes before restarting.</p>}
+        {restartRequested && <p role="status">Restart requested. Allow services to start, then <a href="/login">sign in again</a> to verify the active connection.</p>}
         <form onSubmit={event => { event.preventDefault(); void run('Saving', async () => {
           const response = await api.put<Configuration>(endpoint, { ...values, ...(password ? { password } : {}) });
           install(response.data); setConfirmation(''); setAcknowledged(false);

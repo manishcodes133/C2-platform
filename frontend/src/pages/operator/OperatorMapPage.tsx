@@ -28,13 +28,6 @@ import {
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
 import api from "../../api/axios";
-import {
-  getDashboardSimulationSnapshot,
-  isDashboardSimulationActive,
-  stopDashboardSimulation,
-  subscribeDashboardSimulation,
-  type DashboardSimulationSnapshot,
-} from "../../features/signal-simulation/state/dashboardSimulationBridge";
 import { DFProvider } from "../../features/df-intelligence/context/DFContext";
 import { getLiveVehicles } from "../../api/vehicles";
 import { mapVehicleToAsset } from "../../features/vehicle-tracking/utils";
@@ -349,17 +342,11 @@ const alertsReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loadWarnings, setLoadWarnings] = useState<string[]>([]);
-  // const [simulationMode, setSimulationMode] = useState(false);
-  // const [simulationSnapshot, setSimulationSnapshot] =
-  //   useState<DashboardSimulationSnapshot | null>(null);
 
-  const [simulationMode, setSimulationMode] = useState(false);
-  const [simulationSnapshot, setSimulationSnapshot] =
-    useState<DashboardSimulationSnapshot | null>(null);
 
   const { mergedTargets: radarTracks } = useMultiRadar(
     [],
-    simulationMode ? "SIMULATOR" : "LIVE",
+    "LIVE",
   );
 
 
@@ -800,30 +787,6 @@ const alertsReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     };
   }, [load, refreshTcpStatus]);
 
-  useEffect(() => {
-    const unsubscribe = subscribeDashboardSimulation((snapshot) => {
-      if (!snapshot) {
-        setSimulationMode(false);
-        setSimulationSnapshot(null);
-        return;
-      }
-
-      setSimulationMode(true);
-      setSimulationSnapshot(snapshot);
-    });
-
-    if (isDashboardSimulationActive()) {
-      const snapshot = getDashboardSimulationSnapshot();
-      if (snapshot) {
-        setSimulationMode(true);
-        setSimulationSnapshot(snapshot);
-      }
-    }
-
-    return () => {
-      unsubscribe();
-    };
-  }, []);
 
   const assetTypeGroups = useMemo(
     () =>
@@ -960,18 +923,6 @@ const alertsReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   //   vehicleAssets.forEach((a) => map.set(a.id, a));
   //   return Array.from(map.values());
   // }, [filteredAssets, vehicleAssets]);
-  // const mapAlerts = simulationMode
-  //   ? (simulationSnapshot?.alerts ?? [])
-  //   : alerts;
-  // const mapSignals = simulationMode
-  //   ? (simulationSnapshot?.signals ?? [])
-  //   : signals;
-  // const mapHeatCells = simulationMode
-  //   ? (simulationSnapshot?.heatCells ?? [])
-  //   : heatCells;
-  const mapTriangulation = simulationMode
-    ? (simulationSnapshot?.triangulation ?? null)
-    : null;
 
   // =========================================================================
   // DF BEARING LINES (COMPUTED FROM DETECTIONS)
@@ -1422,45 +1373,6 @@ console.log("[OPERATOR MAP] filtered:", filteredAssets.length);
               SYSTEM: LOADING MAP FEEDS...
             </div>
           )}
-          {simulationMode && (
-            <div
-              style={{
-                marginBottom: theme.spacing.md,
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: theme.spacing.md,
-                color: theme.colors.warning,
-                background: theme.colors.surfaceAlt,
-                border: `1px solid ${theme.colors.border}`,
-                borderRadius: theme.radius.md,
-                padding: `${theme.spacing.sm} ${theme.spacing.md}`,
-              }}
-            >
-              <span>
-                Simulation feed active on operator map. Rendering DF sensors,
-                rays, centroid, and uncertainty layers.
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  stopDashboardSimulation();
-                  setSimulationMode(false);
-                  setSimulationSnapshot(null);
-                }}
-                style={{
-                  border: `1px solid ${theme.colors.border}`,
-                  borderRadius: theme.radius.md,
-                  background: theme.colors.surface,
-                  color: theme.colors.textPrimary,
-                  cursor: "pointer",
-                  padding: `${theme.spacing.xs} ${theme.spacing.sm}`,
-                }}
-              >
-                Stop Simulation
-              </button>
-            </div>
-          )}
 
           {error && (
             <div
@@ -1559,7 +1471,7 @@ console.log("[OPERATOR MAP] filtered:", filteredAssets.length);
                 signals={signals}
                 heatCells={heatCells}
                 tcpRecentMessages={tcpRecentMessages}
-                triangulation={mapTriangulation}
+                triangulation={null}
                 jammerLifecycleByAssetId={jammerLifecycleByAssetId}
                 onJammerToggle={handleJammerToggle}
                 jammerActionInProgressId={jammerActionAssetId}

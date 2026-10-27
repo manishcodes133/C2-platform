@@ -16,10 +16,22 @@ Use the same mounted directory for every backend worker. Configuration is encryp
 with a key derived from `SECRET_KEY`, which must contain at least 32 characters.
 Preserve that key when moving or recovering the encrypted configuration.
 
-Save tests the connection before persisting it. Blank passwords preserve the
+Test, save, and restart verify both sync/async connectivity and the same runtime
+role and licensing-schema requirements checked at startup. Checks run read-only;
+administrative database users and databases missing required migrations are rejected
+before settings are saved or a restart is scheduled.
+Blank passwords preserve the
 previous password only for an unchanged destination and username. Saved settings
 override deployment URLs on startup. Restart all backend services after a change;
 the page displays both the active connection and the saved backup/restore target.
+
+The Restart backend services button requires `C2_BACKEND_RESTART_ENABLED=true`
+and a single backend process running as container PID 1 with an automatic restart
+policy (enabled in the machine Compose configuration). The admin-only endpoint
+checks the saved connection, sends its response, then signals graceful shutdown.
+Docker restarts the API and its in-process background services. This does not
+restart separately deployed services such as TrackFit, PostgreSQL, or Redis.
+Other deployment modes must restart through their deployment manager.
 Changing the connection does not migrate existing data. Prepare schema, database
 roles, extensions, and a valid installation license on the destination first.
 If a saved connection prevents startup or login, stop services, move `settings.enc`

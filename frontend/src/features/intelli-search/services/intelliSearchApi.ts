@@ -53,13 +53,69 @@ export interface GraphDataItem {
   label: string;
   count: number;
   color?: string;
+  value2?: number;
+  low?: number;
+  high?: number;
+  open?: number;
+  close?: number;
+  target?: number;
+  start?: number;
+  duration?: number;
+  group?: string;
+  values?: number[];
 }
+
+export interface GraphSeries {
+  name: string;
+  data: { label: string; count: number }[];
+}
+
+export interface GraphPoint {
+  x: number;
+  y: number;
+  z?: number;
+  label?: string;
+  color?: string;
+  group?: string;
+}
+
+export interface GraphNode {
+  id: string;
+  label: string;
+  value: number;
+  color?: string;
+}
+
+export interface GraphLink {
+  source: string;
+  target: string;
+  value: number;
+}
+
+export interface GraphHierarchyNode {
+  name: string;
+  value?: number;
+  color?: string;
+  children?: GraphHierarchyNode[];
+}
+
+// The full canonical chart_type taxonomy (~77 types) the backend can resolve
+// a free-text chart request to. See backend chart_builder.py CHART_ALIASES.
+export type ChartType = string;
 
 export interface GraphData {
   graph_type: "time" | "severity" | "status" | "camera" | string;
+  chart_type?: ChartType | null;
   title: string;
   total: number;
   data: GraphDataItem[];
+  series?: GraphSeries[] | null;
+  points?: GraphPoint[] | null;
+  nodes?: GraphNode[] | null;
+  links?: GraphLink[] | null;
+  hierarchy?: GraphHierarchyNode | null;
+  x_label?: string | null;
+  y_label?: string | null;
 }
 
 export interface ChatResponse {

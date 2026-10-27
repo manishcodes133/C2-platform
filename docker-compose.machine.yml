@@ -7,7 +7,7 @@ services:
   ollama:
     ports: !reset []
   backend:
-    image: c2-backend:df28-20261013
+    image: c2-backend:remove-alert-simulation-20261016
     user: '10001:10001'
     read_only: true
     volumes:
@@ -33,15 +33,21 @@ services:
       - "9999:9999"
     environment:
       ENVIRONMENT: production
+      # Single PID-1 backend process, restarted by the container restart policy.
+      C2_BACKEND_RESTART_ENABLED: "true"
       DATABASE_URL: "postgresql+asyncpg://c2_runtime_secure@postgres:5432/c2db"
       SYNC_DATABASE_URL: "postgresql+psycopg2://c2_runtime_secure@postgres:5432/c2db"
       DATABASE_PASSWORD_FILE: /run/secrets/c2_db_password
       REDIS_PASSWORD_FILE: /run/secrets/c2_redis_password
       SECRET_KEY: ""
       SECRET_KEY_FILE: /run/secrets/c2_session_key
+      SOFTWARE_AGREEMENT_RECEIPT_KEY_FILE: /run/secrets/c2_agreement_receipt_key
       ACCESS_TOKEN_COOKIE_SECURE: "true"
-      BACKEND_CORS_ORIGINS: '["https://ashish:3443","http://localhost:3000","http://127.0.0.1:3000"]'
+      BACKEND_CORS_ORIGINS: '["https://sahil:3443","http://localhost:3000","http://127.0.0.1:3000"]'
       OLLAMA_BASE_URL: http://ollama:11434
+      MEDIAMTX_API_URL: http://mediamtx:9997
+      MEDIAMTX_API_SECRET_FILE: /run/secrets/c2_mediamtx_api_key
+      MEDIAMTX_WEBRTC_URL: https://ashish:3443
       BACKEND_CORS_ORIGIN_REGEX: "^https?://[^/]+$"
       RADAR_SIM_ENABLED: "false"
       LDAP_ENABLED: "false"
@@ -52,8 +58,10 @@ services:
       - c2_db_password
       - c2_redis_password
       - c2_session_key
+      - c2_agreement_receipt_key
+      - c2_mediamtx_api_key
   frontend:
-    image: c2-frontend:df28-20261013
+    image: c2-frontend:remove-alert-simulation-20261016
     # This image serves built assets through Nginx, not the Vite dev server.
     build: !reset null
     command: ["nginx", "-g", "daemon off;"]
@@ -81,6 +89,10 @@ secrets:
     file: C:/ProgramData/C2/secrets/redis_password.txt
   c2_session_key:
     file: C:/ProgramData/C2/secrets/session_key.txt
+  c2_agreement_receipt_key:
+    file: C:/ProgramData/C2/secrets/agreement_receipt_key.txt
+  c2_mediamtx_api_key:
+    file: C:/ProgramData/C2/secrets/mediamtx_api_key.txt
   c2_redis_acl:
     file: C:/ProgramData/C2/secrets/redis.acl
 volumes:

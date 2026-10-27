@@ -10,12 +10,14 @@ export type AssetLocation = {
 };
 
 export type AssetRecord = {
-  marker_color?: string | null;
-  marker_icon?: string | null;
+  // marker_color?: string | null;
+  // marker_icon?: string | null;
   id: string;
   name: string;
   type?: string | null;
   status: string;
+  icon?: string | null;
+  color?: string | null;
 
   // Location object required by AssetRecord consumers
   location: AssetLocation;
@@ -42,6 +44,8 @@ export type AssetRecord = {
   apu_connection_type?: "SINGLE" | "DUAL" | null;
   apu_el_port?: string | null;
 
+  device_code?: string | null;
+
   created_at?: string | null;
 };
 
@@ -54,6 +58,8 @@ export type AssetUpsertRequest = {
   name: string;
   type: string;
   status: string;
+  icon?: string | null;
+  color?: string | null;
 
   latitude: number;
   longitude: number;

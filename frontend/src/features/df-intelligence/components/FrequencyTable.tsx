@@ -1440,6 +1440,10 @@ import api from "../../../api/axios";
 import { sendDfForwarderNow } from "../services/dfForwarderApi";
 import { apuApi, apuErrorMessage, type ApuTrackStatus } from "../../../api/apuApi";
 import { Radio, ChevronDown, Filter, Zap } from "lucide-react";
+import toast from "react-hot-toast";
+// import { GameToast } from "../components/";
+import { X, ShieldAlert } from "lucide-react";
+import { GameToast } from "../../../components/layout/GameToast";
 
 export default function FrequencyTable() {
   const { frequencyFilteredRecords, systemIds, selectedSystems } =
@@ -1650,49 +1654,113 @@ export default function FrequencyTable() {
   // Point the APU at the selected target's DOA; the backend keeps following
   // the target's live DOA until tracking is stopped.
   const handleApuSimulatorClick = async () => {
+    const showApuToast = (
+      type: "save" | "edit" | "delete" | "error",
+      title: string,
+      message: string
+    ) => {
+      toast.custom(
+        (t) => (
+          <GameToast
+            t={t}
+            type={type}
+            title={title}
+            message={message}
+          />
+        ),
+        {
+          duration: 4000,
+          position: "top-right",
+        }
+      );
+    };
+
+    // Stop existing APU tracking
     if (isTrackingSelected) {
       setApuLoading(true);
+
       try {
         setApuTrack(await apuApi.trackStop());
         setSimulatorMenuOpen(false);
-        window.alert(`APU tracking stopped for ${selectedTargetId}.`);
+
+        showApuToast(
+          "save",
+          "APU TRACKING STOPPED",
+          `APU tracking stopped for ${selectedTargetId}.`
+        );
       } catch (error) {
-        window.alert(`Failed to stop APU tracking: ${apuErrorMessage(error)}`);
+        showApuToast(
+          "error",
+          "STOP FAILED",
+          `Failed to stop APU tracking: ${apuErrorMessage(error)}`
+        );
       } finally {
         setApuLoading(false);
       }
+
       return;
     }
 
+    // Require a specific Target ID
     if (selectedTargetId === "ALL") {
-      window.alert("Please select a specific Target ID before opening the APU Simulator.");
+      showApuToast(
+        "error",
+        "TARGET SELECTION REQUIRED",
+        "Please select a specific Target ID before opening the APU Simulator."
+      );
+
       return;
     }
 
+    // Find the live target record
     const matchingRecord = rows.find(
       (row) => row.target_id === selectedTargetId
     );
+
     if (!matchingRecord) {
-      window.alert(`No live reading for ${selectedTargetId}.`);
+      showApuToast(
+        "error",
+        "LIVE TARGET NOT FOUND",
+        `No live reading for ${selectedTargetId}.`
+      );
+
       return;
     }
 
+    // Start APU tracking
     setApuLoading(true);
+
     try {
       const status = await apuApi.trackTarget(
         selectedTargetId,
         matchingRecord.system_id,
-        isNaN(matchingRecord.doa) ? undefined : matchingRecord.doa
+        isNaN(matchingRecord.doa)
+          ? undefined
+          : matchingRecord.doa
       );
+
       setApuTrack(status);
       setSimulatorMenuOpen(false);
-      window.alert(
-        status.last_error
-          ? `APU tracking ${selectedTargetId}, but the APU refused the move: ${status.last_error}`
-          : `APU now tracking ${selectedTargetId} (DOA ${matchingRecord.doa.toFixed(0)}°).`
-      );
+
+      if (status.last_error) {
+        showApuToast(
+          "error",
+          "APU MOVEMENT REFUSED",
+          `APU tracking ${selectedTargetId}, but the APU refused the move: ${status.last_error}`
+        );
+      } else {
+        showApuToast(
+          "save",
+          "APU TRACKING STARTED",
+          `APU now tracking ${selectedTargetId} (DOA ${matchingRecord.doa.toFixed(0)}°).`
+        );
+      }
     } catch (error) {
-      window.alert(`Failed to start APU tracking: ${apuErrorMessage(error)}`);
+      showApuToast(
+        "error",
+        "TRACKING FAILED",
+        `Failed to start APU tracking: ${apuErrorMessage(error)}`
+      );
     } finally {
       setApuLoading(false);
     }
@@ -2058,8 +2126,8 @@ export default function FrequencyTable() {
                 ? (theme.mode === "light" ? `${colors.primary}15` : "rgba(0, 229, 255, 0.15)")
                 : "transparent",
               border: `1px solid ${showFilter
-                  ? (theme.mode === "light" ? colors.primary : "#00e5ff")
-                  : colors.border
+                ? (theme.mode === "light" ? colors.primary : "#00e5ff")
+                : colors.border
                 }`,
               color: theme.mode === "light" ? colors.primary : "#00e5ff",
               padding: "4px 10px",
@@ -2117,6 +2185,7 @@ export default function FrequencyTable() {
       {simulatorMenuOpen &&
         createPortal(
           <>
+            {/* Close menu overlay */}
             <button
               type="button"
               aria-label="Close simulator menu"
@@ -2131,6 +2200,7 @@ export default function FrequencyTable() {
               }}
             />
 
+            {/* Simulator menu */}
             <div
               role="menu"
               aria-label="Simulator options"
@@ -2154,6 +2224,7 @@ export default function FrequencyTable() {
                 zIndex: 9999,
               }}
             >
+              {/* Menu heading */}
               <div
                 style={{
                   padding: "4px 5px 8px",
@@ -2164,9 +2235,10 @@ export default function FrequencyTable() {
                   borderBottom: `1px solid ${colors.border}`,
                 }}
               >
-                SELECT SIMULATOR
+                SELECT ACTION
               </div>
 
+              {/* APU button */}
               <button
                 type="button"
                 role="menuitem"
@@ -2178,6 +2250,7 @@ export default function FrequencyTable() {
                   gap: 9,
                   width: "100%",
                   padding: 10,
+                  boxSizing: "border-box",
                   borderRadius: 7,
                   border: "1px solid rgba(17,193,202,0.4)",
                   background: "rgba(17,193,202,0.10)",
@@ -2185,15 +2258,17 @@ export default function FrequencyTable() {
                   textAlign: "left",
                   fontSize: 12,
                   fontWeight: 700,
-                  cursor: "pointer",
+                  cursor: apuLoading ? "not-allowed" : "pointer",
+                  opacity: apuLoading ? 0.6 : 1,
                 }}
               >
                 <Radio size={16} />
+
                 {apuLoading
                   ? "Sending DOA..."
                   : isTrackingSelected
                     ? "Stop APU Tracking"
-                    : "APU Simulator"}
+                    : "APU"}
               </button>
 
               <button

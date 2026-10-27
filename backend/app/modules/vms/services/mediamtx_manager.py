@@ -91,13 +91,33 @@ class MediaMTXManager:
     
     async def _get_client(self) -> httpx.AsyncClient:
         """Get or create HTTP client."""
+        from app.modules.vms.media_credentials import media_api_secret
         if self._client is None or self._client.is_closed:
+            secret = os.environ.get("MEDIAMTX_API_SECRET", "")
+            if len(secret) < 32:
+                # media-authorize rejects short secrets, so every API call would return 401.
+                logger.error(
+                    "MEDIAMTX_API_SECRET is missing or shorter than 32 characters; "
+                    "MediaMTX API calls will be rejected"
+                )
             self._client = httpx.AsyncClient(
                 base_url=self.config.api_url,
-                auth=("c2-api", os.environ.get("MEDIAMTX_API_SECRET", "")),
+                auth=("c2-api", media_api_secret()),
                 timeout=10.0,
             )
         return self._client
+
+    def _log_auth_failure(self, operation: str, response: httpx.Response) -> bool:
+        """Log a MediaMTX API 401 with a safe hint. Returns True if it was an auth failure."""
+        if response.status_code != 401:
+            return False
+        logger.error(
+            "MediaMTX API rejected credentials during %s (401). MediaMTX delegates API auth to "
+            "its authHTTPAddress (/api/vms/media-authorize): check that MediaMTX can reach the "
+            "backend and that MEDIAMTX_API_SECRET is set for the backend process",
+            operation,
+        )
+        return True
     
     async def close(self) -> None:
         """Close HTTP client."""
@@ -164,6 +184,7 @@ class MediaMTXManager:
                 logger.debug("MediaMTX path already exists, updating: %s", name)
                 return await self.update_path(name, source)
             else:
+                self._log_auth_failure(f"add_path {name}", response)
                 logger.error("Failed to add MediaMTX path: %s - %s", response.status_code, response.text)
                 return False
                 
@@ -206,6 +227,7 @@ class MediaMTXManager:
                 logger.info("MediaMTX path updated successfully: %s", name)
                 return True
             else:
+                self._log_auth_failure(f"update_path {name}", response)
                 logger.error("Failed to update MediaMTX path: %s - %s", response.status_code, response.text)
                 return False
                 
@@ -236,6 +258,7 @@ class MediaMTXManager:
                 logger.info(f"MediaMTX path removed: {name}")
                 return True
             else:
+                self._log_auth_failure(f"remove_path {name}", response)
                 logger.error(f"Failed to remove MediaMTX path: {response.status_code}")
                 return False
                 
@@ -263,6 +286,7 @@ class MediaMTXManager:
         # )
             
             if response.status_code != 200:
+                self._log_auth_failure("list_paths", response)
                 logger.error(f"Failed to list MediaMTX paths: {response.status_code}")
                 return []
             

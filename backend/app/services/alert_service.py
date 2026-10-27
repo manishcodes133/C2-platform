@@ -4,6 +4,7 @@ from sqlalchemy import select, func, null, or_, case, cast, String, text
 from sqlalchemy.orm.attributes import flag_modified
 from fastapi import HTTPException
 from datetime import datetime
+import logging
 import random
 
 from geoalchemy2 import Geometry
@@ -11,6 +12,10 @@ from geoalchemy2.elements import WKTElement
 
 from app.models import Alert, User, VMSCamera
 from app.core.websocket_manager import manager
+
+from sqlalchemy import text
+
+logger = logging.getLogger(__name__)
 
 
 VALID_TRANSITIONS = {
@@ -385,7 +390,39 @@ async def create_module_alert(
         }
     )
 
+    await _emit_alert_created_event(alert_data, other)
+
     return alert_data
+
+
+async def _emit_alert_created_event(alert_data: dict | None, other: dict | None) -> None:
+    """Best-effort ``alert.created`` rule-engine emission.
+
+    Runs after the alert row is already committed and broadcast — must never
+    raise or slow down the caller, so every failure mode (kill switch off,
+    normalizer bug, a down queue) is swallowed here rather than propagating
+    into the alert-creation path every module in the platform depends on.
+    """
+    if not alert_data:
+        return
+
+    try:
+        from app.modules.rule_engine.config import settings as rule_engine_settings
+
+        if not rule_engine_settings.enabled:
+            return
+
+        from app.modules.rule_engine.engine.dispatcher import handle_event
+        from app.modules.rule_engine.engine.normalizers import normalize_alert_created_event
+
+        event = normalize_alert_created_event(alert_data, other)
+        if event is not None:
+            await handle_event(event)
+    except Exception:
+        logger.exception(
+            "alert_service.alert_created_emit_failed alert_id=%s",
+            alert_data.get("id"),
+        )
 
 
 async def update_module_alert(
@@ -722,121 +759,6 @@ async def create_electric_fence_alert(db: AsyncSession, asset_id, asset_name: st
         asset_id=asset_id,
         module_id="ELECTRIC_FENCE",
     )
-
-async def simulate_alerts_batch(db: AsyncSession, count: int = 50):
-    bounded_count = max(1, min(count, 200))
-
-    templates = [
-        {
-            "alert_type": "RADAR",
-            "alert_name": "RADAR alert",
-            "sender": "radar-blr-01",
-            "source_name": "Radar BLR 01",
-            "source_type": "RADAR",
-            "source_details": "band=X,mode=TRACK",
-            "description": "target_signature=fast_moving",
-            "severity": ["LOW", "MEDIUM", "HIGH"],
-        },
-        {
-            "alert_type": "DIRECTION_FINDER",
-            "alert_name": "Direction Finder Alert",
-            "sender": "df-node-blr-01",
-            "source_name": "DF Node BLR 01",
-            "source_type": "DIRECTION_FINDER",
-            "source_details": "array=ULA,doa_quality=good",
-            "description": "bearing_track=active",
-            "severity": ["MEDIUM", "HIGH", "CRITICAL"],
-        },
-        {
-            "alert_type": "JAMMER",
-            "alert_name": "JAMMER alert",
-            "sender": "jammer-blr-01",
-            "source_name": "Jammer BLR 01",
-            "source_type": "JAMMER",
-            "source_details": "mode=barrage,power=high",
-            "description": "rf_interference_detected=true",
-            "severity": ["MEDIUM", "HIGH"],
-        },
-        {
-            "alert_type": "TEMPERATURE",
-            "alert_name": "TEMPERATURE alert",
-            "sender": "thermal-blr-01",
-            "source_name": "Thermal BLR 01",
-            "source_type": "SENSOR",
-            "source_details": "sensor=thermal,module=T-9",
-            "description": "threshold_crossed=true",
-            "severity": ["LOW", "MEDIUM", "HIGH", "CRITICAL"],
-        },
-    ]
-
-    created_alerts = []
-
-    for index in range(bounded_count):
-        template = templates[index % len(templates)]
-        latitude = round(random.uniform(12.95, 12.99), 6)
-        longitude = round(random.uniform(77.57, 77.61), 6)
-        severity = random.choice(template["severity"])
-
-        df_metrics = ""
-        if template["alert_type"] == "DIRECTION_FINDER":
-            avg_freq_mhz = round(random.uniform(440.002816, 440.004320), 6)
-            doa_az_deg = round(random.uniform(314.7, 329.7), 1)
-            rssi_last_dbm = round(random.uniform(-51.0, -43.4), 1)
-            avg_snr_db = round(random.uniform(74.2, 81.5), 1)
-            duration_ms = round(random.uniform(5.243, 6416.315), 3)
-            df_metrics = (
-                f" | name=440MHZ | doa_az_type=RELATIVE"
-                f" | avg_freq_mhz={avg_freq_mhz:.6f}"
-                f" | doa_az_deg={doa_az_deg:.1f}"
-                f" | rssi_last_dbm={rssi_last_dbm:.1f}"
-                f" | avg_snr_db={avg_snr_db:.1f}"
-                f" | duration_ms={duration_ms:.3f}"
-            )
-
-        description = (
-            f"TCP event={template['alert_type'].lower()} sender={template['sender']} "
-            f"source_name={template['source_name']} | source_type={template['source_type']} | "
-            f"source_details={template['source_details']} | {template['description']}"
-            f"{df_metrics} | sample={index + 1}"
-        )
-
-        alert = Alert(
-            alert_name=template["alert_name"],
-            alert_type=template["alert_type"],
-            severity=severity,
-            status="NEW",
-            updated_at=null(),
-            description=description,
-            location=WKTElement(f"POINT({longitude} {latitude})", srid=4326),
-        )
-
-        db.add(alert)
-        created_alerts.append(alert)
-
-    await db.commit()
-
-    for alert in created_alerts:
-        await db.refresh(alert)
-
-    # await manager.broadcast(
-    #     {
-    #         "event": "alerts_simulated",
-    #         "count": bounded_count,
-    #     }
-    # )
-    for alert in created_alerts:
-        await db.refresh(alert)
-        alert_data = await get_alert_by_id(db, alert.id)
-        await manager.broadcast({
-            "event": "alert_created",
-            "alert": alert_data,
-        })
-
-        return {
-            "created": bounded_count,
-            "event": "alerts_simulated",
-        }
-
 
 from uuid import UUID, uuid4
 from sqlalchemy import text

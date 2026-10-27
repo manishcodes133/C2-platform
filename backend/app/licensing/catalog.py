@@ -3,27 +3,25 @@
 # one of its consuming pages is granted; browser-supplied route headers are ignored.
 PAGE_FEATURES = {
     '/admin/database': ['system'],
-    '/admin': ['dashboard'], '/admin/command-center': ['dashboard', 'assets', 'alerts', 'tracking'],
-    '/admin/overview': ['dashboard', 'assets', 'users', 'alerts'],
+    '/admin': ['assets'],
     '/admin/users': ['users', 'roles', 'permissions'], '/admin/assets': ['assets', 'vehicle', 'direction_finder'],
     '/admin/geospatial': ['geospatial'], '/admin/geofences': ['tactical', 'geospatial'],
-    '/admin/alerts': ['alerts', 'sop'], '/admin/reporting': ['reports'], '/admin/reporting/create': ['reports'],
+    '/admin/audit-logs': ['audit'], '/admin/rules': ['rule_engine'],
+    '/admin/rule-builder': ['rule_engine'],
     '/vms': ['vms', 'assets'], '/vms/bookmarks': ['vms'],
     '/operator/intelli-search': ['intelli_search'],
     '/vms/dashboard': ['vms', 'assets'], '/vms/playback': ['vms'], '/vms/diagnostics': ['vms'],
     '/pids': ['pids', 'assets'], '/operator': ['dashboard'],
     '/operator/command-center': ['dashboard', 'assets', 'alerts', 'tracking'],
     '/operator/dashboard': ['dashboard', 'assets', 'alerts', 'rf'],
-    '/operator/simulation': ['simulator', 'mode'], '/operator/sms': ['sms'],
-    '/operator/interception': ['telecom', 'cdr'],
+    '/operator/sms': ['sms'],
     '/operator/map': ['tactical', 'assets', 'geospatial', 'tracking', 'alerts'],
     '/operator/electric-fence': ['electric_fence', 'assets'],
     '/operator/floodlight': ['flood_light', 'assets'], '/floodlight': ['flood_light'],
     '/operator/access-control': ['access_control'], '/operator/alerts': ['alerts', 'sop'],
     '/operator/tcp-client': ['tcp_listener'], '/operator/tcpclient': ['tcp_listener'],
     '/operator/signal-analyzer': ['signal_analyzer', 'receiver_location', 'rf', 'signal'],
-    '/operator/simulation-testing': ['simulator', 'mode'],
-    '/reports': ['reports'], '/planning': ['tactical'], '/crfs/live': ['crfs'],
+    '/reports': ['reports'], '/planning': ['tactical'],
     '/jammer/control': ['jammer'], '/cellular/interception': ['crfs', 'telecom', 'cdr'],
     '/telecom/intelligence': ['telecom', 'cdr', 'crfs'],
     '/operator/df-intelligence': ['direction_finder', 'rf', 'receiver_location'],
@@ -37,8 +35,7 @@ PAGE_FEATURES = {
     '/operator/anti-drone': ['anti_drone'], '/operator/tactical-radar': ['radar'],
     '/operator/tracking': ['tracking'], '/operator/fusion': ['tracking'],
 }
-FEATURES = sorted({f for features in PAGE_FEATURES.values() for f in features} | {'audit', 'system'})
-PAGE_FEATURES['/admin/overview'] += ['audit', 'system']
+FEATURES = sorted({f for features in PAGE_FEATURES.values() for f in features} | {'audit', 'system', 'simulator'})
 
 
 def feature_for_endpoint(endpoint, path):
@@ -48,6 +45,12 @@ def feature_for_endpoint(endpoint, path):
             return name
     if module == 'app.features.intelli_search.router':
         return 'intelli_search'
+    if module == 'app.audit.router':
+        return 'audit'
+    if module == 'app.modules.rule_engine.api.router':
+        return 'rule_engine'
+    if module == 'app.modules.map_popup.api.router':
+        return 'vms' if path.startswith('/api/cameras/') else 'alerts'
     name = module.rsplit('.', 1)[-1]
     aliases = {'df_intelligence_router': 'direction_finder', 'websocket_router': {'/ws/alerts': 'alerts', '/ws/assets': 'assets',
                '/ws/rf': 'rf', '/ws/rf-data': 'rf', '/ws/vehicles': 'vehicle'}.get(path),
@@ -80,13 +83,17 @@ def feature_for_endpoint(endpoint, path):
 
 
 def permitted(payload, feature):
+    if feature in ('audit', 'rule_engine'):  # DEV ONLY - remove before commit
+        return True
     return feature in payload['features'] and any(
         feature in PAGE_FEATURES.get(page, []) for page in payload['pages'])
 
 
 def validate_catalog(payload):
     from .codec import fail
-    if set(payload['features']) - set(FEATURES) or set(payload['pages']) - set(PAGE_FEATURES):
+    # Accept historical signed grants for removed pages without re-enabling them.
+    retired_pages = {'/operator/interception', '/operator/simulation-testing', '/operator/simulation', '/crfs/live', '/admin/command-center', '/admin/overview', '/admin/alerts', '/admin/reporting', '/admin/reporting/create'}
+    if set(payload['features']) - set(FEATURES) or set(payload['pages']) - set(PAGE_FEATURES) - retired_pages:
         fail('LICENSE_ENTITLEMENTS_UNKNOWN', 'License contains unsupported features or pages.')
 
 

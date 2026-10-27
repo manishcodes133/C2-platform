@@ -10,6 +10,8 @@ REST:
 WebSocket:
   /ws/radar  — live radar detections streamed every 100ms
 """
+from app.deps import get_current_user_claims
+from fastapi import Depends
 import asyncio
 from typing import Optional
 
@@ -40,7 +42,7 @@ async def get_dataset(
     limit:      int           = Query(3000, ge=1, le=3000),
     drone_type: Optional[str] = Query(None, description="Filter by drone_type"),
     min_conf:   float         = Query(0.0,  ge=0.0, le=1.0),
-    status:     Optional[str] = Query(None),
+    status:     Optional[str] = Query(None), _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Return the pre-generated 3000-point radar detection dataset."""
     data = _get_dataset()
@@ -54,7 +56,7 @@ async def get_dataset(
 
 
 @router.get("/dataset/summary")
-async def dataset_summary():
+async def dataset_summary(_auth_claims: dict = Depends(get_current_user_claims)):
     """Aggregated statistics over the full 3000-point dataset."""
     data = _get_dataset()
 
@@ -87,7 +89,7 @@ async def dataset_summary():
 
 
 @router.get("/status")
-async def radar_status():
+async def radar_status(_auth_claims: dict = Depends(get_current_user_claims)):
     """Current live radar state."""
     from app.services.radar_service import _stream_state
     return {

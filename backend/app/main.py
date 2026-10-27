@@ -1,3 +1,5 @@
+from app.deps import get_current_user_claims, require_admin_role
+from fastapi import Depends
 import asyncio
 import select
 import selectors
@@ -205,7 +207,9 @@ logging.getLogger("uvicorn.access").addFilter(SignalAnalyzerAccessLogFilter())
 from fastapi.responses import JSONResponse
 from app.modules.vms.adapters.factory import VMSProviderError
 
-app = FastAPI(title="C2 Platform")
+app = FastAPI(title="C2 Platform", docs_url=None, redoc_url=None, openapi_url=None)
+from app.core.admin_docs import install_admin_docs
+install_admin_docs(app)
 from app.modules.vms.api.media_security import router as media_security_router
 app.include_router(media_security_router)
 app.state.limiter = limiter
@@ -247,11 +251,19 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Audit log capture. Added after CORS so it is the outermost middleware and
+# sees the final status code of every request; it never raises or blocks.
+from app.audit.middleware import AuditMiddleware
+
+app.add_middleware(AuditMiddleware)
+
 app.include_router(auth_router.router)
 from app.routers.sso_router import router as sso_router
 app.include_router(sso_router)
 from app.routers.auth_configuration_router import router as auth_configuration_router
 app.include_router(auth_configuration_router)
+from app.routers.software_agreement_router import router as software_agreement_router
+app.include_router(software_agreement_router)
 from app.routers.database_configuration_router import router as database_configuration_router
 app.include_router(database_configuration_router)
 app.include_router(alerts_router.router)
@@ -266,6 +278,10 @@ app.include_router(rf_router.router)
 app.include_router(reports_router.router)
 app.include_router(decodio_router.router)
 app.include_router(audit_router.router)
+
+from app.audit.router import router as audit_logs_router
+
+app.include_router(audit_logs_router)
 app.include_router(jammer_router.router)
 app.include_router(jammer_control_router.router)
 app.include_router(apu_router.router)
@@ -332,10 +348,21 @@ app.include_router(buildings_api_router)
 from app.features.intelli_search.router import router as intelli_search_router
 app.include_router(intelli_search_router)
 
+# Rule Engine — visual trigger/condition/action automation rules
+from app.modules.rule_engine import models as _rule_engine_models  # noqa: F401 — register tables
+from app.modules.rule_engine.api.router import router as rule_engine_router
+app.include_router(rule_engine_router)
+
+# Map Pop-up — nearest camera, stream tokens, unacknowledged-alert restore
+from app.modules.map_popup.api.router import cameras_router as map_popup_cameras_router
+from app.modules.map_popup.api.router import popup_router as map_popup_router
+app.include_router(map_popup_cameras_router)
+app.include_router(map_popup_router)
+
 
 @app.get("/api/access-logs/{log_id}/details")
 async def get_access_log_details_alias(
-    log_id: str,
+    log_id: str, _auth_claims: dict = Depends(get_current_user_claims),
 ):
     """Direct alias for access log event details."""
     from app.database import AsyncSessionLocal
@@ -513,7 +540,7 @@ async def radar_tcp_health() -> dict:
 
 
 @app.get("/radar-tcp/processor")
-async def radar_processor_stats() -> dict:
+async def radar_processor_stats(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     return get_processor_stats()
 
 
@@ -524,7 +551,7 @@ async def system_health() -> dict:
 
 
 @app.get("/system/metrics/host")
-async def host_metrics() -> dict:
+async def host_metrics(_auth_claims: dict = Depends(get_current_user_claims)) -> dict:
     """Real OS metrics via psutil — CPU, memory, disk, network."""
     import os
     import psutil
@@ -554,26 +581,26 @@ async def host_metrics() -> dict:
 
 
 @app.get("/system/metrics")
-async def system_metrics() -> dict:
+async def system_metrics(_auth_claims: dict = Depends(get_current_user_claims)) -> dict:
     """Full metrics history + alert state."""
     return get_metrics_snapshot()
 
 
 @app.get("/system/dlq")
-async def dead_letter_queue(limit: int = 50) -> dict:
+async def dead_letter_queue(limit: int = 50, _auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Dead letter queue — failed messages for debugging."""
     return {"size": dlq.size(), "entries": dlq.snapshot(limit=limit)}
 
 
 @app.delete("/system/dlq")
-async def clear_dlq() -> dict:
+async def clear_dlq(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Clear the dead letter queue."""
     dlq.clear()
     return {"status": "cleared"}
 
 
 @app.get("/system/circuit-breakers")
-async def circuit_breakers() -> dict:
+async def circuit_breakers(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Circuit breaker states for all downstream services."""
     return {
         "redis": cb_redis.to_dict(),
@@ -583,31 +610,31 @@ async def circuit_breakers() -> dict:
 
 
 @app.get("/system/db-writer")
-async def db_writer_status() -> dict:
+async def db_writer_status(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Batch DB writer stats — buffer depths, flush counts."""
     return get_writer_stats()
 
 
 @app.post("/debug/force-flush")
-async def force_flush() -> dict:
+async def force_flush(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Return DB writer buffer stats (next flush within 500ms)."""
     return {"status": "ok", "writer_stats": get_writer_stats()}
 
 
 @app.get("/system/sim-client")
-async def sim_client_status() -> dict:
+async def sim_client_status(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """External simulator TCP client status."""
     return get_client_status()
 
 
 @app.get("/system/multi-sim")
-async def multi_sim_status() -> dict:
+async def multi_sim_status(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Multi-radar simulator client status — all 4 radar connections."""
     return get_multi_client_status()
 
 
 @app.post("/system/multi-sim/start")
-async def multi_sim_start() -> dict:
+async def multi_sim_start(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Start ingestion clients only (connect to existing simulators on 9100–9103)."""
     from app.services.radar.radar_ingestion_service import radar_ingestion
 
@@ -615,7 +642,7 @@ async def multi_sim_start() -> dict:
 
 
 @app.post("/system/multi-sim/stop")
-async def multi_sim_stop() -> dict:
+async def multi_sim_stop(_auth_claims: dict = Depends(require_admin_role)) -> dict:
     """Stop ingestion clients (external simulators keep running)."""
     from app.services.radar.radar_ingestion_service import radar_ingestion
 
@@ -623,7 +650,7 @@ async def multi_sim_stop() -> dict:
 
 
 @app.post("/system/sim-client/config")
-async def sim_client_config(host: str, port: int) -> dict:
+async def sim_client_config(host: str, port: int, _auth_claims: dict = Depends(require_admin_role)) -> dict:
     """
     Hot-update simulator host/port (takes effect on next reconnect).
     Example: POST /system/sim-client/config?host=192.168.1.10&port=9100
@@ -996,7 +1023,6 @@ async def debug_pipeline() -> dict:
             "last_flush_at": writer.get("last_flush_at"),
         },
     }
-    return {"status": "updated", "host": host, "port": port}
 
 
 @app.get("/readyz")
@@ -1084,6 +1110,46 @@ async def startup_services() -> None:
     from app.modules.access_control.runtime import start_runtime, stop_runtime
     await register('access_control', ('access_control',), start_runtime, stop_runtime)
 
+    # Rule Engine — event dispatcher worker + log retention (no-op unless
+    # RULE_ENGINE_ENABLED=true)
+    try:
+        from app.modules.rule_engine.config import settings as rule_engine_settings
+        from app.modules.rule_engine.runtime import (
+            start_runtime as start_rule_engine_runtime,
+        )
+        await start_rule_engine_runtime()
+        if rule_engine_settings.enabled:
+            print("[STARTUP] Rule Engine runtime started")
+        else:
+            print("[STARTUP] Rule Engine disabled (RULE_ENGINE_ENABLED=false) — set it to true to enable")
+    except Exception as exc:
+        print(f"[STARTUP] Rule Engine runtime start failed: {exc}")
+
+    # Audit log — async writer worker + daily retention prune
+    try:
+        from app.audit.writer import start_runtime as start_audit_runtime
+
+        await start_audit_runtime()
+        print("[STARTUP] Audit log writer started")
+    except Exception as exc:
+        print(f"[STARTUP] Audit log writer start failed: {exc}")
+
+
+# @app.on_event("startup")
+# async def startup_services() -> None:
+#     manager.loop = asyncio.get_running_loop()
+
+#     async with engine.begin() as conn:
+#         await bootstrap_database(conn)
+
+#     await initialize_runtime_services(app)
+
+#     # 🔥 START DB WORKER (MANDATORY)
+#     asyncio.create_task(db_worker())
+
+#     # 🔥 START TCP SERVER
+#     threading.Thread(target=start_tcp_server, daemon=True).start()
+
 
 @app.on_event("shutdown")
 async def shutdown_services() -> None:
@@ -1134,6 +1200,22 @@ async def shutdown_services() -> None:
         await stop_access_control_runtime()
     except Exception as exc:                                # noqa: BLE001
         print(f"[SHUTDOWN] Access Control runtime stop failed: {exc}")
+    try:
+        from app.modules.rule_engine.runtime import (
+            stop_runtime as stop_rule_engine_runtime,
+        )
+        await stop_rule_engine_runtime()
+        print("[SHUTDOWN] Rule Engine runtime stopped")
+    except Exception as exc:                                # noqa: BLE001
+        print(f"[SHUTDOWN] Rule Engine runtime stop failed: {exc}")
+    # Audit last: the rule engine drain above may still emit system entries.
+    try:
+        from app.audit.writer import stop_runtime as stop_audit_runtime
+
+        await stop_audit_runtime()
+        print("[SHUTDOWN] Audit log writer stopped")
+    except Exception as exc:                                # noqa: BLE001
+        print(f"[SHUTDOWN] Audit log writer stop failed: {exc}")
     try:
         from app.modules.pids.protocol.tracer import clear_trace_log
         clear_trace_log()

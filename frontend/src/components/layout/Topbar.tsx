@@ -3,15 +3,17 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useState, useEffect } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { changePassword } from "../../api/auth";
+import AlertsHeaderButton from "../../features/mapPopup/components/AlertsHeaderButton";
+import { SoftwareHelp } from "../legal/SoftwareLegal";
 import {
   Settings,
   LogOut,
   Moon,
   Sun,
-  Bell,
   Wifi,
   Clock,
   ShieldCheck,
+  Bell,
 } from "lucide-react";
 
 type TopbarProps = {
@@ -246,28 +248,11 @@ export default function Topbar({ }: TopbarProps) {
 
       {/* ================= RIGHT ================= */}
       <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-        {/* CRFS */}
-        {/* {user?.role === "ADMIN" && hasPermission("crfs:read") && (
-          <button
-            onClick={() => navigate("/crfs/live")}
-            style={{
-              background: "rgba(17,193,202,0.12)",
-              color: ACCENT,
-              border: "1px solid rgba(17,193,202,0.35)",
-              padding: "6px 14px",
-              borderRadius: 8,
-              cursor: "pointer",
-              fontWeight: 500,
-              boxShadow: "0 0 12px rgba(17,193,202,0.25)",
-            }}
-          >
-            CRFS LIVE
-          </button>
-        )} */}
+        <AlertsHeaderButton baseStyle={glassItemStyle} />
 
         {/* NOTIFICATIONS */}
-        <div
-          onClick={() => navigate(user?.role === "ADMIN" ? "/admin/alerts" : "/operator/alerts")}
+        {user?.role !== "ADMIN" && <div
+          onClick={() => navigate("/operator/alerts")}
           title="View Alerts & Notifications"
           style={{ ...glassItemStyle, position: "relative", cursor: "pointer" }}
         >
@@ -287,7 +272,7 @@ export default function Topbar({ }: TopbarProps) {
               boxShadow: "0 0 6px #ff4d4f",
             }}
           />
-        </div>
+        </div>}
 
         {/* THEME */}
         <div
@@ -317,6 +302,7 @@ export default function Topbar({ }: TopbarProps) {
             boxShadow: "0 0 12px rgba(17,193,202,0.15)",
           }}
         >
+          <SoftwareHelp />
           <div style={{ textAlign: "right" }}>
             <div style={{ fontWeight: 600, fontSize: 13 }}>
               {user?.username ?? "User"}

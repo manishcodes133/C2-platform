@@ -3,7 +3,7 @@ import { useAuth } from "../context/AuthContext";
 
 export default function ForbiddenPage() {
   const { user } = useAuth();
-  const fallbackPath = user?.role === "ADMIN" ? "/admin/command-center" : "/operator/command-center";
+  const fallbackPath = user?.role === "ADMIN" ? "/admin/assets" : "/operator/command-center";
 
   return (
     <main

@@ -38,6 +38,12 @@ _cache_lock = threading.Lock()
 _asset_geofence_state: dict[str, set[str]] = {}
 _geofence_state_lock = threading.Lock()
 
+# Last-known name/severity per fence the asset was inside, so an EXIT (where
+# the fence row is no longer in `current_fences`) can still report the
+# correct fence instead of reusing a stale loop variable from a different
+# fence. Keyed the same as _asset_geofence_state.
+_asset_geofence_meta: dict[str, dict[str, dict]] = {}
+
 # Throttle geofence checks: one check per asset per N seconds
 GEOFENCE_CHECK_INTERVAL_SECONDS = 3
 _last_geofence_check: dict[str, float] = {}
@@ -246,14 +252,21 @@ def _check_geofences(db, asset_id: str, lat: float, lon: float, asset_name: str)
 
     with _geofence_state_lock:
         previous_ids = _asset_geofence_state.get(asset_id, set())
+        previous_meta = _asset_geofence_meta.get(asset_id, {})
 
         # Detect ENTRY (new fences the asset just entered)
         entered = current_ids - previous_ids
-        # Detect EXIT (fences the asset just left)
+        # Detect EXIT (fences the asset just left) — captured before the
+        # state update below so the exit loop can still look up each
+        # fence's name/severity even though it's no longer in current_fences.
         exited = previous_ids - current_ids
+        exited_meta = {fid: previous_meta[fid] for fid in exited if fid in previous_meta}
 
-        # Update state
+        # Update state — meta only remembers fences currently occupied.
         _asset_geofence_state[asset_id] = current_ids
+        _asset_geofence_meta[asset_id] = {
+            fid: {"name": row.name, "severity": row.severity} for fid, row in current_fences.items()
+        }
 
     # Fire alerts for transitions
     from app.core.websocket_manager import manager
@@ -342,23 +355,29 @@ def _check_geofences(db, asset_id: str, lat: float, lon: float, asset_name: str)
                 db.rollback()
 
     for fence_id in exited:
-        # We don't have the fence row anymore (it's not in current_fences)
-        # but we can still record the exit
+        # The fence row isn't in current_fences anymore (the asset just left
+        # it) — use the name/severity captured on the way in; fall back to a
+        # generic label only if we never saw it (e.g. after a server restart,
+        # which resets the in-memory meta cache).
+        meta = exited_meta.get(fence_id, {})
+        fence_name = meta.get("name") or "Zone"
+        fence_severity = meta.get("severity") or "MEDIUM"
+
         alert = {
             "type": "geofence_violation",
             "data": {
                 "asset_id": asset_id,
                 "asset_name": asset_name,
                 "geofence_id": fence_id,
-                "geofence_name": "Zone",
+                "geofence_name": fence_name,
                 "violation_type": "EXIT",
-                "severity": "MEDIUM",
+                "severity": fence_severity,
                 "latitude": lat,
                 "longitude": lon,
             },
         }
         manager.send_from_thread(alert)
-        print(f"🚨 GEOFENCE EXIT: {asset_name} left zone {fence_id[:8]}")
+        print(f"🚨 GEOFENCE EXIT: {asset_name} left zone {fence_name}")
 
         try:
             db.execute(
@@ -403,17 +422,17 @@ def _check_geofences(db, asset_id: str, lat: float, lon: float, asset_name: str)
                     {
                         "id": str(uuid4()),
                         "asset_id": asset_id,
-                        "alert_name": f"Geofence Entry - {fence.name}",
+                        "alert_name": f"Geofence Exit - {fence_name}",
                         "alert_type": "GEOFENCE_EXIT",
-                        "severity": fence.severity,
+                        "severity": fence_severity,
                         "description": (
-                            f"Asset '{asset_name}' entered geofence '{fence.name}'"
+                            f"Asset '{asset_name}' exited geofence '{fence_name}'"
                         ),
                         "lon": lon,
                         "lat": lat,
                         "other": json.dumps({
                             "geofence_id": str(fence_id),
-                            "geofence_name": fence.name,
+                            "geofence_name": fence_name,
                             "violation_type": "EXIT",
                         }),
                     },

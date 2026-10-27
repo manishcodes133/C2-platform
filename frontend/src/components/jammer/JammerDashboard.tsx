@@ -442,6 +442,16 @@ function DashboardInner() {
   );
 }
 
+export type NavSection =
+  | "dashboard"
+  | "jammer-control"
+  | "spectrum"
+  | "threat-detection"
+  | "signal-intel"
+  | "ew-operations"
+  | "settings"
+  | "logs";
+
 // ── Public export ─────────────────────────────────────────────────────────────
 
 export default function JammerDashboard() {

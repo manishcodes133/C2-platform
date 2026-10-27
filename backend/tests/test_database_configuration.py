@@ -40,6 +40,31 @@ class DatabaseConfigurationTests(unittest.TestCase):
         with self.assertRaises(Exception):
             store.read_saved('different-key' * 4)
 
+    def test_restart_requires_supervised_main_process(self):
+        with patch.dict(os.environ, C2_BACKEND_RESTART_ENABLED='true'), patch.object(routes.os, 'getpid', return_value=2):
+            self.assertFalse(routes.restart_available())
+        with patch.dict(os.environ, C2_BACKEND_RESTART_ENABLED='false'), patch.object(routes.os, 'getpid', return_value=1):
+            self.assertFalse(routes.restart_available())
+
+    def test_restart_is_admin_only(self):
+        with patch.object(routes, 'stop_backend') as stop:
+            self.assertEqual(self.client('OPERATOR').post('/database-configuration/restart').status_code, 403)
+            stop.assert_not_called()
+
+    def test_restart_checks_connection_and_schedules_shutdown(self):
+        with patch.object(routes, 'restart_available', return_value=True), patch.object(routes, 'selected', return_value=VALUES), \
+                patch.object(routes, 'test') as check, patch.object(routes, 'stop_backend') as stop:
+            response = self.client('ADMIN').post('/database-configuration/restart')
+            self.assertEqual(response.status_code, 202)
+            check.assert_called_once_with(VALUES)
+            stop.assert_called_once()
+
+    def test_failed_connection_does_not_restart(self):
+        with patch.object(routes, 'restart_available', return_value=True), patch.object(routes, 'selected', return_value=VALUES), \
+                patch.object(routes, 'test', side_effect=HTTPException(400, 'Connection failed')), patch.object(routes, 'stop_backend') as stop:
+            self.assertEqual(self.client('ADMIN').post('/database-configuration/restart').status_code, 400)
+            stop.assert_not_called()
+
     def test_credential_is_preserved_only_for_same_destination(self):
         with patch.object(routes, 'selected', return_value=VALUES):
             payload = routes.Connection(**{k: v for k, v in VALUES.items() if k != 'password'})
@@ -112,6 +137,36 @@ class DatabaseConfigurationTests(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 409)
         run.assert_not_called()
         guard.close.assert_called_once()
+
+
+class DatabaseReadinessTests(unittest.IsolatedAsyncioTestCase):
+    async def test_readiness_checks_are_read_only_and_dispose_engine(self):
+        candidate = MagicMock()
+        candidate.dispose = AsyncMock()
+        connection = AsyncMock()
+        candidate.connect.return_value.__aenter__.return_value = connection
+        with patch.object(routes, 'create_async_engine', return_value=candidate), \
+                patch.object(routes, 'check_runtime_role', new_callable=AsyncMock) as role, \
+                patch.object(routes, 'check_schema', new_callable=AsyncMock) as schema:
+            await routes.validate_runtime_database(VALUES)
+        self.assertEqual(str(connection.execute.call_args.args[0]), 'SET TRANSACTION READ ONLY')
+        role.assert_awaited_once_with(connection)
+        schema.assert_awaited_once_with(connection)
+        candidate.dispose.assert_awaited_once()
+
+    async def test_incompatible_schema_and_role_are_rejected(self):
+        for failing_check in ('check_runtime_role', 'check_schema'):
+            candidate = MagicMock()
+            candidate.dispose = AsyncMock()
+            candidate.connect.return_value.__aenter__.return_value = AsyncMock()
+            with patch.object(routes, 'create_async_engine', return_value=candidate), \
+                    patch.object(routes, 'check_runtime_role', new_callable=AsyncMock), \
+                    patch.object(routes, 'check_schema', new_callable=AsyncMock):
+                getattr(routes, failing_check).side_effect = RuntimeError('Database prerequisites missing')
+                with self.assertRaises(HTTPException) as caught:
+                    await routes.validate_runtime_database(VALUES)
+                self.assertEqual(caught.exception.status_code, 422)
+            candidate.dispose.assert_awaited_once()
 
 
 class DatabaseLicenseExemptionTests(unittest.IsolatedAsyncioTestCase):
