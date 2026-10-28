@@ -232,7 +232,7 @@ export const apuAssetApi = {
 export const apuApi = {
   status: async (apuId: string) =>
   (
-    await api.get<ApuStatus>("/apu/status2", {
+    await api.get<ApuStatus>("/apu/status", {
       params: { apu_id: apuId },
     })
   ).data,
