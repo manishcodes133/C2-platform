@@ -232,7 +232,7 @@ export const apuAssetApi = {
 export const apuApi = {
   status: async (apuId: string) =>
   (
-    await api.get<ApuStatus>("/apu/status", {
+    await api.get<ApuStatus>("/apu/status2", {
       params: { apu_id: apuId },
     })
   ).data,
@@ -252,11 +252,12 @@ export const apuApi = {
       slave,
     }),
 
-  connectSimulator: (simUrl: string) =>
-    post("/connect", {
-      mode: "simulator",
-      sim_url: simUrl,
-    }),
+ connectSimulator: (simUrl: string, apuId: string) =>
+  post("/connect", {
+    mode: "simulator",
+    apu_id: apuId,
+    sim_url: simUrl,
+  }),
 
   disconnect: () => post("/disconnect"),
 

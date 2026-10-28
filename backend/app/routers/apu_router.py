@@ -315,10 +315,11 @@ _write = Depends(require_permission("jammer", "write"))
 
 class ConnectRequest(BaseModel):
     mode: Literal["hardware", "simulator"] = "hardware"
-    apu_id: str | None = Field(
-        default=None,
-        description="UUID of the APU asset",
-    )
+    # apu_id: str | None = Field(
+    #     default=None,
+    #     description="UUID of the APU asset",
+    # )
+    apu_id: str
     sim_url: str | None = Field(
         default=None,
         description="Simulator URL, e.g. http://192.168.1.101:5004",

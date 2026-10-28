@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import {
   apuApi,
+  apuApi2,
   apuErrorMessage,
   type ApuStatus,
 } from "../../api/apuApi";
@@ -192,7 +193,7 @@ export default function AntennaPositionerControl({
 
     const tick = async () => {
       try {
-        const s = await apuApi.status();
+        const s = await apuApi2.status();
 
         if (alive) {
           applyStatus(s);
@@ -233,7 +234,8 @@ export default function AntennaPositionerControl({
         if (targetAsset.ip_address) {
           const port = targetAsset.port || 5004;
           await apuApi.connectSimulator(
-            `${targetAsset.ip_address}:${port}`
+            `${targetAsset.ip_address}:${port}`,
+            String(targetAsset.id)
           );
 
           if (showToast) {
