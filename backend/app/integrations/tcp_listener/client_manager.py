@@ -250,7 +250,7 @@ class DfTcpClientManager:
                     st["packets_received"] += 1
                     st["last_packet_at"] = datetime.now(timezone.utc).isoformat()
                     logger.info(f"[DF TCP CLIENT] Received #{st['packets_received']} from {name} ({host}:{port}): DOA={payload.get('doa')} Freq={payload.get('freq')}MHz")
-                    print(f"🔥 [DF TCP CLIENT] Packet #{st['packets_received']} from {name}: {payload}")
+                    # print(f"🔥 [DF TCP CLIENT] Packet #{st['packets_received']} from {name}: {payload}")
 
                     # Push to DF processing pipeline (coordinate enrichment -> DB -> WebSocket /ws/rf)
                     await self._listener_helper._process_message_line(

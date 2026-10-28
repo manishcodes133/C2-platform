@@ -1852,7 +1852,7 @@ class TcpListenerService:
         }
 
         logger.info("Sending to Kafka: %s", kafka_message)
-        print("[TCP LISTENER] Sending to Kafka:", kafka_message)
+        # print("[TCP LISTENER] Sending to Kafka:", kafka_message)
 
         try:
             from app.services.df_tcp_forwarder import df_tcp_forwarder
@@ -1861,10 +1861,16 @@ class TcpListenerService:
             pass
 
         try:
-            from app.services.apu.df_tracker import df_apu_tracker
-            df_apu_tracker.on_reading(kafka_message)
-        except Exception:
-            pass
+            from app.services.apu.tracker_registry import list_apu_trackers
+
+            for tracker in list_apu_trackers().values():
+                tracker.on_reading(kafka_message)
+
+        except Exception as track_err:
+            logger.exception(
+                "[APU TRACK] Tracking hook error: %s",
+                track_err,
+    )
 
         sent = await asyncio.to_thread(send_to_kafka, kafka_message)
         if not sent:

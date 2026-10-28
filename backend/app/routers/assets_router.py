@@ -1,4 +1,6 @@
+import select
 import uuid
+# from app.models import Asset
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
@@ -16,6 +18,9 @@ from app.services.decodio_config_service import sync_decodio_config_from_asset
 import asyncio
 from fastapi import HTTPException
 import app.modules.pids.runtime as pids_runtime
+
+from sqlalchemy import func
+from sqlalchemy import select as se
 
 router = APIRouter(prefix="/assets", tags=["assets"])
 
@@ -78,6 +83,36 @@ def _to_asset_read(row):
 		df_radius_m=getattr(row, "df_radius_m", None),
 
 		created_at=row.created_at,
+
+	)
+
+def _to_asset_read_apu(row):
+	return AssetRead(
+		# marker_color=(appearance or {}).get('color'),
+		# marker_icon=(appearance or {}).get('icon'),
+		id=row.id,
+		name=row.name,
+		type=row.type,
+		status=row.status,
+        # icon=getattr(row, "icon", None),
+        # color=getattr(row, "color", None),
+		# latitude=float(row.latitude) if row.latitude is not None else None,
+		# longitude=float(row.longitude) if row.longitude is not None else None,
+		# height_m=row.height_m,
+		# range_m=row.range_m,
+		# bearing_deg=row.bearing_deg,
+		# fov_deg=getattr(row, "fov_deg", None),
+		# signal_source=getattr(row, "signal_source", None),
+		# frequency=getattr(row, "frequency", None),
+		# ip_address=getattr(row, "ip_address", None),
+		# port=getattr(row, "port", None),
+		# operator_id=getattr(row, "operator_id", None),
+		# device_code=getattr(row, "device_code", None),
+		# apu_connection_type=getattr(row, "apu_connection_type", None),
+		# apu_el_port=getattr(row, "apu_el_port", None),
+		# df_radius_m=getattr(row, "df_radius_m", None),
+
+		# created_at=row.created_at,
 
 	)
 
@@ -158,6 +193,25 @@ async def list_all(
     # appearances = await asyncio.to_thread(read_appearances)
     # return [_to_asset_read(row, appearances.get(str(row.id), {})) for row in rows]
     return [_to_asset_read(row) for row in rows]
+
+
+@router.get("/apu", response_model=list[AssetRead])
+async def list_apu_assets(
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("assets", "read")),
+):
+    """List APU assets for the APU selection dropdown."""
+    from app.models import Asset
+
+    result = await db.execute(
+        se(Asset)
+        .where(func.upper(Asset.type) == "APU")
+        .order_by(Asset.name.asc())
+    )
+
+    rows = result.scalars().all()
+
+    return [_to_asset_read_apu(row) for row in rows]
 
 
 # @router.put('/{asset_id}/appearance', response_model=AssetAppearance)
