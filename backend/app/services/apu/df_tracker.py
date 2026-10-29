@@ -225,7 +225,35 @@ class DFApuTracker:
         self.last_command_at: float | None = None
         self.last_error: str | None = None
         self.moves = 0
+        self._use_live_doa = True
 
+    # def start(
+    #     self,
+    #     target_id: str,
+    #     system_id: str | None = None,
+    #     doa: float | None = None,
+    # ) -> dict[str, Any]:
+    #     with self._lock:
+    #         self.enabled = True
+    #         self.target_id = str(target_id).strip()
+    #         self.system_id = str(system_id).strip() if system_id else None
+    #         self.last_command = None
+    #         self.last_error = None
+    #         self.moves = 0
+
+    #     logger.info(
+    #         "[APU TRACK] apu_id=%s target_id=%s system=%s",
+    #         self.apu_id,
+    #         self.target_id,
+    #         self.system_id,
+    #     )
+
+    #     if doa is not None:
+    #         self.steer(float(doa))
+
+    #     return self.status()
+
+    
     def start(
         self,
         target_id: str,
@@ -240,17 +268,25 @@ class DFApuTracker:
             self.last_error = None
             self.moves = 0
 
+            # If a calculated APU bearing is supplied, do not overwrite
+            # it with the original DF DOA from incoming readings.
+            self._use_live_doa = doa is None
+
         logger.info(
-            "[APU TRACK] apu_id=%s target_id=%s system=%s",
+            "[APU TRACK] apu_id=%s target_id=%s system=%s "
+            "initial_apu_doa=%s live_doa=%s",
             self.apu_id,
             self.target_id,
             self.system_id,
+            doa,
+            self._use_live_doa,
         )
 
         if doa is not None:
             self.steer(float(doa))
 
         return self.status()
+
 
     def stop(self) -> dict[str, Any]:
         with self._lock:
@@ -273,10 +309,59 @@ class DFApuTracker:
                 "moves": self.moves,
             }
 
+    # def on_reading(self, reading: dict[str, Any]) -> None:
+    #     with self._lock:
+    #         if not self.enabled:
+    #             return
+    #         target_id = self.target_id
+    #         system_id = self.system_id
+
+    #     if reading.get("target_id") is None:
+    #         return
+
+    #     if str(reading["target_id"]).strip() != target_id:
+    #         return
+
+    #     if system_id:
+    #         incoming_system = str(
+    #             reading.get("system_id")
+    #             or reading.get("network_node_id")
+    #             or ""
+    #         ).strip()
+
+    #         if incoming_system != system_id:
+    #             return
+
+    #     doa = next(
+    #         (
+    #             reading[key]
+    #             for key in ("doa", "DOA")
+    #             if reading.get(key) is not None
+    #         ),
+    #         None,
+    #     )
+
+    #     if doa is None:
+    #         return
+
+    #     try:
+    #         loop = asyncio.get_running_loop()
+    #         loop.create_task(asyncio.to_thread(self.steer, float(doa)))
+    #     except RuntimeError:
+    #         self.steer(float(doa))
+
+
+    
     def on_reading(self, reading: dict[str, Any]) -> None:
         with self._lock:
             if not self.enabled:
                 return
+
+            # Ignore live DF bearings when tracking from the
+            # calculated APU-relative bearing.
+            if not self._use_live_doa:
+                return
+
             target_id = self.target_id
             system_id = self.system_id
 
@@ -310,9 +395,12 @@ class DFApuTracker:
 
         try:
             loop = asyncio.get_running_loop()
-            loop.create_task(asyncio.to_thread(self.steer, float(doa)))
+            loop.create_task(
+                asyncio.to_thread(self.steer, float(doa))
+            )
         except RuntimeError:
             self.steer(float(doa))
+
 
     def steer(self, doa: float) -> bool:
         with self._lock:
