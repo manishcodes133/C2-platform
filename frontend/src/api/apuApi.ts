@@ -516,14 +516,14 @@ export const apuApi2 = {
     ).data,
 
   // Stop tracking for a specific APU
-  trackStop: async (apuId: string) =>
-    (
-      await api.post<ApuTrackStatus>(
-        "/apu/track/stop",
-        null,
-        { params: { apu_id: apuId } }
-      )
-    ).data,
+  // trackStop: async (apuId: string) =>
+  //   (
+  //     await api.post<ApuTrackStatus>(
+  //       "/apu/track/stop",
+  //       null,
+  //       { params: { apu_id: apuId } }
+  //     )
+  //   ).data,
 };
 
 /* =========================================================

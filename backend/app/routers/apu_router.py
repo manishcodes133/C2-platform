@@ -9,6 +9,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from app.utils.bearing import calculate_apu_doa
+
+from app.services.apu.location_service import (
+    get_df_location,
+    get_apu_location,
+)
+
 from app.deps import require_permission
 from app.services.apu import (
     APURefusal,
@@ -383,15 +390,53 @@ async def track_status(
     return await asyncio.to_thread(tracker.status)
 
 
+# @router.post("/track")
+# async def track_start(body: TrackRequest, _: dict = _write):
+#     tracker = get_apu_tracker(str(body.apu_id))
+
+#     return await asyncio.to_thread(
+#         tracker.start,
+#         body.target_id,
+#         body.system_id,
+#         body.doa,
+#     )
+
+
 @router.post("/track")
 async def track_start(body: TrackRequest, _: dict = _write):
     tracker = get_apu_tracker(str(body.apu_id))
+
+    if body.doa is None:
+        raise HTTPException(
+            status_code=400,
+            detail="DOA bearing is required",
+        )
+
+    # TODO: Retrieve these coordinates from your existing database/services.
+    # DF coordinates: locate the DF using body.system_id.
+    # APU coordinates: locate the APU using body.apu_id.
+    df_lat, df_lon = await get_df_location(body.system_id)
+    apu_lat, apu_lon = await get_apu_location(body.apu_id)
+
+    if None in (df_lat, df_lon, apu_lat, apu_lon):
+        raise HTTPException(
+            status_code=404,
+            detail="DF or APU location is missing",
+        )
+
+    apu_doa = calculate_apu_doa(
+        df_lat=float(df_lat),
+        df_lon=float(df_lon),
+        apu_lat=float(apu_lat),
+        apu_lon=float(apu_lon),
+        df_doa=float(body.doa),
+    )
 
     return await asyncio.to_thread(
         tracker.start,
         body.target_id,
         body.system_id,
-        body.doa,
+        apu_doa,
     )
 
 
