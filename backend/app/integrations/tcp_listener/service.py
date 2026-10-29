@@ -1852,7 +1852,7 @@ class TcpListenerService:
         }
 
         logger.info("Sending to Kafka: %s", kafka_message)
-        # print("[TCP LISTENER] Sending to Kafka:", kafka_message)
+        print("[TCP LISTENER] Sending to Kafka:", kafka_message)
 
         try:
             from app.services.df_tcp_forwarder import df_tcp_forwarder

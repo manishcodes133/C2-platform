@@ -82,7 +82,7 @@ def send_to_kafka(data: dict) -> bool:
         return False
     try:
         producer = get_producer()
-        # print("🚀 Sending to Kafka:", data)
+        print("🚀 Sending to Kafka:", data)
         producer.send(TOPIC, value=data)
         return True
     except Exception as e:
