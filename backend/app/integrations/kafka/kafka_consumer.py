@@ -980,12 +980,12 @@ def save_to_db(data: dict):
             raw_payload=data,
         )
 
-        print("rr: ", reading.df_profile_id)
+        # print("rr: ", reading.df_profile_id)
 
         session.add(reading)
         session.commit()
 
-        print("[DF KAFKA] Inserted into DB")
+        # print("[DF KAFKA] Inserted into DB")
 
         return {
             "id": str(reading.external_id),
@@ -1008,6 +1008,7 @@ def save_to_db(data: dict):
             "modulation": data.get("modulation"),
             "target_type": data.get("target_type"),
             **{k: data.get(k) for k in _EXTRA_KEYS},
+            "raw": data.get("raw_df_payload"),
         }
 
     except Exception as e:
@@ -1043,7 +1044,7 @@ async def kafka_listener():
     try:
         async for msg in consumer:
             data = msg.value
-            print("[KAFKA] Data:", data)
+            # print("[KAFKA] Data:", data)
             await process_df_message(data)
 
     except Exception as e:
@@ -1093,6 +1094,7 @@ async def process_df_message(data: dict) -> None:
                     "modulation": data.get("modulation"),
                     "target_type": data.get("target_type"),
                     **{k: data.get(k) for k in _EXTRA_KEYS},
+                    "raw": data.get("raw_df_payload"),
                 }
                 await manager.broadcast({
                     "type": "df_reading",
@@ -1106,16 +1108,27 @@ async def process_df_message(data: dict) -> None:
             except Exception as forward_err:
                 print(f"[DF TCP FORWARDER] Forwarding hook error: {forward_err}")
 
+            # try:
+            #     from app.services.apu.df_tracker import df_apu_tracker
+            #     df_apu_tracker.on_reading(result if result else fallback)
+            # except Exception as track_err:
+            #     print(f"[APU TRACK] Tracking hook error: {track_err}")
+
             try:
-                from app.services.apu.df_tracker import df_apu_tracker
-                df_apu_tracker.on_reading(result if result else fallback)
+                from app.services.apu.tracker_registry import list_apu_trackers
+
+                reading = result if result else fallback
+
+                for tracker in list_apu_trackers().values():
+                    tracker.on_reading(reading)
+
             except Exception as track_err:
                 print(f"[APU TRACK] Tracking hook error: {track_err}")
 
             if result:
                 update_station(result)
                 triangulation_result = triangulate()
-                print("TRIANGULATION RESULT:", triangulation_result)
+                # print("TRIANGULATION RESULT:", triangulation_result)
 
                 if triangulation_result:
                     await manager.broadcast({

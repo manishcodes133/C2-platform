@@ -59,6 +59,7 @@ def feature_for_endpoint(endpoint, path):
                'signal_stream_router': 'signal_analyzer',
                'radar_api': 'radar', 'radar_debug_router': 'radar',
                'apu_router': 'jammer',
+               'dual_axis_apu_router': 'jammer',
                'alert_management_router': 'alerts',
                'signal_analyzer_auth': 'signal_analyzer'}
     if name == 'auth_configuration_router':

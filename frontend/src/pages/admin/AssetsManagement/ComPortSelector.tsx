@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useTheme } from "../../../context/ThemeContext";
-import { apuApi, type ApuPort } from "../../../api/apu";
+import { apuApi, type ApuPort } from "../../../api/apuApi";
 import { RefreshCw } from "lucide-react";
 
 interface ComPortSelectorProps {

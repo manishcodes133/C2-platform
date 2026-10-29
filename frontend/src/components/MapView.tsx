@@ -87,7 +87,7 @@ import {
 import MapOverlaysPanel from "./MapOverlaysPanel";
 import MapFlyTo from "./MapFlyTo";
 import AntennaPositionerControl from "./jammer/AntennaPositionerControl";
-import { apuApi } from "../api/apu";
+import { apuApi } from "../api/apuApi";
 import {
   Save,
   RotateCcw,
@@ -4163,36 +4163,246 @@ if (
   }, [showAssets, showRangeOverlays, apuAssets, COMPASS_DEGREE_HEADINGS, COMPASS_CARDINAL_HEADINGS, mapZoom]);
 
   // Real-time APU Positioner angle tracking for the map compass needle
-  const [apuLiveAngle, setApuLiveAngle] = useState<number | null>(null);
+  // const [apuLiveAngle, setApuLiveAngle] = useState<number | null>(null);
 
-  useEffect(() => {
-    if (!apuAssets || apuAssets.length === 0) return;
-    let alive = true;
-    let timer: number | undefined;
+  // useEffect(() => {
+  //   if (!apuAssets || apuAssets.length === 0) return;
+  //   let alive = true;
+  //   let timer: number | undefined;
 
-    const pollApu = async () => {
-      try {
-        const s = await apuApi.status();
-        if (alive && s) {
-          const rawAngle = typeof s.angle === "number" ? s.angle : (typeof s.target === "number" && s.moving ? s.target : null);
-          if (rawAngle !== null) {
-            setApuLiveAngle(((rawAngle % 360) + 360) % 360);
-          }
+  //   const pollApu = async () => {
+  //     try {
+  //       const s = await apuApi.status();
+  //       if (alive && s) {
+  //         const rawAngle = typeof s.angle === "number" ? s.angle : (typeof s.target === "number" && s.moving ? s.target : null);
+  //         if (rawAngle !== null) {
+  //           setApuLiveAngle(((rawAngle % 360) + 360) % 360);
+  //         }
+  //       }
+  //     } catch {
+  //       // ignore background poll failure
+  //     }
+  //     if (alive) {
+  //       timer = window.setTimeout(pollApu, 250);
+  //     }
+  //   };
+
+  //   pollApu();
+  //   return () => {
+  //     alive = false;
+  //     if (timer) window.clearTimeout(timer);
+  //   };
+  // }, [apuAssets]);
+
+//     const [apuLiveAngles, setApuLiveAngles] = useState<
+//   Record<string, number>
+// >({});
+
+// useEffect(() => {
+//   if (!apuAssets?.length) return;
+
+//   let alive = true;
+//   let timer: ReturnType<typeof setTimeout> | undefined;
+
+//   const pollApu = async () => {
+//     try {
+//       const results = await Promise.allSettled(
+//         apuAssets.map(async (asset) => ({
+//           apuId: asset.id,
+//           status: await apuApi.status(asset.id),
+//         })),
+//       );
+
+//       if (!alive) return;
+
+//       setApuLiveAngles((previous) => {
+//         const next = { ...previous };
+
+//         for (const result of results) {
+//           if (result.status !== "fulfilled") continue;
+
+//           const { apuId, status } = result.value;
+
+//           // Protect against a response for the wrong APU.
+//           if (
+//             status.apu_id != null &&
+//             String(status.apu_id) !== String(apuId)
+//           ) {
+//             continue;
+//           }
+
+//           const angle = Number(status.angle);
+
+//           if (
+//             status.angle != null &&
+//             Number.isFinite(angle)
+//           ) {
+//             next[apuId] = ((angle % 360) + 360) % 360;
+//           }
+//         }
+
+//         return next;
+//       });
+//     } catch (error) {
+//       console.error("Failed to poll APU status:", error);
+//     } finally {
+//       if (alive) {
+//         timer = setTimeout(pollApu, 500);
+//       }
+//     }
+//   };
+
+//   void pollApu();
+
+//   return () => {
+//     alive = false;
+//     if (timer !== undefined) clearTimeout(timer);
+//   };
+// }, [apuAssets]);
+
+const [apuLiveAngles, setApuLiveAngles] = useState<
+  Record<string, number>
+>({});
+
+// useEffect(() => {
+//   if (!apuAssets?.length) return;
+
+//   let alive = true;
+//   let timer: ReturnType<typeof setTimeout> | undefined;
+
+//   const pollApu = async () => {
+//     try {
+//       const results = await Promise.allSettled(
+//         apuAssets.map(async (asset) => {
+//           const apuId = String(asset.id);
+
+//           const status = await apuApi.status(String(asset.id));
+
+//           return { apuId, status };
+//         }),
+//       );
+
+//       if (!alive) return;
+
+//       setApuLiveAngles((previous) => {
+//         const next = { ...previous };
+
+//         for (const result of results) {
+//           if (result.status !== "fulfilled") continue;
+
+//           const { apuId, status } = result.value;
+
+//           // Ignore responses associated with a different APU.
+//           if (
+//             status.apu_id != null &&
+//             String(status.apu_id) !== apuId
+//           ) {
+//             continue;
+//           }
+
+//           // Do not overwrite a valid angle with null or undefined.
+//           if (
+//             status.angle === null ||
+//             status.angle === undefined
+//           ) {
+//             continue;
+//           }
+
+//           const angle = Number(status.angle);
+
+//           if (Number.isFinite(angle)) {
+//             next[apuId] = ((angle % 360) + 360) % 360;
+//           }
+//         }
+
+//         return next;
+//       });
+//     } catch (error) {
+//       console.error("Failed to poll APU status:", error);
+//     } finally {
+//       if (alive) {
+//         timer = setTimeout(pollApu, 500);
+//       }
+//     }
+//   };
+
+//   void pollApu();
+
+//   return () => {
+//     alive = false;
+
+//     if (timer !== undefined) {
+//       clearTimeout(timer);
+//     }
+//   };
+// }, [apuAssets]);
+
+useEffect(() => {
+  if (!apuAssets?.length) return;
+
+  const disconnectors: Array<() => void> = [];
+  let alive = true;
+
+  for (const asset of apuAssets) {
+    const apuId = String(asset.id);
+
+    if (!apuId || apuId === "undefined") continue;
+
+    const disconnect = apuApi.connectStatusWebSocket(
+      apuId,
+      (status) => {
+        if (!alive) return;
+
+        // Ignore a status belonging to another APU.
+        if (
+          status.apu_id != null &&
+          String(status.apu_id) !== apuId
+        ) {
+          return;
         }
-      } catch {
-        // ignore background poll failure
-      }
-      if (alive) {
-        timer = window.setTimeout(pollApu, 250);
-      }
-    };
 
-    pollApu();
-    return () => {
-      alive = false;
-      if (timer) window.clearTimeout(timer);
-    };
-  }, [apuAssets]);
+        // Preserve the previous angle if no valid angle arrives.
+        if (
+          status.angle === null ||
+          status.angle === undefined
+        ) {
+          return;
+        }
+
+        const angle = Number(status.angle);
+
+        if (!Number.isFinite(angle)) return;
+
+        const normalizedAngle = ((angle % 360) + 360) % 360;
+
+        setApuLiveAngles((previous) => ({
+          ...previous,
+          [apuId]: normalizedAngle,
+        }));
+      },
+      (connected) => {
+        if (!alive) return;
+
+        console.log(
+          `APU ${apuId} WebSocket:`,
+          connected ? "connected" : "disconnected",
+        );
+      },
+      (error) => {
+        if (alive) {
+          console.error(`APU ${apuId} status error:`, error);
+        }
+      },
+    );
+
+    disconnectors.push(disconnect);
+  }
+
+  return () => {
+    alive = false;
+    disconnectors.forEach((disconnect) => disconnect());
+  };
+}, [apuAssets]);
 
   // console.log("STATIONS:", stations);
   // Merged fullscreen: native browser FS state OR external isFullscreen prop
@@ -4728,13 +4938,26 @@ borderBottom: "1px solid rgba(56, 189, 248, 0.3)",
 
       {/* APU Controller */}
       <div className="apu-glass-panel">
-        <AntennaPositionerControl
+        {/* <AntennaPositionerControl
           asset={asset}
           compact
           showDial={false}
           onAzimuthChange={(az) => setApuLiveAngle(az)}
         />
-      </div>
+      </div> */}
+
+      <AntennaPositionerControl
+        asset={asset}
+        compact
+        showDial={false}
+        onAzimuthChange={(az) => {
+          setApuLiveAngles((previous) => ({
+            ...previous,
+            [asset.id]: az,
+          }));
+        }}
+      />
+    </div>
     </div>
   )}
 
@@ -6086,11 +6309,15 @@ borderBottom: "1px solid rgba(56, 189, 248, 0.3)",
             const northLabelPos = destinationPointFromBearing(center, 0, radiusM * 0.76);
 
             // Antenna angle/bearing (live APU angle, or asset.bearing_deg, or 0)
-            const antBearing = apuLiveAngle !== null
-              ? apuLiveAngle
-              : typeof asset.bearing_deg === "number" && !isNaN(asset.bearing_deg)
-                ? ((asset.bearing_deg % 360) + 360) % 360
-                : 0;
+            const liveAngle = apuLiveAngles[asset.id];
+
+              const antBearing =
+                typeof liveAngle === "number"
+                  ? liveAngle
+                  : typeof asset.bearing_deg === "number" &&
+                      Number.isFinite(asset.bearing_deg)
+                    ? ((asset.bearing_deg % 360) + 360) % 360
+                    : 0;
 
             // Angle arc if bearing is available
             const arcPositions: [number, number][] = [];

@@ -32,6 +32,7 @@ class DfTcpClientManager:
         self._running = False
         self._tasks: dict[str, asyncio.Task] = {}
         self._stats: dict[str, dict[str, Any]] = {}
+        self._foreign_ids: dict[str, set[str]] = {}
         self._listener_helper = TcpListenerService(
             enabled=True,
             host="127.0.0.1",
@@ -89,6 +90,14 @@ class DfTcpClientManager:
                 )
                 rows = (await session.execute(stmt)).all()
 
+            # IDs claimed by each asset, grouped by endpoint, so a device shared by several
+            # assets can be demultiplexed by station_id.
+            endpoint_ids: dict[tuple[str, int], dict[str, set[str]]] = {}
+            for row in rows:
+                key = ((row.primary_ipv4 or "").strip(), row.port)
+                ids = {str(i) for i in (row.network_node_id, row.asset_name) if i}
+                endpoint_ids.setdefault(key, {})[str(row.asset_id)] = ids
+
             for row in rows:
                 raw_host = (row.primary_ipv4 or "").strip()
                 port = row.port
@@ -99,6 +108,9 @@ class DfTcpClientManager:
 
                 asset_id_str = str(row.asset_id)
                 active_keys.add(asset_id_str)
+                self._foreign_ids[asset_id_str] = set().union(
+                    *(ids for aid, ids in endpoint_ids[(raw_host, port)].items() if aid != asset_id_str)
+                )
 
                 # Check if already running for this target
                 existing_stat = self._stats.get(asset_id_str)
@@ -143,6 +155,7 @@ class DfTcpClientManager:
                         pass
                     self._tasks.pop(key, None)
                     self._stats.pop(key, None)
+                    self._foreign_ids.pop(key, None)
 
         except Exception as exc:
             logger.error("[DF TCP CLIENT MANAGER] Error syncing from database: %s", exc)
@@ -225,9 +238,9 @@ class DfTcpClientManager:
                         st["last_error"] = f"Invalid JSON: {exc}"
                         continue
 
-                    station_id=payload.get("station_id")
-                    own_ids={i for i in (network_node_id,name)if i}
-                    if station_id and own_ids and station_id not in own_ids:
+                    # Skip packets that belong to another asset configured on the same device
+                    station_id = payload.get("station_id")
+                    if station_id and str(station_id) in self._foreign_ids.get(asset_id, set()):
                         continue
 
                     # Ensure system_id is present so df_resolver and DFContext can route it
@@ -237,7 +250,7 @@ class DfTcpClientManager:
                     st["packets_received"] += 1
                     st["last_packet_at"] = datetime.now(timezone.utc).isoformat()
                     logger.info(f"[DF TCP CLIENT] Received #{st['packets_received']} from {name} ({host}:{port}): DOA={payload.get('doa')} Freq={payload.get('freq')}MHz")
-                    print(f"🔥 [DF TCP CLIENT] Packet #{st['packets_received']} from {name}: {payload}")
+                    # print(f"🔥 [DF TCP CLIENT] Packet #{st['packets_received']} from {name}: {payload}")
 
                     # Push to DF processing pipeline (coordinate enrichment -> DB -> WebSocket /ws/rf)
                     await self._listener_helper._process_message_line(

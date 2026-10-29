@@ -742,8 +742,9 @@ const alertsReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
         // Interceptor will redirect; suppress the error banner
         return;
       }
+      console.error("[MAP LOAD ERROR]", err);
       setLoadWarnings([]);
-      setError("Failed to load map data.");
+      setError(err?.response?.data?.detail || "Failed to load map data.");
     } finally {
       setLoading(false);
     }
