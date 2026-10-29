@@ -4264,76 +4264,143 @@ const [apuLiveAngles, setApuLiveAngles] = useState<
   Record<string, number>
 >({});
 
+// useEffect(() => {
+//   if (!apuAssets?.length) return;
+
+//   let alive = true;
+//   let timer: ReturnType<typeof setTimeout> | undefined;
+
+//   const pollApu = async () => {
+//     try {
+//       const results = await Promise.allSettled(
+//         apuAssets.map(async (asset) => {
+//           const apuId = String(asset.id);
+
+//           const status = await apuApi.status(String(asset.id));
+
+//           return { apuId, status };
+//         }),
+//       );
+
+//       if (!alive) return;
+
+//       setApuLiveAngles((previous) => {
+//         const next = { ...previous };
+
+//         for (const result of results) {
+//           if (result.status !== "fulfilled") continue;
+
+//           const { apuId, status } = result.value;
+
+//           // Ignore responses associated with a different APU.
+//           if (
+//             status.apu_id != null &&
+//             String(status.apu_id) !== apuId
+//           ) {
+//             continue;
+//           }
+
+//           // Do not overwrite a valid angle with null or undefined.
+//           if (
+//             status.angle === null ||
+//             status.angle === undefined
+//           ) {
+//             continue;
+//           }
+
+//           const angle = Number(status.angle);
+
+//           if (Number.isFinite(angle)) {
+//             next[apuId] = ((angle % 360) + 360) % 360;
+//           }
+//         }
+
+//         return next;
+//       });
+//     } catch (error) {
+//       console.error("Failed to poll APU status:", error);
+//     } finally {
+//       if (alive) {
+//         timer = setTimeout(pollApu, 500);
+//       }
+//     }
+//   };
+
+//   void pollApu();
+
+//   return () => {
+//     alive = false;
+
+//     if (timer !== undefined) {
+//       clearTimeout(timer);
+//     }
+//   };
+// }, [apuAssets]);
+
 useEffect(() => {
   if (!apuAssets?.length) return;
 
+  const disconnectors: Array<() => void> = [];
   let alive = true;
-  let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const pollApu = async () => {
-    try {
-      const results = await Promise.allSettled(
-        apuAssets.map(async (asset) => {
-          const apuId = String(asset.id);
+  for (const asset of apuAssets) {
+    const apuId = String(asset.id);
 
-          const status = await apuApi.status(String(asset.id));
+    if (!apuId || apuId === "undefined") continue;
 
-          return { apuId, status };
-        }),
-      );
+    const disconnect = apuApi.connectStatusWebSocket(
+      apuId,
+      (status) => {
+        if (!alive) return;
 
-      if (!alive) return;
-
-      setApuLiveAngles((previous) => {
-        const next = { ...previous };
-
-        for (const result of results) {
-          if (result.status !== "fulfilled") continue;
-
-          const { apuId, status } = result.value;
-
-          // Ignore responses associated with a different APU.
-          if (
-            status.apu_id != null &&
-            String(status.apu_id) !== apuId
-          ) {
-            continue;
-          }
-
-          // Do not overwrite a valid angle with null or undefined.
-          if (
-            status.angle === null ||
-            status.angle === undefined
-          ) {
-            continue;
-          }
-
-          const angle = Number(status.angle);
-
-          if (Number.isFinite(angle)) {
-            next[apuId] = ((angle % 360) + 360) % 360;
-          }
+        // Ignore a status belonging to another APU.
+        if (
+          status.apu_id != null &&
+          String(status.apu_id) !== apuId
+        ) {
+          return;
         }
 
-        return next;
-      });
-    } catch (error) {
-      console.error("Failed to poll APU status:", error);
-    } finally {
-      if (alive) {
-        timer = setTimeout(pollApu, 500);
-      }
-    }
-  };
+        // Preserve the previous angle if no valid angle arrives.
+        if (
+          status.angle === null ||
+          status.angle === undefined
+        ) {
+          return;
+        }
 
-  void pollApu();
+        const angle = Number(status.angle);
+
+        if (!Number.isFinite(angle)) return;
+
+        const normalizedAngle = ((angle % 360) + 360) % 360;
+
+        setApuLiveAngles((previous) => ({
+          ...previous,
+          [apuId]: normalizedAngle,
+        }));
+      },
+      (connected) => {
+        if (!alive) return;
+
+        console.log(
+          `APU ${apuId} WebSocket:`,
+          connected ? "connected" : "disconnected",
+        );
+      },
+      (error) => {
+        if (alive) {
+          console.error(`APU ${apuId} status error:`, error);
+        }
+      },
+    );
+
+    disconnectors.push(disconnect);
+  }
 
   return () => {
     alive = false;
-
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
+    disconnectors.forEach((disconnect) => disconnect());
   };
 }, [apuAssets]);
 

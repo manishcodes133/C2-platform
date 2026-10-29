@@ -230,12 +230,65 @@ export const apuAssetApi = {
    ========================================================= */
 
 export const apuApi = {
-  status: async (apuId: string) =>
-  (
-    await api.get<ApuStatus>("/apu/status2", {
-      params: { apu_id: apuId },
-    })
-  ).data,
+  // status: async (apuId: string) =>
+  // (
+  //   await api.get<ApuStatus>("/apu/status2", {
+  //     params: { apu_id: apuId },
+  //   })
+  // ).data,
+
+    status: async (apuId: string) =>
+    (
+      await api.get<ApuStatus>("/apu/status2", {
+        params: { apu_id: apuId },
+      })
+    ).data,
+
+  // Live status through WebSocket
+  connectStatusWebSocket: (
+    apuId: string,
+    onStatus: (status: ApuStatus) => void,
+    onConnectionChange?: (connected: boolean) => void,
+    onError?: (error: string) => void
+  ): (() => void) => {
+    const wsBase =
+      "ws://localhost:8000";
+
+    const socket = new WebSocket(
+      `${wsBase}/apu/ws/${encodeURIComponent(apuId)}`
+    );
+
+    socket.onopen = () => {
+      onConnectionChange?.(true);
+    };
+
+    socket.onmessage = (event: MessageEvent<string>) => {
+      try {
+        const message = JSON.parse(event.data);
+
+        if (message.type === "apu_status" && message.data) {
+          onStatus(message.data as ApuStatus);
+        } else if (message.type === "error") {
+          onError?.(message.message || "APU status error");
+        }
+      } catch {
+        onError?.("Failed to parse APU WebSocket message");
+      }
+    };
+
+    socket.onerror = () => {
+      onError?.("APU WebSocket connection error");
+    };
+
+    socket.onclose = () => {
+      onConnectionChange?.(false);
+    };
+
+    // Call this function in the React effect cleanup.
+    return () => {
+      socket.close();
+    };
+  },
 
   ports: async () =>
     (await api.get<ApuPort[]>("/apu/ports")).data,

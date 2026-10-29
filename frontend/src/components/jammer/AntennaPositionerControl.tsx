@@ -50,7 +50,7 @@ export interface AntennaPositionerControlProps {
   showDial?: boolean;
 }
 
-const POLL_MS = 250;
+const POLL_MS = 1000;
 
 const wrap360 = (d: number) => ((d % 360) + 360) % 360;
 
