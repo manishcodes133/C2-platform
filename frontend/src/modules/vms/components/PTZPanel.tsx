@@ -22,6 +22,23 @@ import { useTheme } from "../../../context/ThemeContext";
 import type { VMSCamera } from "../api";
 import { usePTZ, type PTZDirection } from "../hooks/usePTZ";
 
+const SPEED_OPTIONS = [
+  { key: "slow", label: "Slow", value: 0.2 },
+  { key: "medium", label: "Medium", value: 0.5 },
+  { key: "fast", label: "Fast", value: 1.0 },
+] as const;
+const SPEED_STORAGE_KEY = "ptz.speed";
+
+function loadSpeedKey(): string {
+  try {
+    const saved = localStorage.getItem(SPEED_STORAGE_KEY);
+    if (SPEED_OPTIONS.some((o) => o.key === saved)) return saved as string;
+  } catch {
+    // localStorage unavailable
+  }
+  return "medium";
+}
+
 export default function PTZPanel({
   camera,
   onClose,
@@ -32,6 +49,17 @@ export default function PTZPanel({
   const { theme } = useTheme();
   const [selectedPreset, setSelectedPreset] = useState<string>("");
   const [patrol, setPatrol] = useState(false);
+  const [speedKey, setSpeedKey] = useState<string>(loadSpeedKey);
+  const speed = SPEED_OPTIONS.find((o) => o.key === speedKey)?.value ?? 0.5;
+
+  const selectSpeed = (key: string) => {
+    setSpeedKey(key);
+    try {
+      localStorage.setItem(SPEED_STORAGE_KEY, key);
+    } catch {
+      // ignore
+    }
+  };
 
   // PTZ hook with continuous press-and-hold movement
   const {
@@ -47,7 +75,7 @@ export default function PTZPanel({
     isMoving,
     loading,
     error,
-  } = usePTZ(camera.id, camera.provider);
+  } = usePTZ(camera.id, camera.provider, speed);
 
   // Update selected preset when presets load
   useEffect(() => {
@@ -524,6 +552,49 @@ export default function PTZPanel({
         >
           <ZoomIn size={16} />
         </button>
+      </div>
+
+      {/* Speed selector */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 8,
+          marginBottom: 14,
+        }}
+      >
+        <span style={{ color: "#9FA8B4", fontSize: 11 }}>Speed:</span>
+        <div style={{ display: "flex", gap: 4 }}>
+          {SPEED_OPTIONS.map((o) => {
+            const selected = o.key === speedKey;
+            return (
+              <button
+                key={o.key}
+                type="button"
+                onClick={() => selectSpeed(o.key)}
+                style={{
+                  padding: "5px 12px",
+                  borderRadius: 14,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  background: selected
+                    ? "rgba(0,229,255,0.35)"
+                    : "rgba(255,255,255,0.08)",
+                  border: selected
+                    ? "1px solid #00E5FF"
+                    : "1px solid rgba(255,255,255,0.15)",
+                  color: selected ? "#FFFFFF" : "#00E5FF",
+                  boxShadow: selected ? "0 0 12px rgba(0,229,255,.4)" : "none",
+                  transition: "all .15s ease",
+                }}
+              >
+                {o.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Error display */}

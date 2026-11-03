@@ -95,7 +95,14 @@ export interface UsePTZResult {
 /**
  * PTZ control hook supporting continuous movement and provider dispatch.
  */
-export function usePTZ(cameraId: string, provider?: VMSProvider): UsePTZResult {
+export function usePTZ(
+  cameraId: string,
+  provider?: VMSProvider,
+  speed: number = 0.5
+): UsePTZResult {
+  const speedRef = useRef<number>(speed);
+  speedRef.current = speed;
+
   const [presets, setPresets] = useState<PTZPreset[]>([]);
   const [status, setStatus] = useState<PTZStatus | null>(null);
   const [loading, setLoading] = useState(false);
@@ -125,7 +132,8 @@ export function usePTZ(cameraId: string, provider?: VMSProvider): UsePTZResult {
       if (isMilestone) {
         const result = sendMilestonePtzCommand(
           camId,
-          MILESTONE_DIRECTION_MAP[direction]
+          MILESTONE_DIRECTION_MAP[direction],
+          speedRef.current
         );
         if (result === 'sent' || result === 'queued') {
           return;
@@ -137,7 +145,9 @@ export function usePTZ(cameraId: string, provider?: VMSProvider): UsePTZResult {
         }
       }
 
-      await axios.post(`/api/vms/cameras/${camId}/ptz/${direction}`);
+      await axios.post(`/api/vms/cameras/${camId}/ptz/${direction}`, null, {
+        params: { speed: speedRef.current },
+      });
     },
     []
   );
@@ -168,7 +178,8 @@ export function usePTZ(cameraId: string, provider?: VMSProvider): UsePTZResult {
       if (isMilestone) {
         const result = sendMilestonePtzCommand(
           camId,
-          direction === 'in' ? 'zoomIn' : 'zoomOut'
+          direction === 'in' ? 'zoomIn' : 'zoomOut',
+          speedRef.current
         );
         if (result === 'sent' || result === 'queued') {
           return;
@@ -181,7 +192,9 @@ export function usePTZ(cameraId: string, provider?: VMSProvider): UsePTZResult {
       }
 
       const endpoint = direction === 'in' ? 'zoom-in' : 'zoom-out';
-      await axios.post(`/api/vms/cameras/${camId}/ptz/${endpoint}`);
+      await axios.post(`/api/vms/cameras/${camId}/ptz/${endpoint}`, null, {
+        params: { speed: speedRef.current },
+      });
     },
     []
   );

@@ -778,7 +778,10 @@ class MilestoneProvider(VMSProvider):
 
         try:
             if action in _MOVE_ALIASES:
-                body = _MOVE_ALIASES[action]
+                body = dict(_MOVE_ALIASES[action])
+                speed = kwargs.get("speed")
+                if speed is not None:
+                    body = {k: v * speed for k, v in body.items()}
                 body.update({k: v for k, v in kwargs.items() if k in ("pan", "tilt", "zoom")})
                 await self._client.post(
                     self._client.camera_endpoint("ptz_move", camera_id),

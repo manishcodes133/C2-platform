@@ -666,11 +666,8 @@ export default function VMSDashboardPage() {
             alertCountByCameraId={alertCountByCameraId}
             incidentCountByCameraId={incidentCountByCameraId}
             onSelectCamera={(cam) => {
-              setLayout("1x1");
-              setCameraOrder([cam.id, ...cameraOrder.filter((id) => id !== cam.id)]);
               setMaximizedCamera(cam.id);
               useVmsStore.getState().setSelectedCameraId(cam.id);
-              useVmsStore.getState().openPlayback(cam.id);
             }}
           />
 

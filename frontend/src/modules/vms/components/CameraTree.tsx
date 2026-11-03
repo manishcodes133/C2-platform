@@ -75,7 +75,7 @@ export default function CameraTree({
   const toggleFavorite = useVmsStore((s) => s.toggleFavorite);
 
   const [filter, setFilter] = useState<FilterType>('all');
-  const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set(['root']));
+  const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set(['root', 'Selected Cameras']));
 
   const toggleNode = useCallback((nodeId: string) => {
     setExpandedNodes((prev) => {
@@ -121,7 +121,7 @@ export default function CameraTree({
 
     filteredCameras.forEach((camera) => {
       if (!camera) return;
-      const groupId = camera.group_id || 'ungrouped';
+      const groupId = camera.group_id || 'Selected Cameras';
       if (!groupMap.has(groupId)) {
         groupMap.set(groupId, []);
       }
@@ -132,7 +132,7 @@ export default function CameraTree({
       const group = safeGroups.find((g) => g?.id === groupId);
       return {
         id: groupId,
-        name: group?.name || 'Ungrouped',
+        name: group?.name || 'Selected Cameras',
         type: 'group' as const,
         cameras: groupCameras ?? [],
       };
