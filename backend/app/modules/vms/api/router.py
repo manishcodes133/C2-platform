@@ -1055,7 +1055,7 @@ def _ptz_endpoint(action: str):
     ):
         try:
             if speed is not None and action in _PTZ_SPEED_ACTIONS:
-                return await service.ptz(camera_id, action, speed=max(0.1, min(1.0, speed)))
+                return await service.ptz(camera_id, action, speed=max(0.01, min(1.0, speed)))
             return await service.ptz(camera_id, action)
         except VMSProviderError as exc:
             _raise_provider_unavailable(exc)
