@@ -14,6 +14,7 @@ import { useRadarHistory } from "./radar/useRadarHistory";
 import { useRadarFilter, formatRangeKm, STATUS_OPTIONS, type RangeFilterValue } from "./radar/useRadarFilter";
 import { useMultiRadar, RADAR_COLORS, type NormalizedAlert, type RadarNode, getRadarDisplayName, isUuid } from "./radar/useMultiRadar";
 import Radar3D from "./radar/Radar3D";
+import Radar3DView from "./radar/Radar3DView";
 import { useRadarHealth } from "./radar/useRadarHealth";
 import RadarSelector from "./radar/RadarSelector";
 import RadarGrid from "./radar/RadarGrid";
@@ -1152,6 +1153,7 @@ function DashboardInner() {
     weather: false, is3D: false, history: false,
   });
   const [historyViewMode, setHistoryViewMode] = useState<"split" | "full">("split");
+  const [hasOpened3DOnce, setHasOpened3DOnce] = useState(display.is3D);
 
   // ── TRACKS toggle: gate all target-dependent modules from one place ────────
   const visibleTargets = useMemo(() => {
@@ -1177,6 +1179,9 @@ function DashboardInner() {
   const toggleDisplay = useCallback((key: keyof DisplayState) => {
     setDisplay((prev) => {
       const next = { ...prev, [key]: !prev[key] };
+      if (key === "is3D" && next.is3D) {
+        setHasOpened3DOnce(true);
+      }
       console.log(`[RADAR] ${key}:`, next[key]);
       return next;
     });
@@ -1271,25 +1276,72 @@ function DashboardInner() {
               flex: display.history ? "0 0 clamp(240px, 36vh, 360px)" : "1 1 0%",
               minHeight: display.history ? 220 : 0,
               minWidth: 0,
+              width: "100%",
               height: display.history ? undefined : "100%",
+              display: "flex",
+              flexDirection: "column",
               overflow: "hidden",
               transition: "all 0.25s ease",
             }}
           >
-            <RadarGrid
-              selectedRadarIds={selectedIds}
-              radars={radars}
-              targets={visibleTargets}
-              lockedTarget={lockedTarget}
-              onLock={lockTarget}
-              display={display}
-              mode={mode}
-              rangeKm={rangeKm}
-              onRangeChange={setRangeKm}
-              isDark={isDark}
-              radarData={radarData}
-              pageStatus={pageStatus}
-            />
+            {/* 3D Situational Awareness View */}
+            {hasOpened3DOnce && (
+              <div
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  display: display.is3D ? "flex" : "none",
+                  flexDirection: "column",
+                  minHeight: 0,
+                  minWidth: 0,
+                  overflow: "hidden",
+                }}
+              >
+                <Radar3DView
+                  isActive={display.is3D}
+                  selectedRadarIds={selectedIds}
+                  radars={radars}
+                  targets={visibleTargets}
+                  lockedTarget={lockedTarget}
+                  onLock={lockTarget}
+                  display={display}
+                  mode={mode}
+                  rangeKm={rangeKm}
+                  onRangeChange={setRangeKm}
+                  isDark={isDark}
+                  radarData={radarData}
+                  wsStatus={multiRadarStatus}
+                />
+              </div>
+            )}
+
+            {/* 2D Multi-Radar Grid View */}
+            <div
+              style={{
+                width: "100%",
+                height: "100%",
+                display: !display.is3D ? "flex" : "none",
+                flexDirection: "column",
+                minHeight: 0,
+                minWidth: 0,
+                overflow: "hidden",
+              }}
+            >
+              <RadarGrid
+                selectedRadarIds={selectedIds}
+                radars={radars}
+                targets={visibleTargets}
+                lockedTarget={lockedTarget}
+                onLock={lockTarget}
+                display={display}
+                mode={mode}
+                rangeKm={rangeKm}
+                onRangeChange={setRangeKm}
+                isDark={isDark}
+                radarData={radarData}
+                pageStatus={pageStatus}
+              />
+            </div>
           </div>
         )}
 

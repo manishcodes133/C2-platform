@@ -103,29 +103,35 @@ export function drawRadarTargets(
       ctx.shadowBlur = 0;
     }
 
-    // 5. Target ID & Speed Labels with high-contrast badge background
+    // 5. Target ID & Speed Labels with scalable high-contrast badge background
     const shortId = t.id.length > 8 ? t.id.slice(-6) : t.id;
     const speedText = `${(t.speedKmh ?? 0).toFixed(0)}km/h`;
     const lx = bx + blipR + 5;
     const ly = by - 3;
 
-    ctx.font = "bold 8px 'Roboto Mono', monospace";
+    const idFontSize = Math.max(8, Math.min(11, Math.round(R * 0.02 + 6)));
+    const subFontSize = Math.max(7, Math.min(9.5, Math.round(R * 0.015 + 5.5)));
+
+    ctx.font = `bold ${idFontSize}px 'Roboto Mono', monospace`;
     const idWidth = ctx.measureText(shortId).width;
+    ctx.font = `${subFontSize}px 'Roboto Mono', monospace`;
     const speedWidth = ctx.measureText(speedText).width;
-    const badgeW = Math.max(idWidth, speedWidth) + 4;
+    const badgeW = Math.max(idWidth, speedWidth) + 6;
+    const badgeH = idFontSize + subFontSize + 6;
 
     // Badge pill background
     ctx.fillStyle = theme.labelBg;
-    ctx.fillRect(lx - 2, ly - 8, badgeW, 19);
+    ctx.fillRect(lx - 2, ly - idFontSize, badgeW, badgeH);
 
     // Short ID text
+    ctx.font = `bold ${idFontSize}px 'Roboto Mono', monospace`;
     ctx.fillStyle = color;
     ctx.textAlign = "left";
     ctx.fillText(shortId, lx, ly);
 
     // Speed / altitude metric text
-    ctx.font = "7px 'Roboto Mono', monospace";
+    ctx.font = `${subFontSize}px 'Roboto Mono', monospace`;
     ctx.fillStyle = theme.targetLabelSubtext;
-    ctx.fillText(speedText, lx, ly + 8);
+    ctx.fillText(speedText, lx, ly + subFontSize + 2);
   });
 }

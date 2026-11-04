@@ -3,38 +3,26 @@
  * 
  * 3-Zone Architecture:
  *   ZONE A — SENSOR & SYSTEM TELEMETRY (Radar Link, Port, Hz, Freshness, Diagnostics)
- *   ZONE B — MISSION & OPERATOR STATUS (Mode, Threat Level, Operator ID, Site Geo, UTC Clock, Time Sync)
- *   ZONE C — MISSION TRACKING & COMMAND CONTROLS (Tracks, Drones, Unknowns, Alerts, Panels, Fullscreen, Theme)
+ *   ZONE B — MISSION TIMING & MODE STATUS (Mode selector)
+ *   ZONE C — COMMAND CONTROLS & WORKSPACE (Alerts, Panels, Fullscreen)
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity,
   AlertTriangle,
-  Compass,
-  Layers,
   Maximize2,
   Minimize2,
-  Moon,
   Radio,
-  RefreshCw,
-  Server,
-  ShieldAlert,
-  Sun,
-  User,
-  Wifi,
-  WifiOff,
   X,
 } from "lucide-react";
 import type { DroneTarget } from "../useAntiDroneData";
 import type { RadarNode } from "./useMultiRadar";
 import { useRadarHealth } from "./useRadarHealth";
 import { useAdTheme } from "../AntiDroneThemeContext";
-import { useAuth } from "../../../context/AuthContext";
 
 export interface RadarTopBarProps {
-  targets: DroneTarget[];
-  threat: { level: string; score: number };
+  targets?: DroneTarget[];
+  threat?: { level: string; score: number };
   mode: string;
   onMode: (m: "LIVE" | "SIMULATOR") => void;
   panelControlsSlot?: React.ReactNode;
@@ -45,38 +33,22 @@ export interface RadarTopBarProps {
   onOpenAlerts?: () => void;
 }
 
-const THREAT_PALETTE: Record<string, { bg: string; border: string; text: string; label: string }> = {
-  NORMAL: { bg: "rgba(16, 185, 129, 0.14)", border: "rgba(16, 185, 129, 0.5)", text: "#10b981", label: "NORMAL" },
-  LOW: { bg: "rgba(2, 132, 199, 0.14)", border: "rgba(2, 132, 199, 0.5)", text: "#0284c7", label: "LOW" },
-  MEDIUM: { bg: "rgba(245, 158, 11, 0.16)", border: "rgba(245, 158, 11, 0.6)", text: "#d97706", label: "MEDIUM" },
-  HIGH: { bg: "rgba(249, 115, 22, 0.18)", border: "rgba(249, 115, 22, 0.7)", text: "#ea580c", label: "HIGH" },
-  CRITICAL: { bg: "rgba(239, 68, 68, 0.22)", border: "rgba(239, 68, 68, 0.85)", text: "#dc2626", label: "CRITICAL" },
-};
-
-function p2(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
 export default function RadarTopBar({
-  targets,
-  threat,
   mode,
   onMode,
   panelControlsSlot,
   alertsHidden,
   alertCount = 0,
-  radars = [],
   multiRadarStatus = "connected",
   onOpenAlerts,
 }: RadarTopBarProps) {
-  const { isDark, toggle: toggleTheme } = useAdTheme();
-  const { user } = useAuth();
+  const { isDark } = useAdTheme();
   const radarHealth = useRadarHealth(2000);
 
-  // ── UTC Clock (High-precision 1-second update) ───────────────────────────
-  const [utcTime, setUtcTime] = useState(() => new Date());
+  // ── Heartbeat ticker for packet freshness telemetry ──────────────────────
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const id = setInterval(() => setUtcTime(new Date()), 1000);
+    const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
 
@@ -115,31 +87,7 @@ export default function RadarTopBar({
     if (!radarHealth.lastPacket) return null;
     const diff = (Date.now() - new Date(radarHealth.lastPacket).getTime()) / 1000;
     return Math.max(0, diff);
-  }, [radarHealth.lastPacket, utcTime]);
-
-  // ── Tracking Summary Metrics ─────────────────────────────────────────────
-  const totalTracks = targets.length;
-  const dronesCount = targets.filter(
-    (t) => t.classification?.signalType === "DRONE" || (t as any).drone_type === "DRONE"
-  ).length;
-  const unknownsCount = targets.filter(
-    (t) => t.classification?.signalType === "UNKNOWN" || (t as any).drone_type === "UNKNOWN"
-  ).length;
-  const threatsCount = targets.filter(
-    (t) => t.threatLevel === "HIGH" || t.threatLevel === "CRITICAL"
-  ).length;
-
-  // ── Threat Level Visual Treatment ────────────────────────────────────────
-  const threatKey = (threat?.level || "LOW").toUpperCase();
-  const currentThreat = THREAT_PALETTE[threatKey] ?? THREAT_PALETTE.LOW;
-
-  // ── Active Radar / Location Resolution ───────────────────────────────────
-  const primaryRadar = radars.length > 0 ? radars[0] : null;
-  const siteLat = primaryRadar?.latitude ?? 25.3176;
-  const siteLon = primaryRadar?.longitude ?? 82.9739;
-
-  // ── Operator ID ──────────────────────────────────────────────────────────
-  const operatorName = user?.username ? user.username.toUpperCase() : "OPR-001";
+  }, [radarHealth.lastPacket, now]);
 
   // ── Semantic Sensor Connection Treatment ─────────────────────────────────
   const isWsConnected = multiRadarStatus === "connected";
@@ -162,8 +110,9 @@ export default function RadarTopBar({
         gridColumn: "1 / -1",
         height: 70,
         display: "grid",
-        gridTemplateColumns: "minmax(310px, 1.2fr) minmax(360px, 1.4fr) minmax(420px, 1.6fr)",
+        gridTemplateColumns: "auto 1fr auto",
         alignItems: "center",
+        gap: 16,
         padding: "0 16px",
         background: isDark ? "rgba(11, 17, 29, 0.98)" : "#ffffff",
         borderBottom: `1px solid ${isDark ? "rgba(30, 41, 59, 0.8)" : "#94a3b8"}`,
@@ -359,9 +308,9 @@ export default function RadarTopBar({
       </div>
 
       {/* ═════════════════════════════════════════════════════════════════════
-          ZONE B: MISSION & OPERATOR STATUS
+          ZONE B: MISSION TIMING & MODE STATUS
           ═════════════════════════════════════════════════════════════════════ */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 16 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
         {/* Mode Selector */}
         <div
           style={{
@@ -380,7 +329,7 @@ export default function RadarTopBar({
                 key={m}
                 onClick={() => onMode(m)}
                 style={{
-                  padding: "4px 10px",
+                  padding: "4px 12px",
                   borderRadius: 4,
                   fontSize: 10,
                   fontWeight: 800,
@@ -399,138 +348,12 @@ export default function RadarTopBar({
             );
           })}
         </div>
-
-        {/* Threat Level Badge */}
-        <div
-          onClick={onOpenAlerts}
-          title="Current Mission Threat Status (Click to view alerts)"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "4px 10px",
-            borderRadius: 6,
-            background: currentThreat.bg,
-            border: `1px solid ${currentThreat.border}`,
-            cursor: onOpenAlerts ? "pointer" : "default",
-          }}
-        >
-          <ShieldAlert size={14} style={{ color: currentThreat.text }} />
-          <div style={{ display: "flex", flexDirection: "column", lineHeight: 1 }}>
-            <span style={{ fontSize: 8, color: isDark ? "#64748b" : "#475569", fontWeight: 800, letterSpacing: "0.6px" }}>THREAT</span>
-            <span style={{ fontSize: 11, fontWeight: 900, color: currentThreat.text, letterSpacing: "0.5px" }}>
-              {currentThreat.label} {threat.score > 0 ? `(${threat.score})` : ""}
-            </span>
-          </div>
-        </div>
-
-        {/* Operator & Site Location */}
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <div style={{ textAlign: "left" }}>
-            <div style={{ fontSize: 8, color: isDark ? "#64748b" : "#475569", fontWeight: 800, letterSpacing: "0.6px" }}>OPERATOR</div>
-            <div style={{ fontSize: 11, fontWeight: 800, color: isDark ? "#e2e8f0" : "#0f172a", fontFamily: "'Roboto Mono', monospace" }}>
-              {operatorName}
-            </div>
-          </div>
-          <div style={{ textAlign: "left" }}>
-            <div style={{ fontSize: 8, color: isDark ? "#64748b" : "#475569", fontWeight: 800, letterSpacing: "0.6px" }}>SITE GEO</div>
-            <div style={{ fontSize: 10, color: isDark ? "#94a3b8" : "#334155", fontFamily: "'Roboto Mono', monospace", fontWeight: 600 }}>
-              {siteLat.toFixed(4)}°N {siteLon.toFixed(4)}°E
-            </div>
-          </div>
-        </div>
-
-        {/* UTC Clock & Time Sync */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "4px 10px",
-            borderRadius: 6,
-            background: isDark ? "rgba(15, 23, 42, 0.6)" : "#f8fafc",
-            border: `1px solid ${isDark ? "rgba(51, 65, 85, 0.5)" : "#94a3b8"}`,
-          }}
-        >
-          <div style={{ textAlign: "right" }}>
-            <div
-              style={{
-                fontSize: 13,
-                fontWeight: 900,
-                color: brandAccent,
-                fontFamily: "'Roboto Mono', monospace",
-                letterSpacing: "1px",
-                lineHeight: 1.1,
-              }}
-            >
-              {p2(utcTime.getUTCHours())}:{p2(utcTime.getUTCMinutes())}:{p2(utcTime.getUTCSeconds())} UTC
-            </div>
-            <div style={{ fontSize: 9, color: isDark ? "#64748b" : "#334155", fontFamily: "'Roboto Mono', monospace", fontWeight: 600 }}>
-              {utcTime.toUTCString().slice(0, 16).toUpperCase()}
-            </div>
-          </div>
-          <div
-            title="Time Synchronization: GNSS / NTP Locked"
-            style={{
-              fontSize: 8,
-              fontWeight: 800,
-              padding: "2px 4px",
-              borderRadius: 3,
-              background: "rgba(16, 185, 129, 0.15)",
-              color: isDark ? "#10b981" : "#16a34a",
-              letterSpacing: "0.5px",
-            }}
-          >
-            ● SYNC
-          </div>
-        </div>
       </div>
 
       {/* ═════════════════════════════════════════════════════════════════════
-          ZONE C: MISSION TRACKING & COMMAND CONTROLS
-          ═════════════════════════════════════════════ */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 12 }}>
-        {/* Tracking KPIs HUD */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 14,
-            padding: "4px 12px",
-            borderRadius: 6,
-            background: isDark ? "rgba(15, 23, 42, 0.8)" : "#f1f5f9",
-            border: `1px solid ${isDark ? "rgba(51, 65, 85, 0.6)" : "#94a3b8"}`,
-          }}
-        >
-          <div style={{ textAlign: "center" }}>
-            <div style={{ fontSize: 14, fontWeight: 900, color: brandAccent, fontFamily: "'Roboto Mono', monospace", lineHeight: 1 }}>
-              {totalTracks}
-            </div>
-            <div style={{ fontSize: 8, color: isDark ? "#64748b" : "#475569", fontWeight: 800, marginTop: 2, letterSpacing: "0.5px" }}>TRACKS</div>
-          </div>
-          <div style={{ width: 1, height: 18, background: isDark ? "rgba(51, 65, 85, 0.6)" : "#cbd5e1" }} />
-          <div style={{ textAlign: "center" }}>
-            <div style={{ fontSize: 14, fontWeight: 900, color: dronesCount > 0 ? (isDark ? "#ef4444" : "#dc2626") : isDark ? "#94a3b8" : "#64748b", fontFamily: "'Roboto Mono', monospace", lineHeight: 1 }}>
-              {dronesCount}
-            </div>
-            <div style={{ fontSize: 8, color: isDark ? "#64748b" : "#475569", fontWeight: 800, marginTop: 2, letterSpacing: "0.5px" }}>DRONES</div>
-          </div>
-          <div style={{ width: 1, height: 18, background: isDark ? "rgba(51, 65, 85, 0.6)" : "#cbd5e1" }} />
-          <div style={{ textAlign: "center" }}>
-            <div style={{ fontSize: 14, fontWeight: 900, color: unknownsCount > 0 ? (isDark ? "#f59e0b" : "#d97706") : isDark ? "#94a3b8" : "#64748b", fontFamily: "'Roboto Mono', monospace", lineHeight: 1 }}>
-              {unknownsCount}
-            </div>
-            <div style={{ fontSize: 8, color: isDark ? "#64748b" : "#475569", fontWeight: 800, marginTop: 2, letterSpacing: "0.5px" }}>UNKNOWN</div>
-          </div>
-          <div style={{ width: 1, height: 18, background: isDark ? "rgba(51, 65, 85, 0.6)" : "#cbd5e1" }} />
-          <div style={{ textAlign: "center" }}>
-            <div style={{ fontSize: 14, fontWeight: 900, color: threatsCount > 0 ? (isDark ? "#ef4444" : "#dc2626") : (isDark ? "#10b981" : "#16a34a"), fontFamily: "'Roboto Mono', monospace", lineHeight: 1 }}>
-              {threatsCount}
-            </div>
-            <div style={{ fontSize: 8, color: isDark ? "#64748b" : "#475569", fontWeight: 800, marginTop: 2, letterSpacing: "0.5px" }}>THREATS</div>
-          </div>
-        </div>
-
+          ZONE C: COMMAND CONTROLS & WORKSPACE
+          ═════════════════════════════════════════════════════════════════════ */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 10 }}>
         {/* Global Alert Indicator */}
         {(alertCount > 0 || alertsHidden) && (
           <button
@@ -581,28 +404,6 @@ export default function RadarTopBar({
           }}
         >
           {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-        </button>
-
-        {/* Theme Mode Toggle */}
-        <button
-          onClick={() => toggleTheme()}
-          title={isDark ? "Switch to Tactical Light Mode" : "Switch to Tactical Dark Mode"}
-          aria-label="Toggle Theme"
-          style={{
-            padding: "6px 10px",
-            borderRadius: 5,
-            fontSize: 11,
-            fontWeight: 700,
-            cursor: "pointer",
-            border: `1px solid ${isDark ? "rgba(51, 65, 85, 0.6)" : "#94a3b8"}`,
-            background: "transparent",
-            color: isDark ? "#94a3b8" : "#475569",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          {isDark ? <Sun size={14} /> : <Moon size={14} />}
         </button>
       </div>
     </header>

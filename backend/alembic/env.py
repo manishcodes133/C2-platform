@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 try:
     from dotenv import load_dotenv
     _env_path = Path(__file__).resolve().parent.parent / ".env"
-    load_dotenv(dotenv_path=_env_path, override=True)
+    load_dotenv(dotenv_path=_env_path, override=False)
     print(f"[alembic] Loaded .env from: {_env_path}")
 except ImportError:
     print("[alembic] WARNING: python-dotenv not installed — relying on shell environment")

@@ -5,7 +5,7 @@ import select
 import selectors
 import sys
 import threading
-from typing import Optional
+from typing import Any, Optional
 
 # ── Windows SelectSelector Patch ─────────────────────────────────────────────
 # On Windows, when using SelectorEventLoop (or uvicorn --reload worker subprocesses),
@@ -61,7 +61,7 @@ if sys.platform == "win32":
 
 
 from app.modules.vms.services.camera_service import CameraService
-from fastapi import FastAPI, HTTPException, WebSocket
+from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
 from slowapi.extension import _rate_limit_exceeded_handler

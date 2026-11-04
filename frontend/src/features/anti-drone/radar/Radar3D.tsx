@@ -15,6 +15,7 @@ import React, { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { ScopeTarget } from "./RadarCanvas";
+export { default as Radar3DView } from "./Radar3DView";
 
 const THREAT_HEX: Record<string, number> = {
   LOW:      0x00ff9c,

@@ -67,7 +67,7 @@ export function drawRadarBackground(
 ): SweepLayerContext {
   const cx = W / 2;
   const cy = H / 2;
-  const R = safeRadius(Math.min(cx, cy) - 18);
+  const R = safeRadius(Math.min(cx, cy) - 15);
   const dark = cfg.isDark;
   const accent = resolveAccent(cfg);
   const theme = cfg.theme ?? getRadarPpiTheme(dark, accent);
@@ -208,7 +208,7 @@ export function drawRangeLabels(
   const { cx, cy, R, theme } = layer;
   if (cfg.maxRangeKm <= 0 || !Number.isFinite(cfg.maxRangeKm)) return;
 
-  const fontSize = Math.max(8.5, Math.min(10, Math.round(R * 0.085)));
+  const fontSize = Math.max(8.5, Math.min(12, Math.round(R * 0.035 + 5)));
   ctx.save();
   ctx.font = `600 ${fontSize}px 'Roboto Mono', 'SF Mono', monospace`;
   ctx.textAlign = "left";
@@ -265,7 +265,7 @@ export function drawDegreeLabels(
   if (safeR < 25) return;
 
   const interval = cfg.azimuthIntervalDeg ?? 30;
-  const fontSize = Math.max(9, Math.min(11, Math.round(safeR * 0.095)));
+  const fontSize = Math.max(8.5, Math.min(12.5, Math.round(safeR * 0.035 + 5.5)));
   const majorTickLen = Math.max(5, Math.min(8, safeR * 0.055));
 
   // Position degree labels in the outer scope zone just inside the perimeter ticks,

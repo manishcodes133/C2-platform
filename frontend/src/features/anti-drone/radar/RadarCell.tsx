@@ -58,6 +58,7 @@ interface RadarCellProps {
   onRangeChange: (r: number) => void;
   isDark: boolean;
   className?: string;
+  style?: React.CSSProperties;
 }
 
 function toScopeTarget(
@@ -118,6 +119,7 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
     rangeKm,
     isDark,
     className,
+    style,
   },
   ref,
 ) {
@@ -201,20 +203,28 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
     const wrap = wrapRef.current;
     if (!wrap) return;
 
+    let rafId: number | null = null;
     const measure = () => {
       const w = wrap.clientWidth;
       const h = wrap.clientHeight;
       if (w > 0 && h > 0) {
-        const side = Math.max(100, Math.floor(Math.min(w - 8, h - 8)));
-        setCanvasSide((prev) => (Math.abs(prev - side) > 1 ? side : prev));
+        // Maximize circle diameter to use 100% of usable area within square ratio
+        const side = Math.max(120, Math.floor(Math.min(w - 6, h - 6)));
+        setCanvasSide((prev) => (Math.abs(prev - side) >= 1 ? side : prev));
       }
     };
 
-    const ro = new ResizeObserver(measure);
+    const ro = new ResizeObserver(() => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(measure);
+    });
     ro.observe(wrap);
     measure();
 
-    return () => ro.disconnect();
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
   }, []);
 
   useEffect(() => {
@@ -316,12 +326,16 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
         display: "flex",
         flexDirection: "column",
         background: C.panel,
-        border: `2px solid ${radarColor}60`,
+        border: `1.5px solid ${radarColor}60`,
         borderRadius: 8,
         overflow: "hidden",
         boxShadow: `inset 0 0 12px ${radarColor}15, 0 0 16px ${radarColor}08`,
         height: "100%",
+        width: "100%",
         minHeight: 0,
+        minWidth: 0,
+        boxSizing: "border-box",
+        ...style,
       }}
     >
       {/* ── Header: Name, Secondary ID, DBG button, Status Badge ── */}
@@ -343,8 +357,8 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
             alignItems: "center",
             justifyContent: "space-between",
             gap: 10,
-            padding: "10px 14px 6px",
-            minHeight: 44,
+            padding: "6px 12px 4px",
+            minHeight: 36,
           }}
         >
           {/* Left: Indicator dot, Primary Radar Name */}
@@ -427,35 +441,35 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
             display: "grid",
             gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
             gap: "4px 10px",
-            padding: "4px 14px 8px",
+            padding: "3px 12px 5px",
             borderTop: `1px solid ${radarColor}20`,
             background: isDark ? "rgba(0,0,0,0.18)" : "rgba(0,0,0,0.03)",
           }}
         >
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 10, color: C.muted, textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700 }}>Range</div>
-            <div style={{ fontSize: 13, color: radarColor, fontWeight: 800, fontFamily: "'Roboto Mono', monospace" }}>
+            <div style={{ fontSize: 9, color: C.muted, textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700 }}>Range</div>
+            <div style={{ fontSize: 11.5, color: radarColor, fontWeight: 800, fontFamily: "'Roboto Mono', monospace" }}>
               {effectiveRangeKm < 10 ? `${effectiveRangeKm.toFixed(2)} km` : `${effectiveRangeKm.toFixed(1)} km`}
             </div>
           </div>
 
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 10, color: C.muted, textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700 }}>Bearing / FOV</div>
-            <div style={{ fontSize: 12, color: C.text, fontWeight: 700, fontFamily: "'Roboto Mono', monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <div style={{ fontSize: 9, color: C.muted, textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700 }}>Bearing / FOV</div>
+            <div style={{ fontSize: 11, color: C.text, fontWeight: 700, fontFamily: "'Roboto Mono', monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {bearingDeg !== undefined && fovDeg !== undefined ? `${bearingDeg}° / ${fovDeg}°` : "360°"}
             </div>
           </div>
 
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 10, color: C.muted, textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700 }}>Tracks</div>
-            <div style={{ fontSize: 13, color: stats.total > 0 ? (isDark ? "#00FF9C" : "#16a34a") : C.muted, fontWeight: 800, fontFamily: "'Roboto Mono', monospace" }}>
-              {stats.total.toString().padStart(2, "0")} {stats.critical > 0 ? <span style={{ color: "#dc2626", fontSize: 10 }}>(!{stats.critical})</span> : ""}
+            <div style={{ fontSize: 9, color: C.muted, textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700 }}>Tracks</div>
+            <div style={{ fontSize: 11.5, color: stats.total > 0 ? (isDark ? "#00FF9C" : "#16a34a") : C.muted, fontWeight: 800, fontFamily: "'Roboto Mono', monospace" }}>
+              {stats.total.toString().padStart(2, "0")} {stats.critical > 0 ? <span style={{ color: "#dc2626", fontSize: 9.5 }}>(!{stats.critical})</span> : ""}
             </div>
           </div>
 
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 10, color: C.muted, textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700 }}>Connection</div>
-            <div style={{ fontSize: 11, color: C.text, fontWeight: 700, fontFamily: "'Roboto Mono', monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={ipAddress ? `${ipAddress}:${port ?? "N/A"}` : "LOCAL"}>
+            <div style={{ fontSize: 9, color: C.muted, textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 700 }}>Connection</div>
+            <div style={{ fontSize: 10.5, color: C.text, fontWeight: 700, fontFamily: "'Roboto Mono', monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={ipAddress ? `${ipAddress}:${port ?? "N/A"}` : "LOCAL"}>
               {ipAddress ? `${ipAddress}:${port ?? ""}` : "TCP / AUTO"}
             </div>
           </div>
@@ -465,14 +479,18 @@ const RadarCellInner = React.forwardRef<HTMLDivElement, RadarCellProps>(function
       <div
         ref={wrapRef}
         style={{
-          flex: 1,
+          flex: "1 1 0%",
           display: "flex",
           position: "relative",
           alignItems: "center",
           justifyContent: "center",
           minHeight: 0,
+          minWidth: 0,
+          width: "100%",
+          height: "100%",
           overflow: "hidden",
           padding: 4,
+          boxSizing: "border-box",
         }}
       >
         <canvas
