@@ -71,8 +71,6 @@ class PIDSManager:
 
         Only assets with status='ACTIVE' get a TCP connection.
         INACTIVE assets are intentionally skipped — no TCP socket is opened.
-        If no PIDS_NODE asset exists in the DB, a default active PIDS Node asset is created
-        so that live NMS Simulator connection on host:port is established out-of-the-box.
         """
         async with AsyncSessionLocal() as db:
             result = await db.execute(
@@ -82,26 +80,8 @@ class PIDSManager:
             )
             all_pids_assets = result.scalars().all()
 
-            if not all_pids_assets and self.default_settings.enabled:
-                default_asset = Asset(
-                    id=uuid.uuid4(),
-                    name="PIDS Node 1",
-                    type="PIDS_NODE",
-                    status="ACTIVE",
-                    ip_address=self.default_settings.host,
-                    port=self.default_settings.port,
-                )
-                db.add(default_asset)
-                try:
-                    await db.commit()
-                    await db.refresh(default_asset)
-                    assets = [default_asset]
-                except Exception as exc:
-                    await db.rollback()
-                    logger.warning("Could not create default PIDS_NODE asset: %s", exc)
-                    assets = []
-            else:
-                assets = [a for a in all_pids_assets if getattr(a, "status", "ACTIVE") == "ACTIVE"]
+            # No default asset is auto-created: a deleted "PIDS Node 1" must stay deleted.
+            assets = [a for a in all_pids_assets if getattr(a, "status", "ACTIVE") == "ACTIVE"]
 
         for asset in assets:
             if asset.ip_address and asset.port:
