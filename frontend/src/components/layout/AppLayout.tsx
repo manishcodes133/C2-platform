@@ -37,6 +37,9 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
   const { theme } = useTheme();
   const location = useLocation();
   const isOperatorMapRoute = location.pathname === "/operator/map";
+  const isRadarRoute =
+    location.pathname === "/operator/radar" ||
+    location.pathname.startsWith("/operator/radar");
   const isAlertsRoute =
     location.pathname === "/operator/alerts";
   const isVmsRoute = location.pathname.startsWith("/vms");
@@ -107,12 +110,12 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
           style={{
             flex: 1,
             minHeight: 0,
-            padding: isVmsRoute ? 0 : theme.spacing.lg,
-            overflowY: isOperatorMapRoute || isVmsRoute ? "hidden" : "auto",
-            overflowX: isOperatorMapRoute || isVmsRoute ? "hidden" : "auto",
+            padding: isVmsRoute || isRadarRoute ? 0 : theme.spacing.lg,
+            overflowY: isOperatorMapRoute || isVmsRoute || isRadarRoute ? "hidden" : "auto",
+            overflowX: isOperatorMapRoute || isVmsRoute || isRadarRoute ? "hidden" : "auto",
             transition: "all 0.2s ease",
-            display: isAlertsRoute || isVmsRoute ? "flex" : "block",
-            flexDirection: isAlertsRoute || isVmsRoute ? "column" : undefined,
+            display: isAlertsRoute || isVmsRoute || isRadarRoute ? "flex" : "block",
+            flexDirection: isAlertsRoute || isVmsRoute || isRadarRoute ? "column" : undefined,
           }}
         >
           {children}

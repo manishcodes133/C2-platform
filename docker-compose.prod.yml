@@ -49,7 +49,7 @@ services:
       DATABASE_URL: ${C2_DATABASE_URL:?Set the restricted async runtime database URL}
       SYNC_DATABASE_URL: ${C2_SYNC_DATABASE_URL:?Set the restricted sync runtime database URL}
 
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
 
       RUNNING_IN_DOCKER: "true"
       ENVIRONMENT: production

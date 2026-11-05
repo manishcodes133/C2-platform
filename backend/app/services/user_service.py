@@ -27,9 +27,9 @@ async def create_user(data, db: AsyncSession):
         )
 
     user = User(
-        username=data.username,
-        email=data.email,
-        hashed_password="",
+        username=data.username.strip(),
+        email=data.email.strip().lower(),
+        hashed_password=hash_password(data.password),
         role_id=role_id,
         is_mobile_user=data.is_mobile_user,
         imei_number=data.imei_number if data.is_mobile_user else None,

@@ -11,6 +11,20 @@ export type DataMode = "LIVE" | "SIMULATOR";
 
 export interface DroneTarget {
   id: string;
+  trackId?: string;
+  displayId?: string;
+  sourceTargetId?: string;
+  raw_id?: string;
+  radarId?: string;
+  radarName?: string;
+  elevation_deg?: number;
+  speed_mps?: number;
+  circle_range_km?: number;
+  maxDetectionRangeKm?: number;
+  out_of_range?: boolean;
+  seq?: number;
+  first_seen?: string;
+  last_seen?: string;
   lat: number;
   lon: number;
   speed: number;
@@ -23,7 +37,7 @@ export interface DroneTarget {
   confidence: number;
   sources: string[];
   distance: number;
-  status: "TRACKING" | "LOCKED" | "NEUTRALIZED";
+  status: "TRACKING" | "LOCKED" | "NEUTRALIZED" | "DETECTED" | "STALE" | "LOST" | "OUT_OF_RANGE";
   path: [number, number][];
   classification: ClassificationResult;
   hopCount: number;
@@ -328,6 +342,21 @@ export function useAntiDroneData() {
     // 🔥 UPDATE LAST DATA TIMESTAMP
     lastDataTimestamp.current = Date.now();
     console.log(`[DATA TIMEOUT] Last data received at ${new Date().toLocaleTimeString()}`);
+
+    // 🔥 CLEAR TARGETS ON SIMULATION STOP / SYSTEM CLEAR
+    if (msg.type === "TARGETS_CLEARED" || msg.type === "SIMULATION_STOPPED" || msg.event === "TARGETS_CLEARED" || msg.event === "SIMULATION_STOPPED") {
+      setState((prev) => ({
+        ...prev,
+        targets: [],
+        threat: { level: "LOW", score: 5 },
+        radar: { ...prev.radar, detectedCount: 0 },
+        logs: [
+          logEntry("CLEAR", `Simulation stopped / targets cleared by backend`, { source: "SYSTEM" }),
+          ...prev.logs
+        ].slice(0, 50),
+      }));
+      return;
+    }
 
     // 🔥 VALIDATE DATA STRUCTURE
     if (channel === "fusion" && msg.type === "fusion_state") {

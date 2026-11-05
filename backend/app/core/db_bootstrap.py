@@ -42,6 +42,13 @@ SCHEMA_PATCH_STATEMENTS = [
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS port INTEGER",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS operator_id INTEGER",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS ip_address VARCHAR",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS icon VARCHAR",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS color VARCHAR(7)",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS tcp_port INTEGER",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS circle_range_km DOUBLE PRECISION",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS connection_status VARCHAR",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS health_status VARCHAR",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMP WITH TIME ZONE",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS apu_connection_type VARCHAR(10)",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS apu_el_port VARCHAR",
 
@@ -657,8 +664,7 @@ async def _bootstrap_admin_user(conn: AsyncConnection) -> None:
             """
             SELECT id
             FROM users
-            WHERE username = :username
-               OR email = :email
+            WHERE lower(username) = lower(:username) OR lower(email) = lower(:email)
             LIMIT 1
             """
         ),
@@ -674,20 +680,8 @@ async def _bootstrap_admin_user(conn: AsyncConnection) -> None:
     await conn.execute(
         text(
             """
-            INSERT INTO users (
-                id,
-                username,
-                email,
-                hashed_password,
-                role_id
-            )
-            VALUES (
-                :id,
-                :username,
-                :email,
-                :hashed_password,
-                :role_id
-            )
+            INSERT INTO users (id, username, email, hashed_password, is_active, role_id)
+            VALUES (:id, :username, :email, :hashed_password, true, :role_id)
             """
         ),
         {
@@ -781,8 +775,7 @@ async def _bootstrap_operator_user(conn: AsyncConnection) -> None:
             """
             SELECT id
             FROM users
-            WHERE username = :username
-               OR email = :email
+            WHERE lower(username) = lower(:username) OR lower(email) = lower(:email)
             LIMIT 1
             """
         ),
@@ -798,20 +791,8 @@ async def _bootstrap_operator_user(conn: AsyncConnection) -> None:
     await conn.execute(
         text(
             """
-            INSERT INTO users (
-                id,
-                username,
-                email,
-                hashed_password,
-                role_id
-            )
-            VALUES (
-                :id,
-                :username,
-                :email,
-                :hashed_password,
-                :role_id
-            )
+            INSERT INTO users (id, username, email, hashed_password, is_active, role_id)
+            VALUES (:id, :username, :email, :hashed_password, true, :role_id)
             """
         ),
         {

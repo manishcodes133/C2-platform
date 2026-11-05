@@ -8,8 +8,11 @@ import type { ScopeTarget } from "./RadarCanvas";
 
 type SortKey = "distKm" | "speedKmh" | "threatLevel" | "altitude";
 
-const THREAT_COLOR: Record<string, string> = {
+const THREAT_COLOR_DARK: Record<string, string> = {
   LOW: "#4ade80", MEDIUM: "#fbbf24", HIGH: "#f97316", CRITICAL: "#ef4444",
+};
+const THREAT_COLOR_LIGHT: Record<string, string> = {
+  LOW: "#15803d", MEDIUM: "#b45309", HIGH: "#c2410c", CRITICAL: "#b91c1c",
 };
 const THREAT_ORDER: Record<string, number> = { LOW: 0, MEDIUM: 1, HIGH: 2, CRITICAL: 3 };
 
@@ -89,7 +92,7 @@ export default function TargetList({ targets, selectedId, onSelect, isDark }: Pr
             <tr><td colSpan={8} style={{ ...TD, textAlign: "center", color: muted, padding: 12 }}>No targets</td></tr>
           )}
           {sorted.map((t) => {
-            const tc = THREAT_COLOR[t.threatLevel] ?? "#4ade80";
+            const tc = (isDark ? THREAT_COLOR_DARK : THREAT_COLOR_LIGHT)[t.threatLevel] ?? (isDark ? "#4ade80" : "#15803d");
             const isSelected = t.id === selectedId;
             const rowBg = isSelected
               ? (isDark ? "rgba(0,229,255,0.08)" : "rgba(0,100,200,0.08)")

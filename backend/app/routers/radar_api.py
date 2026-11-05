@@ -418,3 +418,13 @@ async def get_history(
             }
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"DB unavailable: {exc}")
+
+
+@router.get("/overview")
+async def get_radar_overview() -> dict[str, Any]:
+    """
+    Returns authoritative snapshot of radars, active targets, alerts, and system health.
+    """
+    from app.radar.radar_tcp_manager import radar_tcp_manager
+    return await radar_tcp_manager.get_overview_snapshot()
+

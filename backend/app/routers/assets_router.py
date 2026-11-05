@@ -11,6 +11,7 @@ from app.services.asset_service import (
     list_assets,
     update_asset,
     delete_asset,
+    get_asset,
     get_asset_count,
 )
 from app.services.decodio_config_service import sync_decodio_config_from_asset
@@ -81,9 +82,13 @@ def _to_asset_read(row):
 		apu_connection_type=getattr(row, "apu_connection_type", None),
 		apu_el_port=getattr(row, "apu_el_port", None),
 		df_radius_m=getattr(row, "df_radius_m", None),
-
+		tcp_port=getattr(row, "tcp_port", None),
+		circle_range_km=getattr(row, "circle_range_km", None),
+		connection_status=getattr(row, "connection_status", None),
+		health_status=getattr(row, "health_status", None),
+		last_seen_at=getattr(row, "last_seen_at", None),
 		created_at=row.created_at,
-
+		updated_at=getattr(row, "updated_at", None),
 	)
 
 def _to_asset_read_apu(row):
@@ -132,6 +137,10 @@ async def create(
         await pids_runtime._manager.start_runtime(row)
     if _is_apu(row):
         await asyncio.to_thread(_sync_apu_connection, row, "create")
+
+    if (row.type or "").upper() == "RADAR":
+        from app.radar.radar_tcp_manager import radar_tcp_manager
+        await radar_tcp_manager.start_listener(row)
     return _to_asset_read(row)
 
 
@@ -155,6 +164,10 @@ async def update(
             await pids_runtime._manager.stop_runtime(row.id)
     if _is_apu(row):
         await asyncio.to_thread(_sync_apu_connection, row, "update")
+
+    if (row.type or "").upper() == "RADAR":
+        from app.radar.radar_tcp_manager import radar_tcp_manager
+        await radar_tcp_manager.restart_listener(row)
     return _to_asset_read(row)
 
 
@@ -178,6 +191,9 @@ async def remove(
         from app.services.apu.dual_axis_manager import get_dual_axis_apu_manager, is_dual_axis_asset
         if is_dual_axis_asset(asset):
             await asyncio.to_thread(get_dual_axis_apu_manager().disconnect)
+    if asset and (asset.type or "").upper() == "RADAR":
+        from app.radar.radar_tcp_manager import radar_tcp_manager
+        await radar_tcp_manager.stop_listener(asset_id)
         
     return {"status": "ok"}
 
@@ -214,18 +230,15 @@ async def list_apu_assets(
     return [_to_asset_read_apu(row) for row in rows]
 
 
-# @router.put('/{asset_id}/appearance', response_model=AssetAppearance)
-# async def update_appearance(asset_id: uuid.UUID, payload: AssetAppearance,
-#                             db: AsyncSession = Depends(get_db),
-#                             claims: dict = Depends(require_permission('assets', 'write'))):
-#     from app.models import Asset
-#     from sqlalchemy import select
-#     if not (await db.execute(select(Asset.id).where(Asset.id == asset_id))).scalar_one_or_none():
-#         raise HTTPException(404, 'Asset not found')
-#     result = await asyncio.to_thread(save_appearance, asset_id, payload)
-#     from app.core.websocket_manager import manager
-#     await manager.broadcast({'type': 'asset_created', 'data': {'id': str(asset_id)}})
-#     return result
+@router.get("/{asset_id}", response_model=AssetRead)
+async def get_by_id(
+    asset_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _claims: dict = Depends(require_permission("assets", "read")),
+):
+    row = await get_asset(asset_id, db)
+    return _to_asset_read(row)
+
 
 @router.get("/count")
 async def asset_count(

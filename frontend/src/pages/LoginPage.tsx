@@ -27,9 +27,12 @@ export default function LoginPage() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
   const [resetInfo, setResetInfo] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmitting) return;
+
     setLoginError(null);
 
     try {
@@ -50,23 +53,49 @@ export default function LoginPage() {
       navigate("/login"); // fallback safety
     }
     } catch (error) {
-  if (axios.isAxiosError(error)) {
-    const detail = error.response?.data?.detail;
-    if (typeof detail === "string" && detail.trim()) {
-      setLoginError(
-        detail
-      );
-      return;
-    }
+      if (axios.isAxiosError(error)) {
+        const status = error.response?.status;
+        const detail = error.response?.data?.detail;
+        if (typeof detail === "string" && detail.trim()) {
+          setLoginError(detail);
+          return;
+        }
 
-    if (!error.response) {
-      setLoginError("Server not reachable.");
-      return;
-    }
-  }
+        if (status === 400) {
+          setLoginError(detail || "Invalid request payload.");
+          return;
+        }
+        if (status === 401) {
+          setLoginError(detail || "Invalid username or password.");
+          return;
+        }
+        if (status === 403) {
+          setLoginError(detail || "Your account is inactive.");
+          return;
+        }
+        if (status === 429) {
+          setLoginError(detail || "Too many failed login attempts. Please wait before retrying.");
+          return;
+        }
+        if (status === 500) {
+          setLoginError("Internal server error. Please try again later.");
+          return;
+        }
+        if (status === 503) {
+          setLoginError("Service temporarily unavailable. Please try again later.");
+          return;
+        }
+        if (!error.response) {
+          setLoginError("Unable to reach the server.");
+          return;
+        }
+      }
 
-  setLoginError("Something went wrong. Please try again.");
-}};
+      setLoginError("Something went wrong. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const handleResetPassword = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();

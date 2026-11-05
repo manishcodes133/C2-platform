@@ -44,6 +44,12 @@ def _asset_projection():
             Asset.ip_address.label("ip_address"),
             Asset.port.label("port"),
             Asset.operator_id.label("operator_id"),
+            Asset.tcp_port.label("tcp_port"),
+            Asset.circle_range_km.label("circle_range_km"),
+            Asset.connection_status.label("connection_status"),
+            Asset.health_status.label("health_status"),
+            Asset.last_seen_at.label("last_seen_at"),
+            Asset.updated_at.label("updated_at"),
             Asset.device_code.label("device_code"),
             Asset.apu_connection_type,
             Asset.apu_el_port,
@@ -66,9 +72,34 @@ def _asset_projection():
 
 
 async def create_asset(data, db: AsyncSession):
+    norm_type = _normalize_asset_type(data.type)
+    tcp_port = getattr(data, "tcp_port", None)
+    circle_range_km = getattr(data, "circle_range_km", None)
+    range_m = getattr(data, "range_m", None)
+
+    if circle_range_km is not None and circle_range_km > 0 and range_m is None:
+        range_m = round(circle_range_km * 1000.0, 2)
+    elif range_m is not None and range_m > 0 and circle_range_km is None:
+        circle_range_km = round(range_m / 1000.0, 3)
+
+    # Validate active port uniqueness for Radar assets
+    if norm_type == "RADAR" and tcp_port is not None and getattr(data, "status", "ACTIVE") == "ACTIVE":
+        existing = await db.execute(
+            select(Asset).where(
+                func.upper(Asset.type) == "RADAR",
+                func.upper(Asset.status) == "ACTIVE",
+                Asset.tcp_port == tcp_port,
+            )
+        )
+        if existing.scalar_one_or_none() is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"TCP port {tcp_port} is already assigned to another active Radar asset",
+            )
+
     asset = Asset(
         name=data.name,
-        type=_normalize_asset_type(data.type),
+        type=norm_type,
         status=data.status,
         icon=getattr(data, "icon", None),
         color=getattr(data, "color", None),
@@ -77,17 +108,20 @@ async def create_asset(data, db: AsyncSession):
         ip_address=getattr(data, "ip_address", None),
         port=getattr(data, "port", None),
         operator_id=getattr(data, "operator_id", None),
+        tcp_port=tcp_port,
+        circle_range_km=circle_range_km,
+        connection_status="DISCONNECTED",
+        health_status="HEALTHY",
         device_code=getattr(data, "device_code", None),
         apu_connection_type=getattr(data, "apu_connection_type", None),
         apu_el_port=getattr(data, "apu_el_port", None),
 
         location=WKTElement(f"POINT({data.longitude} {data.latitude})", srid=4326),
         height_m=data.height_m,
-        range_m=data.range_m,
+        range_m=range_m,
         bearing_deg=data.bearing_deg,
         fov_deg=data.fov_deg,
     )
-
 
     db.add(asset)
     await db.commit()
@@ -97,7 +131,7 @@ async def create_asset(data, db: AsyncSession):
     result = row.one()
 
     print(f"[DB INSERT] Asset saved: {result.name} (type={result.type}, "
-          f"lat={result.latitude}, lon={result.longitude})")
+          f"lat={result.latitude}, lon={result.longitude}, circle_range_km={result.circle_range_km})")
 
     from app.core.websocket_manager import manager
 
@@ -111,9 +145,14 @@ async def create_asset(data, db: AsyncSession):
         "longitude": result.longitude,
         "height_m": result.height_m,
         "range_m": result.range_m,
+        "circle_range_km": result.circle_range_km,
         "bearing_deg": result.bearing_deg,
         "fov_deg": result.fov_deg,
         "color": result.color,
+        "ip_address": result.ip_address,
+        "tcp_port": result.tcp_port,
+        "connection_status": result.connection_status,
+        "health_status": result.health_status,
     }
 
     # Operator tactical map merges position updates in real-time
@@ -128,6 +167,17 @@ async def create_asset(data, db: AsyncSession):
     return result
 
 
+async def get_asset(asset_id: uuid.UUID, db: AsyncSession):
+    row = await db.execute(_asset_projection().where(Asset.id == asset_id))
+    result = row.one_or_none()
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Asset not found",
+        )
+    return result
+
+
 async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
     asset = (
         await db.execute(select(Asset).where(Asset.id == asset_id))
@@ -139,8 +189,34 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
         )
 
     old_name = asset.name
+    norm_type = _normalize_asset_type(data.type)
+    tcp_port = getattr(data, "tcp_port", None)
+    circle_range_km = getattr(data, "circle_range_km", None)
+    range_m = getattr(data, "range_m", None)
+
+    if circle_range_km is not None and circle_range_km > 0 and range_m is None:
+        range_m = round(circle_range_km * 1000.0, 2)
+    elif range_m is not None and range_m > 0 and circle_range_km is None:
+        circle_range_km = round(range_m / 1000.0, 3)
+
+    # Validate active port uniqueness for Radar assets
+    if norm_type == "RADAR" and tcp_port is not None and getattr(data, "status", "ACTIVE") == "ACTIVE":
+        existing = await db.execute(
+            select(Asset).where(
+                Asset.id != asset_id,
+                func.upper(Asset.type) == "RADAR",
+                func.upper(Asset.status) == "ACTIVE",
+                Asset.tcp_port == tcp_port,
+            )
+        )
+        if existing.scalar_one_or_none() is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"TCP port {tcp_port} is already assigned to another active Radar asset",
+            )
+
     asset.name = data.name
-    asset.type = _normalize_asset_type(data.type)
+    asset.type = norm_type
     asset.status = data.status
     asset.icon = getattr(data, "icon", None)
     asset.color = getattr(data, "color", None)
@@ -149,6 +225,11 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
     asset.ip_address = getattr(data, "ip_address", None)
     asset.port = getattr(data, "port", None)
     asset.operator_id = getattr(data, "operator_id", None)
+    asset.tcp_port = tcp_port
+    if circle_range_km is not None:
+        asset.circle_range_km = circle_range_km
+    if range_m is not None:
+        asset.range_m = range_m
     asset.device_code = getattr(data, "device_code", None)
     # Older clients do not send the APU axis fields; keep the stored values then.
     if "apu_connection_type" in data.model_fields_set:
@@ -159,10 +240,8 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
     asset.location = WKTElement(f"POINT({data.longitude} {data.latitude})", srid=4326)
 
     asset.height_m = data.height_m
-    asset.range_m = data.range_m
     asset.bearing_deg = data.bearing_deg
     asset.fov_deg = data.fov_deg
-
 
     await db.commit()
 
@@ -189,9 +268,14 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
                 "longitude": result.longitude,
                 "height_m": result.height_m,
                 "range_m": result.range_m,
+                "circle_range_km": result.circle_range_km,
                 "bearing_deg": result.bearing_deg,
                 "fov_deg": result.fov_deg,
                 "color": result.color,
+                "ip_address": result.ip_address,
+                "tcp_port": result.tcp_port,
+                "connection_status": result.connection_status,
+                "health_status": result.health_status,
             },
         }
     )

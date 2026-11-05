@@ -153,33 +153,47 @@ export const useCameraStream = ({
     };
 
     const startHls = async (t: StreamTokenResponse) => {
-      if (!video) return;
-      const mod = await import("hls.js");
-      if (cancelled) return;
-      const HlsCtor = mod.default;
-      if (HlsCtor.isSupported()) {
-        const instance = new HlsCtor({
-          lowLatencyMode: true,
-          // Every playlist/segment request carries the freshest token.
-          xhrSetup: (xhr, url) => {
-            const current = token?.token ?? t.token;
-            const sep = url.includes("?") ? "&" : "?";
-            xhr.open("GET", url.includes("token=") ? url : `${url}${sep}token=${encodeURIComponent(current)}`, true);
-          },
-        });
-        hls = instance;
-        instance.on(mod.default.Events.ERROR, (_evt, data) => {
-          if (data.fatal) scheduleReconnect();
-        });
-        instance.loadSource(t.hls_url);
-        instance.attachMedia(video);
-      } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-        video.src = t.hls_url;
-      } else {
-        fail("This browser cannot play the camera stream");
-        return;
+      if (!video || cancelled) return;
+      if (hls) {
+        hls.destroy();
+        hls = null;
       }
-      void video.play().catch(() => undefined);
+      try {
+        const { default: HlsCtor } = await import("hls.js");
+        if (cancelled || !video.isConnected) return;
+        if (HlsCtor.isSupported()) {
+          const instance = new HlsCtor({
+            lowLatencyMode: true,
+            // Every playlist/segment request carries the freshest token.
+            xhrSetup: (xhr, url) => {
+              const current = token?.token ?? t.token;
+              const sep = url.includes("?") ? "&" : "?";
+              xhr.open("GET", url.includes("token=") ? url : `${url}${sep}token=${encodeURIComponent(current)}`, true);
+            },
+          });
+          hls = instance;
+          instance.on(HlsCtor.Events.ERROR, (_evt, data) => {
+            if (data.fatal) scheduleReconnect();
+          });
+          instance.loadSource(t.hls_url);
+          instance.attachMedia(video);
+        } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+          video.src = t.hls_url;
+        } else {
+          fail("This browser cannot play the camera stream");
+          return;
+        }
+        void video.play().catch(() => undefined);
+      } catch (err) {
+        if (cancelled) return;
+        console.error("Failed to initialize HLS stream:", err);
+        if (video.canPlayType("application/vnd.apple.mpegurl")) {
+          video.src = t.hls_url;
+          void video.play().catch(() => undefined);
+        } else {
+          fail("Failed to load HLS player");
+        }
+      }
     };
 
     const startWhep = async (t: StreamTokenResponse): Promise<boolean> => {

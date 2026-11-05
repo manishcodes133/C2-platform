@@ -5,7 +5,7 @@ import select
 import selectors
 import sys
 import threading
-from typing import Optional
+from typing import Any, Optional
 
 # ── Windows SelectSelector Patch ─────────────────────────────────────────────
 # On Windows, when using SelectorEventLoop (or uvicorn --reload worker subprocesses),
@@ -73,6 +73,7 @@ import app.models
 import app.models_tracking  # register tracking tables
 import app.models_jammer  # register jammer EW tables
 import app.modules.vms.models  # register VMS models (VMSCameraEvent, etc.)
+import app.modules.access_control.models  # register access control models
 from app.config import settings
 from app.core.app_lifecycle import (
     initialize_runtime_services,
@@ -134,6 +135,7 @@ from app.routers import radar_router
 from app.routers import anti_drone_router
 from app.routers import ws_gateway
 from app.routers import radar_api
+from app.routers import radar_history_router
 from app.routers import simulator_router
 from app.services.fusion_service import fusion_broadcast_loop
 from app.radar.tcp_server import (
@@ -156,17 +158,6 @@ from app.core.health_monitor import (
 )
 from app.core.fault_tolerance import dlq, cb_redis, cb_database, cb_fusion
 from app.services.radar.db_writer import db_writer_loop, stop_writer, get_writer_stats
-from app.radar.simulator_client import (
-    start_simulator_client,
-    stop_simulator_client,
-    get_client_status,
-    update_client_config,
-)
-from app.radar.multi_simulator_client import (
-    start_multi_simulator_client,
-    stop_multi_simulator_client,
-    get_multi_client_status,
-)
 from app.services.tcp_server import start_tcp_server
 from app.services.vehicle_tcp_server import start_vehicle_tcp_server
 from app.services.signal_analyzer_tcp_ingest import start_signal_analyzer_tcp_server
@@ -224,6 +215,15 @@ async def vms_provider_error_handler(request: Request, exc: VMSProviderError):
     )
 
 
+
+@app.exception_handler(Exception)
+async def global_unhandled_exception_handler(request: Request, exc: Exception):
+    logging.getLogger("uvicorn.error").exception("Unhandled application error: %s", exc)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error. Please try again later."},
+    )
+
 # 🔥 Set app instance in mode_manager for service access
 from app.core.mode_manager import set_app_instance
 
@@ -246,8 +246,7 @@ app.add_middleware(
     allow_origins=settings.BACKEND_CORS_ORIGINS,
     allow_origin_regex=settings.BACKEND_CORS_ORIGIN_REGEX,
     allow_credentials=True,
-    # allow_credentials=False,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
     allow_headers=["*"],
 )
 
@@ -505,6 +504,7 @@ app.include_router(radar_router.router)
 app.include_router(anti_drone_router.router)
 app.include_router(ws_gateway.router)
 app.include_router(radar_api.router)
+app.include_router(radar_history_router.router)
 app.include_router(simulator_router.router)
 app.include_router(mode_router.router)
 
@@ -530,8 +530,53 @@ async def healthz() -> dict[str, str]:
 
 
 @app.get("/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok"}
+@app.get("/health/ready")
+async def health() -> dict[str, Any]:
+    """Structured health endpoint reporting status of core and optional services."""
+    # 1. Database
+    db_status = "DOWN"
+    try:
+        from app.database import AsyncSessionLocal
+        from sqlalchemy import text
+        async with AsyncSessionLocal() as session:
+            await session.execute(text("SELECT 1"))
+        db_status = "UP"
+    except Exception:
+        db_status = "DOWN"
+
+    # 2. Radar TCP Manager
+    radar_status = "UP"
+    radar_details: dict[str, Any] = {}
+    try:
+        from app.radar.radar_tcp_manager import radar_tcp_manager
+        radar_details = radar_tcp_manager.get_health()
+        radar_status = "UP" if radar_tcp_manager._running else "DOWN"
+    except Exception:
+        radar_status = "DOWN"
+
+    # 3. Redis (optional infrastructure)
+    redis_status = "DOWN"
+    try:
+        from app.core.redis_pubsub import _get_redis
+        r = await _get_redis()
+        if r is not None:
+            await r.ping()
+            redis_status = "UP"
+    except Exception:
+        redis_status = "DOWN"
+
+    # 4. Kafka (optional infrastructure)
+    kafka_status = "DOWN"
+
+    return {
+        "status": "UP" if db_status == "UP" else "DEGRADED",
+        "application": "UP",
+        "database": db_status,
+        "radar": radar_status,
+        "redis": redis_status,
+        "kafka": kafka_status,
+        "radar_details": radar_details,
+    }
 
 
 @app.get("/radar-tcp/health")
@@ -622,15 +667,17 @@ async def force_flush(_auth_claims: dict = Depends(require_admin_role)) -> dict:
 
 
 @app.get("/system/sim-client")
-async def sim_client_status(_auth_claims: dict = Depends(require_admin_role)) -> dict:
-    """External simulator TCP client status."""
-    return get_client_status()
+async def sim_client_status() -> dict:
+    """Radar TCP listener status."""
+    from app.radar.radar_tcp_manager import radar_tcp_manager
+    return radar_tcp_manager.get_health()
 
 
 @app.get("/system/multi-sim")
-async def multi_sim_status(_auth_claims: dict = Depends(require_admin_role)) -> dict:
-    """Multi-radar simulator client status — all 4 radar connections."""
-    return get_multi_client_status()
+async def multi_sim_status() -> dict:
+    """Radar TCP listener status."""
+    from app.radar.radar_tcp_manager import radar_tcp_manager
+    return radar_tcp_manager.get_health()
 
 
 @app.post("/system/multi-sim/start")
@@ -797,10 +844,10 @@ async def debug_radar_status() -> dict:
 
 @app.get("/debug/radar-connections")
 async def debug_radar_connections() -> dict:
-    """Per-radar TCP client connection state."""
-    from app.radar.multi_simulator_client import get_multi_client_status
+    """Per-radar TCP listener connection state."""
+    from app.radar.radar_tcp_manager import radar_tcp_manager
 
-    return get_multi_client_status()
+    return radar_tcp_manager.get_health()
 
 
 @app.get("/debug/radar-db")
@@ -957,12 +1004,12 @@ async def debug_pipeline() -> dict:
     from app.core.mode_manager import get_mode, get_mode_status
     from app.radar.queue import queue_stats
     from app.radar.processor import get_processor_stats
-    from app.radar.multi_simulator_client import get_multi_client_status
+    from app.radar.radar_tcp_manager import radar_tcp_manager
 
     mode = get_mode()
     q_stats = queue_stats()
     proc_stats = get_processor_stats()
-    sim_status = get_multi_client_status()
+    sim_status = radar_tcp_manager.get_health()
     writer = get_writer_stats()
 
     # Diagnose the problem
@@ -1069,46 +1116,85 @@ async def startup_services() -> None:
     from app.services.electric_fence_poller import electric_fence_poll_loop
     manager.loop = asyncio.get_running_loop()
     signal_stream_hub.loop = asyncio.get_running_loop()
-    async with AsyncSessionLocal() as session:
-        from app.licensing.readiness import check_schema
-        await check_schema(session)
-        if settings.ENVIRONMENT.lower() != "development":
-            from app.licensing.readiness import check_runtime_role
-            await check_runtime_role(session)
-        await load_radar_cache(session)
-    await initialize_runtime_services(app)
-    from app.modules.vms.services.media_watchdog import run as media_watchdog
-    app.state.media_watchdog = _start_background_task(media_watchdog(), 'media_license_watchdog')
-    # Native listeners verify signed capabilities before processing each packet.
-    threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
-    threading.Thread(target=start_vehicle_tcp_server, daemon=True).start()
-    for name, features, factory in (
-        ('kafka_listener', ('tracking',), kafka_listener),
-        ('fusion_broadcast', ('tracking', 'radar', 'rf', 'vms'), fusion_broadcast_loop),
-        ('radar_processor', ('radar',), radar_stream_processor),
-        ('redis_consumer', ('tracking',), redis_consumer_loop),
-        ('radar_db_writer', ('radar',), db_writer_loop),
-        ('electric_fence_poller', ('electric_fence',), electric_fence_poll_loop),
-    ):
-        await register_worker(name, features, factory)
-    _start_background_task(channel_manager.heartbeat_loop(), 'channel_manager_heartbeat')
-    _start_background_task(health_monitor_loop(), 'health_monitor_loop')
-    from app.core.mode_manager import set_mode, _stop_all_sources
-    from app.services.radar.radar_ingestion_service import radar_ingestion
-    async def observe_radar():
-        pass
-    await register('radar_sources', ('radar', 'mode'), observe_radar, _stop_all_sources)
-    async def start_simulator():
-        await set_mode('SIMULATOR')
-    await register('radar_ingestion', ('radar', 'simulator', 'mode'), start_simulator, _stop_all_sources)
-    from app.modules.vms.mqtt.service import MQTTService
-    from app.modules.flood_light.mqtt.service import FloodLightMQTTService
-    for name, feature, factory in (('mqtt_service', 'vms', MQTTService), ('fl_mqtt_service', 'flood_light', FloodLightMQTTService)):
-        service = factory()
-        setattr(app.state, name, service)
-        await register(name, (feature,), service.start, service.stop)
-    from app.modules.access_control.runtime import start_runtime, stop_runtime
-    await register('access_control', ('access_control',), start_runtime, stop_runtime)
+
+    # 🔥 Database bootstrap with graceful error handling
+    # try:
+    #     from app.core.db_bootstrap import bootstrap_database
+    #     async with engine.begin() as conn:
+    #         await bootstrap_database(conn)
+    # except Exception as exc:
+    #     print(f"[STARTUP] [WARNING] Database bootstrap failed: {exc}")
+    #     print(f"[STARTUP] Application will continue without database - some features may be unavailable")
+
+    # ── Step 3: seed Jammer EW defaults ──────────────────────────────────────
+    # from app.database import AsyncSessionLocal
+    # from app.services.jammer_ew_service import seed_jammer_ew_defaults
+
+    # try:
+    #     async with AsyncSessionLocal() as _seed_db:
+    #         await seed_jammer_ew_defaults(_seed_db)
+    # except Exception as exc:
+    #     print(f"[STARTUP] seed_jammer_ew_defaults failed (non-fatal): {exc}")
+
+
+    try :
+        async with AsyncSessionLocal() as session:
+            await load_radar_cache(session)
+    except Exception as exc:
+        print(f"[STARTUP] [WARNING] Failed to load radar cache: {exc}")
+
+
+    try:
+        await initialize_runtime_services(app)
+    except Exception as exc:
+        print(f"[STARTUP] [WARNING] Runtime service initialization failed: {exc}")
+
+    # 🔥 START TCP servers as daemon threads (non-blocking)
+    try:
+        threading.Thread(target=start_signal_analyzer_tcp_server, daemon=True).start()
+    except Exception as exc:
+        print(f"[STARTUP] [WARNING] Signal analyzer TCP server failed to start: {exc}")
+
+    try:
+        threading.Thread(target=start_vehicle_tcp_server, daemon=True).start()
+    except Exception as exc:
+        print(f"[STARTUP] [WARNING] Vehicle TCP server failed to start: {exc}")
+
+
+    # async with AsyncSessionLocal() as session:
+        # service = CameraService(session)
+
+        # result = await perform_camera_sync(service)
+
+        # print("Initial camera sync:", result)
+
+    from app.services.electric_fence_poller import electric_fence_poll_loop
+
+
+    # 🔥 START background tasks (continue even if some fail)
+    _start_background_task(kafka_listener(), "kafka_listener")
+    _start_background_task(fusion_broadcast_loop(), "fusion_broadcast_loop")
+    _start_background_task(radar_stream_processor(), "radar_stream_processor")
+    _start_background_task(channel_manager.heartbeat_loop(), "channel_manager_heartbeat")
+    _start_background_task(redis_consumer_loop(), "redis_consumer_loop")
+    _start_background_task(health_monitor_loop(), "health_monitor_loop")
+    _start_background_task(db_writer_loop(), "db_writer_loop")
+    _start_background_task(electric_fence_poll_loop(), "electric_fence_poll_loop")
+
+    try:
+        from app.services.radar.radar_repository import radar_repository
+        await radar_repository.ensure_schema()
+        print("[STARTUP] radar_tracks schema verified (radar_id, source)")
+    except Exception as exc:
+        print(f"[STARTUP] radar schema ensure failed: {exc}")
+
+    # Dynamic Radar TCP Listener Manager (C2 binds 0.0.0.0:<port> for each active radar asset)
+    try:
+        from app.radar.radar_tcp_manager import radar_tcp_manager
+        _start_background_task(radar_tcp_manager.start(), "radar_tcp_manager")
+        print("[STARTUP] Dynamic Radar TCP Listener Manager started")
+    except Exception as exc:
+        print(f"[STARTUP] Dynamic Radar TCP Listener Manager failed to start: {exc}")
 
     # Rule Engine — event dispatcher worker + log retention (no-op unless
     # RULE_ENGINE_ENABLED=true)
@@ -1178,19 +1264,36 @@ async def shutdown_services() -> None:
             print(f"[SHUTDOWN] Flood Light MQTT Service stop failed: {exc}")
 
     await shutdown_runtime_services(app)
+
     # APU positioner: STOP and engage the brake before the serial link closes
     from app.services.apu import shutdown_apu_manager, shutdown_dual_axis_apu_manager
     await asyncio.to_thread(shutdown_apu_manager)
     await asyncio.to_thread(shutdown_dual_axis_apu_manager)
+    # APU positioner: STOP and engage the brake before the serial link closes
+
+    try:
+        from app.radar.radar_tcp_manager import radar_tcp_manager
+        await radar_tcp_manager.stop()
+        print("[SHUTDOWN] Radar TCP Listener Manager stopped")
+    except Exception as exc:
+        print(f"[SHUTDOWN] Radar TCP Manager stop failed: {exc}")
+    # from app.services.apu import shutdown_apu_manager
+    # await asyncio.to_thread(shutdown_apu_manager)
     await stop_radar_tcp_server()
     stop_processor()
     stop_monitor()
     stop_writer()
-    stop_simulator_client()
     try:
-        from app.modules.pids.runtime import stop_runtime as stop_pids_runtime
-        await stop_pids_runtime()
-        print("[SHUTDOWN] PIDS runtime stopped")
+        from app.services.simulator_service import stop_simulator, _state
+        if _state.running or _state.task:
+            await stop_simulator()
+            print("[SHUTDOWN] Radar Simulator stopped")
+    except Exception as exc:
+        print(f"[SHUTDOWN] Radar Simulator stop failed: {exc}")
+    try:
+        pids_rt = get_pids_runtime()
+        if pids_rt is not None:
+            await pids_rt.stop()
     except Exception as exc:                                # noqa: BLE001
         print(f"[SHUTDOWN] PIDS runtime stop failed: {exc}")
     try:

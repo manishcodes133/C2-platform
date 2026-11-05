@@ -1,14 +1,19 @@
+import ipaddress
 import uuid
-from typing import Any
-from typing import Literal
-from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from typing import Any, Literal
+from datetime import datetime, timezone
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class LoginRequest(BaseModel):
     username: str
     password: str
     imei_number: str | None = None
+
+    @field_validator("username")
+    @classmethod
+    def normalize_username(cls, v: str) -> str:
+        return v.strip() if isinstance(v, str) else v
 
 
 class LoginResponse(BaseModel):
@@ -28,6 +33,11 @@ class RegisterRequest(BaseModel):
     ip_address: str | None = None
     port_number: int | None = None
     imei_number: str | None = None
+
+    @field_validator("username")
+    @classmethod
+    def normalize_username(cls, v: str) -> str:
+        return v.strip() if isinstance(v, str) else v
 
 class ChangePasswordRequest(BaseModel):
     current_password: str
@@ -71,6 +81,11 @@ class UserCreate(BaseModel):
     is_mobile_user: bool = False
     imei_number: str | None = None
 
+    @field_validator("username")
+    @classmethod
+    def normalize_username(cls, v: str) -> str:
+        return v.strip() if isinstance(v, str) else v
+
 
 class UserUpdate(BaseModel):
     auth_provider: Literal["local", "ldap"] | None = None
@@ -82,6 +97,11 @@ class UserUpdate(BaseModel):
     is_active: bool = True
     is_mobile_user: bool = False
     imei_number: str | None = None
+
+    @field_validator("username")
+    @classmethod
+    def normalize_username(cls, v: str) -> str:
+        return v.strip() if isinstance(v, str) else v
 
 
 class UserRead(BaseModel):
@@ -297,8 +317,12 @@ class AssetCreate(BaseModel):
     bearing_deg: float | None = Field(default=None, ge=0, lt=360)
     fov_deg: float | None = Field(default=None, gt=0, le=360)
 
+    # RADAR specific fields
+    tcp_port: int | None = Field(default=None, ge=1, le=65535)
+    circle_range_km: float | None = Field(default=None, gt=0)
+
     @model_validator(mode="after")
-    def validate_signal_analyzer_required(self):
+    def validate_asset_requirements(self):
         # ============================================================
         # SIGNAL ANALYZER — Asset Validation
         # ============================================================
@@ -310,10 +334,42 @@ class AssetCreate(BaseModel):
             missing = [k for k, v in required.items() if v is None or (isinstance(v, str) and not v.strip())]
             if missing:
                 raise ValueError(f"Missing required Signal Analyzer fields: {', '.join(missing)}")
+
+        # ============================================================
+        # RADAR — Asset Validation
+        # ============================================================
+        if (self.type or "").upper() == "RADAR":
+            # 1. IP Address
+            if not self.ip_address or not str(self.ip_address).strip():
+                raise ValueError("IP address is required for Radar assets")
+            try:
+                ipaddress.ip_address(str(self.ip_address).strip())
+            except ValueError:
+                raise ValueError(f"Invalid IP address format: {self.ip_address!r}")
+
+            # 2. TCP Port
+            if self.tcp_port is None:
+                raise ValueError("TCP port is required for Radar assets")
+            if self.tcp_port < 1 or self.tcp_port > 65535:
+                raise ValueError("TCP port must be between 1 and 65535")
+
+            # 3. Circle Range
+            if self.circle_range_km is None and self.range_m is not None:
+                self.circle_range_km = self.range_m / 1000.0
+            if self.circle_range_km is None or self.circle_range_km <= 0:
+                raise ValueError("Circle Range (km) must be a positive number greater than 0")
+            # Keep range_m in exact sync
+            self.range_m = round(self.circle_range_km * 1000.0, 2)
+
+            # 4. Normalize bearing
+            if self.bearing_deg is not None:
+                self.bearing_deg = round(self.bearing_deg % 360.0, 2)
+
+            # 5. FOV range
+            if self.fov_deg is not None and (self.fov_deg <= 0 or self.fov_deg > 360):
+                raise ValueError("FOV must be between 1 and 360 degrees")
+
         return self
-
-
-
 
 
 class AssetUpdate(BaseModel):
@@ -341,8 +397,44 @@ class AssetUpdate(BaseModel):
     bearing_deg: float | None = Field(default=None, ge=0, lt=360)
     fov_deg: float | None = Field(default=None, gt=0, le=360)
 
+    # RADAR specific fields
+    tcp_port: int | None = Field(default=None, ge=1, le=65535)
+    circle_range_km: float | None = Field(default=None, gt=0)
 
+    @model_validator(mode="after")
+    def validate_asset_update_requirements(self):
+        if (self.type or "").upper() == "RADAR":
+            # 1. IP Address
+            if self.ip_address is not None:
+                cleaned_ip = str(self.ip_address).strip()
+                if not cleaned_ip:
+                    raise ValueError("IP address cannot be empty")
+                try:
+                    ipaddress.ip_address(cleaned_ip)
+                except ValueError:
+                    raise ValueError(f"Invalid IP address format: {self.ip_address!r}")
 
+            # 2. TCP Port
+            if self.tcp_port is not None and (self.tcp_port < 1 or self.tcp_port > 65535):
+                raise ValueError("TCP port must be between 1 and 65535")
+
+            # 3. Circle Range
+            if self.circle_range_km is not None:
+                if self.circle_range_km <= 0:
+                    raise ValueError("Circle Range (km) must be greater than 0")
+                self.range_m = round(self.circle_range_km * 1000.0, 2)
+            elif self.range_m is not None and self.range_m > 0:
+                self.circle_range_km = round(self.range_m / 1000.0, 3)
+
+            # 4. Normalize bearing
+            if self.bearing_deg is not None:
+                self.bearing_deg = round(self.bearing_deg % 360.0, 2)
+
+            # 5. FOV
+            if self.fov_deg is not None and (self.fov_deg <= 0 or self.fov_deg > 360):
+                raise ValueError("FOV must be between 1 and 360 degrees")
+
+        return self
 
 
 class AssetRead(BaseModel):
@@ -367,6 +459,13 @@ class AssetRead(BaseModel):
     apu_connection_type: str | None = None
     apu_el_port: str | None = None
 
+    # RADAR specific fields
+    tcp_port: int | None = None
+    circle_range_km: float | None = None
+    connection_status: str | None = None
+    health_status: str | None = None
+    last_seen_at: datetime | None = None
+
     latitude: float | None = None
     longitude: float | None = None
     height_m: float | None = None
@@ -375,6 +474,7 @@ class AssetRead(BaseModel):
     fov_deg: float | None = None
     df_radius_m: float | None = None
     created_at: datetime | None = None
+    updated_at: datetime | None = None
 
 
 
@@ -1681,6 +1781,78 @@ class FilterOptionsResponse(BaseModel):
     bands: list[str]
     signal_types: list[str]
     receivers: list[dict[str, Any]]
+
+
+# ============================================================
+# RADAR TARGET & TRACK IDENTITY SCHEMAS
+# ============================================================
+
+class TargetCreate(BaseModel):
+    track_id: str
+    display_id: str
+    radar_id: str
+    source_target_id: str | None = None
+    range_km: float = Field(ge=0)
+    bearing_deg: float = Field(ge=0, lt=360)
+    elevation_deg: float = Field(default=0.0)
+    lat: float = Field(default=0.0, ge=-90, le=90)
+    lon: float = Field(default=0.0, ge=-180, le=180)
+    altitude_m: float = Field(default=0.0, ge=0)
+    speed_kmh: float = Field(default=0.0, ge=0)
+    heading_deg: float = Field(default=0.0, ge=0, lt=360)
+    classification: str = Field(default="UNKNOWN")
+    threat_level: str = Field(default="LOW")
+    status: str = Field(default="TRACKING")
+    out_of_range: bool = Field(default=False)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class TargetUpdate(BaseModel):
+    range_km: float | None = Field(default=None, ge=0)
+    bearing_deg: float | None = Field(default=None, ge=0, lt=360)
+    elevation_deg: float | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    altitude_m: float | None = Field(default=None, ge=0)
+    speed_kmh: float | None = Field(default=None, ge=0)
+    heading_deg: float | None = Field(default=None, ge=0, lt=360)
+    classification: str | None = None
+    threat_level: str | None = None
+    status: str | None = None
+    out_of_range: bool | None = None
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class TargetResponse(BaseModel):
+    track_id: str
+    display_id: str
+    radar_id: str
+    radar_name: str | None = None
+    source_target_id: str | None = None
+    range_km: float
+    bearing_deg: float
+    elevation_deg: float = 0.0
+    lat: float
+    lon: float
+    altitude_m: float = 0.0
+    speed_kmh: float = 0.0
+    heading_deg: float = 0.0
+    classification: str = "UNKNOWN"
+    threat_level: str = "LOW"
+    status: str = "TRACKING"
+    out_of_range: bool = False
+    first_seen: datetime | str
+    last_seen: datetime | str
+
+
+class TargetEvent(BaseModel):
+    event: str = "radar_target_update"
+    type: str = "radar_target_update"
+    timestamp: str
+    sequence: int | None = None
+    radar_id: str
+    radar_name: str | None = None
+    target: dict[str, Any]
 
 
 # Admin Alert Management schemas

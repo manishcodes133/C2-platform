@@ -20,7 +20,92 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.logging_config import logger
-from app.radar.simulator import SimTarget, PROFILES, _rand, BASE_LAT, BASE_LON
+
+PROFILES = [
+    {"type": "QUADCOPTER",         "speed_min": 5,  "speed_max": 20,  "alt_min": 30,  "alt_max": 150,  "sig_min": -75, "sig_max": -45},
+    {"type": "FPV_RACER",          "speed_min": 15, "speed_max": 40,  "alt_min": 10,  "alt_max": 100,  "sig_min": -80, "sig_max": -50},
+    {"type": "MILITARY_UAV",       "speed_min": 20, "speed_max": 60,  "alt_min": 100, "alt_max": 500,  "sig_min": -60, "sig_max": -35},
+    {"type": "LOITERING_MUNITION", "speed_min": 25, "speed_max": 80,  "alt_min": 50,  "alt_max": 300,  "sig_min": -65, "sig_max": -40},
+    {"type": "NANO_DRONE",         "speed_min": 3,  "speed_max": 12,  "alt_min": 5,   "alt_max": 50,   "sig_min": -90, "sig_max": -65},
+    {"type": "BIRD",               "speed_min": 5,  "speed_max": 18,  "alt_min": 20,  "alt_max": 200,  "sig_min": -95, "sig_max": -70},
+]
+
+BASE_LAT = 12.9716
+BASE_LON = 77.5946
+
+
+def _rand(a: float, b: float) -> float:
+    return a + random.random() * (b - a)
+
+
+class SimTarget:
+    """One simulated radar target with realistic movement bounded by radar detection range."""
+
+    def __init__(self, track_id: str, max_range_km: float = 1.0):
+        self.track_id  = track_id
+        self.max_range_km = max(0.1, float(max_range_km))
+        profile        = random.choice(PROFILES)
+        self.drone_type = profile["type"]
+        self.speed_min  = profile["speed_min"]
+        self.speed_max  = profile["speed_max"]
+
+        max_range_m = self.max_range_km * 1000.0
+        angle      = _rand(0, 2 * math.pi)
+        range_m    = _rand(max_range_m * 0.1, max_range_m * 0.9)
+        self.lat   = BASE_LAT + (range_m * math.cos(angle)) / 111_320
+        self.lon   = BASE_LON + (range_m * math.sin(angle)) / (111_320 * math.cos(math.radians(BASE_LAT)))
+        self.alt   = _rand(profile["alt_min"], profile["alt_max"])
+        self.speed = _rand(profile["speed_min"], profile["speed_max"])
+        self.heading = _rand(0, 360)
+        self.sig   = _rand(profile["sig_min"], profile["sig_max"])
+        self._age  = 0
+        self._sig_min = profile["sig_min"]
+        self._sig_max = profile["sig_max"]
+
+    def step(self, dt: float = 0.1) -> None:
+        self._age += 1
+        rad = math.radians(self.heading)
+        step = self.speed * dt
+        self.lat += (step * math.cos(rad)) / 111_320
+        self.lon += (step * math.sin(rad)) / (111_320 * math.cos(math.radians(self.lat)))
+
+        if random.random() < 0.05:
+            self.heading = (self.heading + _rand(-25, 25)) % 360
+        if random.random() < 0.03:
+            self.speed = max(self.speed_min, min(self.speed_max, self.speed + _rand(-3, 3)))
+
+        self.alt = max(5.0, self.alt + _rand(-2, 2))
+        self.sig = max(self._sig_min, min(self._sig_max, self.sig + _rand(-1.5, 1.5)))
+
+    def to_packet(self) -> dict[str, Any]:
+        dist_m = math.sqrt(
+            ((self.lat - BASE_LAT) * 111_320) ** 2 +
+            ((self.lon - BASE_LON) * 111_320 * math.cos(math.radians(BASE_LAT))) ** 2
+        )
+        return {
+            "track_id":        self.track_id,
+            "target_id":       self.track_id,
+            "timestamp":       datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "lat":             round(self.lat, 6),
+            "lon":             round(self.lon, 6),
+            "altitude":        round(self.alt, 1),
+            "speed":           round(self.speed, 2),
+            "heading":         round(self.heading, 1),
+            "signal_strength": round(self.sig, 1),
+            "drone_type":      self.drone_type,
+            "distance_m":      round(dist_m, 1),
+            "range_km":        round(dist_m / 1000.0, 3),
+            "status":          "TRACKED",
+        }
+
+    def is_out_of_range(self, max_range_km: float | None = None) -> bool:
+        limit_km = max_range_km if max_range_km is not None else self.max_range_km
+        max_dist_m = limit_km * 1000.0
+        dist_m = math.sqrt(
+            ((self.lat - BASE_LAT) * 111_320) ** 2 +
+            ((self.lon - BASE_LON) * 111_320 * math.cos(math.radians(BASE_LAT))) ** 2
+        )
+        return dist_m > (max_dist_m * 1.05) or self._age > 3000
 
 # ── Scenario definitions ──────────────────────────────────────────────────────
 
@@ -64,6 +149,7 @@ class SimulatorConfig:
         self.scenario:    str   = "normal_traffic"
         self.noise_level: str   = "medium"   # low | medium | high
         self.speed_mult:  float = 1.0        # speed multiplier
+        self.max_range_km: float = 1.0       # Detection boundary in km (from Radar Asset)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -72,6 +158,7 @@ class SimulatorConfig:
             "scenario":    self.scenario,
             "noise_level": self.noise_level,
             "speed_mult":  self.speed_mult,
+            "max_range_km": self.max_range_km,
         }
 
 
@@ -84,11 +171,13 @@ class SimulatorState:
         self.started_at:    str | None = None
         self.last_packet_at: str | None = None
         self.error:         str | None = None
+        self.session_id:    str | None = None
         self.config         = SimulatorConfig()
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "running":        self.running,
+            "session_id":     self.session_id,
             "packets_sent":   self.packets_sent,
             "targets_active": self.targets_active,
             "started_at":     self.started_at,
@@ -104,24 +193,28 @@ _state = SimulatorState()
 
 # ── Scenario-aware target factory ─────────────────────────────────────────────
 
-def _make_target(track_id: str, scenario: str, threat_boost: int) -> SimTarget:
-    """Create a target with scenario-specific profile weighting."""
+def _make_target(track_id: str, scenario: str, threat_boost: int, max_range_km: float = 1.0, session_id: str | None = None) -> SimTarget:
+    """Create a target with scenario-specific profile weighting bounded by max_range_km."""
     sc = SCENARIOS.get(scenario, SCENARIOS["normal_traffic"])
     weights = sc["profile_weights"]
     profile = random.choices(PROFILES, weights=weights)[0]
 
     t = SimTarget.__new__(SimTarget)
     t.track_id   = track_id
+    t.max_range_km = max(0.1, float(max_range_km))
     t.drone_type = profile["type"]
     t.speed_min  = profile["speed_min"]
     t.speed_max  = profile["speed_max"]
+    t.session_id = session_id or _state.session_id
 
-    # Threat boost: start closer to base
-    range_max = 14_000 if threat_boost == 0 else 8_000 - threat_boost * 2_000
-    range_max = max(2_000, range_max)
+    # Threat boost: start closer to base, within configured radar boundary
+    max_range_m = t.max_range_km * 1000.0
+    range_max = max_range_m * (0.90 if threat_boost == 0 else max(0.4, 0.75 - threat_boost * 0.15))
+    range_min = max(50.0, max_range_m * 0.08)
+    range_max = max(range_min + 50.0, range_max)
 
     angle   = _rand(0, 2 * math.pi)
-    range_m = _rand(1_000, range_max)
+    range_m = _rand(range_min, range_max)
     t.lat   = BASE_LAT + (range_m * math.cos(angle)) / 111_320
     t.lon   = BASE_LON + (range_m * math.sin(angle)) / (111_320 * math.cos(math.radians(BASE_LAT)))
     t.alt   = _rand(profile["alt_min"], profile["alt_max"])
@@ -154,14 +247,14 @@ async def _sim_loop() -> None:
     port = RADAR_TCP_PORT
 
     _state.error = None
-    logger.info("simulator_service", extra={"event": "connecting", "host": host, "port": port})
+    logger.info("simulator_service", extra={"event": "connecting", "host": host, "port": port, "session_id": _state.session_id})
 
     # Connect with retry
     writer = None
     for attempt in range(10):
         try:
             _, writer = await asyncio.open_connection(host, port)
-            logger.info("simulator_service", extra={"event": "connected"})
+            logger.info("simulator_service", extra={"event": "connected", "session_id": _state.session_id})
             break
         except (ConnectionRefusedError, OSError) as exc:
             if attempt == 9:
@@ -182,7 +275,7 @@ async def _sim_loop() -> None:
 
             # Spawn targets up to configured count
             while len(targets) < cfg.num_targets:
-                t = _make_target(f"SIM_{tid_seq:04d}", cfg.scenario, sc["threat_boost"])
+                t = _make_target(f"SIM_{tid_seq:04d}", cfg.scenario, sc["threat_boost"], max_range_km=cfg.max_range_km, session_id=_state.session_id)
                 targets.append(t)
                 tid_seq += 1
 
@@ -192,6 +285,9 @@ async def _sim_loop() -> None:
             for t in targets:
                 t.step(dt=interval * cfg.speed_mult)
                 pkt = t.to_packet()
+                pkt["source_type"] = "SIMULATION"
+                pkt["source"] = "simulator"
+                pkt["simulation_session_id"] = _state.session_id
                 # Apply noise
                 if noise > 1.0:
                     pkt["lat"]   += _rand(-0.0001, 0.0001) * noise
@@ -209,8 +305,8 @@ async def _sim_loop() -> None:
                     _state.running = False
                     return
 
-            # Trim out-of-range targets
-            targets = [t for t in targets if not t.is_out_of_range()]
+            # Trim out-of-range targets relative to current max_range_km
+            targets = [t for t in targets if not t.is_out_of_range(cfg.max_range_km)]
             # Trim to configured count
             if len(targets) > cfg.num_targets:
                 targets = targets[:cfg.num_targets]
@@ -222,38 +318,63 @@ async def _sim_loop() -> None:
 
     finally:
         if writer:
-            writer.close()
             try:
+                writer.close()
                 await writer.wait_closed()
             except Exception:
                 pass
         _state.running = False
         _state.targets_active = 0
-        logger.info("simulator_service", extra={"event": "stopped", "sent": _state.packets_sent})
+        logger.info("simulator_service", extra={"event": "stopped", "sent": _state.packets_sent, "session_id": _state.session_id})
 
 
 # ── Public control API ────────────────────────────────────────────────────────
 
 async def start_simulator(config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Start the simulator. Applies config if provided."""
+    import uuid
+    from app.core.websocket_manager import manager as ws_manager
+
     if _state.running:
         return {"status": "already_running", **_state.to_dict()}
 
     if config:
         _apply_config(config)
 
+    now_iso = datetime.now(timezone.utc).isoformat()
+    session_id = f"SIM-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4].upper()}"
     _state.running      = True
+    _state.session_id   = session_id
     _state.packets_sent = 0
-    _state.started_at   = datetime.now(timezone.utc).isoformat()
+    _state.started_at   = now_iso
     _state.error        = None
     _state.task         = asyncio.create_task(_sim_loop(), name="radar-simulator")
 
-    logger.info("simulator_service", extra={"event": "started", "config": _state.config.to_dict()})
+    print(f"[SIMULATION_START] session_id={session_id} timestamp={now_iso}")
+    logger.info("simulator_service", extra={"event": "started", "session_id": session_id, "config": _state.config.to_dict()})
+
+    await ws_manager.broadcast({
+        "type": "simulation_status",
+        "event": "SIMULATION_STARTED",
+        "simulation_session_id": session_id,
+        "running": True,
+        "timestamp": now_iso,
+    })
+
     return {"status": "started", **_state.to_dict()}
 
 
 async def stop_simulator() -> dict[str, Any]:
-    """Stop the simulator gracefully."""
+    """Stop the simulator gracefully and purge all simulation target state."""
+    from app.core.websocket_manager import manager as ws_manager
+    from app.radar.radar_tcp_manager import radar_tcp_manager
+    from app.services.radar.radar_repository import radar_repository
+    from app.radar.state_manager import clear_all_tracks
+
+    session_id = _state.session_id or "UNKNOWN"
+    now_iso = datetime.now(timezone.utc).isoformat()
+    print(f"[SIMULATION_STOP] session_id={session_id} timestamp={now_iso}")
+
     _state.running = False
     if _state.task and not _state.task.done():
         _state.task.cancel()
@@ -262,18 +383,53 @@ async def stop_simulator() -> dict[str, Any]:
         except asyncio.CancelledError:
             pass
     _state.task = None
-    logger.info("simulator_service", extra={"event": "stopped"})
+    _state.targets_active = 0
+    _state.session_id = None
+
+    # 1. Clear in-memory track states in Radar TCP manager
+    radar_tcp_manager.clear_all_tracks(source_type="SIMULATION")
+
+    # 2. Clear state manager and fusion engine tracks
+    clear_all_tracks()
+
+    # 3. Purge PostgreSQL simulation tracks and events
+    try:
+        await radar_repository.purge_simulation_tracks(session_id=session_id)
+        await radar_repository.purge_stale_tracks(stale_seconds=0)
+    except Exception as exc:
+        print(f"[SIMULATION_STOP] Error purging simulation tracks from DB: {exc}")
+
+    # 4. Broadcast Authoritative SIMULATION_STOPPED & TARGETS_CLEARED events over WebSocket
+    await ws_manager.broadcast({
+        "type": "simulation_status",
+        "event": "SIMULATION_STOPPED",
+        "simulation_session_id": session_id,
+        "running": False,
+        "clear_targets": True,
+        "timestamp": now_iso,
+    })
+    await ws_manager.broadcast({
+        "type": "TARGETS_CLEARED",
+        "event": "TARGETS_CLEARED",
+        "source_type": "SIMULATION",
+        "simulation_session_id": session_id,
+        "reason": "SIMULATION_STOPPED",
+        "timestamp": now_iso,
+    })
+
+    logger.info("simulator_service", extra={"event": "stopped", "session_id": session_id})
     return {"status": "stopped", **_state.to_dict()}
 
 
 async def reset_simulator() -> dict[str, Any]:
-    """Stop, reset stats, and clear config to defaults."""
+    """Stop, reset stats, clear target stores, and reset config to defaults."""
     await stop_simulator()
     _state.packets_sent   = 0
     _state.targets_active = 0
     _state.started_at     = None
     _state.last_packet_at = None
     _state.error          = None
+    _state.session_id     = None
     _state.config         = SimulatorConfig()
     return {"status": "reset", **_state.to_dict()}
 
@@ -300,3 +456,9 @@ def _apply_config(config: dict[str, Any]) -> None:
         cfg.noise_level = config["noise_level"]
     if "speed_mult" in config:
         cfg.speed_mult = max(0.1, min(5.0, float(config["speed_mult"])))
+    if "max_range_km" in config:
+        cfg.max_range_km = max(0.1, min(500.0, float(config["max_range_km"])))
+    elif "circle_range_km" in config:
+        cfg.max_range_km = max(0.1, min(500.0, float(config["circle_range_km"])))
+    elif "range_m" in config:
+        cfg.max_range_km = max(0.1, min(500.0, float(config["range_m"]) / 1000.0))

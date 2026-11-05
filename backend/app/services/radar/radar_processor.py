@@ -27,21 +27,13 @@ def _coerce_datetime(value: Any) -> datetime:
     return datetime.now(timezone.utc)
 
 
-RADAR_PORT_MAP = {
-    9100: "RADAR_1",
-    9101: "RADAR_2",
-    9102: "RADAR_3",
-    9103: "RADAR_4",
-}
-
-
-def resolve_radar_id(raw: dict[str, Any], fallback: str = "RADAR_1") -> str:
-    rid = raw.get("radar_id") or raw.get("radar_id_tag") or fallback
-    if rid in RADAR_PORT_MAP.values():
-        return rid
-    port = raw.get("port")
-    if port in RADAR_PORT_MAP:
-        return RADAR_PORT_MAP[port]
+def resolve_radar_id(raw: dict[str, Any], fallback: str = "RADAR") -> str:
+    rid = raw.get("radar_id") or raw.get("asset_name") or raw.get("asset_id") or raw.get("radar_id_tag")
+    if rid:
+        return str(rid)
+    port = raw.get("port") or raw.get("tcp_port")
+    if port:
+        return f"RADAR_{port}"
     return fallback
 
 

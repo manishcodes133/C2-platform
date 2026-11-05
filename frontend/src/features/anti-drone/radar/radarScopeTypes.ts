@@ -16,6 +16,8 @@ export interface ScopeTarget {
   jammed: boolean;
 }
 
+import type { RadarPpiTheme } from "./radarThemeTokens";
+
 export interface ScopeConfig {
   maxRangeKm: number;
   rings: number[];
@@ -27,4 +29,8 @@ export interface ScopeConfig {
   showTracks: boolean;
   showWeather: boolean;
   accentColor?: string;
+  bearingDeg?: number;
+  fovDeg?: number;
+  theme?: RadarPpiTheme;
+  azimuthIntervalDeg?: number;
 }

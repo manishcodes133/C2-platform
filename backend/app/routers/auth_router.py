@@ -5,12 +5,13 @@ import re
 import threading
 import time
 
+import logging
 from app import audit
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 import jwt
 from jwt import InvalidTokenError as JWTError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update, or_, func
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import selectinload
 import uuid
 from app.database import AsyncSessionLocal
@@ -47,6 +48,7 @@ MAX_FAILED_LOGINS_PER_USER_WINDOW = 10
 FAILED_LOGIN_WINDOW_SECONDS = 60
 _FAILED_LOGIN_ATTEMPTS: dict[str, deque[float]] = defaultdict(deque)
 _FAILED_LOGIN_LOCK = threading.Lock()
+logger = logging.getLogger("auth")
 
 
 def _validate_strong_password(password: str) -> None:
@@ -186,12 +188,15 @@ def _audit_login_failed(username: str, user, reason: str, status_code: int) -> N
 @router.post("/login")
 @limiter.limit(LOGIN_RATE_LIMIT)
 async def login(request: Request, response: Response, data: LoginRequest, db: AsyncSession = Depends(get_db)):
+    t0 = time.perf_counter()
     username_clean = (data.username or "").strip()
     try:
         _assert_login_not_locked(username_clean)
     except HTTPException as exc:
         _audit_login_failed(username_clean, None, "locked", exc.status_code)
         raise
+
+    logger.info("[AUTH] Login attempt received for username: %s", username_clean)
 
     result = await db.execute(
         select(User)
@@ -205,11 +210,11 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
     )
     user = result.scalar_one_or_none()
 
-    # `user is None` is checked first: an unknown username used to raise
-    # AttributeError here (a 500) instead of the intended 401.
     if user is None or not user.is_active:
         _record_login_failure(username_clean)
         _audit_login_failed(username_clean, user, "unknown_user" if user is None else "inactive", 401)
+        duration_ms = (time.perf_counter() - t0) * 1000
+        logger.warning("[AUTH_TIMING] username=%s auth_duration_ms=%.2f status=FAILED reason=USER_INACTIVE_OR_NOT_FOUND", username_clean, duration_ms)
         raise HTTPException(status_code=401, detail="User is inactive or does not exist")
 
     if directory_dn(user, settings) is not None:
@@ -222,19 +227,18 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
     if not password_valid:
         _record_login_failure(username_clean)
         _audit_login_failed(username_clean, user, "invalid_credentials", 401)
+        duration_ms = (time.perf_counter() - t0) * 1000
+        logger.warning("[AUTH_TIMING] username=%s auth_duration_ms=%.2f status=FAILED reason=INVALID_CREDENTIALS", username_clean, duration_ms)
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     _clear_login_failures(username_clean)
 
-
-   
-
-
-
-    if  user.is_mobile_user:
+    if user.is_mobile_user:
         if user.imei_number != data.imei_number:
             _record_login_failure(username_clean)
             _audit_login_failed(username_clean, user, "imei_mismatch", 401)
+            duration_ms = (time.perf_counter() - t0) * 1000
+            logger.warning("[AUTH_TIMING] username=%s auth_duration_ms=%.2f status=FAILED reason=INVALID_IMEI", username_clean, duration_ms)
             raise HTTPException(status_code=401, detail="Invalid IMEI number for mobile user")
 
     try:
@@ -252,6 +256,8 @@ async def login(request: Request, response: Response, data: LoginRequest, db: As
         status_code=200,
         details={"method": "mobile" if user.is_mobile_user else "password"},
     )
+    duration_ms = (time.perf_counter() - t0) * 1000
+    logger.info("[AUTH_TIMING] username=%s auth_duration_ms=%.2f status=SUCCESS role=%s", username_clean, duration_ms, login_response.role)
     return login_response
 
 

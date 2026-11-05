@@ -290,18 +290,21 @@ export function useAssetsData() {
       longitude: Number(commonFields.longitude),
       height_m: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.heightM) : undefined,
       range_m: isSignalAnalyzerSelected || isElectricFenceSelected || isPidsSelected || isVehicleSelected ? undefined : kmInputToMeters(commonFields.rangeM),
+      circle_range_km: isRadarSelected ? Number(commonFields.rangeM) : undefined,
       bearing_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.bearingDeg) : undefined,
       fov_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.fovDeg) : undefined,
-      signal_source: isApuSelected
-        ? (assetSpecificPayload.apuBaudRate ? String(assetSpecificPayload.apuBaudRate) : undefined)
-        : undefined,
+      tcp_port: isRadarSelected && assetSpecificPayload.radarTcpPort ? Number(assetSpecificPayload.radarTcpPort) : undefined,
+      // ============================================================
+      // SIGNAL ANALYZER / RADAR — Asset Configuration
+      // ============================================================
+      signal_source: undefined,
       frequency: undefined,
-      ip_address: isSignalAnalyzerSelected
-        ? assetSpecificPayload.ipAddress
-        : isPidsSelected
-          ? assetSpecificPayload.pidsIpAddress
-          : isApuSelected
-            ? (assetSpecificPayload.apuIpAddress || undefined)
+      ip_address: isRadarSelected
+        ? assetSpecificPayload.radarIpAddress?.trim() || undefined
+        : isSignalAnalyzerSelected
+          ? assetSpecificPayload.ipAddress
+          : isPidsSelected
+            ? assetSpecificPayload.pidsIpAddress
             : undefined,
       port: isSignalAnalyzerSelected
         ? Number(assetSpecificPayload.port)
@@ -315,8 +318,8 @@ export function useAssetsData() {
         : undefined,
       device_code: isApuSelected
         ? (assetSpecificPayload.apuConnectionMode === "SERIAL"
-            ? (assetSpecificPayload.apuComPort || "COM1")
-            : "TCP")
+          ? (assetSpecificPayload.apuComPort || "COM1")
+          : "TCP")
         : undefined,
     };
 
@@ -439,7 +442,7 @@ export function useAssetsData() {
           port: Number(assetSpecificPayload.electricFencePort),
           firmware_version:
             assetSpecificPayload.electricFenceFirmware === "old" ||
-            assetSpecificPayload.electricFenceFirmware === "new"
+              assetSpecificPayload.electricFenceFirmware === "new"
               ? assetSpecificPayload.electricFenceFirmware
               : undefined,
         });
@@ -577,17 +580,19 @@ export function useAssetsData() {
       longitude: Number(commonFields.editingLongitude),
       height_m: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.editingHeightM) : undefined,
       range_m: isSignalAnalyzerSelected || isPidsSelected || isElectricFenceSelected ? undefined : kmInputToMeters(commonFields.editingRangeM),
+      circle_range_km: isRadarSelected ? Number(commonFields.editingRangeM) : undefined,
       bearing_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.editingBearingDeg) : undefined,
       fov_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.editingFovDeg) : undefined,
-      signal_source: isApuSelected
-        ? (assetSpecificPayload.apuBaudRate ? String(assetSpecificPayload.apuBaudRate) : undefined)
-        : undefined,
-      ip_address: isSignalAnalyzerSelected
-        ? assetSpecificPayload.ipAddress
-        : isPidsSelected
-          ? assetSpecificPayload.editingPidsIpAddress
-          : isApuSelected
-            ? (assetSpecificPayload.apuIpAddress || undefined)
+      tcp_port: isRadarSelected && assetSpecificPayload.editingRadarTcpPort ? Number(assetSpecificPayload.editingRadarTcpPort) : undefined,
+      // ============================================================
+      // SIGNAL ANALYZER / RADAR — Update Configuration
+      // ============================================================
+      ip_address: isRadarSelected
+        ? assetSpecificPayload.editingRadarIpAddress?.trim() || undefined
+        : isSignalAnalyzerSelected
+          ? assetSpecificPayload.ipAddress
+          : isPidsSelected
+            ? assetSpecificPayload.editingPidsIpAddress
             : undefined,
       port: isSignalAnalyzerSelected
         ? (assetSpecificPayload.port ? Number(assetSpecificPayload.port) : undefined)
@@ -601,8 +606,8 @@ export function useAssetsData() {
         : undefined,
       device_code: isApuSelected
         ? (assetSpecificPayload.apuConnectionMode === "SERIAL"
-            ? (assetSpecificPayload.apuComPort || "COM1")
-            : "TCP")
+          ? (assetSpecificPayload.apuComPort || "COM1")
+          : "TCP")
         : undefined,
     } as any);
 
@@ -727,7 +732,7 @@ export function useAssetsData() {
         port: Number(assetSpecificPayload.editingElectricFencePort),
         firmware_version:
           assetSpecificPayload.editingElectricFenceFirmware === "old" ||
-          assetSpecificPayload.editingElectricFenceFirmware === "new"
+            assetSpecificPayload.editingElectricFenceFirmware === "new"
             ? assetSpecificPayload.editingElectricFenceFirmware
             : undefined,
       };

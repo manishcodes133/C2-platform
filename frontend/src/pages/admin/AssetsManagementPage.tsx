@@ -302,6 +302,8 @@ export default function AssetsManagementPage() {
   const [rangeM, setRangeM] = useState("");
   const [bearingDeg, setBearingDeg] = useState("");
   const [fovDeg, setFovDeg] = useState("");
+  const [radarIpAddress, setRadarIpAddress] = useState("");
+  const [radarTcpPort, setRadarTcpPort] = useState("");
 
   // Electric Fence fields
   const [electricFenceStatus, setElectricFenceStatus] = useState("ACTIVE");
@@ -428,6 +430,8 @@ export default function AssetsManagementPage() {
   const [editingRangeM, setEditingRangeM] = useState("");
   const [editingBearingDeg, setEditingBearingDeg] = useState("");
   const [editingFovDeg, setEditingFovDeg] = useState("");
+  const [editingRadarIpAddress, setEditingRadarIpAddress] = useState("");
+  const [editingRadarTcpPort, setEditingRadarTcpPort] = useState("");
 
   const [editingDfManufacturer, setEditingDfManufacturer] = useState("");
   const [editingdfNetworkNodeId, setEditingdfNetworkNodeId] = useState("");
@@ -1007,6 +1011,8 @@ export default function AssetsManagementPage() {
     setRangeM("");
     setBearingDeg("");
     setFovDeg("");
+    setRadarIpAddress("");
+    setRadarTcpPort("");
 
     setSignalSource("Streamer");
     setFrequency(0);
@@ -1359,22 +1365,31 @@ export default function AssetsManagementPage() {
           errors.bearingDeg = "Bearing must be between 0 and 360 (excluding 360).";
         }
 
-        if (
-          String(fovDeg).trim() !== "" &&
-          Number.isFinite(Number(fovDeg)) &&
-          (Number(fovDeg) <= 0 || Number(fovDeg) > 360)
-        ) {
-          errors.fovDeg = "FOV must be greater than 0 and at most 360.";
+      if (fovDeg !== null && fovDeg !== undefined && String(fovDeg).trim() !== "") {
+        const parsedFov = Number(fovDeg);
+        if (Number.isFinite(parsedFov) && (parsedFov <= 0 || parsedFov > 360)) {
+          errors.fovDeg = "FOV must be between 0 (not including 0) and 360.";
         }
       }
+    }
 
-      // ============================================================
-      // VEHICLE
-      // ============================================================
-
-      if (isVehicleSelected) {
-        required("vehicleNumber", vehicleNumber, "Vehicle Number is required.");
+    if (isRadarSelected) {
+      required("radarIpAddress", radarIpAddress, "IP Address is required.");
+      if (radarIpAddress && radarIpAddress.trim()) {
+        const ipRegex = /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$|^([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}$|^localhost$/;
+        if (!ipRegex.test(radarIpAddress.trim())) {
+          errors.radarIpAddress = "Please enter a valid IP address (e.g. 192.168.1.50).";
+        }
       }
+      required("radarTcpPort", radarTcpPort, "TCP Port is required.");
+
+      if (radarTcpPort !== null && radarTcpPort !== undefined && String(radarTcpPort).trim() !== "") {
+        const parsedPort = Number(radarTcpPort);
+        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+          errors.radarTcpPort = "TCP Port must be an integer between 1 and 65535.";
+        }
+      }
+    }
 
       // ============================================================
       // SANDBOX
@@ -1951,9 +1966,15 @@ export default function AssetsManagementPage() {
     setEditingLongitude(String(asset.longitude ?? ""));
     setEditingC2Status(asset.status ?? "ACTIVE");
     setEditingHeightM(String(assetData.height_m ?? ""));
-    setEditingRangeM(metersToKmInput(assetData.range_m));
+    setEditingRangeM(
+      asset.circle_range_km !== null && asset.circle_range_km !== undefined
+        ? String(asset.circle_range_km)
+        : metersToKmInput(assetData.range_m)
+    );
     setEditingBearingDeg(String(assetData.bearing_deg ?? ""));
     setEditingFovDeg(String(assetData.fov_deg ?? ""));
+    setEditingRadarIpAddress(String((asset as any).ip_address ?? ""));
+    setEditingRadarTcpPort(String((asset as any).tcp_port ?? ""));
 
     // ---------------------------------------------
     // DIRECTION FINDER
@@ -2167,6 +2188,8 @@ export default function AssetsManagementPage() {
     setEditingRangeM("");
     setEditingBearingDeg("");
     setEditingFovDeg("");
+    setEditingRadarIpAddress("");
+    setEditingRadarTcpPort("");
 
     setEditingDfManufacturer("");
     setEditingdfNetworkNodeId("");
@@ -2598,6 +2621,24 @@ export default function AssetsManagementPage() {
       }
     }
 
+    if (isRadarSelected) {
+      required("radarIpAddress", editingRadarIpAddress, "IP Address is required.");
+      if (editingRadarIpAddress && editingRadarIpAddress.trim()) {
+        const ipRegex = /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$|^([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}$|^localhost$/;
+        if (!ipRegex.test(editingRadarIpAddress.trim())) {
+          validationErrors.radarIpAddress = "Please enter a valid IP address (e.g. 192.168.1.50).";
+        }
+      }
+      required("radarTcpPort", editingRadarTcpPort, "TCP Port is required.");
+
+      if (editingRadarTcpPort !== null && editingRadarTcpPort !== undefined && String(editingRadarTcpPort).trim() !== "") {
+        const parsedPort = Number(editingRadarTcpPort);
+        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+          validationErrors.radarTcpPort = "TCP Port must be an integer between 1 and 65535.";
+        }
+      }
+    }
+
     /*
      * ============================================================
      * SIGNAL ANALYZER — Edit Asset Configuration
@@ -2665,6 +2706,8 @@ export default function AssetsManagementPage() {
         editingHeightM,
         editingBearingDeg,
         editingFovDeg,
+        editingRadarIpAddress,
+        editingRadarTcpPort,
         // Direction Finder fields
         editingDfManufacturer,
         editingdfNetworkNodeId,
@@ -4376,153 +4419,7 @@ export default function AssetsManagementPage() {
                       )}
                     </div>
 
-                    {/* {isElectricFenceSelected && (
-                    <div
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: theme.spacing.sm,
-                        height: "100%",
-                      }}
-                    >
-                      <div
-                        style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
-                      >
-                        <input
-                          ref={fencePathFileInputRef}
-                          type="file"
-                          accept=".csv,.xlsx,.xls"
-                          style={{ display: "none" }}
-                          onChange={handleFencePathFileSelected}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => fencePathFileInputRef.current?.click()}
-                          disabled={uploadingPaths}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 8,
-                            border: `1px solid ${theme.colors.border}`,
-                            borderRadius: theme.radius.md,
-                            background: theme.colors.surfaceAlt,
-                            color: theme.colors.textPrimary,
-                            padding: "8px 14px",
-                            cursor: uploadingPaths ? "not-allowed" : "pointer",
-                            fontWeight: 600,
-                            fontSize: 13,
-                            opacity: uploadingPaths ? 0.6 : 1,
-                          }}
-                        >
-                          <Upload size={14} />
-                          {uploadingPaths
-                            ? "Uploading..."
-                            : "Upload Fence Paths"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openPathModal("view")}
-                          disabled={
-                            !selectedFenceAssetId ||
-                            !fencePathsByAssetId[selectedFenceAssetId]
-                          }
-                          title={
-                            !selectedFenceAssetId ||
-                            !fencePathsByAssetId[selectedFenceAssetId ?? ""]
-                              ? "Select a fence device from the table first"
-                              : "View fence path points"
-                          }
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 8,
-                            border: `1px solid ${theme.colors.border}`,
-                            borderRadius: theme.radius.md,
-                            background: theme.colors.surfaceAlt,
-                            color: theme.colors.textPrimary,
-                            padding: "8px 14px",
-                            cursor:
-                              !selectedFenceAssetId ||
-                              !fencePathsByAssetId[selectedFenceAssetId ?? ""]
-                                ? "not-allowed"
-                                : "pointer",
-                            fontWeight: 600,
-                            fontSize: 13,
-                            opacity:
-                              !selectedFenceAssetId ||
-                              !fencePathsByAssetId[selectedFenceAssetId ?? ""]
-                                ? 0.5
-                                : 1,
-                          }}
-                        >
-                          <Eye size={14} />
-                          View Path
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openPathModal("edit")}
-                          disabled={
-                            !selectedFenceAssetId ||
-                            !fencePathsByAssetId[selectedFenceAssetId]
-                          }
-                          title={
-                            !selectedFenceAssetId ||
-                            !fencePathsByAssetId[selectedFenceAssetId ?? ""]
-                              ? "Select a fence device from the table first"
-                              : "Edit fence path points"
-                          }
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 8,
-                            border: `1px solid ${theme.colors.border}`,
-                            borderRadius: theme.radius.md,
-                            background: theme.colors.primary,
-                            color: "#fff",
-                            padding: "8px 14px",
-                            cursor:
-                              !selectedFenceAssetId ||
-                              !fencePathsByAssetId[selectedFenceAssetId ?? ""]
-                                ? "not-allowed"
-                                : "pointer",
-                            fontWeight: 600,
-                            fontSize: 13,
-                            opacity:
-                              !selectedFenceAssetId ||
-                              !fencePathsByAssetId[selectedFenceAssetId ?? ""]
-                                ? 0.5
-                                : 1,
-                          }}
-                        >
-                          <Pencil size={14} />
-                          Edit Path
-                        </button>
-                      </div>
-                      {pathUploadMessage && (
-                        <div
-                          style={{
-                            fontSize: 12,
-                            color: theme.colors.textSecondary,
-                          }}
-                        >
-                          {pathUploadMessage}
-                        </div>
-                      )} */}
 
-                    {/* <div style={{ border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.lg, overflow: "hidden", background: theme.colors.surfaceAlt, flex: 1, minHeight: 0 }}>
-                      <MapView
-                        assets={fenceMapAssets}
-                        selectedAssetId={selectedFenceAssetId ?? undefined}
-                        focusLocation={selectedFenceFocusLocation}
-                        fencePaths={fenceMapPaths}
-                        mapHeight="100%"
-                        initialShowAlerts={false}
-                        initialShowSignals={false}
-                      />
-                    </div> */}
-                    {/* </div>
-                  )} */}
-                  </div>
 
                   {pathModalOpen && selectedFenceAssetId && (
                     <div

@@ -8,6 +8,8 @@ import React, {
 } from "react";
 import { useAntiDroneData, type DroneTarget } from "../useAntiDroneData";
 import { drawRadarScope, type ScopeTarget } from "../radar/RadarCanvas";
+import { useAdTheme } from "../AntiDroneThemeContext";
+import { getRadarPpiTheme } from "../radar/radarThemeTokens";
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 const T = {
@@ -339,17 +341,22 @@ function RadarScopePanel({ targets, lockedTarget, onLock }: {
   const sweepRef = useRef(0);
   const lastTsRef = useRef<number | null>(null);
   const targetsRef = useRef<ScopeTarget[]>([]);
-const cfgRef = useRef({
-  maxRangeKm: 15,
-  rings: [5, 10, 15],
-  sweepDeg: 0,
-  isDark: true,
-  lockedId: lockedTarget,
-  showGrid: true,
-  showRings: true,
-  showTracks: true,
-  showWeather: false,
-});  const [size, setSize] = useState(400);
+  const { isDark } = useAdTheme();
+  const ppiTheme = useMemo(() => getRadarPpiTheme(isDark, T.cyan), [isDark]);
+
+  const cfgRef = useRef({
+    maxRangeKm: 15,
+    rings: [5, 10, 15],
+    sweepDeg: 0,
+    isDark,
+    lockedId: lockedTarget,
+    showGrid: true,
+    showRings: true,
+    showTracks: true,
+    showWeather: false,
+    theme: ppiTheme,
+  });
+  const [size, setSize] = useState(400);
   const [maxRange, setMaxRange] = useState(15);
   const [hoverId, setHoverId] = useState<string | null>(null);
 
@@ -357,19 +364,20 @@ const cfgRef = useRef({
     targetsRef.current = targets.map((t) => toScope(t, maxRange));
   }, [targets, maxRange]);
 
- useEffect(() => {
-  cfgRef.current = {
-    maxRangeKm: maxRange,
-    rings: [5, 10, 15].filter((r) => r <= maxRange),
-    sweepDeg: sweepRef.current,
-    isDark: true,
-    lockedId: hoverId ?? lockedTarget,
-    showGrid: true,
-    showRings: true,
-    showTracks: true,
-    showWeather: false,
-  };
-}, [maxRange, hoverId, lockedTarget]);
+  useEffect(() => {
+    cfgRef.current = {
+      maxRangeKm: maxRange,
+      rings: [5, 10, 15].filter((r) => r <= maxRange),
+      sweepDeg: sweepRef.current,
+      isDark,
+      lockedId: hoverId ?? lockedTarget,
+      showGrid: true,
+      showRings: true,
+      showTracks: true,
+      showWeather: false,
+      theme: ppiTheme,
+    };
+  }, [maxRange, hoverId, lockedTarget, isDark, ppiTheme]);
 
   useEffect(() => {
     const wrap = wrapRef.current; if (!wrap) return;
@@ -468,7 +476,14 @@ const cfgRef = useRef({
           onClick={handleClick}
           onMouseMove={handleMouseMove}
           onMouseLeave={() => setHoverId(null)}
-          style={{ borderRadius: "50%", border: `1px solid rgba(0,229,255,0.2)`, cursor: "crosshair", display: "block", boxShadow: "0 0 30px rgba(0,229,255,0.08)" }}
+          style={{
+            borderRadius: "50%",
+            border: isDark ? "1px solid rgba(0,229,255,0.2)" : `1.5px solid ${ppiTheme.outerRing}`,
+            background: ppiTheme.background,
+            cursor: "crosshair",
+            display: "block",
+            boxShadow: isDark ? "0 0 30px rgba(0,229,255,0.08)" : "0 2px 10px rgba(0,40,80,0.08)",
+          }}
         />
       </div>
     </Panel>

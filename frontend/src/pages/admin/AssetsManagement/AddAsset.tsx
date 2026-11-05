@@ -177,6 +177,10 @@ interface AddAssetProps {
   setBearingDeg: (v: string) => void;
   fovDeg: string;
   setFovDeg: (v: string) => void;
+  radarIpAddress?: string;
+  setRadarIpAddress?: (v: string) => void;
+  radarTcpPort?: string;
+  setRadarTcpPort?: (v: string) => void;
   // Vehicle fields
   vehicleNumber: string;
   setVehicleNumber: (v: string) => void;
@@ -346,6 +350,10 @@ export default function AddAsset({
   setBearingDeg,
   fovDeg,
   setFovDeg,
+  radarIpAddress = "",
+  setRadarIpAddress = () => {},
+  radarTcpPort = "",
+  setRadarTcpPort = () => {},
   vehicleNumber,
   setVehicleNumber,
   vehicleSubType,
@@ -490,55 +498,57 @@ const isApuSelected =
         }}
       >
         {/* =========================================================
-          COMMON FIELDS
-          ========================================================= */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <FloatingInput
-            label="Name*"
-            value={name}
-            onChange={(e: any) => {
-              setName(e.target.value);
-              clearFieldError("name");
-            }}
-            style={inputWithErrorStyle("name")}
-          />
-          <FieldError field="name" />
-        </div>
+        COMMON FIELDS (NON-RADAR)
+        ========================================================= */}
+        {!isRadarSelected && (
+          <>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                label="Name*"
+                value={name}
+                onChange={(e: any) => {
+                  setName(e.target.value);
+                  clearFieldError("name");
+                }}
+                style={inputWithErrorStyle("name")}
+              />
+              <FieldError field="name" />
+            </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 4, gridColumn: "1 / -1" }}>
-          <label style={{ fontSize: 11, color: theme.colors.textSecondary, marginLeft: 4 }}>Icon</label>
-          <AssetIconPicker value={icon} onChange={setIcon} showLabels={false} />
-                    <label style={{ fontSize: 11, color: theme.colors.textSecondary, marginLeft: 4, marginTop: 6 }}>Color</label>
-                    <AssetColorPicker value={color} onChange={setColor} />
-        </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4, gridColumn: "1 / -1" }}>
+              <label style={{ fontSize: 11, color: theme.colors.textSecondary, marginLeft: 4 }}>Icon</label>
+              <AssetIconPicker value={icon} onChange={setIcon} showLabels={false} />
+              <label style={{ fontSize: 11, color: theme.colors.textSecondary, marginLeft: 4, marginTop: 6 }}>Color</label>
+              <AssetColorPicker value={color} onChange={setColor} />
+            </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <FloatingInput
-            type="number"
-            label="Latitude*"
-            value={latitude}
-            onChange={(e: any) => {
-              setLatitude(e.target.value);
-              clearFieldError("latitude");
-            }}
-            style={inputWithErrorStyle("latitude")}
-          />
-          <FieldError field="latitude" />
-        </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                type="number"
+                label="Latitude*"
+                value={latitude}
+                onChange={(e: any) => {
+                  setLatitude(e.target.value);
+                  clearFieldError("latitude");
+                }}
+                style={inputWithErrorStyle("latitude")}
+              />
+              <FieldError field="latitude" />
+            </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <FloatingInput
-            type="number"
-            label="Longitude*"
-            value={longitude}
-            onChange={(e: any) => {
-              setLongitude(e.target.value);
-              clearFieldError("longitude");
-            }}
-            style={inputWithErrorStyle("longitude")}
-          />
-          <FieldError field="longitude" />
-        </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                type="number"
+                label="Longitude*"
+                value={longitude}
+                onChange={(e: any) => {
+                  setLongitude(e.target.value);
+                  clearFieldError("longitude");
+                }}
+                style={inputWithErrorStyle("longitude")}
+              />
+              <FieldError field="longitude" />
+            </div>
 
         {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && !isApuSelected && (
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>

@@ -50,6 +50,9 @@ export function isJammerAssetType(assetType?: string | null): boolean {
 }
 
 export function getAssetCircleRadiusMeters(asset: AssetRecord): number | null {
+  if (typeof asset.circle_range_km === "number" && asset.circle_range_km > 0) {
+    return asset.circle_range_km * 1000;
+  }
   const radiusMeters = typeof asset.range_m === "number" ? asset.range_m : null;
   if (!Number.isFinite(radiusMeters) || (radiusMeters ?? 0) <= 0) {
     return null;

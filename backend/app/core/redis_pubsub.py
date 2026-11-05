@@ -29,6 +29,7 @@ import json
 import logging
 from datetime import datetime, timezone
 from typing import Any
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 logger = logging.getLogger(__name__)
 
@@ -188,13 +189,22 @@ async def redis_consumer_loop() -> None:
             await pubsub.subscribe(*REDIS_TO_WS.keys())
             logger.info("Redis subscribed to: %s", list(REDIS_TO_WS.keys()))
 
-            async for message in pubsub.listen():
-                if not _running:
-                    break
-                if message["type"] != "message":
+            while _running:
+                try:
+                    message = await pubsub.get_message(
+                        ignore_subscribe_messages=True,
+                        timeout=1.0,
+                    )
+                except (TimeoutError, asyncio.TimeoutError, RedisTimeoutError):
                     continue
 
-                redis_ch = message["channel"]
+                if not _running:
+                    break
+                if message is None:
+                    await asyncio.sleep(0.01)
+                    continue
+
+                redis_ch = message.get("channel")
                 ws_ch    = REDIS_TO_WS.get(redis_ch)
                 if not ws_ch:
                     continue
@@ -211,6 +221,7 @@ async def redis_consumer_loop() -> None:
             break
         except Exception as exc:
             logger.warning("Redis consumer error — reconnecting in 1s: %s", exc)
+            global _redis_client
             _redis_client = None   # force reconnect
             await asyncio.sleep(1)
 

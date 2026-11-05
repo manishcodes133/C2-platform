@@ -221,6 +221,10 @@ interface EditAssetProps {
   setEditingBearingDeg: (v: string) => void;
   editingFovDeg: string;
   setEditingFovDeg: (v: string) => void;
+  editingRadarIpAddress?: string;
+  setEditingRadarIpAddress?: (v: string) => void;
+  editingRadarTcpPort?: string;
+  setEditingRadarTcpPort?: (v: string) => void;
   // Vehicle fields
   editVehicleNumber: string;
   setEditVehicleNumber: (v: string) => void;
@@ -387,6 +391,10 @@ export default function EditAsset({
   setEditingBearingDeg,
   editingFovDeg,
   setEditingFovDeg,
+  editingRadarIpAddress = "",
+  setEditingRadarIpAddress = () => { },
+  editingRadarTcpPort = "",
+  setEditingRadarTcpPort = () => { },
   editVehicleNumber,
   setEditVehicleNumber,
   editVehicleSubType,
@@ -440,7 +448,7 @@ export default function EditAsset({
   setEditingApuPort,
   editingApuStatus,
   setEditingApuStatus,
-  
+
   onSave,
   onCancel,
 }: EditAssetProps) {
@@ -609,60 +617,217 @@ export default function EditAsset({
                 overflow: "visible",
               }}
             >
-              {/* COMMON FIELDS */}
-              <EditField field="name">
-                <FloatingInput
-                  value={editingName}
-                  onChange={(e: any) => {
-                    setEditingName(e.target.value);
-                    clearEditFieldError("name");
-                  }}
-                  label="Name*"
-                />
-              </EditField>
+              {/* COMMON FIELDS (NON-RADAR) */}
+              {!isRadarSelected && (
+                <>
+                  <EditField field="name">
+                    <FloatingInput
+                      value={editingName}
+                      onChange={(e: any) => {
+                        setEditingName(e.target.value);
+                        clearEditFieldError("name");
+                      }}
+                      label="Name*"
+                    />
+                  </EditField>
 
-              <div style={{ display: "flex", flexDirection: "column", gap: 4, gridColumn: "1 / -1" }}>
-                <label style={{ fontSize: 11, color: theme.colors.textSecondary, marginLeft: 4 }}>Icon</label>
-                <AssetIconPicker value={editingIcon} onChange={setEditingIcon} showLabels={false} />
-                                <label style={{ fontSize: 11, color: theme.colors.textSecondary, marginLeft: 4, marginTop: 6 }}>Color</label>
-                                <AssetColorPicker value={editingColor} onChange={setEditingColor} />
-              </div>
+                  <EditField field="latitude">
+                    <FloatingInput
+                      value={editingLatitude}
+                      onChange={(e: any) => {
+                        setEditingLatitude(e.target.value);
+                        clearEditFieldError("latitude");
+                      }}
+                      label="Lat*"
+                      type="number"
+                    />
+                  </EditField>
 
-              <EditField field="latitude">
-                <FloatingInput
-                  value={editingLatitude}
-                  onChange={(e: any) => {
-                    setEditingLatitude(e.target.value);
-                    clearEditFieldError("latitude");
-                  }}
-                  label="Lat*"
-                  type="number"
-                />
-              </EditField>
+                  <EditField field="longitude">
+                    <FloatingInput
+                      value={editingLongitude}
+                      onChange={(e: any) => {
+                        setEditingLongitude(e.target.value);
+                        clearEditFieldError("longitude");
+                      }}
+                      label="Long*"
+                      type="number"
+                    />
+                  </EditField>
 
-              <EditField field="longitude">
-                <FloatingInput
-                  value={editingLongitude}
-                  onChange={(e: any) => {
-                    setEditingLongitude(e.target.value);
-                    clearEditFieldError("longitude");
-                  }}
-                  label="Long*"
-                  type="number"
-                />
-              </EditField>
+                  {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && (
+                    <EditField field="rangeM">
+                      <FloatingInput
+                        value={editingRangeM}
+                        onChange={(e: any) => {
+                          setEditingRangeM(e.target.value);
+                          clearEditFieldError("rangeM");
+                        }}
+                        label="Circle Range (km)*"
+                      />
+                    </EditField>
+                  )}
+                </>
+              )}
 
-              {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && (
-                <EditField field="rangeM">
-                  <FloatingInput
-                    value={editingRangeM}
-                    onChange={(e: any) => {
-                      setEditingRangeM(e.target.value);
-                      clearEditFieldError("rangeM");
+              {/* ============================================================
+              // RADAR — 5-Row Clean Form Configuration
+              // ============================================================ */}
+              {isRadarSelected && (
+                <>
+                  {/* ROW 1: Name | Status */}
+                  <EditField field="name">
+                    <FloatingInput
+                      value={editingName}
+                      onChange={(e: any) => {
+                        setEditingName(e.target.value);
+                        clearEditFieldError("name");
+                      }}
+                      label="Name*"
+                    />
+                  </EditField>
+
+                  <div
+                    style={{
+                      minWidth: 0,
+                      width: "100%",
+                      display: "flex",
+                      flexDirection: "column",
+                      paddingTop: "14px",
+                      position: "relative",
                     }}
-                    label="Circle Range (km)*"
-                  />
-                </EditField>
+                  >
+                    <label
+                      style={{
+                        position: "absolute",
+                        left: "12px",
+                        top: "2px",
+                        fontSize: "11px",
+                        color: theme.colors.textSecondary,
+                        pointerEvents: "none",
+                        zIndex: 1,
+                      }}
+                    >
+                      Status*
+                    </label>
+                    <select
+                      value={editingC2Status}
+                      onChange={(e) => setEditingC2Status(e.target.value)}
+                      style={{
+                        padding: "8px 12px",
+                        borderRadius: 6,
+                        border: `1px solid ${theme.colors.border}`,
+                        background: theme.colors.surface,
+                        color: theme.colors.textPrimary,
+                        minHeight: 42,
+                        width: "100%",
+                        outline: "none",
+                      }}
+                    >
+                      <option value="ACTIVE">ACTIVE</option>
+                      <option value="INACTIVE">INACTIVE</option>
+                    </select>
+                  </div>
+
+                  {/* ROW 2: Latitude | Longitude */}
+                  <EditField field="latitude">
+                    <FloatingInput
+                      value={editingLatitude}
+                      onChange={(e: any) => {
+                        setEditingLatitude(e.target.value);
+                        clearEditFieldError("latitude");
+                      }}
+                      label="Lat*"
+                      type="number"
+                    />
+                  </EditField>
+
+                  <EditField field="longitude">
+                    <FloatingInput
+                      value={editingLongitude}
+                      onChange={(e: any) => {
+                        setEditingLongitude(e.target.value);
+                        clearEditFieldError("longitude");
+                      }}
+                      label="Long*"
+                      type="number"
+                    />
+                  </EditField>
+
+                  {/* ROW 3: Circle Range (km) | Height */}
+                  <EditField field="rangeM">
+                    <FloatingInput
+                      value={editingRangeM}
+                      onChange={(e: any) => {
+                        setEditingRangeM(e.target.value);
+                        clearEditFieldError("rangeM");
+                      }}
+                      label="Circle Range (km)*"
+                      type="number"
+                    />
+                  </EditField>
+
+                  <EditField field="heightM">
+                    <FloatingInput
+                      type="number"
+                      label="Height (m)*"
+                      value={editingHeightM}
+                      onChange={(e: any) => {
+                        setEditingHeightM(e.target.value);
+                        clearEditFieldError("heightM");
+                      }}
+                    />
+                  </EditField>
+
+                  {/* ROW 4: Bearing | FOV */}
+                  <EditField field="bearingDeg">
+                    <FloatingInput
+                      type="number"
+                      label="Bearing (deg)*"
+                      value={editingBearingDeg}
+                      onChange={(e: any) => {
+                        setEditingBearingDeg(e.target.value);
+                        clearEditFieldError("bearingDeg");
+                      }}
+                    />
+                  </EditField>
+
+                  <EditField field="fovDeg">
+                    <FloatingInput
+                      type="number"
+                      label="FOV (deg)*"
+                      value={editingFovDeg}
+                      onChange={(e: any) => {
+                        setEditingFovDeg(e.target.value);
+                        clearEditFieldError("fovDeg");
+                      }}
+                    />
+                  </EditField>
+
+                  {/* ROW 5: IP Address | TCP Port */}
+                  <EditField field="radarIpAddress">
+                    <FloatingInput
+                      label="IP Address*"
+                      value={editingRadarIpAddress}
+                      onChange={(e: any) => {
+                        setEditingRadarIpAddress(e.target.value);
+                        clearEditFieldError("radarIpAddress");
+                      }}
+                    />
+                  </EditField>
+
+                  <EditField field="radarTcpPort">
+                    <FloatingInput
+                      type="number"
+                      label="TCP Port*"
+                      value={editingRadarTcpPort}
+                      onChange={(e: any) => {
+                        setEditingRadarTcpPort(e.target.value);
+                        clearEditFieldError("radarTcpPort");
+                      }}
+                    />
+                  </EditField>
+                </>
               )}
 
               {/* ============================================================
@@ -1074,72 +1239,7 @@ export default function EditAsset({
 
               {/* ============================================================
             // RADAR — Edit Asset Configuration
-            // ============================================================ */}
-              {isRadarSelected && (
-                <>
-                  <div
-                    style={{
-                      minWidth: 0,
-                      width: "100%",
-                      display: "flex",
-                      flexDirection: "column",
-                    }}
-                  >
-                    <select
-                      value={editingC2Status}
-                      onChange={(e) => setEditingC2Status(e.target.value)}
-                      style={{
-                        padding: "8px 12px",
-                        borderRadius: 6,
-                        border: `1px solid ${theme.colors.border}`,
-                        background: theme.colors.surface,
-                        color: theme.colors.textPrimary,
-                        minHeight: 42,
-                        width: "100%",
-                      }}
-                    >
-                      <option value="ACTIVE">ACTIVE</option>
-                      <option value="INACTIVE">INACTIVE</option>
-                    </select>
-                  </div>
 
-                  <EditField field="heightM">
-                    <FloatingInput
-                      type="number"
-                      label="Height*"
-                      value={editingHeightM}
-                      onChange={(e: any) => {
-                        setEditingHeightM(e.target.value);
-                        clearEditFieldError("heightM");
-                      }}
-                    />
-                  </EditField>
-
-                  <EditField field="bearingDeg">
-                    <FloatingInput
-                      type="number"
-                      label="Bearing*"
-                      value={editingBearingDeg}
-                      onChange={(e: any) => {
-                        setEditingBearingDeg(e.target.value);
-                        clearEditFieldError("bearingDeg");
-                      }}
-                    />
-                  </EditField>
-
-                  <EditField field="fovDeg">
-                    <FloatingInput
-                      type="number"
-                      label="FOV*"
-                      value={editingFovDeg}
-                      onChange={(e: any) => {
-                        setEditingFovDeg(e.target.value);
-                        clearEditFieldError("fovDeg");
-                      }}
-                    />
-                  </EditField>
-                </>
-              )}
 
               {/* ============================================================
             // ELECTRIC FENCE — Edit Asset Configuration
@@ -1170,28 +1270,28 @@ export default function EditAsset({
                   </EditField>
 
                   <EditField field="electricFenceFirmware">
-                  <div
-                    style={{
-                      minWidth: 0,
-                      width: "100%",
-                      paddingTop: "14px",
-                      display: "flex",
-                      flexDirection: "column",
-                    }}
-                  >
-                    <select
-                      value={editingElectricFenceFirmware}
-                      onChange={(e) => {
-                        setEditingElectricFenceFirmware(e.target.value);
-                        clearEditFieldError("electricFenceFirmware");
+                    <div
+                      style={{
+                        minWidth: 0,
+                        width: "100%",
+                        paddingTop: "14px",
+                        display: "flex",
+                        flexDirection: "column",
                       }}
-                      style={selectStyle}
                     >
-                      <option value="">Select Firmware</option>
-                      <option value="new">New Firmware</option>
-                      <option value="old">Old Firmware</option>
-                    </select>
-                  </div>
+                      <select
+                        value={editingElectricFenceFirmware}
+                        onChange={(e) => {
+                          setEditingElectricFenceFirmware(e.target.value);
+                          clearEditFieldError("electricFenceFirmware");
+                        }}
+                        style={selectStyle}
+                      >
+                        <option value="">Select Firmware</option>
+                        <option value="new">New Firmware</option>
+                        <option value="old">Old Firmware</option>
+                      </select>
+                    </div>
                   </EditField>
                 </>
               )}

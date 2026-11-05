@@ -50,13 +50,10 @@ def _extract_coords_from_obj(row_or_obj: Any) -> tuple[float | None, float | Non
             lat = getattr(row_or_obj, "latitude", None)
             lon = getattr(row_or_obj, "longitude", None)
             if (lat is None or lon is None) and hasattr(row_or_obj, "location") and row_or_obj.location is not None:
-                try:
-                    from geoalchemy2.shape import to_shape
-                    pt = to_shape(row_or_obj.location)
-                    lon = float(pt.x)
-                    lat = float(pt.y)
-                except Exception:
-                    pass
+                from app.core.geo_utils import extract_lat_lon
+                ex_lat, ex_lon = extract_lat_lon(row_or_obj.location)
+                if ex_lat is not None and ex_lon is not None:
+                    lat, lon = ex_lat, ex_lon
     return (float(lat) if lat is not None else None, float(lon) if lon is not None else None)
 
 
