@@ -5,6 +5,7 @@ import AssetIconPicker from "./AssetIconPicker";
 import AssetColorPicker from "./AssetColorPicker";
 import { ComPortSelector } from "./ComPortSelector";
 
+
 const FloatingInput = ({
   label,
   value,
@@ -22,6 +23,7 @@ const FloatingInput = ({
   const [isFocused, setIsFocused] = useState(false);
 
   const hasValue = value !== undefined && value !== null && String(value).length > 0;
+
 
   return (
     <div
@@ -214,29 +216,39 @@ interface AddAssetProps {
   // Submission handler
   onCreate: () => void;
 
-  // APU Configuration fields — optional values
-  apuConnectionMode: string;
-  setApuConnectionMode: (v: string) => void;
 
-  apuComPort: string;
-  setApuComPort: (v: string) => void;
 
-  apuBaudRate: string;
-  setApuBaudRate: (v: string) => void;
+// Connection Type — Single Access / Dual Access
+apuConnectionType: string;
+setApuConnectionType: (v: string) => void;
 
-  apuComAddress: string;
-  setApuComAddress: (v: string) => void;
+// Connection Mode — COM Port / IP Address
+apuConnectionMode: string;
+setApuConnectionMode: (v: string) => void;
 
-  apuIpAddress: string;
-  setApuIpAddress: (v: string) => void;
+apuBaudRate: string;
+setApuBaudRate: (v: string) => void;
 
-  apuPort: string;
-  setApuPort: (v: string) => void;
+apuComAddress: string;
+setApuComAddress: (v: string) => void;
+
+apuIpAddress: string;
+setApuIpAddress: (v: string) => void;
+
+apuComPort: string;
+setApuComPort: (v: string) => void;
+
+apuPort: string;
+setApuPort: (v: string) => void;
+
+// Dual axis only — elevation drive COM port (SERIAL) or TCP port (TCP, same IP as azimuth)
+apuElComPort: string;
+setApuElComPort: (v: string) => void;
+apuElPort: string;
+setApuElPort: (v: string) => void;
 
 apuStatus: string;
 setApuStatus: (v: string) => void;
-
-
 }
 
 export default function AddAsset({
@@ -374,20 +386,29 @@ export default function AddAsset({
   sandBoxOptions = [],
 
   // APU Configuration fields
+  apuConnectionType,
+setApuConnectionType,
+
   apuConnectionMode,
   setApuConnectionMode,
-  apuComPort,
-  setApuComPort,
   apuBaudRate,
   setApuBaudRate,
   apuComAddress,
   setApuComAddress,
   apuIpAddress,
   setApuIpAddress,
+apuComPort, 
+setApuComPort,
   apuPort,
   setApuPort,
+  apuElComPort,
+  setApuElComPort,
+  apuElPort,
+  setApuElPort,
   apuStatus,
   setApuStatus,
+
+
 
   onCreate,
 
@@ -404,7 +425,9 @@ export default function AddAsset({
   const isPidsSelected = assetType === "PIDS_NODE";
   const isSandBoxSelected = assetType === "SAND_BOX";
   const isLightSelected = assetType === "LIGHT";
-  const isApuSelected = assetType === "APU";
+const isApuSelected =
+  String(assetType ?? "").trim().toUpperCase() === "APU";
+  const isDualApu = apuConnectionType === "DUAL";
 
   const inputWithErrorStyle = (field: string): React.CSSProperties => {
     if (fieldErrors[field]) {
@@ -447,6 +470,10 @@ export default function AddAsset({
     boxSizing: "border-box" as const,
     lineHeight: "1.2",
   };
+
+
+
+
 
   return (
     <div
@@ -523,191 +550,53 @@ export default function AddAsset({
               <FieldError field="longitude" />
             </div>
 
-            {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <FloatingInput
-                  type="number"
-                  label="Circle Range (km)*"
-                  value={rangeM}
-                  onChange={(e: any) => {
-                    setRangeM(e.target.value);
-                    clearFieldError("rangeM");
-                  }}
-                  style={inputWithErrorStyle("rangeM")}
-                />
-                <FieldError field="rangeM" />
-              </div>
-            )}
-          </>
-        )}
-
-        {/* ============================================================
-        // RADAR — 5-Row Clean Form Configuration
-        // ============================================================ */}
-        {isRadarSelected && (
-          <>
-            {/* ROW 1: Name | Status */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                label="Name*"
-                value={name}
-                onChange={(e: any) => {
-                  setName(e.target.value);
-                  clearFieldError("name");
-                }}
-                style={inputWithErrorStyle("name")}
-              />
-              <FieldError field="name" />
-            </div>
-
-            <div
-              style={{
-                position: "relative",
-                paddingTop: "14px",
-                display: "flex",
-                flexDirection: "column",
-                width: "100%",
+        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && !isApuSelected && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <FloatingInput
+              type="number"
+              label="Circle Range (km)*"
+              value={rangeM}
+              onChange={(e: any) => {
+                setRangeM(e.target.value);
+                clearFieldError("rangeM");
               }}
-            >
-              <label
-                style={{
-                  position: "absolute",
-                  left: "12px",
-                  top: "2px",
-                  fontSize: "11px",
-                  color: theme.colors.textSecondary,
-                  pointerEvents: "none",
-                  zIndex: 1,
-                }}
-              >
-                Status*
-              </label>
-              <select
-                value={c2Status}
-                onChange={(e) => setC2Status(e.target.value)}
-                style={selectStyle}
-              >
-                <option value="ACTIVE">ACTIVE</option>
-                <option value="INACTIVE">INACTIVE</option>
-              </select>
-            </div>
-
-            {/* ROW 2: Latitude | Longitude */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                type="number"
-                label="Latitude*"
-                value={latitude}
-                onChange={(e: any) => {
-                  setLatitude(e.target.value);
-                  clearFieldError("latitude");
-                }}
-                style={inputWithErrorStyle("latitude")}
-              />
-              <FieldError field="latitude" />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                type="number"
-                label="Longitude*"
-                value={longitude}
-                onChange={(e: any) => {
-                  setLongitude(e.target.value);
-                  clearFieldError("longitude");
-                }}
-                style={inputWithErrorStyle("longitude")}
-              />
-              <FieldError field="longitude" />
-            </div>
-
-            {/* ROW 3: Circle Range (km) | Height */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                type="number"
-                label="Circle Range (km)*"
-                value={rangeM}
-                onChange={(e: any) => {
-                  setRangeM(e.target.value);
-                  clearFieldError("rangeM");
-                }}
-                style={inputWithErrorStyle("rangeM")}
-              />
-              <FieldError field="rangeM" />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                type="number"
-                label="Height (m)*"
-                value={heightM}
-                onChange={(e: any) => {
-                  setHeightM(e.target.value);
-                  clearFieldError("heightM");
-                }}
-                style={inputWithErrorStyle("heightM")}
-              />
-              <FieldError field="heightM" />
-            </div>
-
-            {/* ROW 4: Bearing | FOV */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                type="number"
-                label="Bearing (deg)*"
-                value={bearingDeg}
-                onChange={(e: any) => {
-                  setBearingDeg(e.target.value);
-                  clearFieldError("bearingDeg");
-                }}
-                style={inputWithErrorStyle("bearingDeg")}
-              />
-              <FieldError field="bearingDeg" />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                type="number"
-                label="FOV (deg)*"
-                value={fovDeg}
-                onChange={(e: any) => {
-                  setFovDeg(e.target.value);
-                  clearFieldError("fovDeg");
-                }}
-                style={inputWithErrorStyle("fovDeg")}
-              />
-              <FieldError field="fovDeg" />
-            </div>
-
-            {/* ROW 5: IP Address | TCP Port */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                label="IP Address*"
-                value={radarIpAddress}
-                onChange={(e: any) => {
-                  setRadarIpAddress(e.target.value);
-                  clearFieldError("radarIpAddress");
-                }}
-                style={inputWithErrorStyle("radarIpAddress")}
-              />
-              <FieldError field="radarIpAddress" />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                type="number"
-                label="TCP Port*"
-                value={radarTcpPort}
-                onChange={(e: any) => {
-                  setRadarTcpPort(e.target.value);
-                  clearFieldError("radarTcpPort");
-                }}
-                style={inputWithErrorStyle("radarTcpPort")}
-              />
-              <FieldError field="radarTcpPort" />
-            </div>
-          </>
+              style={inputWithErrorStyle("rangeM")}
+            />
+            <FieldError field="rangeM" />
+          </div>
         )}
+
+ {/* STATUS — COMMON FIELD */}
+  <div
+    style={{
+      display: "flex",
+      flexDirection: "column",
+      gap: 4,
+      minWidth: 0,
+    }}
+  >
+    <label
+      style={{
+        fontSize: 12,
+        color: theme.colors.textSecondary,
+      }}
+    >
+      Status
+    </label>
+
+    <select
+      value={status}
+      onChange={(e) => setStatus(e.target.value)}
+      style={{
+        ...selectStyle,
+        width: "100%",
+        boxSizing: "border-box",
+      }}
+    >
+      <option value="ACTIVE">ACTIVE</option>
+      <option value="INACTIVE">INACTIVE</option>
+    </select>
+  </div>
 
         {/* ============================================================
           // DIRECTION FINDER — Add Asset Configuration
@@ -1144,12 +1033,53 @@ export default function AddAsset({
 
 
 
-       {/* APU — Add Asset Configuration */}
+
 {isApuSelected && (
   <>
+    {/* Connection Type — Single / Dual Access */}
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 4,
+        minWidth: 0,
+      }}
+    >
+      <label
+        style={{
+          fontSize: 12,
+          color: theme.colors.textSecondary,
+        }}
+      >
+        Connection Type
+      </label>
+
+      <select
+        value={apuConnectionType}
+        onChange={(e) => setApuConnectionType(e.target.value)}
+        style={selectStyle}
+      >
+        <option value="">Select Connection Type</option>
+        <option value="SINGLE">Single Axis</option>
+        <option value="DUAL">Dual Axis (Azimuth + Elevation)</option>
+      </select>
+    </div>
+
     {/* Connection Mode — Optional */}
-    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      <label style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 4,
+        minWidth: 0,
+      }}
+    >
+      <label
+        style={{
+          fontSize: 12,
+          color: theme.colors.textSecondary,
+        }}
+      >
         Connection Mode
       </label>
 
@@ -1162,16 +1092,20 @@ export default function AddAsset({
           if (mode === "SERIAL") {
             setApuIpAddress("");
             setApuPort("");
+            setApuElPort("");
           } else if (mode === "TCP") {
             setApuComPort("");
+            setApuElComPort("");
             setApuBaudRate("");
             setApuComAddress("");
           } else {
             setApuComPort("");
+            setApuElComPort("");
             setApuBaudRate("");
             setApuComAddress("");
             setApuIpAddress("");
             setApuPort("");
+            setApuElPort("");
           }
         }}
         style={selectStyle}
@@ -1182,9 +1116,15 @@ export default function AddAsset({
       </select>
     </div>
 
-    {/* Serial fields — Optional */}
+    {/* Serial Connection Fields — Optional */}
     {apuConnectionMode === "SERIAL" && (
       <>
+        {/* COM Port Detection */}
+        {isDualApu && (
+          <label style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+            Azimuth Drive COM Port
+          </label>
+        )}
         <ComPortSelector
           value={apuComPort}
           onChange={(val) => {
@@ -1194,8 +1134,38 @@ export default function AddAsset({
           onClearError={() => clearFieldError("apuComPort")}
         />
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <label style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+        {isDualApu && (
+          <>
+            <label style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+              Elevation Drive COM Port
+            </label>
+            <ComPortSelector
+              value={apuElComPort}
+              onChange={(val) => {
+                setApuElComPort(val);
+                clearFieldError("apuElComPort");
+              }}
+              onClearError={() => clearFieldError("apuElComPort")}
+            />
+            <FieldError field="apuElComPort" />
+          </>
+        )}
+
+        {/* Baud Rate */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            minWidth: 0,
+          }}
+        >
+          <label
+            style={{
+              fontSize: 12,
+              color: theme.colors.textSecondary,
+            }}
+          >
             Baud Rate
           </label>
 
@@ -1206,8 +1176,14 @@ export default function AddAsset({
           >
             <option value="">Select Baud Rate (Optional)</option>
             {[
-              "1200", "2400", "4800", "9600",
-              "19200", "38400", "57600", "115200",
+              "1200",
+              "2400",
+              "4800",
+              "9600",
+              "19200",
+              "38400",
+              "57600",
+              "115200",
             ].map((rate) => (
               <option key={rate} value={rate}>
                 {rate}
@@ -1216,7 +1192,16 @@ export default function AddAsset({
           </select>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {/* COM Address / Slave ID (single axis only) */}
+        {!isDualApu && (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            minWidth: 0,
+          }}
+        >
           <FloatingInput
             type="number"
             label="COM Address / Slave ID (APU default: 32)"
@@ -1226,13 +1211,22 @@ export default function AddAsset({
             }
           />
         </div>
+        )}
       </>
     )}
 
-    {/* TCP fields — Optional */}
+    {/* TCP / IP Connection Fields — Optional */}
     {apuConnectionMode === "TCP" && (
       <>
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {/* IP Address */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            minWidth: 0,
+          }}
+        >
           <FloatingInput
             label="IP Address (Optional)"
             value={apuIpAddress}
@@ -1242,36 +1236,54 @@ export default function AddAsset({
           />
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {/* TCP Port */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            minWidth: 0,
+          }}
+        >
           <FloatingInput
             type="number"
-            label="Port (Optional)"
+            label={isDualApu ? "Azimuth Port" : "Port"}
             value={apuPort}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
               setApuPort(e.target.value)
             }
           />
         </div>
+
+        {/* Elevation drive TCP port — dual axis only */}
+        {isDualApu && (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+              minWidth: 0,
+            }}
+          >
+            <FloatingInput
+              type="number"
+              label="Elevation Port"
+              value={apuElPort}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                setApuElPort(e.target.value);
+                clearFieldError("apuElPort");
+              }}
+            />
+            <FieldError field="apuElPort" />
+          </div>
+        )}
       </>
     )}
 
-    {/* Status — Optional */}
-    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      <label style={{ fontSize: 12, color: theme.colors.textSecondary }}>
-        Status
-      </label>
-
-      <select
-        value={apuStatus}
-        onChange={(e) => setApuStatus(e.target.value)}
-        style={selectStyle}
-      >
-        <option value="ACTIVE">ACTIVE</option>
-        <option value="INACTIVE">INACTIVE</option>
-      </select>
-    </div>
+  
   </>
 )}
+
 
 
 
@@ -1282,24 +1294,7 @@ export default function AddAsset({
           // ============================================================ */}
         {isC2Selected && (
           <>
-            <div
-              style={{
-                position: "relative",
-                paddingTop: "14px",
-                display: "flex",
-                flexDirection: "column",
-                width: "100%",
-              }}
-            >
-              <select
-                value={c2Status}
-                onChange={(e) => setC2Status(e.target.value)}
-                style={selectStyle}
-              >
-                <option value="ACTIVE">ACTIVE</option>
-                <option value="INACTIVE">INACTIVE</option>
-              </select>
-            </div>
+          
 
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <FloatingInput
@@ -1345,8 +1340,56 @@ export default function AddAsset({
           </>
         )}
 
+        {/* ============================================================
+          // RADAR — Add Asset Configuration
+          // ============================================================ */}
+        {isRadarSelected && (
+          <>
+       
 
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                type="number"
+                label="Height*"
+                value={heightM}
+                onChange={(e: any) => {
+                  setHeightM(e.target.value);
+                  clearFieldError("heightM");
+                }}
+                style={inputWithErrorStyle("heightM")}
+              />
+              <FieldError field="heightM" />
+            </div>
 
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                type="number"
+                label="Bearing*"
+                value={bearingDeg}
+                onChange={(e: any) => {
+                  setBearingDeg(e.target.value);
+                  clearFieldError("bearingDeg");
+                }}
+                style={inputWithErrorStyle("bearingDeg")}
+              />
+              <FieldError field="bearingDeg" />
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <FloatingInput
+                type="number"
+                label="FOV*"
+                value={fovDeg}
+                onChange={(e: any) => {
+                  setFovDeg(e.target.value);
+                  clearFieldError("fovDeg");
+                }}
+                style={inputWithErrorStyle("fovDeg")}
+              />
+              <FieldError field="fovDeg" />
+            </div>
+          </>
+        )}
 
         {/* ============================================================
           // VEHICLE — Add Asset Configuration

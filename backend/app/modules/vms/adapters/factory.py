@@ -142,7 +142,7 @@ class VMSProviderFactory:
             rtsp_port=config.stream_port or 554,
             username=config.username or "",
             password=cls._decrypted_password(config),
-            verify_ssl=bool(config.ssl_verify),
+            verify_ssl=False,  # SSL verification option removed from admin UI; stored ssl_verify is ignored
             timeout=config.connection_timeout or 30,
             rest_base=config.base_path or "/RestService/server",
         )
@@ -161,7 +161,7 @@ class VMSProviderFactory:
             password=cls._decrypted_password(config),
             api_version=config.api_version or "v1",
             client_id=client_id,
-            verify_ssl=bool(config.ssl_verify),
+            verify_ssl=False,  # SSL verification option removed from admin UI; stored ssl_verify is ignored
             timeout=config.connection_timeout or 30,
             retry_count=config.retry_count or 3,
             retry_delay=config.retry_delay or 1,

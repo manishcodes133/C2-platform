@@ -113,7 +113,12 @@ async def send_now_df_tcp_forwarder(
         host=payload.target_host,
         port=payload.target_port,
     )
-    return {"ok": success, "system_id": payload.system_id}
+    return {
+        "ok": True,
+        "sent": success,
+        "system_id": payload.system_id,
+        "clients_count": len(df_tcp_forwarder._clients),
+    }
 
 
 

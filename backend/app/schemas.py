@@ -307,6 +307,8 @@ class AssetCreate(BaseModel):
     port: int | None = Field(default=None, ge=1, le=65535)
     operator_id: int | None = None
     device_code: str | None = None
+    apu_connection_type: str | None = Field(default=None, pattern=r"^(SINGLE|DUAL)$")
+    apu_el_port: str | None = None
 
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
@@ -385,6 +387,8 @@ class AssetUpdate(BaseModel):
     port: int | None = Field(default=None, ge=1, le=65535)
     operator_id: int | None = None
     device_code: str | None = None
+    apu_connection_type: str | None = Field(default=None, pattern=r"^(SINGLE|DUAL)$")
+    apu_el_port: str | None = None
 
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
@@ -452,6 +456,8 @@ class AssetRead(BaseModel):
     port: int | None = None
     operator_id: int | None = None
     device_code: str | None = None
+    apu_connection_type: str | None = None
+    apu_el_port: str | None = None
 
     # RADAR specific fields
     tcp_port: int | None = None

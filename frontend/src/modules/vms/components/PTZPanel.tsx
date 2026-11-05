@@ -22,6 +22,26 @@ import { useTheme } from "../../../context/ThemeContext";
 import type { VMSCamera } from "../api";
 import { usePTZ, type PTZDirection } from "../hooks/usePTZ";
 
+// Slider is 1–100 (%); the PTZ API takes pct / 100 (0.01–1.0).
+const SPEED_STORAGE_KEY = "ptz.speedPct";
+const DEFAULT_SPEED_PCT = 50;
+// Reference labels (positions on the 1–100 track)
+const SPEED_MARKS = [
+  { label: "Slow", pct: 20 },
+  { label: "Medium", pct: 50 },
+  { label: "Fast", pct: 100 },
+] as const;
+
+function loadSpeedPct(): number {
+  try {
+    const saved = Number(localStorage.getItem(SPEED_STORAGE_KEY));
+    if (Number.isFinite(saved) && saved >= 1 && saved <= 100) return Math.round(saved);
+  } catch {
+    // localStorage unavailable
+  }
+  return DEFAULT_SPEED_PCT;
+}
+
 export default function PTZPanel({
   camera,
   onClose,
@@ -32,6 +52,17 @@ export default function PTZPanel({
   const { theme } = useTheme();
   const [selectedPreset, setSelectedPreset] = useState<string>("");
   const [patrol, setPatrol] = useState(false);
+  const [speedPct, setSpeedPct] = useState<number>(loadSpeedPct);
+  const speed = speedPct / 100;
+
+  const selectSpeed = (pct: number) => {
+    setSpeedPct(pct);
+    try {
+      localStorage.setItem(SPEED_STORAGE_KEY, String(pct));
+    } catch {
+      // ignore
+    }
+  };
 
   // PTZ hook with continuous press-and-hold movement
   const {
@@ -47,7 +78,7 @@ export default function PTZPanel({
     isMoving,
     loading,
     error,
-  } = usePTZ(camera.id, camera.provider);
+  } = usePTZ(camera.id, camera.provider, speed);
 
   // Update selected preset when presets load
   useEffect(() => {
@@ -524,6 +555,54 @@ export default function PTZPanel({
         >
           <ZoomIn size={16} />
         </button>
+      </div>
+
+      {/* Speed selector */}
+      <div style={{ marginBottom: 14, padding: "0 6px" }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: 6,
+          }}
+        >
+          <span style={{ color: "#9FA8B4", fontSize: 11 }}>Speed</span>
+          <span style={{ color: "#00E5FF", fontSize: 12, fontWeight: 700 }}>
+            {speedPct}%
+          </span>
+        </div>
+        <input
+          type="range"
+          min={1}
+          max={100}
+          step={1}
+          value={speedPct}
+          onChange={(e) => selectSpeed(Number(e.target.value))}
+          aria-label="PTZ speed"
+          style={{ width: "100%", accentColor: "#00E5FF", cursor: "pointer", margin: 0 }}
+        />
+        <div style={{ position: "relative", height: 14, marginTop: 2 }}>
+          {SPEED_MARKS.map((m) => (
+            <span
+              key={m.label}
+              style={{
+                position: "absolute",
+                top: 0,
+                fontSize: 10,
+                color: "#9FA8B4",
+                ...(m.pct === 100
+                  ? { right: 0 }
+                  : {
+                      left: `${((m.pct - 1) / 99) * 100}%`,
+                      transform: "translateX(-50%)",
+                    }),
+              }}
+            >
+              {m.label}
+            </span>
+          ))}
+        </div>
       </div>
 
       {/* Error display */}

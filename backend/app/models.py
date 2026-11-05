@@ -130,6 +130,10 @@ class Asset(Base):
     icon = Column(String, nullable=True)
     color = Column(String(7), nullable=True)
 
+    # APU: "SINGLE" or "DUAL" axis; for DUAL, the elevation drive's COM port or ip:port
+    apu_connection_type = Column(String, nullable=True)
+    apu_el_port = Column(String, nullable=True)
+
     # Radar TCP Ingestion
     tcp_port = Column(Integer, nullable=True, index=True)
     circle_range_km = Column(Float, nullable=True)

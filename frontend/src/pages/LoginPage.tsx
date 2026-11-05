@@ -42,16 +42,16 @@ export default function LoginPage() {
       //   else if (user.role === "OPERATOR2") navigate("/operator/df-intelligence");
 
       if (user.role === "ADMIN") {
-        navigate("/admin/assets");
-      } else if (user.role === "OPERATOR") {
-        navigate("/operator/map");
-      } else if (user.role === "OPERATOR2") {
-        navigate("/operator/df-intelligence"); // 👈 change if needed
-      } else if (user.role === "SUPERVISOR") {
-        navigate("/operator/df-intelligence");
-      } else {
-        navigate("/login"); // fallback safety
-      }
+      navigate("/admin/assets");
+    } else if (user.role === "OPERATOR") {
+      navigate("/operator/map");
+    } else if (user.role === "OPERATOR2") {
+      navigate("/operator/df-intelligence"); // 👈 change if needed
+    } else if (user.role === "SUPERVISOR") {
+      navigate("/operator/df-intelligence");
+    } else {
+      navigate("/login"); // fallback safety
+    }
     } catch (error) {
       if (axios.isAxiosError(error)) {
         const status = error.response?.status;
@@ -152,36 +152,36 @@ export default function LoginPage() {
     <div className="login-screen" style={{ minHeight: '100dvh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: isDark ? '#0F0F1A' : '#E0F7FF', fontFamily: 'Poppins, sans-serif', padding: '12px' }}>
       <div className="login-card" style={{ width: '100%', maxWidth: '450px', padding: "20px 26px", borderRadius: '18px', background: cardBackground, boxShadow: isDark ? '0 20px 50px rgba(0,0,0,0.7)' : '0 20px 50px rgba(0,0,0,0.15)', display: 'flex', flexDirection: 'column', gap: '10px', borderTop: `6px solid ${primaryColor}`, transition: 'all 0.3s' }}>
 
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            marginBottom: 0,
-          }}
-        >
-          <img
-            src="/logo(i).png"
-            alt="Logo"
-            style={{
-              width: 130,
-              height: "auto",
-              objectFit: "contain",
-              marginBottom: 6,
-            }}
-          />
+       <div
+  style={{
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    marginBottom: 0,
+  }}
+>
+  <img
+    src="/logo(i).png"
+    alt="Logo"
+    style={{
+      width: 130,
+      height: "auto",
+      objectFit: "contain",
+      marginBottom: 6,
+    }}
+  />
 
-          <div
-            style={{
-              fontSize: 14,
-              fontWeight: 500,
-              color: theme.colors.textSecondary,
-              letterSpacing: ".3px",
-            }}
-          >
-            Secure Sign In
-          </div>
-        </div>
+  <div
+    style={{
+      fontSize: 14,
+      fontWeight: 500,
+      color: theme.colors.textSecondary,
+      letterSpacing: ".3px",
+    }}
+  >
+    Secure Sign In
+  </div>
+</div>
         <OrganizationSignIn method={signInMethod} onMethodChange={method => {
           setSignInMethod(method); setPassword(''); setShowPassword(false);
           setLoginError(null); setShowResetForm(false);
@@ -189,101 +189,101 @@ export default function LoginPage() {
           setResetStep('request'); setResetError(null); setResetInfo(null);
         }} />
         {signInMethod === 'local' && <>
-          {!showResetForm && <form id="local-sign-in" onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        {!showResetForm && <form id="local-sign-in" onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <input
+            placeholder='Username'
+            value={username}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setUsername(e.target.value)}
+            style={{ padding: '10px 14px', border: '2px solid transparent', borderRadius: '12px', background: inputBackground, color: isDark ? '#fff' : '#000', fontSize: '15px', outline: 'none', transition: 'border 0.3s' }}
+            onFocus={(e) => e.currentTarget.style.border = `2px solid ${primaryColor}`}
+            onBlur={(e) => e.currentTarget.style.border = '2px solid transparent'}
+          />
+
+          <div style={{ position: 'relative' }}>
             <input
-              placeholder='Username'
-              value={username}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setUsername(e.target.value)}
-              style={{ padding: '10px 14px', border: '2px solid transparent', borderRadius: '12px', background: inputBackground, color: isDark ? '#fff' : '#000', fontSize: '15px', outline: 'none', transition: 'border 0.3s' }}
+              type={showPassword ? 'text' : 'password'}
+              placeholder='Password'
+              value={password}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)}
+              style={{ width: '100%', padding: '10px 44px 10px 14px', border: '2px solid transparent', borderRadius: '12px', background: inputBackground, color: isDark ? '#fff' : '#000', fontSize: '15px', outline: 'none', transition: 'border 0.3s' }}
               onFocus={(e) => e.currentTarget.style.border = `2px solid ${primaryColor}`}
               onBlur={(e) => e.currentTarget.style.border = '2px solid transparent'}
             />
-
-            <div style={{ position: 'relative' }}>
-              <input
-                type={showPassword ? 'text' : 'password'}
-                placeholder='Password'
-                value={password}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)}
-                style={{ width: '100%', padding: '10px 44px 10px 14px', border: '2px solid transparent', borderRadius: '12px', background: inputBackground, color: isDark ? '#fff' : '#000', fontSize: '15px', outline: 'none', transition: 'border 0.3s' }}
-                onFocus={(e) => e.currentTarget.style.border = `2px solid ${primaryColor}`}
-                onBlur={(e) => e.currentTarget.style.border = '2px solid transparent'}
-              />
-              <span onClick={() => setShowPassword(!showPassword)} style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', cursor: 'pointer', color: passwordIconColor }}>
-                {showPassword ? <FaEye /> : < FaEyeSlash />}
-              </span>
-            </div>
-
-            <button type='submit' style={{ padding: '10px 14px', background: primaryColor, color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 600, fontSize: '16px', cursor: 'pointer', transition: '0.3s' }} onMouseOver={(e) => (e.currentTarget.style.opacity = '0.85')} onMouseOut={(e) => (e.currentTarget.style.opacity = '1')}>Login</button>
-            {loginError && (
-              <div style={{ color: accentColor, fontSize: '13px' }}>
-                {loginError}
-              </div>
-            )}
-          </form>}
-
-          {showResetForm && (
-            <form onSubmit={handleResetPassword} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {resetStep === 'request' ? (
-                <>
-                  <input
-                    placeholder='Username or email'
-                    value={resetIdentifier}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setResetIdentifier(e.target.value)}
-                    style={{ padding: '10px 14px', border: '2px solid transparent', borderRadius: '12px', background: inputBackground, color: isDark ? '#fff' : '#000', fontSize: '15px', outline: 'none' }}
-                  />
-                  <button type='submit' style={{ padding: '12px', background: primaryColor, color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 600, cursor: 'pointer' }}>
-                    Request Reset Token
-                  </button>
-                </>
-              ) : (
-                <>
-                  <input
-                    placeholder='Reset token'
-                    value={resetToken}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setResetToken(e.target.value)}
-                    style={{ padding: '10px 14px', border: '2px solid transparent', borderRadius: '12px', background: inputBackground, color: isDark ? '#fff' : '#000', fontSize: '15px', outline: 'none' }}
-                  />
-                  <input
-                    type='password'
-                    placeholder='New password'
-                    value={resetNewPassword}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setResetNewPassword(e.target.value)}
-                    style={{ padding: '10px 14px', border: '2px solid transparent', borderRadius: '12px', background: inputBackground, color: isDark ? '#fff' : '#000', fontSize: '15px', outline: 'none' }}
-                  />
-                  <input
-                    type='password'
-                    placeholder='Confirm new password'
-                    value={resetConfirmPassword}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setResetConfirmPassword(e.target.value)}
-                    style={{ padding: '10px 14px', border: '2px solid transparent', borderRadius: '12px', background: inputBackground, color: isDark ? '#fff' : '#000', fontSize: '15px', outline: 'none' }}
-                  />
-                  <button type='submit' style={{ padding: '12px', background: primaryColor, color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 600, cursor: 'pointer' }}>
-                    Confirm Password Reset
-                  </button>
-                </>
-              )}
-              {resetInfo && (
-                <div style={{ color: theme.colors.textSecondary, fontSize: '13px' }}>
-                  {resetInfo}
-                </div>
-              )}
-              {resetError && (
-                <div style={{ color: accentColor, fontSize: '13px' }}>
-                  {resetError}
-                </div>
-              )}
-            </form>
-          )}
-
-          <div style={{ textAlign: 'center', marginTop: '10px', color: theme.colors.textSecondary }}>
-            <span>
-              Forgot your password?{' '}
-              <a href='#' onClick={(e) => { e.preventDefault(); setShowResetForm((current) => !current); }} style={{ color: accentColor, fontWeight: 600 }}>
-                {showResetForm ? 'Hide Reset' : 'Reset'}
-              </a>
+            <span onClick={() => setShowPassword(!showPassword)} style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', cursor: 'pointer', color: passwordIconColor }}>
+              {showPassword ? <FaEye /> : < FaEyeSlash />}
             </span>
           </div>
+
+          <button type='submit' style={{ padding: '10px 14px', background: primaryColor, color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 600, fontSize: '16px', cursor: 'pointer', transition: '0.3s' }} onMouseOver={(e) => (e.currentTarget.style.opacity = '0.85')} onMouseOut={(e) => (e.currentTarget.style.opacity = '1')}>Login</button>
+          {loginError && (
+            <div style={{ color: accentColor, fontSize: '13px' }}>
+              {loginError}
+            </div>
+          )}
+        </form>}
+
+        {showResetForm && (
+          <form onSubmit={handleResetPassword} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {resetStep === 'request' ? (
+              <>
+                <input
+                  placeholder='Username or email'
+                  value={resetIdentifier}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setResetIdentifier(e.target.value)}
+                  style={{ padding: '10px 14px', border: '2px solid transparent', borderRadius: '12px', background: inputBackground, color: isDark ? '#fff' : '#000', fontSize: '15px', outline: 'none' }}
+                />
+                <button type='submit' style={{ padding: '12px', background: primaryColor, color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 600, cursor: 'pointer' }}>
+                  Request Reset Token
+                </button>
+              </>
+            ) : (
+              <>
+                <input
+                  placeholder='Reset token'
+                  value={resetToken}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setResetToken(e.target.value)}
+                  style={{ padding: '10px 14px', border: '2px solid transparent', borderRadius: '12px', background: inputBackground, color: isDark ? '#fff' : '#000', fontSize: '15px', outline: 'none' }}
+                />
+                <input
+                  type='password'
+                  placeholder='New password'
+                  value={resetNewPassword}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setResetNewPassword(e.target.value)}
+                  style={{ padding: '10px 14px', border: '2px solid transparent', borderRadius: '12px', background: inputBackground, color: isDark ? '#fff' : '#000', fontSize: '15px', outline: 'none' }}
+                />
+                <input
+                  type='password'
+                  placeholder='Confirm new password'
+                  value={resetConfirmPassword}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setResetConfirmPassword(e.target.value)}
+                  style={{ padding: '10px 14px', border: '2px solid transparent', borderRadius: '12px', background: inputBackground, color: isDark ? '#fff' : '#000', fontSize: '15px', outline: 'none' }}
+                />
+                <button type='submit' style={{ padding: '12px', background: primaryColor, color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 600, cursor: 'pointer' }}>
+                  Confirm Password Reset
+                </button>
+              </>
+            )}
+            {resetInfo && (
+              <div style={{ color: theme.colors.textSecondary, fontSize: '13px' }}>
+                {resetInfo}
+              </div>
+            )}
+            {resetError && (
+              <div style={{ color: accentColor, fontSize: '13px' }}>
+                {resetError}
+              </div>
+            )}
+          </form>
+        )}
+
+        <div style={{ textAlign: 'center', marginTop: '10px', color: theme.colors.textSecondary }}>
+          <span>
+            Forgot your password?{' '}
+            <a href='#' onClick={(e) => { e.preventDefault(); setShowResetForm((current) => !current); }} style={{ color: accentColor, fontWeight: 600 }}>
+              {showResetForm ? 'Hide Reset' : 'Reset'}
+            </a>
+          </span>
+        </div>
         </>}
         <CopyrightFooter />
       </div>

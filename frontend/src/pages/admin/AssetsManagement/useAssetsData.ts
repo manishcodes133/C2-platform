@@ -327,7 +327,7 @@ export function useAssetsData() {
 
     if (isApuSelected && (assetSpecificPayload.apuStatus || "ACTIVE") === "ACTIVE") {
       try {
-        const { apuApi } = await import("../../../api/apu");
+        const { apuApi } = await import("../../../api/apuApi");
         if (assetSpecificPayload.apuConnectionMode === "TCP" && assetSpecificPayload.apuIpAddress) {
           await apuApi.connectSimulator(`${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`);
           toast.success(`Connected to APU Simulator at ${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`);
@@ -613,7 +613,7 @@ export function useAssetsData() {
 
     if (isApuSelected) {
       try {
-        const { apuApi } = await import("../../../api/apu");
+        const { apuApi } = await import("../../../api/apuApi");
         if ((assetSpecificPayload.apuStatus || "ACTIVE") === "ACTIVE") {
           if (assetSpecificPayload.apuConnectionMode === "TCP" && assetSpecificPayload.apuIpAddress) {
             await apuApi.connectSimulator(`${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`);
@@ -628,7 +628,7 @@ export function useAssetsData() {
           }
         } else {
           await apuApi.disconnect();
-          toast.info("APU disconnected.");
+          toast("APU disconnected.");
         }
       } catch (e: any) {
         console.warn("[APU] Could not sync connection upon asset update:", e);

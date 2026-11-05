@@ -33,6 +33,7 @@ export const ASSET_TYPE_FEATURES: Record<AssetTypeOption, string> = {
   SAND_BOX: "flood_light",
   LIGHT: "flood_light",
   ACCESS_CONTROL: "access_control",
+  APU: "jammer",
 };
 
 export const licensedAssetTypeOptions = (canFeature: (feature: string) => boolean) =>

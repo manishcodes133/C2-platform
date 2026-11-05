@@ -56,10 +56,13 @@ async def _get_redis() -> Any:
         import redis.asyncio as aioredis
         from app.config import settings
         url = settings.REDIS_URL or "redis://localhost:6379/0"
+        # No socket_timeout: it also applies to the subscriber's blocking read,
+        # so an idle channel would time out and trigger a delayed reconnect.
         _redis_client = aioredis.from_url(
             url,
             decode_responses=True,
             socket_connect_timeout=5,
+            socket_keepalive=True,
             health_check_interval=30,
         )
         await _redis_client.ping()
@@ -167,7 +170,7 @@ async def redis_consumer_loop() -> None:
     If Redis is unavailable, the radar pipeline continues to work via
     direct PostgreSQL → WebSocket path. This loop simply retries silently.
     """
-    global _running
+    global _running, _redis_client
     _running = True
 
     from app.core.channel_manager import channel_manager
@@ -217,10 +220,10 @@ async def redis_consumer_loop() -> None:
         except asyncio.CancelledError:
             break
         except Exception as exc:
-            logger.warning("Redis consumer error — reconnecting in 3s: %s", exc)
+            logger.warning("Redis consumer error — reconnecting in 1s: %s", exc)
             global _redis_client
             _redis_client = None   # force reconnect
-            await asyncio.sleep(3)
+            await asyncio.sleep(1)
 
     logger.info("Redis consumer loop stopped")
 

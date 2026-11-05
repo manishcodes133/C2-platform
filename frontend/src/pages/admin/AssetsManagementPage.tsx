@@ -10,7 +10,8 @@ import {
 
 import toast from "react-hot-toast";
 import { GameToast } from "../../components/layout/GameToast";
-
+import { dualApuApi } from "../../api/dualApuApi";
+import { createAsset } from "../../api/assets";
 import {
   getElectricFenceStatuses,
   getElectricFencePaths,
@@ -51,11 +52,12 @@ import VMSConfigurationsSection from "./vms/VMSConfigurationsSection";
 import CamerasManagementPage from "../../modules/cameras/pages/CamerasManagementPage";
 import AccessControlManagementPage from "../../modules/access-control/pages/AccessControlManagementPage";
 import LocationPicker from "../../components/layout/LocationPicker";
-import ApuConfigAdmin from "./AssetsManagement/ApuConfigAdmin";
 import AssetTable from "./AssetsManagement/AssetTable";
 import AddAsset from "./AssetsManagement/AddAsset";
 import EditAsset from "./AssetsManagement/EditAsset";
 import { useAssetsData } from "./AssetsManagement/useAssetsData";
+
+
 
 const FloatingInput = ({
   label,
@@ -157,30 +159,63 @@ export default function AssetsManagementPage() {
     ?? allowedAssetTypes[0]?.value;
 
   const [name, setName] = useState("");
-
   const [icon, setIcon] = useState("");
-  const [editingIcon, setEditingIcon] = useState("");
   const [color, setColor] = useState("");
-  const [editingColor, setEditingColor] = useState("");
+
 
 
   // APU Configuration fields — ADD form
   const [apuConnectionMode, setApuConnectionMode] = useState("");
-  const [apuComPort, setApuComPort] = useState("");
   const [apuBaudRate, setApuBaudRate] = useState("");
   const [apuComAddress, setApuComAddress] = useState("");
   const [apuIpAddress, setApuIpAddress] = useState("");
-  const [apuPort, setApuPort] = useState("");
   const [apuStatus, setApuStatus] = useState("ACTIVE");
+  const [apuConnectionType, setApuConnectionType] =
+    useState<string>("");
+
+  const [apuComPort, setApuComPort] =
+    useState<string>("");
+
+  const [apuPort, setApuPort] =
+    useState<string>("");
+
+  // Dual-axis APU: elevation drive COM port (SERIAL) or TCP port (TCP)
+  const [apuElComPort, setApuElComPort] = useState("");
+  const [apuElPort, setApuElPort] = useState("");
+
+  // Asset currently being edited
+  const [assetBeingEdited, setAssetBeingEdited] =
+    useState<AssetRecord | null>(null);
 
   // APU Configuration fields — EDIT form
-  const [editingApuConnectionMode, setEditingApuConnectionMode] = useState("");
-  const [editingApuComPort, setEditingApuComPort] = useState("");
+  const [editingApuConnectionMode, setEditingApuConnectionMode] =
+    useState("COM");
   const [editingApuBaudRate, setEditingApuBaudRate] = useState("");
   const [editingApuComAddress, setEditingApuComAddress] = useState("");
   const [editingApuIpAddress, setEditingApuIpAddress] = useState("");
   const [editingApuPort, setEditingApuPort] = useState("");
   const [editingApuStatus, setEditingApuStatus] = useState("ACTIVE");
+  const [editingApuConnectionType, setEditingApuConnectionType] =
+    useState("SINGLE");
+  // APU initial data passed to EditAsset
+  const [apuInitialData, setApuInitialData] = useState<{
+    apuConnectionMode: string;
+    apuBaudRate: string | number;
+    apuComAddress: string | number;
+    apuIpAddress: string;
+    apuPort: string | number;
+    apuStatus: string;
+  }>({
+    apuConnectionMode: "COM",
+    apuBaudRate: "",
+    apuComAddress: "",
+    apuIpAddress: "",
+    apuPort: "",
+    apuStatus: "ACTIVE",
+
+    // NEW
+    apuConnectionType: "SINGLE",
+  });
 
 
 
@@ -386,6 +421,8 @@ export default function AssetsManagementPage() {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
   const [editingName, setEditingName] = useState("");
+  const [editingIcon, setEditingIcon] = useState("");
+  const [editingColor, setEditingColor] = useState("");
   const [editingLatitude, setEditingLatitude] = useState("");
   const [editingLongitude, setEditingLongitude] = useState("");
   const [editingC2Status, setEditingC2Status] = useState("ACTIVE");
@@ -957,8 +994,16 @@ export default function AssetsManagementPage() {
 
   const clearCreateForm = () => {
     setName("");
-    setIcon("");
-    setColor("");
+    setApuConnectionType("");
+    setApuConnectionMode("");
+    setApuBaudRate("");
+    setApuComAddress("");
+    setApuComPort("");
+    setApuIpAddress("");
+    setApuPort("");
+    setApuElComPort("");
+    setApuElPort("");
+    setApuStatus("ACTIVE");
     setLatitude("");
     setLongitude("");
     setC2Status("ACTIVE");
@@ -1051,6 +1096,8 @@ export default function AssetsManagementPage() {
     String(assetType ?? "").trim().toLowerCase() === "apu" ||
     String(assetType ?? "").trim().toLowerCase() === "apu configuration";
 
+
+
   const handleCreateAsset = async () => {
     const errors: Record<string, string> = {};
 
@@ -1115,201 +1162,208 @@ export default function AssetsManagementPage() {
       }
     };
 
-    console.log("CREATE HANDLER STARTED", { assetType });
+    try {
+      console.log("CREATE HANDLER STARTED", { assetType });
 
-    setError(null);
-    setSuccess(null);
+      setError(null);
+      setSuccess(null);
 
-    // ============================================================
-    // COMMON FIELDS
-    // ============================================================
+      // ============================================================
+      // COMMON FIELDS
+      // ============================================================
 
-    required("name", name, "Name is required.");
-    requiredNumber("latitude", latitude, "Latitude is required.");
-    requiredNumber("longitude", longitude, "Longitude is required.");
+      required("name", name, "Name is required.");
+      requiredNumber("latitude", latitude, "Latitude is required.");
+      requiredNumber("longitude", longitude, "Longitude is required.");
 
-    if (String(latitude).trim() !== "" && Number.isFinite(Number(latitude))) {
-      const lat = Number(latitude);
+      if (String(latitude).trim() !== "" && Number.isFinite(Number(latitude))) {
+        const lat = Number(latitude);
 
-      if (lat < -90 || lat > 90) {
-        errors.latitude = "Latitude must be between -90 and 90.";
-      }
-    }
-
-    if (String(longitude).trim() !== "" && Number.isFinite(Number(longitude))) {
-      const lng = Number(longitude);
-
-      if (lng < -180 || lng > 180) {
-        errors.longitude = "Longitude must be between -180 and 180.";
-      }
-    }
-
-    // Circle range is not required for these asset types.
-    const rangeNotRequired =
-      isPidsSelected ||
-      isSignalAnalyzerSelected ||
-      isElectricFenceSelected ||
-      isVehicleSelected ||
-      isSandBoxSelected ||
-      isLightSelected;
-
-    if (!rangeNotRequired) {
-      requiredNumber(
-        "rangeM",
-        rangeM,
-        "Circle Range (km) is required."
-      );
-
-      if (
-        String(rangeM).trim() !== "" &&
-        Number.isFinite(Number(rangeM)) &&
-        Number(rangeM) <= 0
-      ) {
-        errors.rangeM = "Circle Range must be greater than 0.";
-      }
-    }
-
-    // ============================================================
-    // DIRECTION FINDER
-    // ============================================================
-
-    if (isDirectionFinderSelected) {
-      required("dfNetworkNodeId", dfNetworkNodeId, "Network Node ID is required.");
-      required("dfIpv4", dfIpv4, "IP Address is required.");
-      required("dfPort", dfPort, "Port is required.");
-
-      validatePort("dfPort", dfPort);
-
-      requiredNumber("dfRfMinMhz", dfRfMinMhz, "RF Min MHz is required.");
-      requiredNumber("dfRfMaxMhz", dfRfMaxMhz, "RF Max MHz is required.");
-
-      if (
-        String(dfRfMinMhz).trim() !== "" &&
-        String(dfRfMaxMhz).trim() !== "" &&
-        Number.isFinite(Number(dfRfMinMhz)) &&
-        Number.isFinite(Number(dfRfMaxMhz)) &&
-        Number(dfRfMinMhz) > Number(dfRfMaxMhz)
-      ) {
-        errors.dfRfMaxMhz = "RF Max MHz must be greater than or equal to RF Min MHz.";
-      }
-    }
-
-    // ============================================================
-    // JAMMER
-    // ============================================================
-
-    if (isJammerSelected) {
-      required("jammerManufacturer", jammerManufacturer, "Manufacturer is required.");
-      required("jammerModelNumber", jammerModelNumber, "Model Number is required.");
-      required("jammerSerialNumber", jammerSerialNumber, "Serial Number is required.");
-      required("jammerSubtype", jammerSubtype, "Jammer Subtype is required.");
-      required("jammerMissionDomain", jammerMissionDomain, "Mission Domain is required.");
-      required("jammerPlatformType", jammerPlatformType, "Platform Type is required.");
-      required("jammerIpAddress", jammerIpAddress, "IP Address is required.");
-      required("jammerPort", jammerPort, "Port is required.");
-      requiredNumber("jammerRfMinMhz", jammerRfMinMhz, "RF Min MHz is required.");
-      requiredNumber("jammerRfMaxMhz", jammerRfMaxMhz, "RF Max MHz is required.");
-      required(
-        "jammerSecurityClassification",
-        jammerSecurityClassification,
-        "Security Classification is required."
-      );
-
-      validatePort("jammerPort", jammerPort);
-
-      if (
-        String(jammerRfMinMhz).trim() !== "" &&
-        String(jammerRfMaxMhz).trim() !== "" &&
-        Number.isFinite(Number(jammerRfMinMhz)) &&
-        Number.isFinite(Number(jammerRfMaxMhz)) &&
-        Number(jammerRfMinMhz) > Number(jammerRfMaxMhz)
-      ) {
-        errors.jammerRfMaxMhz = "RF Max MHz must be greater than or equal to RF Min MHz.";
-      }
-    }
-
-    // ============================================================
-    // ELECTRIC FENCE
-    // ============================================================
-
-    if (isElectricFenceSelected) {
-      required("electricFenceIpAddress", electricFenceIpAddress, "IP Address is required.");
-      required("electricFencePort", electricFencePort, "Port is required.");
-      required(
-        "electricFenceFirmware",
-        electricFenceFirmware,
-        "Please select a Firmware version."
-      );
-
-      validatePort("electricFencePort", electricFencePort);
-    }
-
-    // ============================================================
-    // SIGNAL ANALYZER
-    // ============================================================
-
-    if (isSignalAnalyzerSelected) {
-      required("ipAddress", ipAddress, "IP Address is required.");
-      required("port", port, "Port is required.");
-
-      validatePort("port", port);
-    }
-
-    // ============================================================
-    // PIDS
-    // ============================================================
-
-    if (isElectricFenceSelected) {
-      required(
-        "electricFenceIpAddress",
-        electricFenceIpAddress,
-        "IP Address is required.",
-      );
-
-      required(
-        "electricFencePort",
-        electricFencePort,
-        "Port is required.");
-
-      required(
-        "electricFenceFirmware",
-        electricFenceFirmware,
-        "Please select a Firmware version.",
-      );
-
-      if (electricFencePort !== null && electricFencePort !== undefined && String(electricFencePort).trim() !== "") {
-        const parsedPort = Number(electricFencePort);
-
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          errors.electricFencePort = "Port must be a valid integer between 1 and 65535.";
+        if (lat < -90 || lat > 90) {
+          errors.latitude = "Latitude must be between -90 and 90.";
         }
       }
-    }
 
-    // ============================================================
-    // RADAR / C2 NODE
-    // ============================================================
+      if (String(longitude).trim() !== "" && Number.isFinite(Number(longitude))) {
+        const lng = Number(longitude);
 
-    if (isC2Selected || isRadarSelected) {
-      requiredNumber("heightM", heightM, "Height is required.");
-      requiredNumber("bearingDeg", bearingDeg, "Bearing is required.");
-      requiredNumber("fovDeg", fovDeg, "FOV is required.");
-
-      if (
-        String(heightM).trim() !== "" &&
-        Number.isFinite(Number(heightM)) &&
-        Number(heightM) < 0
-      ) {
-        errors.heightM = "Height must be greater than or equal to 0.";
+        if (lng < -180 || lng > 180) {
+          errors.longitude = "Longitude must be between -180 and 180.";
+        }
       }
 
-      if (
-        String(bearingDeg).trim() !== "" &&
-        Number.isFinite(Number(bearingDeg)) &&
-        (Number(bearingDeg) < 0 || Number(bearingDeg) >= 360)
-      ) {
-        errors.bearingDeg = "Bearing must be between 0 and 360 (excluding 360).";
+      // Circle range is not required for these asset types.
+      const isCurrentAssetApu =
+        String(assetType ?? "").trim().toUpperCase() === "APU" ||
+        String(assetType ?? "").trim().toUpperCase().includes("APU");
+
+      const rangeNotRequired =
+        isPidsSelected ||
+        isSignalAnalyzerSelected ||
+        isElectricFenceSelected ||
+        isVehicleSelected ||
+        isSandBoxSelected ||
+        isLightSelected ||
+        isCurrentAssetApu;
+
+      if (!rangeNotRequired) {
+        requiredNumber(
+          "rangeM",
+          rangeM,
+          "Circle Range (km) is required."
+        );
+
+        if (
+          String(rangeM).trim() !== "" &&
+          Number.isFinite(Number(rangeM)) &&
+          Number(rangeM) <= 0
+        ) {
+          errors.rangeM = "Circle Range must be greater than 0.";
+        }
       }
+
+      // ============================================================
+      // DIRECTION FINDER
+      // ============================================================
+
+      if (isDirectionFinderSelected) {
+        required("dfNetworkNodeId", dfNetworkNodeId, "Network Node ID is required.");
+        required("dfIpv4", dfIpv4, "IP Address is required.");
+        required("dfPort", dfPort, "Port is required.");
+
+        validatePort("dfPort", dfPort);
+
+        requiredNumber("dfRfMinMhz", dfRfMinMhz, "RF Min MHz is required.");
+        requiredNumber("dfRfMaxMhz", dfRfMaxMhz, "RF Max MHz is required.");
+
+        if (
+          String(dfRfMinMhz).trim() !== "" &&
+          String(dfRfMaxMhz).trim() !== "" &&
+          Number.isFinite(Number(dfRfMinMhz)) &&
+          Number.isFinite(Number(dfRfMaxMhz)) &&
+          Number(dfRfMinMhz) > Number(dfRfMaxMhz)
+        ) {
+          errors.dfRfMaxMhz = "RF Max MHz must be greater than or equal to RF Min MHz.";
+        }
+      }
+
+      // ============================================================
+      // JAMMER
+      // ============================================================
+
+      if (isJammerSelected) {
+        required("jammerManufacturer", jammerManufacturer, "Manufacturer is required.");
+        required("jammerModelNumber", jammerModelNumber, "Model Number is required.");
+        required("jammerSerialNumber", jammerSerialNumber, "Serial Number is required.");
+        required("jammerSubtype", jammerSubtype, "Jammer Subtype is required.");
+        required("jammerMissionDomain", jammerMissionDomain, "Mission Domain is required.");
+        required("jammerPlatformType", jammerPlatformType, "Platform Type is required.");
+        required("jammerIpAddress", jammerIpAddress, "IP Address is required.");
+        required("jammerPort", jammerPort, "Port is required.");
+        requiredNumber("jammerRfMinMhz", jammerRfMinMhz, "RF Min MHz is required.");
+        requiredNumber("jammerRfMaxMhz", jammerRfMaxMhz, "RF Max MHz is required.");
+        required(
+          "jammerSecurityClassification",
+          jammerSecurityClassification,
+          "Security Classification is required."
+        );
+
+        validatePort("jammerPort", jammerPort);
+
+        if (
+          String(jammerRfMinMhz).trim() !== "" &&
+          String(jammerRfMaxMhz).trim() !== "" &&
+          Number.isFinite(Number(jammerRfMinMhz)) &&
+          Number.isFinite(Number(jammerRfMaxMhz)) &&
+          Number(jammerRfMinMhz) > Number(jammerRfMaxMhz)
+        ) {
+          errors.jammerRfMaxMhz = "RF Max MHz must be greater than or equal to RF Min MHz.";
+        }
+      }
+
+      // ============================================================
+      // ELECTRIC FENCE
+      // ============================================================
+
+      if (isElectricFenceSelected) {
+        required("electricFenceIpAddress", electricFenceIpAddress, "IP Address is required.");
+        required("electricFencePort", electricFencePort, "Port is required.");
+        required(
+          "electricFenceFirmware",
+          electricFenceFirmware,
+          "Please select a Firmware version."
+        );
+
+        validatePort("electricFencePort", electricFencePort);
+      }
+
+      // ============================================================
+      // SIGNAL ANALYZER
+      // ============================================================
+
+      if (isSignalAnalyzerSelected) {
+        required("ipAddress", ipAddress, "IP Address is required.");
+        required("port", port, "Port is required.");
+
+        validatePort("port", port);
+      }
+
+      // ============================================================
+      // PIDS
+      // ============================================================
+
+      if (isPidsSelected) {
+        required("pidsIpAddress", pidsIpAddress, "IP Address is required.");
+        required("pidsPort", pidsPort, "Port is required.");
+        required("pidsUnitId", pidsUnitId, "Unit ID is required.");
+
+        validatePort("pidsPort", pidsPort, 850, 859);
+
+        if (String(pidsUnitId).trim() !== "") {
+          const unitId = Number(pidsUnitId);
+
+          if (!Number.isInteger(unitId) || unitId < 1 || unitId > 10) {
+            errors.pidsUnitId = "Unit ID must be between 1 and 10.";
+          }
+        }
+
+        if (
+          String(pidsPort).trim() !== "" &&
+          Number.isInteger(Number(pidsPort)) &&
+          Number(pidsPort) >= 850 &&
+          Number(pidsPort) <= 859 &&
+          String(pidsUnitId).trim() !== "" &&
+          Number.isInteger(Number(pidsUnitId)) &&
+          Number(pidsUnitId) !== Number(pidsPort) - 849
+        ) {
+          errors.pidsUnitId = "Unit ID must match the selected port.";
+        }
+      }
+
+      // ============================================================
+      // RADAR / C2 NODE
+      // ============================================================
+
+      if (isC2Selected || isRadarSelected) {
+        requiredNumber("heightM", heightM, "Height is required.");
+        requiredNumber("bearingDeg", bearingDeg, "Bearing is required.");
+        requiredNumber("fovDeg", fovDeg, "FOV is required.");
+
+        if (
+          String(heightM).trim() !== "" &&
+          Number.isFinite(Number(heightM)) &&
+          Number(heightM) < 0
+        ) {
+          errors.heightM = "Height must be greater than or equal to 0.";
+        }
+
+        if (
+          String(bearingDeg).trim() !== "" &&
+          Number.isFinite(Number(bearingDeg)) &&
+          (Number(bearingDeg) < 0 || Number(bearingDeg) >= 360)
+        ) {
+          errors.bearingDeg = "Bearing must be between 0 and 360 (excluding 360).";
+        }
 
       if (fovDeg !== null && fovDeg !== undefined && String(fovDeg).trim() !== "") {
         const parsedFov = Number(fovDeg);
@@ -1337,113 +1391,225 @@ export default function AssetsManagementPage() {
       }
     }
 
-    /* ============================================================
-     SIGNAL ANALYZER
-     ============================================================ */
+      // ============================================================
+      // SANDBOX
+      // ============================================================
 
-    if (isSandBoxSelected) {
-      required("sandBoxSiteId", sandBoxSiteId, "Site ID is required.");
-      required("sandBoxGatewayId", sandBoxGatewayId, "Gateway ID is required.");
+      if (isSandBoxSelected) {
+        required("sandBoxSiteId", sandBoxSiteId, "Site ID is required.");
+        required("sandBoxGatewayId", sandBoxGatewayId, "Gateway ID is required.");
 
-      requiredNumber(
-        "sandBoxChannelCount",
-        sandBoxChannelCount,
-        "Channel Count is required."
-      );
+        requiredNumber(
+          "sandBoxChannelCount",
+          sandBoxChannelCount,
+          "Channel Count is required."
+        );
 
-      if (
-        String(sandBoxChannelCount).trim() !== "" &&
-        Number.isFinite(Number(sandBoxChannelCount)) &&
-        (!Number.isInteger(Number(sandBoxChannelCount)) ||
-          Number(sandBoxChannelCount) < 1)
-      ) {
-        errors.sandBoxChannelCount = "Channel Count must be a positive integer.";
-      }
-    }
-
-    // ============================================================
-    // LIGHT
-    // ============================================================
-
-    if (isLightSelected) {
-      required("lightId", lightId, "Light ID is required.");
-      required("lightSandboxId", lightSandboxId, "Please select a Sandbox.");
-    }
-
-    // ============================================================
-    // APU — CONNECTION DETAILS ARE OPTIONAL
-    // ============================================================
-
-    if (isApuSelected) {
-      if (apuConnectionMode === "SERIAL") {
-        // Baud rate and COM address are optional.
         if (
-          String(apuBaudRate).trim() !== "" &&
-          ![
-            "1200",
-            "2400",
-            "4800",
-            "9600",
-            "19200",
-            "38400",
-            "57600",
-            "115200",
-          ].includes(String(apuBaudRate))
+          String(sandBoxChannelCount).trim() !== "" &&
+          Number.isFinite(Number(sandBoxChannelCount)) &&
+          (!Number.isInteger(Number(sandBoxChannelCount)) ||
+            Number(sandBoxChannelCount) < 1)
         ) {
-          errors.apuBaudRate = "Select a valid baud rate.";
+          errors.sandBoxChannelCount = "Channel Count must be a positive integer.";
         }
-      } else if (apuConnectionMode === "TCP") {
-        // IP address and port are optional.
-        validatePort("apuPort", apuPort);
-      } else if (
-        apuConnectionMode !== "" &&
-        apuConnectionMode !== undefined
-      ) {
-        errors.apuConnectionMode = "Select a valid connection mode.";
       }
-    }
 
-    // ============================================================
-    // APPLY VALIDATION ERRORS
-    // ============================================================
+      // ============================================================
+      // LIGHT
+      // ============================================================
 
-    setFieldErrors(errors);
+      if (isLightSelected) {
+        required("lightId", lightId, "Light ID is required.");
+        required("lightSandboxId", lightSandboxId, "Please select a Sandbox.");
+      }
 
-    if (Object.keys(errors).length > 0) {
-      console.warn("Asset validation failed:", errors);
-      setError("Please correct the highlighted fields and try again.");
-      return;
-    }
+      // ============================================================
+      // APU — CONNECTION DETAILS ARE OPTIONAL
+      // ============================================================
 
-    /* ============================================================
-     CREATE ASSET
-     ============================================================ */
+      if (isCurrentAssetApu) {
+        try {
+          const mode = String(apuConnectionMode).trim().toUpperCase();
+          const isDualApu = apuConnectionType === "DUAL";
 
-    try {
+          if (!name.trim()) {
+            toast.error("Please enter the APU name.");
+            return;
+          }
+
+          if (mode !== "SERIAL" && mode !== "TCP") {
+            toast.error("Please select a valid APU connection mode (COM Port or IP Address).");
+            return;
+          }
+
+          if (latitude === "" || longitude === "" || latitude == null || longitude == null) {
+            toast.error("Please pick the APU location on the map.");
+            return;
+          }
+
+          const baud = apuBaudRate !== "" && apuBaudRate != null ? Number(apuBaudRate) : null;
+          if (
+            mode === "SERIAL" &&
+            baud != null &&
+            ![1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].includes(baud)
+          ) {
+            toast.error("Please select a valid baud rate.");
+            return;
+          }
+
+          const isValidPort = (v: string) => {
+            const n = Number(v);
+            return v !== "" && Number.isInteger(n) && n >= 1 && n <= 65535;
+          };
+
+          const ip = apuIpAddress.trim();
+          const azCom = apuComPort.trim();
+          const elCom = apuElComPort.trim();
+
+          if (mode === "TCP") {
+            if (!ip) {
+              toast.error("Please enter the IP address.");
+              return;
+            }
+            if (!isValidPort(String(apuPort))) {
+              toast.error(`Please enter a valid ${isDualApu ? "azimuth " : ""}port between 1 and 65535.`);
+              return;
+            }
+            if (isDualApu) {
+              if (!isValidPort(apuElPort)) {
+                setFieldErrors({ apuElPort: "Enter the elevation drive port (1-65535)." });
+                return;
+              }
+              if (Number(apuElPort) === Number(apuPort)) {
+                setFieldErrors({ apuElPort: "Azimuth and elevation need different ports." });
+                return;
+              }
+            }
+          } else if (isDualApu) {
+            if (!azCom || !elCom) {
+              setFieldErrors({ apuElComPort: "Select both the azimuth and elevation COM ports." });
+              return;
+            }
+            if (azCom === elCom) {
+              setFieldErrors({ apuElComPort: "Azimuth and elevation need different COM ports." });
+              return;
+            }
+          }
+
+          const created = await createAsset({
+            name: name.trim(),
+            type: "APU",
+            status: apuStatus || "ACTIVE",
+            latitude: Number(latitude),
+            longitude: Number(longitude),
+            apu_connection_type: isDualApu ? "DUAL" : "SINGLE",
+            ...(mode === "SERIAL"
+              ? {
+                // device_code is unique per asset, so only serial units store their COM port there
+                device_code: azCom || undefined,
+                signal_source: baud != null ? String(baud) : undefined,
+                operator_id:
+                  !isDualApu && apuComAddress !== "" && apuComAddress != null
+                    ? Number(apuComAddress)
+                    : undefined,
+                apu_el_port: isDualApu ? elCom : undefined,
+              }
+              : {
+                ip_address: ip,
+                port: Number(apuPort),
+                apu_el_port: isDualApu ? `${ip}:${Number(apuElPort)}` : undefined,
+              }),
+          });
+
+          // The backend connects an ACTIVE APU as soon as it is saved; report the outcome.
+          if (isDualApu && (apuStatus || "ACTIVE") === "ACTIVE") {
+            try {
+              const st = await dualApuApi.status();
+              if (st.az_available && st.el_available) {
+                toast.success(`Dual-axis APU "${created.data.name}" connected (AZ ${st.az_port}, EL ${st.el_port}).`);
+              } else {
+                toast.error(
+                  `Dual-axis APU saved, but drives are not responding (AZ ${st.az_available ? "OK" : "OFFLINE"}, EL ${st.el_available ? "OK" : "OFFLINE"}). You can reconnect from Jammer Control.`
+                );
+              }
+            } catch {
+              // Saving succeeded; connection status is shown in Jammer Control.
+            }
+          }
+
+          toast.custom(
+            (t) => (
+              <GameToast
+                t={t}
+                type="save"
+                title="APU SAVED"
+                message="APU added successfully"
+              />
+            ),
+            { duration: 3500 }
+          );
+
+          clearCreateForm();
+          setFieldErrors({});
+          setIsAddModalOpen(false);
+          await loadAssets();
+
+          return; // Prevent fallback to generic /assets API
+        } catch (error: unknown) {
+          console.error("APU creation failed:", error);
+          let message = "Failed to create APU.";
+
+          if (typeof error === "object" && error !== null) {
+            const apiError = error as {
+              response?: {
+                data?: {
+                  detail?: string | { msg?: string }[];
+                } | string;
+              };
+              message?: string;
+            };
+
+            const detail = apiError.response?.data;
+            if (typeof detail === "string") {
+              message = detail;
+            } else if (detail && typeof detail === "object" && typeof detail.detail === "string") {
+              message = detail.detail;
+            }
+          }
+
+          toast.error(message);
+          setError(message);
+          return;
+        }
+      }
+
+      // ============================================================
+      // APPLY VALIDATION ERRORS
+      // ============================================================
+
+      setFieldErrors(errors);
+
+      if (Object.keys(errors).length > 0) {
+        console.warn("Asset validation failed:", errors);
+        setError("Please correct the highlighted fields and try again.");
+        return;
+      }
+
+      // ============================================================
+      // PREPARE PAYLOAD
+      // ============================================================
+
       setCreating(true);
-      setError(null);
-      setSuccess(null);
 
-      const commonFields = { name, latitude, longitude, rangeM };
+      const commonFields = {
+        name: name.trim(),
+        latitude: latitude.trim(),
+        longitude: longitude.trim(),
+        rangeM: rangeNotRequired ? "" : rangeM,
+      };
+
       const assetSpecificPayload = {
-        // Vehicle fields
-        vehicleNumber,
-        vehicleSubType,
-        vehicleManufacturer,
-        vehicleModel,
-        vehicleFuelType,
-        vehicleCrew,
-        vehicleMaxSpeed,
-        vehicleImei,
-        vehicleSim,
-        // C2/Radar fields
-        c2Status,
-        heightM,
-        bearingDeg,
-        fovDeg,
-        radarIpAddress,
-        radarTcpPort,
-        // Direction Finder fields
         dfManufacturer,
         dfNetworkNodeId,
         dfIpv4,
@@ -1457,7 +1623,6 @@ export default function AssetsManagementPage() {
         dfRfMinMhz,
         dfRfMaxMhz,
         dfSecurityClassification,
-        // Jammer fields
         jammerManufacturer,
         jammerModelNumber,
         jammerSerialNumber,
@@ -1469,55 +1634,50 @@ export default function AssetsManagementPage() {
         jammerRfMinMhz,
         jammerRfMaxMhz,
         jammerSecurityClassification,
-        // Electric Fence fields
         electricFenceIpAddress,
         electricFencePort,
         electricFenceFirmware,
-        // Signal Analyzer fields
         signalSource,
         frequency,
         ipAddress,
         port,
         signalAnalyzerStatus,
         operatorId,
-        // PIDS fields
         pidsIpAddress,
         pidsPort,
         pidsUnitId,
         pidsExcelFile,
-        // Sand Box fields
-        // sandBoxIpAddress,
-        // sandBoxPort,
-        // sandBoxChannelCount,
-        // // Light fields
-        // lightSandboxId,
+        c2Status,
+        heightM,
+        bearingDeg,
+        fovDeg,
+        vehicleNumber,
+        vehicleSubType,
+        vehicleManufacturer,
+        vehicleModel,
+        vehicleFuelType,
+        vehicleCrew,
+        vehicleMaxSpeed,
+        vehicleImei,
+        vehicleSim,
         sandBoxSiteId,
         sandBoxGatewayId,
         sandBoxChannelCount,
-        // Light fields
         lightId,
         lightSandboxId,
+        apuConnectionMode,
+        apuBaudRate,
+        apuComAddress,
+        apuIpAddress,
+        apuPort,
+        apuStatus,
       };
 
-      if (isVehicleSelected) {
-        await executeCreateAsset(assetType, commonFields, assetSpecificPayload);
-
-        toast.success("Vehicle added successfully.");
-
-        clearCreateForm();
-
-        setFieldErrors({});
-
-        setIsAddModalOpen(false);
-
-        await loadAssets();
-
-        return;
-      }
-
-      await executeCreateAsset(assetType, commonFields, assetSpecificPayload);
-
-      console.log("Asset created successfully:", assetType);
+      await executeCreateAsset(
+        assetType,
+        commonFields,
+        assetSpecificPayload
+      );
 
       if (isVehicleSelected) {
         toast.success("Vehicle added successfully.");
@@ -1584,191 +1744,437 @@ export default function AssetsManagementPage() {
         clearFieldError(field);
       };
 
-  const startEdit = (asset: AssetRecord) => {
-    const directionFinderProfile = directionFinderProfileByAssetId[asset.id];
-    if (assetType === "SIGNAL_ANALYZER") {
-      setSignalSource((asset as any).signal_source ?? "");
-      setFrequency((asset as any).frequency ?? 0);
-      setIpAddress((asset as any).ip_address ?? "");
-      setPort(
-        (asset as any).port !== undefined && (asset as any).port !== null
-          ? String((asset as any).port)
-          : "",
-      );
-      setSignalAnalyzerStatus(asset.status ?? "ACTIVE");
-      setOperatorId(
-        (asset as any).operator_id !== undefined &&
-          (asset as any).operator_id !== null
-          ? String((asset as any).operator_id)
-          : "",
-      );
-    }
 
-    if (assetType === "APU") {
-      const isTcp = Boolean((asset as any).ip_address || (asset as any).port);
-      setEditingApuConnectionMode(isTcp ? "TCP" : "SERIAL");
-      setEditingApuComPort((asset as any).device_code ?? "");
-      setEditingApuBaudRate((asset as any).signal_source ? String((asset as any).signal_source) : "9600");
-      setEditingApuComAddress(
-        (asset as any).operator_id !== undefined && (asset as any).operator_id !== null && String((asset as any).operator_id) !== ""
-          ? String((asset as any).operator_id)
-          : "32"
+
+
+
+
+  const startEdit = (asset: AssetRecord) => {
+    const assetData = asset as AssetRecord & Record<string, any>;
+
+    // Read the APU profile if the API includes it.
+    const apuProfile =
+      assetData.apu_profile ??
+      assetData.apuProfile ??
+      assetData.apu ??
+      {};
+
+    // Normalize APU Connection Mode.
+    const normalizeApuConnectionMode = (
+      value: unknown
+    ): string => {
+      const mode = String(value ?? "")
+        .trim()
+        .toUpperCase()
+        .replace(/[_-]+/g, " ")
+        .replace(/\s+/g, " ");
+
+      if (
+        ["COM", "COM PORT", "SERIAL", "SERIAL PORT"].includes(mode)
+      ) {
+        return "SERIAL";
+      }
+
+      if (
+        [
+          "IP",
+          "IP ADDRESS",
+          "TCP",
+          "TCP/IP",
+          "TCP IP",
+          "NETWORK",
+          "ETHERNET",
+        ].includes(mode)
+      ) {
+        return "TCP";
+      }
+
+      return "";
+    };
+
+    // Read saved APU Connection Mode.
+    // Do not use connection_type here because it represents
+    // Single / Dual Access, not SERIAL / TCP.
+    const rawApuMode =
+      assetData.apu_connection_mode ??
+      assetData.apuConnectionMode ??
+      assetData.connection_mode ??
+      assetData.connectionMode ??
+      apuProfile.connection_mode ??
+      apuProfile.connectionMode ??
+      "";
+
+    // Read saved APU connection values.
+    const savedApuBaudRate =
+      assetData.apu_baud_rate ??
+      assetData.apuBaudRate ??
+      apuProfile.baud_rate ??
+      apuProfile.baudRate ??
+      "";
+
+    const savedApuComAddress =
+      assetData.apu_com_address ??
+      assetData.apuComAddress ??
+      apuProfile.com_address ??
+      apuProfile.comAddress ??
+      "";
+
+    const savedApuComPort =
+      assetData.apu_com_port ??
+      assetData.apuComPort ??
+      assetData.apu_com_address ??
+      assetData.apuComAddress ??
+      apuProfile.com_port ??
+      apuProfile.comPort ??
+      "";
+
+    const savedApuIpAddress =
+      assetData.apu_ip_address ??
+      assetData.apuIpAddress ??
+      apuProfile.ip_address ??
+      apuProfile.ipAddress ??
+      "";
+
+    const savedApuPort =
+      assetData.apu_port ??
+      assetData.apuPort ??
+      apuProfile.port ??
+      "";
+
+    const normalizedMode =
+      normalizeApuConnectionMode(rawApuMode);
+
+    // Infer mode only when the saved mode is unavailable.
+    const resolvedApuMode =
+      normalizedMode ||
+      (
+        String(savedApuIpAddress).trim() ||
+          String(savedApuPort).trim()
+          ? "TCP"
+          : String(savedApuBaudRate).trim() ||
+            String(savedApuComAddress).trim() ||
+            String(savedApuComPort).trim()
+            ? "SERIAL"
+            : ""
       );
-      setEditingApuIpAddress((asset as any).ip_address ?? "");
-      setEditingApuPort((asset as any).port ? String((asset as any).port) : "");
-      setEditingApuStatus(asset.status ?? "ACTIVE");
-    }
+
+    // Read Connection Type separately: SINGLE / DUAL.
+    const rawApuConnectionType = String(
+      assetData.apu_connection_type ??
+      assetData.apuConnectionType ??
+      apuProfile.connection_type ??
+      apuProfile.connectionType ??
+      "SINGLE"
+    )
+      .trim()
+      .toUpperCase();
+
+    const resolvedApuConnectionType =
+      rawApuConnectionType === "DUAL" ? "DUAL" : "SINGLE";
+
+    // APU status.
+    const rawApuStatus = String(
+      assetData.apu_status ??
+      assetData.apuStatus ??
+      apuProfile.status ??
+      asset.status ??
+      "ACTIVE"
+    )
+      .trim()
+      .toUpperCase();
+
+    const normalizedApuStatus =
+      rawApuStatus === "INACTIVE" ? "INACTIVE" : "ACTIVE";
+
+    // ---------------------------------------------
+    // APU ADD FORM STATE
+    // ---------------------------------------------
+    setApuConnectionMode(resolvedApuMode);
+    setApuBaudRate(String(savedApuBaudRate ?? ""));
+    setApuComAddress(String(savedApuComAddress ?? ""));
+    setApuIpAddress(String(savedApuIpAddress ?? ""));
+    setApuPort(String(savedApuPort ?? ""));
+    setApuStatus(normalizedApuStatus);
+
+    // ---------------------------------------------
+    // APU EDIT FORM STATE
+    // ---------------------------------------------
+    setEditingApuConnectionType(resolvedApuConnectionType);
+    setEditingApuConnectionMode(resolvedApuMode);
+    setEditingApuBaudRate(String(savedApuBaudRate ?? ""));
+    setEditingApuComAddress(String(savedApuComAddress ?? ""));
+    setEditingApuIpAddress(String(savedApuIpAddress ?? ""));
+    setEditingApuPort(String(savedApuPort ?? ""));
+    setEditingApuStatus(normalizedApuStatus);
+
+    // ---------------------------------------------
+    // INITIAL VALUES SUPPLIED TO EDIT ASSET
+    // ---------------------------------------------
+    setApuInitialData({
+      apuConnectionType: resolvedApuConnectionType,
+      apuConnectionMode: resolvedApuMode,
+      apuBaudRate: String(savedApuBaudRate ?? ""),
+      apuComAddress: String(savedApuComAddress ?? ""),
+      apuComPort: String(savedApuComPort ?? ""),
+      apuIpAddress: String(savedApuIpAddress ?? ""),
+      apuPort: String(savedApuPort ?? ""),
+      apuStatus: normalizedApuStatus,
+    });
+
+    // Store selected asset.
+    setAssetBeingEdited(asset);
+
+    // ---------------------------------------------
+    // LOAD EXISTING PROFILES
+    // ---------------------------------------------
+    const directionFinderProfile =
+      directionFinderProfileByAssetId[asset.id];
 
     const jammerProfile = jammerProfileByAssetId[asset.id];
-
     const vehicleProfile = vehicleProfileByAssetId[asset.id];
-
-    const electricFenceProfile = electricFenceProfileByAssetId[asset.id];
-
+    const electricFenceProfile =
+      electricFenceProfileByAssetId[asset.id];
     const sandBoxProfile = sandBoxProfileByAssetId[asset.id];
     const lightProfile = lightProfileByAssetId[asset.id];
 
+    // ---------------------------------------------
+    // SIGNAL ANALYZER
+    // ---------------------------------------------
+    if (String(asset.type ?? "").toUpperCase() === "SIGNAL_ANALYZER") {
+      setSignalSource(assetData.signal_source ?? "");
+      setFrequency(assetData.frequency ?? 0);
+      setIpAddress(assetData.ip_address ?? "");
+      setPort(
+        assetData.port != null
+          ? String(assetData.port)
+          : ""
+      );
+      setSignalAnalyzerStatus(asset.status ?? "ACTIVE");
+      setOperatorId(
+        assetData.operator_id != null
+          ? String(assetData.operator_id)
+          : ""
+      );
+    }
 
-
+    // ---------------------------------------------
+    // COMMON ASSET FIELDS
+    // ---------------------------------------------
     setEditingAssetId(asset.id);
     setEditingName(asset.name);
-    setEditingIcon((asset as any).icon ?? "");
-    setEditingColor((asset as any).color ?? "");
     setEditingLatitude(String(asset.latitude ?? ""));
     setEditingLongitude(String(asset.longitude ?? ""));
     setEditingC2Status(asset.status ?? "ACTIVE");
-    setEditingHeightM(String((asset as any).height_m ?? ""));
+    setEditingHeightM(String(assetData.height_m ?? ""));
     setEditingRangeM(
       asset.circle_range_km !== null && asset.circle_range_km !== undefined
         ? String(asset.circle_range_km)
-        : metersToKmInput((asset as any).range_m)
+        : metersToKmInput(assetData.range_m)
     );
-    setEditingBearingDeg(String((asset as any).bearing_deg ?? ""));
-    setEditingFovDeg(String((asset as any).fov_deg ?? ""));
+    setEditingBearingDeg(String(assetData.bearing_deg ?? ""));
+    setEditingFovDeg(String(assetData.fov_deg ?? ""));
     setEditingRadarIpAddress(String((asset as any).ip_address ?? ""));
     setEditingRadarTcpPort(String((asset as any).tcp_port ?? ""));
 
-    setEditingDfManufacturer(directionFinderProfile?.manufacturer ?? "");
-    setEditingdfNetworkNodeId(directionFinderProfile?.network_node_id ?? "");
-    setEditingdfIpv4(directionFinderProfile?.primary_ipv4 ?? "");
-    setEditingdfPort(String(directionFinderProfile?.port ?? ""));
-    setEditingDfModelNumber(directionFinderProfile?.model_number ?? "");
-    setEditingDfSerialNumber(directionFinderProfile?.serial_number ?? "");
-    setEditingDfPlatformClass(directionFinderProfile?.platform_class ?? "");
-    setEditingDfMobilityClass(directionFinderProfile?.mobility_class ?? "");
-    setEditingDfMissionDomain(directionFinderProfile?.mission_domain ?? "");
+    // ---------------------------------------------
+    // DIRECTION FINDER
+    // ---------------------------------------------
+    setEditingDfManufacturer(
+      directionFinderProfile?.manufacturer ?? ""
+    );
+    setEditingdfNetworkNodeId(
+      directionFinderProfile?.network_node_id ?? ""
+    );
+    setEditingdfIpv4(
+      directionFinderProfile?.primary_ipv4 ?? ""
+    );
+    setEditingdfPort(
+      directionFinderProfile?.port != null
+        ? String(directionFinderProfile.port)
+        : ""
+    );
+    setEditingDfModelNumber(
+      directionFinderProfile?.model_number ?? ""
+    );
+    setEditingDfSerialNumber(
+      directionFinderProfile?.serial_number ?? ""
+    );
+    setEditingDfPlatformClass(
+      directionFinderProfile?.platform_class ?? ""
+    );
+    setEditingDfMobilityClass(
+      directionFinderProfile?.mobility_class ?? ""
+    );
+    setEditingDfMissionDomain(
+      directionFinderProfile?.mission_domain ?? ""
+    );
     setEditingDfAntennaArrayType(
-      directionFinderProfile?.antenna_array_type ?? "",
+      directionFinderProfile?.antenna_array_type ?? ""
     );
 
     setEditingDfRfMinMhz(
-      directionFinderProfile?.rf_min_mhz !== undefined &&
-        directionFinderProfile?.rf_min_mhz !== null
+      directionFinderProfile?.rf_min_mhz != null
         ? String(directionFinderProfile.rf_min_mhz)
-        : "",
+        : ""
     );
     setEditingDfRfMaxMhz(
-      directionFinderProfile?.rf_max_mhz !== undefined &&
-        directionFinderProfile?.rf_max_mhz !== null
+      directionFinderProfile?.rf_max_mhz != null
         ? String(directionFinderProfile.rf_max_mhz)
-        : "",
+        : ""
     );
     setEditingDfSecurityClassification(
-      directionFinderProfile?.security_classification ?? "",
+      directionFinderProfile?.security_classification ?? ""
     );
 
-    setEditingJammerManufacturer(jammerProfile?.manufacturer ?? "");
-    setEditingJammerModelNumber(jammerProfile?.model_number ?? "");
-    setEditingJammerSerialNumber(jammerProfile?.serial_number ?? "");
-    setEditingJammerSubtype(jammerProfile?.jammer_subtype ?? "");
-    setEditingJammerMissionDomain(jammerProfile?.mission_domain ?? "");
-    setEditingJammerPlatformType(jammerProfile?.platform_type ?? "");
-    setEditingJammerIpAddress(jammerProfile?.ip_address ?? "");
+    // ---------------------------------------------
+    // JAMMER
+    // ---------------------------------------------
+    setEditingJammerManufacturer(
+      jammerProfile?.manufacturer ?? ""
+    );
+    setEditingJammerModelNumber(
+      jammerProfile?.model_number ?? ""
+    );
+    setEditingJammerSerialNumber(
+      jammerProfile?.serial_number ?? ""
+    );
+    setEditingJammerSubtype(
+      jammerProfile?.jammer_subtype ?? ""
+    );
+    setEditingJammerMissionDomain(
+      jammerProfile?.mission_domain ?? ""
+    );
+    setEditingJammerPlatformType(
+      jammerProfile?.platform_type ?? ""
+    );
+    setEditingJammerIpAddress(
+      jammerProfile?.ip_address ?? ""
+    );
     setEditingJammerPort(
-      jammerProfile?.port !== undefined && jammerProfile?.port !== null
+      jammerProfile?.port != null
         ? String(jammerProfile.port)
-        : "",
+        : ""
     );
     setEditingJammerRfMinMhz(
-      jammerProfile?.rf_coverage_min_mhz !== undefined &&
-        jammerProfile?.rf_coverage_min_mhz !== null
+      jammerProfile?.rf_coverage_min_mhz != null
         ? String(jammerProfile.rf_coverage_min_mhz)
-        : "",
+        : ""
     );
     setEditingJammerRfMaxMhz(
-      jammerProfile?.rf_coverage_max_mhz !== undefined &&
-        jammerProfile?.rf_coverage_max_mhz !== null
+      jammerProfile?.rf_coverage_max_mhz != null
         ? String(jammerProfile.rf_coverage_max_mhz)
-        : "",
+        : ""
     );
     setEditingJammerSecurityClassification(
-      jammerProfile?.security_classification ?? "",
+      jammerProfile?.security_classification ?? ""
     );
 
-    setEditingElectricFenceIpAddress(electricFenceProfile?.ip_address ?? "");
+    // ---------------------------------------------
+    // ELECTRIC FENCE
+    // ---------------------------------------------
+    setEditingElectricFenceIpAddress(
+      electricFenceProfile?.ip_address ?? ""
+    );
     setEditingElectricFencePort(
-      electricFenceProfile?.port !== undefined &&
-        electricFenceProfile?.port !== null
+      electricFenceProfile?.port != null
         ? String(electricFenceProfile.port)
-        : "",
+        : ""
     );
-    // setEditingElectricFenceFirmware(
-    //   electricFenceProfile?.firmware_version ?? "new",
-    // );
     setEditingElectricFenceFirmware(
-      electricFenceProfile?.firmware_version ?? "",
+      electricFenceProfile?.firmware_version ?? ""
     );
 
-    setEditVehicleNumber(vehicleProfile?.vehicle_number ?? "");
-    setEditVehicleSubType(vehicleProfile?.vehicle_sub_type ?? asset.type ?? "VEHICLE_PATROL");
-    setEditVehicleManufacturer(vehicleProfile?.manufacturer ?? "");
+    // ---------------------------------------------
+    // VEHICLE
+    // ---------------------------------------------
+    setEditVehicleNumber(
+      vehicleProfile?.vehicle_number ?? ""
+    );
+    setEditVehicleSubType(
+      vehicleProfile?.vehicle_sub_type ??
+      asset.type ??
+      "VEHICLE_PATROL"
+    );
+    setEditVehicleManufacturer(
+      vehicleProfile?.manufacturer ?? ""
+    );
     setEditVehicleModel(vehicleProfile?.model ?? "");
     setEditVehicleFuelType(vehicleProfile?.fuel_type ?? "");
     setEditVehicleCrew(
-      vehicleProfile?.crew_capacity !== undefined && vehicleProfile?.crew_capacity !== null
+      vehicleProfile?.crew_capacity != null
         ? String(vehicleProfile.crew_capacity)
-        : "",
+        : ""
     );
     setEditVehicleMaxSpeed(
-      vehicleProfile?.max_speed !== undefined && vehicleProfile?.max_speed !== null
+      vehicleProfile?.max_speed != null
         ? String(vehicleProfile.max_speed)
-        : "",
+        : ""
     );
-    setEditVehicleImei(vehicleProfile?.imei_number ?? "");
-    setEditVehicleSim(vehicleProfile?.sim_number ?? "");
+    setEditVehicleImei(
+      vehicleProfile?.imei_number ?? ""
+    );
+    setEditVehicleSim(
+      vehicleProfile?.sim_number ?? ""
+    );
 
-    // setEditingSandBoxIpAddress(sandBoxProfile?.ip_address ?? "");
-    // setEditingSandBoxPort(
-    //   sandBoxProfile?.port !== undefined && sandBoxProfile?.port !== null
-    //     ? String(sandBoxProfile.port)
-    //     : "",
-    // );
-    setEditingSandBoxSiteId(sandBoxProfile?.site_id ?? "");
-    setEditingSandBoxGatewayId(sandBoxProfile?.gateway_id ?? "");
-
+    // ---------------------------------------------
+    // SAND BOX
+    // ---------------------------------------------
+    setEditingSandBoxSiteId(
+      sandBoxProfile?.site_id ?? ""
+    );
+    setEditingSandBoxGatewayId(
+      sandBoxProfile?.gateway_id ?? ""
+    );
     setEditingSandBoxChannelCount(
-      sandBoxProfile?.channel_count !== undefined && sandBoxProfile?.channel_count !== null
+      sandBoxProfile?.channel_count != null
         ? String(sandBoxProfile.channel_count)
-        : "",
+        : ""
     );
-    // setEditingLightSandboxId(lightProfile?.sandbox_asset_id ?? "");
+
+    // ---------------------------------------------
+    // LIGHT
+    // ---------------------------------------------
     setEditingLightId(lightProfile?.light_id ?? "");
-    setEditingLightSandboxId(lightProfile?.sandbox_asset_id ?? "");
+    setEditingLightSandboxId(
+      lightProfile?.sandbox_asset_id ?? ""
+    );
+    setEditingLightSandboxName(
+      lightProfile?.sandbox_name ?? ""
+    );
 
-    setEditingLightSandboxName(lightProfile?.sandbox_name ?? "");
-
-    if (asset.type === "PIDS_NODE") {
-      setEditingPidsIpAddress(asset.ip_address ?? "");
-      setEditingPidsPort(asset.port ? String(asset.port) : "");
-      setEditingPidsUnitId(asset.port ? String(asset.port - 849) : "");
+    // ---------------------------------------------
+    // PIDS NODE
+    // ---------------------------------------------
+    if (String(asset.type ?? "").toUpperCase() === "PIDS_NODE") {
+      setEditingPidsIpAddress(
+        assetData.ip_address ?? ""
+      );
+      setEditingPidsPort(
+        assetData.port != null
+          ? String(assetData.port)
+          : ""
+      );
+      setEditingPidsUnitId(
+        assetData.port != null
+          ? String(assetData.port - 849)
+          : ""
+      );
       setEditingPidsExcelFile(null);
     }
 
+    // ---------------------------------------------
+    // RESET ERRORS AND MESSAGES
+    // ---------------------------------------------
     setError(null);
     setSuccess(null);
     setEditError(null);
     setEditFieldErrors({});
   };
+
+
+
+
 
   const cancelEdit = () => {
     setEditingAssetId(null);
@@ -2291,6 +2697,7 @@ export default function AssetsManagementPage() {
         editingRangeM,
       };
 
+
       const assetSpecificPayload = {
         editingIcon,
         editingColor,
@@ -2365,14 +2772,6 @@ export default function AssetsManagementPage() {
         // Light fields
         editingLightId,
         editingLightSandboxId,
-        // APU fields
-        apuConnectionMode: editingApuConnectionMode,
-        apuComPort: editingApuComPort,
-        apuBaudRate: editingApuBaudRate,
-        apuComAddress: editingApuComAddress,
-        apuIpAddress: editingApuIpAddress,
-        apuPort: editingApuPort,
-        apuStatus: editingApuStatus,
       };
 
       await executeUpdateAsset(assetId, assetType, commonFields, assetSpecificPayload);
@@ -2846,6 +3245,14 @@ export default function AssetsManagementPage() {
     return Object.keys(errors).length === 0;
   };
 
+  useEffect(() => {
+    cancelEdit();
+  }, [assetType]);
+
+  if (!assetType) {
+    return <AppLayout><div role="status" style={{ padding: 24 }}>No asset categories are included in your installation license.</div></AppLayout>;
+  }
+
   return (
     <>
       <style>{`
@@ -3218,6 +3625,7 @@ export default function AssetsManagementPage() {
                 }}
               >
                 <select
+                  aria-label="Asset category"
                   value={assetType}
                   onChange={(e) => {
                     setAssetType(e.target.value as AssetTypeOption);
@@ -3235,7 +3643,7 @@ export default function AssetsManagementPage() {
                     boxSizing: "border-box",
                   }}
                 >
-                  {ASSET_TYPE_OPTIONS.map((typeOption) => (
+                  {allowedAssetTypes.map((typeOption) => (
                     <option key={typeOption.value} value={typeOption.value}>
                       {typeOption.label}
                     </option>
@@ -3249,6 +3657,15 @@ export default function AssetsManagementPage() {
                 <div style={{ color: theme.colors.success }}>{success}</div>
               )}
 
+              {['VMS', 'CAMERA', 'ACCESS_CONTROL'].includes(assetType) && (
+                <div className="admin-panel admin-table-scroll">
+                  <h2 className="admin-panel-heading">Registered {ASSET_TYPE_OPTIONS.find(option => option.value === assetType)?.label} assets</h2>
+                  <table><thead><tr><th>Name</th><th>Icon</th><th>Color</th></tr></thead>
+                    {/* <tbody>{filteredAssets.map(asset=><tr key={asset.id}><td>{asset.name}</td><AssetAppearanceCells asset={asset}/></tr>)} */}
+                    {/* {!filteredAssets.length && <tr><td colSpan={3}>No registered assets of this type.</td></tr>}</tbody> */}
+                  </table>
+                </div>
+              )}
               {assetType === "VMS" ? (
                 <VMSConfigurationsSection />
               ) : assetType === "CAMERA" ? (
@@ -3377,6 +3794,10 @@ export default function AssetsManagementPage() {
                                     clearFieldError={clearFieldError}
                                     name={name}
                                     setName={setName}
+                                    icon={icon}
+                                    setIcon={setIcon}
+                                    color={color}
+                                    setColor={setColor}
                                     latitude={latitude}
                                     setLatitude={setLatitude}
                                     longitude={longitude}
@@ -3465,10 +3886,6 @@ export default function AssetsManagementPage() {
                                     setBearingDeg={setBearingDeg}
                                     fovDeg={fovDeg}
                                     setFovDeg={setFovDeg}
-                                    radarIpAddress={radarIpAddress}
-                                    setRadarIpAddress={setRadarIpAddress}
-                                    radarTcpPort={radarTcpPort}
-                                    setRadarTcpPort={setRadarTcpPort}
                                     vehicleNumber={vehicleNumber}
                                     setVehicleNumber={setVehicleNumber}
                                     vehicleSubType={vehicleSubType}
@@ -3505,6 +3922,28 @@ export default function AssetsManagementPage() {
 
                                     setLightSandboxId={setLightSandboxId}
                                     sandBoxOptions={sandBoxOptions}
+                                    // APU Configuration fields
+                                    apuConnectionMode={apuConnectionMode}
+                                    setApuConnectionMode={setApuConnectionMode}
+                                    apuBaudRate={apuBaudRate}
+                                    setApuBaudRate={setApuBaudRate}
+                                    apuComAddress={apuComAddress}
+                                    setApuComAddress={setApuComAddress}
+                                    apuIpAddress={apuIpAddress}
+                                    setApuIpAddress={setApuIpAddress}
+                                    apuPort={apuPort}
+                                    setApuPort={setApuPort}
+                                    apuComPort={apuComPort}
+                                    setApuComPort={setApuComPort}
+                                    apuElComPort={apuElComPort}
+                                    setApuElComPort={setApuElComPort}
+                                    apuElPort={apuElPort}
+                                    setApuElPort={setApuElPort}
+                                    apuStatus={apuStatus}
+                                    setApuStatus={setApuStatus}
+                                    apuConnectionType={apuConnectionType}
+                                    setApuConnectionType={setApuConnectionType}
+
                                     onCreate={handleCreateAsset}
                                   />
 
@@ -3702,209 +4141,283 @@ export default function AssetsManagementPage() {
                           )}
                         </div>
                       )}
-                    </div>
 
-
-
-                    {/* ================= ASSET LIST ================= */}
-                    <div className="asset-management-table-card">
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 10,
-                          padding: "11px 14px",
-                          borderBottom: `1px solid ${theme.colors.border}`,
-                        }}
-                      >
-                        <div>
-                          <div
-                            style={{
-                              fontSize: 14,
-                              fontWeight: 800,
-                              color: theme.colors.textPrimary,
-                            }}
-                          >
-                            Asset List
-                          </div>
-                          <div
-                            style={{
-                              marginTop: 2,
-                              fontSize: 11,
-                              color: theme.colors.textSecondary,
-                            }}
-                          >
-                            {filteredAssets.length} {filteredAssets.length === 1 ? "asset" : "assets"} configured
+                      {/* ================= ASSET LIST ================= */}
+                      <div className="asset-management-table-card">
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 10,
+                            padding: "11px 14px",
+                            borderBottom: `1px solid ${theme.colors.border}`,
+                          }}
+                        >
+                          <div>
+                            <div
+                              style={{
+                                fontSize: 14,
+                                fontWeight: 800,
+                                color: theme.colors.textPrimary,
+                              }}
+                            >
+                              Asset List
+                            </div>
+                            <div
+                              style={{
+                                marginTop: 2,
+                                fontSize: 11,
+                                color: theme.colors.textSecondary,
+                              }}
+                            >
+                              {filteredAssets.length} {filteredAssets.length === 1 ? "asset" : "assets"} configured
+                            </div>
                           </div>
                         </div>
+                        <AssetTable
+                          filteredAssets={filteredAssets}
+                          assetType={assetType}
+                          loading={loading}
+                          deletingAssetId={deletingAssetId}
+                          selectedFenceAssetId={selectedFenceAssetId}
+                          selectedPidsAssetId={selectedPidsAssetId}
+                          directionFinderProfileByAssetId={directionFinderProfileByAssetId}
+                          jammerProfileByAssetId={jammerProfileByAssetId}
+                          vehicleProfileByAssetId={vehicleProfileByAssetId}
+                          electricFenceProfileByAssetId={electricFenceProfileByAssetId}
+                          sandBoxProfileByAssetId={sandBoxProfileByAssetId}
+                          lightProfileByAssetId={lightProfileByAssetId}
+                          onStartEdit={startEdit}
+                          onDeleteAsset={handleDeleteAsset}
+                          onSelectFenceAsset={(id) => setSelectedFenceAssetId(id)}
+                          onSelectPidsAsset={(id) => setSelectedPidsAssetId(id)}
+                          onFlyToLocation={handleFlyToLocation}
+                        />
                       </div>
-                      <AssetTable
-                        filteredAssets={filteredAssets}
-                        assetType={assetType}
-                        loading={loading}
-                        deletingAssetId={deletingAssetId}
-                        selectedFenceAssetId={selectedFenceAssetId}
-                        selectedPidsAssetId={selectedPidsAssetId}
-                        directionFinderProfileByAssetId={directionFinderProfileByAssetId}
-                        jammerProfileByAssetId={jammerProfileByAssetId}
-                        vehicleProfileByAssetId={vehicleProfileByAssetId}
-                        electricFenceProfileByAssetId={electricFenceProfileByAssetId}
-                        sandBoxProfileByAssetId={sandBoxProfileByAssetId}
-                        lightProfileByAssetId={lightProfileByAssetId}
-                        onStartEdit={startEdit}
-                        onDeleteAsset={handleDeleteAsset}
-                        onSelectFenceAsset={(id) => setSelectedFenceAssetId(id)}
-                        onSelectPidsAsset={(id) => setSelectedPidsAssetId(id)}
-                        onFlyToLocation={handleFlyToLocation}
-                      />
+
+                      {/* ================= EDIT FORM ================= */}
+
+                      {editingAssetId && (
+                        <EditAsset
+                          assetType={assetType}
+                          editingAssetId={editingAssetId}
+                          savingAssetId={savingAssetId}
+                          editFieldErrors={editFieldErrors}
+                          clearEditFieldError={clearEditFieldError}
+                          editError={editError}
+                          editingName={editingName}
+                          setEditingName={setEditingName}
+                          editingIcon={editingIcon}
+                          setEditingIcon={setEditingIcon}
+                          editingColor={editingColor}
+                          setEditingColor={setEditingColor}
+                          editingLatitude={editingLatitude}
+                          setEditingLatitude={setEditingLatitude}
+                          editingLongitude={editingLongitude}
+                          setEditingLongitude={setEditingLongitude}
+                          editingRangeM={editingRangeM}
+                          setEditingRangeM={setEditingRangeM}
+                          editingDfManufacturer={editingDfManufacturer}
+                          setEditingDfManufacturer={setEditingDfManufacturer}
+                          editingdfNetworkNodeId={editingdfNetworkNodeId}
+                          setEditingdfNetworkNodeId={setEditingdfNetworkNodeId}
+                          editingdfIpv4={editingdfIpv4}
+                          setEditingdfIpv4={setEditingdfIpv4}
+                          editdfPort={editdfPort}
+                          setEditingdfPort={setEditingdfPort}
+                          editingDfModelNumber={editingDfModelNumber}
+                          setEditingDfModelNumber={setEditingDfModelNumber}
+                          editingDfSerialNumber={editingDfSerialNumber}
+                          setEditingDfSerialNumber={setEditingDfSerialNumber}
+                          editingDfPlatformClass={editingDfPlatformClass}
+                          setEditingDfPlatformClass={setEditingDfPlatformClass}
+                          editingDfMobilityClass={editingDfMobilityClass}
+                          setEditingDfMobilityClass={setEditingDfMobilityClass}
+                          editingDfMissionDomain={editingDfMissionDomain}
+                          setEditingDfMissionDomain={setEditingDfMissionDomain}
+                          editingDfAntennaArrayType={editingDfAntennaArrayType}
+                          setEditingDfAntennaArrayType={setEditingDfAntennaArrayType}
+                          editingDfRfMinMhz={editingDfRfMinMhz}
+                          setEditingDfRfMinMhz={setEditingDfRfMinMhz}
+                          editingDfRfMaxMhz={editingDfRfMaxMhz}
+                          setEditingDfRfMaxMhz={setEditingDfRfMaxMhz}
+                          editingDfSecurityClassification={editingDfSecurityClassification}
+                          setEditingDfSecurityClassification={setEditingDfSecurityClassification}
+                          editingJammerManufacturer={editingJammerManufacturer}
+                          setEditingJammerManufacturer={setEditingJammerManufacturer}
+                          editingJammerModelNumber={editingJammerModelNumber}
+                          setEditingJammerModelNumber={setEditingJammerModelNumber}
+                          editingJammerSerialNumber={editingJammerSerialNumber}
+                          setEditingJammerSerialNumber={setEditingJammerSerialNumber}
+                          editingJammerSubtype={editingJammerSubtype}
+                          setEditingJammerSubtype={setEditingJammerSubtype}
+                          editingJammerMissionDomain={editingJammerMissionDomain}
+                          setEditingJammerMissionDomain={setEditingJammerMissionDomain}
+                          editingJammerPlatformType={editingJammerPlatformType}
+                          setEditingJammerPlatformType={setEditingJammerPlatformType}
+                          editingJammerIpAddress={editingJammerIpAddress}
+                          setEditingJammerIpAddress={setEditingJammerIpAddress}
+                          editingJammerPort={editingJammerPort}
+                          setEditingJammerPort={setEditingJammerPort}
+                          editingJammerRfMinMhz={editingJammerRfMinMhz}
+                          setEditingJammerRfMinMhz={setEditingJammerRfMinMhz}
+                          editingJammerRfMaxMhz={editingJammerRfMaxMhz}
+                          setEditingJammerRfMaxMhz={setEditingJammerRfMaxMhz}
+                          editingJammerSecurityClassification={editingJammerSecurityClassification}
+                          setEditingJammerSecurityClassification={setEditingJammerSecurityClassification}
+                          editingElectricFenceIpAddress={editingElectricFenceIpAddress}
+                          setEditingElectricFenceIpAddress={setEditingElectricFenceIpAddress}
+                          editingElectricFencePort={editingElectricFencePort}
+                          setEditingElectricFencePort={setEditingElectricFencePort}
+                          editingElectricFenceFirmware={editingElectricFenceFirmware}
+                          setEditingElectricFenceFirmware={setEditingElectricFenceFirmware}
+                          signalSource={signalSource}
+                          setSignalSource={setSignalSource}
+                          frequency={frequency}
+                          setFrequency={setFrequency}
+                          ipAddress={ipAddress}
+                          setIpAddress={setIpAddress}
+                          port={port}
+                          setPort={setPort}
+                          signalAnalyzerStatus={signalAnalyzerStatus}
+                          setSignalAnalyzerStatus={setSignalAnalyzerStatus}
+                          operatorId={operatorId}
+                          setOperatorId={setOperatorId}
+                          editingPidsIpAddress={editingPidsIpAddress}
+                          setEditingPidsIpAddress={setEditingPidsIpAddress}
+                          editingPidsPort={editingPidsPort}
+                          setEditingPidsPort={setEditingPidsPort}
+                          editingPidsUnitId={editingPidsUnitId}
+                          setEditingPidsUnitId={setEditingPidsUnitId}
+                          editingPidsExcelFile={editingPidsExcelFile}
+                          setEditingPidsExcelFile={setEditingPidsExcelFile}
+                          editingC2Status={editingC2Status}
+                          setEditingC2Status={setEditingC2Status}
+                          editingHeightM={editingHeightM}
+                          setEditingHeightM={setEditingHeightM}
+                          editingBearingDeg={editingBearingDeg}
+                          setEditingBearingDeg={setEditingBearingDeg}
+                          editingFovDeg={editingFovDeg}
+                          setEditingFovDeg={setEditingFovDeg}
+                          editVehicleNumber={editVehicleNumber}
+                          setEditVehicleNumber={setEditVehicleNumber}
+                          editVehicleSubType={editVehicleSubType}
+                          setEditVehicleSubType={setEditVehicleSubType}
+                          editVehicleManufacturer={editVehicleManufacturer}
+                          setEditVehicleManufacturer={setEditVehicleManufacturer}
+                          editVehicleModel={editVehicleModel}
+                          setEditVehicleModel={setEditVehicleModel}
+                          editVehicleFuelType={editVehicleFuelType}
+                          setEditVehicleFuelType={setEditVehicleFuelType}
+                          editVehicleCrew={editVehicleCrew}
+                          setEditVehicleCrew={setEditVehicleCrew}
+                          editVehicleMaxSpeed={editVehicleMaxSpeed}
+                          setEditVehicleMaxSpeed={setEditVehicleMaxSpeed}
+                          editVehicleImei={editVehicleImei}
+                          setEditVehicleImei={setEditVehicleImei}
+                          editVehicleSim={editVehicleSim}
+                          setEditVehicleSim={setEditVehicleSim}
+                          // editingSandBoxIpAddress={editingSandBoxIpAddress}
+                          // setEditingSandBoxIpAddress={setEditingSandBoxIpAddress}
+                          // editingSandBoxPort={editingSandBoxPort}
+                          // setEditingSandBoxPort={setEditingSandBoxPort}
+                          editingSandBoxSiteId={editingSandBoxSiteId}
+                          setEditingSandBoxSiteId={setEditingSandBoxSiteId}
+                          editingSandBoxGatewayId={editingSandBoxGatewayId}
+                          setEditingSandBoxGatewayId={setEditingSandBoxGatewayId}
+
+                          editingSandBoxChannelCount={editingSandBoxChannelCount}
+                          setEditingSandBoxChannelCount={setEditingSandBoxChannelCount}
+                          // editingLightSandboxId={editingLightSandboxId}
+                          editingLightId={editingLightId}
+                          setEditingLightId={setEditingLightId}
+                          editingLightSandboxId={editingLightSandboxId}
+
+                          setEditingLightSandboxId={setEditingLightSandboxId}
+                          sandBoxOptions={sandBoxOptions}
+
+
+
+                          apuInitialData={{
+                            apuConnectionMode: (() => {
+                              const rawMode = String(
+                                assetBeingEdited?.apuConnectionMode ??
+                                assetBeingEdited?.apu_connection_mode ??
+                                assetBeingEdited?.connectionMode ??
+                                assetBeingEdited?.connection_mode ??
+                                assetBeingEdited?.connectionType ??
+                                assetBeingEdited?.connection_type ??
+                                apuInitialData.apuConnectionMode ??
+                                ""
+                              )
+                                .trim()
+                                .toUpperCase()
+                                .replace(/[_-]+/g, " ")
+                                .replace(/\s+/g, " ");
+
+                              if (
+                                ["COM", "COM PORT", "SERIAL", "SERIAL PORT"].includes(rawMode)
+                              ) {
+                                return "SERIAL";
+                              }
+
+                              if (
+                                ["IP", "IP ADDRESS", "TCP", "TCP/IP", "NETWORK", "ETHERNET"].includes(
+                                  rawMode
+                                )
+                              ) {
+                                return "TCP";
+                              }
+
+                              return "";
+                            })(),
+
+                            apuBaudRate:
+                              assetBeingEdited?.apuBaudRate ??
+                              assetBeingEdited?.apu_baud_rate ??
+                              apuInitialData.apuBaudRate ??
+                              "",
+
+                            apuComAddress:
+                              assetBeingEdited?.apuComAddress ??
+                              assetBeingEdited?.apu_com_address ??
+                              apuInitialData.apuComAddress ??
+                              "",
+
+                            apuIpAddress: String(
+                              assetBeingEdited?.apuIpAddress ??
+                              assetBeingEdited?.apu_ip_address ??
+                              assetBeingEdited?.ip_address ??
+                              apuInitialData.apuIpAddress ??
+                              ""
+                            ),
+
+                            apuPort:
+                              assetBeingEdited?.apuPort ??
+                              assetBeingEdited?.apu_port ??
+                              assetBeingEdited?.port ??
+                              apuInitialData.apuPort ??
+                              "",
+
+                            apuStatus: String(
+                              assetBeingEdited?.apuStatus ??
+                              assetBeingEdited?.apu_status ??
+                              assetBeingEdited?.status ??
+                              apuInitialData.apuStatus ??
+                              "ACTIVE"
+                            ).toUpperCase() === "INACTIVE"
+                              ? "INACTIVE"
+                              : "ACTIVE",
+                          }}
+
+
+
+                          onSave={handleSaveAsset}
+                          onCancel={cancelEdit}
+                        />
+                      )}
                     </div>
-
-                    {/* ================= EDIT FORM ================= */}
-
-                    {editingAssetId && (
-                      <EditAsset
-                        assetType={assetType}
-                        editingAssetId={editingAssetId}
-                        savingAssetId={savingAssetId}
-                        editFieldErrors={editFieldErrors}
-                        clearEditFieldError={clearEditFieldError}
-                        editError={editError}
-                        editingName={editingName}
-                        setEditingName={setEditingName}
-                        editingLatitude={editingLatitude}
-                        setEditingLatitude={setEditingLatitude}
-                        editingLongitude={editingLongitude}
-                        setEditingLongitude={setEditingLongitude}
-                        editingRangeM={editingRangeM}
-                        setEditingRangeM={setEditingRangeM}
-                        editingDfManufacturer={editingDfManufacturer}
-                        setEditingDfManufacturer={setEditingDfManufacturer}
-                        editingdfNetworkNodeId={editingdfNetworkNodeId}
-                        setEditingdfNetworkNodeId={setEditingdfNetworkNodeId}
-                        editingdfIpv4={editingdfIpv4}
-                        setEditingdfIpv4={setEditingdfIpv4}
-                        editdfPort={editdfPort}
-                        setEditingdfPort={setEditingdfPort}
-                        editingDfModelNumber={editingDfModelNumber}
-                        setEditingDfModelNumber={setEditingDfModelNumber}
-                        editingDfSerialNumber={editingDfSerialNumber}
-                        setEditingDfSerialNumber={setEditingDfSerialNumber}
-                        editingDfPlatformClass={editingDfPlatformClass}
-                        setEditingDfPlatformClass={setEditingDfPlatformClass}
-                        editingDfMobilityClass={editingDfMobilityClass}
-                        setEditingDfMobilityClass={setEditingDfMobilityClass}
-                        editingDfMissionDomain={editingDfMissionDomain}
-                        setEditingDfMissionDomain={setEditingDfMissionDomain}
-                        editingDfAntennaArrayType={editingDfAntennaArrayType}
-                        setEditingDfAntennaArrayType={setEditingDfAntennaArrayType}
-                        editingDfRfMinMhz={editingDfRfMinMhz}
-                        setEditingDfRfMinMhz={setEditingDfRfMinMhz}
-                        editingDfRfMaxMhz={editingDfRfMaxMhz}
-                        setEditingDfRfMaxMhz={setEditingDfRfMaxMhz}
-                        editingDfSecurityClassification={editingDfSecurityClassification}
-                        setEditingDfSecurityClassification={setEditingDfSecurityClassification}
-                        editingJammerManufacturer={editingJammerManufacturer}
-                        setEditingJammerManufacturer={setEditingJammerManufacturer}
-                        editingJammerModelNumber={editingJammerModelNumber}
-                        setEditingJammerModelNumber={setEditingJammerModelNumber}
-                        editingJammerSerialNumber={editingJammerSerialNumber}
-                        setEditingJammerSerialNumber={setEditingJammerSerialNumber}
-                        editingJammerSubtype={editingJammerSubtype}
-                        setEditingJammerSubtype={setEditingJammerSubtype}
-                        editingJammerMissionDomain={editingJammerMissionDomain}
-                        setEditingJammerMissionDomain={setEditingJammerMissionDomain}
-                        editingJammerPlatformType={editingJammerPlatformType}
-                        setEditingJammerPlatformType={setEditingJammerPlatformType}
-                        editingJammerIpAddress={editingJammerIpAddress}
-                        setEditingJammerIpAddress={setEditingJammerIpAddress}
-                        editingJammerPort={editingJammerPort}
-                        setEditingJammerPort={setEditingJammerPort}
-                        editingJammerRfMinMhz={editingJammerRfMinMhz}
-                        setEditingJammerRfMinMhz={setEditingJammerRfMinMhz}
-                        editingJammerRfMaxMhz={editingJammerRfMaxMhz}
-                        setEditingJammerRfMaxMhz={setEditingJammerRfMaxMhz}
-                        editingJammerSecurityClassification={editingJammerSecurityClassification}
-                        setEditingJammerSecurityClassification={setEditingJammerSecurityClassification}
-                        editingElectricFenceIpAddress={editingElectricFenceIpAddress}
-                        setEditingElectricFenceIpAddress={setEditingElectricFenceIpAddress}
-                        editingElectricFencePort={editingElectricFencePort}
-                        setEditingElectricFencePort={setEditingElectricFencePort}
-                        editingElectricFenceFirmware={editingElectricFenceFirmware}
-                        setEditingElectricFenceFirmware={setEditingElectricFenceFirmware}
-                        signalSource={signalSource}
-                        setSignalSource={setSignalSource}
-                        frequency={frequency}
-                        setFrequency={setFrequency}
-                        ipAddress={ipAddress}
-                        setIpAddress={setIpAddress}
-                        port={port}
-                        setPort={setPort}
-                        signalAnalyzerStatus={signalAnalyzerStatus}
-                        setSignalAnalyzerStatus={setSignalAnalyzerStatus}
-                        operatorId={operatorId}
-                        setOperatorId={setOperatorId}
-                        editingPidsIpAddress={editingPidsIpAddress}
-                        setEditingPidsIpAddress={setEditingPidsIpAddress}
-                        editingPidsPort={editingPidsPort}
-                        setEditingPidsPort={setEditingPidsPort}
-                        editingPidsUnitId={editingPidsUnitId}
-                        setEditingPidsUnitId={setEditingPidsUnitId}
-                        editingPidsExcelFile={editingPidsExcelFile}
-                        setEditingPidsExcelFile={setEditingPidsExcelFile}
-                        editingC2Status={editingC2Status}
-                        setEditingC2Status={setEditingC2Status}
-                        editingHeightM={editingHeightM}
-                        setEditingHeightM={setEditingHeightM}
-                        editingBearingDeg={editingBearingDeg}
-                        setEditingBearingDeg={setEditingBearingDeg}
-                        editingFovDeg={editingFovDeg}
-                        setEditingFovDeg={setEditingFovDeg}
-                        editingRadarIpAddress={editingRadarIpAddress}
-                        setEditingRadarIpAddress={setEditingRadarIpAddress}
-                        editingRadarTcpPort={editingRadarTcpPort}
-                        setEditingRadarTcpPort={setEditingRadarTcpPort}
-                        editVehicleNumber={editVehicleNumber}
-                        setEditVehicleNumber={setEditVehicleNumber}
-                        editVehicleSubType={editVehicleSubType}
-                        setEditVehicleSubType={setEditVehicleSubType}
-                        editVehicleManufacturer={editVehicleManufacturer}
-                        setEditVehicleManufacturer={setEditVehicleManufacturer}
-                        editVehicleModel={editVehicleModel}
-                        setEditVehicleModel={setEditVehicleModel}
-                        editVehicleFuelType={editVehicleFuelType}
-                        setEditVehicleFuelType={setEditVehicleFuelType}
-                        editVehicleCrew={editVehicleCrew}
-                        setEditVehicleCrew={setEditVehicleCrew}
-                        editVehicleMaxSpeed={editVehicleMaxSpeed}
-                        setEditVehicleMaxSpeed={setEditVehicleMaxSpeed}
-                        editVehicleImei={editVehicleImei}
-                        setEditVehicleImei={setEditVehicleImei}
-                        editVehicleSim={editVehicleSim}
-                        setEditVehicleSim={setEditVehicleSim}
-                        // editingSandBoxIpAddress={editingSandBoxIpAddress}
-                        // setEditingSandBoxIpAddress={setEditingSandBoxIpAddress}
-                        // editingSandBoxPort={editingSandBoxPort}
-                        // setEditingSandBoxPort={setEditingSandBoxPort}
-                        editingSandBoxSiteId={editingSandBoxSiteId}
-                        setEditingSandBoxSiteId={setEditingSandBoxSiteId}
-                        editingSandBoxGatewayId={editingSandBoxGatewayId}
-                        setEditingSandBoxGatewayId={setEditingSandBoxGatewayId}
-
-                        editingSandBoxChannelCount={editingSandBoxChannelCount}
-                        setEditingSandBoxChannelCount={setEditingSandBoxChannelCount}
-                        // editingLightSandboxId={editingLightSandboxId}
-                        editingLightId={editingLightId}
-                        setEditingLightId={setEditingLightId}
-                        editingLightSandboxId={editingLightSandboxId}
-
-                        setEditingLightSandboxId={setEditingLightSandboxId}
-                        sandBoxOptions={sandBoxOptions}
-                        onSave={handleSaveAsset}
-                        onCancel={cancelEdit}
-                      />
-                    )}
-                  </div>
 
 
 
@@ -4448,8 +4961,11 @@ export default function AssetsManagementPage() {
                       </div>
                     </div>
                   )}
+                </>
+              )}
+            </div>
 
-                  {/* {pidsZoneModalOpen && selectedPidsZoneNumber !== null && (
+            {/* {pidsZoneModalOpen && selectedPidsZoneNumber !== null && (
             <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setPidsZoneModalOpen(false)}>
               <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(560px, 92vw)", maxHeight: "80vh", display: "grid", gridTemplateRows: "auto 1fr auto", overflow: "hidden" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
@@ -4494,149 +5010,149 @@ export default function AssetsManagementPage() {
             </div>
           )} */}
 
-                  {pidsZoneModalOpen && selectedPidsAssetId && (
-                    <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setPidsZoneModalOpen(false)}>
-                      <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(640px, 92vw)", maxHeight: "85vh", display: "grid", gridTemplateRows: "auto 1fr", overflow: "hidden" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
-                          <div style={{ fontWeight: 700 }}>
-                            {pidsZoneModalMode === "edit" ? "Edit Zones" : "View Zones"} — {filteredAssets.find((a) => a.id === selectedPidsAssetId)?.name}
-                          </div>
-                          <button type="button" onClick={() => setPidsZoneModalOpen(false)} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}><X size={18} /></button>
-                        </div>
-                        <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 16 }}>
-                          {pidsZoneModalError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{pidsZoneModalError}</div>}
-                          {(pidsZonesByAssetId[selectedPidsAssetId] ?? []).length === 0 && (
-                            <div style={{ fontSize: 13, color: theme.colors.textSecondary }}>No zones yet for this device.</div>
+            {pidsZoneModalOpen && selectedPidsAssetId && (
+              <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setPidsZoneModalOpen(false)}>
+                <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(640px, 92vw)", maxHeight: "85vh", display: "grid", gridTemplateRows: "auto 1fr", overflow: "hidden" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
+                    <div style={{ fontWeight: 700 }}>
+                      {pidsZoneModalMode === "edit" ? "Edit Zones" : "View Zones"} — {filteredAssets.find((a) => a.id === selectedPidsAssetId)?.name}
+                    </div>
+                    <button type="button" onClick={() => setPidsZoneModalOpen(false)} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}><X size={18} /></button>
+                  </div>
+                  <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 16 }}>
+                    {pidsZoneModalError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{pidsZoneModalError}</div>}
+                    {(pidsZonesByAssetId[selectedPidsAssetId] ?? []).length === 0 && (
+                      <div style={{ fontSize: 13, color: theme.colors.textSecondary }}>No zones yet for this device.</div>
+                    )}
+                    {(pidsZonesByAssetId[selectedPidsAssetId] ?? []).map((zone: any) => (
+                      <div key={zone.zone_number} style={{ border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.md, padding: theme.spacing.sm, display: "grid", gap: 8 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <div style={{ fontWeight: 600, fontSize: 14 }}>Zone {zone.zone_number}</div>
+                          {pidsZoneModalMode === "edit" && (
+                            // <button
+                            //   type="button"
+                            //   onClick={() => handleDeleteZone(zone.zone_number)}
+                            //   disabled={deletingZoneNumber === zone.zone_number}
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteZone(zone.id)}
+                              disabled={deletingZoneNumber === (zone.id as any)}
+                              style={{ display: "flex", alignItems: "center", gap: 4, border: `1px solid ${theme.colors.danger}`, background: "transparent", color: theme.colors.danger, borderRadius: 6, padding: "4px 8px", cursor: "pointer", fontSize: 12 }}
+                            >
+                              <Trash2 size={12} /> Delete Zone
+                            </button>
                           )}
-                          {(pidsZonesByAssetId[selectedPidsAssetId] ?? []).map((zone: any) => (
-                            <div key={zone.zone_number} style={{ border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.md, padding: theme.spacing.sm, display: "grid", gap: 8 }}>
-                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                                <div style={{ fontWeight: 600, fontSize: 14 }}>Zone {zone.zone_number}</div>
-                                {pidsZoneModalMode === "edit" && (
-                                  // <button
-                                  //   type="button"
-                                  //   onClick={() => handleDeleteZone(zone.zone_number)}
-                                  //   disabled={deletingZoneNumber === zone.zone_number}
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteZone(zone.id)}
-                                    disabled={deletingZoneNumber === (zone.id as any)}
-                                    style={{ display: "flex", alignItems: "center", gap: 4, border: `1px solid ${theme.colors.danger}`, background: "transparent", color: theme.colors.danger, borderRadius: 6, padding: "4px 8px", cursor: "pointer", fontSize: 12 }}
-                                  >
-                                    <Trash2 size={12} /> Delete Zone
-                                  </button>
-                                )}
-                              </div>
-                              {/* {zone.points.map((point: any, index: number) => {
+                        </div>
+                        {/* {zone.points.map((point: any, index: number) => {
                         const isEndpoint = index === 0 || index === zone.points.length - 1;
                         const label = index === 0 ? "Start" : index === zone.points.length - 1 ? "End" : `Mid ${index}`; */}
-                              {zoneToOrderedPoints(zone).map((point, index, arr) => {
-                                const isEndpoint = index === 0 || index === arr.length - 1;
-                                const label = index === 0 ? "Start" : index === arr.length - 1 ? "End" : `Mid ${index}`;
-                                return (
-                                  <div key={point.id ?? index} style={{ display: "grid", gridTemplateColumns: pidsZoneModalMode === "edit" ? "60px 1fr 1fr auto" : "60px 1fr 1fr", gap: 8, alignItems: "center" }}>
-                                    <span style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>{label}</span>
-                                    {pidsZoneModalMode === "edit" ? (
-                                      <>
-                                        {/* <input type="number" defaultValue={point.lat} style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }} />
+                        {zoneToOrderedPoints(zone).map((point, index, arr) => {
+                          const isEndpoint = index === 0 || index === arr.length - 1;
+                          const label = index === 0 ? "Start" : index === arr.length - 1 ? "End" : `Mid ${index}`;
+                          return (
+                            <div key={point.id ?? index} style={{ display: "grid", gridTemplateColumns: pidsZoneModalMode === "edit" ? "60px 1fr 1fr auto" : "60px 1fr 1fr", gap: 8, alignItems: "center" }}>
+                              <span style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>{label}</span>
+                              {pidsZoneModalMode === "edit" ? (
+                                <>
+                                  {/* <input type="number" defaultValue={point.lat} style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }} />
                                 <input type="number" defaultValue={point.lon} style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }} />
                                 <button type="button" disabled={isEndpoint} title={isEndpoint ? "Start/End can't be removed" : "Remove point"} style={{ border: "none", background: "transparent", color: isEndpoint ? theme.colors.textSecondary : theme.colors.danger, cursor: isEndpoint ? "not-allowed" : "pointer", opacity: isEndpoint ? 0.4 : 1 }}><Trash2 size={14} /></button> */}
-                                        <input
-                                          type="number"
-                                          defaultValue={point.lat}
-                                          onBlur={async (e) => {
-                                            const lat = Number(e.target.value);
-                                            if (Number.isFinite(lat) && lat !== point.lat && selectedPidsAssetId) {
-                                              await updatePidsZonePoint(point.id, lat, point.lon);
-                                              await loadPidsZonesForAsset(selectedPidsAssetId);
-                                            }
-                                          }}
-                                          style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }}
-                                        />
-                                        <input
-                                          type="number"
-                                          defaultValue={point.lon}
-                                          onBlur={async (e) => {
-                                            const lon = Number(e.target.value);
-                                            if (Number.isFinite(lon) && lon !== point.lon && selectedPidsAssetId) {
-                                              await updatePidsZonePoint(point.id, point.lat, lon);
-                                              await loadPidsZonesForAsset(selectedPidsAssetId);
-                                            }
-                                          }}
-                                          style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }}
-                                        />
-                                        <button
-                                          type="button"
-                                          disabled={isEndpoint}
-                                          onClick={async () => {
-                                            if (isEndpoint || !selectedPidsAssetId) return;
-                                            await deletePidsZonePoint(point.id);
-                                            await loadPidsZonesForAsset(selectedPidsAssetId);
-                                          }}
-                                          title={isEndpoint ? "Start/End can't be removed" : "Remove point"}
-                                          style={{ border: "none", background: "transparent", color: isEndpoint ? theme.colors.textSecondary : theme.colors.danger, cursor: isEndpoint ? "not-allowed" : "pointer", opacity: isEndpoint ? 0.4 : 1 }}
-                                        ><Trash2 size={14} /></button>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <span style={{ fontSize: 13 }}>{point.lat}</span>
-                                        <span style={{ fontSize: 13 }}>{point.lon}</span>
-                                      </>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                              {pidsZoneModalMode === "edit" && (
-                                <AddZonePointRow
-                                  onAdd={async (lat, lon) => {
-                                    await addPidsZonePoint(zone.id, lat, lon);
-                                    if (selectedPidsAssetId) await loadPidsZonesForAsset(selectedPidsAssetId);
-                                  }}
-                                />
+                                  <input
+                                    type="number"
+                                    defaultValue={point.lat}
+                                    onBlur={async (e) => {
+                                      const lat = Number(e.target.value);
+                                      if (Number.isFinite(lat) && lat !== point.lat && selectedPidsAssetId) {
+                                        await updatePidsZonePoint(point.id, lat, point.lon);
+                                        await loadPidsZonesForAsset(selectedPidsAssetId);
+                                      }
+                                    }}
+                                    style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }}
+                                  />
+                                  <input
+                                    type="number"
+                                    defaultValue={point.lon}
+                                    onBlur={async (e) => {
+                                      const lon = Number(e.target.value);
+                                      if (Number.isFinite(lon) && lon !== point.lon && selectedPidsAssetId) {
+                                        await updatePidsZonePoint(point.id, point.lat, lon);
+                                        await loadPidsZonesForAsset(selectedPidsAssetId);
+                                      }
+                                    }}
+                                    style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }}
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={isEndpoint}
+                                    onClick={async () => {
+                                      if (isEndpoint || !selectedPidsAssetId) return;
+                                      await deletePidsZonePoint(point.id);
+                                      await loadPidsZonesForAsset(selectedPidsAssetId);
+                                    }}
+                                    title={isEndpoint ? "Start/End can't be removed" : "Remove point"}
+                                    style={{ border: "none", background: "transparent", color: isEndpoint ? theme.colors.textSecondary : theme.colors.danger, cursor: isEndpoint ? "not-allowed" : "pointer", opacity: isEndpoint ? 0.4 : 1 }}
+                                  ><Trash2 size={14} /></button>
+                                </>
+                              ) : (
+                                <>
+                                  <span style={{ fontSize: 13 }}>{point.lat}</span>
+                                  <span style={{ fontSize: 13 }}>{point.lon}</span>
+                                </>
                               )}
                             </div>
-                          ))}
-                        </div>
+                          );
+                        })}
+                        {pidsZoneModalMode === "edit" && (
+                          <AddZonePointRow
+                            onAdd={async (lat, lon) => {
+                              await addPidsZonePoint(zone.id, lat, lon);
+                              if (selectedPidsAssetId) await loadPidsZonesForAsset(selectedPidsAssetId);
+                            }}
+                          />
+                        )}
                       </div>
-                    </div>
-                  )}
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
 
-                  {createZoneModalOpen && selectedPidsAssetId && (
-                    <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setCreateZoneModalOpen(false)}>
-                      <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(560px, 92vw)", maxHeight: "80vh", display: "grid", gridTemplateRows: "auto 1fr auto", overflow: "hidden" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
-                          <div style={{ fontWeight: 700 }}>Create Zone</div>
-                          <button type="button" onClick={() => setCreateZoneModalOpen(false)} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}><X size={18} /></button>
-                        </div>
-                        <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 12 }}>
-                          {createZoneError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{createZoneError}</div>}
-                          <FloatingInput label="Zone Number*" type="number" value={createZoneNumber} onChange={(e: any) => setCreateZoneNumber(e.target.value)} />
-                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                            <FloatingInput type="number" label="Start Latitude*" value={createZoneStartLat} onChange={(e: any) => setCreateZoneStartLat(e.target.value)} />
-                            <FloatingInput type="number" label="Start Longitude*" value={createZoneStartLon} onChange={(e: any) => setCreateZoneStartLon(e.target.value)} />
-                            <FloatingInput type="number" label="End Latitude*" value={createZoneEndLat} onChange={(e: any) => setCreateZoneEndLat(e.target.value)} />
-                            <FloatingInput type="number" label="End Longitude*" value={createZoneEndLon} onChange={(e: any) => setCreateZoneEndLon(e.target.value)} />
-                          </div>
-                          <div style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>Mid Points (optional)</div>
-                          {createZoneMidPoints.map((p, index) => (
-                            <div key={index} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "center" }}>
-                              <input type="number" placeholder="Latitude" value={p.lat} onChange={(e) => setCreateZoneMidPoints((prev) => prev.map((pt, i) => i === index ? { ...pt, lat: e.target.value } : pt))} style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
-                              <input type="number" placeholder="Longitude" value={p.lon} onChange={(e) => setCreateZoneMidPoints((prev) => prev.map((pt, i) => i === index ? { ...pt, lon: e.target.value } : pt))} style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
-                              <button type="button" onClick={() => setCreateZoneMidPoints((prev) => prev.filter((_, i) => i !== index))} style={{ border: "none", background: "transparent", color: theme.colors.danger, cursor: "pointer" }}><Trash2 size={16} /></button>
-                            </div>
-                          ))}
-                          <button type="button" onClick={() => setCreateZoneMidPoints((prev) => [...prev, { lat: "", lon: "" }])} style={{ ...secondaryBtn(theme), width: "fit-content", display: "flex", alignItems: "center", gap: 6 }}><Plus size={14} /> Add Mid Point</button>
-                        </div>
-                        <div style={{ padding: theme.spacing.md, borderTop: `1px solid ${theme.colors.border}`, display: "flex", gap: 10 }}>
-                          {/* <button type="button" disabled={createZoneSaving} style={primaryBtn(theme)}>{createZoneSaving ? "Creating..." : "Create"}</button> */}
-                          <button type="button" onClick={handleCreateZoneSave} disabled={createZoneSaving} style={primaryBtn(theme)}>{createZoneSaving ? "Creating..." : "Create"}</button>
-                          <button type="button" onClick={() => setCreateZoneModalOpen(false)} style={secondaryBtn(theme)}>Cancel</button>
-                        </div>
+            {createZoneModalOpen && selectedPidsAssetId && (
+              <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setCreateZoneModalOpen(false)}>
+                <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(560px, 92vw)", maxHeight: "80vh", display: "grid", gridTemplateRows: "auto 1fr auto", overflow: "hidden" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
+                    <div style={{ fontWeight: 700 }}>Create Zone</div>
+                    <button type="button" onClick={() => setCreateZoneModalOpen(false)} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}><X size={18} /></button>
+                  </div>
+                  <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 12 }}>
+                    {createZoneError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{createZoneError}</div>}
+                    <FloatingInput label="Zone Number*" type="number" value={createZoneNumber} onChange={(e: any) => setCreateZoneNumber(e.target.value)} />
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                      <FloatingInput type="number" label="Start Latitude*" value={createZoneStartLat} onChange={(e: any) => setCreateZoneStartLat(e.target.value)} />
+                      <FloatingInput type="number" label="Start Longitude*" value={createZoneStartLon} onChange={(e: any) => setCreateZoneStartLon(e.target.value)} />
+                      <FloatingInput type="number" label="End Latitude*" value={createZoneEndLat} onChange={(e: any) => setCreateZoneEndLat(e.target.value)} />
+                      <FloatingInput type="number" label="End Longitude*" value={createZoneEndLon} onChange={(e: any) => setCreateZoneEndLon(e.target.value)} />
+                    </div>
+                    <div style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>Mid Points (optional)</div>
+                    {createZoneMidPoints.map((p, index) => (
+                      <div key={index} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "center" }}>
+                        <input type="number" placeholder="Latitude" value={p.lat} onChange={(e) => setCreateZoneMidPoints((prev) => prev.map((pt, i) => i === index ? { ...pt, lat: e.target.value } : pt))} style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
+                        <input type="number" placeholder="Longitude" value={p.lon} onChange={(e) => setCreateZoneMidPoints((prev) => prev.map((pt, i) => i === index ? { ...pt, lon: e.target.value } : pt))} style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
+                        <button type="button" onClick={() => setCreateZoneMidPoints((prev) => prev.filter((_, i) => i !== index))} style={{ border: "none", background: "transparent", color: theme.colors.danger, cursor: "pointer" }}><Trash2 size={16} /></button>
                       </div>
-                    </div>
-                  )}
+                    ))}
+                    <button type="button" onClick={() => setCreateZoneMidPoints((prev) => [...prev, { lat: "", lon: "" }])} style={{ ...secondaryBtn(theme), width: "fit-content", display: "flex", alignItems: "center", gap: 6 }}><Plus size={14} /> Add Mid Point</button>
+                  </div>
+                  <div style={{ padding: theme.spacing.md, borderTop: `1px solid ${theme.colors.border}`, display: "flex", gap: 10 }}>
+                    {/* <button type="button" disabled={createZoneSaving} style={primaryBtn(theme)}>{createZoneSaving ? "Creating..." : "Create"}</button> */}
+                    <button type="button" onClick={handleCreateZoneSave} disabled={createZoneSaving} style={primaryBtn(theme)}>{createZoneSaving ? "Creating..." : "Create"}</button>
+                    <button type="button" onClick={() => setCreateZoneModalOpen(false)} style={secondaryBtn(theme)}>Cancel</button>
+                  </div>
+                </div>
+              </div>
+            )}
 
-                  {/* {assetType !== "CAMERA" && (
+            {/* {assetType !== "CAMERA" && (
             <div
               style={{
                 display: "flex",
@@ -4663,12 +5179,12 @@ export default function AssetsManagementPage() {
           )} */}
 
 
-                </>
-              )}
-            </div>
+
           </div>
         </PageContainer>
       </AppLayout>
     </>
   );
 }
+
+

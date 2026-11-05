@@ -1037,15 +1037,25 @@ async def ptz_control(
         _raise_provider_unavailable(exc)
 
 
+_PTZ_SPEED_ACTIONS = {
+    "up", "down", "left", "right",
+    "up-left", "up-right", "down-left", "down-right",
+    "zoom-in", "zoom-out",
+}
+
+
 def _ptz_endpoint(action: str):
     """Build a thin PTZ direction endpoint that delegates to the service."""
 
     async def handler(
         camera_id: str,
+        speed: Optional[float] = Query(default=None),
         service: VMSService = Depends(get_vms_service_dep),
         _auth_claims: dict = Depends(get_current_user_claims),
     ):
         try:
+            if speed is not None and action in _PTZ_SPEED_ACTIONS:
+                return await service.ptz(camera_id, action, speed=max(0.01, min(1.0, speed)))
             return await service.ptz(camera_id, action)
         except VMSProviderError as exc:
             _raise_provider_unavailable(exc)

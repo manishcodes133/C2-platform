@@ -1,0 +1,17 @@
+{
+	default_sni 100.72.31.95
+}
+
+# Web application: https://intelli.s:3443
+https://intelli.s:3443, https://192.168.1.157:3443, https://100.72.31.95:3443 {
+	tls internal
+	encode zstd gzip
+	reverse_proxy frontend:8080
+}
+
+# API and websockets (VITE_API_BASE_URL / VITE_WS_URL): https://intelli.s:8443
+https://intelli.s:8443, https://192.168.1.157:8443, https://100.72.31.95:8443 {
+	tls internal
+	encode zstd gzip
+	reverse_proxy backend:8000
+}

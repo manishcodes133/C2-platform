@@ -23,9 +23,45 @@ const PTZ_CHANNEL_LABEL = "commands";
 const PTZ_CHANNEL_PROTOCOL = "videoos-commands";
 
 const milestonePtzChannels = new Map<string, RTCDataChannel>();
-const milestonePendingDirections = new Map<string, string>();
+const milestonePendingDirections = new Map<string, { direction: string; speed?: number }>();
+// Cameras whose current motion was started with ptzMoveStart (needs ptzMoveStop).
+const milestoneSpeedMoving = new Set<string>();
 
-function buildPtzCommand(direction: string): string {
+// direction → [pan, tilt, zoom] for ptzMoveStart (tilt: -1 = up, 1 = down per Milestone docs)
+const MOVE_START_VECTORS: Record<string, [number, number, number]> = {
+  up: [0, -1, 0],
+  down: [0, 1, 0],
+  left: [-1, 0, 0],
+  right: [1, 0, 0],
+  upLeft: [-1, -1, 0],
+  upRight: [1, -1, 0],
+  downLeft: [-1, 1, 0],
+  downRight: [1, 1, 0],
+  zoomIn: [0, 0, 1],
+  zoomOut: [0, 0, -1],
+};
+
+function buildPtzCommand(cameraId: string, direction: string, speed?: number): string {
+  const vec = MOVE_START_VECTORS[direction];
+  if (speed !== undefined && vec) {
+    milestoneSpeedMoving.add(cameraId);
+    return JSON.stringify({
+      ApiVersion: "1.0",
+      type: "request",
+      method: "ptzMoveStart",
+      params: {
+        pan: vec[0],
+        tilt: vec[1],
+        zoom: vec[2],
+        panSpeed: speed,
+        tiltSpeed: speed,
+        zoomSpeed: speed,
+      },
+    });
+  }
+  if (direction === "stop" && milestoneSpeedMoving.delete(cameraId)) {
+    return JSON.stringify({ ApiVersion: "1.0", type: "request", method: "ptzMoveStop" });
+  }
   return JSON.stringify({
     ApiVersion: "1.0",
     type: "request",
@@ -36,16 +72,17 @@ function buildPtzCommand(direction: string): string {
 
 export function sendMilestonePtzCommand(
   cameraId: string,
-  direction: string
+  direction: string,
+  speed?: number
 ): "sent" | "queued" | "unavailable" {
   const channel = milestonePtzChannels.get(cameraId);
   if (channel && channel.readyState === "open") {
-    channel.send(buildPtzCommand(direction));
+    channel.send(buildPtzCommand(cameraId, direction, speed));
     return "sent";
   }
 
   if (channel && channel.readyState === "connecting") {
-    milestonePendingDirections.set(cameraId, direction);
+    milestonePendingDirections.set(cameraId, { direction, speed });
     return "queued";
   }
 
@@ -266,7 +303,9 @@ export function useMilestoneWebRTC(
         const pendingDirection = milestonePendingDirections.get(cameraId);
         if (pendingDirection) {
           try {
-            commandChannel.send(buildPtzCommand(pendingDirection));
+            commandChannel.send(
+              buildPtzCommand(cameraId, pendingDirection.direction, pendingDirection.speed)
+            );
           } catch (err) {
             console.warn(`[MilestoneWebRTC] Error flushing pending direction for camera ${cameraId}:`, err);
           }
