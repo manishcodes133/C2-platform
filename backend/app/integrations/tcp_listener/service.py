@@ -1759,11 +1759,19 @@ class TcpListenerService:
         items = parsed if isinstance(parsed, list) else [parsed]
         for item in items:
             if isinstance(item, dict):
-                await self._process_payload(item, line, conn_id)
+                raw_copy = dict(item)
+                target_id = raw_copy.get("target_id")
+                if target_id:
+                    try:
+                        from app.services.df_tcp_forwarder import df_tcp_forwarder
+                        df_tcp_forwarder.record_raw_packet(str(target_id), raw_copy)
+                    except Exception:
+                        pass
+                await self._process_payload(item, line, conn_id, raw_df_packet=raw_copy)
             else:
                 logger.warning("Ignoring non-object TCP frame from %s: %r", conn_id, item)
 
-    async def _process_payload(self, payload: dict, line: str, conn_id: str):
+    async def _process_payload(self, payload: dict, line: str, conn_id: str, raw_df_packet: dict | None = None):
         try:
             payload = self._normalize_payload(payload)
             freq = payload.get("freq")
@@ -1840,6 +1848,7 @@ class TcpListenerService:
             "source": payload.get("source"),
             "sequence": payload.get("sequence"),
             "schema_version": payload.get("schema_version"),
+            "raw_df_payload": raw_df_packet or dict(payload),
         }
 
         logger.info("Sending to Kafka: %s", kafka_message)
@@ -1852,10 +1861,16 @@ class TcpListenerService:
             pass
 
         try:
-            from app.services.apu.df_tracker import df_apu_tracker
-            df_apu_tracker.on_reading(kafka_message)
-        except Exception:
-            pass
+            from app.services.apu.tracker_registry import list_apu_trackers
+
+            for tracker in list_apu_trackers().values():
+                tracker.on_reading(kafka_message)
+
+        except Exception as track_err:
+            logger.exception(
+                "[APU TRACK] Tracking hook error: %s",
+                track_err,
+    )
 
         sent = await asyncio.to_thread(send_to_kafka, kafka_message)
         if not sent:

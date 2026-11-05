@@ -42,6 +42,8 @@ SCHEMA_PATCH_STATEMENTS = [
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS port INTEGER",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS operator_id INTEGER",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS ip_address VARCHAR",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS apu_connection_type VARCHAR(10)",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS apu_el_port VARCHAR",
 
     # PostgreSQL does NOT support:
     #

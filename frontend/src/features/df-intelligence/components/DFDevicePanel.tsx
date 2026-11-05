@@ -394,7 +394,7 @@
 // }
 import React, { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
-import { apuApi, apuErrorMessage } from "../../../api/apu";
+import { apuApi, apuErrorMessage } from "../../../api/apuApi";
 import {
   getDfForwarderStatus,
   toggleDfForwarder,
@@ -551,6 +551,27 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
     selectedSystems.length > 0
       ? systemIds.filter((sid) => selectedSystems.includes(sid))
       : systemIds;
+
+
+
+// Inside your component:
+const [simulatorMenu, setSimulatorMenu] = useState<{
+  sid: string;
+  type: "APU" | "JAMMER";
+} | null>(null);
+
+const handleSimulatorAction = (
+  action: "START" | "PAUSE" | "STOP",
+  type: "APU" | "JAMMER",
+  sid: string
+) => {
+  // Connect these actions to the appropriate simulator API.
+  console.log(`${action} ${type} simulator for ${sid}`);
+
+  // Navigate to the operator page.
+  window.location.href = "/operator/jammer";
+};
+
 
   return (
     <div
@@ -1049,12 +1070,8 @@ export default function DFDevicePanel({ onToggleFullscreen }: Props) {
       </div>
     );
   })}
+  
 </div>
-
-
-   
-
-
-    </div>
+</div>
   );
 }
