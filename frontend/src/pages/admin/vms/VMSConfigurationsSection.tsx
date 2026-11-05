@@ -811,14 +811,6 @@ const tdStyle = (t: ThemeAny): React.CSSProperties => ({
             value={form.retry_delay}
             onChange={(e) => setForm({ ...form, retry_delay: e.target.value })}
           />
-          <label style={checkboxRowStyle}>
-            <input
-              type="checkbox"
-              checked={form.ssl_verify}
-              onChange={(e) => setForm({ ...form, ssl_verify: e.target.checked })}
-            />
-            Verify SSL certificate
-          </label>
         </div>
 
         {/* Flags + actions footer */}
