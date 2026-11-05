@@ -13,7 +13,6 @@ import {
   Wifi,
   Clock,
   ShieldCheck,
-  Bell,
 } from "lucide-react";
 
 type TopbarProps = {
@@ -249,30 +248,6 @@ export default function Topbar({ }: TopbarProps) {
       {/* ================= RIGHT ================= */}
       <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
         <AlertsHeaderButton baseStyle={glassItemStyle} />
-
-        {/* NOTIFICATIONS */}
-        {user?.role !== "ADMIN" && <div
-          onClick={() => navigate("/operator/alerts")}
-          title="View Alerts & Notifications"
-          style={{ ...glassItemStyle, position: "relative", cursor: "pointer" }}
-        >
-          <Bell size={16} color={ACCENT} />
-          {/* <span>Alerts</span>
-          <span style={{ fontSize: 9, opacity: 0.7 }}>NOTIFY</span> */}
-
-          <div
-            style={{
-              position: "absolute",
-              top: 4,
-              right: 6,
-              width: 6,
-              height: 6,
-              background: "#ff4d4f",
-              borderRadius: "50%",
-              boxShadow: "0 0 6px #ff4d4f",
-            }}
-          />
-        </div>}
 
         {/* THEME */}
         <div
