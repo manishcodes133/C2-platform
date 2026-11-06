@@ -251,16 +251,16 @@ export default function Topbar({ }: TopbarProps) {
         <AlertsHeaderButton baseStyle={glassItemStyle} />
 
         {/* NOTIFICATIONS */}
-        {user?.role !== "ADMIN" && <div
+        {/* {user?.role !== "ADMIN" && <div
           onClick={() => navigate("/operator/alerts")}
           title="View Alerts & Notifications"
           style={{ ...glassItemStyle, position: "relative", cursor: "pointer" }}
         >
-          <Bell size={16} color={ACCENT} />
+          <Bell size={16} color={ACCENT} /> */}
           {/* <span>Alerts</span>
           <span style={{ fontSize: 9, opacity: 0.7 }}>NOTIFY</span> */}
 
-          <div
+          {/* <div
             style={{
               position: "absolute",
               top: 4,
@@ -272,7 +272,7 @@ export default function Topbar({ }: TopbarProps) {
               boxShadow: "0 0 6px #ff4d4f",
             }}
           />
-        </div>}
+        </div>} */} 
 
         {/* THEME */}
         <div

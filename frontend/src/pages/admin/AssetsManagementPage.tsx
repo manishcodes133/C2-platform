@@ -1365,31 +1365,31 @@ export default function AssetsManagementPage() {
           errors.bearingDeg = "Bearing must be between 0 and 360 (excluding 360).";
         }
 
-      if (fovDeg !== null && fovDeg !== undefined && String(fovDeg).trim() !== "") {
-        const parsedFov = Number(fovDeg);
-        if (Number.isFinite(parsedFov) && (parsedFov <= 0 || parsedFov > 360)) {
-          errors.fovDeg = "FOV must be between 0 (not including 0) and 360.";
+        if (fovDeg !== null && fovDeg !== undefined && String(fovDeg).trim() !== "") {
+          const parsedFov = Number(fovDeg);
+          if (Number.isFinite(parsedFov) && (parsedFov <= 0 || parsedFov > 360)) {
+            errors.fovDeg = "FOV must be between 0 (not including 0) and 360.";
+          }
         }
       }
-    }
 
-    if (isRadarSelected) {
-      required("radarIpAddress", radarIpAddress, "IP Address is required.");
-      if (radarIpAddress && radarIpAddress.trim()) {
-        const ipRegex = /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$|^([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}$|^localhost$/;
-        if (!ipRegex.test(radarIpAddress.trim())) {
-          errors.radarIpAddress = "Please enter a valid IP address (e.g. 192.168.1.50).";
+      if (isRadarSelected) {
+        required("radarIpAddress", radarIpAddress, "IP Address is required.");
+        if (radarIpAddress && radarIpAddress.trim()) {
+          const ipRegex = /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$|^([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}$|^localhost$/;
+          if (!ipRegex.test(radarIpAddress.trim())) {
+            errors.radarIpAddress = "Please enter a valid IP address (e.g. 192.168.1.50).";
+          }
         }
-      }
-      required("radarTcpPort", radarTcpPort, "TCP Port is required.");
+        required("radarTcpPort", radarTcpPort, "TCP Port is required.");
 
-      if (radarTcpPort !== null && radarTcpPort !== undefined && String(radarTcpPort).trim() !== "") {
-        const parsedPort = Number(radarTcpPort);
-        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
-          errors.radarTcpPort = "TCP Port must be an integer between 1 and 65535.";
+        if (radarTcpPort !== null && radarTcpPort !== undefined && String(radarTcpPort).trim() !== "") {
+          const parsedPort = Number(radarTcpPort);
+          if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535 || !Number.isInteger(parsedPort)) {
+            errors.radarTcpPort = "TCP Port must be an integer between 1 and 65535.";
+          }
         }
       }
-    }
 
       // ============================================================
       // SANDBOX
@@ -4300,6 +4300,10 @@ export default function AssetsManagementPage() {
                           setEditingBearingDeg={setEditingBearingDeg}
                           editingFovDeg={editingFovDeg}
                           setEditingFovDeg={setEditingFovDeg}
+                          editingRadarIpAddress={editingRadarIpAddress}
+                          setEditingRadarIpAddress={setEditingRadarIpAddress}
+                          editingRadarTcpPort={editingRadarTcpPort}
+                          setEditingRadarTcpPort={setEditingRadarTcpPort}
                           editVehicleNumber={editVehicleNumber}
                           setEditVehicleNumber={setEditVehicleNumber}
                           editVehicleSubType={editVehicleSubType}
@@ -4421,237 +4425,421 @@ export default function AssetsManagementPage() {
 
 
 
-                  {pathModalOpen && selectedFenceAssetId && (
-                    <div
-                      style={{
-                        position: "fixed",
-                        inset: 0,
-                        zIndex: 3000,
-                        background: "rgba(0,0,0,0.5)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                      onClick={closePathModal}
-                    >
+                    {pathModalOpen && selectedFenceAssetId && (
                       <div
-                        onClick={(e) => e.stopPropagation()}
                         style={{
-                          background: theme.colors.surface,
-                          borderRadius: theme.radius.lg,
-                          border: `1px solid ${theme.colors.border}`,
-                          width: "min(640px, calc(100vw - 32px))",
-                          maxWidth: "calc(100vw - 32px)",
-                          maxHeight: "calc(100vh - 32px)",
-                          minHeight: 0,
-                          display: "grid",
-                          gridTemplateRows: "auto minmax(0, 1fr) auto",
-                          overflow: "hidden",
-                          minWidth: 0,
+                          position: "fixed",
+                          inset: 0,
+                          zIndex: 3000,
+                          background: "rgba(0,0,0,0.5)",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
                         }}
+                        onClick={closePathModal}
                       >
                         <div
+                          onClick={(e) => e.stopPropagation()}
                           style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            padding: theme.spacing.md,
-                            borderBottom: `1px solid ${theme.colors.border}`,
+                            background: theme.colors.surface,
+                            borderRadius: theme.radius.lg,
+                            border: `1px solid ${theme.colors.border}`,
+                            width: "min(640px, calc(100vw - 32px))",
+                            maxWidth: "calc(100vw - 32px)",
+                            maxHeight: "calc(100vh - 32px)",
+                            minHeight: 0,
+                            display: "grid",
+                            gridTemplateRows: "auto minmax(0, 1fr) auto",
+                            overflow: "hidden",
+                            minWidth: 0,
                           }}
                         >
-                          <div>
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              padding: theme.spacing.md,
+                              borderBottom: `1px solid ${theme.colors.border}`,
+                            }}
+                          >
+                            <div>
+                              <div style={{ fontWeight: 700 }}>
+                                {pathModalMode === "edit"
+                                  ? "Edit Fence Path"
+                                  : "Fence Path"}{" "}
+                                —{" "}
+                                {
+                                  filteredAssets.find(
+                                    (a) => a.id === selectedFenceAssetId,
+                                  )?.name
+                                }
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: 12,
+                                  color: theme.colors.textSecondary,
+                                }}
+                              >
+                                {pathModalPoints.length} point
+                                {pathModalPoints.length === 1 ? "" : "s"} (start →
+                                end)
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={closePathModal}
+                              style={{
+                                border: "none",
+                                background: "transparent",
+                                cursor: "pointer",
+                                color: theme.colors.textSecondary,
+                              }}
+                            >
+                              <X size={18} />
+                            </button>
+                          </div>
+
+                          <div
+                            style={{
+                              overflowY: "auto",
+                              padding: theme.spacing.md,
+                              display: "grid",
+                              gap: 8,
+                            }}
+                          >
+                            {pathModalError && (
+                              <div
+                                style={{ color: theme.colors.danger, fontSize: 13 }}
+                              >
+                                {pathModalError}
+                              </div>
+                            )}
+                            {pathModalPoints.map((point, index) => {
+                              const isEndpoint =
+                                index === 0 || index === pathModalPoints.length - 1;
+                              const label =
+                                index === 0
+                                  ? "Start"
+                                  : index === pathModalPoints.length - 1
+                                    ? "End"
+                                    : `Mid ${index}`;
+                              return (
+                                <div
+                                  key={point.id}
+                                  style={{
+                                    display: "grid",
+                                    gridTemplateColumns:
+                                      pathModalMode === "edit"
+                                        ? "70px 1fr 1fr auto"
+                                        : "70px 1fr 1fr",
+                                    gap: 8,
+                                    alignItems: "center",
+                                    padding: "6px 8px",
+                                    border: `1px solid ${theme.colors.border}`,
+                                    borderRadius: theme.radius.sm,
+                                    background: theme.colors.surfaceAlt,
+                                  }}
+                                >
+                                  <span
+                                    style={{
+                                      fontSize: 12,
+                                      fontWeight: 600,
+                                      color: theme.colors.textSecondary,
+                                    }}
+                                  >
+                                    {label}
+                                  </span>
+                                  {pathModalMode === "edit" ? (
+                                    <>
+                                      <input
+                                        type="number"
+                                        defaultValue={point.lat}
+                                        disabled={pathModalSaving === point.id}
+                                        onBlur={(e) => {
+                                          const lat = Number(e.target.value);
+                                          if (
+                                            Number.isFinite(lat) &&
+                                            lat !== point.lat
+                                          )
+                                            handleUpdatePathPoint(
+                                              point.id,
+                                              lat,
+                                              point.lon,
+                                            );
+                                        }}
+                                        style={{
+                                          width: "100%",
+                                          minWidth: 0,
+                                          boxSizing: "border-box",
+                                          padding: "6px 8px",
+                                          borderRadius: 4,
+                                          border: `1px solid ${theme.colors.border}`,
+                                          background: theme.colors.surface,
+                                        }}
+                                      />
+                                      <input
+                                        type="number"
+                                        defaultValue={point.lon}
+                                        disabled={pathModalSaving === point.id}
+                                        onBlur={(e) => {
+                                          const lon = Number(e.target.value);
+                                          if (
+                                            Number.isFinite(lon) &&
+                                            lon !== point.lon
+                                          )
+                                            handleUpdatePathPoint(
+                                              point.id,
+                                              point.lat,
+                                              lon,
+                                            );
+                                        }}
+                                        style={{
+                                          width: "100%",
+                                          minWidth: 0,
+                                          boxSizing: "border-box",
+                                          padding: "6px 8px",
+                                          borderRadius: 4,
+                                          border: `1px solid ${theme.colors.border}`,
+                                          background: theme.colors.surface,
+                                        }}
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleDeletePathPoint(point.id)
+                                        }
+                                        disabled={
+                                          isEndpoint || pathModalSaving === point.id
+                                        }
+                                        title={
+                                          isEndpoint
+                                            ? "Start/End point can't be removed - edit its coordinates instead"
+                                            : "Remove point"
+                                        }
+                                        style={{
+                                          border: "none",
+                                          background: "transparent",
+                                          color: isEndpoint
+                                            ? theme.colors.textSecondary
+                                            : theme.colors.danger,
+                                          cursor: isEndpoint
+                                            ? "not-allowed"
+                                            : "pointer",
+                                          opacity: isEndpoint ? 0.4 : 1,
+                                        }}
+                                      >
+                                        <Trash2 size={16} />
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <span style={{ fontSize: 13 }}>
+                                        {point.lat}
+                                      </span>
+                                      <span style={{ fontSize: 13 }}>
+                                        {point.lon}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {pathModalMode === "edit" && (
+                            <div
+                              style={{
+                                padding: theme.spacing.md,
+                                borderTop: `1px solid ${theme.colors.border}`,
+                                display: "grid",
+                                gap: 8,
+                              }}
+                            >
+                              <div
+                                style={{
+                                  fontSize: 12,
+                                  fontWeight: 600,
+                                  color: theme.colors.textSecondary,
+                                }}
+                              >
+                                Add new point (nearest-fit will place it
+                                automatically)
+                              </div>
+                              <div style={{ display: "flex", gap: 8 }}>
+                                <input
+                                  type="number"
+                                  placeholder="Latitude"
+                                  value={newPointLat}
+                                  onChange={(e) => setNewPointLat(e.target.value)}
+                                  style={{
+                                    flex: 1,
+                                    padding: "8px 10px",
+                                    borderRadius: 6,
+                                    border: `1px solid ${theme.colors.border}`,
+                                    background: theme.colors.surfaceAlt,
+                                  }}
+                                />
+                                <input
+                                  type="number"
+                                  placeholder="Longitude"
+                                  value={newPointLon}
+                                  onChange={(e) => setNewPointLon(e.target.value)}
+                                  style={{
+                                    flex: 1,
+                                    padding: "8px 10px",
+                                    borderRadius: 6,
+                                    border: `1px solid ${theme.colors.border}`,
+                                    background: theme.colors.surfaceAlt,
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={handleAddPathPoint}
+                                  disabled={pathModalSaving === "new"}
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 6,
+                                    border: "none",
+                                    borderRadius: 6,
+                                    background: theme.colors.primary,
+                                    color: "#fff",
+                                    padding: "8px 14px",
+                                    cursor:
+                                      pathModalSaving === "new"
+                                        ? "not-allowed"
+                                        : "pointer",
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  <Plus size={14} />
+                                  Add
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {createPathModalOpen && selectedFenceAssetId && (
+                      <div
+                        style={{
+                          position: "fixed",
+                          inset: 0,
+                          zIndex: 3000,
+                          background: "rgba(0,0,0,0.5)",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                        onClick={closeCreatePathModal}
+                      >
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          style={{
+                            background: theme.colors.surface,
+                            borderRadius: theme.radius.lg,
+                            border: `1px solid ${theme.colors.border}`,
+                            width: "min(640px, calc(100vw - 32px))",
+                            maxWidth: "calc(100vw - 32px)",
+                            maxHeight: "calc(100vh - 32px)",
+                            minHeight: 0,
+                            display: "grid",
+                            gridTemplateRows: "auto minmax(0, 1fr) auto",
+                            overflow: "hidden",
+                            minWidth: 0,
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              padding: theme.spacing.md,
+                              borderBottom: `1px solid ${theme.colors.border}`,
+                            }}
+                          >
                             <div style={{ fontWeight: 700 }}>
-                              {pathModalMode === "edit"
-                                ? "Edit Fence Path"
-                                : "Fence Path"}{" "}
-                              —{" "}
+                              Create Fence Path —{" "}
                               {
                                 filteredAssets.find(
                                   (a) => a.id === selectedFenceAssetId,
                                 )?.name
                               }
                             </div>
-                            <div
+                            <button
+                              type="button"
+                              onClick={closeCreatePathModal}
                               style={{
-                                fontSize: 12,
+                                border: "none",
+                                background: "transparent",
+                                cursor: "pointer",
                                 color: theme.colors.textSecondary,
                               }}
                             >
-                              {pathModalPoints.length} point
-                              {pathModalPoints.length === 1 ? "" : "s"} (start →
-                              end)
-                            </div>
+                              <X size={18} />
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={closePathModal}
-                            style={{
-                              border: "none",
-                              background: "transparent",
-                              cursor: "pointer",
-                              color: theme.colors.textSecondary,
-                            }}
-                          >
-                            <X size={18} />
-                          </button>
-                        </div>
 
-                        <div
-                          style={{
-                            overflowY: "auto",
-                            padding: theme.spacing.md,
-                            display: "grid",
-                            gap: 8,
-                          }}
-                        >
-                          {pathModalError && (
-                            <div
-                              style={{ color: theme.colors.danger, fontSize: 13 }}
-                            >
-                              {pathModalError}
-                            </div>
-                          )}
-                          {pathModalPoints.map((point, index) => {
-                            const isEndpoint =
-                              index === 0 || index === pathModalPoints.length - 1;
-                            const label =
-                              index === 0
-                                ? "Start"
-                                : index === pathModalPoints.length - 1
-                                  ? "End"
-                                  : `Mid ${index}`;
-                            return (
-                              <div
-                                key={point.id}
-                                style={{
-                                  display: "grid",
-                                  gridTemplateColumns:
-                                    pathModalMode === "edit"
-                                      ? "70px 1fr 1fr auto"
-                                      : "70px 1fr 1fr",
-                                  gap: 8,
-                                  alignItems: "center",
-                                  padding: "6px 8px",
-                                  border: `1px solid ${theme.colors.border}`,
-                                  borderRadius: theme.radius.sm,
-                                  background: theme.colors.surfaceAlt,
-                                }}
-                              >
-                                <span
-                                  style={{
-                                    fontSize: 12,
-                                    fontWeight: 600,
-                                    color: theme.colors.textSecondary,
-                                  }}
-                                >
-                                  {label}
-                                </span>
-                                {pathModalMode === "edit" ? (
-                                  <>
-                                    <input
-                                      type="number"
-                                      defaultValue={point.lat}
-                                      disabled={pathModalSaving === point.id}
-                                      onBlur={(e) => {
-                                        const lat = Number(e.target.value);
-                                        if (
-                                          Number.isFinite(lat) &&
-                                          lat !== point.lat
-                                        )
-                                          handleUpdatePathPoint(
-                                            point.id,
-                                            lat,
-                                            point.lon,
-                                          );
-                                      }}
-                                      style={{
-                                        width: "100%",
-                                        minWidth: 0,
-                                        boxSizing: "border-box",
-                                        padding: "6px 8px",
-                                        borderRadius: 4,
-                                        border: `1px solid ${theme.colors.border}`,
-                                        background: theme.colors.surface,
-                                      }}
-                                    />
-                                    <input
-                                      type="number"
-                                      defaultValue={point.lon}
-                                      disabled={pathModalSaving === point.id}
-                                      onBlur={(e) => {
-                                        const lon = Number(e.target.value);
-                                        if (
-                                          Number.isFinite(lon) &&
-                                          lon !== point.lon
-                                        )
-                                          handleUpdatePathPoint(
-                                            point.id,
-                                            point.lat,
-                                            lon,
-                                          );
-                                      }}
-                                      style={{
-                                        width: "100%",
-                                        minWidth: 0,
-                                        boxSizing: "border-box",
-                                        padding: "6px 8px",
-                                        borderRadius: 4,
-                                        border: `1px solid ${theme.colors.border}`,
-                                        background: theme.colors.surface,
-                                      }}
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleDeletePathPoint(point.id)
-                                      }
-                                      disabled={
-                                        isEndpoint || pathModalSaving === point.id
-                                      }
-                                      title={
-                                        isEndpoint
-                                          ? "Start/End point can't be removed - edit its coordinates instead"
-                                          : "Remove point"
-                                      }
-                                      style={{
-                                        border: "none",
-                                        background: "transparent",
-                                        color: isEndpoint
-                                          ? theme.colors.textSecondary
-                                          : theme.colors.danger,
-                                        cursor: isEndpoint
-                                          ? "not-allowed"
-                                          : "pointer",
-                                        opacity: isEndpoint ? 0.4 : 1,
-                                      }}
-                                    >
-                                      <Trash2 size={16} />
-                                    </button>
-                                  </>
-                                ) : (
-                                  <>
-                                    <span style={{ fontSize: 13 }}>
-                                      {point.lat}
-                                    </span>
-                                    <span style={{ fontSize: 13 }}>
-                                      {point.lon}
-                                    </span>
-                                  </>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-
-                        {pathModalMode === "edit" && (
                           <div
                             style={{
+                              overflowY: "auto",
                               padding: theme.spacing.md,
-                              borderTop: `1px solid ${theme.colors.border}`,
                               display: "grid",
-                              gap: 8,
+                              gap: 12,
                             }}
                           >
+                            {createPathError && (
+                              <div
+                                style={{ color: theme.colors.danger, fontSize: 13 }}
+                              >
+                                {createPathError}
+                              </div>
+                            )}
+
+                            <div
+                              style={{
+                                display: "grid",
+                                gridTemplateColumns: "1fr 1fr",
+                                gap: 8,
+                              }}
+                            >
+                              <FloatingInput
+                                type="number"
+                                label="Start Latitude*"
+                                value={createStartLat}
+                                onChange={(e: any) =>
+                                  setCreateStartLat(e.target.value)
+                                }
+                              />
+                              <FloatingInput
+                                type="number"
+                                label="Start Longitude*"
+                                value={createStartLon}
+                                onChange={(e: any) =>
+                                  setCreateStartLon(e.target.value)
+                                }
+                              />
+                              <FloatingInput
+                                type="number"
+                                label="End Latitude*"
+                                value={createEndLat}
+                                onChange={(e: any) =>
+                                  setCreateEndLat(e.target.value)
+                                }
+                              />
+                              <FloatingInput
+                                type="number"
+                                label="End Longitude*"
+                                value={createEndLon}
+                                onChange={(e: any) =>
+                                  setCreateEndLon(e.target.value)
+                                }
+                              />
+                            </div>
+
                             <div
                               style={{
                                 fontSize: 12,
@@ -4659,500 +4847,273 @@ export default function AssetsManagementPage() {
                                 color: theme.colors.textSecondary,
                               }}
                             >
-                              Add new point (nearest-fit will place it
-                              automatically)
+                              Mid Points (optional, any order - nearest-fit will
+                              arrange them)
                             </div>
-                            <div style={{ display: "flex", gap: 8 }}>
-                              <input
-                                type="number"
-                                placeholder="Latitude"
-                                value={newPointLat}
-                                onChange={(e) => setNewPointLat(e.target.value)}
+                            {createMidPoints.map((p, index) => (
+                              <div
+                                key={index}
                                 style={{
-                                  flex: 1,
-                                  padding: "8px 10px",
-                                  borderRadius: 6,
-                                  border: `1px solid ${theme.colors.border}`,
-                                  background: theme.colors.surfaceAlt,
-                                }}
-                              />
-                              <input
-                                type="number"
-                                placeholder="Longitude"
-                                value={newPointLon}
-                                onChange={(e) => setNewPointLon(e.target.value)}
-                                style={{
-                                  flex: 1,
-                                  padding: "8px 10px",
-                                  borderRadius: 6,
-                                  border: `1px solid ${theme.colors.border}`,
-                                  background: theme.colors.surfaceAlt,
-                                }}
-                              />
-                              <button
-                                type="button"
-                                onClick={handleAddPathPoint}
-                                disabled={pathModalSaving === "new"}
-                                style={{
-                                  display: "flex",
+                                  display: "grid",
+                                  gridTemplateColumns: "1fr 1fr auto",
+                                  gap: 8,
                                   alignItems: "center",
-                                  gap: 6,
-                                  border: "none",
-                                  borderRadius: 6,
-                                  background: theme.colors.primary,
-                                  color: "#fff",
-                                  padding: "8px 14px",
-                                  cursor:
-                                    pathModalSaving === "new"
-                                      ? "not-allowed"
-                                      : "pointer",
-                                  fontWeight: 600,
                                 }}
                               >
-                                <Plus size={14} />
-                                Add
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {createPathModalOpen && selectedFenceAssetId && (
-                    <div
-                      style={{
-                        position: "fixed",
-                        inset: 0,
-                        zIndex: 3000,
-                        background: "rgba(0,0,0,0.5)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                      onClick={closeCreatePathModal}
-                    >
-                      <div
-                        onClick={(e) => e.stopPropagation()}
-                        style={{
-                          background: theme.colors.surface,
-                          borderRadius: theme.radius.lg,
-                          border: `1px solid ${theme.colors.border}`,
-                          width: "min(640px, calc(100vw - 32px))",
-                          maxWidth: "calc(100vw - 32px)",
-                          maxHeight: "calc(100vh - 32px)",
-                          minHeight: 0,
-                          display: "grid",
-                          gridTemplateRows: "auto minmax(0, 1fr) auto",
-                          overflow: "hidden",
-                          minWidth: 0,
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            padding: theme.spacing.md,
-                            borderBottom: `1px solid ${theme.colors.border}`,
-                          }}
-                        >
-                          <div style={{ fontWeight: 700 }}>
-                            Create Fence Path —{" "}
-                            {
-                              filteredAssets.find(
-                                (a) => a.id === selectedFenceAssetId,
-                              )?.name
-                            }
-                          </div>
-                          <button
-                            type="button"
-                            onClick={closeCreatePathModal}
-                            style={{
-                              border: "none",
-                              background: "transparent",
-                              cursor: "pointer",
-                              color: theme.colors.textSecondary,
-                            }}
-                          >
-                            <X size={18} />
-                          </button>
-                        </div>
-
-                        <div
-                          style={{
-                            overflowY: "auto",
-                            padding: theme.spacing.md,
-                            display: "grid",
-                            gap: 12,
-                          }}
-                        >
-                          {createPathError && (
-                            <div
-                              style={{ color: theme.colors.danger, fontSize: 13 }}
-                            >
-                              {createPathError}
-                            </div>
-                          )}
-
-                          <div
-                            style={{
-                              display: "grid",
-                              gridTemplateColumns: "1fr 1fr",
-                              gap: 8,
-                            }}
-                          >
-                            <FloatingInput
-                              type="number"
-                              label="Start Latitude*"
-                              value={createStartLat}
-                              onChange={(e: any) =>
-                                setCreateStartLat(e.target.value)
-                              }
-                            />
-                            <FloatingInput
-                              type="number"
-                              label="Start Longitude*"
-                              value={createStartLon}
-                              onChange={(e: any) =>
-                                setCreateStartLon(e.target.value)
-                              }
-                            />
-                            <FloatingInput
-                              type="number"
-                              label="End Latitude*"
-                              value={createEndLat}
-                              onChange={(e: any) =>
-                                setCreateEndLat(e.target.value)
-                              }
-                            />
-                            <FloatingInput
-                              type="number"
-                              label="End Longitude*"
-                              value={createEndLon}
-                              onChange={(e: any) =>
-                                setCreateEndLon(e.target.value)
-                              }
-                            />
-                          </div>
-
-                          <div
-                            style={{
-                              fontSize: 12,
-                              fontWeight: 600,
-                              color: theme.colors.textSecondary,
-                            }}
-                          >
-                            Mid Points (optional, any order - nearest-fit will
-                            arrange them)
-                          </div>
-                          {createMidPoints.map((p, index) => (
-                            <div
-                              key={index}
-                              style={{
-                                display: "grid",
-                                gridTemplateColumns: "1fr 1fr auto",
-                                gap: 8,
-                                alignItems: "center",
-                              }}
-                            >
-                              <input
-                                type="number"
-                                placeholder="Latitude"
-                                value={p.lat}
-                                onChange={(e) =>
-                                  handleMidPointChange(
-                                    index,
-                                    "lat",
-                                    e.target.value,
-                                  )
-                                }
-                                style={{
-                                  width: "100%",
-                                  minWidth: 0,
-                                  boxSizing: "border-box",
-                                  padding: "8px 10px",
-                                  borderRadius: 6,
-                                  border: `1px solid ${theme.colors.border}`,
-                                  background: theme.colors.surfaceAlt,
-                                }}
-                              />
-                              <input
-                                type="number"
-                                placeholder="Longitude"
-                                value={p.lon}
-                                onChange={(e) =>
-                                  handleMidPointChange(
-                                    index,
-                                    "lon",
-                                    e.target.value,
-                                  )
-                                }
-                                style={{
-                                  width: "100%",
-                                  minWidth: 0,
-                                  boxSizing: "border-box",
-                                  padding: "8px 10px",
-                                  borderRadius: 6,
-                                  border: `1px solid ${theme.colors.border}`,
-                                  background: theme.colors.surfaceAlt,
-                                }}
-                              />
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveMidPointRow(index)}
-                                style={{
-                                  border: "none",
-                                  background: "transparent",
-                                  color: theme.colors.danger,
-                                  cursor: "pointer",
-                                }}
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            </div>
-                          ))}
-                          <button
-                            type="button"
-                            onClick={handleAddMidPointRow}
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 6,
-                              border: `1px solid ${theme.colors.border}`,
-                              borderRadius: 6,
-                              background: theme.colors.surfaceAlt,
-                              color: theme.colors.textPrimary,
-                              padding: "8px 14px",
-                              cursor: "pointer",
-                              fontWeight: 600,
-                              width: "fit-content",
-                            }}
-                          >
-                            <Plus size={14} />
-                            Add Mid Point
-                          </button>
-                        </div>
-
-                        <div
-                          style={{
-                            padding: theme.spacing.md,
-                            borderTop: `1px solid ${theme.colors.border}`,
-                            display: "flex",
-                            gap: 10,
-                          }}
-                        >
-                          <button
-                            type="button"
-                            onClick={handleCreatePath}
-                            disabled={createPathSaving}
-                            style={primaryBtn(theme)}
-                          >
-                            {createPathSaving ? "Creating..." : "Create"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={closeCreatePathModal}
-                            style={secondaryBtn(theme)}
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-
-            {/* {pidsZoneModalOpen && selectedPidsZoneNumber !== null && (
-            <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setPidsZoneModalOpen(false)}>
-              <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(560px, 92vw)", maxHeight: "80vh", display: "grid", gridTemplateRows: "auto 1fr auto", overflow: "hidden" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
-                  <div style={{ fontWeight: 700 }}>{pidsZoneModalMode === "edit" ? "Edit Zone" : "View Zone"} — Zone {selectedPidsZoneNumber}</div>
-                  <button type="button" onClick={() => setPidsZoneModalOpen(false)} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}><X size={18} /></button>
-                </div>
-                <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 8 }}>
-                  {pidsZoneModalError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{pidsZoneModalError}</div>}
-                  {pidsZoneModalPoints.map((point: any, index: number) => {
-                    const isEndpoint = index === 0 || index === pidsZoneModalPoints.length - 1;
-                    const label = index === 0 ? "Start" : index === pidsZoneModalPoints.length - 1 ? "End" : `Mid ${index}`;
-                    return (
-                      <div key={point.id ?? index} style={{ display: "grid", gridTemplateColumns: pidsZoneModalMode === "edit" ? "70px 1fr 1fr auto" : "70px 1fr 1fr", gap: 8, alignItems: "center", padding: "6px 8px", border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surfaceAlt }}>
-                        <span style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>{label}</span>
-                        {pidsZoneModalMode === "edit" ? (
-                          <>
-                            <input type="number" defaultValue={point.lat} style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface, width: "100%" }} />
-                            <input type="number" defaultValue={point.lon} style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surface, width: "100%" }} />
-                            <button type="button" disabled={isEndpoint} title={isEndpoint ? "Start/End can't be removed" : "Remove point"} style={{ border: "none", background: "transparent", color: isEndpoint ? theme.colors.textSecondary : theme.colors.danger, cursor: isEndpoint ? "not-allowed" : "pointer", opacity: isEndpoint ? 0.4 : 1 }}><Trash2 size={16} /></button>
-                          </>
-                        ) : (
-                          <>
-                            <span style={{ fontSize: 13 }}>{point.lat}</span>
-                            <span style={{ fontSize: 13 }}>{point.lon}</span>
-                          </>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                {pidsZoneModalMode === "edit" && (
-                  <div style={{ padding: theme.spacing.md, borderTop: `1px solid ${theme.colors.border}`, display: "grid", gap: 8 }}>
-                    <div style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>Add new point</div>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <input type="number" placeholder="Latitude" value={newZonePointLat} onChange={(e) => setNewZonePointLat(e.target.value)} style={{ flex: 1, padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
-                      <input type="number" placeholder="Longitude" value={newZonePointLon} onChange={(e) => setNewZonePointLon(e.target.value)} style={{ flex: 1, padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
-                      <button type="button" style={{ display: "flex", alignItems: "center", gap: 6, border: "none", borderRadius: 6, background: theme.colors.primary, color: "#fff", padding: "8px 14px", cursor: "pointer", fontWeight: 600 }}><Plus size={14} /> Add</button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )} */}
-
-            {pidsZoneModalOpen && selectedPidsAssetId && (
-              <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setPidsZoneModalOpen(false)}>
-                <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(640px, 92vw)", maxHeight: "85vh", display: "grid", gridTemplateRows: "auto 1fr", overflow: "hidden" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
-                    <div style={{ fontWeight: 700 }}>
-                      {pidsZoneModalMode === "edit" ? "Edit Zones" : "View Zones"} — {filteredAssets.find((a) => a.id === selectedPidsAssetId)?.name}
-                    </div>
-                    <button type="button" onClick={() => setPidsZoneModalOpen(false)} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}><X size={18} /></button>
-                  </div>
-                  <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 16 }}>
-                    {pidsZoneModalError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{pidsZoneModalError}</div>}
-                    {(pidsZonesByAssetId[selectedPidsAssetId] ?? []).length === 0 && (
-                      <div style={{ fontSize: 13, color: theme.colors.textSecondary }}>No zones yet for this device.</div>
-                    )}
-                    {(pidsZonesByAssetId[selectedPidsAssetId] ?? []).map((zone: any) => (
-                      <div key={zone.zone_number} style={{ border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.md, padding: theme.spacing.sm, display: "grid", gap: 8 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                          <div style={{ fontWeight: 600, fontSize: 14 }}>Zone {zone.zone_number}</div>
-                          {pidsZoneModalMode === "edit" && (
-                            // <button
-                            //   type="button"
-                            //   onClick={() => handleDeleteZone(zone.zone_number)}
-                            //   disabled={deletingZoneNumber === zone.zone_number}
+                                <input
+                                  type="number"
+                                  placeholder="Latitude"
+                                  value={p.lat}
+                                  onChange={(e) =>
+                                    handleMidPointChange(
+                                      index,
+                                      "lat",
+                                      e.target.value,
+                                    )
+                                  }
+                                  style={{
+                                    width: "100%",
+                                    minWidth: 0,
+                                    boxSizing: "border-box",
+                                    padding: "8px 10px",
+                                    borderRadius: 6,
+                                    border: `1px solid ${theme.colors.border}`,
+                                    background: theme.colors.surfaceAlt,
+                                  }}
+                                />
+                                <input
+                                  type="number"
+                                  placeholder="Longitude"
+                                  value={p.lon}
+                                  onChange={(e) =>
+                                    handleMidPointChange(
+                                      index,
+                                      "lon",
+                                      e.target.value,
+                                    )
+                                  }
+                                  style={{
+                                    width: "100%",
+                                    minWidth: 0,
+                                    boxSizing: "border-box",
+                                    padding: "8px 10px",
+                                    borderRadius: 6,
+                                    border: `1px solid ${theme.colors.border}`,
+                                    background: theme.colors.surfaceAlt,
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveMidPointRow(index)}
+                                  style={{
+                                    border: "none",
+                                    background: "transparent",
+                                    color: theme.colors.danger,
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              </div>
+                            ))}
                             <button
                               type="button"
-                              onClick={() => handleDeleteZone(zone.id)}
-                              disabled={deletingZoneNumber === (zone.id as any)}
-                              style={{ display: "flex", alignItems: "center", gap: 4, border: `1px solid ${theme.colors.danger}`, background: "transparent", color: theme.colors.danger, borderRadius: 6, padding: "4px 8px", cursor: "pointer", fontSize: 12 }}
+                              onClick={handleAddMidPointRow}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 6,
+                                border: `1px solid ${theme.colors.border}`,
+                                borderRadius: 6,
+                                background: theme.colors.surfaceAlt,
+                                color: theme.colors.textPrimary,
+                                padding: "8px 14px",
+                                cursor: "pointer",
+                                fontWeight: 600,
+                                width: "fit-content",
+                              }}
                             >
-                              <Trash2 size={12} /> Delete Zone
+                              <Plus size={14} />
+                              Add Mid Point
                             </button>
-                          )}
+                          </div>
+
+                          <div
+                            style={{
+                              padding: theme.spacing.md,
+                              borderTop: `1px solid ${theme.colors.border}`,
+                              display: "flex",
+                              gap: 10,
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={handleCreatePath}
+                              disabled={createPathSaving}
+                              style={primaryBtn(theme)}
+                            >
+                              {createPathSaving ? "Creating..." : "Create"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={closeCreatePathModal}
+                              style={secondaryBtn(theme)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
                         </div>
-                        {/* {zone.points.map((point: any, index: number) => {
+                      </div>
+                    )}
+                  </div>
+                  
+                </>
+
+                  )}
+
+              {pidsZoneModalOpen && selectedPidsAssetId && (
+                <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setPidsZoneModalOpen(false)}>
+                  <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(640px, 92vw)", maxHeight: "85vh", display: "grid", gridTemplateRows: "auto 1fr", overflow: "hidden" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
+                      <div style={{ fontWeight: 700 }}>
+                        {pidsZoneModalMode === "edit" ? "Edit Zones" : "View Zones"} — {filteredAssets.find((a) => a.id === selectedPidsAssetId)?.name}
+                      </div>
+                      <button type="button" onClick={() => setPidsZoneModalOpen(false)} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}><X size={18} /></button>
+                    </div>
+                    <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 16 }}>
+                      {pidsZoneModalError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{pidsZoneModalError}</div>}
+                      {(pidsZonesByAssetId[selectedPidsAssetId] ?? []).length === 0 && (
+                        <div style={{ fontSize: 13, color: theme.colors.textSecondary }}>No zones yet for this device.</div>
+                      )}
+                      {(pidsZonesByAssetId[selectedPidsAssetId] ?? []).map((zone: any) => (
+                        <div key={zone.zone_number} style={{ border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.md, padding: theme.spacing.sm, display: "grid", gap: 8 }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <div style={{ fontWeight: 600, fontSize: 14 }}>Zone {zone.zone_number}</div>
+                            {pidsZoneModalMode === "edit" && (
+                              // <button
+                              //   type="button"
+                              //   onClick={() => handleDeleteZone(zone.zone_number)}
+                              //   disabled={deletingZoneNumber === zone.zone_number}
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteZone(zone.id)}
+                                disabled={deletingZoneNumber === (zone.id as any)}
+                                style={{ display: "flex", alignItems: "center", gap: 4, border: `1px solid ${theme.colors.danger}`, background: "transparent", color: theme.colors.danger, borderRadius: 6, padding: "4px 8px", cursor: "pointer", fontSize: 12 }}
+                              >
+                                <Trash2 size={12} /> Delete Zone
+                              </button>
+                            )}
+                          </div>
+                          {/* {zone.points.map((point: any, index: number) => {
                         const isEndpoint = index === 0 || index === zone.points.length - 1;
                         const label = index === 0 ? "Start" : index === zone.points.length - 1 ? "End" : `Mid ${index}`; */}
-                        {zoneToOrderedPoints(zone).map((point, index, arr) => {
-                          const isEndpoint = index === 0 || index === arr.length - 1;
-                          const label = index === 0 ? "Start" : index === arr.length - 1 ? "End" : `Mid ${index}`;
-                          return (
-                            <div key={point.id ?? index} style={{ display: "grid", gridTemplateColumns: pidsZoneModalMode === "edit" ? "60px 1fr 1fr auto" : "60px 1fr 1fr", gap: 8, alignItems: "center" }}>
-                              <span style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>{label}</span>
-                              {pidsZoneModalMode === "edit" ? (
-                                <>
-                                  {/* <input type="number" defaultValue={point.lat} style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }} />
+                          {zoneToOrderedPoints(zone).map((point, index, arr) => {
+                            const isEndpoint = index === 0 || index === arr.length - 1;
+                            const label = index === 0 ? "Start" : index === arr.length - 1 ? "End" : `Mid ${index}`;
+                            return (
+                              <div key={point.id ?? index} style={{ display: "grid", gridTemplateColumns: pidsZoneModalMode === "edit" ? "60px 1fr 1fr auto" : "60px 1fr 1fr", gap: 8, alignItems: "center" }}>
+                                <span style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>{label}</span>
+                                {pidsZoneModalMode === "edit" ? (
+                                  <>
+                                    {/* <input type="number" defaultValue={point.lat} style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }} />
                                 <input type="number" defaultValue={point.lon} style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }} />
                                 <button type="button" disabled={isEndpoint} title={isEndpoint ? "Start/End can't be removed" : "Remove point"} style={{ border: "none", background: "transparent", color: isEndpoint ? theme.colors.textSecondary : theme.colors.danger, cursor: isEndpoint ? "not-allowed" : "pointer", opacity: isEndpoint ? 0.4 : 1 }}><Trash2 size={14} /></button> */}
-                                  <input
-                                    type="number"
-                                    defaultValue={point.lat}
-                                    onBlur={async (e) => {
-                                      const lat = Number(e.target.value);
-                                      if (Number.isFinite(lat) && lat !== point.lat && selectedPidsAssetId) {
-                                        await updatePidsZonePoint(point.id, lat, point.lon);
+                                    <input
+                                      type="number"
+                                      defaultValue={point.lat}
+                                      onBlur={async (e) => {
+                                        const lat = Number(e.target.value);
+                                        if (Number.isFinite(lat) && lat !== point.lat && selectedPidsAssetId) {
+                                          await updatePidsZonePoint(point.id, lat, point.lon);
+                                          await loadPidsZonesForAsset(selectedPidsAssetId);
+                                        }
+                                      }}
+                                      style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }}
+                                    />
+                                    <input
+                                      type="number"
+                                      defaultValue={point.lon}
+                                      onBlur={async (e) => {
+                                        const lon = Number(e.target.value);
+                                        if (Number.isFinite(lon) && lon !== point.lon && selectedPidsAssetId) {
+                                          await updatePidsZonePoint(point.id, point.lat, lon);
+                                          await loadPidsZonesForAsset(selectedPidsAssetId);
+                                        }
+                                      }}
+                                      style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }}
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={isEndpoint}
+                                      onClick={async () => {
+                                        if (isEndpoint || !selectedPidsAssetId) return;
+                                        await deletePidsZonePoint(point.id);
                                         await loadPidsZonesForAsset(selectedPidsAssetId);
-                                      }
-                                    }}
-                                    style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }}
-                                  />
-                                  <input
-                                    type="number"
-                                    defaultValue={point.lon}
-                                    onBlur={async (e) => {
-                                      const lon = Number(e.target.value);
-                                      if (Number.isFinite(lon) && lon !== point.lon && selectedPidsAssetId) {
-                                        await updatePidsZonePoint(point.id, point.lat, lon);
-                                        await loadPidsZonesForAsset(selectedPidsAssetId);
-                                      }
-                                    }}
-                                    style={{ padding: "6px 8px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt, width: "100%" }}
-                                  />
-                                  <button
-                                    type="button"
-                                    disabled={isEndpoint}
-                                    onClick={async () => {
-                                      if (isEndpoint || !selectedPidsAssetId) return;
-                                      await deletePidsZonePoint(point.id);
-                                      await loadPidsZonesForAsset(selectedPidsAssetId);
-                                    }}
-                                    title={isEndpoint ? "Start/End can't be removed" : "Remove point"}
-                                    style={{ border: "none", background: "transparent", color: isEndpoint ? theme.colors.textSecondary : theme.colors.danger, cursor: isEndpoint ? "not-allowed" : "pointer", opacity: isEndpoint ? 0.4 : 1 }}
-                                  ><Trash2 size={14} /></button>
-                                </>
-                              ) : (
-                                <>
-                                  <span style={{ fontSize: 13 }}>{point.lat}</span>
-                                  <span style={{ fontSize: 13 }}>{point.lon}</span>
-                                </>
-                              )}
-                            </div>
-                          );
-                        })}
-                        {pidsZoneModalMode === "edit" && (
-                          <AddZonePointRow
-                            onAdd={async (lat, lon) => {
-                              await addPidsZonePoint(zone.id, lat, lon);
-                              if (selectedPidsAssetId) await loadPidsZonesForAsset(selectedPidsAssetId);
-                            }}
-                          />
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {createZoneModalOpen && selectedPidsAssetId && (
-              <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setCreateZoneModalOpen(false)}>
-                <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(560px, 92vw)", maxHeight: "80vh", display: "grid", gridTemplateRows: "auto 1fr auto", overflow: "hidden" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
-                    <div style={{ fontWeight: 700 }}>Create Zone</div>
-                    <button type="button" onClick={() => setCreateZoneModalOpen(false)} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}><X size={18} /></button>
-                  </div>
-                  <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 12 }}>
-                    {createZoneError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{createZoneError}</div>}
-                    <FloatingInput label="Zone Number*" type="number" value={createZoneNumber} onChange={(e: any) => setCreateZoneNumber(e.target.value)} />
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                      <FloatingInput type="number" label="Start Latitude*" value={createZoneStartLat} onChange={(e: any) => setCreateZoneStartLat(e.target.value)} />
-                      <FloatingInput type="number" label="Start Longitude*" value={createZoneStartLon} onChange={(e: any) => setCreateZoneStartLon(e.target.value)} />
-                      <FloatingInput type="number" label="End Latitude*" value={createZoneEndLat} onChange={(e: any) => setCreateZoneEndLat(e.target.value)} />
-                      <FloatingInput type="number" label="End Longitude*" value={createZoneEndLon} onChange={(e: any) => setCreateZoneEndLon(e.target.value)} />
+                                      }}
+                                      title={isEndpoint ? "Start/End can't be removed" : "Remove point"}
+                                      style={{ border: "none", background: "transparent", color: isEndpoint ? theme.colors.textSecondary : theme.colors.danger, cursor: isEndpoint ? "not-allowed" : "pointer", opacity: isEndpoint ? 0.4 : 1 }}
+                                    ><Trash2 size={14} /></button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span style={{ fontSize: 13 }}>{point.lat}</span>
+                                    <span style={{ fontSize: 13 }}>{point.lon}</span>
+                                  </>
+                                )}
+                              </div>
+                            );
+                          })}
+                          {pidsZoneModalMode === "edit" && (
+                            <AddZonePointRow
+                              onAdd={async (lat, lon) => {
+                                await addPidsZonePoint(zone.id, lat, lon);
+                                if (selectedPidsAssetId) await loadPidsZonesForAsset(selectedPidsAssetId);
+                              }}
+                            />
+                          )}
+                        </div>
+                      ))}
                     </div>
-                    <div style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>Mid Points (optional)</div>
-                    {createZoneMidPoints.map((p, index) => (
-                      <div key={index} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "center" }}>
-                        <input type="number" placeholder="Latitude" value={p.lat} onChange={(e) => setCreateZoneMidPoints((prev) => prev.map((pt, i) => i === index ? { ...pt, lat: e.target.value } : pt))} style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
-                        <input type="number" placeholder="Longitude" value={p.lon} onChange={(e) => setCreateZoneMidPoints((prev) => prev.map((pt, i) => i === index ? { ...pt, lon: e.target.value } : pt))} style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
-                        <button type="button" onClick={() => setCreateZoneMidPoints((prev) => prev.filter((_, i) => i !== index))} style={{ border: "none", background: "transparent", color: theme.colors.danger, cursor: "pointer" }}><Trash2 size={16} /></button>
-                      </div>
-                    ))}
-                    <button type="button" onClick={() => setCreateZoneMidPoints((prev) => [...prev, { lat: "", lon: "" }])} style={{ ...secondaryBtn(theme), width: "fit-content", display: "flex", alignItems: "center", gap: 6 }}><Plus size={14} /> Add Mid Point</button>
-                  </div>
-                  <div style={{ padding: theme.spacing.md, borderTop: `1px solid ${theme.colors.border}`, display: "flex", gap: 10 }}>
-                    {/* <button type="button" disabled={createZoneSaving} style={primaryBtn(theme)}>{createZoneSaving ? "Creating..." : "Create"}</button> */}
-                    <button type="button" onClick={handleCreateZoneSave} disabled={createZoneSaving} style={primaryBtn(theme)}>{createZoneSaving ? "Creating..." : "Create"}</button>
-                    <button type="button" onClick={() => setCreateZoneModalOpen(false)} style={secondaryBtn(theme)}>Cancel</button>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {/* {assetType !== "CAMERA" && (
+              {createZoneModalOpen && selectedPidsAssetId && (
+                <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setCreateZoneModalOpen(false)}>
+                  <div onClick={(e) => e.stopPropagation()} style={{ background: theme.colors.surface, borderRadius: theme.radius.lg, border: `1px solid ${theme.colors.border}`, width: "min(560px, 92vw)", maxHeight: "80vh", display: "grid", gridTemplateRows: "auto 1fr auto", overflow: "hidden" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: theme.spacing.md, borderBottom: `1px solid ${theme.colors.border}` }}>
+                      <div style={{ fontWeight: 700 }}>Create Zone</div>
+                      <button type="button" onClick={() => setCreateZoneModalOpen(false)} style={{ border: "none", background: "transparent", cursor: "pointer", color: theme.colors.textSecondary }}><X size={18} /></button>
+                    </div>
+                    <div style={{ overflowY: "auto", padding: theme.spacing.md, display: "grid", gap: 12 }}>
+                      {createZoneError && <div style={{ color: theme.colors.danger, fontSize: 13 }}>{createZoneError}</div>}
+                      <FloatingInput label="Zone Number*" type="number" value={createZoneNumber} onChange={(e: any) => setCreateZoneNumber(e.target.value)} />
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                        <FloatingInput type="number" label="Start Latitude*" value={createZoneStartLat} onChange={(e: any) => setCreateZoneStartLat(e.target.value)} />
+                        <FloatingInput type="number" label="Start Longitude*" value={createZoneStartLon} onChange={(e: any) => setCreateZoneStartLon(e.target.value)} />
+                        <FloatingInput type="number" label="End Latitude*" value={createZoneEndLat} onChange={(e: any) => setCreateZoneEndLat(e.target.value)} />
+                        <FloatingInput type="number" label="End Longitude*" value={createZoneEndLon} onChange={(e: any) => setCreateZoneEndLon(e.target.value)} />
+                      </div>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: theme.colors.textSecondary }}>Mid Points (optional)</div>
+                      {createZoneMidPoints.map((p, index) => (
+                        <div key={index} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "center" }}>
+                          <input type="number" placeholder="Latitude" value={p.lat} onChange={(e) => setCreateZoneMidPoints((prev) => prev.map((pt, i) => i === index ? { ...pt, lat: e.target.value } : pt))} style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
+                          <input type="number" placeholder="Longitude" value={p.lon} onChange={(e) => setCreateZoneMidPoints((prev) => prev.map((pt, i) => i === index ? { ...pt, lon: e.target.value } : pt))} style={{ padding: "8px 10px", borderRadius: 6, border: `1px solid ${theme.colors.border}`, background: theme.colors.surfaceAlt }} />
+                          <button type="button" onClick={() => setCreateZoneMidPoints((prev) => prev.filter((_, i) => i !== index))} style={{ border: "none", background: "transparent", color: theme.colors.danger, cursor: "pointer" }}><Trash2 size={16} /></button>
+                        </div>
+                      ))}
+                      <button type="button" onClick={() => setCreateZoneMidPoints((prev) => [...prev, { lat: "", lon: "" }])} style={{ ...secondaryBtn(theme), width: "fit-content", display: "flex", alignItems: "center", gap: 6 }}><Plus size={14} /> Add Mid Point</button>
+                    </div>
+                    <div style={{ padding: theme.spacing.md, borderTop: `1px solid ${theme.colors.border}`, display: "flex", gap: 10 }}>
+                      {/* <button type="button" disabled={createZoneSaving} style={primaryBtn(theme)}>{createZoneSaving ? "Creating..." : "Create"}</button> */}
+                      <button type="button" onClick={handleCreateZoneSave} disabled={createZoneSaving} style={primaryBtn(theme)}>{createZoneSaving ? "Creating..." : "Create"}</button>
+                      <button type="button" onClick={() => setCreateZoneModalOpen(false)} style={secondaryBtn(theme)}>Cancel</button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* {assetType !== "CAMERA" && (
             <div
               style={{
                 display: "flex",
@@ -5180,11 +5141,10 @@ export default function AssetsManagementPage() {
 
 
 
+            </div>
           </div>
         </PageContainer>
       </AppLayout>
     </>
   );
 }
-
-

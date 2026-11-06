@@ -43,3 +43,5 @@ backend/uploads/
 
 # Local compose variables
 /.env
+
+/.machine-binding/
