@@ -20,7 +20,7 @@ function DualRangeSlider({
 
   return (
     <div style={{ padding: "0 8px", width: "100%", boxSizing: "border-box" }}>
-      <div style={{ position: "relative", width: "100%", height: 20, display: "flex", alignItems: "center", margin: "8px 0" }}>
+      <div style={{ position: "relative", width: "100%", height: 20, display: "flex", alignItems: "center", margin: "10px 0" }}>
         {/* Background Track */}
         <div style={{
           position: "absolute",
@@ -214,16 +214,19 @@ export default function SignalFiltersPanel({
 
   return (
     <aside
+      className="filters-scroll-area"
       style={{
         width: "100%",
         minWidth: "auto",
         maxWidth: "none",
-        position: "sticky",
-        top: 24,
-        alignSelf: "flex-start",
+        height: "auto",
+        minHeight: "100%",
+        flex: 1,
+        boxSizing: "border-box",
         display: "flex",
         flexDirection: "column",
-        gap: theme.spacing.lg,
+        justifyContent: "space-between",
+        gap: theme.spacing.md,
         padding: "16px",
         borderRadius: 10,
         background: isDark
@@ -235,10 +238,11 @@ export default function SignalFiltersPanel({
         boxShadow: isDark
           ? "0 4px 20px rgba(0,0,0,0.4), 0 0 0 1px rgba(17,193,202,0.2)"
           : "0 4px 20px rgba(0,0,0,0.08), 0 0 0 1px rgba(17,193,202,0.15)",
-        transition: "all 0.25s ease",
+        transition: "box-shadow 0.25s ease, border-color 0.25s ease, background 0.25s ease",
+        overflow: "visible",
       }}
     >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0 }}>
         <div style={{
           fontSize: "15px",
           fontWeight: 600,
@@ -247,9 +251,19 @@ export default function SignalFiltersPanel({
           letterSpacing: "0.8px",
           textTransform: "uppercase"
         }}>Signal Filters</div>
-      </div>
+      </div >
 
-      <div style={{ display: "grid", gap: theme.spacing.lg }}>
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          flex: 1,
+          gap: theme.spacing.md,
+          minHeight: "min-content",
+          flexShrink: 0,
+        }}
+      >
         <FilterSection title="Frequency Range">
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", alignItems: "center" }}>
             <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
@@ -260,7 +274,7 @@ export default function SignalFiltersPanel({
                 background: theme.colors.surfaceAlt,
                 border: `1px solid ${theme.colors.border}`,
                 borderRadius: theme.radius.sm,
-                padding: "4px 8px",
+                padding: "6px 8px",
               }}>
                 <input
                   type="text"
@@ -291,7 +305,7 @@ export default function SignalFiltersPanel({
                 background: theme.colors.surfaceAlt,
                 border: `1px solid ${theme.colors.border}`,
                 borderRadius: theme.radius.sm,
-                padding: "4px 8px",
+                padding: "6px 8px",
               }}>
                 <input
                   type="text"
@@ -323,14 +337,14 @@ export default function SignalFiltersPanel({
             theme={theme}
           />
 
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: theme.colors.textSecondary, fontWeight: 500, marginTop: 4 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: theme.colors.textSecondary, fontWeight: 500, marginTop: 6 }}>
             <span>3 MHz</span>
             <span>3000 MHz</span>
           </div>
         </FilterSection>
 
         <FilterSection title="Band Select">
-          <div style={{ display: "grid", gap: theme.spacing.sm }}>
+          <div style={{ display: "grid", gap: "10px" }}>
             {BAND_OPTIONS.map((option) => (
               <label
                 key={option.value}
@@ -343,7 +357,7 @@ export default function SignalFiltersPanel({
                   fontSize: "13px",
                   fontWeight: selectedBands.has(option.value) ? 600 : 500,
                   fontFamily: theme.typography.fontFamily,
-                  padding: "2px 0",
+                  padding: "3px 0",
                   transition: "color 0.2s",
                 }}
               >
@@ -365,7 +379,7 @@ export default function SignalFiltersPanel({
         </FilterSection>
 
         <FilterSection title="Protocol Type">
-          <div style={{ display: "grid", gap: theme.spacing.xs }}>
+          <div style={{ display: "grid", gap: "8px" }}>
             {PROTOCOL_OPTIONS.map((option) => (
               <label
                 key={option.value}
@@ -378,7 +392,7 @@ export default function SignalFiltersPanel({
                   fontSize: "13px",
                   fontWeight: selectedSignalTypes.has(option.value) ? 600 : 500,
                   fontFamily: theme.typography.fontFamily,
-                  padding: "2px 0",
+                  padding: "3px 0",
                   transition: "color 0.2s",
                 }}
               >
@@ -400,8 +414,8 @@ export default function SignalFiltersPanel({
         </FilterSection>
 
         <FilterSection title="Date / Time">
-          <div style={{ display: "grid", gap: theme.spacing.md }}>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+          <div style={{ display: "grid", gap: "12px" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
               <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
                 <span style={{ fontSize: "11px", fontWeight: 600, color: theme.colors.textSecondary, letterSpacing: "0.5px" }}>FROM</span>
                 <input
@@ -411,7 +425,7 @@ export default function SignalFiltersPanel({
                   style={{
                     width: "100%",
                     minWidth: 0,
-                    padding: "4px 6px",
+                    padding: "6px 8px",
                     borderRadius: theme.radius.sm,
                     border: `1px solid ${theme.colors.border}`,
                     background: theme.colors.surfaceAlt,
@@ -432,7 +446,7 @@ export default function SignalFiltersPanel({
                   style={{
                     width: "100%",
                     minWidth: 0,
-                    padding: "4px 6px",
+                    padding: "6px 8px",
                     borderRadius: theme.radius.sm,
                     border: `1px solid ${theme.colors.border}`,
                     background: theme.colors.surfaceAlt,
@@ -445,7 +459,7 @@ export default function SignalFiltersPanel({
                 />
               </div>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "6px", width: "100%" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "8px", width: "100%" }}>
               {QUICK_TIME_OPTIONS.map((option) => (
                 <button
                   key={option.value}
@@ -462,7 +476,7 @@ export default function SignalFiltersPanel({
                     border: `1px solid ${theme.colors.border}`,
                     background: theme.colors.surfaceAlt,
                     color: theme.colors.textPrimary,
-                    padding: "6px 0",
+                    padding: "7px 0",
                     fontSize: "10.5px",
                     fontWeight: 600,
                     cursor: "pointer",
@@ -487,14 +501,14 @@ export default function SignalFiltersPanel({
         </FilterSection>
 
         <FilterSection title="Signal Strength">
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0 }}>
               <span style={{ fontSize: "12px", color: theme.colors.textSecondary, fontWeight: 500 }}>Gain Threshold</span>
               <span style={{ fontSize: "13px", color: theme.colors.primary, fontWeight: 700, fontFamily: "monospace" }}>
                 {filters.signalStrength} dBm
               </span>
             </div>
-            <div style={{ position: "relative", width: "100%", padding: "4px 0" }}>
+            <div style={{ position: "relative", width: "100%", padding: "6px 0" }}>
               <input
                 type="range"
                 min={-120}
@@ -513,7 +527,7 @@ export default function SignalFiltersPanel({
                 }}
               />
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: theme.colors.textSecondary, fontWeight: 500 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: theme.colors.textSecondary, fontWeight: 500, marginTop: 2 }}>
               <span>-120 dBm</span>
               <span>-20 dBm</span>
             </div>
@@ -526,7 +540,7 @@ export default function SignalFiltersPanel({
             onChange={(event) => onModulationChange(event.target.value)}
             style={{
               width: "100%",
-              height: "36px",
+              height: "38px",
               padding: "0 10px",
               borderRadius: theme.radius.sm,
               border: `1px solid ${theme.colors.border}`,
@@ -555,7 +569,7 @@ export default function SignalFiltersPanel({
             onChange={(event) => onLocationChange(event.target.value)}
             style={{
               width: "100%",
-              height: "36px",
+              height: "38px",
               padding: "0 10px",
               borderRadius: theme.radius.sm,
               border: `1px solid ${theme.colors.border}`,
@@ -579,13 +593,13 @@ export default function SignalFiltersPanel({
         </FilterSection>
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: theme.spacing.lg }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 14, borderTop: `1px solid ${theme.colors.border}`, marginTop: 6, flexShrink: 0 }}>
         <button
           type="button"
           onClick={onApply}
           style={{
             width: "100%",
-            height: "38px",
+            height: "40px",
             borderRadius: theme.radius.md,
             border: "none",
             background: theme.colors.primary,
@@ -656,6 +670,6 @@ export default function SignalFiltersPanel({
           </button>
         </div>
       </div>
-    </aside>
+    </aside >
   );
 }

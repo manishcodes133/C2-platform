@@ -10,7 +10,7 @@ export default function FilterSection({
   const { theme } = useTheme();
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "10px", flexShrink: 0 }}>
       <div
         style={{
           display: "flex",
@@ -29,8 +29,8 @@ export default function FilterSection({
         style={{
           display: "flex",
           flexDirection: "column",
-          gap: theme.spacing.sm,
-          paddingTop: theme.spacing.sm,
+          gap: "10px",
+          paddingTop: "10px",
           borderTop: `1px solid ${theme.colors.border}`,
         }}
       >

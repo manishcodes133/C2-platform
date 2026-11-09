@@ -14,7 +14,6 @@ import { useTheme } from "../../context/ThemeContext";
 
 
 import StreamerCard from "../../components/signal-analyzer/StreamerCard";
-import Card from "../../components/ui/Card";
 import SignalFiltersPanel from "../../modules/signal-analyzer/components/SignalFiltersPanel";
 import SignalSummaryCards, { normalizeProtocol } from "../../modules/signal-analyzer/components/SignalSummaryCards";
 import RealTimeSpectrumPanel, { type LiveMetadata } from "../../modules/signal-analyzer/components/RealTimeSpectrumPanel";
@@ -255,14 +254,6 @@ export default function OperatorSignalAnalyzerPage() {
     setCenterFrequency(center);
     setSpan(spanVal);
   }, []);
-
-  // Future support to tune receiver based on active filters range
-  const tuneReceiverFromFilters = useCallback(() => {
-    const center = (filters.minFrequencyMhz + filters.maxFrequencyMhz) / 2;
-    const nextSpan = filters.maxFrequencyMhz - filters.minFrequencyMhz;
-    setCenterFrequency(center);
-    setSpan(nextSpan);
-  }, [filters.minFrequencyMhz, filters.maxFrequencyMhz]);
 
   // Clear waterfall history when tuning parameters change to prevent stretched images
   const prevCenterFrequencyRef = useRef(centerFrequency);
@@ -834,26 +825,10 @@ export default function OperatorSignalAnalyzerPage() {
     return { min: DEFAULT_POWER_MIN, max: DEFAULT_POWER_MAX };
   }, []);
 
-  // Protocol stats
-  // const protocolStats = useMemo(() => {
-  //   const stats = new Map<string, { count: number; bytes: number; duration: number }>();
-  //   for (const message of tcpClientStatus?.recent_messages ?? []) {
-  //     const protocol = message.protocol ?? "unknown";
-  //     const existing = stats.get(protocol) ?? { count: 0, bytes: 0, duration: 0 };
-  //     existing.count += 1;
-  //     existing.bytes += (message.byte_length ?? 0) as number;
-  //     existing.duration += (message.duration_seconds ?? 0) as number;
-  //     stats.set(protocol, existing);
-  //   }
-  //   return stats;
-  // }, [tcpClientStatus?.recent_messages]);
-
   // Recent messages
   // const recentMessages = useMemo(() => {
   //   return (tcpClientStatus?.recent_messages ?? []).slice().reverse().slice(0, 20);
   // }, [tcpClientStatus?.recent_messages]);
-
-  const hasSpectrumData = latestSpectrum.power.length > 0 && latestSpectrum.frequencies.length > 0;
 
   // TCP polling
   const fetchData = useCallback(async () => {
@@ -936,7 +911,7 @@ export default function OperatorSignalAnalyzerPage() {
       setDisplaySpectrum(latestSpectrum);
       setDisplayWaterfallRows(waterfallRows);
     }
-  }, [paused, latestSpectrum, waterfallRows]);
+  }, [paused]);
 
   const fetchSignalLogs = useCallback(async () => {
     if (isFetchingLogsRef.current) return;
@@ -1292,7 +1267,7 @@ export default function OperatorSignalAnalyzerPage() {
   .osa-layout-grid {
     display: grid;
     grid-template-columns: 280px 1fr;
-    gap: ${theme.spacing.lg};
+    gap: 12px;
     width: 100%;
     align-items: start;
     min-height: 100%;
@@ -1304,6 +1279,9 @@ export default function OperatorSignalAnalyzerPage() {
     top: 0;
     align-self: stretch;
     height: 100%;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
   }
   .filters-scroll-area::-webkit-scrollbar {
     width: 4px;
@@ -1329,6 +1307,7 @@ export default function OperatorSignalAnalyzerPage() {
   .osa-signals-table-section {
     grid-column: 2;
     grid-row: 3;
+    min-height: 545px;
   }
   .osa-analytics-section {
     grid-column: 1 / span 2;
@@ -1343,11 +1322,11 @@ export default function OperatorSignalAnalyzerPage() {
   .osa-summary-grid {
     display: grid;
     grid-template-columns: repeat(10, 1fr);
-    gap: 16px;
+    gap: 12px;
     width: 100%;
   }
   .osa-summary-card {
-    padding: ${theme.spacing.lg} !important;
+    padding: 12px !important;
     height: 100% !important;
   }
   @media (max-width: 1536px) {
@@ -1419,7 +1398,7 @@ export default function OperatorSignalAnalyzerPage() {
   .osa-row-2-grid {
     display: grid;
     grid-template-columns: 3fr 1fr 1fr;
-    gap: ${theme.spacing.lg};
+    gap: 12px;
     width: 100%;
     align-items: stretch;
     box-sizing: border-box;
@@ -1427,7 +1406,7 @@ export default function OperatorSignalAnalyzerPage() {
   .osa-col {
     display: flex;
     flex-direction: column;
-    gap: ${theme.spacing.lg};
+    gap: 12px;
     min-height: 0;
   }
   .osa-col > * {
@@ -1437,14 +1416,14 @@ export default function OperatorSignalAnalyzerPage() {
     grid-column: 1;
     display: flex;
     flex-direction: column;
-    gap: ${theme.spacing.lg};
+    gap: 12px;
     min-height: 0;
   }
   .osa-col.right-panel {
     grid-column: 2 / span 2;
     display: grid;
     grid-template-columns: 1fr 220px;
-    gap: ${theme.spacing.lg};
+    gap: 12px;
     align-items: stretch;
     min-height: 0;
     height: 100%;
@@ -1456,7 +1435,7 @@ export default function OperatorSignalAnalyzerPage() {
   .osa-signals-row {
     display: grid;
     grid-template-columns: 3fr 1fr 1fr;
-    gap: ${theme.spacing.lg};
+    gap: 12px;
     width: 100%;
     align-items: stretch;
     box-sizing: border-box;
@@ -1476,6 +1455,8 @@ export default function OperatorSignalAnalyzerPage() {
       grid-column: auto;
       grid-row: auto;
     }
+    .osa-filters-sidebar { height: auto; min-height: auto; }
+    .osa-signals-table-section { min-height: auto; }
     .osa-row-2-grid { grid-template-columns: 1fr; }
     .osa-left-col { grid-column: auto; }
     .osa-col.right-panel { grid-column: auto; grid-template-columns: 1fr 200px; }
@@ -1492,6 +1473,8 @@ export default function OperatorSignalAnalyzerPage() {
     }
   }
   @media (max-width: 600px) {
+    .osa-filters-sidebar { height: auto; min-height: auto; }
+    .osa-signals-table-section { min-height: auto; }
     .osa-row-2-grid { grid-template-columns: 1fr; }
     .osa-left-col { grid-column: auto; }
     .osa-col.right-panel { grid-template-columns: 1fr; }
@@ -1506,7 +1489,7 @@ export default function OperatorSignalAnalyzerPage() {
   .osa-analytics-row {
     display: grid;
     grid-template-columns: 1fr 1.4fr 1fr 1fr 1fr;
-    gap: ${theme.spacing.lg};
+    gap: 12px;
     width: 100%;
     align-items: stretch;
   }
