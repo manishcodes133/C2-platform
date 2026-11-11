@@ -267,178 +267,178 @@ export default function FrequencyTable() {
       setJammerLoading(false);
     }
   };
- const [apuLoading, setApuLoading] = useState(false);
-const [apuTrack, setApuTrack] = useState<ApuTrackStatus | null>(null);
+  const [apuLoading, setApuLoading] = useState(false);
+  const [apuTrack, setApuTrack] = useState<ApuTrackStatus | null>(null);
 
-const [apuOptions, setApuOptions] = useState<ApuAssetOption[]>([]);
-const [selectedApuId, setSelectedApuId] = useState("");
-const [apuListLoading, setApuListLoading] = useState(false);
+  const [apuOptions, setApuOptions] = useState<ApuAssetOption[]>([]);
+  const [selectedApuId, setSelectedApuId] = useState("");
+  const [apuListLoading, setApuListLoading] = useState(false);
 
-const isTrackingSelected =
-  !!apuTrack?.enabled && apuTrack.target_id === selectedTargetId;
+  const isTrackingSelected =
+    !!apuTrack?.enabled && apuTrack.target_id === selectedTargetId;
 
 
-useEffect(() => {
-  let cancelled = false;
+  useEffect(() => {
+    let cancelled = false;
 
-  const loadApus = async () => {
-    setApuListLoading(true);
+    const loadApus = async () => {
+      setApuListLoading(true);
 
-    try {
-      const apus = await listApuAssets();
+      try {
+        const apus = await listApuAssets();
 
-      if (cancelled) return;
+        if (cancelled) return;
 
-      setApuOptions(apus);
+        setApuOptions(apus);
 
-      // Automatically select the first APU when none is selected.
-      setSelectedApuId((current) => {
-        if (current && apus.some((apu) => apu.id === current)) {
-          return current;
+        // Automatically select the first APU when none is selected.
+        setSelectedApuId((current) => {
+          if (current && apus.some((apu) => apu.id === current)) {
+            return current;
+          }
+
+          return apus[0]?.id ?? "";
+        });
+      } catch (error) {
+        if (!cancelled) {
+          showToast(
+            "error",
+            "APU LIST FAILED",
+            apuErrorMessage(error)
+          );
         }
-
-        return apus[0]?.id ?? "";
-      });
-    } catch (error) {
-      if (!cancelled) {
-        showToast(
-          "error",
-          "APU LIST FAILED",
-          apuErrorMessage(error)
-        );
+      } finally {
+        if (!cancelled) {
+          setApuListLoading(false);
+        }
       }
-    } finally {
-      if (!cancelled) {
-        setApuListLoading(false);
-      }
-    }
-  };
+    };
 
-  void loadApus();
+    void loadApus();
 
-  return () => {
-    cancelled = true;
-  };
-}, []);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Point the APU at the selected target's DOA; the backend keeps following
   // the target's live DOA until tracking is stopped.
   const handleApuSimulatorClick = async () => {
-  const showApuToast = showToast;
+    const showApuToast = showToast;
 
-  // Require an APU selection before starting or stopping tracking.
-  if (!selectedApuId) {
-    showApuToast(
-      "error",
-      "APU REQUIRED",
-      "Please select an APU before starting or stopping tracking."
+    // Require an APU selection before starting or stopping tracking.
+    if (!selectedApuId) {
+      showApuToast(
+        "error",
+        "APU REQUIRED",
+        "Please select an APU before starting or stopping tracking."
+      );
+      return;
+    }
+
+    const selectedApu = apuOptions.find(
+      (apu) => apu.id === selectedApuId
     );
-    return;
-  }
 
-  const selectedApu = apuOptions.find(
-    (apu) => apu.id === selectedApuId
-  );
+    const apuName = selectedApu?.name ?? selectedApuId;
 
-  const apuName = selectedApu?.name ?? selectedApuId;
+    // Stop tracking for the selected APU.
+    if (isTrackingSelected) {
+      setApuLoading(true);
 
-  // Stop tracking for the selected APU.
-  if (isTrackingSelected) {
+      try {
+        const status = await apuApi.trackStop(selectedApuId);
+
+        setApuTrack(status);
+        setSimulatorMenuOpen(false);
+
+        showApuToast(
+          "save",
+          "APU TRACKING STOPPED",
+          `APU ${apuName} stopped tracking ${selectedTargetId}.`
+        );
+      } catch (error) {
+        showApuToast(
+          "error",
+          "STOP FAILED",
+          `Failed to stop tracking on APU ${apuName}: ${apuErrorMessage(error)}`
+        );
+      } finally {
+        setApuLoading(false);
+      }
+
+      return;
+    }
+
+    // Require a specific Target ID.
+    if (selectedTargetId === "ALL") {
+      showApuToast(
+        "error",
+        "TARGET SELECTION REQUIRED",
+        "Please select a specific Target ID before starting APU tracking."
+      );
+      return;
+    }
+
+    // Find the latest live record for the selected target.
+    const matchingRecord = rows.find(
+      (row) => row.target_id === selectedTargetId
+    );
+
+    if (!matchingRecord) {
+      showApuToast(
+        "error",
+        "LIVE TARGET NOT FOUND",
+        `No live reading is available for ${selectedTargetId}.`
+      );
+      return;
+    }
+
+    // Validate the DOA before sending it.
+    const doa = Number.isFinite(matchingRecord.doa)
+      ? matchingRecord.doa
+      : undefined;
+
     setApuLoading(true);
 
     try {
-      const status = await apuApi.trackStop(selectedApuId);
+      // Send the selected asset UUID as apu_id.
+      const status = await apuApi.trackTarget(
+        selectedApuId,
+        selectedTargetId,
+        matchingRecord.system_id || undefined,
+        doa
+      );
 
       setApuTrack(status);
       setSimulatorMenuOpen(false);
 
-      showApuToast(
-        "save",
-        "APU TRACKING STOPPED",
-        `APU ${apuName} stopped tracking ${selectedTargetId}.`
-      );
+      if (status.last_error) {
+        showApuToast(
+          "error",
+          "APU MOVEMENT REFUSED",
+          `APU ${apuName} received the tracking request for ${selectedTargetId}, but movement was refused: ${status.last_error}`
+        );
+      } else {
+        const doaText =
+          doa !== undefined ? ` (DOA ${doa.toFixed(0)}°)` : "";
+
+        showApuToast(
+          "save",
+          "APU TRACKING STARTED",
+          `APU ${apuName} is tracking ${selectedTargetId}${doaText}.`
+        );
+      }
     } catch (error) {
       showApuToast(
         "error",
-        "STOP FAILED",
-        `Failed to stop tracking on APU ${apuName}: ${apuErrorMessage(error)}`
+        "TRACKING FAILED",
+        `Failed to start tracking on APU ${apuName}: ${apuErrorMessage(error)}`
       );
     } finally {
       setApuLoading(false);
     }
-
-    return;
-  }
-
-  // Require a specific Target ID.
-  if (selectedTargetId === "ALL") {
-    showApuToast(
-      "error",
-      "TARGET SELECTION REQUIRED",
-      "Please select a specific Target ID before starting APU tracking."
-    );
-    return;
-  }
-
-  // Find the latest live record for the selected target.
-  const matchingRecord = rows.find(
-    (row) => row.target_id === selectedTargetId
-  );
-
-  if (!matchingRecord) {
-    showApuToast(
-      "error",
-      "LIVE TARGET NOT FOUND",
-      `No live reading is available for ${selectedTargetId}.`
-    );
-    return;
-  }
-
-  // Validate the DOA before sending it.
-  const doa = Number.isFinite(matchingRecord.doa)
-    ? matchingRecord.doa
-    : undefined;
-
-  setApuLoading(true);
-
-  try {
-    // Send the selected asset UUID as apu_id.
-    const status = await apuApi.trackTarget(
-      selectedApuId,
-      selectedTargetId,
-      matchingRecord.system_id || undefined,
-      doa
-    );
-
-    setApuTrack(status);
-    setSimulatorMenuOpen(false);
-
-    if (status.last_error) {
-      showApuToast(
-        "error",
-        "APU MOVEMENT REFUSED",
-        `APU ${apuName} received the tracking request for ${selectedTargetId}, but movement was refused: ${status.last_error}`
-      );
-    } else {
-      const doaText =
-        doa !== undefined ? ` (DOA ${doa.toFixed(0)}°)` : "";
-
-      showApuToast(
-        "save",
-        "APU TRACKING STARTED",
-        `APU ${apuName} is tracking ${selectedTargetId}${doaText}.`
-      );
-    }
-  } catch (error) {
-    showApuToast(
-      "error",
-      "TRACKING FAILED",
-      `Failed to start tracking on APU ${apuName}: ${apuErrorMessage(error)}`
-    );
-  } finally {
-    setApuLoading(false);
-  }
-};
+  };
 
   const [simulatorMenuOpen, setSimulatorMenuOpen] = useState(false);
   const simulatorButtonRef = useRef<HTMLButtonElement>(null);
@@ -490,38 +490,38 @@ useEffect(() => {
   );
 
   // Keep the simulator menu inside the viewport and align it with its button.
- const updateSimulatorPosition = () => {
-  if (!simulatorButtonRef.current) return;
+  const updateSimulatorPosition = () => {
+    if (!simulatorButtonRef.current) return;
 
-  const rect = simulatorButtonRef.current.getBoundingClientRect();
+    const rect = simulatorButtonRef.current.getBoundingClientRect();
 
-  const menuWidth = 230;
-  const menuHeight = 250;
-  const gap = 6;
-  const viewportPadding = 8;
+    const menuWidth = 230;
+    const menuHeight = 250;
+    const gap = 6;
+    const viewportPadding = 8;
 
-  // Keep the popup inside the horizontal viewport.
-  const left = Math.max(
-    viewportPadding,
-    Math.min(
-      rect.right - menuWidth,
-      window.innerWidth - menuWidth - viewportPadding
-    )
-  );
+    // Keep the popup inside the horizontal viewport.
+    const left = Math.max(
+      viewportPadding,
+      Math.min(
+        rect.right - menuWidth,
+        window.innerWidth - menuWidth - viewportPadding
+      )
+    );
 
-  // Always position the popup above the Simulators button.
-  const availableHeight = Math.max(
-    100,
-    rect.top - gap - viewportPadding
-  );
+    // Always position the popup above the Simulators button.
+    const availableHeight = Math.max(
+      100,
+      rect.top - gap - viewportPadding
+    );
 
-  const height = Math.min(menuHeight, availableHeight);
+    const height = Math.min(menuHeight, availableHeight);
 
-  setSimulatorPosition({
-    top: Math.max(viewportPadding, rect.top - height - gap),
-    left,
-  });
-};
+    setSimulatorPosition({
+      top: Math.max(viewportPadding, rect.top - height - gap),
+      left,
+    });
+  };
 
   const openSimulatorMenu = () => {
     if (!simulatorMenuOpen) {
@@ -914,55 +914,55 @@ useEffect(() => {
                 SELECT ACTION
               </div>
 
-{/* APU ASSET SELECTOR */}
-<div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-  <label
-    htmlFor="apu-asset-select"
-    style={{
-      color: colors.muted,
-      fontSize: 10,
-      fontWeight: 800,
-      letterSpacing: "0.5px",
-    }}
-  >
-    SELECT APU
-  </label>
+              {/* APU ASSET SELECTOR */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                <label
+                  htmlFor="apu-asset-select"
+                  style={{
+                    color: colors.muted,
+                    fontSize: 10,
+                    fontWeight: 800,
+                    letterSpacing: "0.5px",
+                  }}
+                >
+                  SELECT APU
+                </label>
 
-  <select
-    id="apu-asset-select"
-    value={selectedApuId}
-    onChange={(e) => setSelectedApuId(e.target.value)}
-    disabled={apuListLoading || apuLoading || apuOptions.length === 0}
-    style={{
-      width: "100%",
-      boxSizing: "border-box",
-      padding: "9px 8px",
-      borderRadius: 7,
-      border: `1px solid ${colors.border}`,
-      background: colors.bg,
-      color: colors.text,
-      fontSize: 12,
-      outline: "none",
-      cursor: apuListLoading || apuOptions.length === 0
-        ? "not-allowed"
-        : "pointer",
-    }}
-  >
-    <option value="">
-      {apuListLoading
-        ? "Loading APUs..."
-        : apuOptions.length === 0
-          ? "No APUs available"
-          : "Select an APU"}
-    </option>
+                <select
+                  id="apu-asset-select"
+                  value={selectedApuId}
+                  onChange={(e) => setSelectedApuId(e.target.value)}
+                  disabled={apuListLoading || apuLoading || apuOptions.length === 0}
+                  style={{
+                    width: "100%",
+                    boxSizing: "border-box",
+                    padding: "9px 8px",
+                    borderRadius: 7,
+                    border: `1px solid ${colors.border}`,
+                    background: colors.bg,
+                    color: colors.text,
+                    fontSize: 12,
+                    outline: "none",
+                    cursor: apuListLoading || apuOptions.length === 0
+                      ? "not-allowed"
+                      : "pointer",
+                  }}
+                >
+                  <option value="">
+                    {apuListLoading
+                      ? "Loading APUs..."
+                      : apuOptions.length === 0
+                        ? "No APUs available"
+                        : "Select an APU"}
+                  </option>
 
-    {apuOptions.map((apu) => (
-      <option key={apu.id} value={apu.id}>
-        {apu.name} ({apu.status ?? "Unknown"})
-      </option>
-    ))}
-  </select>
-</div>
+                  {apuOptions.map((apu) => (
+                    <option key={apu.id} value={apu.id}>
+                      {apu.name} ({apu.status ?? "Unknown"})
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               {/* APU button */}
               <button

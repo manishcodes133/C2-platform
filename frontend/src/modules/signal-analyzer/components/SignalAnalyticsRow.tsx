@@ -34,7 +34,7 @@ export default function SignalAnalyticsRow({
     <div
       className="osa-analytics-row"
       style={{
-        gap: theme.spacing.lg,
+        gap: "12px",
         width: "100%",
         alignItems: "stretch",
       }}
