@@ -1,6 +1,6 @@
 import ipaddress
 import uuid
-from typing import Any, Literal
+from typing import Any, Literal, List
 from datetime import datetime, timezone
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -184,7 +184,7 @@ class PaginatedAlertResponse(BaseModel):
 
 
 class AssignAlertRequest(BaseModel):
-    user_id: uuid.UUID
+    user_ids: List[uuid.UUID]
 
 
 class DfIntersectionCreateRequest(BaseModel):

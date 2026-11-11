@@ -6,6 +6,8 @@ from app.api.debs import get_alert_service
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.database import AsyncSessionLocal
 from app.models import Alert, User
@@ -140,13 +142,73 @@ async def get_alert_calendar(
 
 
 
+# @router.post("/{alert_id}/assign")
+# async def assign_alert(
+#     alert_id: UUID,
+#     payload: AssignAlertRequest,
+#     db: AsyncSession = Depends(get_db),
+# ):
+#     alert = await db.get(Alert, alert_id)
+
+#     if not alert:
+#         raise HTTPException(
+#             status_code=404,
+#             detail="Alert not found"
+#         )
+
+#     # Assignment only after acknowledgement
+#     if alert.status != "ACKNOWLEDGED":
+#         raise HTTPException(
+#             status_code=400,
+#             detail="Alert must be acknowledged before assignment"
+#         )
+
+#     user = await db.get(User, payload.user_id)
+
+#     if not user:
+#         raise HTTPException(
+#             status_code=404,
+#             detail="User not found"
+#         )
+
+#     if not user.is_active:
+#         raise HTTPException(
+#             status_code=400,
+#             detail="Cannot assign alert to inactive user"
+#         )
+
+#     alert.assigned_to = user.id
+
+#     await db.commit()
+#     await db.refresh(alert)
+
+#     return {
+#         "message": "Alert assigned successfully",
+#         "alert_id": alert.id,
+#         "assigned_to": user.id,
+#         "username": user.username,
+#     }
+
+# from uuid import UUID
+# from fastapi import Depends, HTTPException
+# from sqlalchemy import select
+# from sqlalchemy.ext.asyncio import AsyncSession
+
+
 @router.post("/{alert_id}/assign")
 async def assign_alert(
     alert_id: UUID,
     payload: AssignAlertRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    alert = await db.get(Alert, alert_id)
+    # Load alert AND its existing assigned users eagerly
+    result = await db.execute(
+        select(Alert)
+        .options(selectinload(Alert.assigned_users))
+        .where(Alert.id == alert_id)
+    )
+
+    alert = result.scalar_one_or_none()
 
     if not alert:
         raise HTTPException(
@@ -161,30 +223,73 @@ async def assign_alert(
             detail="Alert must be acknowledged before assignment"
         )
 
-    user = await db.get(User, payload.user_id)
+    # Remove duplicate user IDs while preserving order
+    user_ids = list(dict.fromkeys(payload.user_ids))
 
-    if not user:
-        raise HTTPException(
-            status_code=404,
-            detail="User not found"
-        )
-
-    if not user.is_active:
+    if not user_ids:
         raise HTTPException(
             status_code=400,
-            detail="Cannot assign alert to inactive user"
+            detail="At least one user must be selected"
         )
 
-    alert.assigned_to = user.id
+    # Fetch all requested users
+    result = await db.execute(
+        select(User).where(User.id.in_(user_ids))
+    )
+
+    users = result.scalars().all()
+
+    # Check missing users
+    found_user_ids = {user.id for user in users}
+    missing_ids = set(user_ids) - found_user_ids
+
+    if missing_ids:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "message": "Some users were not found",
+                "missing_user_ids": [
+                    str(uid) for uid in missing_ids
+                ],
+            }
+        )
+
+    # Check inactive users
+    inactive_users = [
+        user.username
+        for user in users
+        if not user.is_active
+    ]
+
+    if inactive_users:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "message": "Cannot assign alert to inactive users",
+                "inactive_users": inactive_users,
+            }
+        )
+
+    # Preserve the order of user_ids
+    users_by_id = {user.id: user for user in users}
+    ordered_users = [users_by_id[uid] for uid in user_ids]
+
+    # Replace existing assignments
+    alert.assigned_users = ordered_users
 
     await db.commit()
-    await db.refresh(alert)
 
     return {
         "message": "Alert assigned successfully",
-        "alert_id": alert.id,
-        "assigned_to": user.id,
-        "username": user.username,
+        "alert_id": str(alert.id),
+        "assigned_users": [
+            {
+                "user_id": str(user.id),
+                "username": user.username,
+            }
+            for user in ordered_users
+        ],
+        "total_assigned": len(ordered_users),
     }
 
 

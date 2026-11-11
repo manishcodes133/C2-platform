@@ -27,6 +27,23 @@ role_inheritance = Table(
     # extend_existing=True,
 )
 
+alert_assignments = Table(
+    "alert_assignments",
+    Base.metadata,
+    Column(
+        "alert_id",
+        UUID(as_uuid=True),
+        ForeignKey("alerts.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "user_id",
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
+
 
 class Role(Base):
     __tablename__ = "roles"
@@ -92,8 +109,8 @@ class User(Base):
 
     assigned_alerts = relationship(
         "Alert",
-        back_populates="assignee",
-        foreign_keys="Alert.assigned_to"
+        secondary=alert_assignments,
+        back_populates="assigned_users",
     )
 
 
@@ -190,10 +207,10 @@ class Alert(Base):
     )
     other = Column(JSONB)
 
-    assignee = relationship(
+    assigned_users = relationship(
         "User",
+        secondary=alert_assignments,
         back_populates="assigned_alerts",
-        foreign_keys=[assigned_to]
     )
 
 

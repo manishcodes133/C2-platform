@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.database import get_db
-from app.deps import require_admin_role
+from app.deps import get_current_user_claims, require_admin_role
 from app.schemas import UserCreate, UserRead, UserUpdate
 from app.models import User
 from app.core.auth_configuration import auth_settings as settings
@@ -39,7 +39,7 @@ async def create(data: UserCreate, db: AsyncSession = Depends(get_db), _claims: 
 
 @router.get("", response_model=list[UserRead])
 @router.get("/", response_model=list[UserRead], include_in_schema=False)
-async def list_users(db: AsyncSession = Depends(get_db), _claims: dict = Depends(require_admin_role)):
+async def list_users(db: AsyncSession = Depends(get_db), _claims: dict = Depends(get_current_user_claims)):
     result = await db.execute(select(User))
     return [user_read(user) for user in result.scalars().all()]
 
