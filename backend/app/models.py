@@ -280,6 +280,11 @@ class SopStepInstance(Base):
     note = Column(Text, nullable=True)
 
     sop = relationship("SopInstance", back_populates="steps")
+    completed_by = Column(
+        UUID(as_uuid=True),
+        nullable=True,
+        index=True
+    )
 
 
 

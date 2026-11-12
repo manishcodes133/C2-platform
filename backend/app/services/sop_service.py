@@ -1,6 +1,6 @@
 from datetime import datetime
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Alert, SopInstance, SopStepInstance
@@ -136,71 +136,203 @@ async def launch_sop(db: AsyncSession, alert_id, user_id):
     return sop_data
 
 
-async def complete_sop_step(db: AsyncSession, step_id, note: str | None = None):
+# async def complete_sop_step(db: AsyncSession, step_id, note: str | None = None):
+#     result = await db.execute(
+#         select(SopStepInstance).where(SopStepInstance.id == step_id)
+#     )
+#     step = result.scalar_one_or_none()
+
+#     if not step:
+#         raise HTTPException(status_code=404, detail="SOP step not found")
+
+#     if step.status != "ACTIVE":
+#         raise HTTPException(status_code=400, detail="Only ACTIVE step can be completed")
+
+#     step.status = "COMPLETED"
+#     step.completed_at = datetime.utcnow()
+
+#     if note:
+#         step.note = note
+
+#     next_result = await db.execute(
+#         select(SopStepInstance)
+#         .where(
+#             SopStepInstance.sop_id == step.sop_id,
+#             SopStepInstance.step_order == step.step_order + 1,
+#         )
+#     )
+#     next_step = next_result.scalar_one_or_none()
+
+#     if next_step:
+#         next_step.status = "ACTIVE"
+#         next_step.started_at = datetime.utcnow()
+#         next_step.assigned_to = step.assigned_to
+#     else:
+#         sop_result = await db.execute(
+#             select(SopInstance).where(SopInstance.id == step.sop_id)
+#         )
+#         sop = sop_result.scalar_one()
+#         sop.status = "COMPLETED"
+#         sop.completed_at = datetime.utcnow()
+
+#     sop_for_alert = await db.execute(select(SopInstance).where(SopInstance.id == step.sop_id))
+#     sop_record = sop_for_alert.scalar_one()
+
+#     alert_result = await db.execute(select(Alert).where(Alert.id == sop_record.alert_id))
+#     alert = alert_result.scalar_one()
+#     alert.updated_at = datetime.utcnow()
+
+#     await db.commit()
+
+#     sop_result = await db.execute(
+#         select(SopInstance).where(SopInstance.id == step.sop_id)
+#     )
+#     sop = sop_result.scalar_one()
+#     await db.refresh(sop, ["steps"])
+
+#     sop_data = serialize_sop(sop)
+
+#     await manager.broadcast(
+#         {
+#             "event": "sop_step_completed",
+#             "sop": sop_data,
+#         }
+#     )
+
+#     from app.services.alert_service import get_alert_by_id
+#     alert_data = await get_alert_by_id(db, sop_record.alert_id)
+#     await manager.broadcast({
+#         "event": "alert_updated",
+#         "alert": alert_data
+#     })
+
+#     return sop_data
+
+
+async def complete_sop_step(
+    db: AsyncSession,
+    step_id,
+    user_id,
+    note: str | None = None
+):
+    # 1. Get SOP step
     result = await db.execute(
-        select(SopStepInstance).where(SopStepInstance.id == step_id)
+        select(SopStepInstance).where(
+            SopStepInstance.id == step_id
+        )
     )
     step = result.scalar_one_or_none()
 
     if not step:
-        raise HTTPException(status_code=404, detail="SOP step not found")
+        raise HTTPException(
+            status_code=404,
+            detail="SOP step not found"
+        )
 
+    # 2. Get associated SOP
+    sop_result = await db.execute(
+        select(SopInstance).where(
+            SopInstance.id == step.sop_id
+        )
+    )
+    sop = sop_result.scalar_one_or_none()
+
+    if not sop:
+        raise HTTPException(
+            status_code=404,
+            detail="SOP instance not found"
+        )
+
+    # 3. Verify user assignment against alert_assignments
+    assignment_result = await db.execute(
+        text("""
+            SELECT 1
+            FROM public.alert_assignments
+            WHERE alert_id = CAST(:alert_id AS UUID)
+              AND user_id = CAST(:user_id AS UUID)
+            LIMIT 1
+        """),
+        {
+            "alert_id": str(sop.alert_id),
+            "user_id": str(user_id)
+        }
+    )
+
+    is_assigned = assignment_result.scalar_one_or_none()
+
+    if is_assigned is None:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not assigned to this alert and cannot complete this SOP step"
+        )
+
+    # 4. Validate step status
     if step.status != "ACTIVE":
-        raise HTTPException(status_code=400, detail="Only ACTIVE step can be completed")
+        raise HTTPException(
+            status_code=400,
+            detail="Only ACTIVE step can be completed"
+        )
 
+    # 5. Complete current step
     step.status = "COMPLETED"
     step.completed_at = datetime.utcnow()
+
+    step.completed_by = user_id
 
     if note:
         step.note = note
 
+    # 6. Activate next step
     next_result = await db.execute(
-        select(SopStepInstance)
-        .where(
+        select(SopStepInstance).where(
             SopStepInstance.sop_id == step.sop_id,
             SopStepInstance.step_order == step.step_order + 1,
         )
     )
+
     next_step = next_result.scalar_one_or_none()
 
     if next_step:
         next_step.status = "ACTIVE"
         next_step.started_at = datetime.utcnow()
         next_step.assigned_to = step.assigned_to
+
     else:
-        sop_result = await db.execute(
-            select(SopInstance).where(SopInstance.id == step.sop_id)
-        )
-        sop = sop_result.scalar_one()
+        # All steps completed
         sop.status = "COMPLETED"
         sop.completed_at = datetime.utcnow()
 
-    sop_for_alert = await db.execute(select(SopInstance).where(SopInstance.id == step.sop_id))
-    sop_record = sop_for_alert.scalar_one()
+    # 7. Update associated alert
+    alert_result = await db.execute(
+        select(Alert).where(
+            Alert.id == sop.alert_id
+        )
+    )
 
-    alert_result = await db.execute(select(Alert).where(Alert.id == sop_record.alert_id))
-    alert = alert_result.scalar_one()
-    alert.updated_at = datetime.utcnow()
+    alert = alert_result.scalar_one_or_none()
 
+    if alert:
+        alert.updated_at = datetime.utcnow()
+
+    # 8. Commit changes
     await db.commit()
 
-    sop_result = await db.execute(
-        select(SopInstance).where(SopInstance.id == step.sop_id)
-    )
-    sop = sop_result.scalar_one()
+    # 9. Refresh SOP and serialize
     await db.refresh(sop, ["steps"])
 
     sop_data = serialize_sop(sop)
 
-    await manager.broadcast(
-        {
-            "event": "sop_step_completed",
-            "sop": sop_data,
-        }
-    )
+    # 10. Broadcast SOP update
+    await manager.broadcast({
+        "event": "sop_step_completed",
+        "sop": sop_data,
+    })
 
+    # 11. Broadcast alert update
     from app.services.alert_service import get_alert_by_id
-    alert_data = await get_alert_by_id(db, sop_record.alert_id)
+
+    alert_data = await get_alert_by_id(db, sop.alert_id)
+
     await manager.broadcast({
         "event": "alert_updated",
         "alert": alert_data

@@ -227,6 +227,7 @@ class SopLaunchRequest(BaseModel):
 
 
 class SopStepCompleteRequest(BaseModel):
+    user_id: uuid.UUID | None = None
     note: str | None = None
 
 
