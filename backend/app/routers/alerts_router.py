@@ -316,5 +316,4 @@ async def get_my_assigned_alerts(
     alerts = await alert_service.get_my_assigned_alerts(
         user_id=user_id
     )
-
     return alerts

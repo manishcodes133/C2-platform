@@ -5,7 +5,7 @@ from sqlalchemy.orm import relationship, backref
 from geoalchemy2 import Geography
 from app.database import Base
 from sqlalchemy.sql import func
-
+from sqlalchemy.ext.associationproxy import association_proxy
 from sqlalchemy import text, CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -27,23 +27,81 @@ role_inheritance = Table(
     # extend_existing=True,
 )
 
-alert_assignments = Table(
-    "alert_assignments",
-    Base.metadata,
-    Column(
-        "alert_id",
-        UUID(as_uuid=True),
-        ForeignKey("alerts.id", ondelete="CASCADE"),
-        primary_key=True,
-    ),
-    Column(
-        "user_id",
-        UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="CASCADE"),
-        primary_key=True,
-    ),
-)
+class User(Base):
+    __tablename__ = "users"
 
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    username = Column(String, unique=True)
+    email = Column(String, unique=True)
+    hashed_password = Column(Text)
+
+    auth_provider = Column(
+        String(16),
+        nullable=False,
+        default="local",
+        server_default="local"
+    )
+
+    directory_dn = Column(Text, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "(auth_provider = 'local' AND directory_dn IS NULL) OR "
+            "(auth_provider = 'ldap' AND directory_dn IS NOT NULL "
+            "AND length(btrim(directory_dn)) BETWEEN 1 AND 2048)",
+            name="ck_users_auth_provider"
+        ),
+        Index(
+            "uq_users_directory_dn",
+            func.lower(func.btrim(directory_dn)),
+            unique=True,
+            postgresql_where=directory_dn.isnot(None)
+        ),
+    )
+
+    is_active = Column(Boolean, default=True)
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+
+    role_id = Column(Integer, ForeignKey("roles.id"), nullable=True)
+    role = relationship("Role", back_populates="users")
+
+    password_reset_tokens = relationship(
+        "PasswordResetToken",
+        back_populates="user"
+    )
+
+    # Alerts acknowledged by this user
+    acknowledged_alerts = relationship(
+        "Alert",
+        back_populates="acknowledger",
+        foreign_keys="Alert.acknowledged_by"
+    )
+
+    # Alert assignment records
+    alert_assignments = relationship(
+        "AlertAssignment",
+        back_populates="user",
+        cascade="all, delete-orphan"
+    )
+
+    # Convenient access to assigned alerts
+    assigned_alerts = association_proxy(
+        "alert_assignments",
+        "alert",
+        creator=lambda alert: AlertAssignment(alert=alert)
+    )
+
+    audit_logs = relationship(
+        "AuditLog",
+        primaryjoin="User.id == foreign(AuditLog.user_id)",
+        back_populates="user",
+        viewonly=True,
+    )
+
+    imei_number = Column(String(30), unique=True, nullable=True)
+    ip_address = Column(String(45), nullable=True)
+    port_number = Column(Integer, nullable=True)
+    is_mobile_user = Column(Boolean, default=False)
 
 class Role(Base):
     __tablename__ = "roles"
@@ -66,52 +124,6 @@ class Permission(Base):
     roles = relationship("Role", secondary=role_permissions, back_populates="permissions")
 
 
-class User(Base):
-    __tablename__ = "users"
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    username = Column(String, unique=True)
-    email = Column(String, unique=True)
-    hashed_password = Column(Text)
-    auth_provider = Column(String(16), nullable=False, default="local", server_default="local")
-    directory_dn = Column(Text, nullable=True)
-    __table_args__ = (
-        CheckConstraint("(auth_provider = 'local' AND directory_dn IS NULL) OR "
-                        "(auth_provider = 'ldap' AND directory_dn IS NOT NULL "
-                        "AND length(btrim(directory_dn)) BETWEEN 1 AND 2048)",
-                        name="ck_users_auth_provider"),
-        Index("uq_users_directory_dn", func.lower(func.btrim(directory_dn)),
-              unique=True, postgresql_where=directory_dn.isnot(None)),
-    )
-    is_active = Column(Boolean, default=True)
-    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
-
-    role_id = Column(Integer, ForeignKey("roles.id"), nullable=True)
-    role = relationship("Role", back_populates="users")
-    password_reset_tokens = relationship("PasswordResetToken", back_populates="user")
-    acknowledged_alerts = relationship("Alert", back_populates="acknowledger")
-    audit_logs = relationship(
-        "AuditLog",
-        primaryjoin="User.id == foreign(AuditLog.user_id)",
-        back_populates="user",
-        viewonly=True,
-    )
-
-    imei_number = Column(String(30), unique=True, nullable=True)
-    ip_address = Column(String(45), nullable=True)
-    port_number = Column(Integer, nullable=True)
-    is_mobile_user = Column(Boolean, default=False)
-
-    acknowledged_alerts = relationship(
-        "Alert",
-        back_populates="acknowledger",
-        foreign_keys="Alert.acknowledged_by"
-    )
-
-    assigned_alerts = relationship(
-        "Alert",
-        secondary=alert_assignments,
-        back_populates="assigned_users",
-    )
 
 
 class PasswordResetToken(Base):
@@ -173,8 +185,6 @@ class Asset(Base):
 
 
 
-
-
 class Alert(Base):
     __tablename__ = "alerts"
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -207,12 +217,18 @@ class Alert(Base):
     )
     other = Column(JSONB)
 
-    assigned_users = relationship(
-        "User",
-        secondary=alert_assignments,
-        back_populates="assigned_alerts",
+    # Assignment records
+    alert_assignments = relationship(
+        "AlertAssignment",
+        back_populates="alert",
     )
 
+    # Convenient access to assigned users
+    assigned_users = association_proxy(
+        "alert_assignments",
+        "user",
+        creator=lambda user: AlertAssignment(user=user)
+    )
 
 class AlertSeverity(Base):
     __tablename__ = "alert_severities"
@@ -1617,3 +1633,34 @@ class RadarDetectionEvent(Base):
     )
 
 
+class AlertAssignment(Base):
+    __tablename__ = "alert_assignments"
+
+    alert_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("alerts.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+
+    user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+
+    acknowledged = Column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
+
+    user = relationship(
+        "User",
+        back_populates="alert_assignments"
+    )
+
+    alert = relationship(
+        "Alert",
+        back_populates="alert_assignments"
+    )
