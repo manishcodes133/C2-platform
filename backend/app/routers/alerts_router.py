@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.database import AsyncSessionLocal
-from app.models import Alert, User
+from app.models import Alert, AlertAssignment, User
 from app.services.alert_service import (
     AlertService,
     acknowledge_alert,
@@ -22,6 +22,7 @@ from app.services.alert_service import (
 )
 from app.schemas import (
     AlertAcknowledgeRequest,
+    AlertAcknowledgeResponse,
     AlertRead,
     AssignAlertRequest,
     DfIntersectionCreateRequest,
@@ -99,6 +100,55 @@ async def ack_alert(
     result = await acknowledge_alert(db, alert_id, user_id)
     audit.log("alert.acknowledge", "alert", alert_id, {"alert_id": alert_id})
     return result
+
+# @router.post("/{alert_id}/ack")
+# async def ack_alert(
+#     alert_id: UUID,
+#     payload: AlertAcknowledgeRequest | None = None,
+#     db: AsyncSession = Depends(get_db),
+#     claims: dict = Depends(get_current_user_claims),
+# ):
+#     try:
+#         user_id = UUID(str(claims["sub"]))
+
+#         print("!!!!!!!!!!!!!!!!!",user_id)
+#     except (KeyError, ValueError, TypeError):
+#         raise HTTPException(
+#             status_code=401,
+#             detail="Invalid token subject",
+#         )
+
+#     if payload and payload.user_id and payload.user_id != user_id:
+#         logger.warning(
+#             "alerts.ack body user_id ignored alert=%s session_user=%s body_user=%s",
+#             alert_id,
+#             user_id,
+#             payload.user_id,
+#         )
+#         print(
+#                     "alerts.ack body user_id ignored alert= session_user= body_user",
+#                     alert_id,
+#                     user_id,
+#                     payload.user_id,
+#                 )
+        
+#     print("@@@@@@@@@@@@@@@")
+#     result = await acknowledge_alert(
+#         db,
+#         str(alert_id),
+#         user_id,
+#     )
+
+#     print("$$$$$$$$$$$",result)
+
+#     audit.log(
+#         "alert.acknowledge",
+#         "alert",
+#         str(alert_id),
+#         {"alert_id": str(alert_id)},
+#     )
+
+#     return result
 
 
 @router.post("/{alert_id}/clear")
@@ -202,9 +252,17 @@ async def assign_alert(
     db: AsyncSession = Depends(get_db),
 ):
     # Load alert AND its existing assigned users eagerly
+    # result = await db.execute(
+    #     select(Alert)
+    #     .options(selectinload(Alert.assigned_users))
+    #     .where(Alert.id == alert_id)
+    # )
     result = await db.execute(
         select(Alert)
-        .options(selectinload(Alert.assigned_users))
+        .options(
+            selectinload(Alert.alert_assignments)
+            .selectinload(AlertAssignment.user)
+        )
         .where(Alert.id == alert_id)
     )
 
@@ -317,3 +375,37 @@ async def get_my_assigned_alerts(
         user_id=user_id
     )
     return alerts
+
+@router.post(
+    "/{alert_id}/acknowledge",
+    response_model=AlertAcknowledgeResponse,
+)
+async def acknowledge_alert2(
+    alert_id: UUID,
+    claims: dict = Depends(get_current_user_claims),
+    alert_service: AlertService = Depends(get_alert_service),
+):
+    try:
+        user_id = UUID(str(claims["sub"]))
+    except (KeyError, ValueError, TypeError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authentication token",
+        )
+
+    acknowledged = await alert_service.acknowledge_alert2(
+        alert_id=alert_id,
+        user_id=user_id,
+    )
+
+    if not acknowledged:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Alert not found or not assigned to this user",
+        )
+
+    return AlertAcknowledgeResponse(
+        alert_id=alert_id,
+        acknowledged=True,
+        message="Alert acknowledged successfully",
+    )

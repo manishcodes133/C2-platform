@@ -33,27 +33,6 @@ async def get_sop_for_alert(alert_id: str, db: AsyncSession = Depends(get_db), _
     return await get_sop_by_alert(db, alert_id)
 
 
-# @router.post("/alert/{alert_id}/launch")
-# async def launch_sop_for_alert(
-#     alert_id: str,
-#     payload: SopLaunchRequest | None = None,
-#     db: AsyncSession = Depends(get_db),
-#     claims: dict = Depends(get_current_user_claims),
-# ):
-#     # The launching user is the authenticated session's user. A body user_id
-#     # is still accepted for older clients but ignored; a mismatch is logged
-#     # as a possible spoofing attempt.
-#     user_id = session_user_id(claims)
-#     if payload is not None and payload.user_id is not None and payload.user_id != user_id:
-#         logger.warning(
-#             "sop.launch body user_id ignored alert=%s session_user=%s body_user=%s",
-#             alert_id, user_id, payload.user_id,
-#         )
-#     result = await launch_sop(db, alert_id, user_id)
-#     audit.log("sop.launch", "alert", alert_id, {"alert_id": alert_id})
-#     return result
-
-
 @router.post("/alert/{alert_id}/launch")
 async def launch_sop_for_alert(
     alert_id: str,

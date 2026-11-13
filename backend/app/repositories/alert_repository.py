@@ -2,7 +2,7 @@ from uuid import UUID
 
 from app.models import Alert
 from app.schemas import AlertRead
-from sqlalchemy import select, func , cast
+from sqlalchemy import select, func,cast, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from geoalchemy2 import Geometry
 
@@ -68,3 +68,30 @@ class AlertRepository:
             response.append(AlertRead(**alert_data))
 
         return response
+
+    async def acknowledge_alert2(
+        self,
+        alert_id: UUID,
+        user_id: UUID,
+    ) -> bool:
+
+        query = (
+            update(AlertAssignment)
+            .where(
+                AlertAssignment.alert_id == alert_id,
+                AlertAssignment.user_id == user_id,
+            )
+            .values(acknowledged=True)
+            .returning(AlertAssignment.alert_id)
+        )
+
+        result = await self.db.execute(query)
+
+        acknowledged_alert = result.scalar_one_or_none()
+
+        if acknowledged_alert is None:
+            return False
+
+        await self.db.commit()
+
+        return True   

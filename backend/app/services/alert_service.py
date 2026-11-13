@@ -1200,3 +1200,14 @@ class AlertService:
         return await self.alert_repository.get_assigned_to_user(
             user_id=user_id
         )
+
+    async def acknowledge_alert2(
+        self,
+        alert_id: UUID,
+        user_id: UUID,
+    ) -> bool:
+
+        return await self.alert_repository.acknowledge_alert2(
+            alert_id=alert_id,
+            user_id=user_id,
+        )

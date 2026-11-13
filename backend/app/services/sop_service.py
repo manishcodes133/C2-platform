@@ -250,6 +250,7 @@ async def complete_sop_step(
             FROM public.alert_assignments
             WHERE alert_id = CAST(:alert_id AS UUID)
               AND user_id = CAST(:user_id AS UUID)
+              AND acknowledged = true
             LIMIT 1
         """),
         {
@@ -263,7 +264,7 @@ async def complete_sop_step(
     if is_assigned is None:
         raise HTTPException(
             status_code=403,
-            detail="You are not assigned to this alert and cannot complete this SOP step"
+            detail="You are not assigned to this alert and cannot complete this SOP step OR you have not acknowledge"
         )
 
     # 4. Validate step status

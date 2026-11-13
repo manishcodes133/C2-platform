@@ -144,6 +144,10 @@ class RoleInheritanceCreate(BaseModel):
     parent_role_id: int
     child_role_id: int
 
+class AlertAcknowledgeResponse(BaseModel):
+    alert_id: uuid.UUID
+    acknowledged: bool
+    message: str | None = None
 
 class AlertRead(BaseModel):
     id: uuid.UUID
