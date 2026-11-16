@@ -1,6 +1,6 @@
 import ipaddress
 import uuid
-from typing import Any, Literal
+from typing import Any, Literal, List
 from datetime import datetime, timezone
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -144,6 +144,10 @@ class RoleInheritanceCreate(BaseModel):
     parent_role_id: int
     child_role_id: int
 
+class AlertAcknowledgeResponse(BaseModel):
+    alert_id: uuid.UUID
+    acknowledged: bool
+    message: str | None = None
 
 class AlertRead(BaseModel):
     id: uuid.UUID
@@ -184,7 +188,7 @@ class PaginatedAlertResponse(BaseModel):
 
 
 class AssignAlertRequest(BaseModel):
-    user_id: uuid.UUID
+    user_ids: List[uuid.UUID]
 
 
 class DfIntersectionCreateRequest(BaseModel):
@@ -227,6 +231,7 @@ class SopLaunchRequest(BaseModel):
 
 
 class SopStepCompleteRequest(BaseModel):
+    user_id: uuid.UUID | None = None
     note: str | None = None
 
 

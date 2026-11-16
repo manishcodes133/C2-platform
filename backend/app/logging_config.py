@@ -5,5 +5,5 @@ logger.remove()
 logger.add(
     sys.stdout,
     format="{time} | {level} | {message}",
-    level="CRITICAL",
+    level="WARNING",
 )
