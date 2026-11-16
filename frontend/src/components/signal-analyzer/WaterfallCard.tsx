@@ -283,7 +283,7 @@ export default function WaterfallCard({
       if (!entry) return;
       setDimensions({
         width: entry.contentRect.width,
-        height: entry.contentRect.height - 30,
+        height: entry.contentRect.height,
       });
     });
     ro.observe(container);
@@ -519,7 +519,7 @@ export default function WaterfallCard({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, height: "100%", minHeight: 0 }}>
       <div style={{ fontWeight: 800, color: theme.colors.primary, fontSize: "0.95em" }}>Waterfall</div>
-      <div style={{ width: "100%", height: 340, display: "flex", flexDirection: "column", minHeight: 0 }}>
+      <div style={{ width: "100%", flex: 1, minHeight: 320, display: "flex", flexDirection: "column" }}>
         <div ref={containerRef} style={{ width: "100%", flex: 1, minHeight: 0, position: "relative" }}>
           <canvas
             ref={canvasRef}

@@ -321,7 +321,7 @@ export default function SignalSummaryCards({
     <div
       className="osa-summary-grid"
       style={{
-        gap: 16,
+        gap: 12,
       }}
     >
       {cards.map((card) => (
