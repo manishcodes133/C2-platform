@@ -434,10 +434,25 @@ async def track_start(body: TrackRequest, _: dict = _write):
 
     return await asyncio.to_thread(
         tracker.start,
-        body.target_id,
-        body.system_id,
-        apu_doa,
+        target_id=body.target_id,
+        system_id=body.system_id,
+        doa=apu_doa,
+        tracking_mode="AUTO",
     )
+
+    # return await asyncio.to_thread(
+    #     tracker.start,
+    #     body.target_id,
+    #     body.system_id,
+    #     apu_doa,
+    # )
+        # tracker.start(
+        #     target_id=body.target_id,
+        #     system_id=body.system_id,
+        #     doa=apu_doa,
+        #     tracking_mode="AUTO",
+# )
+#     )
 
 
 @router.post("/track/stop")
