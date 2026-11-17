@@ -1860,45 +1860,85 @@ class TcpListenerService:
         except Exception:
             pass
 
+        # try:
+        #     target_id = kafka_message.get("target_id")
+
+        #     if target_id:
+        #         from app.services.apu.auto_tracking_service import (
+        #             handle_new_target,
+        #             handle_target_reading,
+        #         )
+
+        #         # Create a short-lived DB session for APU selection.
+        #         async with AsyncSessionLocal() as db_session:
+
+        #             # Starts tracking if this target has not already
+        #             # been assigned to an APU.
+        #             await handle_new_target(
+        #                 reading=kafka_message,
+        #                 db=db_session,
+        #             )
+
+        #         # Update bearing for the assigned APU.
+        #         await handle_target_reading(kafka_message)
+
+        # except Exception as track_err:
+        #     logger.exception(
+        #         "[APU AUTO TRACK] Error processing target: %s",
+        #         track_err,
+        #     )
+
+        # try:
+        #     from app.services.apu.tracker_registry import list_apu_trackers
+
+        #     for tracker in list_apu_trackers().values():
+        #         tracker.on_reading(kafka_message)
+
+        # except Exception as track_err:
+        #     logger.exception(
+        #         "[APU TRACK] Tracking hook error: %s",
+        #         track_err,
+        #     )
+
+
+# --------------------------------------------------
+# APU TRACKING: AUTO + MANUAL
+# --------------------------------------------------
+
         try:
             target_id = kafka_message.get("target_id")
 
             if target_id:
+                from app.services.apu.tracker_registry import (
+                    list_apu_trackers,
+                )
+
                 from app.services.apu.auto_tracking_service import (
                     handle_new_target,
                     handle_target_reading,
                 )
 
-                # Create a short-lived DB session for APU selection.
-                async with AsyncSessionLocal() as db_session:
+                # First update timestamps for all matching trackers.
+                # This is important for the 5-second AUTO timeout.
+                for tracker in list_apu_trackers().values():
+                    tracker.on_reading(kafka_message)
 
-                    # Starts tracking if this target has not already
-                    # been assigned to an APU.
+                # Start AUTO tracking if the target has not been assigned.
+                async with AsyncSessionLocal() as db_session:
                     await handle_new_target(
                         reading=kafka_message,
                         db=db_session,
                     )
 
-                # Update bearing for the assigned APU.
+                # Calculate APU-relative bearing and steer AUTO tracker.
                 await handle_target_reading(kafka_message)
 
         except Exception as track_err:
             logger.exception(
-                "[APU AUTO TRACK] Error processing target: %s",
+                "[APU TRACK] Error processing reading: %s",
                 track_err,
             )
 
-        try:
-            from app.services.apu.tracker_registry import list_apu_trackers
-
-            for tracker in list_apu_trackers().values():
-                tracker.on_reading(kafka_message)
-
-        except Exception as track_err:
-            logger.exception(
-                "[APU TRACK] Tracking hook error: %s",
-                track_err,
-            )
 
         sent = await asyncio.to_thread(send_to_kafka, kafka_message)
         if not sent:

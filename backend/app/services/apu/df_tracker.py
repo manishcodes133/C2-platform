@@ -47,6 +47,8 @@ class DFApuTracker:
         self.tracking_mode = "MANUAL"
         self.home_requested = False
 
+        self.operating_mode = "MANUAL"
+
     
     # def start(
     #     self,
@@ -139,6 +141,7 @@ class DFApuTracker:
                 "last_seen_at": self.last_seen_at,
                 "tracking_mode": self.tracking_mode,
                 "home_requested": self.home_requested,
+                "operating_mode": self.operating_mode,
             }
 
    
@@ -337,3 +340,20 @@ class DFApuTracker:
         finally:
             with self._lock:
                 self._steering = False
+
+
+    def set_operating_mode(self, mode: str):
+        mode = mode.upper().strip()
+
+        if mode not in ("AUTO", "MANUAL"):
+            raise ValueError("Mode must be AUTO or MANUAL")
+
+        with self._lock:
+            if self.enabled:
+                raise ValueError(
+                    "Stop the current tracking session before changing mode"
+                )
+
+            self.operating_mode = mode
+
+        return self.status()

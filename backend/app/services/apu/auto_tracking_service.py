@@ -54,6 +54,9 @@ async def _is_apu_available(apu_id: str) -> bool:
     """
     tracker = get_apu_tracker(apu_id)
 
+    if tracker.operating_mode != "AUTO":
+        return False
+
     if tracker.enabled:
         return False
 
