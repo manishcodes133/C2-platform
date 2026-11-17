@@ -66,6 +66,8 @@ interface AssetTableProps {
     longitude: number,
     assetName: string
   ) => void;
+  /** APU asset id -> name, used to show which APU an HPM is mounted on. */
+  apuNameById?: Record<string, string>;
 }
 
 export default function AssetTable({
@@ -81,6 +83,7 @@ export default function AssetTable({
   electricFenceProfileByAssetId,
   sandBoxProfileByAssetId = {},
   lightProfileByAssetId = {},
+  apuNameById = {},
   // selectedPidsAssetId,
   onSelectPidsAsset,
   onStartEdit,
@@ -100,6 +103,7 @@ export default function AssetTable({
   const isSandBoxSelected = assetType === "SAND_BOX";
   const isLightSelected = assetType === "LIGHT";
   const isApuSelected = assetType === "APU";
+  const isHpmSelected = assetType === "HPM";
 
   const thStyle = (themeArg: any): React.CSSProperties => ({
     padding: themeArg.spacing.sm,
@@ -137,10 +141,25 @@ export default function AssetTable({
               <th style={thStyle(theme)}>Name</th>
               <th style={thStyle(theme)}>Icon</th>
               <th style={thStyle(theme)}>Color</th>
-              <th style={thStyle(theme)}>Lat</th>
-              <th style={thStyle(theme)}>Long</th>
+              {/* An HPM has no location of its own: it sits on its APU. */}
+              {!isHpmSelected && (
+                <>
+                  <th style={thStyle(theme)}>Lat</th>
+                  <th style={thStyle(theme)}>Long</th>
+                </>
+              )}
+
+              {isHpmSelected && (
+                <>
+                  <th style={thStyle(theme)}>Mounted on APU</th>
+                  <th style={thStyle(theme)}>IP Address</th>
+                  <th style={thStyle(theme)}>Port</th>
+                  <th style={thStyle(theme)}>Status</th>
+                </>
+              )}
 
               {!isApuSelected &&
+                !isHpmSelected &&
                 !isSignalAnalyzerSelected &&
                 !isElectricFenceSelected &&
                 !isPidsSelected &&
@@ -233,6 +252,7 @@ export default function AssetTable({
     !isElectricFenceSelected &&
     !isSandBoxSelected &&
     !isLightSelected &&
+    !isHpmSelected &&
     !isApuSelected ? (
     <>
       <th style={thStyle(theme)}>Status</th>
@@ -303,11 +323,28 @@ export default function AssetTable({
 
                   <AssetAppearanceCells asset={asset} />
 
-                  <td style={tdStyle(theme)}>{asset.latitude ?? "-"}</td>
-                  <td style={tdStyle(theme)}>{asset.longitude ?? "-"}</td>
+                  {!isHpmSelected && (
+                    <>
+                      <td style={tdStyle(theme)}>{asset.latitude ?? "-"}</td>
+                      <td style={tdStyle(theme)}>{asset.longitude ?? "-"}</td>
+                    </>
+                  )}
+
+                  {/* HPM: the APU it is mounted on, its Modbus/TCP address, status */}
+                  {isHpmSelected && (
+                    <>
+                      <td style={tdStyle(theme)}>
+                        {(asset.signal_source && apuNameById[asset.signal_source]) || "- (APU removed?)"}
+                      </td>
+                      <td style={tdStyle(theme)}>{asset.ip_address ?? "-"}</td>
+                      <td style={tdStyle(theme)}>{asset.port ?? "-"}</td>
+                      <td style={tdStyle(theme)}>{asset.status ?? "-"}</td>
+                    </>
+                  )}
 
                   {/* Circle Range — must match the header condition */}
                   {!isApuSelected &&
+                    !isHpmSelected &&
                     !isSignalAnalyzerSelected &&
                     !isElectricFenceSelected &&
                     !isPidsSelected &&
@@ -543,6 +580,7 @@ export default function AssetTable({
 
                   {/* Generic C2 / Radar / other generic asset columns */}
                   {!isApuSelected &&
+                    !isHpmSelected &&
                     !isPidsSelected &&
                     !isVehicleSelected &&
                     !isElectricFenceSelected &&

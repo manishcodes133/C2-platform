@@ -102,6 +102,7 @@ from app.routers import (
     geospatial_router,
     apu_router,
     dual_axis_apu_router,
+    hpm_router,
     jammer_control_router,
     jammer_router,
     mode_router,
@@ -285,6 +286,7 @@ app.include_router(jammer_router.router)
 app.include_router(jammer_control_router.router)
 app.include_router(apu_router.router)
 app.include_router(dual_axis_apu_router.router)
+app.include_router(hpm_router.router)
 app.include_router(direction_finder_router.router)
 app.include_router(electric_fence_router.router)
 app.include_router(electric_fence_status_router.router)
@@ -1267,6 +1269,9 @@ async def shutdown_services() -> None:
 
     # APU positioner: STOP and engage the brake before the serial link closes
     from app.services.apu import shutdown_apu_manager, shutdown_dual_axis_apu_manager
+    # HPM first: stop any emission before the APU it is mounted on goes away
+    from app.services.hpm import shutdown_all_hpm
+    await asyncio.to_thread(shutdown_all_hpm)
     await asyncio.to_thread(shutdown_apu_manager)
     await asyncio.to_thread(shutdown_dual_axis_apu_manager)
     # APU positioner: STOP and engage the brake before the serial link closes

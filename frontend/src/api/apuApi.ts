@@ -64,6 +64,10 @@ export type ApuState = "IDLE" | "HOMING" | "MOVING" | "JOGGING";
 export type ApuMode = "hardware" | "simulator";
 
 export type ApuStatus = {
+  /** Which APU asset this status belongs to (sent on the status WebSocket). */
+  apu_id?: string;
+  /** Dual-axis APUs also report their elevation (deg); `mode` is then "dual". */
+  elevation?: number | null;
   mode: ApuMode;
   sim_url: string;
   name?: string | null;
@@ -134,6 +138,18 @@ export type ApuTrackStatus = {
   last_command_at: number | null;
   last_error: string | null;
   moves: number;
+  // Dual-axis (azimuth + elevation) tracking
+  mode?: "single" | "dual";
+  /** Elevation (deg) the dual-axis APU holds while tracking (default 30). */
+  el_target?: number | null;
+  /** Distance used to aim the APU (m), and where it came from. */
+  range_m?: number | null;
+  /** reading = in the DF packet; operator = typed in; circle_range = the DF asset's Circle Range. */
+  range_source?: "reading" | "operator" | "circle_range" | "configured" | null;
+  /** True while the APU is tracking, fresh and pointing at the bearing (HPM interlock). */
+  on_target?: boolean | null;
+  baseline_m?: number | null;
+  reading_age_s?: number | null;
 };
 
 type CommandResponse = {
@@ -350,7 +366,9 @@ export const apuApi = {
     apuId: string,
     targetId: string,
     systemId?: string,
-    doa?: number
+    doa?: number,
+    /** Dual-axis only: elevation to hold while tracking (backend default 30). */
+    elevation?: number
   ) =>
     (
       await api.post<ApuTrackStatus>("/apu/track", {
@@ -358,8 +376,13 @@ export const apuApi = {
         target_id: targetId,
         system_id: systemId,
         doa,
+        el: elevation,
       })
     ).data,
+
+  /** Change the elevation a dual-axis APU holds while tracking; applied at once. */
+  trackElevation: async (apuId: string, elevation: number) =>
+    (await api.post<ApuTrackStatus>("/apu/track/elevation", { apu_id: apuId, el: elevation })).data,
 
   // trackStop: async () =>
   //   (await api.post<ApuTrackStatus>("/apu/track/stop")).data,
@@ -565,6 +588,8 @@ export type ApuAssetOption = {
   name: string;
   type: string;
   status?: string | null;
+  /** SINGLE (azimuth only) or DUAL (azimuth + elevation). */
+  apu_connection_type?: "SINGLE" | "DUAL" | null;
 };
 
 export const listApuAssets = async (): Promise<ApuAssetOption[]> => {

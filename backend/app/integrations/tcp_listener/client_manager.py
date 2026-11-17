@@ -19,6 +19,7 @@ import uuid
 
 from sqlalchemy import select
 
+from app.config import settings
 from app.database import AsyncSessionLocal
 from app.integrations.tcp_listener.service import TcpListenerService
 from app.logging_config import logger
@@ -26,9 +27,16 @@ from app.models import Asset, DirectionFinderProfile
 
 
 class DfTcpClientManager:
-    def __init__(self, idle_timeout_seconds: int = 5, max_line_bytes: int = 16384):
+    def __init__(
+        self,
+        idle_timeout_seconds: int = 5,
+        max_line_bytes: int = 16384,
+        auth_token: str | None = None,
+    ):
         self.idle_timeout_seconds = idle_timeout_seconds
         self.max_line_bytes = max_line_bytes
+        # Sent (plus LF) right after connecting, for sources that require it. Never logged.
+        self.auth_token = (settings.DF_TCP_TOKEN if auth_token is None else auth_token).strip()
         self._running = False
         self._tasks: dict[str, asyncio.Task] = {}
         self._stats: dict[str, dict[str, Any]] = {}
@@ -210,6 +218,17 @@ class DfTcpClientManager:
                 logger.exception("[DF TCP CLIENT] Unexpected connection error for %s: %s", name, exc)
                 await asyncio.sleep(5.0)
                 continue
+
+            if self.auth_token:
+                try:
+                    writer.write(self.auth_token.encode("utf-8") + b"\n")
+                    await asyncio.wait_for(writer.drain(), timeout=5.0)
+                except (OSError, asyncio.TimeoutError) as exc:
+                    st["last_error"] = f"Could not send auth token: {exc}"
+                    st["reconnect_count"] += 1
+                    writer.close()
+                    await asyncio.sleep(5.0)
+                    continue
 
             st["connected"] = True
             st["last_error"] = None

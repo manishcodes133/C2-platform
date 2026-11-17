@@ -4404,6 +4404,53 @@ useEffect(() => {
   };
 }, [apuAssets]);
 
+  // ── APU field of view ───────────────────────────────────────────────────────────────
+  // An APU's FOV (Admin > Assets > APU) is the width of the wedge drawn on the map,
+  // centred on where the antenna points. null = full circle (no FOV set, or 360).
+  const apuFovDegOf = (asset: { fov_deg?: number | null }): number | null => {
+    const fov = Number(asset.fov_deg);
+    return Number.isFinite(fov) && fov > 0 && fov < 360 ? fov : null;
+  };
+
+  // Where an APU points: its live angle, else its configured bearing, else north.
+  const apuAntennaBearingOf = (asset: { id?: string | null; bearing_deg?: number | null }): number => {
+    const live = asset.id ? apuLiveAngles[asset.id] : undefined;
+    if (typeof live === "number") return live;
+    if (typeof asset.bearing_deg === "number" && Number.isFinite(asset.bearing_deg)) {
+      return ((asset.bearing_deg % 360) + 360) % 360;
+    }
+    return 0;
+  };
+
+  // Smallest angle between two compass headings (0..180).
+  const angularDiffDeg = (a: number, b: number): number => {
+    const d = Math.abs((((a - b) % 360) + 540) % 360 - 180);
+    return d;
+  };
+
+  // Perimeter ticks for an APU wedge: same look as the full compass, only inside the FOV.
+  const buildApuFovTicks = (
+    center: [number, number],
+    radiusM: number,
+    visibilityMode: "HIGH" | "MEDIUM" | "LOW",
+    inFov: (heading: number) => boolean,
+  ) => {
+    const major: [[number, number], [number, number]][] = [];
+    const medium: [[number, number], [number, number]][] = [];
+    const minor: [[number, number], [number, number]][] = [];
+    for (let deg = 0; deg < 360; deg += 5) {
+      if (!inFov(deg)) continue;
+      if (deg % 45 === 0) {
+        major.push([destinationPointFromBearing(center, deg, radiusM * 0.94), destinationPointFromBearing(center, deg, radiusM)]);
+      } else if (deg % 15 === 0) {
+        medium.push([destinationPointFromBearing(center, deg, radiusM * 0.96), destinationPointFromBearing(center, deg, radiusM)]);
+      } else if (visibilityMode === "HIGH") {
+        minor.push([destinationPointFromBearing(center, deg, radiusM * 0.975), destinationPointFromBearing(center, deg, radiusM)]);
+      }
+    }
+    return { major, medium, minor };
+  };
+
   // console.log("STATIONS:", stations);
   // Merged fullscreen: native browser FS state OR external isFullscreen prop
   const fullscreen = isFs || isFullscreen;
@@ -5304,6 +5351,37 @@ useEffect(() => {
             const compassGeom = apuCompassGeometry.get(asset.id || asset.name || `${asset.latitude}-${asset.longitude}`);
             const radiusM = compassGeom?.radiusM || getAssetCircleRadiusMeters(asset) || 500;
             const isLightMode = mode === "light";
+
+            // FOV set (below 360): draw a wedge that follows where the APU points,
+            // instead of the full circle.
+            const apuFov = apuFovDegOf(asset);
+            if (apuFov !== null) {
+              const apuCenter: [number, number] = [asset.latitude, asset.longitude];
+              const pointing = apuAntennaBearingOf(asset);
+              const steps = Math.max(12, Math.ceil(apuFov / 3));
+              const wedge: [number, number][] = [apuCenter];
+              for (let i = 0; i <= steps; i++) {
+                const b = (pointing - apuFov / 2 + (apuFov * i) / steps + 360) % 360;
+                wedge.push(destinationPointFromBearing(apuCenter, b, radiusM));
+              }
+              wedge.push(apuCenter);
+              return (
+                <Polygon
+                  key={`apu-fov-wedge-${asset.id}`}
+                  positions={wedge}
+                  pathOptions={{
+                    color: isLightMode ? "#080808" : "#050000b7",
+                    weight: 3.5,
+                    opacity: 1,
+                    fillColor: isLightMode ? "#818181b4" : "#202727",
+                    fillOpacity: isLightMode ? 0.26 : 0.42,
+                    lineCap: "round",
+                    lineJoin: "round",
+                  }}
+                />
+              );
+            }
+
             return (
               // <Circle
               //   key={`apu-compass-circle-${asset.id}`}
@@ -6370,6 +6448,14 @@ useEffect(() => {
                     ? ((asset.bearing_deg % 360) + 360) % 360
                     : 0;
 
+            // Field of view: only the part of the compass inside the wedge is shown.
+            const apuFovOverlay = apuFovDegOf(asset);
+            const inFov = (heading: number) =>
+              apuFovOverlay === null || angularDiffDeg(heading, antBearing) <= apuFovOverlay / 2 + 0.01;
+            const fovTicks =
+              apuFovOverlay === null ? null : buildApuFovTicks(center, radiusM, compassGeom.visibilityMode, inFov);
+            const northInFov = inFov(0);
+
             // Angle arc if bearing is available
             const arcPositions: [number, number][] = [];
             const arcRadiusM = radiusM * 0.35;
@@ -6394,7 +6480,7 @@ useEffect(() => {
               <Fragment key={`apu-tactical-compass-${asset.id}`}>
                 {/* North Reference Line */}
                 <Polyline
-                  positions={[center, northEnd]}
+                  positions={northInFov ? [center, northEnd] : []}
                   pathOptions={{
                     color: "#38bdf8",
                     weight: 2,
@@ -6404,17 +6490,19 @@ useEffect(() => {
                   }}
                 />
 
-                {/* 0° Label */}
-                <Marker
-                  position={northLabelPos}
-                  icon={L.divIcon({
-                    className: "",
-                    html: `<div style="color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center;">0°</div>`,
-                    iconSize: [26, 18],
-                    iconAnchor: [13, 9],
-                  })}
-                  interactive={false}
-                />
+                {/* 0° Label (only when north is inside the FOV) */}
+                {northInFov && (
+                  <Marker
+                    position={northLabelPos}
+                    icon={L.divIcon({
+                      className: "",
+                      html: `<div style="color: #f8fafc; font-weight: 700; font-size: 11px; font-family: monospace; white-space: nowrap; text-align: center;">0°</div>`,
+                      iconSize: [26, 18],
+                      iconAnchor: [13, 9],
+                    })}
+                    interactive={false}
+                  />
+                )}
 
                 {/* Antenna Bearing Arc */}
                 {antBearing !== null && arcPositions.length > 1 && (
@@ -6448,7 +6536,7 @@ useEffect(() => {
                 {/* ── VISUAL COMPASS PERIMETER TICKS ── */}
                 {compassGeom.majorTicks && compassGeom.majorTicks.length > 0 && (
                   <Polyline
-                    positions={compassGeom.majorTicks}
+                    positions={fovTicks ? fovTicks.major : compassGeom.majorTicks}
                     pathOptions={{
                       color: "#f8fafc",
                       weight: 2.5,
@@ -6459,7 +6547,7 @@ useEffect(() => {
                 )}
                 {compassGeom.mediumTicks && compassGeom.mediumTicks.length > 0 && (
                   <Polyline
-                    positions={compassGeom.mediumTicks}
+                    positions={fovTicks ? fovTicks.medium : compassGeom.mediumTicks}
                     pathOptions={{
                       color: "#cbd5e1",
                       weight: 1.5,
@@ -6470,7 +6558,7 @@ useEffect(() => {
                 )}
                 {compassGeom.minorTicks && compassGeom.minorTicks.length > 0 && (
                   <Polyline
-                    positions={compassGeom.minorTicks}
+                    positions={fovTicks ? fovTicks.minor : compassGeom.minorTicks}
                     pathOptions={{
                       color: "#94a3b8",
                       weight: 1,
@@ -6481,7 +6569,7 @@ useEffect(() => {
                 )}
 
                 {/* ── TACTICAL NORTH POINTER ABOVE 0° ── */}
-                {compassGeom.northPointerPos && compassGeom.northPointerPos[0] !== 0 && (
+                {northInFov && compassGeom.northPointerPos && compassGeom.northPointerPos[0] !== 0 && (
                   <Marker
                     position={compassGeom.northPointerPos}
                     icon={L.divIcon({
@@ -6520,7 +6608,7 @@ useEffect(() => {
                 )}
 
                 {/* ── VISUAL COMPASS DEGREE LABELS ── */}
-                {compassGeom.degreeLabels.map((item: { heading: number; label: string; pos: [number, number] }) => (
+                {compassGeom.degreeLabels.filter((item: { heading: number }) => inFov(item.heading)).map((item: { heading: number; label: string; pos: [number, number] }) => (
                   <Marker
                     key={`apu-compass-deg-${asset.id}-${item.heading}`}
                     position={item.pos}
@@ -6535,7 +6623,7 @@ useEffect(() => {
                 ))}
 
                 {/* ── VISUAL COMPASS CARDINAL MARKERS (N, E, S, W) ── */}
-                {compassGeom.cardinalLabels.map((item: { heading: number; label: string; pos: [number, number] }) => (
+                {compassGeom.cardinalLabels.filter((item: { heading: number }) => inFov(item.heading)).map((item: { heading: number; label: string; pos: [number, number] }) => (
                   <Marker
                     key={`apu-compass-cardinal-${asset.id}-${item.heading}`}
                     position={item.pos}

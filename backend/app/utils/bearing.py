@@ -58,20 +58,41 @@ def calculate_bearing(
     return math.degrees(math.atan2(x, y)) % 360
 
 
+def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle (haversine) distance in metres between two coordinates."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = p2 - p1
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * EARTH_RADIUS_M * math.asin(min(1.0, math.sqrt(a)))
+
+
 def calculate_apu_doa(
     df_lat: float,
     df_lon: float,
     apu_lat: float,
     apu_lon: float,
     df_doa: float,
+    range_m: float,
 ) -> float:
-    """Convert the DF bearing into a bearing from the APU to the 10 km point."""
+    """Convert the DF bearing into the bearing the APU must point at.
+
+    The DF only measures a bearing, so the target is placed `range_m` away from
+    the DF along that bearing and the APU bearing to that point is returned. The
+    farther the DF and APU are apart (the baseline), the more `range_m` matters:
+    the pointing error from a wrong range is roughly baseline / range radians.
+
+    There is deliberately no default range: it comes from the reading, the operator or
+    the DF asset's circle range, and the caller must say which.
+    """
+    if not range_m or range_m <= 0:
+        raise ValueError("range_m must be a positive distance in metres")
 
     target_lat, target_lon = destination_point(
         latitude=df_lat,
         longitude=df_lon,
         bearing_deg=df_doa % 360,
-        distance_m=10_000,
+        distance_m=range_m,
     )
 
     return round(

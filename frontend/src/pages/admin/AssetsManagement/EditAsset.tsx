@@ -286,6 +286,10 @@ interface EditAssetProps {
   setEditingApuStatus: (v: string) => void;
 
   // Callbacks
+  /** HPM-specific fields (rendered by HpmAssetFields in the page). */
+  hpmFields?: React.ReactNode;
+  /** APU field-of-view input (ApuFovField, rendered by the page). */
+  apuFovField?: React.ReactNode;
   onSave: (assetId: string) => void;
   onCancel: () => void;
 }
@@ -448,6 +452,8 @@ export default function EditAsset({
   setEditingApuPort,
   editingApuStatus,
   setEditingApuStatus,
+  hpmFields,
+  apuFovField,
 
   onSave,
   onCancel,
@@ -465,6 +471,7 @@ export default function EditAsset({
   const isSandBoxSelected = assetType === "SAND_BOX";
   const isLightSelected = assetType === "LIGHT";
   const isApuSelected = assetType === "APU";
+  const isHpmSelected = assetType === "HPM";
 
   const formGrid: React.CSSProperties = {
     display: "grid",
@@ -631,31 +638,36 @@ export default function EditAsset({
                     />
                   </EditField>
 
-                  <EditField field="latitude">
-                    <FloatingInput
-                      value={editingLatitude}
-                      onChange={(e: any) => {
-                        setEditingLatitude(e.target.value);
-                        clearEditFieldError("latitude");
-                      }}
-                      label="Lat*"
-                      type="number"
-                    />
-                  </EditField>
+                  {/* An HPM has no location of its own: it sits on its APU. */}
+                  {!isHpmSelected && (
+                    <>
+                      <EditField field="latitude">
+                        <FloatingInput
+                          value={editingLatitude}
+                          onChange={(e: any) => {
+                            setEditingLatitude(e.target.value);
+                            clearEditFieldError("latitude");
+                          }}
+                          label="Lat*"
+                          type="number"
+                        />
+                      </EditField>
 
-                  <EditField field="longitude">
-                    <FloatingInput
-                      value={editingLongitude}
-                      onChange={(e: any) => {
-                        setEditingLongitude(e.target.value);
-                        clearEditFieldError("longitude");
-                      }}
-                      label="Long*"
-                      type="number"
-                    />
-                  </EditField>
+                      <EditField field="longitude">
+                        <FloatingInput
+                          value={editingLongitude}
+                          onChange={(e: any) => {
+                            setEditingLongitude(e.target.value);
+                            clearEditFieldError("longitude");
+                          }}
+                          label="Long*"
+                          type="number"
+                        />
+                      </EditField>
+                    </>
+                  )}
 
-                  {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && (
+                  {!isSignalAnalyzerSelected && !isElectricFenceSelected && !isPidsSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && !isHpmSelected && (
                     <EditField field="rangeM">
                       <FloatingInput
                         value={editingRangeM}
@@ -1500,7 +1512,12 @@ export default function EditAsset({
                 </>
               )}
 
-            
+{/* HPM — Edit Asset Configuration (its own asset type, separate from the jammer) */}
+{isHpmSelected && hpmFields}
+
+{/* APU field of view: the wedge drawn on the map */}
+{isApuSelected && apuFovField}
+
 {isApuSelected && (
   <>
     {/* Connection Type — Single / Dual Access */}

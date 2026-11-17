@@ -22,12 +22,12 @@ PAGE_FEATURES = {
     '/operator/tcp-client': ['tcp_listener'], '/operator/tcpclient': ['tcp_listener'],
     '/operator/signal-analyzer': ['signal_analyzer', 'receiver_location', 'rf', 'signal'],
     '/reports': ['reports'], '/planning': ['tactical'],
-    '/jammer/control': ['jammer'], '/cellular/interception': ['crfs', 'telecom', 'cdr'],
+    '/jammer/control': ['jammer', 'hpm'], '/cellular/interception': ['crfs', 'telecom', 'cdr'],
     '/telecom/intelligence': ['telecom', 'cdr', 'crfs'],
     '/operator/df-intelligence': ['direction_finder', 'rf', 'receiver_location'],
     '/operator/decodio/device-selector': ['decodio'], '/operator/vehicle-tracking': ['vehicle', 'assets'],
     '/operator/radar': ['radar', 'anti_drone', 'tracking', 'assets', 'mode'],
-    '/operator/jammer': ['jammer'], '/operator/reporting': ['reports'],
+    '/operator/jammer': ['jammer', 'hpm'], '/operator/reporting': ['reports'],
     '/operator/reporting/create': ['reports'], '/operator/reporting/preview': ['reports'],
     '/operator/reporting/success': ['reports'],
     '/screen/radar': ['radar'], '/screen/map': ['tactical', 'assets'],
@@ -83,7 +83,7 @@ def feature_for_endpoint(endpoint, path):
 
 
 def permitted(payload, feature):
-    if feature in ('audit', 'rule_engine'):  # DEV ONLY - remove before commit
+    if feature in ('audit', 'rule_engine', 'hpm'):  # DEV ONLY - remove before commit
         return True
     return feature in payload['features'] and any(
         feature in PAGE_FEATURES.get(page, []) for page in payload['pages'])

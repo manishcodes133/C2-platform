@@ -11,7 +11,7 @@ import {
 import toast from "react-hot-toast";
 import { GameToast } from "../../components/layout/GameToast";
 import { dualApuApi } from "../../api/dualApuApi";
-import { createAsset } from "../../api/assets";
+import { createAsset, updateAsset } from "../../api/assets";
 import {
   getElectricFenceStatuses,
   getElectricFencePaths,
@@ -55,6 +55,12 @@ import LocationPicker from "../../components/layout/LocationPicker";
 import AssetTable from "./AssetsManagement/AssetTable";
 import AddAsset from "./AssetsManagement/AddAsset";
 import EditAsset from "./AssetsManagement/EditAsset";
+import HpmAssetFields, {
+  EMPTY_HPM_FORM,
+  validateHpmForm,
+  type HpmFormValues,
+} from "./AssetsManagement/HpmAssetFields";
+import ApuFovField, { EMPTY_APU_FOV, validateApuFov } from "./AssetsManagement/ApuFovField";
 import { useAssetsData } from "./AssetsManagement/useAssetsData";
 
 
@@ -183,6 +189,14 @@ export default function AssetsManagementPage() {
   const [apuElComPort, setApuElComPort] = useState("");
   const [apuElPort, setApuElPort] = useState("");
 
+  // HPM (its own asset type, mounted on an APU) — ADD and EDIT forms
+  const [hpmForm, setHpmForm] = useState<HpmFormValues>(EMPTY_HPM_FORM);
+  const [editingHpmForm, setEditingHpmForm] = useState<HpmFormValues>(EMPTY_HPM_FORM);
+
+  // APU field of view (deg): the width of the wedge drawn on the map — ADD and EDIT forms
+  const [apuFovDeg, setApuFovDeg] = useState(EMPTY_APU_FOV);
+  const [editingApuFovDeg, setEditingApuFovDeg] = useState(EMPTY_APU_FOV);
+
   // Asset currently being edited
   const [assetBeingEdited, setAssetBeingEdited] =
     useState<AssetRecord | null>(null);
@@ -285,6 +299,10 @@ export default function AssetsManagementPage() {
   const isSandBoxSelected = assetType === "SAND_BOX";
   const isLightSelected = assetType === "LIGHT";
   const isCameraSelected = assetType === "CAMERA";
+  const isHpmSelected = assetType === "HPM";
+  const isApuAssetType = assetType === "APU";
+  // APUs an HPM can be mounted on (its location is copied from the chosen APU).
+  const apuAssetOptions = assets.filter((a) => (a.type ?? "").toUpperCase() === "APU");
 
   // Signal Analyzer specific fields
   const [signalSource, setSignalSource] = useState("Streamer");
@@ -994,6 +1012,8 @@ export default function AssetsManagementPage() {
 
   const clearCreateForm = () => {
     setName("");
+    setHpmForm(EMPTY_HPM_FORM);
+    setApuFovDeg(EMPTY_APU_FOV);
     setApuConnectionType("");
     setApuConnectionMode("");
     setApuBaudRate("");
@@ -1173,8 +1193,11 @@ export default function AssetsManagementPage() {
       // ============================================================
 
       required("name", name, "Name is required.");
-      requiredNumber("latitude", latitude, "Latitude is required.");
-      requiredNumber("longitude", longitude, "Longitude is required.");
+      // An HPM has no coordinates of its own; it takes its APU's location.
+      if (!isHpmSelected) {
+        requiredNumber("latitude", latitude, "Latitude is required.");
+        requiredNumber("longitude", longitude, "Longitude is required.");
+      }
 
       if (String(latitude).trim() !== "" && Number.isFinite(Number(latitude))) {
         const lat = Number(latitude);
@@ -1204,6 +1227,7 @@ export default function AssetsManagementPage() {
         isVehicleSelected ||
         isSandBoxSelected ||
         isLightSelected ||
+        isHpmSelected ||
         isCurrentAssetApu;
 
       if (!rangeNotRequired) {
@@ -1425,6 +1449,65 @@ export default function AssetsManagementPage() {
       }
 
       // ============================================================
+      // HPM — mounted on an APU; location is copied from that APU
+      // ============================================================
+
+      if (isHpmSelected) {
+        const hpmErrors: Record<string, string> = {
+          ...(errors.name ? { name: errors.name } : {}),
+          ...validateHpmForm(hpmForm),
+        };
+        const apu = apuAssetOptions.find((a) => a.id === hpmForm.apuId);
+
+        if (Object.keys(hpmErrors).length > 0 || !apu) {
+          setFieldErrors(hpmErrors);
+          setError("Please correct the highlighted fields and try again.");
+          return;
+        }
+
+        try {
+          await createAsset({
+            name: name.trim(),
+            type: "HPM",
+            status: hpmForm.status || "ACTIVE",
+            icon: icon || undefined,
+            color: color || null,
+            // The HPM sits on the APU, so it takes the APU's location.
+            latitude: apu.latitude,
+            longitude: apu.longitude,
+            // signal_source holds the APU asset id; ip_address/port the HPM's Modbus/TCP endpoint.
+            signal_source: apu.id,
+            ip_address: hpmForm.ip.trim(),
+            port: Number(hpmForm.port),
+          });
+
+          toast.custom(
+            (t) => (
+              <GameToast
+                t={t}
+                type="save"
+                title="HPM SAVED"
+                message={`HPM added on ${apu.name}`}
+              />
+            ),
+            { duration: 3500 }
+          );
+
+          clearCreateForm();
+          setFieldErrors({});
+          setIsAddModalOpen(false);
+          await loadAssets();
+          return;
+        } catch (error: unknown) {
+          const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+          const message = typeof detail === "string" ? detail : "Failed to create HPM.";
+          toast.error(message);
+          setError(message);
+          return;
+        }
+      }
+
+      // ============================================================
       // APU — CONNECTION DETAILS ARE OPTIONAL
       // ============================================================
 
@@ -1497,12 +1580,20 @@ export default function AssetsManagementPage() {
             }
           }
 
+          const fovError = validateApuFov(apuFovDeg);
+          if (fovError) {
+            setFieldErrors({ apuFovDeg: fovError });
+            return;
+          }
+
           const created = await createAsset({
             name: name.trim(),
             type: "APU",
             status: apuStatus || "ACTIVE",
             latitude: Number(latitude),
             longitude: Number(longitude),
+            // Width of the coverage wedge drawn on the map (360 = full circle)
+            fov_deg: Number(apuFovDeg),
             apu_connection_type: isDualApu ? "DUAL" : "SINGLE",
             ...(mode === "SERIAL"
               ? {
@@ -1924,6 +2015,23 @@ export default function AssetsManagementPage() {
     // Store selected asset.
     setAssetBeingEdited(asset);
 
+    // APU: the field of view saved with the asset (full circle when none was set).
+    if ((asset.type ?? "").toUpperCase() === "APU") {
+      setEditingApuFovDeg(
+        asset.fov_deg != null && Number(asset.fov_deg) > 0 ? String(asset.fov_deg) : EMPTY_APU_FOV
+      );
+    }
+
+    // HPM: signal_source holds the APU it is mounted on; ip_address/port its Modbus/TCP endpoint.
+    if ((asset.type ?? "").toUpperCase() === "HPM") {
+      setEditingHpmForm({
+        apuId: asset.signal_source ?? "",
+        ip: asset.ip_address ?? "",
+        port: String(asset.port ?? "502"),
+        status: (asset.status || "ACTIVE").toUpperCase() === "ACTIVE" ? "ACTIVE" : "INACTIVE",
+      });
+    }
+
     // ---------------------------------------------
     // LOAD EXISTING PROFILES
     // ---------------------------------------------
@@ -2338,6 +2446,66 @@ export default function AssetsManagementPage() {
     setEditFieldErrors({});
     setError(null);
     setEditError(null);
+
+    // HPM: no coordinates of its own; it stays on the APU selected in the form.
+    if (isHpmSelected) {
+      const hpmErrors: Record<string, string> = { ...validateHpmForm(editingHpmForm) };
+      if (!editingName.trim()) hpmErrors.name = "Name is required.";
+      const apu = apuAssetOptions.find((a) => a.id === editingHpmForm.apuId);
+
+      if (Object.keys(hpmErrors).length > 0 || !apu) {
+        setEditFieldErrors(hpmErrors);
+        setEditError("Please correct the highlighted fields and try again.");
+        return;
+      }
+
+      try {
+        setSavingAssetId(assetId);
+        await updateAsset(assetId, {
+          name: editingName.trim(),
+          type: "HPM",
+          status: editingHpmForm.status || "ACTIVE",
+          icon: editingIcon || undefined,
+          color: editingColor || null,
+          latitude: apu.latitude,
+          longitude: apu.longitude,
+          signal_source: apu.id,
+          ip_address: editingHpmForm.ip.trim(),
+          port: Number(editingHpmForm.port),
+        });
+
+        toast.custom(
+          (t) => (
+            <GameToast
+              t={t}
+              type="edit"
+              title="HPM UPDATED"
+              message={`HPM updated on ${apu.name}`}
+            />
+          ),
+          { duration: 3500 },
+        );
+
+        setEditFieldErrors({});
+        cancelEdit();
+        await loadAssets();
+      } catch (err: any) {
+        const detail = err?.response?.data?.detail;
+        setEditError(typeof detail === "string" ? detail : err?.message || "Failed to update HPM.");
+      } finally {
+        setSavingAssetId(null);
+      }
+      return;
+    }
+
+    if (isApuAssetType) {
+      const fovError = validateApuFov(editingApuFovDeg);
+      if (fovError) {
+        setEditFieldErrors({ apuFovDeg: fovError });
+        setEditError("Please correct the highlighted fields and try again.");
+        return;
+      }
+    }
 
     const validationErrors: Record<string, string> = {};
 
@@ -2772,6 +2940,8 @@ export default function AssetsManagementPage() {
         // Light fields
         editingLightId,
         editingLightSandboxId,
+        // APU field of view
+        apuFovDeg: editingApuFovDeg,
       };
 
       await executeUpdateAsset(assetId, assetType, commonFields, assetSpecificPayload);
@@ -3944,13 +4114,36 @@ export default function AssetsManagementPage() {
                                     apuConnectionType={apuConnectionType}
                                     setApuConnectionType={setApuConnectionType}
 
+                                    apuFovField={
+                                      isApuAssetType ? (
+                                        <ApuFovField
+                                          value={apuFovDeg}
+                                          onChange={setApuFovDeg}
+                                          error={fieldErrors.apuFovDeg}
+                                          clearError={() => clearFieldError("apuFovDeg")}
+                                        />
+                                      ) : undefined
+                                    }
+                                    hpmFields={
+                                      isHpmSelected ? (
+                                        <HpmAssetFields
+                                          values={hpmForm}
+                                          onChange={(patch) => setHpmForm((current) => ({ ...current, ...patch }))}
+                                          apuOptions={apuAssetOptions}
+                                          errors={fieldErrors}
+                                          clearError={clearFieldError}
+                                        />
+                                      ) : undefined
+                                    }
+
                                     onCreate={handleCreateAsset}
                                   />
 
 
                                 </div>
 
-                                {(
+                                {/* No map for an HPM: it is placed on the APU selected in the form. */}
+                                {!isHpmSelected && (
                                   <div className="asset-management-modal-location">
                                     {/* <div className="asset-management-modal-location-title">
                                 
@@ -4176,6 +4369,7 @@ export default function AssetsManagementPage() {
                           </div>
                         </div>
                         <AssetTable
+                          apuNameById={Object.fromEntries(apuAssetOptions.map((a) => [a.id, a.name]))}
                           filteredAssets={filteredAssets}
                           assetType={assetType}
                           loading={loading}
@@ -4417,6 +4611,27 @@ export default function AssetsManagementPage() {
 
 
 
+                          apuFovField={
+                            isApuAssetType ? (
+                              <ApuFovField
+                                value={editingApuFovDeg}
+                                onChange={setEditingApuFovDeg}
+                                error={editFieldErrors.apuFovDeg}
+                                clearError={() => clearEditFieldError("apuFovDeg")}
+                              />
+                            ) : undefined
+                          }
+                          hpmFields={
+                            isHpmSelected ? (
+                              <HpmAssetFields
+                                values={editingHpmForm}
+                                onChange={(patch) => setEditingHpmForm((current) => ({ ...current, ...patch }))}
+                                apuOptions={apuAssetOptions}
+                                errors={editFieldErrors}
+                                clearError={clearEditFieldError}
+                              />
+                            ) : undefined
+                          }
                           onSave={handleSaveAsset}
                           onCancel={cancelEdit}
                         />

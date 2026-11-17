@@ -214,6 +214,10 @@ interface AddAssetProps {
   setLightSandboxId: (v: string) => void;
   sandBoxOptions: { id: string; name: string }[];
   // Submission handler
+  /** HPM-specific fields (rendered by HpmAssetFields in the page). */
+  hpmFields?: React.ReactNode;
+  /** APU field-of-view input (ApuFovField, rendered by the page). */
+  apuFovField?: React.ReactNode;
   onCreate: () => void;
 
 
@@ -407,6 +411,8 @@ setApuComPort,
   setApuElPort,
   apuStatus,
   setApuStatus,
+  hpmFields,
+  apuFovField,
 
 
 
@@ -428,6 +434,7 @@ setApuComPort,
 const isApuSelected =
   String(assetType ?? "").trim().toUpperCase() === "APU";
   const isDualApu = apuConnectionType === "DUAL";
+  const isHpmSelected = assetType === "HPM";
 
   const inputWithErrorStyle = (field: string): React.CSSProperties => {
     if (fieldErrors[field]) {
@@ -522,35 +529,40 @@ const isApuSelected =
               <AssetColorPicker value={color} onChange={setColor} />
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                type="number"
-                label="Latitude*"
-                value={latitude}
-                onChange={(e: any) => {
-                  setLatitude(e.target.value);
-                  clearFieldError("latitude");
-                }}
-                style={inputWithErrorStyle("latitude")}
-              />
-              <FieldError field="latitude" />
-            </div>
+            {/* An HPM has no location of its own: it sits on the APU chosen below. */}
+            {!isHpmSelected && (
+              <>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <FloatingInput
+                    type="number"
+                    label="Latitude*"
+                    value={latitude}
+                    onChange={(e: any) => {
+                      setLatitude(e.target.value);
+                      clearFieldError("latitude");
+                    }}
+                    style={inputWithErrorStyle("latitude")}
+                  />
+                  <FieldError field="latitude" />
+                </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                type="number"
-                label="Longitude*"
-                value={longitude}
-                onChange={(e: any) => {
-                  setLongitude(e.target.value);
-                  clearFieldError("longitude");
-                }}
-                style={inputWithErrorStyle("longitude")}
-              />
-              <FieldError field="longitude" />
-            </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <FloatingInput
+                    type="number"
+                    label="Longitude*"
+                    value={longitude}
+                    onChange={(e: any) => {
+                      setLongitude(e.target.value);
+                      clearFieldError("longitude");
+                    }}
+                    style={inputWithErrorStyle("longitude")}
+                  />
+                  <FieldError field="longitude" />
+                </div>
+              </>
+            )}
 
-        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && !isApuSelected && (
+        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && !isApuSelected && !isHpmSelected && (
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <FloatingInput
               type="number"
@@ -1036,6 +1048,12 @@ const isApuSelected =
 
 
 
+
+{/* HPM — Add Asset Configuration (its own asset type, separate from the jammer) */}
+{isHpmSelected && hpmFields}
+
+{/* APU field of view: the wedge drawn on the map */}
+{isApuSelected && apuFovField}
 
 {isApuSelected && (
   <>

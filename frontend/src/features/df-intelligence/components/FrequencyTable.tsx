@@ -274,6 +274,14 @@ export default function FrequencyTable() {
   const [selectedApuId, setSelectedApuId] = useState("");
   const [apuListLoading, setApuListLoading] = useState(false);
 
+  // Dual-axis APUs hold this elevation while tracking (default 30 deg); editable any time.
+  const [apuElevation, setApuElevation] = useState("30");
+  const selectedApuIsDual =
+    apuOptions.find((apu) => apu.id === selectedApuId)?.apu_connection_type === "DUAL";
+  const parsedElevation = apuElevation.trim() === "" ? NaN : Number(apuElevation);
+  const elevationValid =
+    Number.isFinite(parsedElevation) && parsedElevation >= -90 && parsedElevation <= 90;
+
   const isTrackingSelected =
     !!apuTrack?.enabled && apuTrack.target_id === selectedTargetId;
 
@@ -399,6 +407,16 @@ export default function FrequencyTable() {
       ? matchingRecord.doa
       : undefined;
 
+    // A dual-axis APU also needs a valid elevation (-90 to +90).
+    if (selectedApuIsDual && !elevationValid) {
+      showApuToast(
+        "error",
+        "ELEVATION INVALID",
+        "Enter an elevation between -90 and 90 degrees."
+      );
+      return;
+    }
+
     setApuLoading(true);
 
     try {
@@ -407,10 +425,12 @@ export default function FrequencyTable() {
         selectedApuId,
         selectedTargetId,
         matchingRecord.system_id || undefined,
-        doa
+        doa,
+        selectedApuIsDual ? parsedElevation : undefined
       );
 
       setApuTrack(status);
+      if (status.el_target != null) setApuElevation(String(status.el_target));
       setSimulatorMenuOpen(false);
 
       if (status.last_error) {
@@ -437,6 +457,21 @@ export default function FrequencyTable() {
       );
     } finally {
       setApuLoading(false);
+    }
+  };
+
+  // Change the elevation of a dual-axis APU that is already tracking; applied at once.
+  const handleApuElevationSet = async () => {
+    if (!selectedApuId || !elevationValid) {
+      showToast("error", "ELEVATION INVALID", "Enter an elevation between -90 and 90 degrees.");
+      return;
+    }
+    try {
+      const status = await apuApi.trackElevation(selectedApuId, parsedElevation);
+      setApuTrack(status);
+      showToast("save", "ELEVATION SET", `APU elevation set to ${parsedElevation}°.`);
+    } catch (error) {
+      showToast("error", "ELEVATION FAILED", apuErrorMessage(error));
     }
   };
 
@@ -963,6 +998,72 @@ export default function FrequencyTable() {
                   ))}
                 </select>
               </div>
+
+              {/* ELEVATION — dual-axis APUs only; 30 deg by default, editable any time */}
+              {selectedApuIsDual && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                  <label
+                    htmlFor="apu-elevation-input"
+                    style={{
+                      color: colors.muted,
+                      fontSize: 10,
+                      fontWeight: 800,
+                      letterSpacing: "0.5px",
+                    }}
+                  >
+                    ELEVATION (°)
+                  </label>
+
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <input
+                      id="apu-elevation-input"
+                      type="number"
+                      min={-90}
+                      max={90}
+                      step={1}
+                      value={apuElevation}
+                      onChange={(e) => setApuElevation(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && isTrackingSelected) void handleApuElevationSet();
+                      }}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        boxSizing: "border-box",
+                        padding: "9px 8px",
+                        borderRadius: 7,
+                        border: `1px solid ${elevationValid ? colors.border : "#ff4d6d"}`,
+                        background: colors.bg,
+                        color: colors.text,
+                        fontSize: 12,
+                        outline: "none",
+                      }}
+                    />
+
+                    {isTrackingSelected && (
+                      <button
+                        type="button"
+                        onClick={() => void handleApuElevationSet()}
+                        disabled={!elevationValid}
+                        title="Apply this elevation to the tracking APU now"
+                        style={{
+                          padding: "0 12px",
+                          borderRadius: 7,
+                          border: "1px solid rgba(17,193,202,0.4)",
+                          background: "rgba(17,193,202,0.10)",
+                          color: isDark ? "#67e8f9" : "#087f8c",
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: elevationValid ? "pointer" : "not-allowed",
+                          opacity: elevationValid ? 1 : 0.5,
+                        }}
+                      >
+                        Set
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* APU button */}
               <button

@@ -327,17 +327,13 @@ export function useAssetsData() {
 
     if (isApuSelected && (assetSpecificPayload.apuStatus || "ACTIVE") === "ACTIVE") {
       try {
+        // As on update: the backend connects serial and dual-axis APUs when they are saved;
+        // only a single-axis TCP simulator is connected from here, with the new APU's id.
         const { apuApi } = await import("../../../api/apuApi");
         if (assetSpecificPayload.apuConnectionMode === "TCP" && assetSpecificPayload.apuIpAddress) {
-          await apuApi.connectSimulator(`${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`);
-          toast.success(`Connected to APU Simulator at ${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`);
-        } else if (assetSpecificPayload.apuConnectionMode === "SERIAL" && assetSpecificPayload.apuComPort) {
-          await apuApi.connect(
-            assetSpecificPayload.apuComPort,
-            assetSpecificPayload.apuBaudRate ? Number(assetSpecificPayload.apuBaudRate) : 9600,
-            assetSpecificPayload.apuComAddress ? Number(assetSpecificPayload.apuComAddress) : 32
-          );
-          toast.success(`Connected to APU on ${assetSpecificPayload.apuComPort}`);
+          const simUrl = `${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`;
+          await apuApi.connectSimulator(simUrl, createdAsset.data.id);
+          toast.success(`Connected to APU Simulator at ${simUrl}`);
         }
       } catch (e: any) {
         console.warn("[APU] Could not connect automatically upon asset creation:", e);
@@ -566,7 +562,7 @@ export function useAssetsData() {
     /* ============================================================
      // RADAR / C2 / DIRECTION FINDER / JAMMER / ELECTRIC FENCE / SIGNAL ANALYZER / PIDS / APU — Update Asset API Logic
      // ============================================================ */
-    await updateAsset(assetId, {
+    const updatedAsset = await updateAsset(assetId, {
       name: commonFields.editingName.trim(),
       type: assetType,
       icon: assetSpecificPayload.editingIcon || undefined,
@@ -582,7 +578,11 @@ export function useAssetsData() {
       range_m: isSignalAnalyzerSelected || isPidsSelected || isElectricFenceSelected ? undefined : kmInputToMeters(commonFields.editingRangeM),
       circle_range_km: isRadarSelected ? Number(commonFields.editingRangeM) : undefined,
       bearing_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.editingBearingDeg) : undefined,
-      fov_deg: isC2Selected || isRadarSelected ? Number(assetSpecificPayload.editingFovDeg) : undefined,
+      fov_deg: isC2Selected || isRadarSelected
+        ? Number(assetSpecificPayload.editingFovDeg)
+        : isApuSelected && assetSpecificPayload.apuFovDeg !== undefined && assetSpecificPayload.apuFovDeg !== ""
+          ? Number(assetSpecificPayload.apuFovDeg) // APU: width of the coverage wedge on the map
+          : undefined,
       tcp_port: isRadarSelected && assetSpecificPayload.editingRadarTcpPort ? Number(assetSpecificPayload.editingRadarTcpPort) : undefined,
       // ============================================================
       // SIGNAL ANALYZER / RADAR — Update Configuration
@@ -593,7 +593,16 @@ export function useAssetsData() {
           ? assetSpecificPayload.ipAddress
           : isPidsSelected
             ? assetSpecificPayload.editingPidsIpAddress
-            : undefined,
+            : isApuSelected
+              ? assetSpecificPayload.apuIpAddress?.trim() || undefined
+              : undefined,
+      // APU (serial): the baud rate lives in signal_source, as when the APU is created.
+      signal_source:
+        isApuSelected &&
+        assetSpecificPayload.apuConnectionMode === "SERIAL" &&
+        String(assetSpecificPayload.apuBaudRate ?? "").trim() !== ""
+          ? String(assetSpecificPayload.apuBaudRate)
+          : undefined,
       port: isSignalAnalyzerSelected
         ? (assetSpecificPayload.port ? Number(assetSpecificPayload.port) : undefined)
         : isPidsSelected
@@ -604,31 +613,34 @@ export function useAssetsData() {
       operator_id: isApuSelected && assetSpecificPayload.apuComAddress
         ? Number(assetSpecificPayload.apuComAddress)
         : undefined,
-      device_code: isApuSelected
-        ? (assetSpecificPayload.apuConnectionMode === "SERIAL"
-          ? (assetSpecificPayload.apuComPort || "COM1")
-          : "TCP")
+      // device_code is unique per asset, so only serial APUs store their COM port there
+      // (a TCP APU leaves it untouched instead of writing "TCP", which would collide).
+      device_code: isApuSelected && assetSpecificPayload.apuConnectionMode === "SERIAL"
+        ? (assetSpecificPayload.apuComPort || "COM1")
         : undefined,
     } as any);
 
     if (isApuSelected) {
       try {
-        const { apuApi } = await import("../../../api/apuApi");
-        if ((assetSpecificPayload.apuStatus || "ACTIVE") === "ACTIVE") {
-          if (assetSpecificPayload.apuConnectionMode === "TCP" && assetSpecificPayload.apuIpAddress) {
-            await apuApi.connectSimulator(`${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`);
-            toast.success(`Connected to APU Simulator at ${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`);
-          } else if (assetSpecificPayload.apuConnectionMode === "SERIAL" && assetSpecificPayload.apuComPort) {
-            await apuApi.connect(
-              assetSpecificPayload.apuComPort,
-              assetSpecificPayload.apuBaudRate ? Number(assetSpecificPayload.apuBaudRate) : 9600,
-              assetSpecificPayload.apuComAddress ? Number(assetSpecificPayload.apuComAddress) : 32
-            );
-            toast.success(`Connected to APU on ${assetSpecificPayload.apuComPort}`);
+        // The backend already (re)connects an APU when it is saved: dual-axis through the
+        // dual-axis manager, single-axis serial through the hardware controller. Calling the
+        // single-axis connect from here as well failed for every dual APU (and for serial ones:
+        // /apu/connect needs an apu_id and only accepts simulators per APU), which showed a
+        // false "APU Connection Failed". Only a single-axis TCP simulator is still connected
+        // from the page, now with the APU id.
+        const isDualApu = updatedAsset.data.apu_connection_type === "DUAL";
+        if (!isDualApu) {
+          const { apuApi } = await import("../../../api/apuApi");
+          if ((assetSpecificPayload.apuStatus || "ACTIVE") === "ACTIVE") {
+            if (assetSpecificPayload.apuConnectionMode === "TCP" && assetSpecificPayload.apuIpAddress) {
+              const simUrl = `${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`;
+              await apuApi.connectSimulator(simUrl, assetId);
+              toast.success(`Connected to APU Simulator at ${simUrl}`);
+            }
+          } else {
+            await apuApi.disconnect();
+            toast("APU disconnected.");
           }
-        } else {
-          await apuApi.disconnect();
-          toast("APU disconnected.");
         }
       } catch (e: any) {
         console.warn("[APU] Could not sync connection upon asset update:", e);

@@ -875,6 +875,12 @@ class DualAxisAPUController:
                 return self._clamp(pos, self.cfg.EL_MIN_ANGLE, self.cfg.EL_MAX_ANGLE)
             return self.el_position
 
+    def is_busy(self) -> bool:
+        """True while either axis is moving or azimuth is homing."""
+        with self._motion_lock:
+            moving = self._az_motion is not None or self._el_motion is not None
+        return moving or self._az_homing
+
     def _motion_is_current(self, axis: str, token: dict[str, Any] | None) -> bool:
         with self._motion_lock:
             return (self._az_motion if axis == "az" else self._el_motion) is token
