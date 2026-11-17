@@ -7,6 +7,10 @@ import sys
 import threading
 from typing import Any, Optional
 
+from app.services.apu.auto_tracking_service import (
+    monitor_auto_tracking,
+)
+
 # ── Windows SelectSelector Patch ─────────────────────────────────────────────
 # On Windows, when using SelectorEventLoop (or uvicorn --reload worker subprocesses),
 # background disconnections/reconnections (e.g. PIDS, MQTT, Decodio) or socket closures
@@ -1113,6 +1117,24 @@ async def readyz() -> dict[str, object]:
 
 @app.on_event("startup")
 async def startup_services() -> None:
+
+    # Start automatic APU target timeout monitor
+    try:
+        from app.services.apu.auto_tracking_service import (
+            monitor_auto_tracking,
+        )
+
+        app.state.apu_monitor_task = asyncio.create_task(
+            monitor_auto_tracking(),
+            name="apu-auto-tracking-monitor",
+        )
+
+        print("[STARTUP] APU automatic tracking monitor started")
+
+    except Exception as exc:
+        print(f"[STARTUP] APU monitor failed to start: {exc}")
+
+
     # Schema and bootstrap accounts are explicit deployment steps, never runtime DDL.
     from app.licensing.runtime import register, register_worker
     from app.services.electric_fence_poller import electric_fence_poll_loop
@@ -1241,6 +1263,26 @@ async def startup_services() -> None:
 
 @app.on_event("shutdown")
 async def shutdown_services() -> None:
+
+    # Stop automatic APU target timeout monitor
+    apu_monitor_task = getattr(
+        app.state,
+        "apu_monitor_task",
+        None,
+    )
+
+    if apu_monitor_task:
+        apu_monitor_task.cancel()
+
+        await asyncio.gather(
+            apu_monitor_task,
+            return_exceptions=True,
+        )
+
+        app.state.apu_monitor_task = None
+
+        print("[SHUTDOWN] APU automatic tracking monitor stopped")
+
     from app.licensing.runtime import stop_all
     await stop_all()
     task = getattr(app.state, "media_watchdog", None)

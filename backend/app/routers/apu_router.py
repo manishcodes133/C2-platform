@@ -103,6 +103,10 @@ class CompassConnectRequest(BaseModel):
     addr: int | None = Field(default=None, ge=0, le=255)
 
 
+class TrackingModeRequest(BaseModel):
+    apu_id: UUID
+    mode: Literal["AUTO", "MANUAL"]
+
 # ---------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------
@@ -465,6 +469,12 @@ async def _resolve_range(body: TrackRequest, context: dict):
 async def track_start(body: TrackRequest, _: dict = _write):
     tracker = get_apu_tracker(str(body.apu_id))
 
+    if tracker.operating_mode != "MANUAL":
+        raise HTTPException(
+            status_code=409,
+            detail="APU is in AUTO mode. Switch to MANUAL first.",
+        )
+
     if body.doa is None:
         raise HTTPException(
             status_code=400,
@@ -537,11 +547,13 @@ async def track_start(body: TrackRequest, _: dict = _write):
 
     return await asyncio.to_thread(
         tracker.start,
-        body.target_id,
-        body.system_id,
-        apu_doa,
+        target_id=body.target_id,
+        system_id=body.system_id,
+        doa=apu_doa,
+        tracking_mode="MANUAL",
     )
 
+    
 
 @router.post("/track/elevation")
 async def track_elevation(body: TrackElevationRequest, _: dict = _write):
@@ -684,3 +696,28 @@ async def apu_status_websocket(
             await websocket.close(code=1011, reason="APU status stream failed")
         except Exception:
             pass
+
+
+@router.post("/tracking-mode")
+async def change_tracking_mode(
+    body: TrackingModeRequest,
+    _: dict = _write,
+):
+    tracker = get_apu_tracker(str(body.apu_id))
+
+    try:
+        result = await asyncio.to_thread(
+            tracker.set_operating_mode,
+            body.mode,
+        )
+        return {
+            "ok": True,
+            "message": f"APU operating mode changed to {body.mode}",
+            "tracking": result,
+        }
+
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    except Exception as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
