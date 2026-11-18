@@ -6456,22 +6456,31 @@ useEffect(() => {
               apuFovOverlay === null ? null : buildApuFovTicks(center, radiusM, compassGeom.visibilityMode, inFov);
             const northInFov = inFov(0);
 
-            // Angle arc if bearing is available
-            const arcPositions: [number, number][] = [];
+            // Angle arc (0° North -> antenna bearing). Only the part inside the FOV wedge is drawn.
             const arcRadiusM = radiusM * 0.35;
-            if (antBearing !== null) {
+            const arcSegments: [number, number][][] = [];
+            const visibleAngles: number[] = [];
+            {
               const steps = Math.max(15, Math.ceil(antBearing / 3));
+              let current: [number, number][] = [];
               for (let i = 0; i <= steps; i++) {
                 const angle = (i / steps) * antBearing;
-                arcPositions.push(destinationPointFromBearing(center, angle, arcRadiusM));
+                if (inFov(angle)) {
+                  current.push(destinationPointFromBearing(center, angle, arcRadiusM));
+                  visibleAngles.push(angle);
+                } else if (current.length) {
+                  arcSegments.push(current);
+                  current = [];
+                }
               }
+              if (current.length) arcSegments.push(current);
             }
 
-            const midAngleDeg = antBearing !== null ? antBearing / 2 : 0;
+            const midAngleDeg = visibleAngles.length
+              ? (visibleAngles[0] + visibleAngles[visibleAngles.length - 1]) / 2
+              : antBearing;
             const labelRadiusM = arcRadiusM * 1.18;
-            const antLabelPos = antBearing !== null
-              ? destinationPointFromBearing(center, midAngleDeg, labelRadiusM)
-              : null;
+            const antLabelPos = destinationPointFromBearing(center, midAngleDeg, labelRadiusM);
 
             const arrowStart = antBearing !== null ? destinationPointFromBearing(center, antBearing, radiusM * 0.04) : null;
             const arrowEnd = antBearing !== null ? destinationPointFromBearing(center, antBearing, radiusM * 0.94) : null;
@@ -6505,9 +6514,10 @@ useEffect(() => {
                 )}
 
                 {/* Antenna Bearing Arc */}
-                {antBearing !== null && arcPositions.length > 1 && (
+                {arcSegments.filter((seg) => seg.length > 1).map((seg, idx) => (
                   <Polyline
-                    positions={arcPositions}
+                    key={`apu-ant-arc-${asset.id}-${idx}`}
+                    positions={seg}
                     pathOptions={{
                       color: "#38bdf8",
                       weight: 3,
@@ -6517,10 +6527,10 @@ useEffect(() => {
                       interactive: false,
                     }}
                   />
-                )}
+                ))}
 
                 {/* Antenna Degree Label */}
-                {antBearing !== null && antLabelPos && (
+                {antLabelPos && (
                   <Marker
                     position={antLabelPos}
                     icon={L.divIcon({
