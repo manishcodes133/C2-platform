@@ -361,6 +361,19 @@ export const apuApi = {
       })
     ).data,
 
+
+  setTrackingMode: async (
+    apuId: string,
+    mode: "AUTO" | "MANUAL"
+  ) => {
+    const response = await api.post("/apu/tracking-mode", {
+      apu_id: apuId,
+      mode,
+    });
+
+    return response.data;
+  },
+
   // trackStop: async () =>
   //   (await api.post<ApuTrackStatus>("/apu/track/stop")).data,
   trackStop: async (apuId: string) =>
