@@ -64,8 +64,11 @@ export type ApuState = "IDLE" | "HOMING" | "MOVING" | "JOGGING";
 export type ApuMode = "hardware" | "simulator";
 
 export type ApuStatus = {
+  apu_id?: string | null;
   mode: ApuMode;
-  sim_url: string;
+  status?: "CONNECTED" | "DISCONNECTED" | "CONNECTING" | "ERROR" | string;
+  connection_type?: "serial" | "tcp" | "network" | string;
+  sim_url?: string;
   name?: string | null;
   connected: boolean;
   comm_ok: boolean;
@@ -97,6 +100,8 @@ export type ApuStatus = {
   sensors: {
     home: boolean | null;
     limit: boolean | null;
+    x1?: { active: boolean; label: string; trip_ep: number | null; trip_angle: number | null };
+    x2?: { active: boolean; label: string; trip_ep: number | null; trip_angle: number | null };
   };
   brake_engaged: boolean | null;
   servo_enabled: boolean;
@@ -110,6 +115,8 @@ export type ApuStatus = {
     outcome: string;
     time: number;
   } | null;
+  limit_trigger?: any;
+  last_home_cross?: any;
   compass: {
     connected: boolean;
     live?: boolean;
@@ -117,6 +124,8 @@ export type ApuStatus = {
     heading?: number | null;
   };
   messages: ApuMessage[];
+  last_connected?: string | null;
+  last_error?: string | null;
 };
 
 export type ApuPort = {
@@ -230,17 +239,10 @@ export const apuAssetApi = {
    ========================================================= */
 
 export const apuApi = {
-  // status: async (apuId: string) =>
-  // (
-  //   await api.get<ApuStatus>("/apu/status2", {
-  //     params: { apu_id: apuId },
-  //   })
-  // ).data,
-
-    status: async (apuId: string) =>
+  status: async (apuId?: string) =>
     (
-      await api.get<ApuStatus>("/apu/status2", {
-        params: { apu_id: apuId },
+      await api.get<ApuStatus>(apuId ? "/apu/status2" : "/apu/status", {
+        params: apuId ? { apu_id: apuId } : undefined,
       })
     ).data,
 
@@ -252,7 +254,7 @@ export const apuApi = {
     onError?: (error: string) => void
   ): (() => void) => {
     const wsBase =
-      "ws://localhost:8000";
+      window.location.protocol === "https:" ? `wss://${window.location.host}` : `ws://${window.location.hostname}:8000`;
 
     const socket = new WebSocket(
       `${wsBase}/apu/ws/${encodeURIComponent(apuId)}`
@@ -295,24 +297,41 @@ export const apuApi = {
 
   connect: (
     port: string,
-    baudrate: number,
-    slave?: number
+    baudrate?: number,
+    slave?: number,
+    apuId?: string
   ) =>
     post("/connect", {
       mode: "hardware",
       port,
-      baudrate,
-      slave,
+      baudrate: baudrate ?? 9600,
+      slave: slave ?? 32,
+      apu_id: apuId,
     }),
 
- connectSimulator: (simUrl: string, apuId: string) =>
-  post("/connect", {
-    mode: "simulator",
-    apu_id: apuId,
-    sim_url: simUrl,
-  }),
+  connectHardware: (params: {
+    port?: string | number;
+    host?: string;
+    baudrate?: number;
+    slave?: number;
+    apu_id?: string;
+  }) =>
+    post("/connect", {
+      mode: "hardware",
+      ...params,
+    }),
 
-  disconnect: () => post("/disconnect"),
+  connectSimulator: (simUrl: string, apuId?: string) =>
+    post("/connect", {
+      mode: "simulator",
+      apu_id: apuId,
+      sim_url: simUrl,
+    }),
+
+  disconnect: (apuId?: string) =>
+    api.post<CommandResponse>("/apu/disconnect", null, {
+      params: apuId ? { apu_id: apuId } : undefined,
+    }).then((res) => res.data),
 
   home: (rpm?: number) => post("/home", { rpm }),
 
@@ -422,11 +441,11 @@ export const apuApi = {
 
 
 export const apuApi2 = {
-  // Get status for a specific APU
-  status: async (apuId: string) =>
+  // Get status for a specific APU or default controller
+  status: async (apuId?: string) =>
     (
-      await api.get<ApuStatus>("/apu/status", {
-        params: { apu_id: apuId },
+      await api.get<ApuStatus>(apuId ? "/apu/status2" : "/apu/status", {
+        params: apuId ? { apu_id: apuId } : undefined,
       })
     ).data,
 
@@ -454,8 +473,10 @@ export const apuApi2 = {
       sim_url: simUrl,
     }),
 
-  disconnect: (apuId: string) =>
-    post("/disconnect", { apu_id: apuId }),
+  disconnect: (apuId?: string) =>
+    api.post<CommandResponse>("/apu/disconnect", null, {
+      params: apuId ? { apu_id: apuId } : undefined,
+    }).then((res) => res.data),
 
   home: (apuId: string, rpm?: number) =>
     post("/home", { apu_id: apuId, rpm }),

@@ -31,11 +31,17 @@ class APUConfig:
     # Mechanics
     GEAR_RATIO: float = 100.0
     DEFAULT_EG: int = 10000
-    HOME_ANGLE_DEG: float = 180.0
+    HOME_ANGLE_DEG: float = 180.0   # angle registered at X1 (positive / home end)
     ANGLE_MIN_DEG: float = -180.0
     ANGLE_MAX_DEG: float = 180.0
     INVERT_DIRECTION: bool = False
-    SENSOR_ACTIVE_BIT_VALUE: int = 0
+
+    # Sensor active-level (0 = active-low / NPN, 1 = active-high / PNP) — set per sensor
+    X1_ACTIVE_BIT_VALUE: int = 0    # X1: home / positive-limit end sensor
+    X2_ACTIVE_BIT_VALUE: int = 0    # X2: negative-limit end sensor (physically installed)
+
+    # X2 negative-limit reference angle (angle at which X2 trips on the negative end)
+    X2_ANGLE_DEG: float = -180.0
 
     # Speeds (APU degrees per second)
     DEFAULT_DPS: float = 18.0

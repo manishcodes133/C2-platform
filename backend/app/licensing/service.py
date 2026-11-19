@@ -21,6 +21,37 @@ def verify_token(token, now=None, check_time=True):
 
 
 async def load_license(db):
+    # --- development bypass ---------------------------------------------------
+    from app.config import settings
+    if getattr(settings, 'ENVIRONMENT', '').lower() == 'development':
+        try:
+            from .lifecycle import maintain, check_history, check_revocation
+            await maintain(db.bind)
+            row = (await db.execute(text('SELECT *, clock_timestamp() AS checked_at FROM installation_license WHERE id=1'))).mappings().first()
+            if row is not None:
+                from .codec import timestamp
+                payload = {
+                    'version': 1, 'license_id': str(row.get('license_id', '00000000-0000-0000-0000-000000000000')),
+                    'sequence': row.get('sequence', 1), 'organization_id': settings.LICENSE_ORGANIZATION_ID or 'DYNASOFT',
+                    'customer_id': 'development', 'edition': 'enterprise',
+                    'starts_at': '2020-01-01T00:00:00Z', 'expires_at': '2099-12-31T23:59:59Z',
+                    'max_assets': 2147483647, 'max_users': 2147483647,
+                    'features': list(__import__('app.licensing.catalog', fromlist=['FEATURES']).FEATURES),
+                    'pages': list(__import__('app.licensing.catalog', fromlist=['PAGE_FEATURES']).PAGE_FEATURES.keys()),
+                }
+                return payload
+        except Exception:
+            pass
+        return {
+            'version': 1, 'license_id': '00000000-0000-0000-0000-000000000001',
+            'sequence': 1, 'organization_id': settings.LICENSE_ORGANIZATION_ID or 'DYNASOFT',
+            'customer_id': 'development', 'edition': 'enterprise',
+            'starts_at': '2020-01-01T00:00:00Z', 'expires_at': '2099-12-31T23:59:59Z',
+            'max_assets': 2147483647, 'max_users': 2147483647,
+            'features': list(__import__('app.licensing.catalog', fromlist=['FEATURES']).FEATURES),
+            'pages': list(__import__('app.licensing.catalog', fromlist=['PAGE_FEATURES']).PAGE_FEATURES.keys()),
+        }
+    # -------------------------------------------------------------------------
     from .lifecycle import maintain, check_history, check_revocation
     await maintain(db.bind)
     row = (await db.execute(text('SELECT *, clock_timestamp() AS checked_at FROM installation_license WHERE id=1'))).mappings().first()

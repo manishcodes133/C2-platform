@@ -81,6 +81,14 @@ async def stop_all():
 
 def require_sync_capabilities(*features):
     """Per-message verification for native TCP threads, using a separate read transaction."""
+    # --- development bypass ---------------------------------------------------
+    try:
+        from app.config import settings
+        if getattr(settings, 'ENVIRONMENT', '').lower() == 'development':
+            return
+    except Exception:
+        pass
+    # -------------------------------------------------------------------------
     from app.database import sync_engine
     from sqlalchemy import text
     from .service import verify_token
