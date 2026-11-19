@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from typing import Any
 import time
 
@@ -31,6 +32,18 @@ TARGET_TIMEOUT_SECONDS = 5
 MONITOR_INTERVAL_SECONDS = 1
 HOME_TIMEOUT_SECONDS = 120
 
+# A drive alarm (for example "Abnormal motor operation") is first cleared with the
+# drive's alarm-reset command; this keeps AUTO from resetting on every DF packet.
+ALARM_RESET_INTERVAL_S = 5.0
+_last_alarm_reset: dict[str, float] = {}
+
+
+def _ignore_drive_alarm() -> bool:
+    """APU_AUTO_IGNORE_DRIVE_ALARM=1: still hand AUTO targets to an APU whose drive
+    alarm will not clear. The drive may then refuse the move itself; the refusal is
+    logged by the tracker."""
+    return os.getenv("APU_AUTO_IGNORE_DRIVE_ALARM", "").strip().lower() in ("1", "true", "yes")
+
 
 # One target should be assigned to only one APU.
 # One APU should track only one target at a time.
@@ -57,6 +70,31 @@ def _status_dict(status: Any) -> dict:
     return {}
 
 
+async def _clear_drive_alarm(apu_id: str) -> dict | None:
+    """Send the drive's alarm reset and return the fresh status, or None when it was
+    skipped (reset recently) or could not be sent."""
+    now = time.monotonic()
+    if now - _last_alarm_reset.get(apu_id, 0.0) < ALARM_RESET_INTERVAL_S:
+        return None
+    _last_alarm_reset[apu_id] = now
+
+    try:
+        manager = await asyncio.to_thread(get_apu_manager)
+        controller = await asyncio.to_thread(manager.get_controller_for_apu, apu_id)
+        await asyncio.to_thread(controller.reset_alarm)
+        await asyncio.sleep(0.3)
+        fresh = _status_dict(await asyncio.to_thread(manager.status, apu_id))
+        logger.warning(
+            "[APU AUTO] APU %s drive alarm reset sent; alarm %s",
+            apu_id,
+            "still active" if fresh.get("fault") else "cleared",
+        )
+        return fresh
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[APU AUTO] APU %s alarm reset failed: %s", apu_id, exc)
+        return None
+
+
 async def _unavailable_reason(apu_id: str) -> str | None:
     """Why this APU cannot take an AUTO target, or None when it can.
 
@@ -81,11 +119,32 @@ async def _unavailable_reason(apu_id: str) -> str | None:
 
         status = _status_dict(status)
 
+        # A latched drive alarm blocks motion until it is reset. Try the drive's own
+        # alarm reset (rate limited) before giving up on this APU.
+        alarm_note = None
+        if (
+            status.get("connected") is True
+            and status.get("busy") is False
+            and status.get("fault") is True
+        ):
+            alarm_note = ", ".join(status.get("alarms") or []) or "unknown"
+            fresh = await _clear_drive_alarm(apu_id)
+            if fresh is not None:
+                status = fresh
+
+        fault_ok = status.get("fault") is False or (
+            alarm_note is not None and _ignore_drive_alarm()
+        )
+
         checks = (
             (status.get("connected") is True, "not connected"),
             (status.get("homed") is True, "not homed (press HOME first)"),
             (status.get("busy") is False, "busy"),
-            (status.get("fault") is False, "reports a fault"),
+            (
+                fault_ok,
+                f"drive alarm: {alarm_note or ', '.join(status.get('alarms') or []) or 'unknown'}"
+                " (reset did not clear it)",
+            ),
             (status.get("comm_ok", True) is True, "communication lost"),
         )
 
