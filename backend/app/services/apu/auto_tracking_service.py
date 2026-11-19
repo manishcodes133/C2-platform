@@ -31,8 +31,6 @@ TARGET_TIMEOUT_SECONDS = 5
 MONITOR_INTERVAL_SECONDS = 1
 HOME_TIMEOUT_SECONDS = 120
 
-_UNAVAILABLE_LOG_INTERVAL_S = 30.0
-_last_unavailable_log: dict[str, float] = {}
 
 # One target should be assigned to only one APU.
 # One APU should track only one target at a time.
@@ -59,28 +57,19 @@ def _status_dict(status: Any) -> dict:
     return {}
 
 
-def _log_unavailable(apu_id: str, reason: str) -> None:
-    """Say why an APU was skipped, at most once per APU and reason every 30 s."""
-    key = f"{apu_id}:{reason}"
-    now = time.monotonic()
-    if now - _last_unavailable_log.get(key, 0.0) >= _UNAVAILABLE_LOG_INTERVAL_S:
-        _last_unavailable_log[key] = now
-        logger.warning("[APU AUTO] APU %s skipped: %s", apu_id, reason)
+async def _unavailable_reason(apu_id: str) -> str | None:
+    """Why this APU cannot take an AUTO target, or None when it can.
 
-
-async def _is_apu_available(apu_id: str) -> bool:
-    """
-    An APU is available only if connected, homed, idle and fault-free.
+    An APU is available only if its mode is AUTO and it is connected, homed, idle
+    and fault-free.
     """
     tracker = get_apu_tracker(apu_id)
 
     if tracker.operating_mode != "AUTO":
-        _log_unavailable(apu_id, "operating mode is MANUAL (switch to AUTO)")
-        return False
+        return "mode is MANUAL (click AUTO after every backend restart)"
 
     if tracker.enabled:
-        _log_unavailable(apu_id, "already tracking a target")
-        return False
+        return "already tracking a target"
 
     try:
         manager = await asyncio.to_thread(get_apu_manager)
@@ -102,29 +91,30 @@ async def _is_apu_available(apu_id: str) -> bool:
 
         for ok, reason in checks:
             if not ok:
-                _log_unavailable(apu_id, reason)
-                return False
+                return reason
 
-        return True
+        return None
 
     except APURefusal as exc:
-        # Expected when the APU asset has no connected simulator/hardware.
-        _log_unavailable(apu_id, str(exc))
-        return False
+        return str(exc)
 
-    except Exception:
+    except Exception as exc:
         logger.exception(
             "[APU AUTO] Could not check availability: %s",
             apu_id,
         )
-        return False
+        return f"status check failed: {exc}"
+
+
+async def _is_apu_available(apu_id: str) -> bool:
+    return await _unavailable_reason(apu_id) is None
 
 
 async def _get_nearest_available_apu(
     db: AsyncSession,
     df_lat: float,
     df_lon: float,
-) -> str | None:
+) -> tuple[str | None, list[str]]:
     """
     Find the nearest available APU to the DF station.
 
@@ -153,13 +143,21 @@ async def _get_nearest_available_apu(
 
     apu_rows = result.fetchall()
 
+    skipped: list[str] = []
+
     for row in apu_rows:
         apu_id = str(row.id)
+        reason = await _unavailable_reason(apu_id)
 
-        if await _is_apu_available(apu_id):
-            return apu_id
+        if reason is None:
+            return apu_id, skipped
 
-    return None
+        skipped.append(f"{apu_id[:8]}: {reason}")
+
+    if not apu_rows:
+        skipped.append("no APU asset with a saved location")
+
+    return None, skipped
 
 
 async def _resolve_auto_range(reading: dict[str, Any]) -> float | None:
@@ -234,7 +232,7 @@ async def handle_new_target(
             _assignments.pop(target_key, None)
 
         # Find the nearest available APU.
-        apu_id = await _get_nearest_available_apu(
+        apu_id, skipped = await _get_nearest_available_apu(
             db,
             float(df_lat),
             float(df_lon),
@@ -242,8 +240,9 @@ async def handle_new_target(
 
         if apu_id is None:
             logger.warning(
-                "[APU AUTO] No available APU for target=%s",
+                "[APU AUTO] No available APU for target=%s (%s)",
                 target_id,
+                "; ".join(skipped) or "no APU checked",
             )
             return None
 
