@@ -141,6 +141,8 @@ export type ApuTrackStatus = {
   enabled: boolean;
   /** AUTO: the backend assigns targets itself. Lives in backend memory, so a restart resets it to MANUAL. */
   operating_mode?: "AUTO" | "MANUAL";
+  /** How the current session was started: AUTO (backend-assigned) or MANUAL (operator). */
+  tracking_mode?: "AUTO" | "MANUAL";
   target_id: string | null;
   system_id: string | null;
   last_doa: number | null;
