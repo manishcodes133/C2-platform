@@ -164,9 +164,14 @@ type CommandResponse = {
 
 const post = async (
   path: string,
-  body: Record<string, unknown> = {}
+  body: Record<string, unknown> = {},
+  apuId?: string
 ) => {
-  return (await api.post<CommandResponse>(`/apu${path}`, body)).data;
+  return (
+    await api.post<CommandResponse>(`/apu${path}`, body, {
+      params: apuId ? { apu_id: apuId } : undefined,
+    })
+  ).data;
 };
 
 /* =========================================================
@@ -330,25 +335,29 @@ export const apuApi = {
 
   disconnect: () => post("/disconnect"),
 
-  home: (rpm?: number) => post("/home", { rpm }),
+  // Optional trailing apuId targets that APU's controller (query param).
+  home: (rpm?: number, apuId?: string) =>
+    post("/home", { rpm }, apuId),
 
-  goto: (angle: number, dps?: number) =>
-    post("/goto", { angle, dps }),
+  goto: (angle: number, dps?: number, apuId?: string) =>
+    post("/goto", { angle, dps }, apuId),
 
-  moveBy: (delta: number, dps?: number) =>
-    post("/move-by", { delta, dps }),
+  moveBy: (delta: number, dps?: number, apuId?: string) =>
+    post("/move-by", { delta, dps }, apuId),
 
-  jog: (direction: "+" | "-", dps?: number) =>
-    post("/jog", { direction, dps }),
+  jog: (direction: "+" | "-", dps?: number, apuId?: string) =>
+    post("/jog", { direction, dps }, apuId),
 
-  stop: () => post("/stop"),
+  stop: (apuId?: string) => post("/stop", {}, apuId),
 
-  brake: (engage: boolean) =>
+  brake: (engage: boolean, apuId?: string) =>
     post(
-      engage ? "/brake/engage" : "/brake/release"
+      engage ? "/brake/engage" : "/brake/release",
+      {},
+      apuId
     ),
 
-  resetAlarm: () => post("/reset-alarm"),
+  resetAlarm: (apuId?: string) => post("/reset-alarm", {}, apuId),
 
   compassConnect: (port: string) =>
     post("/compass/connect", { port }),

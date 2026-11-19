@@ -23,7 +23,6 @@ import {
 } from "lucide-react";
 import {
   apuApi,
-  apuApi2,
   apuErrorMessage,
   type ApuStatus,
 } from "../../api/apuApi";
@@ -139,6 +138,10 @@ export default function AntennaPositionerControl({
   const joggingRef = useRef(false);
   const lastSeqRef = useRef<number | null>(null);
 
+  const activeApuIdRef = useRef<string | null>(null);
+  activeApuIdRef.current =
+    activeApuAsset?.id != null ? String(activeApuAsset.id) : null;
+
   const onCommandRef = useRef(onCommand);
   const onAzimuthRef = useRef(onAzimuthChange);
 
@@ -193,9 +196,12 @@ export default function AntennaPositionerControl({
 
     const tick = async () => {
       try {
-        const s = await apuApi2.status();
+        // Poll the controller registered for the selected APU asset; the
+        // default controller is not the one /apu/connect registers.
+        const id = activeApuIdRef.current;
+        const s = id ? await apuApi.status(id) : null;
 
-        if (alive) {
+        if (alive && s) {
           applyStatus(s);
         }
       } catch (err) {
@@ -268,7 +274,7 @@ export default function AntennaPositionerControl({
           );
         }
 
-        const newStatus = await apuApi.status();
+        const newStatus = await apuApi.status(String(targetAsset.id));
         applyStatus(newStatus);
       } catch (err: any) {
         const detail = err?.response?.data?.detail;
@@ -418,7 +424,7 @@ export default function AntennaPositionerControl({
 
       void run(
         `GO TO ${fmtSigned(target)} @ ${speed.toFixed(1)}°/s`,
-        () => apuApi.goto(target, speed)
+        () => apuApi.goto(target, speed, activeApuIdRef.current ?? undefined)
       );
     },
     [run, speed]
@@ -428,19 +434,19 @@ export default function AntennaPositionerControl({
     (delta: number) => {
       void run(
         `STEP ${delta > 0 ? "+" : ""}${delta}°`,
-        () => apuApi.moveBy(delta, speed)
+        () => apuApi.moveBy(delta, speed, activeApuIdRef.current ?? undefined)
       );
     },
     [run, speed]
   );
 
   const handleHome = useCallback(() => {
-    void run("HOME", () => apuApi.home());
+    void run("HOME", () => apuApi.home(undefined, activeApuIdRef.current ?? undefined));
   }, [run]);
 
   const handleStop = useCallback(() => {
     joggingRef.current = false;
-    void run("STOP", apuApi.stop);
+    void run("STOP", () => apuApi.stop(activeApuIdRef.current ?? undefined));
   }, [run]);
 
   const startJog = useCallback(
@@ -449,7 +455,7 @@ export default function AntennaPositionerControl({
 
       void run(
         `JOG ${dir} @ ${speed.toFixed(1)}°/s`,
-        () => apuApi.jog(dir, speed)
+        () => apuApi.jog(dir, speed, activeApuIdRef.current ?? undefined)
       );
     },
     [run, speed]
@@ -460,7 +466,7 @@ export default function AntennaPositionerControl({
 
     joggingRef.current = false;
 
-    void run("JOG END", apuApi.stop);
+    void run("JOG END", () => apuApi.stop(activeApuIdRef.current ?? undefined));
   }, [run]);
 
   const handleBrakeToggle = useCallback(() => {
@@ -468,12 +474,12 @@ export default function AntennaPositionerControl({
 
     void run(
       engage ? "BRAKE ENGAGE" : "BRAKE RELEASE",
-      () => apuApi.brake(engage)
+      () => apuApi.brake(engage, activeApuIdRef.current ?? undefined)
     );
   }, [run, status?.brake_engaged]);
 
   const handleResetAlarm = useCallback(() => {
-    void run("ALARM RESET", apuApi.resetAlarm);
+    void run("ALARM RESET", () => apuApi.resetAlarm(activeApuIdRef.current ?? undefined));
   }, [run]);
 
   // ------------------------------------------------------------
