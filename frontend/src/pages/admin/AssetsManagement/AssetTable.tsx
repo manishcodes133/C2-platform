@@ -283,6 +283,19 @@ export default function AssetTable({
                 apu.apu ??
                 {};
 
+              // The APU connection is stored on the asset row itself: ip_address/port for
+              // network units, device_code (COM port) for serial ones; baud rate lives in
+              // signal_source and the slave id in operator_id.
+              const apuDeviceCode = String(apu.device_code ?? "").trim();
+              const apuIsSerial =
+                apuDeviceCode !== "" && apuDeviceCode.toUpperCase() !== "TCP";
+              const apuIsNetwork = String(apu.ip_address ?? "").trim() !== "";
+              const apuModeLabel =
+                apu.connection_mode ??
+                apu.apu_connection_mode ??
+                apuProfile.connection_mode ??
+                (apuIsNetwork ? "IP Address" : apuIsSerial ? "COM Port" : "-");
+
               const accessType = String(
                 apu.connection_type ??
                 apu.apu_connection_type ??
@@ -374,16 +387,16 @@ export default function AssetTable({
                   {isApuSelected && (
                     <>
                       <td style={tdStyle(theme)}>
-                        {apu.connection_mode ??
-                          apu.apu_connection_mode ??
-                          apuProfile.connection_mode ??
-                          "-"}
+                        {apuModeLabel}
                       </td>
 
                       <td style={tdStyle(theme)}>
                         {apu.baud_rate ??
                           apu.apu_baud_rate ??
                           apuProfile.baud_rate ??
+                          (/^\d+$/.test(String(apu.signal_source ?? "").trim())
+                            ? apu.signal_source
+                            : null) ??
                           "-"}
                       </td>
 
@@ -391,6 +404,7 @@ export default function AssetTable({
                         {apu.com_address ??
                           apu.apu_com_address ??
                           apuProfile.com_address ??
+                          apu.operator_id ??
                           "-"}
                       </td>
 

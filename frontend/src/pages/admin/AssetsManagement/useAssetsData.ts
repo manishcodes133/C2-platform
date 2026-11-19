@@ -594,12 +594,13 @@ export function useAssetsData() {
           : isPidsSelected
             ? assetSpecificPayload.editingPidsIpAddress
             : isApuSelected
-              ? assetSpecificPayload.apuIpAddress?.trim() || undefined
+              ? assetSpecificPayload.apuConnectionMode === "SERIAL"
+                ? (null as any) // switched to COM port: clear the stored IP
+                : assetSpecificPayload.apuIpAddress?.trim() || undefined
               : undefined,
       // APU (serial): the baud rate lives in signal_source, as when the APU is created.
       signal_source:
         isApuSelected &&
-        assetSpecificPayload.apuConnectionMode === "SERIAL" &&
         String(assetSpecificPayload.apuBaudRate ?? "").trim() !== ""
           ? String(assetSpecificPayload.apuBaudRate)
           : undefined,
@@ -607,9 +608,11 @@ export function useAssetsData() {
         ? (assetSpecificPayload.port ? Number(assetSpecificPayload.port) : undefined)
         : isPidsSelected
           ? Number(assetSpecificPayload.editingPidsPort)
-          : isApuSelected && assetSpecificPayload.apuPort
-            ? Number(assetSpecificPayload.apuPort)
-            : undefined,
+          : isApuSelected && assetSpecificPayload.apuConnectionMode === "SERIAL"
+            ? (null as any)
+            : isApuSelected && assetSpecificPayload.apuPort
+              ? Number(assetSpecificPayload.apuPort)
+              : undefined,
       operator_id: isApuSelected && assetSpecificPayload.apuComAddress
         ? Number(assetSpecificPayload.apuComAddress)
         : undefined,

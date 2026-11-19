@@ -1515,6 +1515,14 @@ export default function EditAsset({
 {/* HPM — Edit Asset Configuration (its own asset type, separate from the jammer) */}
 {isHpmSelected && hpmFields}
 
+{/* APU marker icon (the Add form has the same picker) */}
+{isApuSelected && (
+  <div style={{ display: "flex", flexDirection: "column", gap: 4, gridColumn: "1 / -1" }}>
+    <label style={{ fontSize: 11, color: theme.colors.textSecondary, marginLeft: 4 }}>Icon</label>
+    <AssetIconPicker value={editingIcon} onChange={setEditingIcon} showLabels={false} />
+  </div>
+)}
+
 {/* APU field of view: the wedge drawn on the map */}
 {isApuSelected && apuFovField}
 
@@ -1579,9 +1587,8 @@ export default function EditAsset({
             setEditingApuIpAddress("");
             setEditingApuPort("");
           } else if (mode === "TCP") {
+            // Baud rate and slave id stay available for network APUs.
             setEditingApuComPort("");
-            setEditingApuBaudRate("");
-            setEditingApuComAddress("");
           } else {
             setEditingApuComPort("");
             setEditingApuBaudRate("");
@@ -1694,6 +1701,52 @@ export default function EditAsset({
             onChange={(e: any) => {
               setEditingApuPort(e.target.value);
               clearEditFieldError("editingApuPort");
+            }}
+          />
+        </EditField>
+
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            minWidth: 0,
+          }}
+        >
+          <label
+            style={{
+              fontSize: 12,
+              color: theme.colors.textSecondary,
+            }}
+          >
+            Baud Rate
+          </label>
+
+          <select
+            value={editingApuBaudRate}
+            onChange={(e) => {
+              setEditingApuBaudRate(e.target.value);
+              clearEditFieldError("editingApuBaudRate");
+            }}
+            style={selectStyle}
+          >
+            <option value="">Select Baud Rate (Optional)</option>
+            {["1200","2400","4800","9600","19200","38400","57600","115200"].map((rate) => (
+              <option key={rate} value={rate}>
+                {rate}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <EditField field="editingApuComAddress">
+          <FloatingInput
+            type="number"
+            label="COM Address / Slave ID (APU default: 32)"
+            value={editingApuComAddress}
+            onChange={(e: any) => {
+              setEditingApuComAddress(e.target.value);
+              clearEditFieldError("editingApuComAddress");
             }}
           />
         </EditField>

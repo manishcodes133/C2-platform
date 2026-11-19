@@ -204,6 +204,7 @@ export default function AssetsManagementPage() {
   // APU Configuration fields — EDIT form
   const [editingApuConnectionMode, setEditingApuConnectionMode] =
     useState("COM");
+  const [editingApuComPort, setEditingApuComPort] = useState("");
   const [editingApuBaudRate, setEditingApuBaudRate] = useState("");
   const [editingApuComAddress, setEditingApuComAddress] = useState("");
   const [editingApuIpAddress, setEditingApuIpAddress] = useState("");
@@ -227,8 +228,6 @@ export default function AssetsManagementPage() {
     apuPort: "",
     apuStatus: "ACTIVE",
 
-    // NEW
-    apuConnectionType: "SINGLE",
   });
 
 
@@ -1533,7 +1532,6 @@ export default function AssetsManagementPage() {
 
           const baud = apuBaudRate !== "" && apuBaudRate != null ? Number(apuBaudRate) : null;
           if (
-            mode === "SERIAL" &&
             baud != null &&
             ![1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].includes(baud)
           ) {
@@ -1586,12 +1584,21 @@ export default function AssetsManagementPage() {
             return;
           }
 
+          const apuRangeKm = Number(rangeM);
+          if (String(rangeM).trim() === "" || !Number.isFinite(apuRangeKm) || apuRangeKm <= 0) {
+            setFieldErrors({ rangeM: "Circle Range (km) must be greater than 0." });
+            return;
+          }
+
           const created = await createAsset({
             name: name.trim(),
             type: "APU",
             status: apuStatus || "ACTIVE",
+            icon: icon || undefined,
+            color: color || null,
             latitude: Number(latitude),
             longitude: Number(longitude),
+            range_m: kmInputToMeters(rangeM),
             // Width of the coverage wedge drawn on the map (360 = full circle)
             fov_deg: Number(apuFovDeg),
             apu_connection_type: isDualApu ? "DUAL" : "SINGLE",
@@ -1609,6 +1616,13 @@ export default function AssetsManagementPage() {
               : {
                 ip_address: ip,
                 port: Number(apuPort),
+                // Baud rate and slave id are optional for network APUs too
+                // (used when the IP points at a serial-to-Ethernet converter).
+                signal_source: baud != null ? String(baud) : undefined,
+                operator_id:
+                  !isDualApu && apuComAddress !== "" && apuComAddress != null
+                    ? Number(apuComAddress)
+                    : undefined,
                 apu_el_port: isDualApu ? `${ip}:${Number(apuElPort)}` : undefined,
               }),
           });
@@ -1901,6 +1915,10 @@ export default function AssetsManagementPage() {
       assetData.apuBaudRate ??
       apuProfile.baud_rate ??
       apuProfile.baudRate ??
+      // Saved on the asset row: the baud rate lives in signal_source.
+      (/^\d+$/.test(String(assetData.signal_source ?? "").trim())
+        ? assetData.signal_source
+        : undefined) ??
       "";
 
     const savedApuComAddress =
@@ -1908,6 +1926,8 @@ export default function AssetsManagementPage() {
       assetData.apuComAddress ??
       apuProfile.com_address ??
       apuProfile.comAddress ??
+      // Saved on the asset row: the Modbus slave id lives in operator_id.
+      assetData.operator_id ??
       "";
 
     const savedApuComPort =
@@ -1917,6 +1937,10 @@ export default function AssetsManagementPage() {
       assetData.apuComAddress ??
       apuProfile.com_port ??
       apuProfile.comPort ??
+      // Saved on the asset row; "TCP" is only a placeholder for network APUs.
+      (String(assetData.device_code ?? "").trim().toUpperCase() !== "TCP"
+        ? assetData.device_code
+        : undefined) ??
       "";
 
     const savedApuIpAddress =
@@ -1924,12 +1948,14 @@ export default function AssetsManagementPage() {
       assetData.apuIpAddress ??
       apuProfile.ip_address ??
       apuProfile.ipAddress ??
+      assetData.ip_address ??
       "";
 
     const savedApuPort =
       assetData.apu_port ??
       assetData.apuPort ??
       apuProfile.port ??
+      assetData.port ??
       "";
 
     const normalizedMode =
@@ -1992,6 +2018,7 @@ export default function AssetsManagementPage() {
     // ---------------------------------------------
     setEditingApuConnectionType(resolvedApuConnectionType);
     setEditingApuConnectionMode(resolvedApuMode);
+    setEditingApuComPort(String(savedApuComPort ?? ""));
     setEditingApuBaudRate(String(savedApuBaudRate ?? ""));
     setEditingApuComAddress(String(savedApuComAddress ?? ""));
     setEditingApuIpAddress(String(savedApuIpAddress ?? ""));
@@ -2002,11 +2029,9 @@ export default function AssetsManagementPage() {
     // INITIAL VALUES SUPPLIED TO EDIT ASSET
     // ---------------------------------------------
     setApuInitialData({
-      apuConnectionType: resolvedApuConnectionType,
       apuConnectionMode: resolvedApuMode,
       apuBaudRate: String(savedApuBaudRate ?? ""),
       apuComAddress: String(savedApuComAddress ?? ""),
-      apuComPort: String(savedApuComPort ?? ""),
       apuIpAddress: String(savedApuIpAddress ?? ""),
       apuPort: String(savedApuPort ?? ""),
       apuStatus: normalizedApuStatus,
@@ -2014,6 +2039,10 @@ export default function AssetsManagementPage() {
 
     // Store selected asset.
     setAssetBeingEdited(asset);
+
+    // Keep the saved marker icon and colour, otherwise saving the edit would clear them.
+    setEditingIcon(asset.icon ?? "");
+    setEditingColor(asset.color ?? "");
 
     // APU: the field of view saved with the asset (full circle when none was set).
     if ((asset.type ?? "").toUpperCase() === "APU") {
@@ -2942,6 +2971,14 @@ export default function AssetsManagementPage() {
         editingLightSandboxId,
         // APU field of view
         apuFovDeg: editingApuFovDeg,
+        // APU connection (edit form)
+        apuConnectionMode: editingApuConnectionMode,
+        apuComPort: editingApuComPort,
+        apuBaudRate: editingApuBaudRate,
+        apuComAddress: editingApuComAddress,
+        apuIpAddress: editingApuIpAddress,
+        apuPort: editingApuPort,
+        apuStatus: editingApuStatus,
       };
 
       await executeUpdateAsset(assetId, assetType, commonFields, assetSpecificPayload);
@@ -4537,77 +4574,20 @@ export default function AssetsManagementPage() {
 
 
 
-                          apuInitialData={{
-                            apuConnectionMode: (() => {
-                              const rawMode = String(
-                                assetBeingEdited?.apuConnectionMode ??
-                                assetBeingEdited?.apu_connection_mode ??
-                                assetBeingEdited?.connectionMode ??
-                                assetBeingEdited?.connection_mode ??
-                                assetBeingEdited?.connectionType ??
-                                assetBeingEdited?.connection_type ??
-                                apuInitialData.apuConnectionMode ??
-                                ""
-                              )
-                                .trim()
-                                .toUpperCase()
-                                .replace(/[_-]+/g, " ")
-                                .replace(/\s+/g, " ");
-
-                              if (
-                                ["COM", "COM PORT", "SERIAL", "SERIAL PORT"].includes(rawMode)
-                              ) {
-                                return "SERIAL";
-                              }
-
-                              if (
-                                ["IP", "IP ADDRESS", "TCP", "TCP/IP", "NETWORK", "ETHERNET"].includes(
-                                  rawMode
-                                )
-                              ) {
-                                return "TCP";
-                              }
-
-                              return "";
-                            })(),
-
-                            apuBaudRate:
-                              assetBeingEdited?.apuBaudRate ??
-                              assetBeingEdited?.apu_baud_rate ??
-                              apuInitialData.apuBaudRate ??
-                              "",
-
-                            apuComAddress:
-                              assetBeingEdited?.apuComAddress ??
-                              assetBeingEdited?.apu_com_address ??
-                              apuInitialData.apuComAddress ??
-                              "",
-
-                            apuIpAddress: String(
-                              assetBeingEdited?.apuIpAddress ??
-                              assetBeingEdited?.apu_ip_address ??
-                              assetBeingEdited?.ip_address ??
-                              apuInitialData.apuIpAddress ??
-                              ""
-                            ),
-
-                            apuPort:
-                              assetBeingEdited?.apuPort ??
-                              assetBeingEdited?.apu_port ??
-                              assetBeingEdited?.port ??
-                              apuInitialData.apuPort ??
-                              "",
-
-                            apuStatus: String(
-                              assetBeingEdited?.apuStatus ??
-                              assetBeingEdited?.apu_status ??
-                              assetBeingEdited?.status ??
-                              apuInitialData.apuStatus ??
-                              "ACTIVE"
-                            ).toUpperCase() === "INACTIVE"
-                              ? "INACTIVE"
-                              : "ACTIVE",
-                          }}
+                          editingApuConnectionMode={editingApuConnectionMode}
+                          setEditingApuConnectionMode={setEditingApuConnectionMode}
+                          editingApuComPort={editingApuComPort}
+                          setEditingApuComPort={setEditingApuComPort}
+                          editingApuBaudRate={editingApuBaudRate}
+                          setEditingApuBaudRate={setEditingApuBaudRate}
+                          editingApuComAddress={editingApuComAddress}
+                          setEditingApuComAddress={setEditingApuComAddress}
+                          editingApuIpAddress={editingApuIpAddress}
+                          setEditingApuIpAddress={setEditingApuIpAddress}
+                          editingApuPort={editingApuPort}
+                          setEditingApuPort={setEditingApuPort}
+                          editingApuStatus={editingApuStatus}
+                          setEditingApuStatus={setEditingApuStatus}
 
 
 

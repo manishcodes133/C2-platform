@@ -562,7 +562,7 @@ const isApuSelected =
               </>
             )}
 
-        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && !isApuSelected && !isHpmSelected && (
+        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && !isHpmSelected && (
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <FloatingInput
               type="number"
@@ -1115,10 +1115,9 @@ const isApuSelected =
             setApuPort("");
             setApuElPort("");
           } else if (mode === "TCP") {
+            // Baud rate and slave id stay available for network APUs.
             setApuComPort("");
             setApuElComPort("");
-            setApuBaudRate("");
-            setApuComAddress("");
           } else {
             setApuComPort("");
             setApuElComPort("");
@@ -1296,6 +1295,59 @@ const isApuSelected =
               }}
             />
             <FieldError field="apuElPort" />
+          </div>
+        )}
+
+        {/* Baud Rate — for serial-to-Ethernet converters (optional) */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            minWidth: 0,
+          }}
+        >
+          <label
+            style={{
+              fontSize: 12,
+              color: theme.colors.textSecondary,
+            }}
+          >
+            Baud Rate
+          </label>
+
+          <select
+            value={apuBaudRate}
+            onChange={(e) => setApuBaudRate(e.target.value)}
+            style={selectStyle}
+          >
+            <option value="">Select Baud Rate (Optional)</option>
+            {["1200","2400","4800","9600","19200","38400","57600","115200"].map((rate) => (
+              <option key={rate} value={rate}>
+                {rate}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* COM Address / Slave ID (single axis only) */}
+        {!isDualApu && (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+              minWidth: 0,
+            }}
+          >
+            <FloatingInput
+              type="number"
+              label="COM Address / Slave ID (APU default: 32)"
+              value={apuComAddress}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                setApuComAddress(e.target.value)
+              }
+            />
           </div>
         )}
       </>
