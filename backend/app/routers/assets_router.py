@@ -44,15 +44,24 @@ def _sync_apu_connection(row, action: str) -> None:
 
 		apu_mgr = get_apu_manager()
 		if getattr(row, "status", "ACTIVE") == "ACTIVE":
-			if row.ip_address:
-				port = row.port or 5004
-				apu_mgr.connect("simulator", sim_url=f"{row.ip_address}:{port}")
-			elif row.device_code:
-				baud = int(row.signal_source) if row.signal_source and str(row.signal_source).isdigit() else 9600
-				slave = int(row.operator_id) if row.operator_id else 32
-				apu_mgr.connect("hardware", port=row.device_code, baudrate=baud, slave=slave)
+			aid = str(getattr(row, "id", "")) or None
+			dev_code = str(getattr(row, "device_code", "") or "").strip()
+			ip = str(getattr(row, "ip_address", "") or "").strip()
+			baud = int(row.signal_source) if getattr(row, "signal_source", None) and str(row.signal_source).isdigit() else 9600
+			slave = int(row.operator_id) if getattr(row, "operator_id", None) else 32
+
+			if dev_code.upper() == "TCP" or (ip and not dev_code.upper().startswith("COM")):
+				port = getattr(row, "port", None) or 4001
+				target = f"{ip}:{port}" if ip else None
+				if "sim" in str(getattr(row, "name", "")).lower() or getattr(row, "port", None) == 5004:
+					apu_mgr.connect("simulator", sim_url=target, apu_id=aid)
+				else:
+					apu_mgr.connect("hardware", port=target, slave=slave, apu_id=aid)
+			elif dev_code:
+				apu_mgr.connect("hardware", port=dev_code, baudrate=baud, slave=slave, apu_id=aid)
 		else:
-			apu_mgr.disconnect()
+			aid = str(getattr(row, "id", "")) or None
+			apu_mgr.disconnect(aid)
 	except Exception as exc:
 		print(f"[APU] Auto-connect on asset {action} error: {exc}")
 

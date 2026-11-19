@@ -46,17 +46,26 @@ _write = Depends(require_permission("jammer", "write"))
 
 class ConnectRequest(BaseModel):
     mode: Literal["hardware", "simulator"] = "hardware"
-    # apu_id: str | None = Field(
-    #     default=None,
-    #     description="UUID of the APU asset",
-    # )
-    apu_id: str
+    apu_id: str | None = Field(
+        default=None,
+        description="UUID of the APU asset",
+    )
     sim_url: str | None = Field(
         default=None,
         description="Simulator URL, e.g. http://192.168.1.101:5004",
     )
-    port: str | None = None
-    baudrate: Literal[9600, 19200, 38400, 57600, 115200] | None = None
+    port: str | int | None = Field(
+        default=None,
+        description="Serial COM port (e.g. 'COM3'), 'host:port' or TCP port number",
+    )
+    host: str | None = Field(
+        default=None,
+        description="TCP host / IP address for network-attached APU hardware",
+    )
+    baudrate: int | None = Field(
+        default=None,
+        description="Serial baud rate (e.g. 9600, 115200)",
+    )
     slave: int | None = Field(default=None, ge=1, le=247)
 
 
@@ -195,10 +204,13 @@ async def ports(_: dict = _read):
 
 
 @router.get("/status")
-async def status(_: dict = _read):
-    """Get status for the default controller."""
+async def status(
+    apu_id: str | None = Query(default=None, description="Optional UUID of the APU asset"),
+    _: dict = _read,
+):
+    """Get status for the default controller or specified APU asset."""
     manager = await asyncio.to_thread(get_apu_manager)
-    return await asyncio.to_thread(manager.status)
+    return await asyncio.to_thread(manager.status, apu_id)
 
 
 @router.get("/status2")
@@ -208,11 +220,7 @@ async def status_for_apu(
 ):
     """Get status for a specific APU."""
     manager = await asyncio.to_thread(get_apu_manager)
-
-    try:
-        return await asyncio.to_thread(manager.status, apu_id)
-    except APURefusal as exc:
-        raise _refusal_to_http(exc) from exc
+    return await asyncio.to_thread(manager.status, apu_id)
 
 
 # ---------------------------------------------------------------------
@@ -221,40 +229,51 @@ async def status_for_apu(
 
 @router.post("/connect")
 async def connect(body: ConnectRequest, _: dict = _write):
-    """Connect the default controller or register an individual simulator."""
-
+    """Connect physical hardware or simulator with optional APU asset binding."""
     manager = await asyncio.to_thread(get_apu_manager)
 
     try:
-        if body.apu_id is not None:
-            if body.mode != "simulator":
-                raise HTTPException(
-                    status_code=400,
-                    detail="Per-APU connections require mode='simulator'.",
-                )
-
+        if body.mode == "simulator":
             if not body.sim_url:
                 raise HTTPException(
                     status_code=400,
-                    detail="sim_url is required when apu_id is provided.",
+                    detail="sim_url is required when mode='simulator'.",
+                )
+
+            if body.apu_id is not None:
+                return await _run_manager(
+                    lambda m: m.connect_for_apu(
+                        body.apu_id,
+                        body.sim_url,
+                    ),
+                    apu_id=body.apu_id,
                 )
 
             return await _run_manager(
-                lambda m: m.connect_for_apu(
-                    body.apu_id,
-                    body.sim_url,
-                ),
-                apu_id=body.apu_id,
+                lambda m: m.connect(
+                    "simulator",
+                    sim_url=body.sim_url,
+                )
             )
+
+        # mode == "hardware"
+        target_port = None
+        if body.host:
+            h = str(body.host).strip()
+            target_port = f"{h}:{body.port}" if body.port is not None else h
+        elif body.port is not None:
+            target_port = str(body.port).strip()
 
         return await _run_manager(
             lambda m: m.connect(
-                body.mode,
-                body.port,
-                body.baudrate,
-                body.slave,
-                body.sim_url,
-            )
+                mode="hardware",
+                port=target_port,
+                baudrate=body.baudrate,
+                slave=body.slave,
+                host=body.host,
+                apu_id=body.apu_id,
+            ),
+            apu_id=body.apu_id,
         )
 
     except APURefusal as exc:

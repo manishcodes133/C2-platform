@@ -127,6 +127,18 @@ export default function AntennaPositionerControl({
   const [apuAssets, setApuAssets] = useState<AssetRecord[]>([]);
   const [connecting, setConnecting] = useState(false);
 
+  // Connection configuration states
+  const [connMode, setConnMode] = useState<"hardware" | "simulator">("hardware");
+  const [hwType, setHwType] = useState<"serial" | "tcp">("serial");
+  const [comPort, setComPort] = useState<string>("COM11");
+  const [baudRate, setBaudRate] = useState<number>(9600);
+  const [slaveId, setSlaveId] = useState<number>(32);
+  const [tcpHost, setTcpHost] = useState<string>("192.168.1.254");
+  const [tcpPort, setTcpPort] = useState<number>(4001);
+  const [simUrl, setSimUrl] = useState<string>("http://127.0.0.1:5004");
+  const [availablePorts, setAvailablePorts] = useState<ApuPort[]>([]);
+  const [showConfig, setShowConfig] = useState<boolean>(false);
+
   const [reachable, setReachable] = useState(true);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [speed, setSpeed] = useState(18.0);
@@ -148,6 +160,45 @@ export default function AntennaPositionerControl({
   onCommandRef.current = onCommand;
   onAzimuthRef.current = onAzimuthChange;
 
+  // Load available serial COM ports
+  useEffect(() => {
+    apuApi.ports().then((ports) => {
+      setAvailablePorts(ports || []);
+    }).catch(() => {});
+  }, []);
+
+  // Update default connection parameters when active asset changes
+  useEffect(() => {
+    if (!activeApuAsset) return;
+
+    const devCode = (activeApuAsset.device_code || "").trim();
+    const isTcp = devCode.toUpperCase() === "TCP" ||
+      Boolean(activeApuAsset.ip_address && !devCode.toUpperCase().startsWith("COM"));
+    const isSimAsset = (activeApuAsset.name || "").toLowerCase().includes("sim") || activeApuAsset.port === 5004;
+
+    if (isSimAsset) {
+      setConnMode("simulator");
+      setSimUrl(
+        activeApuAsset.ip_address
+          ? `http://${activeApuAsset.ip_address}:${activeApuAsset.port || 5004}`
+          : "http://127.0.0.1:5004"
+      );
+    } else {
+      setConnMode("hardware");
+      if (isTcp) {
+        setHwType("tcp");
+        if (activeApuAsset.ip_address) setTcpHost(activeApuAsset.ip_address);
+        if (activeApuAsset.port) setTcpPort(activeApuAsset.port);
+        if (activeApuAsset.operator_id) setSlaveId(Number(activeApuAsset.operator_id) || 32);
+      } else {
+        setHwType("serial");
+        if (devCode) setComPort(devCode);
+        if (activeApuAsset.signal_source) setBaudRate(Number(activeApuAsset.signal_source) || 9600);
+        if (activeApuAsset.operator_id) setSlaveId(Number(activeApuAsset.operator_id) || 32);
+      }
+    }
+  }, [activeApuAsset]);
+
   // ------------------------------------------------------------
   // STATUS AND BACKEND MESSAGES
   // ------------------------------------------------------------
@@ -155,7 +206,9 @@ export default function AntennaPositionerControl({
   const applyStatus = useCallback((s: ApuStatus) => {
     setStatus(s);
     setReachable(true);
-    setStatusError(null);
+    if (s.connected) {
+      setStatusError(null);
+    }
 
     if (typeof s.angle === "number") {
       onAzimuthRef.current?.(
@@ -189,17 +242,15 @@ export default function AntennaPositionerControl({
     lastSeqRef.current = newest;
   }, []);
 
-  // Preserve the existing 250 ms status polling.
+  // Poll APU status
   useEffect(() => {
     let alive = true;
     let timer: number | undefined;
 
     const tick = async () => {
       try {
-        // Poll the controller registered for the selected APU asset; the
-        // default controller is not the one /apu/connect registers.
-        const id = activeApuIdRef.current;
-        const s = id ? await apuApi.status(id) : null;
+        const apuId = activeApuAsset?.id ? String(activeApuAsset.id) : undefined;
+        const s = await apuApi.status(apuId);
 
         if (alive && s) {
           applyStatus(s);
@@ -222,79 +273,83 @@ export default function AntennaPositionerControl({
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [applyStatus]);
+  }, [applyStatus, activeApuAsset?.id]);
 
   // ------------------------------------------------------------
-  // LOAD APU ASSETS AND CONNECT THE SELECTED APU
+  // CONNECT AND DISCONNECT HANDLERS
   // ------------------------------------------------------------
 
-  const connectApuAsset = useCallback(
-    async (targetAsset: AssetRecord, showToast = false) => {
-      setConnecting(true);
-      setStatus(null);
-      setReachable(true);
-      setStatusError(null);
-      lastSeqRef.current = null;
+  const handleConnect = useCallback(async () => {
+    if (connecting) return;
+    setConnecting(true);
+    setStatusError(null);
+    lastSeqRef.current = null;
 
-      try {
-        if (targetAsset.ip_address) {
-          const port = targetAsset.port || 5004;
-          await apuApi.connectSimulator(
-            `${targetAsset.ip_address}:${port}`,
-            String(targetAsset.id)
-          );
+    const apuId = activeApuAsset?.id ? String(activeApuAsset.id) : undefined;
 
-          if (showToast) {
-            toast.success(
-              `Connected to ${targetAsset.name || "APU"} (${targetAsset.ip_address}:${port})`
-            );
-          }
-        } else if (targetAsset.device_code) {
-          const baud = targetAsset.signal_source
-            ? Number(targetAsset.signal_source)
-            : 9600;
-          const slave = targetAsset.operator_id
-            ? Number(targetAsset.operator_id)
-            : 32;
-
-          await apuApi.connect(
-            targetAsset.device_code,
-            baud,
-            slave
-          );
-
-          if (showToast) {
-            toast.success(
-              `Connected to ${targetAsset.name || "APU"} (${targetAsset.device_code} @ ${baud} baud, slave ${slave})`
-            );
-          }
+    try {
+      if (connMode === "hardware") {
+        let portArg: string;
+        if (hwType === "tcp") {
+          const host = (tcpHost || "").trim();
+          if (!host) throw new Error("Please enter a valid IP address / host for TCP hardware");
+          portArg = `${host}:${tcpPort || 4001}`;
         } else {
-          throw new Error(
-            "This APU has no IP address or COM/device code configured."
-          );
+          const p = (comPort || "").trim();
+          if (!p) throw new Error("Please select or enter a serial COM port");
+          portArg = p;
         }
 
-        const newStatus = await apuApi.status(String(targetAsset.id));
-        applyStatus(newStatus);
-      } catch (err: any) {
-        const detail = err?.response?.data?.detail;
-        const message =
-          (typeof detail === "object" ? detail?.message : detail) ||
-          err?.message ||
-          "Failed to connect to APU";
+        const res = await apuApi.connectHardware({
+          port: portArg,
+          baudrate: baudRate,
+          slave: slaveId,
+          apu_id: apuId,
+        });
 
-        setReachable(false);
-        setStatusError(String(message));
+        applyStatus(res.status);
+        toast.success(`Connected to APU hardware (${portArg} @ slave ${slaveId})`);
+        onCommandRef.current?.(`CONNECTED TO APU HARDWARE (${portArg})`, "OK");
+      } else {
+        const url = (simUrl || "").trim();
+        if (!url) throw new Error("Please enter a simulator URL");
 
-        if (showToast) {
-          toast.error(`APU Connection Error: ${message}`);
-        }
-      } finally {
-        setConnecting(false);
+        const res = await apuApi.connectSimulator(url, apuId);
+        applyStatus(res.status);
+        toast.success(`Connected to APU simulator at ${url}`);
+        onCommandRef.current?.(`CONNECTED TO APU SIMULATOR (${url})`, "OK");
       }
-    },
-    [applyStatus]
-  );
+    } catch (err: any) {
+      const msg = apuErrorMessage(err);
+      setStatusError(msg);
+      toast.error(`APU Connection Failed: ${msg}`);
+      onCommandRef.current?.(`APU CONNECTION FAILED: ${msg}`, "ERR");
+    } finally {
+      setConnecting(false);
+    }
+  }, [connecting, activeApuAsset?.id, connMode, hwType, tcpHost, tcpPort, comPort, baudRate, slaveId, simUrl, applyStatus]);
+
+  const handleDisconnect = useCallback(async () => {
+    try {
+      const apuId = activeApuAsset?.id ? String(activeApuAsset.id) : undefined;
+      const res = await apuApi.disconnect(apuId);
+      if (res?.status) {
+        applyStatus(res.status);
+      } else {
+        setStatus((prev) =>
+          prev
+            ? { ...prev, connected: false, status: "DISCONNECTED", state: "IDLE" }
+            : null
+        );
+      }
+      toast("APU disconnected.");
+      onCommandRef.current?.("APU DISCONNECTED", "OK");
+    } catch (err: any) {
+      const msg = apuErrorMessage(err);
+      toast.error(`Disconnect failed: ${msg}`);
+      onCommandRef.current?.(`APU DISCONNECT FAILED: ${msg}`, "ERR");
+    }
+  }, [activeApuAsset?.id, applyStatus]);
 
   // Load all configured APUs. Keep the provided asset selected when possible;
   // otherwise select the first active APU.
@@ -336,15 +391,7 @@ export default function AntennaPositionerControl({
     return () => {
       alive = false;
     };
-    // Load the configured list once when the component mounts.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // A changed selection reconnects the shared APU backend to that endpoint.
-  useEffect(() => {
-    if (!activeApuAsset) return;
-    void connectApuAsset(activeApuAsset, false);
-  }, [activeApuAsset?.id, connectApuAsset]);
 
   const handleApuSelection = (selectedId: string) => {
     const selectedApu = apuAssets.find(
@@ -356,15 +403,6 @@ export default function AntennaPositionerControl({
     }
 
     setActiveApuAsset(selectedApu);
-  };
-
-  const handleManualConnect = async () => {
-    if (!activeApuAsset) {
-      toast.error("No active APU asset found in configuration.");
-      return;
-    }
-
-    await connectApuAsset(activeApuAsset, true);
   };
 
   const angle =
@@ -550,9 +588,7 @@ export default function AntennaPositionerControl({
   // ------------------------------------------------------------
 
   const connected = !!status?.connected;
-  const isSim =
-    status?.mode === "simulator" ||
-    Boolean(activeApuAsset?.ip_address);
+  const isSim = status?.mode === "simulator" || (connMode === "simulator" && !connected);
 
   const online =
     connected && !!status?.comm_ok;
@@ -600,27 +636,33 @@ export default function AntennaPositionerControl({
     !!status &&
     (status.fault || status.alarms.length > 0);
 
-  const stateLabel = !reachable
-    ? "BACKEND OFFLINE"
-    : !connected
-      ? "DISCONNECTED"
-      : !status?.comm_ok
-        ? "NO COMM"
-        : status.state !== "IDLE"
-          ? status.state
-          : homed
-            ? "IDLE"
-            : "NOT HOMED";
+  const stateLabel = connecting
+    ? "CONNECTING..."
+    : !reachable
+      ? "BACKEND OFFLINE"
+      : statusError && !connected
+        ? "CONNECTION ERROR"
+        : !connected
+          ? "DISCONNECTED"
+          : !status?.comm_ok
+            ? "NO COMM"
+            : status.state !== "IDLE"
+              ? status.state
+              : homed
+                ? "IDLE"
+                : "NOT HOMED";
 
   const stateColor =
     stateLabel === "IDLE"
       ? t.green
-      : stateLabel === "MOVING" ||
-          stateLabel === "JOGGING"
-        ? t.orange
-        : stateLabel === "HOMING"
-          ? t.accent
-          : t.red;
+      : stateLabel === "CONNECTING..."
+        ? t.accent
+        : stateLabel === "MOVING" ||
+            stateLabel === "JOGGING"
+          ? t.orange
+          : stateLabel === "HOMING"
+            ? t.accent
+            : t.red;
 
   const rpmEquivalent =
     Math.round(speed * rpmPerDps);
@@ -1747,17 +1789,17 @@ export default function AntennaPositionerControl({
 
             <div
               className="apu-badges"
-              style={{ alignSelf: "flex-start" }}
+              style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}
             >
               <span
                 className="apu-badge"
                 style={{
-                  color: isSim ? t.accent : t.muted,
-                  borderColor: `${t.accent}55`,
-                  background: `${t.accent}12`,
+                  color: isSim ? t.accent : "#38bdf8",
+                  borderColor: isSim ? `${t.accent}55` : "rgba(56, 189, 248, 0.4)",
+                  background: isSim ? `${t.accent}12` : "rgba(56, 189, 248, 0.12)",
                 }}
               >
-                {isSim ? "SIMULATOR" : "PHYSICAL UNIT"}
+                {isSim ? "SIMULATOR" : "PHYSICAL HARDWARE"}
               </span>
 
               <span
@@ -1772,33 +1814,6 @@ export default function AntennaPositionerControl({
                 {online ? "ONLINE" : "OFFLINE"}
               </span>
 
-              {!online && (
-                <button
-                  type="button"
-                  onClick={handleManualConnect}
-                  disabled={connecting}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 5,
-                    fontSize: 11,
-                    fontWeight: 700,
-                    letterSpacing: "0.04em",
-                    padding: "3px 10px",
-                    borderRadius: 999,
-                    background: "rgba(0, 229, 255, 0.15)",
-                    color: t.accent,
-                    border: `1px solid ${t.accent}66`,
-                    cursor: connecting ? "not-allowed" : "pointer",
-                    transition: "all 0.15s ease",
-                  }}
-                  title="Attempt to connect to the APU unit"
-                >
-                  <RefreshCw size={11} style={{ animation: connecting ? "spin 1s linear infinite" : "none" }} />
-                  {connecting ? "CONNECTING..." : "CONNECT"}
-                </button>
-              )}
-
               <span
                 className="apu-badge"
                 style={{
@@ -1809,7 +1824,393 @@ export default function AntennaPositionerControl({
               >
                 {stateLabel}
               </span>
+
+              {/* Action Buttons: Connect / Disconnect / Config */}
+              {!connected ? (
+                <button
+                  type="button"
+                  onClick={handleConnect}
+                  disabled={connecting}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    fontSize: 11,
+                    fontWeight: 700,
+                    letterSpacing: "0.04em",
+                    padding: "4px 12px",
+                    borderRadius: 999,
+                    background: "rgba(0, 229, 255, 0.18)",
+                    color: t.accent,
+                    border: `1px solid ${t.accent}80`,
+                    cursor: connecting ? "not-allowed" : "pointer",
+                    boxShadow: "0 0 10px rgba(0, 229, 255, 0.25)",
+                    transition: "all 0.15s ease",
+                  }}
+                  title="Attempt hardware or simulator connection"
+                >
+                  <RefreshCw size={11} style={{ animation: connecting ? "spin 1s linear infinite" : "none" }} />
+                  {connecting ? "CONNECTING..." : "CONNECT"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleDisconnect}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    fontSize: 11,
+                    fontWeight: 700,
+                    letterSpacing: "0.04em",
+                    padding: "4px 12px",
+                    borderRadius: 999,
+                    background: "rgba(239, 68, 68, 0.15)",
+                    color: t.red,
+                    border: `1px solid ${t.red}80`,
+                    cursor: "pointer",
+                    transition: "all 0.15s ease",
+                  }}
+                  title="Disconnect APU controller"
+                >
+                  DISCONNECT
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowConfig((v) => !v)}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  fontSize: 10,
+                  fontWeight: 600,
+                  padding: "4px 8px",
+                  borderRadius: 6,
+                  background: showConfig ? `${t.accent}20` : "transparent",
+                  color: t.muted,
+                  border: `1px solid ${t.border}`,
+                  cursor: "pointer",
+                }}
+                title="Toggle Connection Parameters"
+              >
+                ⚙ {showConfig ? "HIDE CONFIG" : "CONFIG"}
+              </button>
             </div>
+          </div>
+        )}
+
+        {/* CONNECTION CONFIGURATION PANEL */}
+        {(!connected || showConfig) && !compact && (
+          <div
+            style={{
+              padding: "10px 14px",
+              borderRadius: 8,
+              border: `1px solid ${t.border}`,
+              background: isDark ? "rgba(10, 25, 47, 0.75)" : "rgba(240, 245, 250, 0.9)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+              fontSize: 11,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span style={{ fontSize: 9, fontWeight: 800, color: t.accent, letterSpacing: "1.5px", textTransform: "uppercase" }}>
+                  CONNECTION PARAMETERS
+                </span>
+                <span style={{ color: t.muted }}>·</span>
+                {/* Mode Selector */}
+                <div style={{ display: "inline-flex", borderRadius: 6, overflow: "hidden", border: `1px solid ${t.border}` }}>
+                  <button
+                    type="button"
+                    onClick={() => setConnMode("hardware")}
+                    style={{
+                      padding: "3px 8px",
+                      fontSize: 10,
+                      fontWeight: 700,
+                      background: connMode === "hardware" ? `${t.accent}30` : "transparent",
+                      color: connMode === "hardware" ? t.accent : t.muted,
+                      border: "none",
+                      cursor: "pointer",
+                    }}
+                  >
+                    ⚡ PHYSICAL HARDWARE
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConnMode("simulator")}
+                    style={{
+                      padding: "3px 8px",
+                      fontSize: 10,
+                      fontWeight: 700,
+                      background: connMode === "simulator" ? `${t.accent}30` : "transparent",
+                      color: connMode === "simulator" ? t.accent : t.muted,
+                      border: "none",
+                      cursor: "pointer",
+                    }}
+                  >
+                    💻 SIMULATOR
+                  </button>
+                </div>
+              </div>
+
+              {connMode === "hardware" && (
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <span style={{ color: t.muted, fontSize: 10 }}>COMM:</span>
+                  <div style={{ display: "inline-flex", borderRadius: 6, overflow: "hidden", border: `1px solid ${t.border}` }}>
+                    <button
+                      type="button"
+                      onClick={() => setHwType("serial")}
+                      style={{
+                        padding: "2px 7px",
+                        fontSize: 9,
+                        fontWeight: 700,
+                        background: hwType === "serial" ? "rgba(56, 189, 248, 0.25)" : "transparent",
+                        color: hwType === "serial" ? "#38bdf8" : t.muted,
+                        border: "none",
+                        cursor: "pointer",
+                      }}
+                    >
+                      SERIAL (COM)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHwType("tcp")}
+                      style={{
+                        padding: "2px 7px",
+                        fontSize: 9,
+                        fontWeight: 700,
+                        background: hwType === "tcp" ? "rgba(56, 189, 248, 0.25)" : "transparent",
+                        color: hwType === "tcp" ? "#38bdf8" : t.muted,
+                        border: "none",
+                        cursor: "pointer",
+                      }}
+                    >
+                      TCP/IP (ETHERNET)
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Hardware Fields */}
+            {connMode === "hardware" ? (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8, alignItems: "center" }}>
+                {hwType === "serial" ? (
+                  <>
+                    <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                      <span style={{ fontSize: 9, color: t.muted, fontWeight: 700 }}>COM PORT</span>
+                      <div style={{ display: "flex", gap: 4 }}>
+                        {availablePorts.length > 0 ? (
+                          <select
+                            value={comPort}
+                            onChange={(e) => setComPort(e.target.value)}
+                            style={{
+                              flex: 1,
+                              padding: "4px 6px",
+                              borderRadius: 4,
+                              background: t.panel,
+                              color: t.text,
+                              border: `1px solid ${t.border}`,
+                              fontSize: 11,
+                              fontWeight: 700,
+                            }}
+                          >
+                            {availablePorts.map((p) => (
+                              <option key={p.device} value={p.device}>
+                                {p.device} {p.description ? `(${p.description})` : ""}
+                              </option>
+                            ))}
+                            {!availablePorts.some((p) => p.device.toUpperCase() === comPort.toUpperCase()) && (
+                              <option value={comPort}>{comPort} (manual)</option>
+                            )}
+                          </select>
+                        ) : (
+                          <input
+                            type="text"
+                            value={comPort}
+                            onChange={(e) => setComPort(e.target.value)}
+                            placeholder="COM11"
+                            style={{
+                              flex: 1,
+                              padding: "4px 6px",
+                              borderRadius: 4,
+                              background: t.panel,
+                              color: t.text,
+                              border: `1px solid ${t.border}`,
+                              fontSize: 11,
+                              fontWeight: 700,
+                            }}
+                          />
+                        )}
+                      </div>
+                    </label>
+
+                    <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                      <span style={{ fontSize: 9, color: t.muted, fontWeight: 700 }}>BAUD RATE</span>
+                      <select
+                        value={baudRate}
+                        onChange={(e) => setBaudRate(Number(e.target.value))}
+                        style={{
+                          padding: "4px 6px",
+                          borderRadius: 4,
+                          background: t.panel,
+                          color: t.text,
+                          border: `1px solid ${t.border}`,
+                          fontSize: 11,
+                          fontWeight: 700,
+                        }}
+                      >
+                        {[9600, 19200, 38400, 57600, 115200].map((b) => (
+                          <option key={b} value={b}>
+                            {b} baud
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                      <span style={{ fontSize: 9, color: t.muted, fontWeight: 700 }}>SLAVE ID</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={247}
+                        value={slaveId}
+                        onChange={(e) => setSlaveId(Number(e.target.value))}
+                        style={{
+                          padding: "4px 6px",
+                          borderRadius: 4,
+                          background: t.panel,
+                          color: t.text,
+                          border: `1px solid ${t.border}`,
+                          fontSize: 11,
+                          fontWeight: 700,
+                        }}
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <>
+                    <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                      <span style={{ fontSize: 9, color: t.muted, fontWeight: 700 }}>IP ADDRESS / HOST</span>
+                      <input
+                        type="text"
+                        value={tcpHost}
+                        onChange={(e) => setTcpHost(e.target.value)}
+                        placeholder="192.168.1.254"
+                        style={{
+                          padding: "4px 6px",
+                          borderRadius: 4,
+                          background: t.panel,
+                          color: t.text,
+                          border: `1px solid ${t.border}`,
+                          fontSize: 11,
+                          fontWeight: 700,
+                        }}
+                      />
+                    </label>
+
+                    <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                      <span style={{ fontSize: 9, color: t.muted, fontWeight: 700 }}>TCP PORT</span>
+                      <input
+                        type="number"
+                        value={tcpPort}
+                        onChange={(e) => setTcpPort(Number(e.target.value))}
+                        placeholder="4001"
+                        style={{
+                          padding: "4px 6px",
+                          borderRadius: 4,
+                          background: t.panel,
+                          color: t.text,
+                          border: `1px solid ${t.border}`,
+                          fontSize: 11,
+                          fontWeight: 700,
+                        }}
+                      />
+                    </label>
+
+                    <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                      <span style={{ fontSize: 9, color: t.muted, fontWeight: 700 }}>SLAVE ID</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={247}
+                        value={slaveId}
+                        onChange={(e) => setSlaveId(Number(e.target.value))}
+                        style={{
+                          padding: "4px 6px",
+                          borderRadius: 4,
+                          background: t.panel,
+                          color: t.text,
+                          border: `1px solid ${t.border}`,
+                          fontSize: 11,
+                          fontWeight: 700,
+                        }}
+                      />
+                    </label>
+                  </>
+                )}
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ fontSize: 9, color: t.muted, fontWeight: 700 }}>SIMULATOR URL</span>
+                <input
+                  type="text"
+                  value={simUrl}
+                  onChange={(e) => setSimUrl(e.target.value)}
+                  placeholder="http://127.0.0.1:5004"
+                  style={{
+                    padding: "4px 8px",
+                    borderRadius: 4,
+                    background: t.panel,
+                    color: t.text,
+                    border: `1px solid ${t.border}`,
+                    fontSize: 11,
+                    fontWeight: 700,
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* CONNECTION ERROR BANNER */}
+        {statusError && !connected && !compact && (
+          <div
+            style={{
+              padding: "7px 12px",
+              borderRadius: 6,
+              background: "rgba(239, 68, 68, 0.12)",
+              border: `1px solid ${t.red}40`,
+              color: t.red,
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              fontSize: 11,
+              fontWeight: 600,
+            }}
+          >
+            <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+            <span style={{ flex: 1 }}>{statusError}</span>
+            <button
+              type="button"
+              onClick={handleConnect}
+              disabled={connecting}
+              style={{
+                fontSize: 10,
+                fontWeight: 700,
+                padding: "2px 8px",
+                borderRadius: 4,
+                background: "rgba(239, 68, 68, 0.2)",
+                color: t.red,
+                border: `1px solid ${t.red}60`,
+                cursor: "pointer",
+              }}
+            >
+              RETRY
+            </button>
           </div>
         )}
 
