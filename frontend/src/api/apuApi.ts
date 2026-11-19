@@ -139,6 +139,8 @@ export type ApuPort = {
 export type ApuTrackStatus = {
   apu_id?: string;
   enabled: boolean;
+  /** AUTO: the backend assigns targets itself. Lives in backend memory, so a restart resets it to MANUAL. */
+  operating_mode?: "AUTO" | "MANUAL";
   target_id: string | null;
   system_id: string | null;
   last_doa: number | null;

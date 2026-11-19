@@ -562,8 +562,31 @@ export default function FrequencyTable() {
     }
   };
 
+  // The operating mode lives in backend memory, so a backend restart silently puts every
+  // APU back to MANUAL. When the page opens, show the mode the backend really has.
+  useEffect(() => {
+    if (apuOptions.length === 0) return;
+
+    let cancelled = false;
+
+    void Promise.allSettled(apuOptions.map((apu) => apuApi.trackStatus(apu.id))).then(
+      (results) => {
+        if (cancelled) return;
+        const anyAuto = results.some(
+          (r) => r.status === "fulfilled" && r.value.operating_mode === "AUTO"
+        );
+        if (anyAuto) setApuOperatingMode("AUTO");
+      }
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [apuOptions]);
+
   // In AUTO the backend chooses the target and the APU. Follow it so the target
-  // selector and the APU menu show what is being tracked.
+  // selector and the APU menu show what is being tracked. If the backend lost the
+  // AUTO flag (it restarted), set it again instead of showing AUTO while doing nothing.
   useEffect(() => {
     if (apuOperatingMode !== "AUTO" || apuOptions.length === 0) return;
 
@@ -575,6 +598,16 @@ export default function FrequencyTable() {
       );
 
       if (cancelled) return;
+
+      statuses.forEach((r, i) => {
+        if (
+          r.status === "fulfilled" &&
+          r.value.operating_mode === "MANUAL" &&
+          !r.value.enabled
+        ) {
+          void apuApi.setTrackingMode(apuOptions[i].id, "AUTO").catch(() => undefined);
+        }
+      });
 
       const active = statuses
         .map((r) => (r.status === "fulfilled" ? r.value : null))
