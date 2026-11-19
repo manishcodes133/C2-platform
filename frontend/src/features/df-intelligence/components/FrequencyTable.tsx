@@ -270,6 +270,13 @@ export default function FrequencyTable() {
   const [apuLoading, setApuLoading] = useState(false);
   const [apuTrack, setApuTrack] = useState<ApuTrackStatus | null>(null);
 
+  type ApuOperatingMode = "AUTO" | "MANUAL";
+
+  const [apuOperatingMode, setApuOperatingMode] =
+    useState<ApuOperatingMode>("MANUAL");
+
+  const [modeLoading, setModeLoading] = useState(false);
+
   const [apuOptions, setApuOptions] = useState<ApuAssetOption[]>([]);
   const [selectedApuId, setSelectedApuId] = useState("");
   const [apuListLoading, setApuListLoading] = useState(false);
@@ -328,6 +335,65 @@ export default function FrequencyTable() {
       cancelled = true;
     };
   }, []);
+
+
+ const handleApuModeChange = async (
+      mode: ApuOperatingMode
+    ) => {
+      if (!selectedApuId) {
+        showToast(
+          "error",
+          "APU REQUIRED",
+          "Please select an APU."
+        );
+        return;
+      }
+
+      if (mode === apuOperatingMode) {
+        return;
+      }
+
+      setModeLoading(true);
+
+      try {
+        // When switching from AUTO to MANUAL,
+        // always stop the backend tracking session first.
+        if (
+          apuOperatingMode === "AUTO" &&
+          mode === "MANUAL"
+        ) {
+          const stoppedStatus = await apuApi.trackStop(
+            selectedApuId
+          );
+
+          setApuTrack(stoppedStatus);
+        }
+
+        // Now update the operating mode.
+        const status = await apuApi.setTrackingMode(
+          selectedApuId,
+          mode
+        );
+
+        setApuOperatingMode(mode);
+        setApuTrack(status);
+
+        showToast(
+          "save",
+          "APU MODE UPDATED",
+          `APU switched to ${mode} mode.`
+        );
+
+      } catch (error) {
+        showToast(
+          "error",
+          "MODE CHANGE FAILED",
+          apuErrorMessage(error)
+        );
+      } finally {
+        setModeLoading(false);
+      }
+    };
 
   // Point the APU at the selected target's DOA; the backend keeps following
   // the target's live DOA until tracking is stopped.
@@ -999,6 +1065,95 @@ export default function FrequencyTable() {
                 </select>
               </div>
 
+
+              {/* APU OPERATING MODE */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <label
+                  style={{
+                    color: colors.muted,
+                    fontSize: 10,
+                    fontWeight: 800,
+                    letterSpacing: "0.5px",
+                  }}
+                >
+                  OPERATING MODE
+                </label>
+
+                <div
+                  style={{
+                    display: "flex",
+                    gap: 6,
+                    padding: 4,
+                    borderRadius: 8,
+                    border: `1px solid ${colors.border}`,
+                    background: colors.bg,
+                  }}
+                >
+                  {(["MANUAL", "AUTO"] as const).map((mode) => {
+                    const active = apuOperatingMode === mode;
+
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => handleApuModeChange(mode)}
+                        // disabled={
+                        //   modeLoading ||
+                        //   apuLoading ||
+                        //   // !selectedApuId 
+                        //   apuOperatingMode === "AUTO" ||
+                        //   // !!apuTrack?.enabled
+                        // }
+
+                        disabled={
+                          apuLoading ||
+                          modeLoading ||
+                          !selectedApuId
+                        }
+                        style={{
+                          flex: 1,
+                          padding: "8px 10px",
+                          borderRadius: 6,
+                          border: active
+                            ? `1px solid ${mode === "AUTO" ? "#22c55e" : "#0ea5e9"}`
+                            : "1px solid transparent",
+                          background: active
+                            ? mode === "AUTO"
+                              ? "rgba(34,197,94,0.15)"
+                              : "rgba(14,165,233,0.15)"
+                            : "transparent",
+                          color: active
+                            ? mode === "AUTO"
+                              ? "#22c55e"
+                              : "#38bdf8"
+                            : colors.muted,
+                          fontSize: 11,
+                          fontWeight: 800,
+                          cursor:
+                            modeLoading || apuTrack?.enabled
+                              ? "not-allowed"
+                              : "pointer",
+                          opacity: modeLoading ? 0.6 : 1,
+                        }}
+                      >
+                        {modeLoading && active ? "UPDATING..." : mode}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <span
+                  style={{
+                    fontSize: 10,
+                    color: colors.muted,
+                  }}
+                >
+                  {apuOperatingMode === "AUTO"
+                    ? "APU automatically follows eligible targets."
+                    : "Manually select a target to control the APU."}
+                </span>
+              </div>
+
               {/* ELEVATION — dual-axis APUs only; 30 deg by default, editable any time */}
               {selectedApuIsDual && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
@@ -1092,10 +1247,12 @@ export default function FrequencyTable() {
                 <Radio size={16} />
 
                 {apuLoading
-                  ? "Sending DOA..."
-                  : isTrackingSelected
+                  ? "Processing..."
+                  : apuTrack?.enabled
                     ? "Stop APU Tracking"
-                    : "APU"}
+                    : apuOperatingMode === "AUTO"
+                      ? "AUTO MODE ACTIVE"
+                      : "Start Manual Tracking"}
               </button>
 
               <button
