@@ -35,6 +35,7 @@ export type AssetRecord = {
 
   // Signal Analyzer specific fields
   signal_source?: string | null;
+  operator_id?: string | number | null;
   frequency?: number | null;
   ip_address?: string | null;
   port?: number | null;

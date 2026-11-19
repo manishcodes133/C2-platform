@@ -24,6 +24,7 @@ import {
 import {
   apuApi,
   apuErrorMessage,
+  type ApuPort,
   type ApuStatus,
 } from "../../api/apuApi";
 import {
@@ -1658,7 +1659,7 @@ export default function AntennaPositionerControl({
   <label
     htmlFor="apu-selector"
     style={{
-      color: t.textSecondary,
+      color: t.muted,
       fontSize: 11,
       fontWeight: 800,
       letterSpacing: "0.09em",
@@ -1716,7 +1717,7 @@ export default function AntennaPositionerControl({
         top: "50%",
         transform: "translateY(-50%)",
         pointerEvents: "none",
-        color: t.textSecondary,
+        color: t.muted,
         display: "flex",
         alignItems: "center",
       }}
