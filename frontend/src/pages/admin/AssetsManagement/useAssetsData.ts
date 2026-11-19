@@ -325,22 +325,7 @@ export function useAssetsData() {
 
     const createdAsset = await createAsset(assetPayload as any);
 
-    if (isApuSelected && (assetSpecificPayload.apuStatus || "ACTIVE") === "ACTIVE") {
-      try {
-        // As on update: the backend connects serial and dual-axis APUs when they are saved;
-        // only a single-axis TCP simulator is connected from here, with the new APU's id.
-        const { apuApi } = await import("../../../api/apuApi");
-        if (assetSpecificPayload.apuConnectionMode === "TCP" && assetSpecificPayload.apuIpAddress) {
-          const simUrl = `${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`;
-          await apuApi.connectSimulator(simUrl, createdAsset.data.id);
-          toast.success(`Connected to APU Simulator at ${simUrl}`);
-        }
-      } catch (e: any) {
-        console.warn("[APU] Could not connect automatically upon asset creation:", e);
-        const detail = e?.response?.data?.detail?.message || e?.response?.data?.detail || e?.message;
-        toast.error(`APU Connection Failed: ${detail || "Check COM Port, Baud Rate and Slave ID"}`);
-      }
-    }
+    // The backend connects the new APU in the background once it is saved.
 
     /* ============================================================
      // DIRECTION FINDER — Create Asset API Logic
@@ -623,34 +608,10 @@ export function useAssetsData() {
         : undefined,
     } as any);
 
-    if (isApuSelected) {
-      try {
-        // The backend already (re)connects an APU when it is saved: dual-axis through the
-        // dual-axis manager, single-axis serial through the hardware controller. Calling the
-        // single-axis connect from here as well failed for every dual APU (and for serial ones:
-        // /apu/connect needs an apu_id and only accepts simulators per APU), which showed a
-        // false "APU Connection Failed". Only a single-axis TCP simulator is still connected
-        // from the page, now with the APU id.
-        const isDualApu = updatedAsset.data.apu_connection_type === "DUAL";
-        if (!isDualApu) {
-          const { apuApi } = await import("../../../api/apuApi");
-          if ((assetSpecificPayload.apuStatus || "ACTIVE") === "ACTIVE") {
-            if (assetSpecificPayload.apuConnectionMode === "TCP" && assetSpecificPayload.apuIpAddress) {
-              const simUrl = `${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`;
-              await apuApi.connectSimulator(simUrl, assetId);
-              toast.success(`Connected to APU Simulator at ${simUrl}`);
-            }
-          } else {
-            await apuApi.disconnect();
-            toast("APU disconnected.");
-          }
-        }
-      } catch (e: any) {
-        console.warn("[APU] Could not sync connection upon asset update:", e);
-        const detail = e?.response?.data?.detail?.message || e?.response?.data?.detail || e?.message;
-        toast.error(`APU Connection Failed: ${detail || "Check COM Port, Baud Rate and Slave ID"}`);
-      }
-    }
+    // The backend (re)connects or disconnects the APU in the background when it is saved
+    // (simulator, serial or TCP hardware, dual-axis through its own manager). Doing it here
+    // as well made every save wait for a second, redundant connection attempt, and
+    // mis-treated TCP hardware as a simulator.
 
     /* ============================================================
      // PIDS NODE — Update Asset API Logic

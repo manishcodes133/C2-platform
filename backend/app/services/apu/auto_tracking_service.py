@@ -9,12 +9,20 @@ import time
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.apu.controller import APURefusal
 from app.services.apu.manager import get_apu_manager
 from app.services.apu.tracker_registry import (
     get_apu_tracker,
     list_apu_trackers,
 )
-from app.services.apu.location_service import get_apu_location
+from app.services.apu.df_tracker import (
+    configured_default_range_m,
+    extract_reading_geometry,
+)
+from app.services.apu.location_service import (
+    get_apu_location,
+    get_df_circle_range_m,
+)
 from app.utils.bearing import calculate_apu_doa
 
 logger = logging.getLogger(__name__)
@@ -22,6 +30,9 @@ logger = logging.getLogger(__name__)
 TARGET_TIMEOUT_SECONDS = 5
 MONITOR_INTERVAL_SECONDS = 1
 HOME_TIMEOUT_SECONDS = 120
+
+_UNAVAILABLE_LOG_INTERVAL_S = 30.0
+_last_unavailable_log: dict[str, float] = {}
 
 # One target should be assigned to only one APU.
 # One APU should track only one target at a time.
@@ -48,6 +59,15 @@ def _status_dict(status: Any) -> dict:
     return {}
 
 
+def _log_unavailable(apu_id: str, reason: str) -> None:
+    """Say why an APU was skipped, at most once per APU and reason every 30 s."""
+    key = f"{apu_id}:{reason}"
+    now = time.monotonic()
+    if now - _last_unavailable_log.get(key, 0.0) >= _UNAVAILABLE_LOG_INTERVAL_S:
+        _last_unavailable_log[key] = now
+        logger.warning("[APU AUTO] APU %s skipped: %s", apu_id, reason)
+
+
 async def _is_apu_available(apu_id: str) -> bool:
     """
     An APU is available only if connected, homed, idle and fault-free.
@@ -55,9 +75,11 @@ async def _is_apu_available(apu_id: str) -> bool:
     tracker = get_apu_tracker(apu_id)
 
     if tracker.operating_mode != "AUTO":
+        _log_unavailable(apu_id, "operating mode is MANUAL (switch to AUTO)")
         return False
 
     if tracker.enabled:
+        _log_unavailable(apu_id, "already tracking a target")
         return False
 
     try:
@@ -70,13 +92,25 @@ async def _is_apu_available(apu_id: str) -> bool:
 
         status = _status_dict(status)
 
-        return (
-            status.get("connected") is True
-            and status.get("homed") is True
-            and status.get("busy") is False
-            and status.get("fault") is False
-            and status.get("comm_ok", True) is True
+        checks = (
+            (status.get("connected") is True, "not connected"),
+            (status.get("homed") is True, "not homed (press HOME first)"),
+            (status.get("busy") is False, "busy"),
+            (status.get("fault") is False, "reports a fault"),
+            (status.get("comm_ok", True) is True, "communication lost"),
         )
+
+        for ok, reason in checks:
+            if not ok:
+                _log_unavailable(apu_id, reason)
+                return False
+
+        return True
+
+    except APURefusal as exc:
+        # Expected when the APU asset has no connected simulator/hardware.
+        _log_unavailable(apu_id, str(exc))
+        return False
 
     except Exception:
         logger.exception(
@@ -128,6 +162,24 @@ async def _get_nearest_available_apu(
     return None
 
 
+async def _resolve_auto_range(reading: dict[str, Any]) -> float | None:
+    """How far away to assume the target is: the same order as a manual track.
+
+    The range in the reading, then the DF asset's Circle Range (Admin > Assets),
+    then the optional APU_DF_DEFAULT_RANGE_M setting. Never guessed: returns None
+    when none of them exists.
+    """
+    range_m = extract_reading_geometry(reading).get("range_m")
+    if range_m:
+        return float(range_m)
+
+    range_m = await get_df_circle_range_m(reading.get("system_id"))
+    if range_m:
+        return float(range_m)
+
+    return configured_default_range_m()
+
+
 async def handle_new_target(
     reading: dict[str, Any],
     db: AsyncSession,
@@ -159,9 +211,27 @@ async def handle_new_target(
 
     async with _assignment_lock:
 
-        # Prevent assigning the same target more than once.
-        if target_key in _assignments:
-            return None
+        # Prevent assigning the same target more than once, but only while that
+        # assignment is still live. A manual stop or a MANUAL/AUTO switch leaves a
+        # stale entry behind, which used to block the target from ever being
+        # picked up again.
+        assigned_apu = _assignments.get(target_key)
+        if assigned_apu is not None:
+            assigned_tracker = get_apu_tracker(assigned_apu)
+            with assigned_tracker._lock:
+                still_live = (
+                    (
+                        assigned_tracker.enabled
+                        and assigned_tracker.tracking_mode == "AUTO"
+                        and str(assigned_tracker.target_id) == str(target_id)
+                    )
+                    or assigned_tracker.home_requested
+                )
+
+            if still_live:
+                return None
+
+            _assignments.pop(target_key, None)
 
         # Find the nearest available APU.
         apu_id = await _get_nearest_available_apu(
@@ -187,6 +257,16 @@ async def handle_new_target(
             )
             return None
 
+        range_m = await _resolve_auto_range(reading)
+
+        if range_m is None:
+            logger.warning(
+                "[APU AUTO] No range for target=%s: the reading carries none and "
+                "the DF asset has no Circle Range. Set it in Admin > Assets.",
+                target_id,
+            )
+            return None
+
         # Calculate the bearing from APU towards the target direction.
         apu_doa = calculate_apu_doa(
             df_lat=float(df_lat),
@@ -194,6 +274,7 @@ async def handle_new_target(
             apu_lat=float(apu_lat),
             apu_lon=float(apu_lon),
             df_doa=float(df_doa),
+            range_m=range_m,
         )
 
         tracker = get_apu_tracker(apu_id)
@@ -269,12 +350,18 @@ async def handle_target_reading(
         if None in (apu_lat, apu_lon):
             return
 
+        range_m = await _resolve_auto_range(reading)
+
+        if range_m is None:
+            return
+
         apu_doa = calculate_apu_doa(
             df_lat=float(df_lat),
             df_lon=float(df_lon),
             apu_lat=float(apu_lat),
             apu_lon=float(apu_lon),
             df_doa=float(df_doa),
+            range_m=range_m,
         )
 
         tracker = get_apu_tracker(apu_id)

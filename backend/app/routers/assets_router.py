@@ -66,6 +66,34 @@ def _sync_apu_connection(row, action: str) -> None:
 		print(f"[APU] Auto-connect on asset {action} error: {exc}")
 
 
+_apu_sync_tasks: set = set()
+
+
+def _sync_apu_connection_in_background(row, action: str) -> None:
+    """Connect the APU without holding up the save.
+
+    Opening the drive link (TCP/serial handshake, simulator HTTP checks) can take
+    several seconds, or until a timeout when the device is unreachable. The asset is
+    already saved, so the HTTP response must not wait for it. The row is copied
+    first because the request's database session closes when the response is sent.
+    """
+    from types import SimpleNamespace
+
+    snapshot = SimpleNamespace(
+        **{column.key: getattr(row, column.key, None) for column in row.__table__.columns}
+    )
+
+    async def _run() -> None:
+        try:
+            await asyncio.to_thread(_sync_apu_connection, snapshot, action)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[APU] Background connect on asset {action} error: {exc}")
+
+    task = asyncio.create_task(_run())
+    _apu_sync_tasks.add(task)
+    task.add_done_callback(_apu_sync_tasks.discard)
+
+
 def _to_asset_read(row):
 	return AssetRead(
 		# marker_color=(appearance or {}).get('color'),
@@ -145,7 +173,7 @@ async def create(
     if row.type == "PIDS_NODE" and pids_runtime._manager:
         await pids_runtime._manager.start_runtime(row)
     if _is_apu(row):
-        await asyncio.to_thread(_sync_apu_connection, row, "create")
+        _sync_apu_connection_in_background(row, "create")
 
     if (row.type or "").upper() == "RADAR":
         from app.radar.radar_tcp_manager import radar_tcp_manager
@@ -172,7 +200,7 @@ async def update(
             # Asset was set to INACTIVE — tear down any existing TCP connection
             await pids_runtime._manager.stop_runtime(row.id)
     if _is_apu(row):
-        await asyncio.to_thread(_sync_apu_connection, row, "update")
+        _sync_apu_connection_in_background(row, "update")
 
     if (row.type or "").upper() == "RADAR":
         from app.radar.radar_tcp_manager import radar_tcp_manager
