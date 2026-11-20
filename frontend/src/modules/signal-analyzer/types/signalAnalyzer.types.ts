@@ -48,6 +48,7 @@ export interface DetectedSignal {
   strengthDbm: number;
   gpsCoordinates: string;
   audioDurationMs?: number;
+  audioUrl?: string;
   timestamp?: string;
   frequencyHz?: number;
 }

@@ -193,7 +193,7 @@ export default function AntennaPositionerControl({
 
     const tick = async () => {
       try {
-        const s = await apuApi2.status();
+        const s = await apuApi.status();
 
         if (alive) {
           applyStatus(s);
@@ -1610,7 +1610,7 @@ export default function AntennaPositionerControl({
   <label
     htmlFor="apu-selector"
     style={{
-      color: t.textSecondary,
+      color: t.muted,
       fontSize: 11,
       fontWeight: 800,
       letterSpacing: "0.09em",
@@ -1668,7 +1668,7 @@ export default function AntennaPositionerControl({
         top: "50%",
         transform: "translateY(-50%)",
         pointerEvents: "none",
-        color: t.textSecondary,
+        color: t.muted,
         display: "flex",
         alignItems: "center",
       }}

@@ -1,3 +1,4 @@
+import AdjustablePanel from "./AdjustablePanel";
 import React from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import type {
@@ -39,11 +40,11 @@ export default function SignalAnalyticsRow({
         alignItems: "stretch",
       }}
     >
-      <BandUtilizationPanel data={bandUtilization} />
-      <TopActiveFrequenciesPanel data={topFrequencies} />
-      <SignalClassificationPanel data={classification} />
-      <IncidentsPanel data={incidents} />
-      <SignalStatisticsPanel stats={stats} />
+      <AdjustablePanel title="Band Utilization"><BandUtilizationPanel data={bandUtilization} /></AdjustablePanel>
+      <AdjustablePanel title="Top Active Frequencies"><TopActiveFrequenciesPanel data={topFrequencies} /></AdjustablePanel>
+      <AdjustablePanel title="Signal Classification"><SignalClassificationPanel data={classification} /></AdjustablePanel>
+      <AdjustablePanel title="Incidents"><IncidentsPanel data={incidents} /></AdjustablePanel>
+      <AdjustablePanel title="Signal Statistics"><SignalStatisticsPanel stats={stats} /></AdjustablePanel>
     </div>
   );
 }

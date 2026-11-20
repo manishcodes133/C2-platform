@@ -329,7 +329,7 @@ export function useAssetsData() {
       try {
         const { apuApi } = await import("../../../api/apuApi");
         if (assetSpecificPayload.apuConnectionMode === "TCP" && assetSpecificPayload.apuIpAddress) {
-          await apuApi.connectSimulator(`${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`);
+          await apuApi.connectSimulator(`${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`, createdAsset.data.id);
           toast.success(`Connected to APU Simulator at ${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`);
         } else if (assetSpecificPayload.apuConnectionMode === "SERIAL" && assetSpecificPayload.apuComPort) {
           await apuApi.connect(
@@ -616,7 +616,7 @@ export function useAssetsData() {
         const { apuApi } = await import("../../../api/apuApi");
         if ((assetSpecificPayload.apuStatus || "ACTIVE") === "ACTIVE") {
           if (assetSpecificPayload.apuConnectionMode === "TCP" && assetSpecificPayload.apuIpAddress) {
-            await apuApi.connectSimulator(`${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`);
+            await apuApi.connectSimulator(`${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`, assetId);
             toast.success(`Connected to APU Simulator at ${assetSpecificPayload.apuIpAddress}:${assetSpecificPayload.apuPort || 5004}`);
           } else if (assetSpecificPayload.apuConnectionMode === "SERIAL" && assetSpecificPayload.apuComPort) {
             await apuApi.connect(

@@ -190,6 +190,7 @@ export default function AssetsManagementPage() {
   // APU Configuration fields — EDIT form
   const [editingApuConnectionMode, setEditingApuConnectionMode] =
     useState("COM");
+  const [editingApuComPort, setEditingApuComPort] = useState("");
   const [editingApuBaudRate, setEditingApuBaudRate] = useState("");
   const [editingApuComAddress, setEditingApuComAddress] = useState("");
   const [editingApuIpAddress, setEditingApuIpAddress] = useState("");
@@ -197,28 +198,6 @@ export default function AssetsManagementPage() {
   const [editingApuStatus, setEditingApuStatus] = useState("ACTIVE");
   const [editingApuConnectionType, setEditingApuConnectionType] =
     useState("SINGLE");
-  // APU initial data passed to EditAsset
-  const [apuInitialData, setApuInitialData] = useState<{
-    apuConnectionMode: string;
-    apuBaudRate: string | number;
-    apuComAddress: string | number;
-    apuIpAddress: string;
-    apuPort: string | number;
-    apuStatus: string;
-  }>({
-    apuConnectionMode: "COM",
-    apuBaudRate: "",
-    apuComAddress: "",
-    apuIpAddress: "",
-    apuPort: "",
-    apuStatus: "ACTIVE",
-
-    // NEW
-    apuConnectionType: "SINGLE",
-  });
-
-
-
   const {
     assets,
     loading,
@@ -1901,6 +1880,7 @@ export default function AssetsManagementPage() {
     // ---------------------------------------------
     setEditingApuConnectionType(resolvedApuConnectionType);
     setEditingApuConnectionMode(resolvedApuMode);
+    setEditingApuComPort(String(savedApuComPort ?? ""));
     setEditingApuBaudRate(String(savedApuBaudRate ?? ""));
     setEditingApuComAddress(String(savedApuComAddress ?? ""));
     setEditingApuIpAddress(String(savedApuIpAddress ?? ""));
@@ -1910,16 +1890,7 @@ export default function AssetsManagementPage() {
     // ---------------------------------------------
     // INITIAL VALUES SUPPLIED TO EDIT ASSET
     // ---------------------------------------------
-    setApuInitialData({
-      apuConnectionType: resolvedApuConnectionType,
-      apuConnectionMode: resolvedApuMode,
-      apuBaudRate: String(savedApuBaudRate ?? ""),
-      apuComAddress: String(savedApuComAddress ?? ""),
-      apuComPort: String(savedApuComPort ?? ""),
-      apuIpAddress: String(savedApuIpAddress ?? ""),
-      apuPort: String(savedApuPort ?? ""),
-      apuStatus: normalizedApuStatus,
-    });
+
 
     // Store selected asset.
     setAssetBeingEdited(asset);
@@ -4343,80 +4314,20 @@ export default function AssetsManagementPage() {
 
 
 
-                          apuInitialData={{
-                            apuConnectionMode: (() => {
-                              const rawMode = String(
-                                assetBeingEdited?.apuConnectionMode ??
-                                assetBeingEdited?.apu_connection_mode ??
-                                assetBeingEdited?.connectionMode ??
-                                assetBeingEdited?.connection_mode ??
-                                assetBeingEdited?.connectionType ??
-                                assetBeingEdited?.connection_type ??
-                                apuInitialData.apuConnectionMode ??
-                                ""
-                              )
-                                .trim()
-                                .toUpperCase()
-                                .replace(/[_-]+/g, " ")
-                                .replace(/\s+/g, " ");
-
-                              if (
-                                ["COM", "COM PORT", "SERIAL", "SERIAL PORT"].includes(rawMode)
-                              ) {
-                                return "SERIAL";
-                              }
-
-                              if (
-                                ["IP", "IP ADDRESS", "TCP", "TCP/IP", "NETWORK", "ETHERNET"].includes(
-                                  rawMode
-                                )
-                              ) {
-                                return "TCP";
-                              }
-
-                              return "";
-                            })(),
-
-                            apuBaudRate:
-                              assetBeingEdited?.apuBaudRate ??
-                              assetBeingEdited?.apu_baud_rate ??
-                              apuInitialData.apuBaudRate ??
-                              "",
-
-                            apuComAddress:
-                              assetBeingEdited?.apuComAddress ??
-                              assetBeingEdited?.apu_com_address ??
-                              apuInitialData.apuComAddress ??
-                              "",
-
-                            apuIpAddress: String(
-                              assetBeingEdited?.apuIpAddress ??
-                              assetBeingEdited?.apu_ip_address ??
-                              assetBeingEdited?.ip_address ??
-                              apuInitialData.apuIpAddress ??
-                              ""
-                            ),
-
-                            apuPort:
-                              assetBeingEdited?.apuPort ??
-                              assetBeingEdited?.apu_port ??
-                              assetBeingEdited?.port ??
-                              apuInitialData.apuPort ??
-                              "",
-
-                            apuStatus: String(
-                              assetBeingEdited?.apuStatus ??
-                              assetBeingEdited?.apu_status ??
-                              assetBeingEdited?.status ??
-                              apuInitialData.apuStatus ??
-                              "ACTIVE"
-                            ).toUpperCase() === "INACTIVE"
-                              ? "INACTIVE"
-                              : "ACTIVE",
-                          }}
-
-
-
+                          editingApuConnectionMode={editingApuConnectionMode}
+                          setEditingApuConnectionMode={setEditingApuConnectionMode}
+                          editingApuComPort={editingApuComPort}
+                          setEditingApuComPort={setEditingApuComPort}
+                          editingApuBaudRate={editingApuBaudRate}
+                          setEditingApuBaudRate={setEditingApuBaudRate}
+                          editingApuComAddress={editingApuComAddress}
+                          setEditingApuComAddress={setEditingApuComAddress}
+                          editingApuIpAddress={editingApuIpAddress}
+                          setEditingApuIpAddress={setEditingApuIpAddress}
+                          editingApuPort={editingApuPort}
+                          setEditingApuPort={setEditingApuPort}
+                          editingApuStatus={editingApuStatus}
+                          setEditingApuStatus={setEditingApuStatus}
                           onSave={handleSaveAsset}
                           onCancel={cancelEdit}
                         />

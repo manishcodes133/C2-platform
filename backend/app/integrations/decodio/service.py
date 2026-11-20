@@ -53,6 +53,7 @@ class DecodioIntegrationService:
         self.reconnect_max_seconds = reconnect_max_seconds
         self.ack_timeout_seconds = ack_timeout_seconds
         self.json_format = json_format
+        self.event_aliases = event_aliases or {}
         self.control_port = self.port if (self.port and self.port > 0) else 0
         self.fft_port = (self.control_port + 1) if self.control_port > 0 else 0
         self.cache = DecodioStateCache()
@@ -173,6 +174,8 @@ class DecodioIntegrationService:
             await self.handle_la_info(payload)
         elif self._is_event(name, "LiveChanged"):
             await self.handle_live_changed(payload)
+        elif self._is_event(name, "slotInfo"):
+            await self.handle_slot_info(payload)
 
     async def handle_modify_stream(self, payload: Dict[str, Any]) -> None:
         stream_id = self._extract_entity_id(payload, ["StreamId", "streamId", "id", "UUID", "Uuid"])
@@ -196,6 +199,7 @@ class DecodioIntegrationService:
 
         from app.integrations.decodio.parser import normalize_record
         normalized = normalize_record(payload)
+        normalized["received_at"] = datetime.now(timezone.utc).isoformat()
         self.cache.upsert_stream(stream_id, normalized)
 
         # Persist carrier stream to PostgreSQL database (c2db -> signal_analyzer table)
@@ -259,7 +263,7 @@ class DecodioIntegrationService:
                 logger.warning(f"[STAGE 3: COMPRESSION CHECK] payload_len ({payload_len}) < 4 bytes threshold")
 
             # logger.info(f"[STAGE 4: DECOMPRESSION START] Attempting payload decoding on {payload_len} bytes...")
-            decoded_bytes = decode_payload(bpayload_bytes)
+            decoded_bytes = decode_payload(payload_bytes)
             decoded_len = len(decoded_bytes)
             # logger.info(f"[STAGE 4: DECOMPRESSION SUCCESS] Decoded payload into {decoded_len} bytes")
 

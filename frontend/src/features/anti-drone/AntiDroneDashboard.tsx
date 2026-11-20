@@ -1303,7 +1303,7 @@ function DashboardInner() {
                   radars={radars}
                   targets={visibleTargets}
                   lockedTarget={lockedTarget}
-                  onLock={lockTarget}
+                  onLock={(id) => { if (id !== null) lockTarget(id); }}
                   display={display}
                   mode={mode}
                   rangeKm={rangeKm}

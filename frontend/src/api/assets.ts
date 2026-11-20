@@ -40,6 +40,7 @@ export type AssetRecord = {
   port?: number | null;
   tcp_port?: number | null;
   device_code?: string | null;
+  operator_id?: number | null;
 
   // APU: SINGLE / DUAL axis; elevation drive COM port or ip:port for DUAL
   apu_connection_type?: "SINGLE" | "DUAL" | null;

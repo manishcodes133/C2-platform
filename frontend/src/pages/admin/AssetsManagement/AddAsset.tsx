@@ -585,8 +585,11 @@ const isApuSelected =
     </label>
 
     <select
-      value={status}
-      onChange={(e) => setStatus(e.target.value)}
+      value={isSignalAnalyzerSelected ? signalAnalyzerStatus : isApuSelected ? apuStatus : c2Status}
+      onChange={(e) => {
+        const setAssetStatus = isSignalAnalyzerSelected ? setSignalAnalyzerStatus : isApuSelected ? setApuStatus : setC2Status;
+        setAssetStatus(e.target.value);
+      }}
       style={{
         ...selectStyle,
         width: "100%",

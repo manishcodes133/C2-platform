@@ -64,6 +64,7 @@ export type ApuState = "IDLE" | "HOMING" | "MOVING" | "JOGGING";
 export type ApuMode = "hardware" | "simulator";
 
 export type ApuStatus = {
+  apu_id?: string;
   mode: ApuMode;
   sim_url: string;
   name?: string | null;
@@ -237,9 +238,9 @@ export const apuApi = {
   //   })
   // ).data,
 
-    status: async (apuId: string) =>
+    status: async (apuId?: string) =>
     (
-      await api.get<ApuStatus>("/apu/status2", {
+      await api.get<ApuStatus>(apuId ? "/apu/status2" : "/apu/status", {
         params: { apu_id: apuId },
       })
     ).data,

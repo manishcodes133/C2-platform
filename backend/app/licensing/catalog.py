@@ -8,6 +8,8 @@ PAGE_FEATURES = {
     '/admin/geospatial': ['geospatial'], '/admin/geofences': ['tactical', 'geospatial'],
     '/admin/audit-logs': ['audit'], '/admin/rules': ['rule_engine'],
     '/admin/rule-builder': ['rule_engine'],
+    '/admin/alert-management': ['alerts'], '/admin/alerts': ['alerts', 'sop'],
+    '/admin/reporting': ['reports'], '/admin/reporting/create': ['reports'],
     '/vms': ['vms', 'assets'], '/vms/bookmarks': ['vms'],
     '/operator/intelli-search': ['intelli_search'],
     '/vms/dashboard': ['vms', 'assets'], '/vms/playback': ['vms'], '/vms/diagnostics': ['vms'],
@@ -30,11 +32,9 @@ PAGE_FEATURES = {
     '/operator/jammer': ['jammer'], '/operator/reporting': ['reports'],
     '/operator/reporting/create': ['reports'], '/operator/reporting/preview': ['reports'],
     '/operator/reporting/success': ['reports'],
-    '/screen/radar': ['radar'], '/screen/map': ['tactical', 'assets'],
-    '/screen/events': ['alerts'], '/screen/threat': ['anti_drone'],
-    '/operator/anti-drone': ['anti_drone'], '/operator/tactical-radar': ['radar'],
-    '/operator/tracking': ['tracking'], '/operator/fusion': ['tracking'],
 }
+LEGACY_RADAR_PAGES = {'/operator/anti-drone', '/operator/tactical-radar', '/operator/tracking', '/operator/fusion'}
+RADAR_SCREEN_PAGES = {'/screen/radar', '/screen/map', '/screen/events', '/screen/threat'}
 FEATURES = sorted({f for features in PAGE_FEATURES.values() for f in features} | {'audit', 'system', 'simulator'})
 
 
@@ -83,8 +83,6 @@ def feature_for_endpoint(endpoint, path):
 
 
 def permitted(payload, feature):
-    if feature in ('audit', 'rule_engine'):  # DEV ONLY - remove before commit
-        return True
     return feature in payload['features'] and any(
         feature in PAGE_FEATURES.get(page, []) for page in payload['pages'])
 
@@ -92,8 +90,8 @@ def permitted(payload, feature):
 def validate_catalog(payload):
     from .codec import fail
     # Accept historical signed grants for removed pages without re-enabling them.
-    retired_pages = {'/operator/interception', '/operator/simulation-testing', '/operator/simulation', '/crfs/live', '/admin/command-center', '/admin/overview', '/admin/alerts', '/admin/reporting', '/admin/reporting/create'}
-    if set(payload['features']) - set(FEATURES) or set(payload['pages']) - set(PAGE_FEATURES) - retired_pages:
+    retired_pages = {'/operator/interception', '/operator/simulation-testing', '/operator/simulation', '/crfs/live', '/admin/command-center', '/admin/overview'}
+    if set(payload['features']) - set(FEATURES) or set(payload['pages']) - set(PAGE_FEATURES) - retired_pages - LEGACY_RADAR_PAGES - RADAR_SCREEN_PAGES:
         fail('LICENSE_ENTITLEMENTS_UNKNOWN', 'License contains unsupported features or pages.')
 
 

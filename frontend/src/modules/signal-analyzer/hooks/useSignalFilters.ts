@@ -1,11 +1,8 @@
 import { useCallback, useState } from "react";
 import type { SignalFilters } from "../types/signalAnalyzer.types";
 import { LOCATION_OPTIONS } from "../constants/filterOptions";
+import { localDateTime } from "../filterTime";
 
-function getDateTimeLocalString(date: Date) {
-  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
-  return localDate.toISOString().slice(0, 16);
-}
 
 
 const getBandsForRange = (min: number, max: number): string[] => {
@@ -57,8 +54,8 @@ const createDefaultFilters = (): SignalFilters => {
     bands: ["HF", "VHF", "UHF"],
     signalTypes: [...DEFAULT_PROTOCOLS],
     protocols: [...DEFAULT_PROTOCOLS],
-    startTime: getDateTimeLocalString(oneHourAgo),
-    endTime: getDateTimeLocalString(now),
+    startTime: localDateTime(oneHourAgo),
+    endTime: "",
     signalStrength: -120,
     modulation: "All",
     location: LOCATION_OPTIONS[0],
@@ -68,14 +65,22 @@ const createDefaultFilters = (): SignalFilters => {
 export default function useSignalFilters() {
   const [filters, setFilters] = useState<SignalFilters>(createDefaultFilters);
   const [appliedFilters, setAppliedFilters] = useState<SignalFilters>(filters);
+  const [filterError, setFilterError] = useState<string | null>(null);
 
   const resetFilters = useCallback(() => {
     const defaults = createDefaultFilters();
     setFilters(defaults);
     setAppliedFilters(defaults);
+    setFilterError(null);
   }, []);
 
   const applyFilters = useCallback(() => {
+    if (filters.minFrequencyMhz >= filters.maxFrequencyMhz ||
+        (filters.startTime && filters.endTime && new Date(filters.startTime) > new Date(filters.endTime))) {
+      setFilterError("The start of each range must be before its end.");
+      return;
+    }
+    setFilterError(null);
     setAppliedFilters(filters);
     console.log("Signal Analyzer filters applied", filters);
   }, [filters]);
@@ -89,7 +94,6 @@ export default function useSignalFilters() {
         maxFrequencyMhz,
         bands: nextBands,
       };
-      setTimeout(() => setAppliedFilters(next), 0);
       return next;
     });
   }, []);
@@ -154,6 +158,13 @@ export default function useSignalFilters() {
   }, []);
 
   return {
+    filterError,
+    clearFilters: () => {
+      const cleared = { ...createDefaultFilters(), bands: [], signalTypes: [], protocols: [], startTime: "", endTime: "" };
+      setFilters(cleared);
+      setAppliedFilters(cleared);
+      setFilterError(null);
+    },
     filters,
     appliedFilters,
     setFrequencyRange,

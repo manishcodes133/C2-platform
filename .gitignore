@@ -45,3 +45,6 @@ backend/uploads/
 /.env
 
 /.machine-binding/
+# Local deployment database backup and terminal output
+/artifacts/*.dump
+/tatus -sb

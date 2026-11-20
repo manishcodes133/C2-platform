@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 import logging
+import asyncio
 from typing import Any
 from app.services.signal_control_service import signal_control_state
 from app.services.external_simulator_client import ExternalSignalAnalyzerClient
@@ -62,10 +63,31 @@ class GNURadioAdapter(BaseReceiverAdapter):
 
 class DecodioAdapter(BaseReceiverAdapter):
     async def connect(self, host: str | None, port: int | None) -> None:
-        logger.info("Connecting to Decodio system (No-op placeholder)...")
+        from app.core.app_lifecycle import get_decodio_service_instance
+        from app.licensing.runtime import require_capabilities
+        await require_capabilities("decodio")
+        service = get_decodio_service_instance()
+        if service is None:
+            raise ValueError("Configure an active signal analyzer asset first")
+        if not host or port is None or not 1 <= port <= 65534:
+            raise ValueError("A host and control port between 1 and 65534 are required")
+        reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=service.connect_timeout)
+        writer.close()
+        await writer.wait_closed()
+        await service.apply_runtime_config(
+            enabled=True, host=host, port=port,
+            connect_timeout=service.connect_timeout, read_timeout=service.read_timeout,
+            heartbeat_interval=service.heartbeat_interval,
+            reconnect_max_seconds=service.reconnect_max_seconds,
+            ack_timeout_seconds=service.ack_timeout_seconds,
+            json_format=service.json_format, event_aliases=service.event_aliases,
+        )
 
     async def disconnect(self) -> None:
-        logger.info("Disconnecting from Decodio system (No-op placeholder)...")
+        from app.core.app_lifecycle import get_decodio_service_instance
+        service = get_decodio_service_instance()
+        if service is not None:
+            await service.stop()
 
 
 class ExternalSimulatorAdapter(BaseReceiverAdapter):
@@ -159,13 +181,17 @@ class ReceiverSessionManager:
             except Exception as exc:
                 logger.error("Failed to disconnect existing adapter: %s", exc)
 
-        self.active_adapter = adapter
+        self.active_adapter = None
         await adapter.connect(host, port)
+        self.active_adapter = adapter
 
     async def disconnect_session(self) -> None:
         if self.active_adapter:
             await self.active_adapter.disconnect()
             self.active_adapter = None
+        else:
+            # The configured Decodio integration also starts during app startup.
+            await self.adapters["decodio"].disconnect()
 
 
 receiver_session_manager = ReceiverSessionManager()

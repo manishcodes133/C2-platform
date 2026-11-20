@@ -279,7 +279,7 @@ export default function Radar3DView({
   // ── Interactive Selection State ──────────────────────────────────────────
   const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null);
   const [selectedRadarId, setSelectedRadarId] = useState<string | null>(null);
-  const [cameraView, setCameraView] = useState<"ISO" | "TOP" | "FRONT" | "SIDE" | "FREE">("ISO");
+  const [cameraView, setCameraView] = useState<"ISO" | "TOP" | "FRONT" | "SIDE" | "FIT" | "FREE">("ISO");
 
   useEffect(() => {
     isActiveRef.current = isActive;

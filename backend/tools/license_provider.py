@@ -85,7 +85,7 @@ def main():
             if self.headers.get('Host') != f'127.0.0.1:{args.port}' or self.path != '/':
                 return self.reply(404, '{}')
             html = (Path(__file__).with_name('license_provider.html')).read_text(encoding='utf-8')
-            data = json.dumps({'features': FEATURES, 'pages': sorted(PAGE_FEATURES), 'csrf': csrf, 'id': str(uuid.uuid4())})
+            data = json.dumps({'features': FEATURES, 'pages': sorted(PAGE_FEATURES), 'page_features': PAGE_FEATURES, 'csrf': csrf, 'id': str(uuid.uuid4())})
             self.reply(200, html.replace('/*CONFIG*/', f'const config = {data};'), 'text/html; charset=utf-8')
 
         def do_POST(self):

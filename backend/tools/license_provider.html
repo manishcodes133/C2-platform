@@ -15,13 +15,25 @@ body{font:16px system-ui;background:#071120;color:#d7e7ff;margin:0}main{max-widt
 <label>Maximum users (including inactive)<input name="max_users" type="number" min="0" value="25" required></label>
 <label>Start (UTC)<input name="starts_at" type="datetime-local" required></label>
 <label>Expiry (UTC, exclusive)<input name="expires_at" type="datetime-local" required></label>
-</div><p>Select both features and their accessible pages. Unselected entries are denied.</p>
+</div><p>Select accessible pages; their required features are selected automatically. Additional features can be selected individually. Unselected entries are denied.</p>
 <div class="grid"><fieldset id="features"><legend>Features</legend></fieldset><fieldset id="pages"><legend>Pages</legend></fieldset></div>
 <button>Generate signed license</button><p id="status" role="status"></p>
 <label>Signed license<textarea id="result" readonly></textarea></label><button type="button" id="download" disabled>Download license</button></form></main>
 <script>
 /*CONFIG*/
 for(const group of ['features','pages'])for(const value of config[group]){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.name=group;input.value=value;label.append(input,document.createTextNode(' '+value));document.getElementById(group).append(label)}
+document.getElementById('pages').addEventListener('change', event => {
+  if (!event.target.checked) return;
+  for (const input of document.querySelectorAll('input[name="features"]')) {
+    if (config.page_features[event.target.value].includes(input.value)) input.checked = true;
+  }
+});
+document.getElementById('features').addEventListener('change', event => {
+  if (event.target.checked) return;
+  for (const input of document.querySelectorAll('input[name="pages"]')) {
+    if (config.page_features[input.value].includes(event.target.value)) input.checked = false;
+  }
+});
 let signed='';document.getElementById('form').onsubmit=async e=>{e.preventDefault();const data=new FormData(e.target);const payload={version:2,license_id:crypto.randomUUID(),features:data.getAll('features'),pages:data.getAll('pages')};for(const name of ['organization_id','customer_id','edition','machine_id'])payload[name]=data.get(name);for(const name of ['sequence','max_assets','max_users'])payload[name]=Number(data.get(name));for(const name of ['starts_at','expires_at'])payload[name]=data.get(name)+':00Z';try{const r=await fetch('/sign',{method:'POST',headers:{'Content-Type':'application/json','X-Provider-CSRF':config.csrf},body:JSON.stringify(payload)});const body=await r.json();if(!r.ok)throw Error(body.detail||'Generation failed');signed=body.token;document.getElementById('result').value=signed;document.getElementById('download').disabled=false;document.getElementById('status').textContent='License signed. Deliver the license file to the customer administrator.'}catch(err){signed='';document.getElementById('result').value='';document.getElementById('download').disabled=true;document.getElementById('status').textContent=err.message}};
 document.getElementById('download').onclick=()=>{const url=URL.createObjectURL(new Blob([signed],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='installation.license.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 </script></html>

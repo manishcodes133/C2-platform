@@ -90,6 +90,8 @@ interface Props {
   carriers?: DecodioCarrier[];
   signals?: any[];
   wsStatus?: "disconnected" | "connecting" | "connected";
+  historical?: boolean;
+  deviceConnected?: boolean | null;
 }
 
 function DetectedSignalsTable({
@@ -101,6 +103,8 @@ function DetectedSignalsTable({
   carriers,
   signals,
   wsStatus = "connected",
+  historical = false,
+  deviceConnected,
 }: Props) {
   const { theme } = useTheme();
 
@@ -134,13 +138,13 @@ function DetectedSignalsTable({
 
   const activeSelectedId = selectedStreamId ?? selectedId;
 
-  const statusColor = wsStatus === "connected"
+  const statusColor = deviceConnected === false ? theme.colors.warning : wsStatus === "connected"
     ? theme.colors.success
     : wsStatus === "connecting"
     ? "#facc15"
     : theme.colors.danger;
 
-  const statusLabel = wsStatus === "connected"
+  const statusLabel = historical ? "(Historical records, latest 1,000)" : deviceConnected === false ? "(Device offline — cached records)" : wsStatus === "connected"
     ? "(Live Stream Feed)"
     : wsStatus === "connecting"
     ? "(Connecting...)"
@@ -545,7 +549,7 @@ function DetectedSignalsTable({
             }}
           >
             <Trash2 size={15} />
-            <span>Delete Stream</span>
+            <span>Hide from view</span>
           </button>
         </div>,
         document.body

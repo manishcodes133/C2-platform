@@ -6,6 +6,7 @@ import { useTheme } from "../../../context/ThemeContext";
 import type { DisplayMode } from "../hooks/useDisplayMode";
 import type { SignalData } from "../../../types/signalAnalyzer";
 import type { DetectedSignal, DecodioCarrier } from "../types/signalAnalyzer.types";
+import type { FeedStatus } from "../feedStatus";
 
 const INTENSITY_STOPS = [
   { color: "#3b82f6", label: "-120 dBm" },
@@ -48,7 +49,7 @@ function formatFrequencyText(minMhz: number, maxMhz: number) {
   const span = maxMhz - minMhz;
   return {
     centerText: `${center.toFixed(3)} MHz`,
-    spanText: `${span.toFixed(0)} MHz`,
+    spanText: `${String(span)} MHz`,
   };
 }
 
@@ -64,6 +65,10 @@ export interface LiveMetadata {
 }
 
 interface RealTimeSpectrumPanelProps {
+  dataStatus?: FeedStatus;
+  deviceIds?: string[];
+  selectedDeviceId?: string | null;
+  onDeviceChange?: (id: string) => void;
   spectrum: SignalData;
   waterfallRows: number[][];
   waterfallTimestamps?: string[];
@@ -74,6 +79,7 @@ interface RealTimeSpectrumPanelProps {
   setPaused: (paused: boolean) => void;
   centerFrequency: number;
   span: number;
+  onFollowDevice?: () => void;
   onFrequencyChange?: (center: number, span: number) => void;
   cardRef?: React.RefObject<HTMLDivElement>;
   liveMetadata?: LiveMetadata | null;
@@ -84,6 +90,10 @@ interface RealTimeSpectrumPanelProps {
 }
 
 function RealTimeSpectrumPanel({
+  dataStatus = "live",
+  deviceIds = [],
+  selectedDeviceId,
+  onDeviceChange,
   spectrum,
   waterfallRows,
   waterfallTimestamps,
@@ -95,6 +105,7 @@ function RealTimeSpectrumPanel({
   centerFrequency,
   span,
   onFrequencyChange,
+  onFollowDevice,
   cardRef,
   liveMetadata,
   signals,
@@ -103,10 +114,12 @@ function RealTimeSpectrumPanel({
   onSelectCarrier,
 }: RealTimeSpectrumPanelProps) {
   const { theme } = useTheme();
+  const statusColor = dataStatus === "live" ? "#22c55e" : dataStatus === "server-disconnected" ? "#ef4444" : "#eab308";
+  const statusLabel = {live: "LIVE DATA", waiting: "WAITING FOR DATA", stale: "STALE DATA", offline: "DEVICE OFFLINE", "server-disconnected": "SERVER DISCONNECTED"}[dataStatus];
 
   // Local editable inputs for center frequency and span
   const [centerFreq, setCenterFreq] = useState<string>(() => centerFrequency.toFixed(3));
-  const [spanFreq, setSpanFreq] = useState<string>(() => span.toFixed(0));
+  const [spanFreq, setSpanFreq] = useState<string>(() => String(span));
 
   // Configurable visualization parameters retained internally for future Advanced Settings exposure
   const brightness = 0.0;
@@ -114,10 +127,10 @@ function RealTimeSpectrumPanel({
   const gamma = 1.3;
 
   // Configurable power display settings matching professional spectrum analyzers
-  const [refLevel, setRefLevel] = useState<number>(0);
-  const [displayRange, setDisplayRange] = useState<number>(100);
-  const [refLevelInput, setRefLevelInput] = useState<string>("0");
-  const [displayRangeInput, setDisplayRangeInput] = useState<string>("100");
+  const [refLevel, setRefLevel] = useState<number>(-20);
+  const [displayRange, setDisplayRange] = useState<number>(120);
+  const [refLevelInput, setRefLevelInput] = useState<string>("-20");
+  const [displayRangeInput, setDisplayRangeInput] = useState<string>("120");
   const [isAutoRef, setIsAutoRef] = useState<boolean>(false);
   const [smoothedPeak, setSmoothedPeak] = useState<number | null>(null);
 
@@ -131,7 +144,7 @@ function RealTimeSpectrumPanel({
 
   const handleRefLevelSubmit = () => {
     const val = parseFloat(refLevelInput);
-    if (!isNaN(val)) {
+    if (Number.isFinite(val)) {
       setRefLevel(val);
     } else {
       setRefLevelInput(refLevel.toString());
@@ -140,7 +153,7 @@ function RealTimeSpectrumPanel({
 
   const handleDisplayRangeSubmit = () => {
     const val = parseFloat(displayRangeInput);
-    if (!isNaN(val) && val > 0) {
+    if (Number.isFinite(val) && val > 0) {
       setDisplayRange(val);
     } else {
       setDisplayRangeInput(displayRange.toString());
@@ -170,13 +183,13 @@ function RealTimeSpectrumPanel({
   // Keep state synchronized when filters update
   useEffect(() => {
     setCenterFreq(centerFrequency.toFixed(3));
-    setSpanFreq(span.toFixed(0));
+    setSpanFreq(String(span));
   }, [centerFrequency, span]);
 
   const handleCenterFreqSubmit = () => {
     const parsedCenter = parseFloat(centerFreq);
     const parsedSpan = parseFloat(spanFreq);
-    if (!isNaN(parsedCenter) && !isNaN(parsedSpan) && onFrequencyChange) {
+    if (Number.isFinite(parsedCenter) && parsedCenter > 0 && Number.isFinite(parsedSpan) && parsedSpan > 0 && onFrequencyChange) {
       onFrequencyChange(parsedCenter, parsedSpan);
     }
   };
@@ -184,7 +197,7 @@ function RealTimeSpectrumPanel({
   const handleSpanFreqSubmit = () => {
     const parsedCenter = parseFloat(centerFreq);
     const parsedSpan = parseFloat(spanFreq);
-    if (!isNaN(parsedCenter) && !isNaN(parsedSpan) && onFrequencyChange) {
+    if (Number.isFinite(parsedCenter) && parsedCenter > 0 && Number.isFinite(parsedSpan) && parsedSpan > 0 && onFrequencyChange) {
       onFrequencyChange(parsedCenter, parsedSpan);
     }
   };
@@ -219,19 +232,15 @@ function RealTimeSpectrumPanel({
                 width: "8px",
                 height: "8px",
                 borderRadius: "50%",
-                backgroundColor:
-                  liveMetadata.wsStatus === "connected" ? "#22c55e" :
-                    liveMetadata.wsStatus === "connecting" ? "#eab308" : "#ef4444",
-                boxShadow: liveMetadata.wsStatus === "connected" ? "0 0 8px #22c55e" : "none",
+                backgroundColor: statusColor,
+                boxShadow: dataStatus === "live" ? "0 0 8px #22c55e" : "none",
               }} />
               <span style={{
-                color:
-                  liveMetadata.wsStatus === "connected" ? "#22c55e" :
-                    liveMetadata.wsStatus === "connecting" ? "#eab308" : "#ef4444",
+                color: statusColor,
                 textTransform: "uppercase",
                 letterSpacing: "0.5px",
               }}>
-                {liveMetadata.wsStatus === "connected" ? "CONNECTED" : liveMetadata.wsStatus === "connecting" ? "CONNECTING" : "DISCONNECTED"}
+                {statusLabel}
               </span>
             </div>
 
@@ -239,7 +248,7 @@ function RealTimeSpectrumPanel({
 
             <div><span style={{ color: theme.colors.textSecondary }}>Device:</span> <strong style={{ color: theme.colors.primary }}>#{liveMetadata.deviceId}</strong></div>
             <div><span style={{ color: theme.colors.textSecondary }}>FFT Bins:</span> <strong>{liveMetadata.fftSize.toLocaleString()}</strong></div>
-            <div><span style={{ color: theme.colors.textSecondary }}>FPS:</span> <strong>{liveMetadata.fps}</strong></div>
+            <div><span style={{ color: theme.colors.textSecondary }}>FPS:</span> <strong>{dataStatus === "live" ? liveMetadata.fps : 0}</strong></div>
             <div><span style={{ color: theme.colors.textSecondary }}>Frames:</span> <strong>{liveMetadata.frameCount.toLocaleString()}</strong></div>
             <div><span style={{ color: theme.colors.textSecondary }}>Updated:</span> <strong>{liveMetadata.lastTimestamp ? new Date(liveMetadata.lastTimestamp).toLocaleTimeString() : "—"}</strong></div>
           </div>
@@ -257,6 +266,8 @@ function RealTimeSpectrumPanel({
               marginBottom: theme.spacing.xs
             }}>
               REAL-TIME VIEW
+              {deviceIds.length > 0 && <label style={{marginLeft: 12}}>Device <select aria-label="Spectrum device" value={selectedDeviceId ?? ""} onChange={e => onDeviceChange?.(e.target.value)}>{deviceIds.map(id => <option key={id} value={id}>{id}</option>)}</select></label>}
+              <button type="button" onClick={onFollowDevice} style={{marginLeft: 12}}>Follow device</button>
             </div>
           </div>
 
@@ -264,7 +275,7 @@ function RealTimeSpectrumPanel({
           <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.md, flexWrap: "wrap", justifyContent: "flex-end" }}>
             {/* Center Freq control */}
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ color: theme.colors.textPrimary, fontSize: "13px", fontWeight: 600, fontFamily: theme.typography.fontFamily }}>Center Freq</span>
+              <span style={{ color: theme.colors.textPrimary, fontSize: "13px", fontWeight: 600, fontFamily: theme.typography.fontFamily }}>View Center</span>
               <input
                 type="text"
                 value={centerFreq}

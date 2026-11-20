@@ -118,6 +118,7 @@ from app.routers import (
 )
 from app.routers.websocket_router import router as websocket_router
 from app.routers.signal_stream_router import router as signal_stream_router
+from app.routers.signal_audio_recordings_router import router as signal_audio_recordings_router
 from app.api.routes.signal_analyzer import router as signal_analyzer_api_router, api_router as signal_analyzer_unified_api_router, ws_live_router as signal_analyzer_ws_live_router
 from app.api.routes.signal_analyzer_auth import router as signal_analyzer_auth_router
 from app.routers import receiver_location_router
@@ -297,6 +298,7 @@ app.include_router(geospatial_router.router)
 app.include_router(crfs_router.router)
 app.include_router(websocket_router)
 app.include_router(signal_stream_router)
+app.include_router(signal_audio_recordings_router)
 app.include_router(signal_analyzer_api_router)
 app.include_router(signal_analyzer_unified_api_router)
 app.include_router(signal_analyzer_ws_live_router)

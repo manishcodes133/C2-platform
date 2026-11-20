@@ -7,11 +7,12 @@ services:
   ollama:
     ports: !reset []
   backend:
-    image: c2-backend:remove-alert-simulation-20261016
+    image: c2-backend:radar-screens-20261027
     user: '10001:10001'
     read_only: true
     volumes:
       - auth_configuration:/app/auth-config
+      - signal_audio_recordings:/app/recordings
     tmpfs:
       - /tmp
       - /app/logs:uid=10001,gid=10001
@@ -43,12 +44,12 @@ services:
       SECRET_KEY_FILE: /run/secrets/c2_session_key
       SOFTWARE_AGREEMENT_RECEIPT_KEY_FILE: /run/secrets/c2_agreement_receipt_key
       ACCESS_TOKEN_COOKIE_SECURE: "true"
-      BACKEND_CORS_ORIGINS: '["https://sahil:3443","http://localhost:3000","http://127.0.0.1:3000"]'
+      BACKEND_CORS_ORIGINS: '["https://ashish:3443","https://sahil:3443","http://localhost:3000","http://127.0.0.1:3000"]'
       OLLAMA_BASE_URL: http://ollama:11434
       MEDIAMTX_API_URL: http://mediamtx:9997
       MEDIAMTX_API_SECRET_FILE: /run/secrets/c2_mediamtx_api_key
       MEDIAMTX_WEBRTC_URL: https://ashish:3443
-      BACKEND_CORS_ORIGIN_REGEX: "^https?://[^/]+$"
+      BACKEND_CORS_ORIGIN_REGEX: "(?!)"
       RADAR_SIM_ENABLED: "false"
       LDAP_ENABLED: "false"
       LICENSE_MACHINE_AGENT_URL: http://host.docker.internal:8766/identity
@@ -61,7 +62,7 @@ services:
       - c2_agreement_receipt_key
       - c2_mediamtx_api_key
   frontend:
-    image: c2-frontend:remove-alert-simulation-20261016
+    image: c2-frontend:radar-screens-20261027
     # This image serves built assets through Nginx, not the Vite dev server.
     build: !reset null
     command: ["nginx", "-g", "daemon off;"]
@@ -96,4 +97,5 @@ secrets:
   c2_redis_acl:
     file: C:/ProgramData/C2/secrets/redis.acl
 volumes:
+  signal_audio_recordings:
   auth_configuration:

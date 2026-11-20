@@ -18,6 +18,7 @@ interface AssetTableProps {
   deletingAssetId: string | null;
 
   selectedFenceAssetId: string | null;
+  onSelectFenceAsset: (assetId: string) => void;
 
   // onSelectPidsAsset: (id: string) => void;
 
@@ -60,7 +61,7 @@ interface AssetTableProps {
   onDeleteAsset: (assetId: string, assetName: string) => void;
 
   selectedPidsAssetId?: string | null;
-  onSelectPidsAsset?: (assetId: string) => void;
+  onSelectPidsAsset: (assetId: string) => void;
   onFlyToLocation?: (
     latitude: number,
     longitude: number,
