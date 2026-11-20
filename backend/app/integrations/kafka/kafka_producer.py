@@ -46,6 +46,7 @@
 
 from kafka import KafkaProducer
 import json
+import os
 import time
 
 # producer = KafkaProducer(
@@ -65,8 +66,11 @@ def get_producer():
     if producer is None:
         producer = KafkaProducer(
             # bootstrap_servers="localhost:9092",
-            bootstrap_servers="localhost:29092",
+            # Inside Docker use KAFKA_BOOTSTRAP_SERVERS=kafka:9092; "localhost" is the container itself.
+            bootstrap_servers=os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:29092"),
             value_serializer=lambda v: json.dumps(v).encode("utf-8"),
+            # Fail fast when the broker is unreachable so a packet is never held up for long.
+            max_block_ms=1000,
         )
     return producer
 
@@ -82,7 +86,6 @@ def send_to_kafka(data: dict) -> bool:
         return False
     try:
         producer = get_producer()
-        print("🚀 Sending to Kafka:", data)
         producer.send(TOPIC, value=data)
         return True
     except Exception as e:

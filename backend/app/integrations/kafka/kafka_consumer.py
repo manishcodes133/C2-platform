@@ -818,6 +818,7 @@
 #         print("[RADAR KAFKA] Consumer stopped")
 
 import json
+import os
 import asyncio
 from datetime import datetime
 
@@ -840,7 +841,7 @@ from app.services.alert_service import (
 from app.services.df_resolver import df_resolver
 
 
-KAFKA_BOOTSTRAP = "localhost:29092"
+KAFKA_BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:29092")
 
 # Extra packet fields passed through to the DF table untouched
 _EXTRA_KEYS = ("category", "country", "profile_id", "source", "sequence", "schema_version")

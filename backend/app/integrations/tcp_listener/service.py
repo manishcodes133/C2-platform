@@ -1851,8 +1851,8 @@ class TcpListenerService:
             "raw_df_payload": raw_df_packet or dict(payload),
         }
 
-        logger.info("Sending to Kafka: %s", kafka_message)
-        print("[TCP LISTENER] Sending to Kafka:", kafka_message)
+        # Per-packet output blocks the event loop when stdout is slow (Docker); keep it at debug.
+        logger.debug("Sending to Kafka: %s", kafka_message)
 
         try:
             from app.services.df_tcp_forwarder import df_tcp_forwarder

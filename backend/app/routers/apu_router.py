@@ -602,7 +602,13 @@ async def track_stop(
     _: dict = _write,
 ):
     tracker = get_apu_tracker(apu_id)
-    return await asyncio.to_thread(tracker.stop)
+    if tracker.operating_mode == "AUTO":
+        # Operator stop in AUTO: keep AUTO from re-assigning this APU on the next reading.
+        from app.services.apu.auto_tracking_service import suspend_auto_for_apu
+        for other_id in suspend_auto_for_apu(apu_id):
+            await asyncio.to_thread(get_apu_tracker(other_id).stop, True)
+    # halt=True so the drive really stops, not just the tracking flag.
+    return await asyncio.to_thread(tracker.stop, True)
 
 
 # ---------------------------------------------------------------------

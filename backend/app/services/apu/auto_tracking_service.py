@@ -106,6 +106,9 @@ async def _unavailable_reason(apu_id: str) -> str | None:
     if tracker.operating_mode != "AUTO":
         return "mode is MANUAL (click AUTO after every backend restart)"
 
+    if getattr(tracker, "auto_suspended", False):
+        return "stopped by the operator (switch to MANUAL and back to AUTO to resume)"
+
     if tracker.enabled:
         return "already tracking a target"
 
@@ -456,6 +459,27 @@ async def handle_target_reading(
             target_id,
             apu_id,
         )
+
+
+def suspend_auto_for_apu(apu_id: str) -> list[str]:
+    """Operator pressed Stop in AUTO: pause AUTO for every APU and free all assignments.
+
+    Pausing only the stopped APU would let AUTO hand the same target to another APU on the
+    next reading, so the operator's Stop would appear to do nothing. Returns the ids of the
+    APUs that were tracking automatically and still need their drive halted.
+    """
+    from app.services.apu.tracker_registry import list_apu_trackers
+
+    tracking: list[str] = []
+    trackers = dict(list_apu_trackers())
+    trackers.setdefault(str(apu_id), get_apu_tracker(apu_id))
+    for other_id, tracker in trackers.items():
+        if tracker.operating_mode == "AUTO":
+            tracker.auto_suspended = True
+            if tracker.enabled and str(other_id) != str(apu_id):
+                tracking.append(str(other_id))
+    _assignments.clear()
+    return tracking
 
 
 def get_auto_assignments() -> dict[str, str]:

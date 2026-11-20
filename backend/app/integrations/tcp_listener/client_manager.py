@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 import json
+import os
 from typing import Any
 import uuid
 
@@ -24,6 +25,18 @@ from app.database import AsyncSessionLocal
 from app.integrations.tcp_listener.service import TcpListenerService
 from app.logging_config import logger
 from app.models import Asset, DirectionFinderProfile
+
+
+def _connect_host(host: str) -> str:
+    """Host to actually dial. Inside Docker, 127.0.0.1/localhost is the container itself, so a
+    DF configured on the loopback address is reached through the Docker host instead."""
+    if os.getenv("RUNNING_IN_DOCKER", "").strip().lower() in ("1", "true", "yes") and host.lower() in (
+        "127.0.0.1",
+        "localhost",
+        "::1",
+    ):
+        return os.getenv("DOCKER_HOST_ALIAS", "host.docker.internal")
+    return host
 
 
 class DfTcpClientManager:
@@ -198,15 +211,15 @@ class DfTcpClientManager:
             try:
                 logger.info("[DF TCP CLIENT] Connecting to %s at %s:%s...", name, host, port)
                 reader, writer = await asyncio.wait_for(
-                    asyncio.open_connection(host, port),
+                    asyncio.open_connection(_connect_host(host), port),
                     timeout=5.0,
                 )
             except (ConnectionRefusedError, OSError, asyncio.TimeoutError) as exc:
                 st["last_error"] = str(exc)
                 st["reconnect_count"] += 1
                 logger.warning(
-                    "[DF TCP CLIENT] Could not connect to %s at %s:%s: %s. Retrying in 5s...",
-                    name, host, port, exc,
+                    f"[DF TCP CLIENT] Could not connect to {name} at {_connect_host(host)}:{port}: "
+                    f"{exc!r}. Retrying in 5s..."
                 )
                 await self._listener_helper.set_df_status(network_node_id or name, "INACTIVE", asset_id=asset_id)
                 await asyncio.sleep(5.0)
@@ -268,8 +281,9 @@ class DfTcpClientManager:
 
                     st["packets_received"] += 1
                     st["last_packet_at"] = datetime.now(timezone.utc).isoformat()
-                    logger.info(f"[DF TCP CLIENT] Received #{st['packets_received']} from {name} ({host}:{port}): DOA={payload.get('doa')} Freq={payload.get('freq')}MHz")
-                    print(f"🔥 [DF TCP CLIENT] Packet #{st['packets_received']} from {name}: {payload}")
+                    # Per-packet logging blocks the event loop when stdout is slow (Docker); keep it at debug.
+                    logger.debug("[DF TCP CLIENT] Received #%d from %s (%s:%s): DOA=%s Freq=%sMHz",
+                                 st["packets_received"], name, host, port, payload.get("doa"), payload.get("freq"))
 
                     # Push to DF processing pipeline (coordinate enrichment -> DB -> WebSocket /ws/rf)
                     await self._listener_helper._process_message_line(

@@ -129,6 +129,9 @@ class DFApuTracker:
         self.home_requested = False
 
         self.operating_mode = "MANUAL"
+        # Set when the operator stops an APU in AUTO: AUTO must not pick it up again until the
+        # operator switches mode again (otherwise the next DF reading restarts it).
+        self.auto_suspended = False
 
     
         # Dual-axis (azimuth + elevation) continuous follow.
@@ -243,11 +246,22 @@ class DFApuTracker:
         return self.status()
 
 
-    def stop(self) -> dict[str, Any]:
+    def stop(self, halt: bool = False) -> dict[str, Any]:
+        """Stop following the target. With halt=True also stop the drive where it is."""
         with self._lock:
             self.enabled = False
+            mode = self.mode
 
-        logger.info("[APU TRACK] Stopped apu_id=%s", self.apu_id)
+        if halt:
+            try:
+                if mode == "dual":
+                    get_dual_axis_apu_manager().active.stop_all_motion()
+                else:
+                    get_apu_manager().get_controller_for_apu(self.apu_id).stop()
+            except Exception as exc:  # noqa: BLE001 - the tracking flag is already off
+                logger.warning("[APU TRACK] Could not halt the drive for apu_id=%s: %s", self.apu_id, exc)
+
+        logger.info("[APU TRACK] Stopped apu_id=%s halt=%s", self.apu_id, halt)
         return self.status()
 
     def on_target(self) -> bool:
@@ -686,5 +700,6 @@ class DFApuTracker:
                     )
     
                 self.operating_mode = mode
+                self.auto_suspended = False
     
             return self.status()

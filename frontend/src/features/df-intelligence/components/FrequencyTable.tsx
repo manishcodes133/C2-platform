@@ -111,6 +111,11 @@ export default function FrequencyTable() {
     // Stop Jammer: send ONLY the action flag set to false.
     const nullPayload: Record<string, any> = { action: false };
 
+    // In AUTO the jammer is resent every second and restarted on the next tick. Release it and
+    // remember this target so AUTO does not start it again until the target or mode changes.
+    jammerSuppressedRef.current = engagedRef.current?.targetId ?? selectedTargetId;
+    if (engagedRef.current?.kind === "JAMMER") engagedRef.current = null;
+
     setJammerLoading(true);
     try {
       const res = await sendDfForwarderNow({
@@ -686,6 +691,9 @@ export default function FrequencyTable() {
     hpmName?: string;
   } | null>(null);
   const engagingRef = useRef(false);
+  // Target whose jammer the operator stopped by hand; AUTO leaves it alone until the target
+  // changes or AUTO is switched again.
+  const jammerSuppressedRef = useRef<string | null>(null);
   const autoEffectorRef = useRef<AutoEffector>("TRACK");
   const hpmChoicesRef = useRef<HpmChoice[]>([]);
   const buildPacketRef = useRef(buildJammerPacket);
@@ -792,6 +800,7 @@ export default function FrequencyTable() {
 
     let cancelled = false;
     let resendFailed = false;
+    jammerSuppressedRef.current = null;
 
     const tick = async () => {
       if (engagingRef.current) return;
@@ -850,6 +859,13 @@ export default function FrequencyTable() {
           }
         }
         return;
+      }
+
+      // The operator stopped the jammer for this target: do not restart it. Forget the stop
+      // once the target is lost or a different one is tracked.
+      if (jammerSuppressedRef.current) {
+        if (active?.target_id === jammerSuppressedRef.current) return;
+        jammerSuppressedRef.current = null;
       }
 
       if (engaged || !active || !onTarget || !active.target_id) return;

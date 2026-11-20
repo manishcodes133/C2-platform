@@ -45,3 +45,4 @@ backend/uploads/
 /.env
 
 /.machine-binding/
+docker/backend.extra.env
