@@ -37,7 +37,8 @@ services:
       - "host.docker.internal:host-gateway" # Linux: maps host.docker.internal to the host IP
     env_file:
       - ./docker/.env
-      - ./docker/backend.extra.env
+      - path: ./docker/backend.extra.env
+        required: false # optional per-machine settings; copy docker/backend.extra.env.example to create it
     environment:
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
