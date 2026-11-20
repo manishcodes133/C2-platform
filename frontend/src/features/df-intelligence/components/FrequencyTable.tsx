@@ -791,6 +791,7 @@ export default function FrequencyTable() {
     }
 
     let cancelled = false;
+    let resendFailed = false;
 
     const tick = async () => {
       if (engagingRef.current) return;
@@ -825,6 +826,28 @@ export default function FrequencyTable() {
           );
         } finally {
           engagingRef.current = false;
+        }
+        return;
+      }
+
+      // Jammer already started and the APU is still on the same target: keep sending the
+      // latest DF packet (action: true) every tick until AUTO stops it.
+      if (engaged && engaged.kind === "JAMMER") {
+        const built = buildPacketRef.current(engaged.targetId);
+        if (built) {
+          engagingRef.current = true;
+          try {
+            await sendDfForwarderNow({ system_id: built.systemId, reading: built.packet });
+            resendFailed = false;
+          } catch (error) {
+            // Report once per failure streak, not every second.
+            if (!resendFailed) {
+              showToast("error", "AUTO: JAMMER SEND FAILED", apuErrorMessage(error));
+            }
+            resendFailed = true;
+          } finally {
+            engagingRef.current = false;
+          }
         }
         return;
       }
