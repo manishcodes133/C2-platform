@@ -53,6 +53,7 @@ def _asset_projection():
             Asset.device_code.label("device_code"),
             Asset.apu_connection_type,
             Asset.apu_el_port,
+            Asset.apu_range_factor,
 
             func.ST_Y(Asset.location.cast(Geometry)).label("latitude"),
             func.ST_X(Asset.location.cast(Geometry)).label("longitude"),
@@ -71,8 +72,46 @@ def _asset_projection():
 
 
 
+async def _ensure_apu_unique(data, db: AsyncSession, exclude_id: uuid.UUID | None = None) -> None:
+    """Reject an APU whose name or connection (IP:port / COM port) is already used by another APU."""
+    conditions = []
+    name = (getattr(data, "name", None) or "").strip()
+    if name:
+        conditions.append(func.lower(func.trim(Asset.name)) == name.lower())
+
+    ip = (getattr(data, "ip_address", None) or "").strip()
+    port = getattr(data, "port", None)
+    if ip and port is not None:
+        conditions.append((Asset.ip_address == ip) & (Asset.port == port))
+
+    com = (getattr(data, "device_code", None) or "").strip()
+    if com:
+        conditions.append(func.upper(Asset.device_code) == com.upper())
+
+    if not conditions:
+        return
+
+    query = select(Asset).where(func.upper(Asset.type) == "APU", or_(*conditions))
+    if exclude_id is not None:
+        query = query.where(Asset.id != exclude_id)
+
+    for existing in (await db.execute(query)).scalars().all():
+        if name and (existing.name or "").strip().lower() == name.lower():
+            reason = "the same name"
+        elif com and (existing.device_code or "").strip().upper() == com.upper():
+            reason = f"the same COM port ({com})"
+        else:
+            reason = f"the same connection ({ip}:{port})"
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f'APU "{existing.name}" already exists with {reason}.',
+        )
+
+
 async def create_asset(data, db: AsyncSession):
     norm_type = _normalize_asset_type(data.type)
+    if norm_type == "APU":
+        await _ensure_apu_unique(data, db)
     tcp_port = getattr(data, "tcp_port", None)
     circle_range_km = getattr(data, "circle_range_km", None)
     range_m = getattr(data, "range_m", None)
@@ -115,6 +154,7 @@ async def create_asset(data, db: AsyncSession):
         device_code=getattr(data, "device_code", None),
         apu_connection_type=getattr(data, "apu_connection_type", None),
         apu_el_port=getattr(data, "apu_el_port", None),
+        apu_range_factor=getattr(data, "apu_range_factor", None),
 
         location=WKTElement(f"POINT({data.longitude} {data.latitude})", srid=4326),
         height_m=data.height_m,
@@ -190,6 +230,14 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
 
     old_name = asset.name
     norm_type = _normalize_asset_type(data.type)
+    if norm_type == "APU":
+        # On edit, connection fields missing from the request keep their stored values.
+        class _Merged:
+            name = data.name
+            ip_address = data.ip_address if "ip_address" in data.model_fields_set else asset.ip_address
+            port = data.port if "port" in data.model_fields_set else asset.port
+            device_code = getattr(data, "device_code", None) if "device_code" in data.model_fields_set else asset.device_code
+        await _ensure_apu_unique(_Merged, db, exclude_id=asset_id)
     tcp_port = getattr(data, "tcp_port", None)
     circle_range_km = getattr(data, "circle_range_km", None)
     range_m = getattr(data, "range_m", None)
@@ -245,6 +293,8 @@ async def update_asset(asset_id: uuid.UUID, data, db: AsyncSession):
         asset.apu_connection_type = data.apu_connection_type
     if "apu_el_port" in data.model_fields_set:
         asset.apu_el_port = data.apu_el_port
+    if "apu_range_factor" in data.model_fields_set:
+        asset.apu_range_factor = data.apu_range_factor
 
     asset.location = WKTElement(f"POINT({data.longitude} {data.latitude})", srid=4326)
 

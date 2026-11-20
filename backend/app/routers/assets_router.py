@@ -40,6 +40,14 @@ def _sync_apu_connection(row, action: str) -> None:
 			res = connect_dual_axis_asset(row)
 			if not res.get("ok"):
 				print(f"[DUAL-APU] Auto-connect on asset {action}: {res.get('error') or res}")
+				return
+			# Auto-home the azimuth drive once connected (ACTIVE assets only).
+			if action == "create" and (getattr(row, "status", None) or "ACTIVE").upper() == "ACTIVE":
+				try:
+					from app.services.apu.dual_axis_manager import get_dual_axis_apu_manager
+					get_dual_axis_apu_manager().controller.home_azimuth()
+				except Exception as exc:
+					print(f"[DUAL-APU] Auto-home on asset {action} error: {exc}")
 			return
 
 		apu_mgr = get_apu_manager()
@@ -59,6 +67,12 @@ def _sync_apu_connection(row, action: str) -> None:
 					apu_mgr.connect("hardware", port=target, slave=slave, apu_id=aid)
 			elif dev_code:
 				apu_mgr.connect("hardware", port=dev_code, baudrate=baud, slave=slave, apu_id=aid)
+			# Auto-home a newly added APU once it has connected.
+			if action == "create":
+				try:
+					apu_mgr.home(aid)
+				except Exception as exc:
+					print(f"[APU] Auto-home on asset {action} error: {exc}")
 		else:
 			aid = str(getattr(row, "id", "")) or None
 			apu_mgr.disconnect(aid)
@@ -79,9 +93,14 @@ def _sync_apu_connection_in_background(row, action: str) -> None:
     """
     from types import SimpleNamespace
 
-    snapshot = SimpleNamespace(
-        **{column.key: getattr(row, column.key, None) for column in row.__table__.columns}
-    )
+    # `row` is a SQLAlchemy result Row (no __table__), so copy via its mapping.
+    mapping = getattr(row, "_mapping", None)
+    if mapping is not None:
+        snapshot = SimpleNamespace(**dict(mapping))
+    else:
+        snapshot = SimpleNamespace(
+            **{column.key: getattr(row, column.key, None) for column in row.__table__.columns}
+        )
 
     async def _run() -> None:
         try:
@@ -118,6 +137,7 @@ def _to_asset_read(row):
 		device_code=getattr(row, "device_code", None),
 		apu_connection_type=getattr(row, "apu_connection_type", None),
 		apu_el_port=getattr(row, "apu_el_port", None),
+		apu_range_factor=getattr(row, "apu_range_factor", None),
 		df_radius_m=getattr(row, "df_radius_m", None),
 		tcp_port=getattr(row, "tcp_port", None),
 		circle_range_km=getattr(row, "circle_range_km", None),

@@ -237,6 +237,23 @@ async def _resolve_auto_range(reading: dict[str, Any]) -> float | None:
     return configured_default_range_m()
 
 
+async def _apu_range_factor(apu_id: str) -> float:
+    """The APU's Factor (Admin > Assets): multiplies the DF range. 1.0 when unset."""
+    from app.database import AsyncSessionLocal
+
+    try:
+        async with AsyncSessionLocal() as session:
+            result = await session.execute(
+                text("SELECT apu_range_factor FROM public.assets WHERE id = CAST(:id AS uuid)"),
+                {"id": str(apu_id)},
+            )
+            value = result.scalar()
+        return float(value) if value and float(value) > 0 else 1.0
+    except Exception:
+        logger.exception("[APU AUTO] Could not read range factor for APU %s", apu_id)
+        return 1.0
+
+
 async def handle_new_target(
     reading: dict[str, Any],
     db: AsyncSession,
@@ -325,6 +342,8 @@ async def handle_new_target(
             )
             return None
 
+        range_m *= await _apu_range_factor(apu_id)
+
         # Calculate the bearing from APU towards the target direction.
         apu_doa = calculate_apu_doa(
             df_lat=float(df_lat),
@@ -412,6 +431,8 @@ async def handle_target_reading(
 
         if range_m is None:
             return
+
+        range_m *= await _apu_range_factor(apu_id)
 
         apu_doa = calculate_apu_doa(
             df_lat=float(df_lat),

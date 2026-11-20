@@ -45,6 +45,7 @@ export type AssetRecord = {
   // APU: SINGLE / DUAL axis; elevation drive COM port or ip:port for DUAL
   apu_connection_type?: "SINGLE" | "DUAL" | null;
   apu_el_port?: string | null;
+  apu_range_factor?: number | null;
   connection_status?: string | null;
   health_status?: string | null;
   last_seen_at?: string | null;
@@ -84,6 +85,7 @@ export type AssetUpsertRequest = {
 
   apu_connection_type?: "SINGLE" | "DUAL" | null;
   apu_el_port?: string | null;
+  apu_range_factor?: number | null;
 };
 
 

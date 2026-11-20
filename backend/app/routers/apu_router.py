@@ -517,6 +517,14 @@ async def track_start(body: TrackRequest, _: dict = _write):
     context = await get_target_reading_context(body.target_id, body.system_id)
     range_m, range_source, fallback_range_m, fallback_range_source = await _resolve_range(body, context)
 
+    # The APU's Factor scales ranges taken from the DF/reading; a range the operator typed is used as is.
+    from app.services.apu.auto_tracking_service import _apu_range_factor
+    factor = await _apu_range_factor(str(body.apu_id))
+    if range_source != "operator":
+        range_m *= factor
+    if fallback_range_m is not None and fallback_range_source != "operator":
+        fallback_range_m *= factor
+
     if await is_dual_axis_apu(str(body.apu_id)):
         # Continuous follow: the DF offset is applied only when the DF does not already
         # report true-north bearings.

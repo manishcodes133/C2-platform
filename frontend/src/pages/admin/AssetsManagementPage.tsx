@@ -61,6 +61,7 @@ import HpmAssetFields, {
   type HpmFormValues,
 } from "./AssetsManagement/HpmAssetFields";
 import ApuFovField, { EMPTY_APU_FOV, validateApuFov } from "./AssetsManagement/ApuFovField";
+import ApuFactorField, { DEFAULT_APU_FACTOR, validateApuFactor } from "./AssetsManagement/ApuFactorField";
 import { useAssetsData } from "./AssetsManagement/useAssetsData";
 
 
@@ -196,6 +197,8 @@ export default function AssetsManagementPage() {
   // APU field of view (deg): the width of the wedge drawn on the map — ADD and EDIT forms
   const [apuFovDeg, setApuFovDeg] = useState(EMPTY_APU_FOV);
   const [editingApuFovDeg, setEditingApuFovDeg] = useState(EMPTY_APU_FOV);
+  const [apuRangeFactor, setApuRangeFactor] = useState(DEFAULT_APU_FACTOR);
+  const [editingApuRangeFactor, setEditingApuRangeFactor] = useState(DEFAULT_APU_FACTOR);
 
   // Asset currently being edited
   const [assetBeingEdited, setAssetBeingEdited] =
@@ -1013,6 +1016,7 @@ export default function AssetsManagementPage() {
     setName("");
     setHpmForm(EMPTY_HPM_FORM);
     setApuFovDeg(EMPTY_APU_FOV);
+    setApuRangeFactor(DEFAULT_APU_FACTOR);
     setApuConnectionType("");
     setApuConnectionMode("");
     setApuBaudRate("");
@@ -1583,6 +1587,11 @@ export default function AssetsManagementPage() {
             setFieldErrors({ apuFovDeg: fovError });
             return;
           }
+          const factorError = validateApuFactor(apuRangeFactor);
+          if (factorError) {
+            setFieldErrors({ apuRangeFactor: factorError });
+            return;
+          }
 
           const apuRangeKm = Number(rangeM);
           if (String(rangeM).trim() === "" || !Number.isFinite(apuRangeKm) || apuRangeKm <= 0) {
@@ -1601,6 +1610,7 @@ export default function AssetsManagementPage() {
             range_m: kmInputToMeters(rangeM),
             // Width of the coverage wedge drawn on the map (360 = full circle)
             fov_deg: Number(apuFovDeg),
+            apu_range_factor: Number(apuRangeFactor),
             apu_connection_type: isDualApu ? "DUAL" : "SINGLE",
             ...(mode === "SERIAL"
               ? {
@@ -2048,6 +2058,11 @@ export default function AssetsManagementPage() {
     if ((asset.type ?? "").toUpperCase() === "APU") {
       setEditingApuFovDeg(
         asset.fov_deg != null && Number(asset.fov_deg) > 0 ? String(asset.fov_deg) : EMPTY_APU_FOV
+      );
+      setEditingApuRangeFactor(
+        asset.apu_range_factor != null && Number(asset.apu_range_factor) > 0
+          ? String(asset.apu_range_factor)
+          : DEFAULT_APU_FACTOR
       );
     }
 
@@ -2534,6 +2549,12 @@ export default function AssetsManagementPage() {
         setEditError("Please correct the highlighted fields and try again.");
         return;
       }
+      const factorError = validateApuFactor(editingApuRangeFactor);
+      if (factorError) {
+        setEditFieldErrors({ apuRangeFactor: factorError });
+        setEditError("Please correct the highlighted fields and try again.");
+        return;
+      }
     }
 
     const validationErrors: Record<string, string> = {};
@@ -2971,6 +2992,7 @@ export default function AssetsManagementPage() {
         editingLightSandboxId,
         // APU field of view
         apuFovDeg: editingApuFovDeg,
+        apuRangeFactor: editingApuRangeFactor,
         // APU connection (edit form)
         apuConnectionMode: editingApuConnectionMode,
         apuComPort: editingApuComPort,
@@ -4153,12 +4175,20 @@ export default function AssetsManagementPage() {
 
                                     apuFovField={
                                       isApuAssetType ? (
-                                        <ApuFovField
-                                          value={apuFovDeg}
-                                          onChange={setApuFovDeg}
-                                          error={fieldErrors.apuFovDeg}
-                                          clearError={() => clearFieldError("apuFovDeg")}
-                                        />
+                                        <>
+                                          <ApuFovField
+                                            value={apuFovDeg}
+                                            onChange={setApuFovDeg}
+                                            error={fieldErrors.apuFovDeg}
+                                            clearError={() => clearFieldError("apuFovDeg")}
+                                          />
+                                          <ApuFactorField
+                                            value={apuRangeFactor}
+                                            onChange={setApuRangeFactor}
+                                            error={fieldErrors.apuRangeFactor}
+                                            clearError={() => clearFieldError("apuRangeFactor")}
+                                          />
+                                        </>
                                       ) : undefined
                                     }
                                     hpmFields={
@@ -4593,12 +4623,20 @@ export default function AssetsManagementPage() {
 
                           apuFovField={
                             isApuAssetType ? (
-                              <ApuFovField
-                                value={editingApuFovDeg}
-                                onChange={setEditingApuFovDeg}
-                                error={editFieldErrors.apuFovDeg}
-                                clearError={() => clearEditFieldError("apuFovDeg")}
-                              />
+                              <>
+                                <ApuFovField
+                                  value={editingApuFovDeg}
+                                  onChange={setEditingApuFovDeg}
+                                  error={editFieldErrors.apuFovDeg}
+                                  clearError={() => clearEditFieldError("apuFovDeg")}
+                                />
+                                <ApuFactorField
+                                  value={editingApuRangeFactor}
+                                  onChange={setEditingApuRangeFactor}
+                                  error={editFieldErrors.apuRangeFactor}
+                                  clearError={() => clearEditFieldError("apuRangeFactor")}
+                                />
+                              </>
                             ) : undefined
                           }
                           hpmFields={

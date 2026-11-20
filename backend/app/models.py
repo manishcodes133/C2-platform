@@ -162,6 +162,8 @@ class Asset(Base):
     # APU: "SINGLE" or "DUAL" axis; for DUAL, the elevation drive's COM port or ip:port
     apu_connection_type = Column(String, nullable=True)
     apu_el_port = Column(String, nullable=True)
+    # APU: multiplier applied to the DF range when working out the target position
+    apu_range_factor = Column(Float, nullable=True)
 
     # Radar TCP Ingestion
     tcp_port = Column(Integer, nullable=True, index=True)

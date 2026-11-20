@@ -3,7 +3,6 @@ import { createPortal } from "react-dom";
 import { useDFContext } from "../context/DFContext";
 import { systemColor } from "../utils/triangulation";
 import { useTheme } from "../../../context/ThemeContext";
-import api from "../../../api/axios";
 import { getDfForwarderStatus, sendDfForwarderNow } from "../services/dfForwarderApi";
 import {
   apuApi,
@@ -18,8 +17,7 @@ import { hpmApi, hpmErrorMessage } from "../../../api/hpmApi";
 
 import { Radio, ChevronDown, Filter, Zap } from "lucide-react";
 import toast from "react-hot-toast";
-// import { GameToast } from "../components/";
-import { X, ShieldAlert } from "lucide-react";
+import { ShieldAlert } from "lucide-react";
 import { GameToast } from "../../../components/layout/GameToast";
 
 
@@ -1178,20 +1176,6 @@ export default function FrequencyTable() {
     fontWeight: 500,
   };
 
-  const toolbarButton: React.CSSProperties = {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    padding: "5px 10px",
-    borderRadius: 6,
-    fontSize: 10,
-    fontWeight: 700,
-    whiteSpace: "nowrap",
-    cursor: "pointer",
-    transition: "all 150ms ease",
-  };
-
   const updateFilterPosition = () => {
     const rect = filterButtonRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -1425,7 +1409,7 @@ export default function FrequencyTable() {
             }}
           >
             <Radio size={13} />
-            Simulators
+            Actions
             <ChevronDown size={12} />
           </button>
 

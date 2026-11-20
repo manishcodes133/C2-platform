@@ -568,6 +568,9 @@ export function useAssetsData() {
         : isApuSelected && assetSpecificPayload.apuFovDeg !== undefined && assetSpecificPayload.apuFovDeg !== ""
           ? Number(assetSpecificPayload.apuFovDeg) // APU: width of the coverage wedge on the map
           : undefined,
+      apu_range_factor: isApuSelected && assetSpecificPayload.apuRangeFactor
+        ? Number(assetSpecificPayload.apuRangeFactor) // APU: multiplies the DF range for the target position
+        : undefined,
       tcp_port: isRadarSelected && assetSpecificPayload.editingRadarTcpPort ? Number(assetSpecificPayload.editingRadarTcpPort) : undefined,
       // ============================================================
       // SIGNAL ANALYZER / RADAR — Update Configuration

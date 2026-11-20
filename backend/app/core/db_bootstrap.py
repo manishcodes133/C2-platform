@@ -51,6 +51,7 @@ SCHEMA_PATCH_STATEMENTS = [
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMP WITH TIME ZONE",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS apu_connection_type VARCHAR(10)",
     "ALTER TABLE assets ADD COLUMN IF NOT EXISTS apu_el_port VARCHAR",
+    "ALTER TABLE assets ADD COLUMN IF NOT EXISTS apu_range_factor DOUBLE PRECISION",
 
     # PostgreSQL does NOT support:
     #
