@@ -13,6 +13,7 @@ export const ASSET_TYPE_OPTIONS = [
   { label: "Light",            value: "LIGHT"            },
   { label: "Access Control",   value: "ACCESS_CONTROL"   },
     { label: "APU Configuration", value: "APU"             },
+    { label: "HPM",              value: "HPM"             },
 
 ] as const;
 
@@ -34,6 +35,8 @@ export const ASSET_TYPE_FEATURES: Record<AssetTypeOption, string> = {
   LIGHT: "flood_light",
   ACCESS_CONTROL: "access_control",
   APU: "jammer",
+  // HPM is its own asset type and license feature, separate from the jammer.
+  HPM: "hpm",
 };
 
 export const licensedAssetTypeOptions = (canFeature: (feature: string) => boolean) =>

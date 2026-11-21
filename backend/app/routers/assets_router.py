@@ -40,21 +40,77 @@ def _sync_apu_connection(row, action: str) -> None:
 			res = connect_dual_axis_asset(row)
 			if not res.get("ok"):
 				print(f"[DUAL-APU] Auto-connect on asset {action}: {res.get('error') or res}")
+				return
+			# Auto-home the azimuth drive once connected (ACTIVE assets only).
+			if action == "create" and (getattr(row, "status", None) or "ACTIVE").upper() == "ACTIVE":
+				try:
+					from app.services.apu.dual_axis_manager import get_dual_axis_apu_manager
+					get_dual_axis_apu_manager().controller.home_azimuth()
+				except Exception as exc:
+					print(f"[DUAL-APU] Auto-home on asset {action} error: {exc}")
 			return
 
 		apu_mgr = get_apu_manager()
 		if getattr(row, "status", "ACTIVE") == "ACTIVE":
-			if row.ip_address:
-				port = row.port or 5004
-				apu_mgr.connect("simulator", sim_url=f"{row.ip_address}:{port}")
-			elif row.device_code:
-				baud = int(row.signal_source) if row.signal_source and str(row.signal_source).isdigit() else 9600
-				slave = int(row.operator_id) if row.operator_id else 32
-				apu_mgr.connect("hardware", port=row.device_code, baudrate=baud, slave=slave)
+			aid = str(getattr(row, "id", "")) or None
+			dev_code = str(getattr(row, "device_code", "") or "").strip()
+			ip = str(getattr(row, "ip_address", "") or "").strip()
+			baud = int(row.signal_source) if getattr(row, "signal_source", None) and str(row.signal_source).isdigit() else 9600
+			slave = int(row.operator_id) if getattr(row, "operator_id", None) else 32
+
+			if dev_code.upper() == "TCP" or (ip and not dev_code.upper().startswith("COM")):
+				port = getattr(row, "port", None) or 4001
+				target = f"{ip}:{port}" if ip else None
+				if "sim" in str(getattr(row, "name", "")).lower() or getattr(row, "port", None) == 5004:
+					apu_mgr.connect("simulator", sim_url=target, apu_id=aid)
+				else:
+					apu_mgr.connect("hardware", port=target, slave=slave, apu_id=aid)
+			elif dev_code:
+				apu_mgr.connect("hardware", port=dev_code, baudrate=baud, slave=slave, apu_id=aid)
+			# Auto-home a newly added APU once it has connected.
+			if action == "create":
+				try:
+					apu_mgr.home(aid)
+				except Exception as exc:
+					print(f"[APU] Auto-home on asset {action} error: {exc}")
 		else:
-			apu_mgr.disconnect()
+			aid = str(getattr(row, "id", "")) or None
+			apu_mgr.disconnect(aid)
 	except Exception as exc:
 		print(f"[APU] Auto-connect on asset {action} error: {exc}")
+
+
+_apu_sync_tasks: set = set()
+
+
+def _sync_apu_connection_in_background(row, action: str) -> None:
+    """Connect the APU without holding up the save.
+
+    Opening the drive link (TCP/serial handshake, simulator HTTP checks) can take
+    several seconds, or until a timeout when the device is unreachable. The asset is
+    already saved, so the HTTP response must not wait for it. The row is copied
+    first because the request's database session closes when the response is sent.
+    """
+    from types import SimpleNamespace
+
+    # `row` is a SQLAlchemy result Row (no __table__), so copy via its mapping.
+    mapping = getattr(row, "_mapping", None)
+    if mapping is not None:
+        snapshot = SimpleNamespace(**dict(mapping))
+    else:
+        snapshot = SimpleNamespace(
+            **{column.key: getattr(row, column.key, None) for column in row.__table__.columns}
+        )
+
+    async def _run() -> None:
+        try:
+            await asyncio.to_thread(_sync_apu_connection, snapshot, action)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[APU] Background connect on asset {action} error: {exc}")
+
+    task = asyncio.create_task(_run())
+    _apu_sync_tasks.add(task)
+    task.add_done_callback(_apu_sync_tasks.discard)
 
 
 def _to_asset_read(row):
@@ -81,6 +137,7 @@ def _to_asset_read(row):
 		device_code=getattr(row, "device_code", None),
 		apu_connection_type=getattr(row, "apu_connection_type", None),
 		apu_el_port=getattr(row, "apu_el_port", None),
+		apu_range_factor=getattr(row, "apu_range_factor", None),
 		df_radius_m=getattr(row, "df_radius_m", None),
 		tcp_port=getattr(row, "tcp_port", None),
 		circle_range_km=getattr(row, "circle_range_km", None),
@@ -136,7 +193,7 @@ async def create(
     if row.type == "PIDS_NODE" and pids_runtime._manager:
         await pids_runtime._manager.start_runtime(row)
     if _is_apu(row):
-        await asyncio.to_thread(_sync_apu_connection, row, "create")
+        _sync_apu_connection_in_background(row, "create")
 
     if (row.type or "").upper() == "RADAR":
         from app.radar.radar_tcp_manager import radar_tcp_manager
@@ -163,7 +220,7 @@ async def update(
             # Asset was set to INACTIVE — tear down any existing TCP connection
             await pids_runtime._manager.stop_runtime(row.id)
     if _is_apu(row):
-        await asyncio.to_thread(_sync_apu_connection, row, "update")
+        _sync_apu_connection_in_background(row, "update")
 
     if (row.type or "").upper() == "RADAR":
         from app.radar.radar_tcp_manager import radar_tcp_manager

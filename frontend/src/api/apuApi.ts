@@ -64,9 +64,14 @@ export type ApuState = "IDLE" | "HOMING" | "MOVING" | "JOGGING";
 export type ApuMode = "hardware" | "simulator";
 
 export type ApuStatus = {
-  apu_id?: string;
+  /** Which APU asset this status belongs to (sent on the status WebSocket). */
+  apu_id?: string | null;
+  /** Dual-axis APUs also report their elevation (deg); `mode` is then "dual". */
+  elevation?: number | null;
   mode: ApuMode;
-  sim_url: string;
+  status?: "CONNECTED" | "DISCONNECTED" | "CONNECTING" | "ERROR" | string;
+  connection_type?: "serial" | "tcp" | "network" | string;
+  sim_url?: string;
   name?: string | null;
   connected: boolean;
   comm_ok: boolean;
@@ -98,6 +103,8 @@ export type ApuStatus = {
   sensors: {
     home: boolean | null;
     limit: boolean | null;
+    x1?: { active: boolean; label: string; trip_ep: number | null; trip_angle: number | null };
+    x2?: { active: boolean; label: string; trip_ep: number | null; trip_angle: number | null };
   };
   brake_engaged: boolean | null;
   servo_enabled: boolean;
@@ -111,6 +118,8 @@ export type ApuStatus = {
     outcome: string;
     time: number;
   } | null;
+  limit_trigger?: any;
+  last_home_cross?: any;
   compass: {
     connected: boolean;
     live?: boolean;
@@ -118,6 +127,8 @@ export type ApuStatus = {
     heading?: number | null;
   };
   messages: ApuMessage[];
+  last_connected?: string | null;
+  last_error?: string | null;
 };
 
 export type ApuPort = {
@@ -128,6 +139,10 @@ export type ApuPort = {
 export type ApuTrackStatus = {
   apu_id?: string;
   enabled: boolean;
+  /** AUTO: the backend assigns targets itself. Lives in backend memory, so a restart resets it to MANUAL. */
+  operating_mode?: "AUTO" | "MANUAL";
+  /** How the current session was started: AUTO (backend-assigned) or MANUAL (operator). */
+  tracking_mode?: "AUTO" | "MANUAL";
   target_id: string | null;
   system_id: string | null;
   last_doa: number | null;
@@ -135,6 +150,18 @@ export type ApuTrackStatus = {
   last_command_at: number | null;
   last_error: string | null;
   moves: number;
+  // Dual-axis (azimuth + elevation) tracking
+  mode?: "single" | "dual";
+  /** Elevation (deg) the dual-axis APU holds while tracking (default 30). */
+  el_target?: number | null;
+  /** Distance used to aim the APU (m), and where it came from. */
+  range_m?: number | null;
+  /** reading = in the DF packet; operator = typed in; circle_range = the DF asset's Circle Range. */
+  range_source?: "reading" | "operator" | "circle_range" | "configured" | null;
+  /** True while the APU is tracking, fresh and pointing at the bearing (HPM interlock). */
+  on_target?: boolean | null;
+  baseline_m?: number | null;
+  reading_age_s?: number | null;
 };
 
 type CommandResponse = {
@@ -149,9 +176,14 @@ type CommandResponse = {
 
 const post = async (
   path: string,
-  body: Record<string, unknown> = {}
+  body: Record<string, unknown> = {},
+  apuId?: string
 ) => {
-  return (await api.post<CommandResponse>(`/apu${path}`, body)).data;
+  return (
+    await api.post<CommandResponse>(`/apu${path}`, body, {
+      params: apuId ? { apu_id: apuId } : undefined,
+    })
+  ).data;
 };
 
 /* =========================================================
@@ -231,17 +263,10 @@ export const apuAssetApi = {
    ========================================================= */
 
 export const apuApi = {
-  // status: async (apuId: string) =>
-  // (
-  //   await api.get<ApuStatus>("/apu/status2", {
-  //     params: { apu_id: apuId },
-  //   })
-  // ).data,
-
-    status: async (apuId?: string) =>
+  status: async (apuId?: string) =>
     (
       await api.get<ApuStatus>(apuId ? "/apu/status2" : "/apu/status", {
-        params: { apu_id: apuId },
+        params: apuId ? { apu_id: apuId } : undefined,
       })
     ).data,
 
@@ -253,7 +278,7 @@ export const apuApi = {
     onError?: (error: string) => void
   ): (() => void) => {
     const wsBase =
-      "ws://localhost:8000";
+      window.location.protocol === "https:" ? `wss://${window.location.host}` : `ws://${window.location.hostname}:8000`;
 
     const socket = new WebSocket(
       `${wsBase}/apu/ws/${encodeURIComponent(apuId)}`
@@ -296,44 +321,65 @@ export const apuApi = {
 
   connect: (
     port: string,
-    baudrate: number,
-    slave?: number
+    baudrate?: number,
+    slave?: number,
+    apuId?: string
   ) =>
     post("/connect", {
       mode: "hardware",
       port,
-      baudrate,
-      slave,
+      baudrate: baudrate ?? 9600,
+      slave: slave ?? 32,
+      apu_id: apuId,
     }),
 
- connectSimulator: (simUrl: string, apuId: string) =>
-  post("/connect", {
-    mode: "simulator",
-    apu_id: apuId,
-    sim_url: simUrl,
-  }),
+  connectHardware: (params: {
+    port?: string | number;
+    host?: string;
+    baudrate?: number;
+    slave?: number;
+    apu_id?: string;
+  }) =>
+    post("/connect", {
+      mode: "hardware",
+      ...params,
+    }),
 
-  disconnect: () => post("/disconnect"),
+  connectSimulator: (simUrl: string, apuId?: string) =>
+    post("/connect", {
+      mode: "simulator",
+      apu_id: apuId,
+      sim_url: simUrl,
+    }),
 
-  home: (rpm?: number) => post("/home", { rpm }),
+  disconnect: (apuId?: string) =>
+    api.post<CommandResponse>("/apu/disconnect", null, {
+      params: apuId ? { apu_id: apuId } : undefined,
+    }).then((res) => res.data),
 
-  goto: (angle: number, dps?: number) =>
-    post("/goto", { angle, dps }),
+  // Optional trailing apuId targets that APU's controller (query param).
+  home: (rpm?: number, apuId?: string) =>
+    post("/home", { rpm }, apuId),
 
-  moveBy: (delta: number, dps?: number) =>
-    post("/move-by", { delta, dps }),
+  goto: (angle: number, dps?: number, apuId?: string) =>
+    post("/goto", { angle, dps }, apuId),
 
-  jog: (direction: "+" | "-", dps?: number) =>
-    post("/jog", { direction, dps }),
+  moveBy: (delta: number, dps?: number, apuId?: string) =>
+    post("/move-by", { delta, dps }, apuId),
 
-  stop: () => post("/stop"),
+  jog: (direction: "+" | "-", dps?: number, apuId?: string) =>
+    post("/jog", { direction, dps }, apuId),
 
-  brake: (engage: boolean) =>
+  stop: (apuId?: string) => post("/stop", {}, apuId),
+
+  brake: (engage: boolean, apuId?: string) =>
     post(
-      engage ? "/brake/engage" : "/brake/release"
+      engage ? "/brake/engage" : "/brake/release",
+      {},
+      apuId
     ),
 
-  resetAlarm: () => post("/reset-alarm"),
+  resetAlarm: (apuId?: string) => post("/reset-alarm", {}, apuId),
 
   compassConnect: (port: string) =>
     post("/compass/connect", { port }),
@@ -351,7 +397,9 @@ export const apuApi = {
     apuId: string,
     targetId: string,
     systemId?: string,
-    doa?: number
+    doa?: number,
+    /** Dual-axis only: elevation to hold while tracking (backend default 30). */
+    elevation?: number
   ) =>
     (
       await api.post<ApuTrackStatus>("/apu/track", {
@@ -359,8 +407,25 @@ export const apuApi = {
         target_id: targetId,
         system_id: systemId,
         doa,
+        el: elevation,
       })
     ).data,
+
+  /** Change the elevation a dual-axis APU holds while tracking; applied at once. */
+  trackElevation: async (apuId: string, elevation: number) =>
+    (await api.post<ApuTrackStatus>("/apu/track/elevation", { apu_id: apuId, el: elevation })).data,
+
+  setTrackingMode: async (
+    apuId: string,
+    mode: "AUTO" | "MANUAL"
+  ) => {
+    const response = await api.post("/apu/tracking-mode", {
+      apu_id: apuId,
+      mode,
+    });
+
+    return response.data;
+  },
 
   // trackStop: async () =>
   //   (await api.post<ApuTrackStatus>("/apu/track/stop")).data,
@@ -423,11 +488,11 @@ export const apuApi = {
 
 
 export const apuApi2 = {
-  // Get status for a specific APU
-  status: async (apuId: string) =>
+  // Get status for a specific APU or default controller
+  status: async (apuId?: string) =>
     (
-      await api.get<ApuStatus>("/apu/status", {
-        params: { apu_id: apuId },
+      await api.get<ApuStatus>(apuId ? "/apu/status2" : "/apu/status", {
+        params: apuId ? { apu_id: apuId } : undefined,
       })
     ).data,
 
@@ -455,8 +520,10 @@ export const apuApi2 = {
       sim_url: simUrl,
     }),
 
-  disconnect: (apuId: string) =>
-    post("/disconnect", { apu_id: apuId }),
+  disconnect: (apuId?: string) =>
+    api.post<CommandResponse>("/apu/disconnect", null, {
+      params: apuId ? { apu_id: apuId } : undefined,
+    }).then((res) => res.data),
 
   home: (apuId: string, rpm?: number) =>
     post("/home", { apu_id: apuId, rpm }),
@@ -566,6 +633,8 @@ export type ApuAssetOption = {
   name: string;
   type: string;
   status?: string | null;
+  /** SINGLE (azimuth only) or DUAL (azimuth + elevation). */
+  apu_connection_type?: "SINGLE" | "DUAL" | null;
 };
 
 export const listApuAssets = async (): Promise<ApuAssetOption[]> => {

@@ -9,7 +9,10 @@ import type { AssetRecord } from "../../../api/assets";
 export default function AssetAppearanceCells({ asset }: { asset: AssetRecord }) {
   const icon = asset.icon ?? null;
   const color = asset.color ?? null;
-  const typeSvg = getRawIconSvg(asset.type ?? "");
+  // A custom icon picked in the form is a registry key; fall back to the type's default.
+  const typeSvg =
+    (icon && !icon.startsWith("data:") && getRawIconSvg(icon)) ||
+    getRawIconSvg(asset.type ?? "");
 
   const isImage =
     !!icon &&

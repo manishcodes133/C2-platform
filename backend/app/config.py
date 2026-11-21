@@ -180,6 +180,10 @@ class Settings(BaseSettings):
 
     TCP_LISTENER_ENABLED: bool = True
 
+    # Shared secret some DF sources (e.g. the Intelli RF simulator, RF_TCP_TOKEN) require:
+    # the client must send it followed by LF right after connecting. Empty = send nothing.
+    DF_TCP_TOKEN: str = ""
+
     # DF stream server: clients connecting here receive DF data as JSON lines
     DF_STREAM_ENABLED: bool = True
     DF_STREAM_HOST: str = "0.0.0.0"

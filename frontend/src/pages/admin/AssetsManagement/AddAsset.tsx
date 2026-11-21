@@ -214,6 +214,10 @@ interface AddAssetProps {
   setLightSandboxId: (v: string) => void;
   sandBoxOptions: { id: string; name: string }[];
   // Submission handler
+  /** HPM-specific fields (rendered by HpmAssetFields in the page). */
+  hpmFields?: React.ReactNode;
+  /** APU field-of-view input (ApuFovField, rendered by the page). */
+  apuFovField?: React.ReactNode;
   onCreate: () => void;
 
 
@@ -407,6 +411,8 @@ setApuComPort,
   setApuElPort,
   apuStatus,
   setApuStatus,
+  hpmFields,
+  apuFovField,
 
 
 
@@ -428,6 +434,7 @@ setApuComPort,
 const isApuSelected =
   String(assetType ?? "").trim().toUpperCase() === "APU";
   const isDualApu = apuConnectionType === "DUAL";
+  const isHpmSelected = assetType === "HPM";
 
   const inputWithErrorStyle = (field: string): React.CSSProperties => {
     if (fieldErrors[field]) {
@@ -522,35 +529,40 @@ const isApuSelected =
               <AssetColorPicker value={color} onChange={setColor} />
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                type="number"
-                label="Latitude*"
-                value={latitude}
-                onChange={(e: any) => {
-                  setLatitude(e.target.value);
-                  clearFieldError("latitude");
-                }}
-                style={inputWithErrorStyle("latitude")}
-              />
-              <FieldError field="latitude" />
-            </div>
+            {/* An HPM has no location of its own: it sits on the APU chosen below. */}
+            {!isHpmSelected && (
+              <>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <FloatingInput
+                    type="number"
+                    label="Latitude*"
+                    value={latitude}
+                    onChange={(e: any) => {
+                      setLatitude(e.target.value);
+                      clearFieldError("latitude");
+                    }}
+                    style={inputWithErrorStyle("latitude")}
+                  />
+                  <FieldError field="latitude" />
+                </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <FloatingInput
-                type="number"
-                label="Longitude*"
-                value={longitude}
-                onChange={(e: any) => {
-                  setLongitude(e.target.value);
-                  clearFieldError("longitude");
-                }}
-                style={inputWithErrorStyle("longitude")}
-              />
-              <FieldError field="longitude" />
-            </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <FloatingInput
+                    type="number"
+                    label="Longitude*"
+                    value={longitude}
+                    onChange={(e: any) => {
+                      setLongitude(e.target.value);
+                      clearFieldError("longitude");
+                    }}
+                    style={inputWithErrorStyle("longitude")}
+                  />
+                  <FieldError field="longitude" />
+                </div>
+              </>
+            )}
 
-        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && !isApuSelected && (
+        {!isSignalAnalyzerSelected && !isPidsSelected && !isElectricFenceSelected && !isVehicleSelected && !isSandBoxSelected && !isLightSelected && !isHpmSelected && (
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <FloatingInput
               type="number"
@@ -1040,6 +1052,12 @@ const isApuSelected =
 
 
 
+{/* HPM — Add Asset Configuration (its own asset type, separate from the jammer) */}
+{isHpmSelected && hpmFields}
+
+{/* APU field of view: the wedge drawn on the map */}
+{isApuSelected && apuFovField}
+
 {isApuSelected && (
   <>
     {/* Connection Type — Single / Dual Access */}
@@ -1100,10 +1118,9 @@ const isApuSelected =
             setApuPort("");
             setApuElPort("");
           } else if (mode === "TCP") {
+            // Baud rate and slave id stay available for network APUs.
             setApuComPort("");
             setApuElComPort("");
-            setApuBaudRate("");
-            setApuComAddress("");
           } else {
             setApuComPort("");
             setApuElComPort("");
@@ -1281,6 +1298,59 @@ const isApuSelected =
               }}
             />
             <FieldError field="apuElPort" />
+          </div>
+        )}
+
+        {/* Baud Rate — for serial-to-Ethernet converters (optional) */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            minWidth: 0,
+          }}
+        >
+          <label
+            style={{
+              fontSize: 12,
+              color: theme.colors.textSecondary,
+            }}
+          >
+            Baud Rate
+          </label>
+
+          <select
+            value={apuBaudRate}
+            onChange={(e) => setApuBaudRate(e.target.value)}
+            style={selectStyle}
+          >
+            <option value="">Select Baud Rate (Optional)</option>
+            {["1200","2400","4800","9600","19200","38400","57600","115200"].map((rate) => (
+              <option key={rate} value={rate}>
+                {rate}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* COM Address / Slave ID (single axis only) */}
+        {!isDualApu && (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+              minWidth: 0,
+            }}
+          >
+            <FloatingInput
+              type="number"
+              label="COM Address / Slave ID (APU default: 32)"
+              value={apuComAddress}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                setApuComAddress(e.target.value)
+              }
+            />
           </div>
         )}
       </>

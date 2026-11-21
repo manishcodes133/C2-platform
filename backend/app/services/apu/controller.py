@@ -29,7 +29,7 @@ import serial.tools.list_ports
 
 from .config import APUConfig
 from .lec315 import CompassReader
-from .modbus_rtu import ModbusRTUClient
+from .modbus_rtu import ModbusRTUClient, parse_network_port
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +146,8 @@ class APUController:
         self.last_result: dict | None = None
         self.limit_trigger: dict | None = None
         self.last_home_cross: dict | None = None
+        self.x1_trip_ep: int | None = None   # encoder count when X1 last turned ON
+        self.x2_trip_ep: int | None = None   # encoder count when X2 last turned ON
         self._log: deque[dict] = deque(maxlen=50)
         self._log_seq = 0
 
@@ -248,7 +250,7 @@ class APUController:
     def _snapshot(self) -> tuple[int, int, int, int] | None:
         if self._use_block_read:
             regs = self._read(0, 12)
-            if regs is not None:
+            if regs is not None and len(regs) >= 12:
                 self._block_failures = 0
                 return (self._to_u32(regs[0], regs[1]), self._to_u32(regs[2], regs[3]),
                         regs[5], self._to_i32(regs[10], regs[11]))
@@ -256,14 +258,14 @@ class APUController:
         status = self._read(R_STATUS, 2)
         inputs = self._read(R_IS, 1)
         ep = self._read(R_EP, 2)
-        if alarm is None or status is None or inputs is None or ep is None:
+        if not alarm or len(alarm) < 2 or not status or len(status) < 2 or not inputs or not ep or len(ep) < 2:
             return None
         if self._use_block_read:
             self._block_failures += 1
             if self._block_failures >= 3:
                 self._use_block_read = False
                 self._notify("Drive does not support the 12-register block read - using separate reads", "warning")
-        return self._to_u32(*alarm), self._to_u32(*status), inputs[0], self._to_i32(*ep)
+        return self._to_u32(alarm[0], alarm[1]), self._to_u32(status[0], status[1]), inputs[0], self._to_i32(ep[0], ep[1])
 
     def _apply_snapshot(self, alarm: int, status: int, is_word: int, ep: int) -> None:
         now = time.monotonic()
@@ -288,9 +290,9 @@ class APUController:
         self._handle_inputs(is_word, ep, prev_ep)
 
     def _handle_inputs(self, word: int, ep: int, prev_ep: int | None) -> None:
-        active = self.cfg.SENSOR_ACTIVE_BIT_VALUE
-        x1 = (word & 1) == active
-        x2 = ((word >> 1) & 1) == active
+        # Each sensor can be wired active-low (NPN, value 0) or active-high (PNP, value 1)
+        x1 = (word & 1) == self.cfg.X1_ACTIVE_BIT_VALUE
+        x2 = ((word >> 1) & 1) == self.cfg.X2_ACTIVE_BIT_VALUE
         prev_x1, prev_x2 = self.x1, self.x2
         self.x1, self.x2 = x1, x2
         if prev_x1 is None:
@@ -300,13 +302,17 @@ class APUController:
         if x1 != prev_x1:
             self._events.put(SensorEvent("X1", x1, ep, t))
             moving_plus = prev_ep is not None and self.dir_sign * (ep - prev_ep) > 0
-            if x1 and self.homed and self.state != "HOMING" and moving_plus:
-                self._drift_check(ep, t)
+            if x1:
+                self.x1_trip_ep = ep   # latch every X1 ON edge (home-end sensor)
+                if self.homed and self.state != "HOMING" and moving_plus:
+                    self._drift_check(ep, t)
 
         if x2 != prev_x2:
             self._events.put(SensorEvent("X2", x2, ep, t))
-            if x2 and self.cfg.LIMIT_STOPS_MOTION and self.state in ("MOVING", "JOGGING"):
-                self._limit_trip(ep)
+            if x2:
+                self.x2_trip_ep = ep   # latch every X2 ON edge (negative-limit sensor)
+                if self.cfg.LIMIT_STOPS_MOTION and self.state in ("MOVING", "JOGGING"):
+                    self._limit_trip(ep)
 
     def _drift_check(self, ep: int, t: float) -> None:
         """Section 5.6: X1 crossed toward + must appear at about the home angle."""
@@ -320,11 +326,17 @@ class APUController:
                          "warning")
 
     def _limit_trip(self, ep: int) -> None:
-        """Section 7.3: X2 ON during motion stops the motor at once."""
+        """X2 ON during motion: stop the motor immediately (negative-limit hard stop)."""
         self._stop_flag.set()
         self._op(OP_STOP)
         angle = self.angle_of(ep) if self.zero_counts is not None else None
-        self.limit_trigger = {"angle": angle, "time": time.time(), "activity": self.state}
+        self.limit_trigger = {
+            "sensor": "X2",
+            "angle": angle,
+            "ep": ep,
+            "time": time.time(),
+            "activity": self.state,
+        }
         where = f"{angle:+.2f}°" if angle is not None else "unknown angle"
         self._notify(f"Limit sensor X2 ON at {where} - motor STOPPED", "warning")
 
@@ -469,10 +481,13 @@ class APUController:
         return None
 
     # ── Connection ───────────────────────────────────────────────────────────
-    def connect(self, port: str | None = None, baudrate: int | None = None, slave: int | None = None) -> dict:
+    def connect(self, port: str | None = None, baudrate: int | None = None, slave: int | None = None, host: str | None = None) -> dict:
         if self._busy:
             raise APURefusal("busy", "Busy - press STOP first")
-        port = (port or self.port).strip()
+        if host and host.strip():
+            h = host.strip()
+            port = f"{h}:{port}" if port and not parse_network_port(str(port)) else (port or h)
+        port = str(port or self.port).strip()
         baudrate = int(baudrate or self.baudrate)
         slave = int(slave or self.slave)
         if self.compass and self.compass.port.upper() == port.upper():
@@ -482,19 +497,20 @@ class APUController:
         client = ModbusRTUClient(port, baudrate, slave)
         try:
             client.open()
-        except (serial.SerialException, OSError) as exc:
+        except (serial.SerialException, OSError, TimeoutError, Exception) as exc:
             raise APURefusal("port_error", f"Cannot open {port}: {exc}") from exc
         regs = client.read_holding(R_EG, 2)
-        if regs is None:
+        if not regs or len(regs) < 2:
             client.close()
             raise APURefusal("no_answer", f"{port} opened but the drive did not answer - "
                                           f"check baud rate ({baudrate}) and slave ID ({slave})")
-        eg = self._to_i32(*regs)
+        eg = self._to_i32(regs[0], regs[1])
         self.eg = eg if 200 <= eg <= 131072 else self.cfg.DEFAULT_EG
 
         self.port, self.baudrate, self.slave = port, baudrate, slave
         self.homed, self.home_source, self.zero_counts = False, None, None
         self.x1 = self.x2 = None
+        self.x1_trip_ep = self.x2_trip_ep = None
         self.raw_counts = None
         self._smoothing_off = False
         self._use_block_read, self._block_failures = True, 0
@@ -503,7 +519,8 @@ class APUController:
         self.comm_ok = True
         self._fresh_status(1.0)
         self._engage_brake()
-        self._notify(f"Connected to drive on {port} @ {baudrate} (slave {slave}, EG {self.eg})")
+        conn_kind = "TCP" if parse_network_port(port) else "serial"
+        self._notify(f"Connected to drive on {port} ({conn_kind}, baud {baudrate}, slave {slave}, EG {self.eg})")
         return self.get_status()
 
     def disconnect(self) -> None:
@@ -558,7 +575,12 @@ class APUController:
             self._drain_events()
             if self.x1:
                 self._latch_home(self.raw_counts)
-                self._notify("Homing done - already at home")
+                self._notify("Homing done - already at home sensor X1")
+                return
+            # X2 already ON at the start means the APU is sitting at the negative limit
+            if self.x2:
+                self._notify("HOMING FAILED: limit sensor X2 is already ON at start - "
+                             "check INVERT_DIRECTION or sensor wiring", "error")
                 return
             err = self._ensure_enabled()
             if err:
@@ -574,8 +596,10 @@ class APUController:
             if ev is not None and ev.input == "X1":
                 self._latch_home(ev.ep)
                 past = self.angle_of(self.raw_counts) - self.cfg.HOME_ANGLE_DEG
-                self._notify(f"Homing done - home {self.cfg.HOME_ANGLE_DEG:+.1f}°, stopped {past:.2f}° past the edge")
-            elif ev is not None:
+                self._notify(f"Homing done - home {self.cfg.HOME_ANGLE_DEG:+.1f}°, "
+                             f"stopped {past:.2f}° past the X1 edge")
+            elif ev is not None and ev.input == "X2":
+                # X2 (negative-limit) tripped while searching toward +: wiring / direction error
                 self._notify("HOMING FAILED: limit sensor X2 reached before home sensor X1 - "
                              "check INVERT_DIRECTION or sensor wiring", "error")
             else:
@@ -810,9 +834,12 @@ class APUController:
         motor_rot = None
         if self.raw_counts is not None and self.zero_counts is not None:
             motor_rot = (self.raw_counts - self.zero_counts) / self.eg
+        conn_type = "tcp" if parse_network_port(self.port) else "serial"
         return {
             "mode": "hardware",
+            "status": "CONNECTED" if self.connected else "DISCONNECTED",
             "connected": self.connected,
+            "connection_type": conn_type,
             "comm_ok": self.comm_ok,
             "port": self.port,
             "baudrate": self.baudrate,
@@ -839,7 +866,27 @@ class APUController:
                 "max_dps": self.max_dps,
                 "rpm_per_dps": self.cfg.GEAR_RATIO / 6.0,
             },
-            "sensors": {"home": self.x1, "limit": self.x2},
+            "sensors": {
+                "x1": {
+                    "active": self.x1,
+                    "label": "home/positive-limit",
+                    "trip_ep": self.x1_trip_ep,
+                    "trip_angle": (round(self.angle_of(self.x1_trip_ep), 3)
+                                   if self.x1_trip_ep is not None and self.zero_counts is not None
+                                   else None),
+                },
+                "x2": {
+                    "active": self.x2,
+                    "label": "negative-limit",
+                    "trip_ep": self.x2_trip_ep,
+                    "trip_angle": (round(self.angle_of(self.x2_trip_ep), 3)
+                                   if self.x2_trip_ep is not None and self.zero_counts is not None
+                                   else None),
+                },
+                # Legacy flat fields kept for backward-compat
+                "home": self.x1,
+                "limit": self.x2,
+            },
             "brake_engaged": self.brake_engaged,
             "servo_enabled": bool(st & ST_ENABLED) if self.connected else False,
             "moving": bool(st & ST_MOVING) if self.connected else False,

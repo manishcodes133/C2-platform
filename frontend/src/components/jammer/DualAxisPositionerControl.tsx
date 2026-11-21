@@ -29,6 +29,8 @@ import {
 import Apu3DViewer from "./Apu3DViewer";
 import { APU_HUD_CSS, buildApuHudVars } from "./apuHudStyles";
 import { useJammerTheme } from "../../context/JammerThemeContext";
+import { useLicense } from "../../context/LicenseContext";
+import HpmControl from "../hpm/HpmControl";
 import {
   dualApuApi,
   dualApuErrorMessage,
@@ -198,6 +200,7 @@ export default function DualAxisPositionerControl({
   onCommand,
 }: DualAxisPositionerControlProps) {
   const { t } = useJammerTheme();
+  const { canFeature } = useLicense();
   const isDark = t.mode === "dark";
 
   const [status, setStatus] = useState<DualApuStatus | null>(null);
@@ -218,6 +221,8 @@ export default function DualAxisPositionerControl({
   // Dual-axis APU asset configured in Admin > Assets
   const [dualAsset, setDualAsset] = useState<AssetRecord | null>(null);
   const [assetLoaded, setAssetLoaded] = useState(false);
+  // HPMs mounted on this APU (an HPM asset keeps its APU's id in signal_source)
+  const [hpmAssets, setHpmAssets] = useState<AssetRecord[]>([]);
 
   // Motion inputs
   const [azTarget, setAzTarget] = useState("0");
@@ -327,6 +332,10 @@ export default function DualAxisPositionerControl({
       const asset = candidates.find((a) => (a.status || "ACTIVE").toUpperCase() === "ACTIVE") ?? candidates[0] ?? null;
       setDualAsset(asset);
       setAssetLoaded(true);
+      const allAssets = assetsRes.status === "fulfilled" ? assetsRes.value.data : [];
+      setHpmAssets(
+        asset ? allAssets.filter((a) => (a.type || "").toUpperCase() === "HPM" && a.signal_source === asset.id) : []
+      );
 
       const fromAsset = asset ? assetPorts(asset) : { az: "", el: "" };
       if (portsRes.status === "fulfilled") {
@@ -1407,6 +1416,10 @@ export default function DualAxisPositionerControl({
             <Octagon size={12} /> STOP ALL
           </button>
         </div>
+
+        {/* HPM(s) mounted on this APU: its own module and license feature, not part of the jammer */}
+        {canFeature("hpm") &&
+          hpmAssets.map((hpm) => <HpmControl key={hpm.id} asset={hpm} onCommand={onCommand} />)}
 
         {/* TABLE MODE */}
         <div className="apu-panel apu-control-panel">

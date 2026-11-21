@@ -14,6 +14,8 @@ export interface DFTcpForwarderStatusResponse {
   targets: Record<string, DFTcpTargetStatus>;
   default_host: string;
   default_port: number;
+  /** TCP clients (the jammer) currently connected to the backend forwarder. */
+  connected_clients_count?: number;
 }
 
 export interface DFTcpForwarderToggleRequest {

@@ -3,8 +3,7 @@ import { createPortal } from "react-dom";
 import { useDFContext } from "../context/DFContext";
 import { systemColor } from "../utils/triangulation";
 import { useTheme } from "../../../context/ThemeContext";
-import api from "../../../api/axios";
-import { sendDfForwarderNow } from "../services/dfForwarderApi";
+import { getDfForwarderStatus, sendDfForwarderNow } from "../services/dfForwarderApi";
 import {
   apuApi,
   apuErrorMessage,
@@ -13,10 +12,12 @@ import {
   type ApuTrackStatus,
 } from "../../../api/apuApi";
 
+import { getAssets, type AssetRecord } from "../../../api/assets";
+import { hpmApi, hpmErrorMessage } from "../../../api/hpmApi";
+
 import { Radio, ChevronDown, Filter, Zap } from "lucide-react";
 import toast from "react-hot-toast";
-// import { GameToast } from "../components/";
-import { X, ShieldAlert } from "lucide-react";
+import { ShieldAlert } from "lucide-react";
 import { GameToast } from "../../../components/layout/GameToast";
 
 
@@ -60,6 +61,7 @@ export default function FrequencyTable() {
   );
 
   const [showFilter, setShowFilter] = useState(false);
+  const [simulatorMenuOpen, setSimulatorMenuOpen] = useState(false);
   const [jammerLoading, setJammerLoading] = useState(false);
   // Tracks whether the jammer has been started (controls Start/Stop toggle)
   const [jammerActive, setJammerActive] = useState(false);
@@ -109,6 +111,11 @@ export default function FrequencyTable() {
     // Stop Jammer: send ONLY the action flag set to false.
     const nullPayload: Record<string, any> = { action: false };
 
+    // In AUTO the jammer is resent every second and restarted on the next tick. Release it and
+    // remember this target so AUTO does not start it again until the target or mode changes.
+    jammerSuppressedRef.current = engagedRef.current?.targetId ?? selectedTargetId;
+    if (engagedRef.current?.kind === "JAMMER") engagedRef.current = null;
+
     setJammerLoading(true);
     try {
       const res = await sendDfForwarderNow({
@@ -143,49 +150,21 @@ export default function FrequencyTable() {
     }
   };
 
-  // Send exactly one data packet for the selected target to Jammer Simulator (one click = one data share)
-  const handleJammerSimulatorClick = async () => {
-    // When already started, this click acts as Stop Jammer
-    if (jammerActive) {
-      await handleStopJammerClick();
-      return;
-    }
-
-    if (selectedTargetId === "ALL") {
-      showToast(
-        "error",
-        "TARGET SELECTION REQUIRED",
-        "Please select a specific Target ID before sharing data with Jammer Simulator."
-      );
-      return;
-    }
-
+  // Build the DF packet the jammer receives for a target: the exact packet the DF sent,
+  // plus action:true. Used by the Start Jammer button and by AUTO mode.
+  const buildJammerPacket = (
+    targetId: string
+  ): { systemId: string; packet: Record<string, any>; record: any } | null => {
     const matchingRecord =
-      rows.find((row) => row.target_id === selectedTargetId) ||
-      frequencyFilteredRecords.find((row) => row.target_id === selectedTargetId);
+      rows.find((row) => row.target_id === targetId) ||
+      frequencyFilteredRecords.find((row) => row.target_id === targetId);
 
-    if (!matchingRecord) {
-      showToast(
-        "error",
-        "LIVE TARGET NOT FOUND",
-        `No live reading available for ${selectedTargetId}.`
-      );
-      return;
-    }
+    if (!matchingRecord) return null;
 
     const systemId =
-      matchingRecord.system_id ||
-      selectedSystems[0] ||
-      systemIds[0];
+      matchingRecord.system_id || selectedSystems[0] || systemIds[0];
 
-    if (!systemId) {
-      showToast(
-        "error",
-        "NO SYSTEM AVAILABLE",
-        "No DF system is available for the selected target."
-      );
-      return;
-    }
+    if (!systemId) return null;
 
     // Forward the EXACT data received from the DF, adding only action: true.
     const raw = matchingRecord.raw && typeof matchingRecord.raw === "object" ? matchingRecord.raw : {};
@@ -229,6 +208,44 @@ export default function FrequencyTable() {
       }
     });
 
+    return { systemId, packet: rawDataToSend, record: matchingRecord };
+  };
+
+  // Send exactly one data packet for the selected target to Jammer Simulator (one click = one data share)
+  const handleJammerSimulatorClick = async () => {
+    // When already started, this click acts as Stop Jammer
+    if (jammerActive) {
+      await handleStopJammerClick();
+      return;
+    }
+
+    if (selectedTargetId === "ALL") {
+      showToast(
+        "error",
+        "TARGET SELECTION REQUIRED",
+        "Please select a specific Target ID before sharing data with Jammer Simulator."
+      );
+      return;
+    }
+
+    const built = buildJammerPacket(selectedTargetId);
+
+    if (!built) {
+      const hasRecord =
+        rows.some((row) => row.target_id === selectedTargetId) ||
+        frequencyFilteredRecords.some((row) => row.target_id === selectedTargetId);
+      showToast(
+        "error",
+        hasRecord ? "NO SYSTEM AVAILABLE" : "LIVE TARGET NOT FOUND",
+        hasRecord
+          ? "No DF system is available for the selected target."
+          : `No live reading available for ${selectedTargetId}.`
+      );
+      return;
+    }
+
+    const { systemId, packet: rawDataToSend, record: matchingRecord } = built;
+
     setJammerLoading(true);
     try {
       const res = await sendDfForwarderNow({
@@ -270,9 +287,24 @@ export default function FrequencyTable() {
   const [apuLoading, setApuLoading] = useState(false);
   const [apuTrack, setApuTrack] = useState<ApuTrackStatus | null>(null);
 
+  type ApuOperatingMode = "AUTO" | "MANUAL";
+
+  const [apuOperatingMode, setApuOperatingMode] =
+    useState<ApuOperatingMode>("MANUAL");
+
+  const [modeLoading, setModeLoading] = useState(false);
+
   const [apuOptions, setApuOptions] = useState<ApuAssetOption[]>([]);
   const [selectedApuId, setSelectedApuId] = useState("");
   const [apuListLoading, setApuListLoading] = useState(false);
+
+  // Dual-axis APUs hold this elevation while tracking (default 30 deg); editable any time.
+  const [apuElevation, setApuElevation] = useState("30");
+  const selectedApuIsDual =
+    apuOptions.find((apu) => apu.id === selectedApuId)?.apu_connection_type === "DUAL";
+  const parsedElevation = apuElevation.trim() === "" ? NaN : Number(apuElevation);
+  const elevationValid =
+    Number.isFinite(parsedElevation) && parsedElevation >= -90 && parsedElevation <= 90;
 
   const isTrackingSelected =
     !!apuTrack?.enabled && apuTrack.target_id === selectedTargetId;
@@ -320,6 +352,573 @@ export default function FrequencyTable() {
       cancelled = true;
     };
   }, []);
+
+
+  // ---------------------------------------------------------------------
+  // HPM (high power microwave) mounted on the selected APU
+  // ---------------------------------------------------------------------
+  // Same power the HPM control card starts at; the confirmation shows it.
+  const HPM_START_POWER_PCT = 50;
+  // Arming preheats the unit; wait this long for READY before giving up.
+  const HPM_READY_TIMEOUT_MS = 120_000;
+
+  const [hpmAsset, setHpmAsset] = useState<AssetRecord | null>(null);
+  const [hpmFiring, setHpmFiring] = useState(false);
+  const [hpmLoading, setHpmLoading] = useState(false);
+
+  // An HPM belongs to one APU: its signal_source holds that APU's asset id.
+  useEffect(() => {
+    if (!selectedApuId) {
+      setHpmAsset(null);
+      setHpmFiring(false);
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadHpm = async () => {
+      try {
+        const res = await getAssets();
+        const hpm =
+          res.data.find(
+            (a) =>
+              (a.type ?? "").toUpperCase() === "HPM" &&
+              String(a.signal_source ?? "") === selectedApuId
+          ) ?? null;
+
+        if (cancelled) return;
+        setHpmAsset(hpm);
+
+        if (hpm) {
+          const st = await hpmApi.status(String(hpm.id)).catch(() => null);
+          if (!cancelled) setHpmFiring(st?.intent === "FIRING");
+        } else {
+          setHpmFiring(false);
+        }
+      } catch {
+        if (!cancelled) setHpmAsset(null);
+      }
+    };
+
+    void loadHpm();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedApuId, simulatorMenuOpen]);
+
+  // connect -> arm -> wait for READY -> fire. onArmed runs right after arming so the
+  // caller can disarm if a later step fails. Throws when the unit refuses.
+  const armAndFireHpm = async (
+    id: string,
+    onArmed?: () => void,
+    isCancelled: () => boolean = () => false
+  ) => {
+    const current = await hpmApi.status(id).catch(() => null);
+    if (!current?.connected) {
+      await hpmApi.connect(id);
+    }
+
+    await hpmApi.arm(id);
+    onArmed?.();
+
+    // Arming starts the preheat; the unit refuses to fire until it reports READY.
+    const deadline = Date.now() + HPM_READY_TIMEOUT_MS;
+    let ready = false;
+    while (Date.now() < deadline) {
+      if (isCancelled()) throw new Error("HPM start cancelled.");
+      const st = await hpmApi.status(id);
+      if (st.device?.alarm) {
+        throw new Error(`HPM alarm ${st.device.alarm_code}: emission is blocked.`);
+      }
+      if (st.device?.mw_ready && ["READY", "RUN"].includes(st.device.state)) {
+        ready = true;
+        break;
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+    }
+
+    if (!ready) {
+      throw new Error(
+        `HPM did not become ready within ${HPM_READY_TIMEOUT_MS / 1000} s (still preheating).`
+      );
+    }
+
+    if (isCancelled()) throw new Error("HPM start cancelled.");
+    await hpmApi.fire(id, HPM_START_POWER_PCT);
+  };
+
+  // Start: connect -> arm -> fire. The backend refuses to fire unless the mounting
+  // APU is tracking and on target (interlock), and stops by itself if it leaves.
+  const handleHpmClick = async () => {
+    if (!hpmAsset) {
+      showToast("error", "NO HPM", "No HPM is mounted on the selected APU.");
+      return;
+    }
+
+    const id = String(hpmAsset.id);
+    const name = hpmAsset.name ?? "HPM";
+
+    if (hpmFiring) {
+      setHpmLoading(true);
+      try {
+        await hpmApi.stop(id);
+        await hpmApi.disarm(id).catch(() => undefined);
+        setHpmFiring(false);
+        setSimulatorMenuOpen(false);
+        showToast("save", "HPM STOPPED", `${name} stopped and set to SAFE.`);
+      } catch (error) {
+        showToast("error", "STOP HPM FAILED", hpmErrorMessage(error));
+      } finally {
+        setHpmLoading(false);
+      }
+      return;
+    }
+
+    const ok = window.confirm(
+      `START ${name} at ${HPM_START_POWER_PCT} % power?
+
+` +
+        "The unit is armed and preheats first (this can take a while). Microwave " +
+        "emission starts automatically once it is ready, and only if the APU is " +
+        "tracking a target and on target. It stops if the APU leaves the target."
+    );
+    if (!ok) return;
+
+    setHpmLoading(true);
+    let armed = false;
+
+    try {
+      await armAndFireHpm(id, () => {
+        armed = true;
+      });
+
+      setHpmFiring(true);
+      setSimulatorMenuOpen(false);
+      showToast("save", "HPM STARTED", `${name} is emitting at ${HPM_START_POWER_PCT} %.`);
+    } catch (error) {
+      // Never leave the unit armed after a refused start.
+      if (armed) {
+        await hpmApi.disarm(id).catch(() => undefined);
+      }
+      showToast("error", "START HPM FAILED", hpmErrorMessage(error));
+    } finally {
+      setHpmLoading(false);
+    }
+  };
+
+  // MANUAL / AUTO applies to every APU: in AUTO the backend picks the nearest
+  // available APU for each incoming target and points it at that target.
+  const applyApuMode = async (mode: ApuOperatingMode): Promise<boolean> => {
+    if (mode === apuOperatingMode || modeLoading) return false;
+
+    if (apuOptions.length === 0) {
+      showToast("error", "NO APU", "No APU is configured.");
+      return false;
+    }
+
+    setModeLoading(true);
+
+    try {
+      const results = await Promise.allSettled(
+        apuOptions.map(async (apu) => {
+          // The backend refuses a mode change while a tracking session is
+          // running, so stop any session first (manual or auto).
+          const track = await apuApi.trackStatus(apu.id).catch(() => null);
+          if (track?.enabled) {
+            await apuApi.trackStop(apu.id);
+          }
+          return apuApi.setTrackingMode(apu.id, mode);
+        })
+      );
+
+      const failed = results.filter((r) => r.status === "rejected");
+
+      if (failed.length === results.length) {
+        throw (failed[0] as PromiseRejectedResult).reason;
+      }
+
+      setApuOperatingMode(mode);
+      setApuTrack(null);
+
+      // AUTO only moves an APU that is connected, homed, idle and fault-free.
+      // Say which ones are not ready, otherwise nothing seems to happen.
+      let notReady: string[] = [];
+      if (mode === "AUTO") {
+        const statuses = await Promise.allSettled(
+          apuOptions.map((apu) => apuApi.status(apu.id))
+        );
+        notReady = statuses.flatMap((r, i) => {
+          const name = apuOptions[i].name;
+          if (r.status !== "fulfilled") return [`${name}: no answer`];
+          const st = r.value;
+          if (!st.connected) return [`${name}: not connected`];
+          if (!st.homed) return [`${name}: not homed (press HOME)`];
+          if (st.fault) return [`${name}: fault`];
+          return [];
+        });
+      }
+
+      if (failed.length) {
+        showToast(
+          "error",
+          "APU MODE UPDATED",
+          `Switched to ${mode}, but ${failed.length} of ${results.length} APUs did not respond.`
+        );
+      } else if (notReady.length === apuOptions.length) {
+        showToast(
+          "error",
+          "AUTO MODE: NO APU READY",
+          `${notReady.join(" · ")}. AUTO starts once an APU is connected and homed.`
+        );
+      } else {
+        showToast(
+          "save",
+          "APU MODE UPDATED",
+          mode === "AUTO"
+            ? notReady.length
+              ? `AUTO on. Not ready: ${notReady.join(" · ")}.`
+              : "AUTO: APUs will follow targets automatically."
+            : "MANUAL: select a target and start the APU yourself."
+        );
+      }
+      return true;
+    } catch (error) {
+      showToast("error", "MODE CHANGE FAILED", apuErrorMessage(error));
+      return false;
+    } finally {
+      setModeLoading(false);
+    }
+  };
+
+  // The operating mode lives in backend memory, so a backend restart silently puts every
+  // APU back to MANUAL. When the page opens, show the mode the backend really has.
+  useEffect(() => {
+    if (apuOptions.length === 0) return;
+
+    let cancelled = false;
+
+    void Promise.allSettled(apuOptions.map((apu) => apuApi.trackStatus(apu.id))).then(
+      (results) => {
+        if (cancelled) return;
+        const anyAuto = results.some(
+          (r) => r.status === "fulfilled" && r.value.operating_mode === "AUTO"
+        );
+        if (anyAuto) setApuOperatingMode("AUTO");
+      }
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [apuOptions]);
+
+  // In AUTO the backend chooses the target and the APU. Follow it so the target
+  // selector and the APU menu show what is being tracked. If the backend lost the
+  // AUTO flag (it restarted), set it again instead of showing AUTO while doing nothing.
+  useEffect(() => {
+    if (apuOperatingMode !== "AUTO" || apuOptions.length === 0) return;
+
+    let cancelled = false;
+
+    const poll = async () => {
+      const statuses = await Promise.allSettled(
+        apuOptions.map((apu) => apuApi.trackStatus(apu.id))
+      );
+
+      if (cancelled) return;
+
+      statuses.forEach((r, i) => {
+        if (
+          r.status === "fulfilled" &&
+          r.value.operating_mode === "MANUAL" &&
+          !r.value.enabled
+        ) {
+          void apuApi.setTrackingMode(apuOptions[i].id, "AUTO").catch(() => undefined);
+        }
+      });
+
+      const active = statuses
+        .map((r) => (r.status === "fulfilled" ? r.value : null))
+        .find((st) => st?.enabled);
+
+      if (active) {
+        setApuTrack(active);
+        if (active.target_id) {
+          setSelectedTargetId(active.target_id);
+        }
+      } else {
+        setApuTrack((current) => (current?.enabled ? null : current));
+      }
+    };
+
+    void poll();
+    const timer = window.setInterval(poll, 2000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [apuOperatingMode, apuOptions]);
+
+  // ---------------------------------------------------------------------
+  // AUTO effector: what starts by itself once the APU is on target
+  // ---------------------------------------------------------------------
+  type AutoEffector = "JAMMER" | "HPM" | "TRACK";
+
+  type HpmChoice = {
+    asset: AssetRecord;
+    apuId: string;
+    apuName: string;
+    /** Only a dual-axis APU can satisfy the HPM safety interlock. */
+    canFire: boolean;
+    reason: string | null;
+  };
+
+  const [autoEffector, setAutoEffector] = useState<AutoEffector>("TRACK");
+  const [effectorDialog, setEffectorDialog] = useState<{
+    jammerClients: number | null;
+    hpms: HpmChoice[];
+  } | null>(null);
+  const [effectorBusy, setEffectorBusy] = useState(false);
+
+  // What AUTO has started, so it can be stopped when the target is lost or mode changes.
+  const engagedRef = useRef<{
+    kind: "JAMMER" | "HPM";
+    targetId: string;
+    systemId?: string;
+    hpmId?: string;
+    hpmName?: string;
+  } | null>(null);
+  const engagingRef = useRef(false);
+  // Target whose jammer the operator stopped by hand; AUTO leaves it alone until the target
+  // changes or AUTO is switched again.
+  const jammerSuppressedRef = useRef<string | null>(null);
+  const autoEffectorRef = useRef<AutoEffector>("TRACK");
+  const hpmChoicesRef = useRef<HpmChoice[]>([]);
+  const buildPacketRef = useRef(buildJammerPacket);
+  buildPacketRef.current = buildJammerPacket;
+  autoEffectorRef.current = autoEffector;
+
+  const stopEngagedEffector = async (reason: string) => {
+    const engaged = engagedRef.current;
+    if (!engaged) return;
+    engagedRef.current = null;
+
+    try {
+      if (engaged.kind === "JAMMER" && engaged.systemId) {
+        await sendDfForwarderNow({ system_id: engaged.systemId, reading: { action: false } });
+        setJammerActive(false);
+        showToast("save", "AUTO: JAMMER STOPPED", `${engaged.targetId}: ${reason}.`);
+      } else if (engaged.kind === "HPM" && engaged.hpmId) {
+        await hpmApi.stop(engaged.hpmId);
+        await hpmApi.disarm(engaged.hpmId).catch(() => undefined);
+        setHpmFiring(false);
+        showToast("save", "AUTO: HPM STOPPED", `${engaged.hpmName ?? "HPM"}: ${reason}.`);
+      }
+    } catch (error) {
+      showToast(
+        "error",
+        engaged.kind === "HPM" ? "AUTO: STOP HPM FAILED" : "AUTO: STOP JAMMER FAILED",
+        engaged.kind === "HPM" ? hpmErrorMessage(error) : apuErrorMessage(error)
+      );
+    }
+  };
+
+  // MANUAL / AUTO switch. AUTO first asks what to start once the APU is on target.
+  const handleApuModeChange = async (mode: ApuOperatingMode) => {
+    if (mode === apuOperatingMode || modeLoading) return;
+
+    if (mode === "MANUAL") {
+      await stopEngagedEffector("switched to MANUAL");
+      setAutoEffector("TRACK");
+      await applyApuMode("MANUAL");
+      return;
+    }
+
+    if (apuOptions.length === 0) {
+      showToast("error", "NO APU", "No APU is configured.");
+      return;
+    }
+
+    setEffectorBusy(true);
+    try {
+      const [fwd, assets] = await Promise.all([
+        getDfForwarderStatus().catch(() => null),
+        getAssets().catch(() => null),
+      ]);
+
+      const hpms: HpmChoice[] = (assets?.data ?? [])
+        .filter((a) => (a.type ?? "").toUpperCase() === "HPM")
+        .flatMap((a) => {
+          const apu = apuOptions.find((o) => o.id === String(a.signal_source ?? ""));
+          if (!apu) return [];
+          const dual = apu.apu_connection_type === "DUAL";
+          return [
+            {
+              asset: a,
+              apuId: apu.id,
+              apuName: apu.name,
+              canFire: dual,
+              reason: dual
+                ? null
+                : `${apu.name} is a single-axis APU; the HPM safety interlock needs dual-axis tracking.`,
+            },
+          ];
+        });
+
+      hpmChoicesRef.current = hpms;
+      setEffectorDialog({ jammerClients: fwd?.connected_clients_count ?? null, hpms });
+    } finally {
+      setEffectorBusy(false);
+    }
+  };
+
+  const confirmAutoEffector = async (choice: AutoEffector) => {
+    setEffectorDialog(null);
+    const ok = await applyApuMode("AUTO");
+    if (!ok) return;
+
+    setAutoEffector(choice);
+    showToast(
+      "save",
+      "AUTO EFFECTOR",
+      choice === "JAMMER"
+        ? "The jammer starts when the APU is on target."
+        : choice === "HPM"
+          ? "The HPM starts when the APU is on target."
+          : "AUTO will only track; nothing else starts."
+    );
+  };
+
+  // Once a second in AUTO: when the APU is on target start the chosen effector (once per
+  // target); stop it when the target is lost or the APU moves to another target.
+  useEffect(() => {
+    if (apuOperatingMode !== "AUTO" || autoEffector === "TRACK" || apuOptions.length === 0) {
+      return;
+    }
+
+    let cancelled = false;
+    let resendFailed = false;
+    jammerSuppressedRef.current = null;
+
+    const tick = async () => {
+      if (engagingRef.current) return;
+
+      const statuses = await Promise.allSettled(
+        apuOptions.map((apu) => apuApi.trackStatus(apu.id))
+      );
+      if (cancelled) return;
+
+      const active = statuses
+        .map((r) => (r.status === "fulfilled" ? r.value : null))
+        .find((st) => st?.enabled && st.target_id);
+
+      // On target: the backend says so (dual-axis); a single-axis APU reports no flag,
+      // so it counts once it has been commanded without error.
+      const onTarget =
+        !!active &&
+        (active.on_target === true ||
+          (active.on_target == null && !active.last_error && active.last_command != null));
+
+      const engaged = engagedRef.current;
+
+      if (engaged && (!active || !onTarget || active.target_id !== engaged.targetId)) {
+        engagingRef.current = true;
+        try {
+          await stopEngagedEffector(
+            !active
+              ? "target lost"
+              : active.target_id !== engaged.targetId
+                ? "APU changed target"
+                : "APU left the target"
+          );
+        } finally {
+          engagingRef.current = false;
+        }
+        return;
+      }
+
+      // Jammer already started and the APU is still on the same target: keep sending the
+      // latest DF packet (action: true) every tick until AUTO stops it.
+      if (engaged && engaged.kind === "JAMMER") {
+        const built = buildPacketRef.current(engaged.targetId);
+        if (built) {
+          engagingRef.current = true;
+          try {
+            await sendDfForwarderNow({ system_id: built.systemId, reading: built.packet });
+            resendFailed = false;
+          } catch (error) {
+            // Report once per failure streak, not every second.
+            if (!resendFailed) {
+              showToast("error", "AUTO: JAMMER SEND FAILED", apuErrorMessage(error));
+            }
+            resendFailed = true;
+          } finally {
+            engagingRef.current = false;
+          }
+        }
+        return;
+      }
+
+      // The operator stopped the jammer for this target: do not restart it. Forget the stop
+      // once the target is lost or a different one is tracked.
+      if (jammerSuppressedRef.current) {
+        if (active?.target_id === jammerSuppressedRef.current) return;
+        jammerSuppressedRef.current = null;
+      }
+
+      if (engaged || !active || !onTarget || !active.target_id) return;
+
+      const targetId = active.target_id;
+      engagingRef.current = true;
+
+      try {
+        if (autoEffectorRef.current === "JAMMER") {
+          const built = buildPacketRef.current(targetId);
+          if (!built) return;
+          await sendDfForwarderNow({ system_id: built.systemId, reading: built.packet });
+          engagedRef.current = { kind: "JAMMER", targetId, systemId: built.systemId };
+          setJammerActive(true);
+          showToast("save", "AUTO: JAMMER STARTED", `Jammer started for ${targetId}.`);
+        } else {
+          const choice = hpmChoicesRef.current.find((c) => c.apuId === active.apu_id && c.canFire);
+          if (!choice) return;
+          const id = String(choice.asset.id);
+          const name = choice.asset.name ?? "HPM";
+          let armed = false;
+          try {
+            await armAndFireHpm(
+              id,
+              () => {
+                armed = true;
+              },
+              () => cancelled || autoEffectorRef.current !== "HPM"
+            );
+            engagedRef.current = { kind: "HPM", targetId, hpmId: id, hpmName: name };
+            setHpmFiring(true);
+            showToast("save", "AUTO: HPM STARTED", `${name} is emitting at ${HPM_START_POWER_PCT} %.`);
+          } catch (error) {
+            if (armed) await hpmApi.disarm(id).catch(() => undefined);
+            showToast("error", "AUTO: HPM NOT STARTED", hpmErrorMessage(error));
+          }
+        }
+      } catch (error) {
+        showToast("error", "AUTO: START FAILED", apuErrorMessage(error));
+      } finally {
+        engagingRef.current = false;
+      }
+    };
+
+    const timer = window.setInterval(() => void tick(), 1000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      // Leaving AUTO (or closing the page) must not leave an effector running.
+      void stopEngagedEffector("AUTO ended");
+    };
+  }, [apuOperatingMode, autoEffector, apuOptions]);
 
   // Point the APU at the selected target's DOA; the backend keeps following
   // the target's live DOA until tracking is stopped.
@@ -399,6 +998,16 @@ export default function FrequencyTable() {
       ? matchingRecord.doa
       : undefined;
 
+    // A dual-axis APU also needs a valid elevation (-90 to +90).
+    if (selectedApuIsDual && !elevationValid) {
+      showApuToast(
+        "error",
+        "ELEVATION INVALID",
+        "Enter an elevation between -90 and 90 degrees."
+      );
+      return;
+    }
+
     setApuLoading(true);
 
     try {
@@ -407,10 +1016,12 @@ export default function FrequencyTable() {
         selectedApuId,
         selectedTargetId,
         matchingRecord.system_id || undefined,
-        doa
+        doa,
+        selectedApuIsDual ? parsedElevation : undefined
       );
 
       setApuTrack(status);
+      if (status.el_target != null) setApuElevation(String(status.el_target));
       setSimulatorMenuOpen(false);
 
       if (status.last_error) {
@@ -440,7 +1051,21 @@ export default function FrequencyTable() {
     }
   };
 
-  const [simulatorMenuOpen, setSimulatorMenuOpen] = useState(false);
+  // Change the elevation of a dual-axis APU that is already tracking; applied at once.
+  const handleApuElevationSet = async () => {
+    if (!selectedApuId || !elevationValid) {
+      showToast("error", "ELEVATION INVALID", "Enter an elevation between -90 and 90 degrees.");
+      return;
+    }
+    try {
+      const status = await apuApi.trackElevation(selectedApuId, parsedElevation);
+      setApuTrack(status);
+      showToast("save", "ELEVATION SET", `APU elevation set to ${parsedElevation}°.`);
+    } catch (error) {
+      showToast("error", "ELEVATION FAILED", apuErrorMessage(error));
+    }
+  };
+
   const simulatorButtonRef = useRef<HTMLButtonElement>(null);
   const [simulatorPosition, setSimulatorPosition] = useState({ top: 0, left: 0 });
 
@@ -590,20 +1215,6 @@ export default function FrequencyTable() {
     fontWeight: 500,
   };
 
-  const toolbarButton: React.CSSProperties = {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    padding: "5px 10px",
-    borderRadius: 6,
-    fontSize: 10,
-    fontWeight: 700,
-    whiteSpace: "nowrap",
-    cursor: "pointer",
-    transition: "all 150ms ease",
-  };
-
   const updateFilterPosition = () => {
     const rect = filterButtonRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -731,6 +1342,56 @@ export default function FrequencyTable() {
             {activeCount !== 1 ? "S" : ""}
           </span>
 
+          {/* APU OPERATING MODE — before target selection */}
+          <div
+            role="group"
+            aria-label="APU operating mode"
+            title={
+              apuOperatingMode === "AUTO"
+                ? "AUTO: the APU follows targets automatically"
+                : "MANUAL: select a target and start the APU yourself"
+            }
+            style={{
+              display: "flex",
+              height: 29,
+              flexShrink: 0,
+              padding: 2,
+              gap: 2,
+              borderRadius: 6,
+              border: `1px solid ${colors.border}`,
+              background: colors.bg,
+              boxSizing: "border-box",
+            }}
+          >
+            {(["MANUAL", "AUTO"] as const).map((mode) => {
+              const active = apuOperatingMode === mode;
+              const tone = mode === "AUTO" ? "#22c55e" : "#0ea5e9";
+
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => void handleApuModeChange(mode)}
+                  disabled={modeLoading || effectorBusy || apuLoading || apuOptions.length === 0}
+                  style={{
+                    padding: "0 9px",
+                    borderRadius: 4,
+                    border: active ? `1px solid ${tone}` : "1px solid transparent",
+                    background: active ? `${tone}26` : "transparent",
+                    color: active ? tone : colors.muted,
+                    fontSize: 10,
+                    fontWeight: 800,
+                    letterSpacing: "0.4px",
+                    cursor: modeLoading ? "not-allowed" : "pointer",
+                    opacity: modeLoading ? 0.6 : 1,
+                  }}
+                >
+                  {mode}
+                </button>
+              );
+            })}
+          </div>
+
           {/* TARGET ID FILTER */}
           <select
             aria-label="Filter records by target ID"
@@ -787,7 +1448,7 @@ export default function FrequencyTable() {
             }}
           >
             <Radio size={13} />
-            Simulators
+            Actions
             <ChevronDown size={12} />
           </button>
 
@@ -853,6 +1514,129 @@ export default function FrequencyTable() {
                 {col.label}
               </label>
             ))}
+          </div>,
+          document.body
+        )}
+
+      {/* AUTO EFFECTOR DIALOG: what starts once the APU is on target */}
+      {effectorDialog &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Choose what AUTO starts"
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 10000,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "rgba(0,0,0,0.55)",
+            }}
+            onClick={() => setEffectorDialog(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: 380,
+                maxWidth: "calc(100vw - 32px)",
+                padding: 16,
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+                borderRadius: 12,
+                border: `1px solid ${colors.border}`,
+                background: colors.menuBg,
+                color: colors.text,
+                boxShadow: "0 16px 40px rgba(0,0,0,0.45)",
+                fontFamily: "'Inter', system-ui, sans-serif",
+              }}
+            >
+              <div style={{ fontSize: 13, fontWeight: 800 }}>AUTO MODE</div>
+              <div style={{ fontSize: 11, color: colors.muted }}>
+                The APU follows targets automatically. Choose what also starts once it is on target.
+                It stops again when the target is lost, the APU changes target, or you switch to MANUAL.
+              </div>
+
+              {(() => {
+                const optionStyle = (enabled: boolean): React.CSSProperties => ({
+                  textAlign: "left",
+                  padding: "9px 11px",
+                  borderRadius: 8,
+                  border: `1px solid ${colors.border}`,
+                  background: colors.bg,
+                  color: colors.text,
+                  cursor: enabled ? "pointer" : "not-allowed",
+                  opacity: enabled ? 1 : 0.5,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 2,
+                });
+                const sub: React.CSSProperties = { fontSize: 10, color: colors.muted, fontWeight: 500 };
+                const firstHpm = effectorDialog.hpms.find((h) => h.canFire);
+
+                return (
+                  <>
+                    <button
+                      type="button"
+                      style={optionStyle(true)}
+                      onClick={() => void confirmAutoEffector("JAMMER")}
+                    >
+                      <span style={{ fontSize: 12, fontWeight: 800 }}>Jammer</span>
+                      <span style={sub}>
+                        {effectorDialog.jammerClients === null
+                          ? "Sends the target packet to the jammer on port 9300."
+                          : effectorDialog.jammerClients > 0
+                            ? `${effectorDialog.jammerClients} jammer client(s) connected.`
+                            : "No jammer client is connected right now; packets go out when one connects."}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      style={optionStyle(!!firstHpm)}
+                      disabled={!firstHpm}
+                      onClick={() => void confirmAutoEffector("HPM")}
+                    >
+                      <span style={{ fontSize: 12, fontWeight: 800 }}>HPM</span>
+                      <span style={sub}>
+                        {firstHpm
+                          ? `${firstHpm.asset.name ?? "HPM"} on ${firstHpm.apuName}: arms, preheats, then fires at ${HPM_START_POWER_PCT} %.`
+                          : effectorDialog.hpms[0]?.reason ?? "No HPM is mounted on an APU."}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      style={optionStyle(true)}
+                      onClick={() => void confirmAutoEffector("TRACK")}
+                    >
+                      <span style={{ fontSize: 12, fontWeight: 800 }}>Track only</span>
+                      <span style={sub}>The APU follows the target; nothing else starts.</span>
+                    </button>
+                  </>
+                );
+              })()}
+
+              <button
+                type="button"
+                onClick={() => setEffectorDialog(null)}
+                style={{
+                  alignSelf: "flex-end",
+                  padding: "6px 12px",
+                  borderRadius: 6,
+                  border: `1px solid ${colors.border}`,
+                  background: "transparent",
+                  color: colors.muted,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Cancel
+              </button>
+            </div>
           </div>,
           document.body
         )}
@@ -964,12 +1748,82 @@ export default function FrequencyTable() {
                 </select>
               </div>
 
+
+              {/* ELEVATION — dual-axis APUs only; 30 deg by default, editable any time */}
+              {selectedApuIsDual && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                  <label
+                    htmlFor="apu-elevation-input"
+                    style={{
+                      color: colors.muted,
+                      fontSize: 10,
+                      fontWeight: 800,
+                      letterSpacing: "0.5px",
+                    }}
+                  >
+                    ELEVATION (°)
+                  </label>
+
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <input
+                      id="apu-elevation-input"
+                      type="number"
+                      min={-90}
+                      max={90}
+                      step={1}
+                      value={apuElevation}
+                      onChange={(e) => setApuElevation(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && isTrackingSelected) void handleApuElevationSet();
+                      }}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        boxSizing: "border-box",
+                        padding: "9px 8px",
+                        borderRadius: 7,
+                        border: `1px solid ${elevationValid ? colors.border : "#ff4d6d"}`,
+                        background: colors.bg,
+                        color: colors.text,
+                        fontSize: 12,
+                        outline: "none",
+                      }}
+                    />
+
+                    {isTrackingSelected && (
+                      <button
+                        type="button"
+                        onClick={() => void handleApuElevationSet()}
+                        disabled={!elevationValid}
+                        title="Apply this elevation to the tracking APU now"
+                        style={{
+                          padding: "0 12px",
+                          borderRadius: 7,
+                          border: "1px solid rgba(17,193,202,0.4)",
+                          background: "rgba(17,193,202,0.10)",
+                          color: isDark ? "#67e8f9" : "#087f8c",
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: elevationValid ? "pointer" : "not-allowed",
+                          opacity: elevationValid ? 1 : 0.5,
+                        }}
+                      >
+                        Set
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* APU button */}
               <button
                 type="button"
                 role="menuitem"
                 onClick={handleApuSimulatorClick}
-                disabled={apuLoading}
+                disabled={
+                  apuLoading ||
+                  (apuOperatingMode === "AUTO" && !apuTrack?.enabled)
+                }
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -991,10 +1845,12 @@ export default function FrequencyTable() {
                 <Radio size={16} />
 
                 {apuLoading
-                  ? "Sending DOA..."
-                  : isTrackingSelected
+                  ? "Processing..."
+                  : apuTrack?.enabled
                     ? "Stop APU Tracking"
-                    : "APU"}
+                    : apuOperatingMode === "AUTO"
+                      ? "AUTO MODE ACTIVE"
+                      : "Start Manual Tracking"}
               </button>
 
               <button
@@ -1026,6 +1882,46 @@ export default function FrequencyTable() {
                   : jammerActive
                     ? "Stop Jammer"
                     : "Start Jammer"}
+              </button>
+
+              {/* HPM — the unit mounted on the selected APU */}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={handleHpmClick}
+                disabled={hpmLoading || !hpmAsset}
+                title={
+                  hpmAsset
+                    ? "Connect, arm and fire the HPM mounted on this APU"
+                    : "No HPM is mounted on the selected APU"
+                }
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 9,
+                  width: "100%",
+                  padding: 10,
+                  borderRadius: 7,
+                  border: "1px solid rgba(239,68,68,0.4)",
+                  background: "rgba(239,68,68,0.10)",
+                  color: isDark ? "#fca5a5" : "#b91c1c",
+                  textAlign: "left",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: hpmLoading || !hpmAsset ? "not-allowed" : "pointer",
+                  opacity: hpmLoading || !hpmAsset ? 0.6 : 1,
+                }}
+              >
+                <ShieldAlert size={16} />
+                {hpmLoading
+                  ? hpmFiring
+                    ? "Stopping HPM..."
+                    : "Starting HPM..."
+                  : !hpmAsset
+                    ? "No HPM on this APU"
+                    : hpmFiring
+                      ? "Stop HPM"
+                      : "Start HPM"}
               </button>
             </div>
           </>,

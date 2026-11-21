@@ -11,9 +11,14 @@ from pydantic import BaseModel, Field
 
 from app.utils.bearing import calculate_apu_doa
 
+from app.services.apu.df_tracker import configured_default_range_m
 from app.services.apu.location_service import (
+    get_df_circle_range_m,
     get_df_location,
     get_apu_location,
+    get_df_orientation,
+    get_target_reading_context,
+    is_dual_axis_apu,
 )
 
 from app.deps import require_permission
@@ -22,6 +27,8 @@ from app.services.apu import (
     get_apu_manager,
     list_serial_ports,
 )
+from app.services.apu.dual_axis_controller import DualAxisAPURefusal
+from app.services.apu.dual_axis_manager import get_dual_axis_apu_manager
 from app.services.apu.tracker_registry import get_apu_tracker
 import json
 
@@ -39,17 +46,26 @@ _write = Depends(require_permission("jammer", "write"))
 
 class ConnectRequest(BaseModel):
     mode: Literal["hardware", "simulator"] = "hardware"
-    # apu_id: str | None = Field(
-    #     default=None,
-    #     description="UUID of the APU asset",
-    # )
-    apu_id: str
+    apu_id: str | None = Field(
+        default=None,
+        description="UUID of the APU asset",
+    )
     sim_url: str | None = Field(
         default=None,
         description="Simulator URL, e.g. http://192.168.1.101:5004",
     )
-    port: str | None = None
-    baudrate: Literal[9600, 19200, 38400, 57600, 115200] | None = None
+    port: str | int | None = Field(
+        default=None,
+        description="Serial COM port (e.g. 'COM3'), 'host:port' or TCP port number",
+    )
+    host: str | None = Field(
+        default=None,
+        description="TCP host / IP address for network-attached APU hardware",
+    )
+    baudrate: int | None = Field(
+        default=None,
+        description="Serial baud rate (e.g. 9600, 115200)",
+    )
     slave: int | None = Field(default=None, ge=1, le=247)
 
 
@@ -77,6 +93,17 @@ class TrackRequest(BaseModel):
     target_id: str
     system_id: str | None = None
     doa: float | None = None
+    # Dual-axis APU only
+    el: float | None = Field(default=None, ge=-90, le=90, description="Elevation (deg) to hold while tracking; 30 when omitted")
+    range_km: float | None = Field(
+        default=None, gt=0,
+        description="Operator range override (km); else the reading's range, else the DF asset's circle range",
+    )
+
+
+class TrackElevationRequest(BaseModel):
+    apu_id: UUID = Field(..., description="UUID of the dual-axis APU asset")
+    el: float = Field(..., ge=-90, le=90, description="Elevation (deg) to hold while tracking")
 
 
 class CompassConnectRequest(BaseModel):
@@ -84,6 +111,10 @@ class CompassConnectRequest(BaseModel):
     baud: int | None = None
     addr: int | None = Field(default=None, ge=0, le=255)
 
+
+class TrackingModeRequest(BaseModel):
+    apu_id: UUID
+    mode: Literal["AUTO", "MANUAL"]
 
 # ---------------------------------------------------------------------
 # Helpers
@@ -173,10 +204,13 @@ async def ports(_: dict = _read):
 
 
 @router.get("/status")
-async def status(_: dict = _read):
-    """Get status for the default controller."""
+async def status(
+    apu_id: str | None = Query(default=None, description="Optional UUID of the APU asset"),
+    _: dict = _read,
+):
+    """Get status for the default controller or specified APU asset."""
     manager = await asyncio.to_thread(get_apu_manager)
-    return await asyncio.to_thread(manager.status)
+    return await asyncio.to_thread(manager.status, apu_id)
 
 
 @router.get("/status2")
@@ -186,11 +220,7 @@ async def status_for_apu(
 ):
     """Get status for a specific APU."""
     manager = await asyncio.to_thread(get_apu_manager)
-
-    try:
-        return await asyncio.to_thread(manager.status, apu_id)
-    except APURefusal as exc:
-        raise _refusal_to_http(exc) from exc
+    return await asyncio.to_thread(manager.status, apu_id)
 
 
 # ---------------------------------------------------------------------
@@ -199,40 +229,51 @@ async def status_for_apu(
 
 @router.post("/connect")
 async def connect(body: ConnectRequest, _: dict = _write):
-    """Connect the default controller or register an individual simulator."""
-
+    """Connect physical hardware or simulator with optional APU asset binding."""
     manager = await asyncio.to_thread(get_apu_manager)
 
     try:
-        if body.apu_id is not None:
-            if body.mode != "simulator":
-                raise HTTPException(
-                    status_code=400,
-                    detail="Per-APU connections require mode='simulator'.",
-                )
-
+        if body.mode == "simulator":
             if not body.sim_url:
                 raise HTTPException(
                     status_code=400,
-                    detail="sim_url is required when apu_id is provided.",
+                    detail="sim_url is required when mode='simulator'.",
+                )
+
+            if body.apu_id is not None:
+                return await _run_manager(
+                    lambda m: m.connect_for_apu(
+                        body.apu_id,
+                        body.sim_url,
+                    ),
+                    apu_id=body.apu_id,
                 )
 
             return await _run_manager(
-                lambda m: m.connect_for_apu(
-                    body.apu_id,
-                    body.sim_url,
-                ),
-                apu_id=body.apu_id,
+                lambda m: m.connect(
+                    "simulator",
+                    sim_url=body.sim_url,
+                )
             )
+
+        # mode == "hardware"
+        target_port = None
+        if body.host:
+            h = str(body.host).strip()
+            target_port = f"{h}:{body.port}" if body.port is not None else h
+        elif body.port is not None:
+            target_port = str(body.port).strip()
 
         return await _run_manager(
             lambda m: m.connect(
-                body.mode,
-                body.port,
-                body.baudrate,
-                body.slave,
-                body.sim_url,
-            )
+                mode="hardware",
+                port=target_port,
+                baudrate=body.baudrate,
+                slave=body.slave,
+                host=body.host,
+                apu_id=body.apu_id,
+            ),
+            apu_id=body.apu_id,
         )
 
     except APURefusal as exc:
@@ -402,9 +443,56 @@ async def track_status(
 #     )
 
 
+async def _resolve_range(body: TrackRequest, context: dict):
+    """How far away to assume the target is, never guessing.
+
+    Returns (range_m, source, fallback_range_m, fallback_source):
+      * range_m / source: used to aim the first move. Order: the operator's range_km, then
+        the range in the target's reading, then the fallback.
+      * fallback_*: used for later live readings that carry no range. Order: the operator's
+        range_km, then the DF asset's Circle Range (Admin > Assets), then the optional
+        APU_DF_DEFAULT_RANGE_M setting.
+    Raises HTTP 400 when none of those exists.
+    """
+    circle = await get_df_circle_range_m(body.system_id)
+    configured = configured_default_range_m()
+
+    if body.range_km:
+        fallback = (body.range_km * 1000.0, "operator")
+    elif circle:
+        fallback = (circle, "circle_range")
+    elif configured:
+        fallback = (configured, "configured")
+    else:
+        fallback = (None, None)
+
+    if body.range_km:
+        first = fallback
+    elif context.get("range_m"):
+        first = (context["range_m"], "reading")
+    else:
+        first = fallback
+
+    if first[0] is None:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "No target range: the reading carries none and the DF asset has no Circle Range. "
+                "Set the DF's Circle Range in Admin > Assets, or enter a range for this track."
+            ),
+        )
+    return first[0], first[1], fallback[0], fallback[1]
+
+
 @router.post("/track")
 async def track_start(body: TrackRequest, _: dict = _write):
     tracker = get_apu_tracker(str(body.apu_id))
+
+    if tracker.operating_mode != "MANUAL":
+        raise HTTPException(
+            status_code=409,
+            detail="APU is in AUTO mode. Switch to MANUAL first.",
+        )
 
     if body.doa is None:
         raise HTTPException(
@@ -412,16 +500,67 @@ async def track_start(body: TrackRequest, _: dict = _write):
             detail="DOA bearing is required",
         )
 
-    # TODO: Retrieve these coordinates from your existing database/services.
     # DF coordinates: locate the DF using body.system_id.
     # APU coordinates: locate the APU using body.apu_id.
-    df_lat, df_lon = await get_df_location(body.system_id)
-    apu_lat, apu_lon = await get_apu_location(body.apu_id)
+    try:
+        df_lat, df_lon = await get_df_location(body.system_id)
+        apu_lat, apu_lon = await get_apu_location(body.apu_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     if None in (df_lat, df_lon, apu_lat, apu_lon):
         raise HTTPException(
             status_code=404,
             detail="DF or APU location is missing",
+        )
+
+    context = await get_target_reading_context(body.target_id, body.system_id)
+    range_m, range_source, fallback_range_m, fallback_range_source = await _resolve_range(body, context)
+
+    # The APU's Factor scales ranges taken from the DF/reading; a range the operator typed is used as is.
+    from app.services.apu.auto_tracking_service import _apu_range_factor
+    factor = await _apu_range_factor(str(body.apu_id))
+    if range_source != "operator":
+        range_m *= factor
+    if fallback_range_m is not None and fallback_range_source != "operator":
+        fallback_range_m *= factor
+
+    if await is_dual_axis_apu(str(body.apu_id)):
+        # Continuous follow: the DF offset is applied only when the DF does not already
+        # report true-north bearings.
+        if context.get("station_lat") is not None and context.get("station_lon") is not None:
+            df_lat, df_lon = context["station_lat"], context["station_lon"]
+
+        offset = await get_df_orientation(body.system_id) if body.system_id else 0.0
+        geometry = {
+            "df_lat": float(df_lat),
+            "df_lon": float(df_lon),
+            "apu_lat": float(apu_lat),
+            "apu_lon": float(apu_lon),
+            "df_offset_deg": offset,
+            # Range for live readings that carry none (the DF's circle range, or the operator's)
+            "default_range_m": fallback_range_m,
+            "default_range_source": fallback_range_source,
+        }
+        apu_doa = calculate_apu_doa(
+            df_lat=geometry["df_lat"],
+            df_lon=geometry["df_lon"],
+            apu_lat=geometry["apu_lat"],
+            apu_lon=geometry["apu_lon"],
+            df_doa=float(body.doa) + offset,
+            range_m=range_m,
+        )
+        return await asyncio.to_thread(
+            lambda: tracker.start(
+                body.target_id,
+                body.system_id,
+                apu_doa,
+                mode="dual",
+                geometry=geometry,
+                el_target=body.el,
+                range_m=range_m,
+                range_source=range_source,
+            )
         )
 
     apu_doa = calculate_apu_doa(
@@ -430,14 +569,31 @@ async def track_start(body: TrackRequest, _: dict = _write):
         apu_lat=float(apu_lat),
         apu_lon=float(apu_lon),
         df_doa=float(body.doa),
+        range_m=range_m,
     )
 
     return await asyncio.to_thread(
         tracker.start,
-        body.target_id,
-        body.system_id,
-        apu_doa,
+        target_id=body.target_id,
+        system_id=body.system_id,
+        doa=apu_doa,
+        tracking_mode="MANUAL",
     )
+
+    
+
+@router.post("/track/elevation")
+async def track_elevation(body: TrackElevationRequest, _: dict = _write):
+    """Change the elevation a dual-axis APU holds while it tracks; takes effect at once."""
+    tracker = get_apu_tracker(str(body.apu_id))
+    try:
+        return await asyncio.to_thread(tracker.set_elevation, body.el)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail={"code": "not_tracking", "message": str(exc)}) from exc
+    except DualAxisAPURefusal as exc:
+        raise HTTPException(
+            status_code=409, detail={"code": exc.code, "message": exc.message, **exc.details}
+        ) from exc
 
 
 @router.post("/track/stop")
@@ -446,7 +602,13 @@ async def track_stop(
     _: dict = _write,
 ):
     tracker = get_apu_tracker(apu_id)
-    return await asyncio.to_thread(tracker.stop)
+    if tracker.operating_mode == "AUTO":
+        # Operator stop in AUTO: keep AUTO from re-assigning this APU on the next reading.
+        from app.services.apu.auto_tracking_service import suspend_auto_for_apu
+        for other_id in suspend_auto_for_apu(apu_id):
+            await asyncio.to_thread(get_apu_tracker(other_id).stop, True)
+    # halt=True so the drive really stops, not just the tracking flag.
+    return await asyncio.to_thread(tracker.stop, True)
 
 
 # ---------------------------------------------------------------------
@@ -483,6 +645,27 @@ async def compass_disconnect(
     )
 
 
+def _dual_status(apu_id: str) -> dict:
+    """Live status of the dual-axis APU in the shape the map expects (`angle` = azimuth).
+
+    The dual-axis manager drives one APU at a time, so every dual-axis APU asset reports
+    that controller's position.
+    """
+    ctrl = get_dual_axis_apu_manager().active
+    pos = ctrl.get_positions()
+    return {
+        "apu_id": apu_id,
+        "mode": "dual",
+        "angle": pos["az"],
+        "elevation": pos["el"],
+        "connected": bool(ctrl.az_available and ctrl.el_available),
+        "homed": pos["az_homed"],
+        "moving": ctrl.is_busy(),
+        "az_limit": pos["az_limit"],
+        "el_limit": pos["el_limit"],
+    }
+
+
 @router.websocket("/ws/{apu_id}")
 async def apu_status_websocket(
     websocket: WebSocket,
@@ -496,14 +679,25 @@ async def apu_status_websocket(
 
     manager = await asyncio.to_thread(get_apu_manager)
 
+    # A dual-axis APU has no single-axis controller registered under its id, so the
+    # single-axis status below would only ever answer "not configured" and the map
+    # compass would stay at 0 deg. Report the dual-axis controller's live position instead.
+    try:
+        dual = await is_dual_axis_apu(apu_id)
+    except Exception:
+        dual = False
+
     try:
         while True:
             try:
-                # manager.status() is synchronous, so run it in a thread.
-                status = await asyncio.to_thread(
-                    manager.status,
-                    apu_id,
-                )
+                if dual:
+                    status = await asyncio.to_thread(_dual_status, apu_id)
+                else:
+                    # manager.status() is synchronous, so run it in a thread.
+                    status = await asyncio.to_thread(
+                        manager.status,
+                        apu_id,
+                    )
 
                 # Convert the status to JSON-compatible data.
                 if hasattr(status, "model_dump"):
@@ -535,3 +729,28 @@ async def apu_status_websocket(
             await websocket.close(code=1011, reason="APU status stream failed")
         except Exception:
             pass
+
+
+@router.post("/tracking-mode")
+async def change_tracking_mode(
+    body: TrackingModeRequest,
+    _: dict = _write,
+):
+    tracker = get_apu_tracker(str(body.apu_id))
+
+    try:
+        result = await asyncio.to_thread(
+            tracker.set_operating_mode,
+            body.mode,
+        )
+        return {
+            "ok": True,
+            "message": f"APU operating mode changed to {body.mode}",
+            "tracking": result,
+        }
+
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    except Exception as exc:
+        raise HTTPException(status_code=409, detail=str(exc))

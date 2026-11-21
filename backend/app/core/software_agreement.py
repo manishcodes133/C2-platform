@@ -87,11 +87,20 @@ async def require_acceptance(user_id):
 async def accept(db, user_id, version, digest):
     if version != AGREEMENT_VERSION or digest != document_hash():
         raise HTTPException(409, 'The agreement has changed. Reload and review the current version.')
+    existing = await acceptance(db, user_id)
+    if existing:
+        return existing  # A valid receipt already exists; keep it unchanged.
     stamp = (await db.execute(text('SELECT clock_timestamp()'))).scalar_one().astimezone(timezone.utc)
+    # A row may already exist whose receipt no longer verifies (for example it was signed with a
+    # different key). The user has just re-accepted, so replace it with a freshly signed receipt
+    # instead of leaving them blocked on it.
     await db.execute(text('''INSERT INTO software_agreement_acceptance
         (user_id, agreement_version, content_sha256, accepted_at, receipt_hmac, agreement_document)
         VALUES (:user_id, :version, :digest, :stamp, :signature, :document)
-        ON CONFLICT (user_id, agreement_version, content_sha256) DO NOTHING'''),
+        ON CONFLICT (user_id, agreement_version, content_sha256) DO UPDATE SET
+            accepted_at = EXCLUDED.accepted_at,
+            receipt_hmac = EXCLUDED.receipt_hmac,
+            agreement_document = EXCLUDED.agreement_document'''),
         {'user_id': UUID(str(user_id)), 'version': version, 'digest': digest, 'stamp': stamp,
          'signature': receipt_signature(user_id, version, digest, stamp), 'document': document_text()})
     await db.commit()

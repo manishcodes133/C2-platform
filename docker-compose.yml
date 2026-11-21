@@ -26,43 +26,42 @@ services:
       timeout: 5s
       retries: 4
 
-  # backend:
-  #   build:
-  #     context: ./backend
-  #     dockerfile: Dockerfile
-
-  #   container_name: c2_backend
-  #   restart: always
-  #   extra_hosts:
-  #     - "host.docker.internal:host-gateway" # Linux: maps host.docker.internal → host IP
-  #   env_file:
-  #     - ./docker/.env
-  #   environment:
-  #     REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-  #     RADAR_SIM_ENABLED: ${RADAR_SIM_ENABLED:-false}
-  #     RADAR_SIM_HOST: ${RADAR_SIM_HOST:-host.docker.internal}
-  #     RADAR_SIM_PORT: ${RADAR_SIM_PORT:-9100}
-  #     LICENSE_MACHINE_AGENT_URL: http://host.docker.internal:8766/identity
-  #     LICENSE_MACHINE_AGENT_SECRET_FILE: /app/.machine-binding/agent.key
-  #   ports:
-  #     - "8000:8000"
-  #     - "9300:9300"
-  #     - "5000:5000"
-  #     - "5100:5100" # Radar TCP ingestion
-  #     - "9999:9999"
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
-  #     redis:
-  #       condition: service_started
-  #   command: >
-  #     uvicorn app.main:app --host 0.0.0.0 --port 8000
-
-  #   volumes:
-  #     - ./.machine-binding:/app/.machine-binding:ro
-    # command: >
-    #   sh -c "alembic -c /app/alembic.ini upgrade head &&
-    #         uvicorn app.main:app --host 0.0.0.0 --port 8000"
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: c2-backend:local
+    container_name: c2_backend
+    restart: always
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # Linux: maps host.docker.internal to the host IP
+    env_file:
+      - ./docker/.env
+      - path: ./docker/backend.extra.env
+        required: false # optional per-machine settings; copy docker/backend.extra.env.example to create it
+    environment:
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      RADAR_SIM_ENABLED: ${RADAR_SIM_ENABLED:-false}
+      RADAR_SIM_HOST: ${RADAR_SIM_HOST:-host.docker.internal}
+      RADAR_SIM_PORT: ${RADAR_SIM_PORT:-9100}
+      LICENSE_MACHINE_AGENT_URL: http://host.docker.internal:8766/identity
+      LICENSE_MACHINE_AGENT_SECRET_FILE: /app/.machine-binding/agent.key
+    ports:
+      - "8000:8000"
+      - "9300:9300"
+      - "5000:5000"
+      - "5100:5100" # Radar TCP ingestion
+      - "9999:9999"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      kafka:
+        condition: service_started
+    volumes:
+      - ./.machine-binding:/app/.machine-binding:ro
 
   trackfit:
     build:
@@ -169,8 +168,8 @@ services:
       - "127.0.0.1:9997:9997"
       - "8888:8888" # HLS
     environment:
-      # Dev backend runs on the host (venv), not as the `backend` service; overrides authHTTPAddress from mediamtx.yml.
-      MTX_AUTHHTTPADDRESS: http://host.docker.internal:8000/api/vms/media-authorize
+      # Overrides authHTTPAddress from mediamtx.yml; the backend now runs as the `backend` service.
+      MTX_AUTHHTTPADDRESS: http://backend:8000/api/vms/media-authorize
     volumes:
       - ./mediamtx/mediamtx.yml:/mediamtx.yml
 

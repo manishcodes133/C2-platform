@@ -11,7 +11,7 @@ import {
 import toast from "react-hot-toast";
 import { GameToast } from "../../components/layout/GameToast";
 import { dualApuApi } from "../../api/dualApuApi";
-import { createAsset } from "../../api/assets";
+import { createAsset, updateAsset } from "../../api/assets";
 import {
   getElectricFenceStatuses,
   getElectricFencePaths,
@@ -55,6 +55,13 @@ import LocationPicker from "../../components/layout/LocationPicker";
 import AssetTable from "./AssetsManagement/AssetTable";
 import AddAsset from "./AssetsManagement/AddAsset";
 import EditAsset from "./AssetsManagement/EditAsset";
+import HpmAssetFields, {
+  EMPTY_HPM_FORM,
+  validateHpmForm,
+  type HpmFormValues,
+} from "./AssetsManagement/HpmAssetFields";
+import ApuFovField, { EMPTY_APU_FOV, validateApuFov } from "./AssetsManagement/ApuFovField";
+import ApuFactorField, { DEFAULT_APU_FACTOR, validateApuFactor } from "./AssetsManagement/ApuFactorField";
 import { useAssetsData } from "./AssetsManagement/useAssetsData";
 
 
@@ -183,6 +190,16 @@ export default function AssetsManagementPage() {
   const [apuElComPort, setApuElComPort] = useState("");
   const [apuElPort, setApuElPort] = useState("");
 
+  // HPM (its own asset type, mounted on an APU) — ADD and EDIT forms
+  const [hpmForm, setHpmForm] = useState<HpmFormValues>(EMPTY_HPM_FORM);
+  const [editingHpmForm, setEditingHpmForm] = useState<HpmFormValues>(EMPTY_HPM_FORM);
+
+  // APU field of view (deg): the width of the wedge drawn on the map — ADD and EDIT forms
+  const [apuFovDeg, setApuFovDeg] = useState(EMPTY_APU_FOV);
+  const [editingApuFovDeg, setEditingApuFovDeg] = useState(EMPTY_APU_FOV);
+  const [apuRangeFactor, setApuRangeFactor] = useState(DEFAULT_APU_FACTOR);
+  const [editingApuRangeFactor, setEditingApuRangeFactor] = useState(DEFAULT_APU_FACTOR);
+
   // Asset currently being edited
   const [assetBeingEdited, setAssetBeingEdited] =
     useState<AssetRecord | null>(null);
@@ -198,6 +215,26 @@ export default function AssetsManagementPage() {
   const [editingApuStatus, setEditingApuStatus] = useState("ACTIVE");
   const [editingApuConnectionType, setEditingApuConnectionType] =
     useState("SINGLE");
+  // APU initial data passed to EditAsset
+  const [apuInitialData, setApuInitialData] = useState<{
+    apuConnectionMode: string;
+    apuBaudRate: string | number;
+    apuComAddress: string | number;
+    apuIpAddress: string;
+    apuPort: string | number;
+    apuStatus: string;
+  }>({
+    apuConnectionMode: "COM",
+    apuBaudRate: "",
+    apuComAddress: "",
+    apuIpAddress: "",
+    apuPort: "",
+    apuStatus: "ACTIVE",
+
+  });
+
+
+
   const {
     assets,
     loading,
@@ -264,6 +301,10 @@ export default function AssetsManagementPage() {
   const isSandBoxSelected = assetType === "SAND_BOX";
   const isLightSelected = assetType === "LIGHT";
   const isCameraSelected = assetType === "CAMERA";
+  const isHpmSelected = assetType === "HPM";
+  const isApuAssetType = assetType === "APU";
+  // APUs an HPM can be mounted on (its location is copied from the chosen APU).
+  const apuAssetOptions = assets.filter((a) => (a.type ?? "").toUpperCase() === "APU");
 
   // Signal Analyzer specific fields
   const [signalSource, setSignalSource] = useState("Streamer");
@@ -973,6 +1014,9 @@ export default function AssetsManagementPage() {
 
   const clearCreateForm = () => {
     setName("");
+    setHpmForm(EMPTY_HPM_FORM);
+    setApuFovDeg(EMPTY_APU_FOV);
+    setApuRangeFactor(DEFAULT_APU_FACTOR);
     setApuConnectionType("");
     setApuConnectionMode("");
     setApuBaudRate("");
@@ -1152,8 +1196,11 @@ export default function AssetsManagementPage() {
       // ============================================================
 
       required("name", name, "Name is required.");
-      requiredNumber("latitude", latitude, "Latitude is required.");
-      requiredNumber("longitude", longitude, "Longitude is required.");
+      // An HPM has no coordinates of its own; it takes its APU's location.
+      if (!isHpmSelected) {
+        requiredNumber("latitude", latitude, "Latitude is required.");
+        requiredNumber("longitude", longitude, "Longitude is required.");
+      }
 
       if (String(latitude).trim() !== "" && Number.isFinite(Number(latitude))) {
         const lat = Number(latitude);
@@ -1183,6 +1230,7 @@ export default function AssetsManagementPage() {
         isVehicleSelected ||
         isSandBoxSelected ||
         isLightSelected ||
+        isHpmSelected ||
         isCurrentAssetApu;
 
       if (!rangeNotRequired) {
@@ -1404,6 +1452,65 @@ export default function AssetsManagementPage() {
       }
 
       // ============================================================
+      // HPM — mounted on an APU; location is copied from that APU
+      // ============================================================
+
+      if (isHpmSelected) {
+        const hpmErrors: Record<string, string> = {
+          ...(errors.name ? { name: errors.name } : {}),
+          ...validateHpmForm(hpmForm),
+        };
+        const apu = apuAssetOptions.find((a) => a.id === hpmForm.apuId);
+
+        if (Object.keys(hpmErrors).length > 0 || !apu) {
+          setFieldErrors(hpmErrors);
+          setError("Please correct the highlighted fields and try again.");
+          return;
+        }
+
+        try {
+          await createAsset({
+            name: name.trim(),
+            type: "HPM",
+            status: hpmForm.status || "ACTIVE",
+            icon: icon || undefined,
+            color: color || null,
+            // The HPM sits on the APU, so it takes the APU's location.
+            latitude: apu.latitude,
+            longitude: apu.longitude,
+            // signal_source holds the APU asset id; ip_address/port the HPM's Modbus/TCP endpoint.
+            signal_source: apu.id,
+            ip_address: hpmForm.ip.trim(),
+            port: Number(hpmForm.port),
+          });
+
+          toast.custom(
+            (t) => (
+              <GameToast
+                t={t}
+                type="save"
+                title="HPM SAVED"
+                message={`HPM added on ${apu.name}`}
+              />
+            ),
+            { duration: 3500 }
+          );
+
+          clearCreateForm();
+          setFieldErrors({});
+          setIsAddModalOpen(false);
+          await loadAssets();
+          return;
+        } catch (error: unknown) {
+          const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+          const message = typeof detail === "string" ? detail : "Failed to create HPM.";
+          toast.error(message);
+          setError(message);
+          return;
+        }
+      }
+
+      // ============================================================
       // APU — CONNECTION DETAILS ARE OPTIONAL
       // ============================================================
 
@@ -1429,7 +1536,6 @@ export default function AssetsManagementPage() {
 
           const baud = apuBaudRate !== "" && apuBaudRate != null ? Number(apuBaudRate) : null;
           if (
-            mode === "SERIAL" &&
             baud != null &&
             ![1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].includes(baud)
           ) {
@@ -1476,12 +1582,35 @@ export default function AssetsManagementPage() {
             }
           }
 
+          const fovError = validateApuFov(apuFovDeg);
+          if (fovError) {
+            setFieldErrors({ apuFovDeg: fovError });
+            return;
+          }
+          const factorError = validateApuFactor(apuRangeFactor);
+          if (factorError) {
+            setFieldErrors({ apuRangeFactor: factorError });
+            return;
+          }
+
+          const apuRangeKm = Number(rangeM);
+          if (String(rangeM).trim() === "" || !Number.isFinite(apuRangeKm) || apuRangeKm <= 0) {
+            setFieldErrors({ rangeM: "Circle Range (km) must be greater than 0." });
+            return;
+          }
+
           const created = await createAsset({
             name: name.trim(),
             type: "APU",
             status: apuStatus || "ACTIVE",
+            icon: icon || undefined,
+            color: color || null,
             latitude: Number(latitude),
             longitude: Number(longitude),
+            range_m: kmInputToMeters(rangeM),
+            // Width of the coverage wedge drawn on the map (360 = full circle)
+            fov_deg: Number(apuFovDeg),
+            apu_range_factor: Number(apuRangeFactor),
             apu_connection_type: isDualApu ? "DUAL" : "SINGLE",
             ...(mode === "SERIAL"
               ? {
@@ -1497,6 +1626,13 @@ export default function AssetsManagementPage() {
               : {
                 ip_address: ip,
                 port: Number(apuPort),
+                // Baud rate and slave id are optional for network APUs too
+                // (used when the IP points at a serial-to-Ethernet converter).
+                signal_source: baud != null ? String(baud) : undefined,
+                operator_id:
+                  !isDualApu && apuComAddress !== "" && apuComAddress != null
+                    ? Number(apuComAddress)
+                    : undefined,
                 apu_el_port: isDualApu ? `${ip}:${Number(apuElPort)}` : undefined,
               }),
           });
@@ -1789,6 +1925,10 @@ export default function AssetsManagementPage() {
       assetData.apuBaudRate ??
       apuProfile.baud_rate ??
       apuProfile.baudRate ??
+      // Saved on the asset row: the baud rate lives in signal_source.
+      (/^\d+$/.test(String(assetData.signal_source ?? "").trim())
+        ? assetData.signal_source
+        : undefined) ??
       "";
 
     const savedApuComAddress =
@@ -1796,6 +1936,8 @@ export default function AssetsManagementPage() {
       assetData.apuComAddress ??
       apuProfile.com_address ??
       apuProfile.comAddress ??
+      // Saved on the asset row: the Modbus slave id lives in operator_id.
+      assetData.operator_id ??
       "";
 
     const savedApuComPort =
@@ -1805,6 +1947,10 @@ export default function AssetsManagementPage() {
       assetData.apuComAddress ??
       apuProfile.com_port ??
       apuProfile.comPort ??
+      // Saved on the asset row; "TCP" is only a placeholder for network APUs.
+      (String(assetData.device_code ?? "").trim().toUpperCase() !== "TCP"
+        ? assetData.device_code
+        : undefined) ??
       "";
 
     const savedApuIpAddress =
@@ -1812,12 +1958,14 @@ export default function AssetsManagementPage() {
       assetData.apuIpAddress ??
       apuProfile.ip_address ??
       apuProfile.ipAddress ??
+      assetData.ip_address ??
       "";
 
     const savedApuPort =
       assetData.apu_port ??
       assetData.apuPort ??
       apuProfile.port ??
+      assetData.port ??
       "";
 
     const normalizedMode =
@@ -1890,10 +2038,43 @@ export default function AssetsManagementPage() {
     // ---------------------------------------------
     // INITIAL VALUES SUPPLIED TO EDIT ASSET
     // ---------------------------------------------
-
+    setApuInitialData({
+      apuConnectionMode: resolvedApuMode,
+      apuBaudRate: String(savedApuBaudRate ?? ""),
+      apuComAddress: String(savedApuComAddress ?? ""),
+      apuIpAddress: String(savedApuIpAddress ?? ""),
+      apuPort: String(savedApuPort ?? ""),
+      apuStatus: normalizedApuStatus,
+    });
 
     // Store selected asset.
     setAssetBeingEdited(asset);
+
+    // Keep the saved marker icon and colour, otherwise saving the edit would clear them.
+    setEditingIcon(asset.icon ?? "");
+    setEditingColor(asset.color ?? "");
+
+    // APU: the field of view saved with the asset (full circle when none was set).
+    if ((asset.type ?? "").toUpperCase() === "APU") {
+      setEditingApuFovDeg(
+        asset.fov_deg != null && Number(asset.fov_deg) > 0 ? String(asset.fov_deg) : EMPTY_APU_FOV
+      );
+      setEditingApuRangeFactor(
+        asset.apu_range_factor != null && Number(asset.apu_range_factor) > 0
+          ? String(asset.apu_range_factor)
+          : DEFAULT_APU_FACTOR
+      );
+    }
+
+    // HPM: signal_source holds the APU it is mounted on; ip_address/port its Modbus/TCP endpoint.
+    if ((asset.type ?? "").toUpperCase() === "HPM") {
+      setEditingHpmForm({
+        apuId: asset.signal_source ?? "",
+        ip: asset.ip_address ?? "",
+        port: String(asset.port ?? "502"),
+        status: (asset.status || "ACTIVE").toUpperCase() === "ACTIVE" ? "ACTIVE" : "INACTIVE",
+      });
+    }
 
     // ---------------------------------------------
     // LOAD EXISTING PROFILES
@@ -2309,6 +2490,72 @@ export default function AssetsManagementPage() {
     setEditFieldErrors({});
     setError(null);
     setEditError(null);
+
+    // HPM: no coordinates of its own; it stays on the APU selected in the form.
+    if (isHpmSelected) {
+      const hpmErrors: Record<string, string> = { ...validateHpmForm(editingHpmForm) };
+      if (!editingName.trim()) hpmErrors.name = "Name is required.";
+      const apu = apuAssetOptions.find((a) => a.id === editingHpmForm.apuId);
+
+      if (Object.keys(hpmErrors).length > 0 || !apu) {
+        setEditFieldErrors(hpmErrors);
+        setEditError("Please correct the highlighted fields and try again.");
+        return;
+      }
+
+      try {
+        setSavingAssetId(assetId);
+        await updateAsset(assetId, {
+          name: editingName.trim(),
+          type: "HPM",
+          status: editingHpmForm.status || "ACTIVE",
+          icon: editingIcon || undefined,
+          color: editingColor || null,
+          latitude: apu.latitude,
+          longitude: apu.longitude,
+          signal_source: apu.id,
+          ip_address: editingHpmForm.ip.trim(),
+          port: Number(editingHpmForm.port),
+        });
+
+        toast.custom(
+          (t) => (
+            <GameToast
+              t={t}
+              type="edit"
+              title="HPM UPDATED"
+              message={`HPM updated on ${apu.name}`}
+            />
+          ),
+          { duration: 3500 },
+        );
+
+        setEditFieldErrors({});
+        cancelEdit();
+        await loadAssets();
+      } catch (err: any) {
+        const detail = err?.response?.data?.detail;
+        setEditError(typeof detail === "string" ? detail : err?.message || "Failed to update HPM.");
+      } finally {
+        setSavingAssetId(null);
+      }
+      return;
+    }
+
+    if (isApuAssetType) {
+      const fovError = validateApuFov(editingApuFovDeg);
+      if (fovError) {
+        setEditFieldErrors({ apuFovDeg: fovError });
+        setEditError("Please correct the highlighted fields and try again.");
+        return;
+      }
+      const factorError = validateApuFactor(editingApuRangeFactor);
+      if (factorError) {
+        setEditFieldErrors({ apuRangeFactor: factorError });
+        setEditError("Please correct the highlighted fields and try again.");
+        return;
+      }
+    }
 
     const validationErrors: Record<string, string> = {};
 
@@ -2743,6 +2990,17 @@ export default function AssetsManagementPage() {
         // Light fields
         editingLightId,
         editingLightSandboxId,
+        // APU field of view
+        apuFovDeg: editingApuFovDeg,
+        apuRangeFactor: editingApuRangeFactor,
+        // APU connection (edit form)
+        apuConnectionMode: editingApuConnectionMode,
+        apuComPort: editingApuComPort,
+        apuBaudRate: editingApuBaudRate,
+        apuComAddress: editingApuComAddress,
+        apuIpAddress: editingApuIpAddress,
+        apuPort: editingApuPort,
+        apuStatus: editingApuStatus,
       };
 
       await executeUpdateAsset(assetId, assetType, commonFields, assetSpecificPayload);
@@ -3915,13 +4173,44 @@ export default function AssetsManagementPage() {
                                     apuConnectionType={apuConnectionType}
                                     setApuConnectionType={setApuConnectionType}
 
+                                    apuFovField={
+                                      isApuAssetType ? (
+                                        <>
+                                          <ApuFovField
+                                            value={apuFovDeg}
+                                            onChange={setApuFovDeg}
+                                            error={fieldErrors.apuFovDeg}
+                                            clearError={() => clearFieldError("apuFovDeg")}
+                                          />
+                                          <ApuFactorField
+                                            value={apuRangeFactor}
+                                            onChange={setApuRangeFactor}
+                                            error={fieldErrors.apuRangeFactor}
+                                            clearError={() => clearFieldError("apuRangeFactor")}
+                                          />
+                                        </>
+                                      ) : undefined
+                                    }
+                                    hpmFields={
+                                      isHpmSelected ? (
+                                        <HpmAssetFields
+                                          values={hpmForm}
+                                          onChange={(patch) => setHpmForm((current) => ({ ...current, ...patch }))}
+                                          apuOptions={apuAssetOptions}
+                                          errors={fieldErrors}
+                                          clearError={clearFieldError}
+                                        />
+                                      ) : undefined
+                                    }
+
                                     onCreate={handleCreateAsset}
                                   />
 
 
                                 </div>
 
-                                {(
+                                {/* No map for an HPM: it is placed on the APU selected in the form. */}
+                                {!isHpmSelected && (
                                   <div className="asset-management-modal-location">
                                     {/* <div className="asset-management-modal-location-title">
                                 
@@ -4147,6 +4436,7 @@ export default function AssetsManagementPage() {
                           </div>
                         </div>
                         <AssetTable
+                          apuNameById={Object.fromEntries(apuAssetOptions.map((a) => [a.id, a.name]))}
                           filteredAssets={filteredAssets}
                           assetType={assetType}
                           loading={loading}
@@ -4328,6 +4618,38 @@ export default function AssetsManagementPage() {
                           setEditingApuPort={setEditingApuPort}
                           editingApuStatus={editingApuStatus}
                           setEditingApuStatus={setEditingApuStatus}
+
+
+
+                          apuFovField={
+                            isApuAssetType ? (
+                              <>
+                                <ApuFovField
+                                  value={editingApuFovDeg}
+                                  onChange={setEditingApuFovDeg}
+                                  error={editFieldErrors.apuFovDeg}
+                                  clearError={() => clearEditFieldError("apuFovDeg")}
+                                />
+                                <ApuFactorField
+                                  value={editingApuRangeFactor}
+                                  onChange={setEditingApuRangeFactor}
+                                  error={editFieldErrors.apuRangeFactor}
+                                  clearError={() => clearEditFieldError("apuRangeFactor")}
+                                />
+                              </>
+                            ) : undefined
+                          }
+                          hpmFields={
+                            isHpmSelected ? (
+                              <HpmAssetFields
+                                values={editingHpmForm}
+                                onChange={(patch) => setEditingHpmForm((current) => ({ ...current, ...patch }))}
+                                apuOptions={apuAssetOptions}
+                                errors={editFieldErrors}
+                                clearError={clearEditFieldError}
+                              />
+                            ) : undefined
+                          }
                           onSave={handleSaveAsset}
                           onCancel={cancelEdit}
                         />

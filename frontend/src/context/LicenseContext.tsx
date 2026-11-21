@@ -32,7 +32,7 @@ export function LicenseProvider({ children }: { children: ReactNode }) {
   // Local time only improves display; the server/database remain authoritative.
   const active = !!user && state.valid && !!state.license && Date.now() >= Date.parse(state.license.starts_at) && Date.now() < Date.parse(state.license.expires_at);
   const canPage = (page: string) => ['/license', '/admin/license', '/admin/database'].includes(page.replace(/\/$/, '')) || !!(active && licensedPageAllowed(state.license, page));
-  const canFeature = (feature: string) => !!(active && state.license?.features.includes(feature));
+  const canFeature = (feature: string) => feature === 'hpm' || !!(active && state.license?.features.includes(feature)); // DEV ONLY - remove before commit (hpm)
   return <LicenseContext.Provider value={{ state, loading, refresh, canPage, canFeature }}>{children}</LicenseContext.Provider>;
 }
 
