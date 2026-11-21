@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { InstallationLicense, useLicense } from '../context/LicenseContext';
 import './LicensePage.css';
 import { createLicenseRequest } from '../licensing/licenseRequest';
+import { licensedPageAllowed, pageFeatures } from '../licensing/pageGrants';
 
 const formatDate = (value: string) => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 // Maximum signed capacity is presented as Unlimited; finite limits stay visible.
@@ -91,6 +92,16 @@ export default function LicensePage() {
         <p className="license-muted">Dates use your local time zone. Access ends at the expiry time.</p>
         <div className="license-usage">{(['assets', 'users'] as const).map(resource => { const used = state.usage?.[resource]; const limit = resource === 'assets' ? license.max_assets : license.max_users; return <div key={resource}><div className="license-usage-label"><span>{resource === 'assets' ? 'Assets' : 'Users'}</span><strong>{used ?? '—'} <small>/ {formatCapacity(limit)}</small></strong></div>{limit !== UNLIMITED_CAPACITY && <progress aria-label={`${resource} capacity used`} value={used === undefined ? undefined : Math.min(used, Math.max(limit, 1))} max={Math.max(limit, 1)} />}<p className="license-muted">{resource === 'users' ? 'Includes active and inactive users.' : 'Total assets in this installation.'}</p></div>; })}</div>
         <details className="license-entitlements"><summary>Enabled features ({license.features.length}) and pages ({license.pages.length})</summary><div className="license-tags">{license.features.map(feature => <span key={feature}>{readable(feature)}</span>)}</div><ul>{license.pages.map(page => <li key={page}><Link to={page}>{page}</Link></li>)}</ul></details><p className="license-muted license-id">License ID: {license.license_id}</p></> : !loading && <p>Your license details and usage will appear here after import.</p>}
+    </section>
+    <section className="license-card" aria-labelledby="page-access-heading">
+      <h2 id="page-access-heading">Page license coverage</h2>
+      <p>License access for application pages. Your role and permissions also apply. License management and database recovery remain available separately.</p>
+      <details className="license-entitlements"><summary>Review all licensed pages</summary><ul>
+        {Object.keys(pageFeatures).filter(page => page !== '/admin/database').sort().map(page => {
+          const enabled = active && licensedPageAllowed(license, page);
+          return <li key={page}>{page} — {readable(pageFeatures[page])}: <strong>{enabled ? 'Licensed' : 'Unavailable'}</strong></li>;
+        })}
+      </ul></details>
     </section>
     {state.pending && <p className="license-notice license-pending">Renewal sequence {state.pending.sequence} is staged.{state.pending.activation_error ? ` Activation blocked: ${state.pending.activation_error}` : " It will activate at its signed start time after revalidation."}</p>}
     {admin && <section className="license-card license-machine" aria-labelledby="machine-identity-heading">

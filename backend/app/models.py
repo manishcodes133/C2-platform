@@ -728,6 +728,30 @@ class SignalAnalyzer(Base):
         return self.receiver_name_snapshot
 
 
+class SignalAudioRecording(Base):
+    __tablename__ = "signal_audio_recordings"
+    __table_args__ = (Index("uq_signal_audio_active_carrier", "source_host", "source_port", "device_id", "stream_id", unique=True, postgresql_where=text("status = 'recording'")),)
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    signal_id = Column(BigInteger, ForeignKey("signal_analyzer.id", ondelete="SET NULL"), nullable=True, index=True)
+    stream_id = Column(String, nullable=False, index=True)
+    device_id = Column(String, nullable=False)
+    source_host = Column(String, nullable=False)
+    source_port = Column(Integer, nullable=False)
+    frequency_hz = Column(BigInteger, nullable=False)
+    mode = Column(String, nullable=False)
+    label = Column(String, nullable=True)
+    created_by = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    started_at = Column(TIMESTAMP(timezone=True), nullable=False)
+    ended_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    status = Column(String, nullable=False, default="recording")
+    duration_ms = Column(Float, nullable=False, default=0)
+    sample_rate = Column(Integer, nullable=False, default=24000)
+    file_size = Column(BigInteger, nullable=False, default=0)
+    file_path = Column(String, nullable=False)
+    error = Column(Text, nullable=True)
+
+
 class Receiver(Base):
     __tablename__ = "receivers"
 

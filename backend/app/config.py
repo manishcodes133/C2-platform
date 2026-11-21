@@ -328,7 +328,12 @@ class Settings(BaseSettings):
         # Parse and normalize CORS origins
         # -------------------------------------------------------------------
         origins: list[str] = []
-        raw_origins = self.CORS_ORIGINS or self.BACKEND_CORS_ORIGINS
+        # An unset legacy alias must not override explicitly configured origins.
+        raw_origins = (
+            self.CORS_ORIGINS
+            if "CORS_ORIGINS" in self.model_fields_set
+            else self.BACKEND_CORS_ORIGINS
+        )
         if isinstance(raw_origins, str):
             raw_str = raw_origins.strip()
             if raw_str.startswith("["):

@@ -42,7 +42,7 @@ export default function ReceiverLocationsPanel({ height }: { height?: number | n
         <div style={{ color: theme.colors.textSecondary, fontSize: 12, fontFamily: theme.typography.fontFamily }}>{`(${locations.length})`}</div>
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
+      <div style={{ flex: 1, minHeight: 300, position: "relative" }}>
         {loading && <div style={{ position: "absolute", inset: 0, padding: theme.spacing.md, color: theme.colors.textSecondary, display: "flex", alignItems: "center", justifyContent: "center" }}>Loading receivers...</div>}
         {error && <div style={{ position: "absolute", inset: 0, padding: theme.spacing.md, color: theme.colors.danger, display: "flex", alignItems: "center", justifyContent: "center" }}>Unable to load receivers.</div>}
         {!loading && !error && (

@@ -2,6 +2,7 @@ import { useMemo, useState, useEffect } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import type { SignalFilters } from "../types/signalAnalyzer.types";
 import FilterSection from "./FilterSection";
+import { quickTimeWindow } from "../filterTime";
 import { BAND_OPTIONS, MODULATION_OPTIONS, QUICK_TIME_OPTIONS, SIGNAL_TYPE_OPTIONS, PROTOCOL_OPTIONS, LOCATION_OPTIONS } from "../constants/filterOptions";
 
 function DualRangeSlider({
@@ -131,6 +132,7 @@ export default function SignalFiltersPanel({
   filters,
   onApply,
   onReset,
+  onClear,
   onRangeChange,
   onSignalStrengthChange,
   onStartTimeChange,
@@ -143,6 +145,7 @@ export default function SignalFiltersPanel({
   filters: SignalFilters;
   onApply: () => void;
   onReset: () => void;
+  onClear: () => void;
   onRangeChange: (minFrequencyMhz: number, maxFrequencyMhz: number) => void;
   onSignalStrengthChange: (signalStrength: number) => void;
   onStartTimeChange: (startTime: string) => void;
@@ -414,6 +417,7 @@ export default function SignalFiltersPanel({
         </FilterSection>
 
         <FilterSection title="Date / Time">
+          <button type="button" onClick={() => onEndTimeChange("")}>Live (no end time)</button>
           <div style={{ display: "grid", gap: "12px" }}>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
               <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
@@ -465,10 +469,9 @@ export default function SignalFiltersPanel({
                   key={option.value}
                   type="button"
                   onClick={() => {
-                    const now = new Date();
-                    const start = new Date(now.getTime() - option.value * 60 * 60 * 1000);
-                    onStartTimeChange(start.toISOString().slice(0, 16));
-                    onEndTimeChange(now.toISOString().slice(0, 16));
+                    const range = quickTimeWindow(option.value);
+                    onStartTimeChange(range.startTime);
+                    onEndTimeChange(range.endTime);
                   }}
                   style={{
                     width: "100%",
@@ -644,7 +647,7 @@ export default function SignalFiltersPanel({
           </button>
           <button
             type="button"
-            onClick={onReset}
+            onClick={onClear}
             style={{
               flex: 1,
               height: "38px",

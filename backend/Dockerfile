@@ -22,7 +22,7 @@ COPY ./alembic.ini ./alembic.ini
 COPY ./alembic ./alembic
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-RUN useradd --uid 10001 --create-home c2runtime && mkdir -p /app/logs /app/auth-config && chown 10001:10001 /app/logs /app/auth-config && chmod 700 /app/auth-config
+RUN useradd --uid 10001 --create-home c2runtime && mkdir -p /app/logs /app/auth-config /app/recordings && chown 10001:10001 /app/logs /app/auth-config /app/recordings && chmod 700 /app/auth-config /app/recordings
 USER 10001
 ENV C2_DATABASE_CONFIG_DIR=/app/auth-config/database
 

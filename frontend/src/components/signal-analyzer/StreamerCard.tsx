@@ -1,4 +1,5 @@
 import { getWsBaseUrl } from "../../api/endpoints";
+import { wavCenterFrequencyMhz } from "../../modules/signal-analyzer/wavFile";
 import { useState, useCallback, useRef, useMemo, useEffect } from "react";
 import Card from "../ui/Card";
 import WaterfallCard from "./WaterfallCard";
@@ -219,6 +220,8 @@ const calculateWindowPhase = (window: Float32Array): number => {
 // Live Tab
 // -----------------------------------------------------------------------------
 function LiveTab({
+  deviceConnected,
+  onStart,
   onChunk,
   onSpectrumUpdate,
   onWaterfallUpdate,
@@ -226,6 +229,8 @@ function LiveTab({
   disabled,
   onWebSocketMessage,
 }: {
+  deviceConnected?: boolean | null;
+  onStart: () => void;
   onChunk: (chunk: SignalChunk) => void;
   onSpectrumUpdate?: (spectrum: SignalData) => void;
   onWaterfallUpdate?: (rows: number[][]) => void;
@@ -240,24 +245,40 @@ function LiveTab({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let mounted = true;
     signalAnalyzerApi.getDecodioConfig()
       .then((res) => {
+        if (!mounted) return;
         if (res.data?.host) setIp(res.data.host);
         if (res.data?.port) setPort(String(res.data.port));
       })
       .catch(() => { });
+    return () => { mounted = false; };
   }, []);
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const isExplicitStopRef = useRef(false);
+  const ownsConnectionRef = useRef(false);
   const reconnectAttemptsRef = useRef(0);
   const maxReconnectAttempts = 5;
   const waterfallRowsRef = useRef<number[][]>([]);
 
+  useEffect(() => {
+    if (deviceConnected == null || isExplicitStopRef.current) return;
+    if (deviceConnected) {
+      setLiveState("connected");
+      setError(null);
+    } else {
+      setLiveState(previous => previous === "connecting" ? previous : "failed");
+    }
+  }, [deviceConnected]);
+
   const stopWebSocket = useCallback(() => {
     if (wsRef.current) {
-      try { wsRef.current.close(); } catch { /* ignore */ }
+      const socket = wsRef.current;
+      socket.onclose = null; socket.onerror = null; socket.onmessage = null; socket.onopen = null;
+      try { socket.close(); } catch { /* ignore */ }
       wsRef.current = null;
     }
     if (reconnectTimerRef.current) {
@@ -275,7 +296,7 @@ function LiveTab({
 
     const token = localStorage.getItem("token") || "";
     const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
-    const wsUrl = `${getWsBaseUrl()}/ws/signal-analyzer?token=${token}`;
+    const wsUrl = `${getWsBaseUrl()}/signal/stream?token=${encodeURIComponent(token)}`;
 
     try {
       const ws = new WebSocket(wsUrl);
@@ -283,6 +304,7 @@ function LiveTab({
 
       ws.onopen = () => {
         setLiveState("connected");
+        onStart();
         reconnectAttemptsRef.current = 0;
       };
 
@@ -360,7 +382,7 @@ function LiveTab({
     } catch {
       setLiveState("failed");
     }
-  }, [disabled, onChunk, onSpectrumUpdate, onWaterfallUpdate, liveState, stopWebSocket]);
+  }, [disabled, onChunk, onSpectrumUpdate, onWaterfallUpdate, liveState, stopWebSocket, onStart]);
 
   const handleConnect = useCallback(async () => {
     if (disabled) return;
@@ -370,10 +392,12 @@ function LiveTab({
     reconnectAttemptsRef.current = 0;
 
     try {
-      await signalAnalyzerApi.liveConnect({ host: ip, port: Number(port), connection_type: "decodio" });
+      if (!ip.trim() || !Number.isInteger(Number(port)) || Number(port) < 1 || Number(port) > 65534) throw new Error("Enter a host and control port between 1 and 65534.");
+      await signalAnalyzerApi.liveConnect({ host: ip.trim(), port: Number(port), connection_type: "decodio" });
+      ownsConnectionRef.current = true;
       connectWebSocket();
     } catch (err) {
-      setError("Unable to connect live device to backend.");
+      setError(err instanceof Error ? err.message : "Unable to connect live device to backend.");
       setLiveState("failed");
     }
   }, [disabled, ip, port, connectWebSocket]);
@@ -383,7 +407,10 @@ function LiveTab({
     stopWebSocket();
     try {
       await signalAnalyzerApi.liveDisconnect();
-    } catch { /* ignore */ }
+    } catch {
+      setError("Unable to stop the live connection. Retry Stop.");
+      return;
+    }
     setLiveState("idle");
     onStop();
   }, [stopWebSocket, onStop]);
@@ -392,9 +419,6 @@ function LiveTab({
     return () => {
       isExplicitStopRef.current = true;
       stopWebSocket();
-      try {
-        void signalAnalyzerApi.liveDisconnect();
-      } catch { /* ignore */ }
     };
   }, [stopWebSocket]);
 
@@ -526,6 +550,7 @@ function LiveTab({
         <span style={{ fontSize: "0.9em", color: status.color }}>{status.text}</span>
       </div>
 
+      {deviceConnected === false && liveState !== "connecting" && <Banner type="warning" message="Device offline. The backend will retry automatically; local analysis and stored records remain available." />}
       {error && <Banner type="error" message={error} />}
     </div>
   );
@@ -555,13 +580,20 @@ function WavTab({
   const [error, setError] = useState<string | null>(null);
 
   const audioBufferRef = useRef<AudioBuffer | null>(null);
+  const playbackContextRef = useRef<AudioContext | null>(null);
+  const playbackSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const samplesRef = useRef<Float32Array | null>(null);
   const playTimerRef = useRef<number | null>(null);
   const chunkIndexRef = useRef(0);
   const isCancelledRef = useRef(false); // To handle cleanup during playback
+  const playbackAttemptRef = useRef(0);
   const CHUNK_SIZE = 1024;
 
   const stopPlayback = useCallback(() => {
+    try { playbackSourceRef.current?.stop(); } catch {}
+    playbackSourceRef.current = null;
+    void playbackContextRef.current?.close();
+    playbackContextRef.current = null;
     if (playTimerRef.current) {
       window.clearInterval(playTimerRef.current);
       playTimerRef.current = null;
@@ -578,14 +610,10 @@ function WavTab({
     try {
       const arrayBuffer = await file.arrayBuffer();
       const audioCtx = new AudioContext();
-      const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+      const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer).finally(() => audioCtx.close());
 
       // Try center freq from filename — e.g. gqrx_20240101_433500000_2400000.wav
-      const freqMatch = file.name.match(/_(\d{6,12})_/);
-      if (freqMatch?.[1]) {
-        const hz = parseInt(freqMatch[1], 10);
-        if (hz > 100000) setCenterFreq((hz / 1e6).toFixed(3));
-      }
+      setCenterFreq(wavCenterFrequencyMhz(file.name) ?? "");
 
       audioBufferRef.current = audioBuffer;
       samplesRef.current = audioBuffer.getChannelData(0);
@@ -597,12 +625,7 @@ function WavTab({
       chunkIndexRef.current = 0;
       setWavState("loaded");
 
-      try {
-        await signalAnalyzerApi.uploadWavFile(file);
-      } catch (uploadError) {
-        const message = uploadError instanceof Error ? uploadError.message : String(uploadError);
-        setError(`Upload failed: ${message}`);
-      }
+
     } catch {
       setError("WAV file can't be decoded. File may be corrupt.");
     }
@@ -611,25 +634,38 @@ function WavTab({
   const handlePlay = useCallback(async () => {
     if (disabled) return;
     if (!samplesRef.current) return;
-    if (!centerFreq.trim()) {
+    if (!centerFreq.trim() || !Number.isFinite(Number(centerFreq)) || Number(centerFreq) < 0) {
       setError("Give Center frequency value before playback.");
       return;
     }
     setError(null);
-    try {
-      await signalAnalyzerApi.playWav();
-    } catch {
-      // Continue local playback even if backend control endpoint fails.
-    }
+    const attempt = ++playbackAttemptRef.current;
     isCancelledRef.current = false;
+    setWavState("playing");
+    if (isCancelledRef.current) return;
     if (wavState !== "paused") {               // If not resuming from pause, reset to start
       chunkIndexRef.current = 0;
       setPosition(0);
     }
+    stopPlayback();
+    try {
+    const playbackContext = new AudioContext();
+    playbackContextRef.current = playbackContext;
+    await playbackContext.resume();
+    if (isCancelledRef.current || attempt !== playbackAttemptRef.current) {
+      if (playbackContext.state !== "closed") void playbackContext.close();
+      return;
+    }
+    const source = playbackContext.createBufferSource();
+    source.buffer = audioBufferRef.current;
+    source.playbackRate.value = speed;
+    source.connect(playbackContext.destination);
+    source.start(0, chunkIndexRef.current * CHUNK_SIZE / sampleRate);
+    playbackSourceRef.current = source;
     setWavState("playing");
 
     const samples = samplesRef.current;
-    const totalChunks = Math.floor(samples.length / CHUNK_SIZE);
+    const totalChunks = Math.ceil(samples.length / CHUNK_SIZE);
     const intervalMs = (CHUNK_SIZE / sampleRate) * 1000 / speed;
 
     playTimerRef.current = window.setInterval(() => {
@@ -640,7 +676,9 @@ function WavTab({
       const idx = chunkIndexRef.current;
       if (idx >= totalChunks) {
         stopPlayback();
+        setPosition(samples.length / sampleRate);
         setWavState("finished");
+        onStop();
         return;
       }
 
@@ -659,27 +697,24 @@ function WavTab({
 
       onChunk(signalChunk);
       chunkIndexRef.current += 1;
-      setPosition((chunkIndexRef.current * CHUNK_SIZE) / sampleRate);
+      setPosition(Math.min(samples.length, chunkIndexRef.current * CHUNK_SIZE) / sampleRate);
     }, intervalMs);
-  }, [disabled, centerFreq, sampleRate, speed, onChunk, stopPlayback, wavState]); // Added WavState to dependencies to reset position when starting new playback
+    } catch {
+      if (attempt !== playbackAttemptRef.current) return;
+      stopPlayback(); setWavState("loaded"); setError("Unable to start audio playback. Try Play again."); onStop();
+    }
+  }, [disabled, centerFreq, sampleRate, speed, onChunk, stopPlayback, wavState, onStop]); // Added WavState to dependencies to reset position when starting new playback
 
   const handlePause = useCallback(async () => {
-    try {
-      await signalAnalyzerApi.pauseWav();
-    } catch {
-      // Continue local pause behavior even if backend control endpoint fails.
-    }
+    playbackAttemptRef.current += 1;
     isCancelledRef.current = true; // Set flag to prevent next chunk from playing
     stopPlayback();
     setWavState("paused");
   }, [stopPlayback]);
 
   const handleStop = useCallback(async () => {
-    try {
-      await signalAnalyzerApi.stopWav();
-    } catch {
-      // Continue local stop behavior even if backend control endpoint fails.
-    }
+    playbackAttemptRef.current += 1;
+    isCancelledRef.current = true;
     stopPlayback();
     chunkIndexRef.current = 0;
     setPosition(0);
@@ -688,7 +723,7 @@ function WavTab({
   }, [stopPlayback, onStop]);
 
   useEffect(() => {
-    return () => stopPlayback();
+    return () => { playbackAttemptRef.current += 1; isCancelledRef.current = true; stopPlayback(); };
   }, [stopPlayback]);
 
   const progressPct = duration > 0 ? (position / duration) * 100 : 0;
@@ -697,10 +732,14 @@ function WavTab({
     <div style={{ display: "grid", gap: theme.spacing.md }}>
       {/* Banner intentionally hidden when another source is active */}
 
+      <div style={{ fontSize: "0.85em", color: theme.colors.textSecondary }}>WAV analysis and playback run locally in this browser.</div>
       {/* Upload area */}
       {wavState === "idle" && (
         <label
+          onDragOver={event => { event.preventDefault(); }}
+          onDrop={event => { event.preventDefault(); if (disabled) return; const file = event.dataTransfer.files[0]; if (file) void handleFileUpload(file); }}
           style={{
+            position: "relative",
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
@@ -721,7 +760,8 @@ function WavTab({
             type="file"
             accept=".wav"
             disabled={disabled}
-            style={{ display: "none" }}
+            aria-label="Choose WAV file"
+            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: disabled ? "not-allowed" : "pointer" }}
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (file) handleFileUpload(file);
@@ -966,53 +1006,7 @@ function StreamerTab({
   const handleStart = useCallback(async () => {
     if (disabled) return;
     setIsActive(true);
-    try {
-      await signalAnalyzerApi.startSignalStream();
-    } catch {
-      // Continue local start even if control API call fails.
-    }
 
-    // Safety: close any existing socket first!
-    if (wsRef.current) {
-      try {
-        wsRef.current.onmessage = null;
-        wsRef.current.onerror = null;
-        wsRef.current.close();
-      } catch { /* ignore */ }
-      wsRef.current = null;
-    }
-
-    // Try WebSocket first
-    try {
-      const token = localStorage.getItem("token") || "";
-      const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
-      const ws = new WebSocket(`${getWsBaseUrl()}/ws/signal-analyzer?token=${token}`);
-      wsRef.current = ws;
-
-      ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data as string) as any;
-          if (onWebSocketMessage) {
-            onWebSocketMessage(data.type, data);
-          }
-          if (data?.type !== "stream_data") return;
-          const floatData = Array.isArray(data.signalData)
-            ? new Float32Array(data.signalData)
-            : new Float32Array();
-
-          const chunk: SignalChunk = {
-            samples: floatData,
-            sampleRate: getNumber(data.metadata?.sample_rate, 1024),
-            timestamp: Date.now(),
-            centerFrequency: getNumber(data.metadata?.center_frequency, 0) || undefined,
-            modulation: typeof data.metadata?.modulation === "string" ? data.metadata.modulation : undefined,
-            source: "streamer",
-          };
-          onChunk(chunk);
-        } catch { /* ignore */ }
-      };
-      ws.onerror = () => { /* fallback to mock — already running */ };
-    } catch { /* ignore */ }
 
     // Mock timer — always runs as fallback
     stopMock();
@@ -1072,11 +1066,7 @@ function StreamerTab({
   }, [disabled, onChunk, stopMock]);
 
   const handleStop = useCallback(async () => {
-    try {
-      await signalAnalyzerApi.stopSignalStream();
-    } catch {
-      // Continue local stop even if control API call fails.
-    }
+
     setIsActive(false);
     stopMock();
     if (wsRef.current) {
@@ -1097,7 +1087,7 @@ function StreamerTab({
       {/* Banner intentionally hidden when another source is active */}
 
       <div style={{ fontSize: "0.88em", color: theme.colors.textSecondary, lineHeight: 1.6 }}>
-        Will try to connect to WebSocket. If device is not found, it will generate mock data (sine waves + noise).
+        Simulation generates test samples locally. It does not connect to or change the live device.
       </div>
 
       <div style={{ display: "flex", gap: theme.spacing.sm, alignItems: "center" }}>
@@ -1156,17 +1146,21 @@ function StreamerTab({
 // Main StreamerCard
 // -----------------------------------------------------------------------------
 export default function StreamerCard({
+  deviceConnected,
   onSpectrumUpdate,
   onWaterfallUpdate,
   onRunningChange,
   onWebSocketMessage,
   onSourceChange,
+  onSamplesUpdate,
 }: {
+  deviceConnected?: boolean | null;
   onSpectrumUpdate: (spectrum: SignalData) => void;
   onWaterfallUpdate: (rows: number[][]) => void;
   onRunningChange?: (isRunning: boolean) => void;
   onWebSocketMessage?: (type: string, data: any) => void;
   onSourceChange?: (source: ActiveSource) => void;
+  onSamplesUpdate?: (samples: number[]) => void;
 }) {
   const { theme } = useTheme();
 
@@ -1179,7 +1173,8 @@ export default function StreamerCard({
   const canOperate = isAuthenticated;
 
   const [activeSource, setActiveSource] = useState<ActiveSource>("idle");
-  const [activeTab, setActiveTab] = useState<"live" | "wav" | "streamer">("streamer");
+  const sourceRef = useRef<ActiveSource>("idle");
+  const [activeTab, setActiveTab] = useState<"live" | "wav" | "streamer">("live");
   const [windowType, setWindowType] = useState<WindowType>("hann");
 
   const [streamData, setStreamData] = useState<StreamPacket[]>([]);
@@ -1194,6 +1189,7 @@ export default function StreamerCard({
   const waterfallRowsRef = useRef<number[][]>([]);
 
   const handleSourceStop = useCallback(() => {
+    sourceRef.current = "idle";
     console.log("[StreamerCard] Stop called — setting activeSource to idle");
     setActiveSource("idle");
     // Explicitly notify parent to stop polling
@@ -1208,11 +1204,23 @@ export default function StreamerCard({
   // Common chunk handler — teeno sources yahan aate hain
   const handleChunk = useCallback(
     (chunk: SignalChunk) => {
+      if (!chunk.samples.length) return;
       // Update active source
+      if (sourceRef.current !== chunk.source) {
+        waterfallRowsRef.current = [];
+        sourceRef.current = chunk.source;
+        onSourceChange?.(chunk.source);
+      }
       setActiveSource(chunk.source);
+      onSamplesUpdate?.(Array.from(chunk.samples));
+
 
       // Compute spectrum with windowing
-      const spectrum = computeSpectrum(chunk.samples, chunk.sampleRate, windowType);
+      const size = Math.max(2, 2 ** Math.ceil(Math.log2(chunk.samples.length)));
+      const padded = new Float32Array(size);
+      padded.set(chunk.samples);
+      const spectrum = computeSpectrum(padded, chunk.sampleRate, windowType);
+      spectrum.frequencies = spectrum.frequencies.map(f => f + (chunk.centerFrequency ?? 0));
 
       // Update plots
       onSpectrumUpdate(spectrum);
@@ -1251,7 +1259,7 @@ export default function StreamerCard({
         averageAmplitude: spectrum.power.reduce((a, b) => a + b, 0) / (spectrum.power.length || 1),
       }));
     },
-    [windowType, onSpectrumUpdate, onWaterfallUpdate],
+    [windowType, onSpectrumUpdate, onWaterfallUpdate, onSourceChange, onSamplesUpdate],
   );
 
   const handleTabClick = useCallback(
@@ -1279,9 +1287,9 @@ export default function StreamerCard({
   const streamTableColumns = useMemo(() => [], []);
 
   const TABS: { key: "live" | "wav" | "streamer"; label: string }[] = [
-    // { key: "live", label: "Live" },
+    { key: "live", label: "Live device" },
     { key: "wav", label: "WAV File" },
-    { key: "streamer", label: "Streamer" },
+    { key: "streamer", label: "Simulation" },
   ];
 
   return (
@@ -1370,16 +1378,16 @@ export default function StreamerCard({
 
           {/* Tab Content */}
           <div style={{ minHeight: 0 }}>
-            {/* {activeTab === "live" && (
+            {activeTab === "live" && (
               <LiveTab
+                deviceConnected={deviceConnected}
+                onStart={() => { sourceRef.current = "live"; setActiveSource("live"); onSourceChange?.("live"); }}
                 onChunk={handleChunk}
-                onSpectrumUpdate={onSpectrumUpdate}
-                onWaterfallUpdate={onWaterfallUpdate}
                 onStop={handleSourceStop}  // live tab ke andar hi stop button hoga
                 disabled={!canOperate || (activeSource !== "idle" && activeSource !== "live")}
                 onWebSocketMessage={onWebSocketMessage}
               />
-            )} */}
+            )}
             {activeTab === "wav" && (
               <WavTab
                 onChunk={handleChunk}

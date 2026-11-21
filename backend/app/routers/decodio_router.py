@@ -1,6 +1,9 @@
 from typing import Any
+import asyncio
+import json
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.deps import require_permission
@@ -10,6 +13,57 @@ from app.schemas import DecodioConfigRead, DecodioConfigUpdate
 from app.services.decodio_config_service import get_decodio_config, update_decodio_config
 
 router = APIRouter(prefix="/decodio", tags=["decodio"])
+
+
+@router.get("/streams/{stream_id}/samples")
+async def live_samples(stream_id: str, request: Request, _: dict = Depends(require_permission("decodio", "read"))):
+    from app.integrations.decodio.narrowband import NarrowbandDecoder, read_packet, streaming_port
+    from app.licensing.runtime import require_capabilities
+    await require_capabilities("decodio")
+    service = get_decodio_service(request)
+    carrier = service.cache.streams.get(stream_id)
+    if carrier is None:
+        raise HTTPException(404, "Select an available carrier first")
+    if carrier.get("Running") in (False, "false"):
+        raise HTTPException(409, "Carrier is stopped. Start it in Decodio, then retry.")
+    try:
+        port = streaming_port(carrier.get("StreamingDest"))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    writer = None
+    try:
+        reader, writer = await asyncio.wait_for(asyncio.open_connection(service.host, port), 5)
+        decoder = NarrowbandDecoder(str(carrier.get("Demodulator") or "IQ"))
+        first = decoder.decode(await read_packet(reader))
+    except asyncio.CancelledError:
+        if writer:
+            writer.close()
+        raise
+    except (ValueError, OSError, asyncio.TimeoutError, asyncio.IncompleteReadError) as exc:
+        if writer:
+            writer.close()
+        raise HTTPException(502, f"Live samples unavailable on port {port}: {type(exc).__name__}: {exc}") from exc
+
+    async def frames():
+        try:
+            yield json.dumps(first) + "\n"
+            while not await request.is_disconnected():
+                # Batch ~50ms to keep HTTP and Web Audio scheduling overhead low.
+                batch = decoder.decode(await read_packet(reader))
+                while len(batch["audio"]) and len(batch["audio"]) < 1200:
+                    next_frame = decoder.decode(await read_packet(reader))
+                    batch["audio"].extend(next_frame["audio"])
+                    batch["waveform"] = next_frame["waveform"]
+                yield json.dumps(batch) + "\n"
+        except (ValueError, OSError, asyncio.TimeoutError, asyncio.IncompleteReadError) as exc:
+            yield json.dumps({"error": f"Live sample stream ended: {type(exc).__name__}"}) + "\n"
+        finally:
+            writer.close()
+            try:
+                await asyncio.wait_for(writer.wait_closed(), 2)
+            except (OSError, asyncio.TimeoutError):
+                pass
+    return StreamingResponse(frames(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 def get_decodio_service(request: Request) -> DecodioIntegrationService:

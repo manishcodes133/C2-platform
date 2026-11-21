@@ -274,7 +274,7 @@ export default function SignalSummaryCards({
   signals?: any[];
 }) {
   const cards = useMemo(() => {
-    const list = (carriers && carriers.length > 0)
+    const list = carriers !== undefined
       ? carriers
       : (signals && signals.length > 0)
         ? signals

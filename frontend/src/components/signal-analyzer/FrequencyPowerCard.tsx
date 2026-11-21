@@ -384,7 +384,8 @@ function FrequencyPowerCard({
       ctx.beginPath();
       const binCount = spectrum.power.length;
       spectrum.power.forEach((p, idx) => {
-        const x = displayScale.frequencyScale.leftMargin + (idx / (binCount - 1)) * displayScale.frequencyScale.plotWidth;
+        const frequencyMhz = spectrum.frequencies[idx] / 1e6;
+        const x = displayScale.frequencyScale.frequencyToX(frequencyMhz);
         const y = displayScale.powerScale.powerToY(p);
         if (idx === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);

@@ -1,0 +1,2 @@
+FROM c2-backend:remove-alert-simulation-20261016
+COPY app/licensing/catalog.py /app/app/licensing/catalog.py

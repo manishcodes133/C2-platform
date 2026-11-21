@@ -10,6 +10,7 @@ export const pageFeatures: Record<string, string> = {
   "/admin/rules": "rule_engine",
   "/admin/rule-builder": "rule_engine",
   "/admin/alerts": "alerts",
+  "/admin/alert-management": "alerts",
   "/admin/reporting": "reports",
   "/admin/reporting/create": "reports",
   "/vms": "vms",
@@ -46,27 +47,30 @@ export const pageFeatures: Record<string, string> = {
   "/operator/reporting": "reports",
   "/operator/reporting/create": "reports",
   "/operator/reporting/preview": "reports",
-  "/operator/reporting/success": "reports",
-  "/screen/radar": "radar",
-  "/screen/map": "tactical",
-  "/screen/events": "alerts",
-  "/screen/threat": "anti_drone",
-  "/operator/anti-drone": "anti_drone",
-  "/operator/tactical-radar": "radar",
-  "/operator/tracking": "tracking",
-  "/operator/fusion": "tracking"
+  "/operator/reporting/success": "reports"
+};
+export const pageAliases: Record<string, string> = {
+  // Dedicated windows share the Radar workspace entitlement; routes stay distinct.
+  '/screen/radar': '/operator/radar',
+  '/screen/map': '/operator/radar',
+  '/screen/events': '/operator/radar',
+  '/screen/threat': '/operator/radar',
+  '/operator/anti-drone': '/operator/radar',
+  '/operator/tactical-radar': '/operator/radar',
+  '/operator/tracking': '/operator/radar',
+  '/operator/fusion': '/operator/radar',
 };
 type Grants = {features: string[]; pages: string[]};
 export function licensedPageAllowed(grants: Grants | undefined, path: string): boolean {
-  if (/^\/admin\/(audit-logs|rules|rule-builder)/.test(path)) return true; // DEV ONLY - remove before commit
   if (!grants) return false;
   let page = path.replace(/\/$/, '') || '/';
+  page = Object.prototype.hasOwnProperty.call(pageAliases, page) ? pageAliases[page] : page;
   if (page.startsWith('/admin/rule-builder/')) page = '/admin/rule-builder';
   const exact = (p: string) => !!pageFeatures[p] && grants.pages.includes(p) && grants.features.includes(pageFeatures[p]);
   // /vms is the workspace entry. Each tab still requires its own page grant.
   if (page === '/vms') return ['/vms', '/vms/dashboard', '/vms/playback', '/vms/bookmarks'].some(exact);
   if (page === '/vms/dashboard') return exact('/vms') || exact('/vms/dashboard');
   // Alert configuration is part of the licensed Alerts module (backend: alert_management_router → alerts).
-  if (page === '/admin/alert-management') return exact('/admin/alerts');
+  if (page === '/admin/alert-management') return exact(page) || exact('/admin/alerts');
   return exact(page);
 }

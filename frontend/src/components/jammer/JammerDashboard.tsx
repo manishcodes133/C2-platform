@@ -454,6 +454,7 @@ export type NavSection =
 
 // ── Public export ─────────────────────────────────────────────────────────────
 
+
 export default function JammerDashboard() {
   return (
     <JammerErrorBoundary>

@@ -20,6 +20,9 @@ export interface DroneTarget {
   elevation_deg?: number;
   speed_mps?: number;
   circle_range_km?: number;
+  range_km?: number;
+  bearing?: number;
+  tracking_status?: string;
   maxDetectionRangeKm?: number;
   out_of_range?: boolean;
   seq?: number;

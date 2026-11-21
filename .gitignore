@@ -46,3 +46,5 @@ backend/uploads/
 
 /.machine-binding/
 docker/backend.extra.env
+# Local deployment database backup and terminal output
+/artifacts/*.dump

@@ -20,6 +20,8 @@ export const getDecodioConfig = () => api.get<{
   host: string;
   port: number;
 }>("/decodio/config");
+export interface DecodioHealth { connected: boolean; host: string; port: number; last_message_at: string | null; }
+export const getDecodioHealth = () => api.get<DecodioHealth>("/decodio/health", {timeout: 5000});
 
 export const uploadWavFile = (file: File) => {
   const formData = new FormData();

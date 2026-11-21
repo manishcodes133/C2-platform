@@ -1,3 +1,10 @@
+import { carrierSignal } from "../../modules/signal-analyzer/carrierSignal";
+import DockWorkspace from "../../modules/signal-analyzer/components/DockWorkspace";
+import AdjustablePanel from "../../modules/signal-analyzer/components/AdjustablePanel";
+import { cropSpectrum } from "../../modules/signal-analyzer/spectrumView";
+import { signalFeedStatus, controlFeedActive } from "../../modules/signal-analyzer/feedStatus";
+import useDecodioHealth from "../../modules/signal-analyzer/hooks/useDecodioHealth";
+import { carrierMatchesFilters } from "../../modules/signal-analyzer/carrierFilters";
 import { getWsBaseUrl } from "../../api/endpoints";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isAxiosError } from "axios";
@@ -205,6 +212,8 @@ function parseLocalDatetime(str: string): Date {
 const USE_LIVE_DECODIO_WS = true;
 
 export default function OperatorSignalAnalyzerPage() {
+  const deviceHealth = useDecodioHealth();
+  const deviceConnected = deviceHealth?.connected ?? null;
   const { theme } = useTheme();
   const fetchLocations = useReceiverLocations((s) => s.fetch);
   const mountedRef = useRef(true);
@@ -230,12 +239,27 @@ export default function OperatorSignalAnalyzerPage() {
   const lastFpsCalcTimeRef = useRef<number>(Date.now());
   const framesSinceCalcRef = useRef<number>(0);
   const currentFpsRef = useRef<number>(0);
+  const [deviceIds, setDeviceIds] = useState<string[]>([]);
+  const knownDeviceIdsRef = useRef(new Set<string>());
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
+  const selectedDeviceRef = useRef<string | null>(null);
+  const frameShapeRef = useRef("");
+  const lastFrameReceivedRef = useRef(Date.now());
+  const [liveDataStale, setLiveDataStale] = useState(false);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setLiveDataStale(!["wav", "streamer"].includes(activeSourceRef.current) && Date.now() - lastFrameReceivedRef.current > 10000);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const {
     filters,
     appliedFilters,
     applyFilters,
     resetFilters,
+    clearFilters,
+    filterError,
     setFrequencyRange,
     setSignalStrength,
     setStartTime,
@@ -250,7 +274,10 @@ export default function OperatorSignalAnalyzerPage() {
   const [centerFrequency, setCenterFrequency] = useState<number>(17.020);
   const [span, setSpan] = useState<number>(5.0);
 
+  const followDeviceRef = useRef(true);
   const handleFrequencyChange = useCallback((center: number, spanVal: number) => {
+    if (!Number.isFinite(center) || !Number.isFinite(spanVal) || center <= 0 || spanVal <= 0) return;
+    followDeviceRef.current = false;
     setCenterFrequency(center);
     setSpan(spanVal);
   }, []);
@@ -286,6 +313,8 @@ export default function OperatorSignalAnalyzerPage() {
   // Controlled streaming state
   const [isRunning, setIsRunning] = useState(false);
   const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
+  pausedRef.current = paused;
 
   // Chart state — updated from live WebSocket or /signal/spectrum
   const [latestSpectrum, setLatestSpectrum] = useState<SignalData>(EMPTY_SPECTRUM);
@@ -301,6 +330,31 @@ export default function OperatorSignalAnalyzerPage() {
   const [spectrumError, setSpectrumError] = useState<string | null>(null);
   const { displayMode, setDisplayMode } = useDisplayMode();
   const [activeSource, setActiveSource] = useState<ActiveSource>("idle");
+  const activeSourceRef = useRef<ActiveSource>("idle");
+  const changeSource = useCallback((source: ActiveSource) => {
+    if (activeSourceRef.current === source) return;
+    activeSourceRef.current = source;
+    followDeviceRef.current = true;
+    latestFFTRef.current = null;
+    waterfallRowsRef.current = [];
+    waterfallTimestampsRef.current = [];
+    setActiveSource(source);
+    setDisplaySpectrum(EMPTY_SPECTRUM);
+    setDisplayWaterfallRows([]);
+    setLiveMetadata(null);
+  }, []);
+  const [sourceSamples, setSourceSamples] = useState<number[]>([]);
+
+  useEffect(() => {
+    if (paused || !["wav", "streamer"].includes(activeSource)) return;
+    setDisplaySpectrum(latestSpectrum);
+    setDisplayWaterfallRows(waterfallRows);
+    const frequencies = latestSpectrum.frequencies;
+    if (frequencies.length > 1 && followDeviceRef.current) {
+      setCenterFrequency((frequencies[0] + frequencies[frequencies.length - 1]) / 2e6);
+      setSpan((frequencies[frequencies.length - 1] - frequencies[0]) / 1e6);
+    }
+  }, [activeSource, paused, latestSpectrum, waterfallRows]);
 
   // Selected signal for details + waveform panels
   const [selectedSignal, setSelectedSignal] = useState<DetectedSignal | null>(null);
@@ -310,9 +364,14 @@ export default function OperatorSignalAnalyzerPage() {
   const [summary, setSummary] = useState<SignalSummary>(DEFAULT_SUMMARY);
   const [signals, setSignals] = useState<DetectedSignal[]>([]);
   const [carriers, setCarriers] = useState<DecodioCarrier[]>([]);
+  const [historicalCarriers, setHistoricalCarriers] = useState<DecodioCarrier[]>([]);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
+  const dashboardRequestRef = useRef(0);
   const [deletedStreamIds, setDeletedStreamIds] = useState<Set<string>>(new Set());
 
   const handleDeleteStream = useCallback((streamId: string | number) => {
+    setSelectedCarrier(current => String(current?.StreamId) === String(streamId) ? null : current);
+    setSelectedSignal(current => current?.id === String(streamId) ? null : current);
     setDeletedStreamIds((prev) => {
       const next = new Set(prev);
       next.add(String(streamId));
@@ -321,13 +380,14 @@ export default function OperatorSignalAnalyzerPage() {
   }, []);
 
   const activeCarriers = useMemo(() => {
-    if (!carriers || carriers.length === 0) return [];
-    if (deletedStreamIds.size === 0) return carriers;
-    return carriers.filter((c) => {
+    const source = appliedFilters.endTime ? historicalCarriers : carriers;
+    if (!source.length) return [];
+    if (deletedStreamIds.size === 0) return source;
+    return source.filter((c) => {
       const id = c.StreamId ?? c.streamId ?? c.id;
       return id !== undefined && !deletedStreamIds.has(String(id));
     });
-  }, [carriers, deletedStreamIds]);
+  }, [carriers, historicalCarriers, appliedFilters.endTime, deletedStreamIds]);
 
   function getCarrierFrequencyMhz(c: DecodioCarrier): number | null {
     const rawFreq = typeof c.Frequency === "number" ? c.Frequency : parseFloat(String(c.Frequency || ""));
@@ -354,50 +414,22 @@ export default function OperatorSignalAnalyzerPage() {
     return false;
   }
 
-  const filteredCarriers = useMemo(() => {
-    if (!activeCarriers || activeCarriers.length === 0) return [];
+  const filteredCarriers = useMemo(() => activeCarriers.filter(carrier =>
+    carrierMatchesFilters(carrier, appliedFilters, normalizeProtocol(carrier.Protocol, carrier.Label, carrier.Notes))
+  ), [activeCarriers, appliedFilters]);
 
-    return activeCarriers.filter((c) => {
-      // Filter by Protocol Type
-      const selectedTypes = appliedFilters.protocols || appliedFilters.signalTypes;
-      if (selectedTypes) {
-        if (selectedTypes.length === 0) {
-          return false;
-        }
-        if (selectedTypes.length < 9) {
-          const proto = normalizeProtocol(c.Protocol, c.Label, c.Notes);
-          if (!selectedTypes.includes(proto)) return false;
-        }
-      }
+  useEffect(() => {
+    setSelectedCarrier(current => current ? activeCarriers.find(c => String(c.StreamId) === String(current.StreamId)) ?? null : null);
+  }, [activeCarriers]);
 
-      // Filter by Band Select
-      const selectedBands = appliedFilters.bands;
-      if (selectedBands) {
-        if (selectedBands.length === 0) {
-          return false;
-        }
-        if (selectedBands.length < 3) {
-          const freqMhz = getCarrierFrequencyMhz(c);
-          if (freqMhz === null) return false;
-          if (!isFrequencyInSelectedBands(freqMhz, selectedBands)) return false;
-        }
-      }
+  useEffect(() => { setSelectedSignal(selectedCarrier ? carrierSignal(selectedCarrier) : null); }, [selectedCarrier]);
 
-      // Filter by modulation dropdown if selected
-      if (appliedFilters.modulation && appliedFilters.modulation !== "All") {
-        const mod = String(c.Protocol || c.Label || "").toUpperCase();
-        if (!mod.includes(appliedFilters.modulation.toUpperCase())) return false;
-      }
-
-      // Filter by Signal Strength threshold (only if > -120 dBm threshold set)
-      if (appliedFilters.signalStrength != null && appliedFilters.signalStrength > -120) {
-        const dbm = typeof c.Power === "number" ? c.Power : parseFloat(String(c.Power || "-120"));
-        if (!isNaN(dbm) && dbm < appliedFilters.signalStrength) return false;
-      }
-
-      return true;
-    });
-  }, [activeCarriers, appliedFilters]);
+  useEffect(() => {
+    if (selectedCarrier && !filteredCarriers.some(c => String(c.StreamId) === String(selectedCarrier.StreamId))) {
+      setSelectedCarrier(null);
+      setSelectedSignal(null);
+    }
+  }, [filteredCarriers, selectedCarrier]);
 
   const bandUtilization = useMemo<BandUtilizationItem[]>(() => {
     if (!filteredCarriers || filteredCarriers.length === 0) {
@@ -660,9 +692,10 @@ export default function OperatorSignalAnalyzerPage() {
     if (!USE_LIVE_DECODIO_WS) return;
 
     let reconnectTimeoutId: number | null = null;
+    let disposed = false;
 
     const connectWebSocket = () => {
-      if (!mountedRef.current) return;
+      if (disposed) return;
       setWsStatus("connecting");
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
       const host = window.location.hostname || "localhost";
@@ -685,10 +718,30 @@ export default function OperatorSignalAnalyzerPage() {
         try {
           const data = JSON.parse(event.data);
           if (data && data.type === "fft_data") {
+            if (["wav", "streamer"].includes(activeSourceRef.current)) return;
+            const deviceId = String(data.device_id ?? "unknown");
+            if (!knownDeviceIdsRef.current.has(deviceId)) {
+              knownDeviceIdsRef.current.add(deviceId);
+              setDeviceIds([...knownDeviceIdsRef.current]);
+            }
+            if (selectedDeviceRef.current === null) {
+              selectedDeviceRef.current = deviceId;
+              setSelectedDeviceId(deviceId);
+            }
+            if (selectedDeviceRef.current !== deviceId) return;
             const freqs = Array.isArray(data.frequencies) ? data.frequencies : [];
             const powers = Array.isArray(data.powers) ? data.powers : [];
+            if (!powers.length || powers.length !== freqs.length ||
+                !powers.every(Number.isFinite) || !freqs.every(Number.isFinite)) return;
+            const shape = `${deviceId}:${freqs[0]}:${freqs[freqs.length - 1]}:${powers.length}`;
+            if (frameShapeRef.current !== shape) {
+              waterfallRowsRef.current = [];
+              waterfallTimestampsRef.current = [];
+              frameShapeRef.current = shape;
+            }
 
             frameCountRef.current += 1;
+            lastFrameReceivedRef.current = Date.now();
             framesSinceCalcRef.current += 1;
 
             const now = Date.now();
@@ -713,8 +766,10 @@ export default function OperatorSignalAnalyzerPage() {
             if (data.center_frequency && data.visible_bandwidth) {
               const cfMhz = data.center_frequency / 1e6;
               const spanMhz = data.visible_bandwidth / 1e6;
-              setCenterFrequency(cfMhz);
-              setSpan(spanMhz);
+              if (followDeviceRef.current && !pausedRef.current) {
+                setCenterFrequency(cfMhz);
+                setSpan(spanMhz);
+              }
             }
 
             setLiveMetadata({
@@ -754,7 +809,7 @@ export default function OperatorSignalAnalyzerPage() {
       };
 
       ws.onclose = () => {
-        if (!mountedRef.current) return;
+        if (disposed || !mountedRef.current) return;
         console.log("[SignalAnalyzer] Live WebSocket closed. Reconnecting in 3s...");
         if (wsRef.current === ws || wsRef.current === null) {
           setWsStatus("disconnected");
@@ -771,6 +826,7 @@ export default function OperatorSignalAnalyzerPage() {
     connectWebSocket();
 
     return () => {
+      disposed = true;
       if (reconnectTimeoutId) window.clearTimeout(reconnectTimeoutId);
       if (wsRef.current) {
         wsRef.current.close();
@@ -947,149 +1003,40 @@ export default function OperatorSignalAnalyzerPage() {
   }, []);
 
   const fetchDashboardData = useCallback(async () => {
-    if (filters.bands.length === 0) {
-      if (mountedRef.current) {
-        setSummary(DEFAULT_SUMMARY);
-        setSignals([]);
-      }
-      return;
-    }
-    if (isFetchingDashboardRef.current) return;
-    isFetchingDashboardRef.current = true;
+    const requestId = ++dashboardRequestRef.current;
     try {
-      const params: any = {};
-      if (filters.minFrequencyMhz > 0) params.min_freq_hz = filters.minFrequencyMhz * 1e6;
-      if (filters.maxFrequencyMhz > 0) params.max_freq_hz = filters.maxFrequencyMhz * 1e6;
-      const allBands = BAND_OPTIONS;
-      if (filters.bands.length > 0 && filters.bands.length !== allBands.length) {
-        params.band = filters.bands[0];
-      }
-      const allSignalTypes = SIGNAL_TYPE_OPTIONS;
-      if (filters.signalTypes.length > 0 && filters.signalTypes.length !== allSignalTypes.length) {
-        const typeMap: Record<string, string> = {
-          "Drone Signals": "Drone Signal",
-          "PMR Radios": "PMR",
-          "TETRA": "TETRA",
-          "LoRa / LoRaWAN": "LoRa/LoRaWAN",
-        };
-        const selectedType = filters.signalTypes[0];
-        params.signal_type = typeMap[selectedType] || selectedType;
-      }
-
-      // Check if the newest signal in current state is newer than filters.endTime.
-      // If so, update the filter to include it.
-      let effectiveEndTime = filters.endTime;
-      const currentSignals = signalsRef.current;
-      if (currentSignals.length > 0 && filters.endTime) {
-        const newestSig = currentSignals[0];
-        if (newestSig.timestamp) {
-          const newestTs = new Date(newestSig.timestamp).getTime();
-          const filterEndTs = parseLocalDatetime(filters.endTime).getTime();
-          if (newestTs > filterEndTs) {
-            console.log(`[SignalAnalyzer] Newest record (${newestSig.timestamp}) is newer than filters.endTime (${filters.endTime}). Auto-fixing filter.`);
-            const formatted = new Date(newestTs - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-            effectiveEndTime = formatted;
-            setEndTime(formatted);
-          }
-        }
-      }
-
-      if (filters.startTime) params.start_time = parseLocalDatetime(filters.startTime).toISOString();
-      if (!isRunning && effectiveEndTime) {
-        const filterEnd = parseLocalDatetime(effectiveEndTime);
-        // Include the entire minute to prevent seconds truncation from excluding the newest records
-        filterEnd.setSeconds(59);
-        filterEnd.setMilliseconds(999);
-
-        const now = new Date();
-        // If filters.endTime is close to "now" (e.g. within 5 minutes) or is the default page load time / future time,
-        // slide it to now so that REST polling can fetch absolute latest records.
-        const isDefaultOrFuture = filterEnd.getTime() >= pageLoadTimeRef.current.getTime() - 60000;
-        const isCloseToNow = now.getTime() - filterEnd.getTime() < 300000;
-        if (isDefaultOrFuture || isCloseToNow) {
-          params.end_time = now.toISOString();
-        } else {
-          params.end_time = filterEnd.toISOString();
-        }
-      }
-
-      const [
-        summaryRes,
-        signalsRes,
-        bandRes,
-        freqRes,
-        classRes,
-        incidentRes,
-        statsRes
-      ] = await Promise.all([
-        api.get<SignalSummary>("/api/signal-analyzer/summary", { params }),
-        api.get<any[]>("/api/signal-analyzer/signals", { params }),
-        api.get<BandUtilizationItem[]>("/api/signal-analyzer/band-utilization", { params }),
-        api.get<TopFrequencyItem[]>("/api/signal-analyzer/top-frequencies", { params }),
-        api.get<ClassificationItem[]>("/api/signal-analyzer/classification", { params }),
-        api.get<any[]>("/api/signal-analyzer/incidents", { params }),
-        api.get<SignalStats>("/api/signal-analyzer/statistics", { params }),
+      const params: Record<string, number | string> = {
+        min_freq_hz: appliedFilters.minFrequencyMhz * 1e6,
+        max_freq_hz: appliedFilters.maxFrequencyMhz * 1e6,
+        limit: 1000,
+      };
+      if (appliedFilters.startTime) params.start_time = new Date(appliedFilters.startTime).toISOString();
+      if (appliedFilters.endTime) params.end_time = new Date(new Date(appliedFilters.endTime).getTime() + 59999).toISOString();
+      const [live, history] = await Promise.allSettled([
+        api.get<DecodioCarrier[]>("/api/signal-analyzer/carriers"),
+        appliedFilters.endTime ? api.get<any[]>("/api/signal-analyzer/signals", {params}) : Promise.resolve(null),
       ]);
-
-      if (!mountedRef.current) return;
-
-      if (summaryRes.data) setSummary(summaryRes.data);
-      if (signalsRes.data) {
-        const mapped = signalsRes.data.map(mapBackendSignalToFrontend);
-        setSignals(mapped);
-      }
-
-
-
-
-
-
-      try {
-        const carriersRes = await api.get<DecodioCarrier[]>("/api/signal-analyzer/carriers");
-        if (carriersRes.data && Array.isArray(carriersRes.data) && mountedRef.current) {
-          setCarriers(carriersRes.data);
-        }
-      } catch (cErr) {
-        console.debug("[SignalAnalyzer] Failed to fetch Decodio carriers", cErr);
-        if (mountedRef.current && wsRef.current === null) {
-          setCarriers([]);
-        }
-      }
-    } catch (err) {
-      console.error("[SignalAnalyzer] Failed to fetch dashboard API data", err);
-    } finally {
-      isFetchingDashboardRef.current = false;
+      if (!mountedRef.current || requestId !== dashboardRequestRef.current) return;
+      setDashboardError(null);
+      if (live.status === "fulfilled") setCarriers(live.value.data);
+      else if (!appliedFilters.endTime) setDashboardError("Unable to refresh carrier records. Retrying automatically.");
+      if (history.status === "fulfilled" && history.value) {
+        setSignals(history.value.data.map(mapBackendSignalToFrontend));
+        setHistoricalCarriers(history.value.data.map(record => ({
+          StreamId: record.id, Label: record.identification ?? record.signal_type,
+          Frequency: record.frequency_hz, FilterBW: record.bandwidth_hz,
+          Power: record.power_dbm, Protocol: record.modulation ?? record.signal_type,
+          TimeStamp: record.timestamp, Location: record.receiver_name ?? record.receiver_name_snapshot,
+          DeviceAlias: record.receiver_name ?? record.receiver_name_snapshot,
+          ChannelStatus: record.status, historical: true,
+        })));
+      } else if (history.status === "rejected") setDashboardError("Unable to load historical signals. Retrying automatically.");
+    } catch (error) {
+      if (mountedRef.current) setDashboardError("Unable to load signal records.");
     }
-  }, [filters, isRunning]);
+  }, [appliedFilters]);
 
-  const handleSelectCarrier = useCallback((carrier: DecodioCarrier) => {
-    setSelectedCarrier(carrier);
-
-    const freqHz = typeof carrier.Frequency === "number" ? carrier.Frequency : (carrier.frequencyHz ?? 144000000);
-    const bwHz = typeof carrier["Filter BW"] === "number" ? carrier["Filter BW"] : (carrier.FilterBW ?? carrier.SR ?? 12500);
-    const powerDbm = carrier.Power != null ? (typeof carrier.Power === "number" ? carrier.Power : parseFloat(carrier.Power) || -60) : -60;
-    const labelStr = carrier.Label || carrier.Protocol || "AM";
-    const freqMhzStr = (freqHz / 1e6).toFixed(3);
-    const bwStr = bwHz >= 1e6 ? `${(bwHz / 1e6).toFixed(3)} MHz` : `${(bwHz / 1e3).toFixed(3)} kHz`;
-
-    const mappedSignal: DetectedSignal = {
-      id: String(carrier.StreamId ?? freqHz),
-      time: new Date().toLocaleTimeString(),
-      type: labelStr,
-      band: freqHz > 300e6 ? "UHF" : freqHz > 30e6 ? "VHF" : "HF",
-      frequency: `${freqMhzStr} MHz`,
-      bandwidth: bwStr,
-      modulation: labelStr,
-      identification: carrier.Protocol || labelStr,
-      receiver: "Receiver 1",
-      strength: `${powerDbm.toFixed(1)} dBm`,
-      strengthDbm: isNaN(powerDbm) ? -60 : powerDbm,
-      gpsCoordinates: "28.6139° N, 77.2090° E",
-      timestamp: new Date().toISOString(),
-      frequencyHz: freqHz,
-    };
-    setSelectedSignal(mappedSignal);
-  }, []);
+  const handleSelectCarrier = useCallback((carrier: DecodioCarrier) => { setSelectedCarrier(carrier); }, []);
 
   const handleSelectSignal = useCallback(async (sig: DetectedSignal) => {
     setSelectedSignal(sig);
@@ -1134,19 +1081,15 @@ export default function OperatorSignalAnalyzerPage() {
   }, [fetchDashboardData]);
 
   useEffect(() => {
-    console.log("[SignalAnalyzer] mount");
     mountedRef.current = true;
-
-    // Initial load — fetch TCP data and dashboard APIs
-    fetchData();
-    fetchDashboardData();
-    void fetchLocations(filters.minFrequencyMhz, filters.maxFrequencyMhz);
-
-    return () => {
-      mountedRef.current = false;
-      console.log("[SignalAnalyzer] unmount");
-    };
-  }, [fetchData, fetchDashboardData, fetchLocations, filters.minFrequencyMhz, filters.maxFrequencyMhz]);
+    return () => { mountedRef.current = false; };
+  }, []);
+  useEffect(() => {
+    void fetchData();
+    void fetchDashboardData();
+    if (appliedFilters.bands.length) void fetchLocations(appliedFilters.minFrequencyMhz, appliedFilters.maxFrequencyMhz);
+    else useReceiverLocations.setState({locations: []});
+  }, [fetchData, fetchDashboardData, fetchLocations, appliedFilters]);
 
   // Synchronize desktop status
   useEffect(() => {
@@ -1184,10 +1127,10 @@ export default function OperatorSignalAnalyzerPage() {
   useEffect(() => {
     if (mountedRef.current) {
       fetchDashboardData();
-      if (filters.bands.length === 0) {
+      if (appliedFilters.bands.length === 0) {
         useReceiverLocations.setState({ locations: [], loading: false, error: null });
       } else {
-        void fetchLocations(filters.minFrequencyMhz, filters.maxFrequencyMhz);
+        void fetchLocations(appliedFilters.minFrequencyMhz, appliedFilters.maxFrequencyMhz);
       }
     }
   }, [filters, fetchDashboardData, fetchLocations]);
@@ -1201,28 +1144,28 @@ export default function OperatorSignalAnalyzerPage() {
       if (mountedRef.current) {
         void fetchSpectrum();
         void fetchSignalLogs();
-        if (filters.bands.length === 0) {
+        if (appliedFilters.bands.length === 0) {
           useReceiverLocations.setState({ locations: [], loading: false, error: null });
         } else {
-          void fetchLocations(filters.minFrequencyMhz, filters.maxFrequencyMhz);
+          void fetchLocations(appliedFilters.minFrequencyMhz, appliedFilters.maxFrequencyMhz);
         }
       }
       runIntervalId = window.setInterval(() => {
         if (!mountedRef.current) return;
         void fetchSpectrum();
         void fetchSignalLogs();
-        if (filters.bands.length === 0) {
+        if (appliedFilters.bands.length === 0) {
           useReceiverLocations.setState({ locations: [], loading: false, error: null });
         } else {
-          void fetchLocations(filters.minFrequencyMhz, filters.maxFrequencyMhz);
+          void fetchLocations(appliedFilters.minFrequencyMhz, appliedFilters.maxFrequencyMhz);
         }
       }, REFRESH_MS);
     }
 
     // 2. If NOT receiving live WebSocket data, poll dashboard data via REST
     let dbIntervalId: number | null = null;
-    const isLiveWS = activeSource === "live" || activeSource === "streamer";
-    if (!isLiveWS) {
+    const isLiveWS = activeSource === "live";
+    if (!isLiveWS || appliedFilters.endTime) {
       console.log("[SignalAnalyzer] Not live WebSocket — REST dashboard polling STARTED");
       if (mountedRef.current) {
         void fetchDashboardData();
@@ -1244,14 +1187,22 @@ export default function OperatorSignalAnalyzerPage() {
   return (
     <AppLayout>
       <PageContainer title="SIGNAL ANALYZER">
-        <div className="osa-layout-grid">
-
-          {/* Left Column Sidebar */}
-          <div className="osa-filters-sidebar">
-            <SignalFiltersPanel
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {dashboardError && <div role="alert" style={{ color: theme.colors.danger }}>{dashboardError}</div>}
+        {filterError && <div role="alert" style={{ color: theme.colors.danger }}>{filterError}</div>}
+        {spectrumError && <div role="alert" style={{ color: theme.colors.danger }}>{spectrumError}</div>}
+        {deviceConnected === false && <div role="status" style={{ color: theme.colors.warning, marginBottom: 0 }}>Signal analyzer is offline. Stored records, WAV playback, and simulation remain available.</div>}
+        {deviceHealth?.connected && <div role="status" style={{ color: controlFeedActive(true, deviceHealth.last_message_at) ? theme.colors.success : theme.colors.textSecondary }}>
+          {controlFeedActive(true, deviceHealth.last_message_at) ? "Live carrier/status data" : "Carrier/status connection active"} — {deviceHealth.host}:{deviceHealth.port}
+          {deviceHealth.last_message_at && <> · Last received {new Date(deviceHealth.last_message_at).toLocaleTimeString()}</>}
+        </div>}
+        {deletedStreamIds.size > 0 && <button type="button" onClick={() => setDeletedStreamIds(new Set())}>Restore {deletedStreamIds.size} hidden streams</button>}
+        <DockWorkspace>
+<AdjustablePanel title="Signal Filters"><SignalFiltersPanel
               filters={filters}
               onApply={applyFilters}
               onReset={resetFilters}
+              onClear={clearFilters}
               onRangeChange={setFrequencyRange}
               onSignalStrengthChange={setSignalStrength}
               onStartTimeChange={setStartTime}
@@ -1260,260 +1211,26 @@ export default function OperatorSignalAnalyzerPage() {
               onLocationChange={setLocation}
               onToggleBand={toggleBand}
               onToggleSignalType={toggleSignalType}
-            />
-          </div>
-
-          <style>{`
-  .osa-layout-grid {
-    display: grid;
-    grid-template-columns: 280px 1fr;
-    gap: 12px;
-    width: 100%;
-    align-items: start;
-    min-height: 100%;
-  }
-  .osa-filters-sidebar {
-    grid-column: 1;
-    grid-row: 1 / span 3;
-    position: sticky;
-    top: 0;
-    align-self: stretch;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
-  .filters-scroll-area::-webkit-scrollbar {
-    width: 4px;
-  }
-  .filters-scroll-area::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  .filters-scroll-area::-webkit-scrollbar-thumb {
-    background: ${theme.colors.border};
-    border-radius: 2px;
-  }
-  .filters-scroll-area::-webkit-scrollbar-thumb:hover {
-    background: ${theme.colors.primary};
-  }
-  .osa-summary-section {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .osa-spectrum-map-section {
-    grid-column: 2;
-    grid-row: 2;
-  }
-  .osa-signals-table-section {
-    grid-column: 2;
-    grid-row: 3;
-    min-height: 545px;
-  }
-  .osa-analytics-section {
-    grid-column: 1 / span 2;
-    grid-row: 4;
-    width: 100%;
-  }
-  .osa-source-section {
-    grid-column: 1 / span 2;
-    grid-row: 5;
-    width: 100%;
-  }
-  .osa-summary-grid {
-    display: grid;
-    grid-template-columns: repeat(10, 1fr);
-    gap: 12px;
-    width: 100%;
-  }
-  .osa-summary-card {
-    padding: 12px !important;
-    height: 100% !important;
-  }
-  @media (max-width: 1536px) {
-    .osa-summary-card {
-      padding: 12px !important;
-      min-height: 120px !important;
-    }
-    .osa-summary-label {
-      font-size: 0.7rem !important;
-    }
-    .osa-summary-icon {
-      width: 34px !important;
-      height: 34px !important;
-    }
-    .osa-summary-value {
-      font-size: 1.5rem !important;
-    }
-    .osa-summary-trend {
-      font-size: 0.72rem !important;
-      min-width: 60px !important;
-      padding: 4px 6px !important;
-    }
-  }
-  @media (max-width: 1280px) {
-    .osa-summary-card {
-      padding: 10px !important;
-      min-height: 110px !important;
-    }
-    .osa-summary-label {
-      font-size: 0.65rem !important;
-    }
-    .osa-summary-icon {
-      width: 28px !important;
-      height: 28px !important;
-    }
-    .osa-summary-value {
-      font-size: 1.3rem !important;
-    }
-  }
-  @media (max-width: 1024px) {
-    .osa-summary-grid {
-      grid-template-columns: repeat(4, 1fr);
-    }
-    .osa-summary-card {
-      padding: 16px !important;
-      min-height: 132px !important;
-    }
-    .osa-summary-label {
-      font-size: 0.82rem !important;
-    }
-    .osa-summary-icon {
-      width: 42px !important;
-      height: 42px !important;
-    }
-    .osa-summary-value {
-      font-size: 2rem !important;
-    }
-    .osa-summary-trend {
-      font-size: 0.82rem !important;
-      min-width: 80px !important;
-      padding: 6px 10px !important;
-    }
-  }
-  @media (max-width: 600px) {
-    .osa-summary-grid {
-      grid-template-columns: repeat(2, 1fr);
-    }
-  }
-  .osa-row-2-grid {
-    display: grid;
-    grid-template-columns: 3fr 1fr 1fr;
-    gap: 12px;
-    width: 100%;
-    align-items: stretch;
-    box-sizing: border-box;
-  }
-  .osa-col {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    min-height: 0;
-  }
-  .osa-col > * {
-    height: 100%;
-  }
-  .osa-left-col {
-    grid-column: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    min-height: 0;
-  }
-  .osa-col.right-panel {
-    grid-column: 2 / span 2;
-    display: grid;
-    grid-template-columns: 1fr 220px;
-    gap: 12px;
-    align-items: stretch;
-    min-height: 0;
-    height: 100%;
-  }
-  .osa-col.right-panel > * {
-    height: 100%;
-    min-height: 0;
-  }
-  .osa-signals-row {
-    display: grid;
-    grid-template-columns: 3fr 1fr 1fr;
-    gap: 12px;
-    width: 100%;
-    align-items: stretch;
-    box-sizing: border-box;
-    height: 440px;
-  }
-  @media (max-width: 1280px) {
-    .osa-layout-grid { grid-template-columns: 260px 1fr; }
-  }
-  @media (max-width: 1024px) {
-    .osa-layout-grid { grid-template-columns: 1fr; }
-    .osa-filters-sidebar,
-    .osa-summary-section,
-    .osa-spectrum-map-section,
-    .osa-signals-table-section,
-    .osa-analytics-section,
-    .osa-source-section {
-      grid-column: auto;
-      grid-row: auto;
-    }
-    .osa-filters-sidebar { height: auto; min-height: auto; }
-    .osa-signals-table-section { min-height: auto; }
-    .osa-row-2-grid { grid-template-columns: 1fr; }
-    .osa-left-col { grid-column: auto; }
-    .osa-col.right-panel { grid-column: auto; grid-template-columns: 1fr 200px; }
-    .osa-signals-row {
-      grid-template-columns: 1fr 1fr;
-      height: auto;
-    }
-    .osa-signals-row > *:nth-child(1) {
-      grid-column: span 2;
-    }
-    .osa-signals-row > *:nth-child(3) {
-      grid-column: auto;
-      grid-row: auto;
-    }
-  }
-  @media (max-width: 600px) {
-    .osa-filters-sidebar { height: auto; min-height: auto; }
-    .osa-signals-table-section { min-height: auto; }
-    .osa-row-2-grid { grid-template-columns: 1fr; }
-    .osa-left-col { grid-column: auto; }
-    .osa-col.right-panel { grid-template-columns: 1fr; }
-    .osa-signals-row {
-      grid-template-columns: 1fr;
-      height: auto;
-    }
-    .osa-signals-row > * {
-      grid-column: auto;
-    }
-  }
-  .osa-analytics-row {
-    display: grid;
-    grid-template-columns: 1fr 1.4fr 1fr 1fr 1fr;
-    gap: 12px;
-    width: 100%;
-    align-items: stretch;
-  }
-  @media (max-width: 1024px) {
-    .osa-analytics-row { grid-template-columns: 1fr 1fr 1fr; }
-  }
-  @media (max-width: 600px) {
-    .osa-analytics-row { grid-template-columns: 1fr; }
-  }
-  `}</style>
-
-          {/* Row 1 Content Area: Summary Cards */}
-          <div className="osa-summary-section">
-            <SignalSummaryCards summary={summary} carriers={filteredCarriers} signals={signals} />
-          </div>
-
-          {/* Row 2 Content Area: Real-Time Spectrum + Receiver Locations Map */}
-          <div className="osa-spectrum-map-section osa-row-2-grid">
-            {/* Left: Real-Time Spectrum */}
-            <div className="osa-left-col">
-              <RealTimeSpectrumPanel
+            /></AdjustablePanel>
+<AdjustablePanel title="Detection Summary"><SignalSummaryCards summary={summary} carriers={filteredCarriers} signals={signals} /></AdjustablePanel>
+<AdjustablePanel title="Real-Time View"><RealTimeSpectrumPanel
+                dataStatus={signalFeedStatus(wsStatus === "connected", deviceConnected, liveMetadata !== null, liveDataStale)}
+                deviceIds={deviceIds}
+                selectedDeviceId={selectedDeviceId}
+                onDeviceChange={id => {
+                  selectedDeviceRef.current = id;
+                  setSelectedDeviceId(id);
+                  followDeviceRef.current = true;
+                  waterfallRowsRef.current = [];
+                  waterfallTimestampsRef.current = [];
+                  latestFFTRef.current = null;
+                  setDisplaySpectrum(EMPTY_SPECTRUM);
+                  setDisplayWaterfallRows([]);
+                  setLiveMetadata(null);
+                }}
                 cardRef={leftPanelRef}
-                spectrum={displaySpectrum}
-                waterfallRows={displayWaterfallRows}
+                spectrum={cropSpectrum(displaySpectrum, centerFrequency, span)}
+                waterfallRows={displayWaterfallRows.map(power => cropSpectrum({...displaySpectrum, power}, centerFrequency, span).power)}
                 waterfallTimestamps={displayWaterfallTimestamps}
                 powerRange={powerRange}
                 displayMode={displayMode}
@@ -1523,61 +1240,43 @@ export default function OperatorSignalAnalyzerPage() {
                 centerFrequency={centerFrequency}
                 span={span}
                 onFrequencyChange={handleFrequencyChange}
+                onFollowDevice={() => { followDeviceRef.current = true; if(liveMetadata) {setCenterFrequency(liveMetadata.centerFrequencyHz / 1e6); setSpan(liveMetadata.visibleBandwidthHz / 1e6);} }}
                 liveMetadata={liveMetadata}
                 signals={signals}
                 carriers={filteredCarriers}
                 selectedStreamId={selectedCarrier?.StreamId ?? null}
                 onSelectCarrier={handleSelectCarrier}
-              />
-              {!spectrumLoading && spectrumError ? (
-                <div style={{ color: theme.colors.danger, fontSize: "0.95em" }}>
-                  {spectrumError}
-                </div>
-              ) : null}
-            </div>
-
-            {/* Right: Receiver Locations (map) + Location List side-by-side filling full area */}
-            <div className="osa-col right-panel">
-              <ReceiverLocationsPanel height={isDesktop ? leftPanelHeight : null} />
-              <LocationListPanel height={isDesktop ? leftPanelHeight : null} />
-            </div>
-          </div>
-
-          {/* Row 3 Content Area: Detected Signals / Details / Waveform */}
-          <div className="osa-signals-table-section osa-signals-row">
-            <DetectedSignalsTable
+              />{deviceConnected !== false && liveDataStale && <div role="status" style={{color:theme.colors.warning,fontSize:12}}>FFT spectrum is waiting for frames. Carrier/status updates continue independently on the configured live port.</div>}</AdjustablePanel>
+<AdjustablePanel title="Receiver Locations"><ReceiverLocationsPanel height={360} /></AdjustablePanel>
+<AdjustablePanel title="Location List"><LocationListPanel height={360} /></AdjustablePanel>
+<AdjustablePanel title="Detected Signals"><DetectedSignalsTable
               onSelectCarrier={handleSelectCarrier}
               onDeleteStream={handleDeleteStream}
               selectedStreamId={selectedCarrier?.StreamId ?? null}
               carriers={filteredCarriers}
               wsStatus={wsStatus}
-            />
-            <SignalDetailsPanel carrier={selectedCarrier} signal={selectedSignal} />
-            <SignalWaveformPanel signal={selectedSignal} />
-          </div>
-
-          {/* Full-width Bottom Row 1: Analytics Dashboard Row */}
-          <div className="osa-analytics-section">
-            <SignalAnalyticsRow
+              historical={Boolean(appliedFilters.endTime)}
+              deviceConnected={deviceConnected}
+            /></AdjustablePanel>
+<AdjustablePanel title="Signal Details"><SignalDetailsPanel carrier={selectedCarrier} signal={selectedSignal} /></AdjustablePanel>
+<AdjustablePanel title="Signal Waveform"><SignalWaveformPanel signalRecordId={selectedCarrier?.historical ? selectedCarrier.StreamId : null} streamId={selectedCarrier?.historical ? null : selectedCarrier?.StreamId} signal={selectedSignal} samples={activeSource === "wav" || activeSource === "streamer" ? sourceSamples : []} source={activeSource} /></AdjustablePanel>
+<AdjustablePanel title="Signal Source"><StreamerCard
+              deviceConnected={deviceConnected}
+              onSpectrumUpdate={setLatestSpectrum}
+              onWaterfallUpdate={setWaterfallRows}
+              onRunningChange={setIsRunning}
+              onWebSocketMessage={handleWebSocketMessage}
+              onSourceChange={changeSource}
+              onSamplesUpdate={setSourceSamples}
+            /></AdjustablePanel>
+<SignalAnalyticsRow
               bandUtilization={bandUtilization}
               topFrequencies={topFrequencies}
               classification={classification}
               incidents={incidents}
               stats={stats}
             />
-          </div>
-
-          {/* Full-width Bottom Row 2: Signal Source card */}
-          <div className="osa-source-section">
-            <StreamerCard
-              onSpectrumUpdate={setLatestSpectrum}
-              onWaterfallUpdate={setWaterfallRows}
-              onRunningChange={setIsRunning}
-              onWebSocketMessage={handleWebSocketMessage}
-              onSourceChange={setActiveSource}
-            />
-          </div>
-
+        </DockWorkspace>
         </div>
       </PageContainer>
     </AppLayout>
