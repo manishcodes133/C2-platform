@@ -121,7 +121,7 @@ export default function MapPopupPanel() {
         store.removeAlert(id);
         useAlertStore.getState().updateAlert(id, { status: "acknowledged" });
       });
-      useMapPopupStore.setState({ total: data.failed });
+      useMapPopupStore.setState({ total: Number(data?.failed) || 0 });
       if (data.failed > 0) toast.error(`Could not acknowledge ${data.failed} alert${data.failed === 1 ? "" : "s"}`);
       else toast.success(`Acknowledged ${data.acknowledged} alert${data.acknowledged === 1 ? "" : "s"}`);
     } catch {
@@ -131,7 +131,10 @@ export default function MapPopupPanel() {
     }
   };
 
-  if (total === 0) return null;
+  // `total` can stay > 0 (e.g. server-side failures after "Ack all") while the
+  // local list is already empty; rendering then would read groups[0] of [] and
+  // crash the whole page. Nothing to show means nothing to render.
+  if (total === 0 || groups.length === 0) return null;
   const store = useMapPopupStore.getState();
 
   // Hidden panel: the header alerts control (AlertsHeaderButton) reopens it.

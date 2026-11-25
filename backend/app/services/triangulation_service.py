@@ -126,72 +126,37 @@ def is_recent(timestamp_str: str):
 # Bearing intersection
 # =========================================================
 
-# def intersect_bearings(a, b):
+M_PER_DEG_LAT = 111320.0
 
-#     x1 = a["lon"]
-#     y1 = a["lat"]
-
-#     x2 = b["lon"]
-#     y2 = b["lat"]
-
-#     theta1 = radians(a["DOA"])
-#     theta2 = radians(b["DOA"])
-
-#     dx1 = sin(theta1)
-#     dy1 = cos(theta1)
-
-#     dx2 = sin(theta2)
-#     dy2 = cos(theta2)
-
-#     denominator = dx1 * dy2 - dy1 * dx2
-
-#     # Parallel
-#     if abs(denominator) < 1e-6:
-#         return None
-
-#     t = (
-#         ((x2 - x1) * dy2)
-#         - ((y2 - y1) * dx2)
-#     ) / denominator
-
-#     px = x1 + t * dx1
-#     py = y1 + t * dy1
-
-#     return {
-#         "lat": py,
-#         "lon": px,
-#     }
 
 def intersect_bearings(a, b):
     """
     Find intersection of two FORWARD bearing rays.
 
-    Returns None if the mathematical intersection lies
-    behind either station.
+    Computed in a local metric (east/north metres) frame centred on station A,
+    so 1 unit of x and y are the same physical distance. Using raw lat/lon
+    degrees here skews every bearing (1 deg lon is ~cos(lat) of 1 deg lat) and
+    puts the result away from the lines the map draws.
+
+    Returns None if the intersection lies behind either station.
     """
 
-    x1 = float(a["lon"])
-    y1 = float(a["lat"])
+    lat0 = float(a["lat"])
+    lon0 = float(a["lon"])
+    m_per_deg_lon = M_PER_DEG_LAT * cos(radians(lat0))
 
-    x2 = float(b["lon"])
-    y2 = float(b["lat"])
+    # Station B relative to station A, in metres (east, north)
+    x1, y1 = 0.0, 0.0
+    x2 = (float(b["lon"]) - lon0) * m_per_deg_lon
+    y2 = (float(b["lat"]) - lat0) * M_PER_DEG_LAT
 
     theta1 = radians(float(a["DOA"]))
     theta2 = radians(float(b["DOA"]))
 
-    # Bearing:
-    # 0   = North
-    # 90  = East
-    # 180 = South
-    # 270 = West
+    # Bearing: 0 = North, 90 = East, 180 = South, 270 = West
+    dx1, dy1 = sin(theta1), cos(theta1)
+    dx2, dy2 = sin(theta2), cos(theta2)
 
-    dx1 = sin(theta1)
-    dy1 = cos(theta1)
-
-    dx2 = sin(theta2)
-    dy2 = cos(theta2)
-
-    # Cross product of direction vectors
     denominator = dx1 * dy2 - dy1 * dx2
 
     # Nearly parallel
@@ -201,32 +166,21 @@ def intersect_bearings(a, b):
     delta_x = x2 - x1
     delta_y = y2 - y1
 
-    # Distance along bearing A to intersection
-    t = (
-        delta_x * dy2
-        - delta_y * dx2
-    ) / denominator
+    # Distance (m) along bearing A / bearing B to the intersection
+    t = (delta_x * dy2 - delta_y * dx2) / denominator
+    u = (delta_x * dy1 - delta_y * dx1) / denominator
 
-    # Distance along bearing B to intersection
-    u = (
-        delta_x * dy1
-        - delta_y * dx1
-    ) / denominator
-
-    # IMPORTANT:
     # Both intersections must be in front of the stations.
     if t < 0 or u < 0:
         return None
 
-    px = x1 + t * dx1
-    py = y1 + t * dy1
-
     return {
-        "lat": py,
-        "lon": px,
+        "lat": lat0 + (y1 + t * dy1) / M_PER_DEG_LAT,
+        "lon": lon0 + (x1 + t * dx1) / m_per_deg_lon,
         "distance_a": t,
         "distance_b": u,
     }
+
 
 def centroid_changed(new_centroid):
 
@@ -482,23 +436,17 @@ def triangulate():
     lats = [p["lat"] for p in intersections]
     lons = [p["lon"] for p in intersections]
 
-    lat_spread = max(lats) - min(lats)
-    lon_spread = max(lons) - min(lons)
+    m_per_deg_lon = M_PER_DEG_LAT * cos(radians(centroid["lat"]))
 
-    major_axis_m = (
-        max(lat_spread, lon_spread)
-        * 111000
-        * 1.8
-    )
+    # Spread in metres (north / east)
+    lat_spread_m = (max(lats) - min(lats)) * M_PER_DEG_LAT
+    lon_spread_m = (max(lons) - min(lons)) * m_per_deg_lon
 
-    minor_axis_m = (
-        min(lat_spread, lon_spread)
-        * 111000
-        * 1.2
-    )
+    major_axis_m = max(lat_spread_m, lon_spread_m) * 1.8
+    minor_axis_m = min(lat_spread_m, lon_spread_m) * 1.2
 
-    dx = lons[-1] - lons[0]
-    dy = lats[-1] - lats[0]
+    dx = (lons[-1] - lons[0]) * m_per_deg_lon
+    dy = (lats[-1] - lats[0]) * M_PER_DEG_LAT
 
     angle_deg = degrees(
         atan2(dy, dx)

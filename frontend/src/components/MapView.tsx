@@ -97,6 +97,7 @@ import {
   GitBranch,
   Eye,
   EyeOff,
+  MessageSquare,
   Layers,
   Palette,
   Ruler,
@@ -1895,6 +1896,19 @@ export default function MapView({
       } catch { /* ignore */ }
       return false;
     });
+  // Lat/lon/distance cards shown beside LOB intersection points.
+  const [showLobCards, setShowLobCards] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("c2.map.showLobCards") !== "false";
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("c2.map.showLobCards", String(showLobCards));
+    } catch { /* ignore */ }
+  }, [showLobCards]);
   const [showNodeLabels, setShowNodeLabels] = useState<boolean>(() => {
     const raw = localStorage.getItem(MAP_NODE_LABELS_VISIBLE_KEY);
     if (raw === "true") return true;
@@ -3786,6 +3800,46 @@ export default function MapView({
     return results;
   }, [showTriangulationOverlay, directionFinderAssets, visibleStations, visibleDfBearingLines, showSignals, visibleTriangulation, getCleanDfName]);
 
+  // Heatmap derived from the SAME intersections drawn on the map (orange dots),
+  // so the heat can never drift away from the bearing lines. The backend
+  // centroid is not used here: it was computed in flat lat/lon degrees and
+  // landed away from the true (geodesic) line intersections.
+  const lobHeat = useMemo<{ points: [number, number, number][]; radiusM: number }>(() => {
+    if (!showTriangulationOverlay || lobIntersections.length === 0) return { points: [], radiusM: 0 };
+
+    const n = lobIntersections.length;
+    const cLat = lobIntersections.reduce((s, p) => s + p.lat, 0) / n;
+    const cLon = lobIntersections.reduce((s, p) => s + p.lon, 0) / n;
+    const mPerDegLat = 111320;
+    const mPerDegLon = 111320 * Math.cos((cLat * Math.PI) / 180);
+
+    // RMS scatter of the intersections around their centroid (metres).
+    const rms = Math.sqrt(
+      lobIntersections.reduce((s, p) => {
+        const dy = (p.lat - cLat) * mPerDegLat;
+        const dx = (p.lon - cLon) * mPerDegLon;
+        return s + dx * dx + dy * dy;
+      }, 0) / n,
+    );
+    const sigmaM = Math.max(150, rms);
+
+    const pts: [number, number, number][] = [[cLat, cLon, 1.0]];
+    lobIntersections.forEach((p) => pts.push([p.lat, p.lon, 0.6]));
+    // The heat must stay INSIDE the intersection triangle at every zoom. For a
+    // triangle the incircle is ~0.5 * sigma, so ring (0.2) + blob (0.2 + 0.2
+    // blur) stays within it. RFHeatmap converts this metre radius to pixels.
+    const ringM = sigmaM * 0.2;
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      pts.push([
+        cLat + (Math.sin(a) * ringM) / mPerDegLat,
+        cLon + (Math.cos(a) * ringM) / mPerDegLon,
+        0.35,
+      ]);
+    }
+    return { points: pts, radiusM: sigmaM * 0.2 };
+  }, [showTriangulationOverlay, lobIntersections]);
+
   const panelIntersections = useMemo(() => {
     const list: { id: string; lat: number; lon: number; df1: string; df2: string; dfDistances?: { name: string; distanceKm: number }[] }[] = [];
 
@@ -4509,7 +4563,8 @@ useEffect(() => {
         <MapFlyTo location={focusLocation} />
 
         <RFHeatmap
-          points={showTriangulationOverlay ? heatPoints : []}
+          points={showTriangulationOverlay ? lobHeat.points : []}
+          radiusMeters={lobHeat.radiusM}
         />
         <MapCenterController
           center={mapCenter}
@@ -6124,6 +6179,7 @@ useEffect(() => {
                 },
               }}
             >
+              {showLobCards && (
               <Tooltip
                 permanent={true}
                 direction="right"
@@ -6177,6 +6233,7 @@ useEffect(() => {
                     )}
                 </div>
               </Tooltip>
+              )}
             </CircleMarker>
           ))}
         {/* DOA ANGLE VISUALIZATION (INSIDE DF CIRCLES) */}
@@ -7191,6 +7248,13 @@ useEffect(() => {
               onClick: () => setShowTriangulationOverlay(!showTriangulationOverlay),
               active: showTriangulationOverlay,
               color: "#22c55e",
+            },
+            {
+              icon: MessageSquare,
+              title: showLobCards ? "Hide Intersection Info Cards" : "Show Intersection Info Cards",
+              onClick: () => setShowLobCards(!showLobCards),
+              active: showLobCards,
+              color: "#f97316",
             },
             {
               icon: AlertTriangle,
