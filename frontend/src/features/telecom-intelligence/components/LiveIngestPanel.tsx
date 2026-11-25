@@ -4,10 +4,12 @@
  */
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
-  MapContainer, TileLayer, Marker, Popup, Polyline, Circle, useMap,
+  Marker, Popup, Polyline, Circle, useMap,
 } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import MapView from "../../../components/MapView";
+import IndiaOverview, { INDIA_BOUNDS } from "./IndiaOverview";
 import { useTheme } from "../../../context/ThemeContext";
 import type { TelecomRecord } from "../model";
 import { useLiveCdrStream } from "../state/useLiveCdrStream";
@@ -145,10 +147,6 @@ function LiveMap({ events, heatCells, showLines, showHeat, isDark }: {
   showHeat: boolean;
   isDark: boolean;
 }) {
-  const tileUrl = isDark
-    ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-    : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
-
   // Deduplicate callers by MSISDN (show latest position)
   const callerMap = useMemo(() => {
     const m = new Map<string, LiveCdrEvent>();
@@ -156,10 +154,27 @@ function LiveMap({ events, heatCells, showLines, showHeat, isDark }: {
     return [...m.values()];
   }, [events]);
 
+  // Reset View fits to every plotted caller; falls back to an India overview.
+  const resetPoints = useMemo<[number, number][]>(() => {
+    const pts = callerMap
+      .filter((e) => e.caller.lat && e.caller.lng)
+      .map((e): [number, number] => [e.caller.lat, e.caller.lng]);
+    return pts.length > 0 ? pts : INDIA_BOUNDS;
+  }, [callerMap]);
+
   return (
-    <div style={{ width: "100%", height: 420, borderRadius: 10, overflow: "hidden", border: "1px solid rgba(17,193,202,0.3)" }}>
-      <MapContainer center={[20.5937, 78.9629]} zoom={5} style={{ width: "100%", height: "100%" }} zoomControl>
-        <TileLayer url={tileUrl} attribution="" />
+    <MapView
+      mapHeight="420px"
+      externalDrawing
+      disableSavedView
+      disableAutoCenter
+      disableDataLayers
+      isolatedPreferences
+      resetFitPointsOverride={resetPoints}
+      compassBottom={34}
+    >
+      <>
+        <IndiaOverview />
         <LiveMapFit events={events} />
         <LiveConnectionLines events={events} showLines={showLines} />
         <HeatmapLayer cells={heatCells} show={showHeat} />
@@ -194,8 +209,8 @@ function LiveMap({ events, heatCells, showLines, showHeat, isDark }: {
             </Marker>
           ) : null
         ))}
-      </MapContainer>
-    </div>
+      </>
+    </MapView>
   );
 }
 

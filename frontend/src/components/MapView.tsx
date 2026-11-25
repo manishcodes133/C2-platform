@@ -152,6 +152,10 @@ import { RADAR_COLORS } from "../features/anti-drone/radar/useMultiRadar";
 const ASSET_ICON_COLOR_OVERRIDES_KEY =
   "ui.operator.map.assetIconColorOverrides";
 
+// Stable empty references so memoised DF derivations don't recompute every render.
+const EMPTY_SYSTEM_IDS: string[] = [];
+const EMPTY_LATEST_BY_SYSTEM: Record<string, any> = {};
+
 type Props = {
   assets?: AssetRecord[];
   alerts?: AlertRecord[];
@@ -220,6 +224,24 @@ type Props = {
   disableSavedView?: boolean;
   externalDrawing?: boolean;
   disableAutoCenter?: boolean;
+  /**
+   * Embed mode for pages that draw their own data (e.g. cellular interception).
+   * Turns off MapView's own data sources: the /ws/rf subscription, DF context,
+   * alert popups, and the asset/range/signal/triangulation/alert/colour toolbar
+   * buttons. Default false = existing behaviour.
+   */
+  disableDataLayers?: boolean;
+  /**
+   * Never read, write or clear the shared saved view / toolbar / colour
+   * preferences used by other map pages. Also hides the Save View button.
+   */
+  isolatedPreferences?: boolean;
+  /** Points Reset View fits to. When omitted, the existing asset-based points are used. */
+  resetFitPointsOverride?: Array<[number, number]>;
+  /** Extra DOM overlays (panels, legends) rendered above the map, outside the Leaflet container. */
+  overlay?: React.ReactNode;
+  /** Bottom offset (px) for the compass so it can clear the attribution line. Default: existing clamp(). */
+  compassBottom?: number;
 };
 
 export type JammerControlConfig = {
@@ -1611,10 +1633,20 @@ export default function MapView({
   disableSavedView = false,
   externalDrawing = false,
   disableAutoCenter = false,
+  disableDataLayers = false,
+  isolatedPreferences = false,
+  resetFitPointsOverride,
+  overlay,
+  compassBottom,
 }: Props) {
 
   const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
-  const { latestBySystem: globalLatestBySystem, filteredLatestBySystem, systemIds, selectedSystems } = useDFContext();
+  const dfContext = useDFContext();
+  // With disableDataLayers the DF feed is ignored so no stations/triangulation are drawn.
+  const systemIds = disableDataLayers ? EMPTY_SYSTEM_IDS : dfContext.systemIds;
+  const selectedSystems = disableDataLayers ? EMPTY_SYSTEM_IDS : dfContext.selectedSystems;
+  const globalLatestBySystem = disableDataLayers ? EMPTY_LATEST_BY_SYSTEM : dfContext.latestBySystem;
+  const filteredLatestBySystem = disableDataLayers ? EMPTY_LATEST_BY_SYSTEM : dfContext.filteredLatestBySystem;
   const latestBySystem = isDfIntelligence ? filteredLatestBySystem : globalLatestBySystem;
   const [isDark, setIsDark] = useState(false);
   const { mode } = useTheme();
@@ -1675,6 +1707,7 @@ export default function MapView({
 
   // Tactical Toolbar visibility state (+ / - button on top-right of map)
   const [showMapToolbar, setShowMapToolbar] = useState<boolean>(() => {
+    if (isolatedPreferences) return true;
     try {
       const stored = localStorage.getItem("ui.operator.map.showToolbar");
       return stored === null ? true : stored === "true";
@@ -1685,6 +1718,7 @@ export default function MapView({
 
   // Draggable Toolbar Position state with localStorage persistence
   const [toolbarPos, setToolbarPos] = useState<{ x: number; y: number }>(() => {
+    if (isolatedPreferences) return { x: 16, y: 16 };
     try {
       const stored = localStorage.getItem("ui.operator.map.toolbarPos");
       if (stored) {
@@ -1728,6 +1762,7 @@ export default function MapView({
       setIsDraggingToolbar(false);
       dragRef.current = null;
       setToolbarPos((current) => {
+        if (isolatedPreferences) return current;
         try {
           localStorage.setItem("ui.operator.map.toolbarPos", JSON.stringify(current));
         } catch { }
@@ -1880,6 +1915,7 @@ export default function MapView({
   });
 
   useEffect(() => {
+    if (isolatedPreferences) return;
     localStorage.setItem("ui.operator.map.radarTrailDuration", String(radarTrailDurationMs));
   }, [radarTrailDurationMs]);
 
@@ -2119,7 +2155,8 @@ export default function MapView({
   const triangulationTimeout =
     useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-
+    // Embedded pages (disableDataLayers) must not open the RF triangulation feed.
+    if (disableDataLayers) return;
 
     const ws = new WebSocket(
       `${getWsBaseUrl()}/ws/rf`
@@ -2478,6 +2515,7 @@ export default function MapView({
   >({});
   const [currentView, setCurrentView] = useState<SavedMapView | null>(null);
   const [savedView, setSavedView] = useState<SavedMapView | null>(() => {
+    if (isolatedPreferences) return null;
     try {
       const raw = localStorage.getItem(MAP_SAVED_VIEW_KEY);
       if (!raw) return null;
@@ -2511,6 +2549,8 @@ export default function MapView({
   });
 
   useEffect(() => {
+    // Isolated embeds must never write or clear the view saved by other pages.
+    if (isolatedPreferences) return;
     if (savedView) {
       localStorage.setItem(MAP_SAVED_VIEW_KEY, JSON.stringify(savedView));
       return;
@@ -2541,22 +2581,27 @@ export default function MapView({
   }, []); // intentionally empty — run once on mount only
 
   useEffect(() => {
+    if (isolatedPreferences) return;
     localStorage.setItem(MAP_NODE_LABELS_VISIBLE_KEY, String(showNodeLabels));
   }, [showNodeLabels]);
 
   useEffect(() => {
+    if (isolatedPreferences) return;
     localStorage.setItem(JAMMER_POPUP_ALPHA_KEY, jammerPopupAlpha.toString());
   }, [jammerPopupAlpha]);
 
   useEffect(() => {
+    if (isolatedPreferences) return;
     localStorage.setItem(JAMMER_RANGE_COLOR_KEY, jammerRangeColor);
   }, [jammerRangeColor]);
 
   useEffect(() => {
+    if (isolatedPreferences) return;
     localStorage.setItem(DF_RANGE_COLOR_KEY, dfRangeColor);
   }, [dfRangeColor]);
 
   useEffect(() => {
+    if (isolatedPreferences) return;
     localStorage.setItem(
       ASSET_ICON_COLOR_OVERRIDES_KEY,
       JSON.stringify(assetIconColorOverrides),
@@ -3376,6 +3421,7 @@ export default function MapView({
     setBaseMapId("offline-blank");
   }, [baseMapId, baseMapTileErrors, offlineMapConfig?.enabled]);
   const resetFitPoints: Array<[number, number]> = useMemo(() => {
+    if (resetFitPointsOverride) return resetFitPointsOverride;
     const points: Array<[number, number]> = [];
 
     if (showAlerts) {
@@ -3436,6 +3482,7 @@ export default function MapView({
     showSignals,
     showHeatOverlay,
     showTriangulationOverlay,
+    resetFitPointsOverride,
   ]);
 
 
@@ -4525,7 +4572,7 @@ useEffect(() => {
           resetCounter={resetCounter}
         />
         <MapResizeController />
-        <MapPopupLayer />
+        {!disableDataLayers && <MapPopupLayer />}
         <MousePositionTracker onPositionChange={setMousePosition} />
         <MapViewportTracker onViewChange={setCurrentView} />
         <AttributionPrefixController />
@@ -7077,9 +7124,11 @@ useEffect(() => {
           onClick={() => {
             setShowMapToolbar((prev) => {
               const next = !prev;
-              try {
-                localStorage.setItem("ui.operator.map.showToolbar", String(next));
-              } catch { }
+              if (!isolatedPreferences) {
+                try {
+                  localStorage.setItem("ui.operator.map.showToolbar", String(next));
+                } catch { }
+              }
               return next;
             });
           }}
@@ -7215,7 +7264,19 @@ useEffect(() => {
               onClick: () => setShowColorPanel(!showColorPanel),
               active: showColorPanel,
             },
-          ].map((btn, idx) => (
+          ]
+            .filter((btn) => {
+              // Save View writes the shared saved-view key used by other pages.
+              if (isolatedPreferences && btn.icon === Save) return false;
+              // Asset/range/signal/triangulation/alert/label/colour toggles only
+              // apply to MapView's own data layers.
+              if (
+                disableDataLayers &&
+                [Crosshair, Ruler, Radio, GitBranch, AlertTriangle, Eye, EyeOff, Palette].includes(btn.icon as any)
+              ) return false;
+              return true;
+            })
+            .map((btn, idx) => (
             <button
               key={idx}
               type="button"
@@ -7352,7 +7413,7 @@ useEffect(() => {
           />
 
           {/* Radar Trail Duration Control */}
-          <div
+          {!disableDataLayers && <div
             style={{
               display: "flex",
               alignItems: "center",
@@ -7390,10 +7451,10 @@ useEffect(() => {
               <option value={60000} style={{ background: "#0f172a", color: "#f8fafc" }}>60s</option>
               <option value={0} style={{ background: "#0f172a", color: "#94a3b8" }}>Off</option>
             </select>
-          </div>
+          </div>}
 
-          {/* Separator */}
-          <div
+          {/* Separator (only needed after the trail control) */}
+          {!disableDataLayers && <div
             style={{
               width: 1,
               height: 28,
@@ -7401,7 +7462,7 @@ useEffect(() => {
               margin: "0 2px",
               alignSelf: "center",
             }}
-          />
+          />}
 
           {/* Zoom buttons */}
           {[
@@ -8232,12 +8293,15 @@ useEffect(() => {
         )
       )}
 
+      {/* Page-supplied overlays (legend, summary, layer toggles) */}
+      {overlay}
+
       {/* Compact Tactical Compass (BOTTOM RIGHT, RESOLUTION AWARE) */}
       <div
         style={{
           position: "absolute",
           right: "clamp(10px, 1.8vw, 24px)",
-          bottom: "clamp(10px, 2.2vh, 24px)",
+          bottom: compassBottom ?? "clamp(10px, 2.2vh, 24px)",
           zIndex: 1000,
         }}
       >

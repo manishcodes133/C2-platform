@@ -3,9 +3,11 @@
  * Sections: Device List | Target Monitor | Map View | Detection Log | Alerts | Timeline
  */
 import React, { useState, useMemo, useEffect, useRef } from "react";
-import { MapContainer, TileLayer, Marker, Popup, Polyline, Circle, useMap } from "react-leaflet";
+import { Marker, Popup, Polyline, Circle, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import MapView from "../../../components/MapView";
+import IndiaOverview, { INDIA_BOUNDS } from "./IndiaOverview";
 import { useTheme } from "../../../context/ThemeContext";
 import type { TelecomRecord } from "../model";
 import {
@@ -217,10 +219,6 @@ function SignalMapPanel({
   targets: InterceptedTarget[];
   isDark: boolean;
 }) {
-  const tileUrl = isDark
-    ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-    : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
-
   const allPoints = useMemo((): [number, number][] =>
     devices.filter((d) => d.latitude && d.longitude).map((d) => [d.latitude, d.longitude]),
     [devices]
@@ -229,9 +227,18 @@ function SignalMapPanel({
   const targetSet = useMemo(() => new Set(targets.map((t) => t.imsi)), [targets]);
 
   return (
-    <div style={{ width: "100%", height: 420, borderRadius: 10, overflow: "hidden", border: "1px solid rgba(17,193,202,0.3)" }}>
-      <MapContainer center={[20.5937, 78.9629]} zoom={5} style={{ width: "100%", height: "100%" }} zoomControl>
-        <TileLayer url={tileUrl} attribution="" />
+    <MapView
+      mapHeight="420px"
+      externalDrawing
+      disableSavedView
+      disableAutoCenter
+      disableDataLayers
+      isolatedPreferences
+      resetFitPointsOverride={allPoints.length > 0 ? allPoints : INDIA_BOUNDS}
+      compassBottom={34}
+    >
+      <>
+        <IndiaOverview />
         {allPoints.length > 0 && <MapFit points={allPoints} />}
 
         {/* Coverage heatmap circles */}
@@ -284,8 +291,8 @@ function SignalMapPanel({
             </Popup>
           </Marker>
         ))}
-      </MapContainer>
-    </div>
+      </>
+    </MapView>
   );
 }
 
