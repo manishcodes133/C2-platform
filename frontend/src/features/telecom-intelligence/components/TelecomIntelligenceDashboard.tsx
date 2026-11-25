@@ -21,6 +21,7 @@ import TelecomAIInsights from "./TelecomAIInsights";
 import SignalIntelligencePanel from "./SignalIntelligencePanel";
 import CommandCenterPanel from "./CommandCenterPanel";
 import CallerReceiverMap from "./CallerReceiverMap";
+import { MapFillContainer } from "./TelecomMapKit";
 import LiveIngestPanel from "./LiveIngestPanel";
 import CallGraph, { type CallGraphHandle } from "./analytics/CallGraph";
 import GraphControls from "./analytics/GraphControls";
@@ -270,7 +271,22 @@ export default function TelecomIntelligenceDashboard() {
   const tabAccent = "#11C1CA";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    // flex: 1 0 auto — fill the page height when content is short (so the map can grow),
+    // never shrink below content (so short screens scroll instead of squashing the map).
+    <div style={{ display: "flex", flexDirection: "column", gap: 14, flex: "1 0 auto", minWidth: 0 }}>
+      <style>{`
+        .ti-tower-grid { display: grid; gap: 10px; flex: 1 0 auto; min-width: 0;
+          grid-template-columns: minmax(200px, 260px) minmax(0, 1fr) minmax(200px, 240px);
+          grid-template-rows: minmax(450px, 1fr); }
+        .ti-side { position: relative; min-height: 0; min-width: 0; }
+        .ti-side-scroll { position: absolute; inset: 0; overflow-y: auto; }
+        .ti-map-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+        @media (max-width: 1100px) {
+          .ti-tower-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+          .ti-side { height: 320px; }
+          .ti-map-col { height: 450px; }
+        }
+      `}</style>
 
       {/* ══ HEADER ══════════════════════════════════════════════════════════ */}
       <div style={{
@@ -386,7 +402,9 @@ export default function TelecomIntelligenceDashboard() {
         background: isDark ? "rgba(15,23,42,0.8)" : "rgba(248,250,252,0.9)",
         border: `1.5px solid ${isDark ? "rgba(17,193,202,0.15)" : "rgba(17,193,202,0.2)"}`,
         borderRadius: 12,
-        overflow: "hidden",
+        overflowX: "auto",      // scroll the tabs on narrow screens instead of clipping them
+        overflowY: "hidden",
+        flexShrink: 0,
         backdropFilter: "blur(12px)",
         boxShadow: isDark ? "0 4px 20px rgba(0,0,0,0.3)" : "0 2px 12px rgba(0,0,0,0.06)",
       }}>
@@ -398,10 +416,10 @@ export default function TelecomIntelligenceDashboard() {
                 ...btnBase,
                 border: "none",
                 borderRadius: 0,
-                flex: 1,
+                flex: "1 0 auto",
                 justifyContent: "center",
                 gap: 6,
-                padding: "10px 6px",
+                padding: "10px 12px",
                 fontSize: 12,
                 fontWeight: isActive ? 700 : 500,
                 letterSpacing: isActive ? "0.3px" : "0",
@@ -687,9 +705,9 @@ export default function TelecomIntelligenceDashboard() {
 
       {/* ── 2. GEO INTELLIGENCE TAB ──────────────────────────────────────── */}
       {activeTab === "map" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, flex: "1 0 auto", minWidth: 0 }}>
           <div style={{
-            display: "flex", gap: 6, alignItems: "center",
+            display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", flexShrink: 0,
             padding: "8px 14px", borderRadius: 10,
             background: isDark ? "rgba(17,193,202,0.05)" : "rgba(17,193,202,0.04)",
             border: `1px solid ${isDark ? "rgba(17,193,202,0.15)" : "rgba(17,193,202,0.2)"}`,
@@ -721,44 +739,52 @@ export default function TelecomIntelligenceDashboard() {
           </div>
 
           {mapMode === "callmap" && (
-            <CallerReceiverMap
-              records={state.records}
-              msisdnFilter={state.filters.msisdn}
-              callMapData={callMapData}
-              dateFrom={state.filters.dateFrom}
-              dateTo={state.filters.dateTo}
-              onFocusTarget={state.focusTarget}
-            />
+            <MapFillContainer>
+              <CallerReceiverMap
+                records={state.records}
+                msisdnFilter={state.filters.msisdn}
+                callMapData={callMapData}
+                dateFrom={state.filters.dateFrom}
+                dateTo={state.filters.dateTo}
+                onFocusTarget={state.focusTarget}
+              />
+            </MapFillContainer>
           )}
 
           {mapMode === "tower" && (
-            <div style={{ display: "grid", gridTemplateColumns: "260px 1fr 240px", gap: 10 }}>
-              <div style={{ overflowY: "auto", maxHeight: 560 }}>
-                <TelecomCallerPanel
-                  records={state.records}
-                  selectedRecord={state.selectedRecord}
-                  onSelect={state.setSelectedId}
-                  onFocusTarget={state.focusTarget}
-                />
+            <div className="ti-tower-grid">
+              <div className="ti-side">
+                <div className="ti-side-scroll">
+                  <TelecomCallerPanel
+                    records={state.records}
+                    selectedRecord={state.selectedRecord}
+                    onSelect={state.setSelectedId}
+                    onFocusTarget={state.focusTarget}
+                  />
+                </div>
               </div>
-              <div>
+              <div className="ti-map-col">
                 {nmLoading && (
-                  <div style={{ fontSize: 11, color: "#11C1CA", padding: "5px 10px", marginBottom: 6,
+                  <div style={{ fontSize: 11, color: "#11C1CA", padding: "5px 10px", marginBottom: 6, flexShrink: 0,
                     background: "rgba(17,193,202,0.08)", borderRadius: 6, border: "1px solid rgba(17,193,202,0.3)", fontWeight: 600 }}>
                     ⟳ Loading network map…
                   </div>
                 )}
-                <TelecomMapPanel
-                  records={state.records}
-                  selectedRecord={state.selectedRecord}
-                  msisdnFilter={state.filters.msisdn}
-                  onSelect={state.setSelectedId}
-                  onFocusTarget={state.focusTarget}
-                  networkMapData={networkMapData}
-                />
+                <MapFillContainer>
+                  <TelecomMapPanel
+                    records={state.records}
+                    selectedRecord={state.selectedRecord}
+                    msisdnFilter={state.filters.msisdn}
+                    onSelect={state.setSelectedId}
+                    onFocusTarget={state.focusTarget}
+                    networkMapData={networkMapData}
+                  />
+                </MapFillContainer>
               </div>
-              <div style={{ overflowY: "auto", maxHeight: 560 }}>
-                <TelecomInsightsPanel record={state.selectedRecord} />
+              <div className="ti-side">
+                <div className="ti-side-scroll">
+                  <TelecomInsightsPanel record={state.selectedRecord} />
+                </div>
               </div>
             </div>
           )}

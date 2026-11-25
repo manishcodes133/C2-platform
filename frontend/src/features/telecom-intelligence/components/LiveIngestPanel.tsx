@@ -10,6 +10,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import MapView from "../../../components/MapView";
 import IndiaOverview, { INDIA_BOUNDS } from "./IndiaOverview";
+import { MapFillContainer } from "./TelecomMapKit";
 import { useTheme } from "../../../context/ThemeContext";
 import type { TelecomRecord } from "../model";
 import { useLiveCdrStream } from "../state/useLiveCdrStream";
@@ -164,7 +165,7 @@ function LiveMap({ events, heatCells, showLines, showHeat, isDark }: {
 
   return (
     <MapView
-      mapHeight="420px"
+      mapHeight="100%"
       externalDrawing
       disableSavedView
       disableAutoCenter
@@ -331,7 +332,7 @@ export default function LiveIngestPanel({ records }: Props) {
   const border = isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 10, flex: "1 0 auto", minWidth: 0 }}>
 
       {/* ── Header ── */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
@@ -435,9 +436,11 @@ export default function LiveIngestPanel({ records }: Props) {
       </div>
 
       {/* ── Content ── */}
-      <div style={{ border: `1px solid ${border}`, borderRadius: 10, padding: 12 }}>
+      <div style={{ border: `1px solid ${border}`, borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", flex: "1 0 auto", minWidth: 0 }}>
         {activeTab === "map" && (
-          <LiveMap events={stream.liveEvents} heatCells={stream.heatCells} showLines={showLines} showHeat={showHeat} isDark={isDark} />
+          <MapFillContainer>
+            <LiveMap events={stream.liveEvents} heatCells={stream.heatCells} showLines={showLines} showHeat={showHeat} isDark={isDark} />
+          </MapFillContainer>
         )}
         {activeTab === "feed" && (
           <EventFeed events={stream.liveEvents} isDark={isDark} />

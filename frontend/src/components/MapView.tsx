@@ -7164,6 +7164,8 @@ useEffect(() => {
             position: "absolute",
             left: toolbarPos.x,
             top: toolbarPos.y,
+            // Embedded maps: wrap inside the map and leave room for the +/- toggle at top-right.
+            maxWidth: isolatedPreferences ? "calc(100% - 72px)" : undefined,
             zIndex: 1000,
             display: "flex",
             flexDirection: "row",

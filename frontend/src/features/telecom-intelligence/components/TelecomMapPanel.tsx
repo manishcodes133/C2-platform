@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import type { TelecomRecord } from "../model";
 import MapView from "../../../components/MapView";
+import { TelecomMapOverlay, type MapToggle } from "./TelecomMapKit";
 import {
   Marker,
   Popup,
@@ -613,7 +614,6 @@ export default function TelecomMapPanel({ records, selectedRecord, msisdnFilter,
     () => mapRecords.filter((r) => r.latitude && r.longitude).map((r): [number, number] => [r.latitude, r.longitude]),
     [mapRecords],
   );
-  const [legendOpen, setLegendOpen] = useState(true);
 
   // Build virtual towers from filtered records
   const towers = useMemo(() => buildTowers(mapRecords), [mapRecords]);
@@ -636,147 +636,113 @@ export default function TelecomMapPanel({ records, selectedRecord, msisdnFilter,
   // Stats
   const congestedCount = towers.filter((t) => t.isCongested).length;
 
-  const panelBg = isDark ? "rgba(15,23,42,0.92)" : "rgba(255,255,255,0.95)";
   const borderColor = "rgba(17,193,202,0.35)";
   const textSec = isDark ? "#94a3b8" : "#64748b";
 
-  // Overlay layout (same regions as the Caller ↔ Receiver map, nothing overlaps):
-  //   top-left: MapView toolbar, then layer toggles   top-right: toolbar +/- , summary, legend
-  //   bottom-left: scale bar + coordinates (free)     bottom-right: compass above attribution
-  const overlay = (
+  // Layer toggles (solid, readable on/off states) — see TelecomMapKit.
+  const toggles: MapToggle[] = msisdnActive || networkMapData
+    ? [
+        ...(["towers", "coverage", "callers", "connections", "heatmap"] as (keyof LayerState)[]).map((key): MapToggle => ({
+          key, label: key.charAt(0).toUpperCase() + key.slice(1), on: layers[key], onClick: () => toggleLayer(key),
+        })),
+        ...(networkMapData
+          ? ([
+              ["nmContacts", "NM: Contacts"],
+              ["nmConnections", "NM: Lines"],
+              ["nmTowers", "NM: Towers"],
+              ["nmCoverage", "NM: Coverage"],
+            ] as [keyof LayerState, string][]).map(([key, label], i): MapToggle => ({
+              key, label, on: layers[key], tone: "alt", gapBefore: i === 0, onClick: () => toggleLayer(key),
+            }))
+          : []),
+      ]
+    : [];
+
+  const summary = (
     <>
-      {/* ── Empty state ── */}
-      {!msisdnActive && !networkMapData && (
-        <div style={{ position: "absolute", inset: 0, zIndex: 900, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, background: isDark ? "rgba(15,23,42,0.72)" : "rgba(248,250,252,0.75)", backdropFilter: "blur(4px)", pointerEvents: "none" }}>
-          <div style={{ fontSize: 32 }}>🗼</div>
-          <div style={{ fontSize: 14, fontWeight: 700, color: "#11C1CA" }}>Enter MSISDN to visualize towers</div>
-          <div style={{ fontSize: 12, color: textSec, textAlign: "center", maxWidth: 280 }}>
-            Type a mobile number to plot virtual cell towers, coverage areas, and user connections.
-          </div>
-        </div>
+      <span style={{ color: "#11C1CA", fontWeight: 700 }}>{towers.length} towers · {mapRecords.length} records</span>
+      {congestedCount > 0 && <span style={{ color: "#ef4444", fontWeight: 600 }}>⚠ {congestedCount} congested</span>}
+      {networkMapData && (
+        <span style={{ color: "#ef4444", fontWeight: 700 }}>
+          🗺 {networkMapData.targets.length} contacts · {networkMapData.connections.length} links
+        </span>
       )}
-
-      {/* ── Layer toggles — split into existing / network-map groups ── */}
-      {(msisdnActive || networkMapData) && (
-        <div style={{ position: "absolute", top: 76, left: 16, zIndex: 1000, display: "flex", flexDirection: "column", gap: 3 }}>
-          {(["towers", "coverage", "callers", "connections", "heatmap"] as (keyof LayerState)[]).map((key) => (
-            <button key={key} onClick={() => toggleLayer(key)}
-              style={{
-                padding: "3px 9px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
-                background: layers[key] ? "rgba(17,193,202,0.18)" : panelBg,
-                border: `1px solid ${layers[key] ? "rgba(17,193,202,0.6)" : borderColor}`,
-                color: layers[key] ? "#11C1CA" : textSec
-              }}>
-              {key.charAt(0).toUpperCase() + key.slice(1)}
-            </button>
-          ))}
-          {/* Network-map layers — only shown when data present */}
-          {networkMapData && (
-            <>
-              <div style={{ height: 4 }} />
-              {([
-                ["nmContacts", "NM: Contacts"],
-                ["nmConnections", "NM: Lines"],
-                ["nmTowers", "NM: Towers"],
-                ["nmCoverage", "NM: Coverage"],
-              ] as [keyof LayerState, string][]).map(([key, label]) => (
-                <button key={key} onClick={() => toggleLayer(key)}
-                  style={{
-                    padding: "3px 9px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
-                    background: layers[key] ? "rgba(239,68,68,0.18)" : panelBg,
-                    border: `1px solid ${layers[key] ? "rgba(239,68,68,0.6)" : borderColor}`,
-                    color: layers[key] ? "#ef4444" : textSec
-                  }}>
-                  {label}
-                </button>
-              ))}
-            </>
-          )}
-        </div>
-      )}
-
-      {/* ── Right column: summary, then legend ── */}
-      <div style={{ position: "absolute", top: 60, right: 16, zIndex: 1000, display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-end", maxWidth: 230 }}>
-        <div style={{ background: panelBg, border: `1px solid ${borderColor}`, borderRadius: 6, padding: "5px 11px", fontSize: 11, display: "flex", flexDirection: "column", gap: 2 }}>
-          <span style={{ color: "#11C1CA", fontWeight: 700 }}>{towers.length} towers · {mapRecords.length} records</span>
-          {congestedCount > 0 && <span style={{ color: "#ef4444", fontWeight: 600 }}>⚠ {congestedCount} congested</span>}
-          {networkMapData && (
-            <span style={{ color: "#ef4444", fontWeight: 700 }}>
-              🗺 {networkMapData.targets.length} contacts · {networkMapData.connections.length} links
-            </span>
-          )}
-        </div>
-
-        {(msisdnActive || networkMapData) && (
-          <div style={{ background: panelBg, border: `1px solid ${borderColor}`, borderRadius: 8, padding: "6px 12px", fontSize: 11, display: "flex", flexDirection: "column", gap: 5, maxHeight: 220, overflowY: "auto" }}>
-            <button onClick={() => setLegendOpen((v) => !v)}
-              style={{ background: "transparent", border: "none", padding: 0, cursor: "pointer", color: textSec, fontSize: 11, fontWeight: 700, textAlign: "left" }}>
-              {legendOpen ? "▾" : "▸"} Legend
-            </button>
-            {legendOpen && (
-              <>
-                <div style={{ fontWeight: 800, fontSize: 10, color: "#11C1CA", letterSpacing: "0.6px", marginBottom: 2 }}>NETWORK TYPE</div>
-                {[
-                  { color: "#22c55e", label: "🟢 4G" },
-                  { color: "#a855f7", label: "🟣 5G" },
-                  { color: "#3b82f6", label: "🔵 LTE" },
-                  { color: "#f97316", label: "🟠 3G" },
-                  { color: "#ef4444", label: "🔴 Congested" },
-                ].map(({ color, label }) => (
-                  <div key={label} style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                    <div style={{ width: 10, height: 10, borderRadius: "50%", background: color, boxShadow: `0 0 4px ${color}` }} />
-                    <span style={{ color: textSec }}>{label}</span>
-                  </div>
-                ))}
-                <div style={{ borderTop: `1px solid ${borderColor}`, margin: "3px 0" }} />
-                <div style={{ fontWeight: 800, fontSize: 10, color: "#11C1CA", letterSpacing: "0.6px", marginBottom: 2 }}>SIGNAL STRENGTH (Rx Level)</div>
-                {[
-                  { color: "#22c55e", label: "Strong (≥ −70 dBm)" },
-                  { color: "#f59e0b", label: "Medium (−70 to −85)" },
-                  { color: "#ef4444", label: "Weak (< −85 dBm)" },
-                ].map(({ color, label }) => (
-                  <div key={label} style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                    <div style={{ width: 20, height: 2, background: color, borderRadius: 1 }} />
-                    <span style={{ color: textSec }}>{label}</span>
-                  </div>
-                ))}
-                {networkMapData && (
-                  <>
-                    <div style={{ borderTop: `1px solid ${borderColor}`, margin: "3px 0" }} />
-                    <div style={{ fontWeight: 800, fontSize: 10, color: "#11C1CA", letterSpacing: "0.6px", marginBottom: 2 }}>NETWORK MAP</div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                      <div style={{ width: 10, height: 10, borderRadius: "50%", background: "#3b82f6", border: "2px solid white" }} />
-                      <span style={{ color: textSec }}>Main user</span>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                      <div style={{ width: 10, height: 10, borderRadius: "50%", background: "#ef4444" }} />
-                      <span style={{ color: textSec }}>Contact</span>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                      <div style={{ width: 10, height: 10, borderRadius: "50%", background: "#f59e0b" }} />
-                      <span style={{ color: textSec }}>Most frequent</span>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                      <div style={{ width: 20, height: 2, background: "#f59e0b", borderRadius: 1 }} />
-                      <span style={{ color: textSec }}>High-freq link</span>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                      <div style={{ width: 20, height: 2, background: "#94a3b8", borderRadius: 1 }} />
-                      <span style={{ color: textSec }}>Low-freq link</span>
-                    </div>
-                  </>
-                )}
-              </>
-            )}
-          </div>
-        )}
-      </div>
     </>
+  );
+
+  const legend = msisdnActive || networkMapData ? (
+    <>
+      <div style={{ fontWeight: 800, fontSize: 10, color: "#11C1CA", letterSpacing: "0.6px", marginBottom: 2 }}>NETWORK TYPE</div>
+      {[
+        { color: "#22c55e", label: "🟢 4G" },
+        { color: "#a855f7", label: "🟣 5G" },
+        { color: "#3b82f6", label: "🔵 LTE" },
+        { color: "#f97316", label: "🟠 3G" },
+        { color: "#ef4444", label: "🔴 Congested" },
+      ].map(({ color, label }) => (
+        <div key={label} style={{ display: "flex", alignItems: "center", gap: 7 }}>
+          <div style={{ width: 10, height: 10, borderRadius: "50%", background: color, boxShadow: `0 0 4px ${color}` }} />
+          <span style={{ color: textSec }}>{label}</span>
+        </div>
+      ))}
+      <div style={{ borderTop: `1px solid ${borderColor}`, margin: "3px 0" }} />
+      <div style={{ fontWeight: 800, fontSize: 10, color: "#11C1CA", letterSpacing: "0.6px", marginBottom: 2 }}>SIGNAL STRENGTH (Rx Level)</div>
+      {[
+        { color: "#22c55e", label: "Strong (≥ −70 dBm)" },
+        { color: "#f59e0b", label: "Medium (−70 to −85)" },
+        { color: "#ef4444", label: "Weak (< −85 dBm)" },
+      ].map(({ color, label }) => (
+        <div key={label} style={{ display: "flex", alignItems: "center", gap: 7 }}>
+          <div style={{ width: 20, height: 2, background: color, borderRadius: 1 }} />
+          <span style={{ color: textSec }}>{label}</span>
+        </div>
+      ))}
+      {networkMapData && (
+        <>
+          <div style={{ borderTop: `1px solid ${borderColor}`, margin: "3px 0" }} />
+          <div style={{ fontWeight: 800, fontSize: 10, color: "#11C1CA", letterSpacing: "0.6px", marginBottom: 2 }}>NETWORK MAP</div>
+          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            <div style={{ width: 10, height: 10, borderRadius: "50%", background: "#3b82f6", border: "2px solid white" }} />
+            <span style={{ color: textSec }}>Main user</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            <div style={{ width: 10, height: 10, borderRadius: "50%", background: "#ef4444" }} />
+            <span style={{ color: textSec }}>Contact</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            <div style={{ width: 10, height: 10, borderRadius: "50%", background: "#f59e0b" }} />
+            <span style={{ color: textSec }}>Most frequent</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            <div style={{ width: 20, height: 2, background: "#f59e0b", borderRadius: 1 }} />
+            <span style={{ color: textSec }}>High-freq link</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            <div style={{ width: 20, height: 2, background: "#94a3b8", borderRadius: 1 }} />
+            <span style={{ color: textSec }}>Low-freq link</span>
+          </div>
+        </>
+      )}
+    </>
+  ) : null;
+
+  const emptyState = !msisdnActive && !networkMapData ? (
+    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, background: isDark ? "rgba(15,23,42,0.72)" : "rgba(248,250,252,0.75)", backdropFilter: "blur(4px)", pointerEvents: "none" }}>
+      <div style={{ fontSize: 32 }}>🗼</div>
+      <div style={{ fontSize: 14, fontWeight: 700, color: "#11C1CA" }}>Enter MSISDN to visualize towers</div>
+      <div style={{ fontSize: 12, color: textSec, textAlign: "center", maxWidth: 280 }}>
+        Type a mobile number to plot virtual cell towers, coverage areas, and user connections.
+      </div>
+    </div>
+  ) : undefined;
+
+  const overlay = (
+    <TelecomMapOverlay isDark={isDark} toggles={toggles} summary={summary} legend={legend} emptyState={emptyState} />
   );
 
   return (
     <MapView
-      mapHeight="480px"
+      mapHeight="100%"
       externalDrawing
       disableSavedView
       disableAutoCenter

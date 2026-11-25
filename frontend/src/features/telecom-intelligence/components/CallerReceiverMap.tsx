@@ -21,6 +21,7 @@ import { Marker, Popup, Circle, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import MapView from "../../../components/MapView";
+import { TelecomMapOverlay, type MapToggle } from "./TelecomMapKit";
 import { useTheme } from "../../../context/ThemeContext";
 import type { TelecomRecord } from "../model";
 import type { CallMapResponse, ReceiverInfo, CallerInfo, CallConnection } from "../../../api/cdr";
@@ -392,113 +393,74 @@ export default function CallerReceiverMap({
   // Auto-fit only when the target changes (this map is unmounted when the view mode changes).
   const fitKey = msisdnActive ? `callmap|${msisdnFilter.trim()}` : "";
 
-  const [legendOpen, setLegendOpen] = useState(true);
-
-  const panelBg = isDark ? "rgba(15,23,42,0.92)" : "rgba(255,255,255,0.95)";
-  const border = "rgba(17,193,202,0.3)";
   const textSec = isDark ? "#94a3b8" : "#64748b";
 
-  // Overlay layout (all inside the map container, no two regions overlap):
-  //   top-left   : MapView toolbar, then the layer toggles below it
-  //   top-right  : MapView toolbar +/- button, then summary, then legend
-  //   bottom-left: Leaflet scale bar + coordinates (left free)
-  //   bottom-right: compass (lifted above attribution) + attribution
-  const overlay = (
+  // Layer toggles (solid, readable on/off states) — see TelecomMapKit.
+  const toggles: MapToggle[] = msisdnActive
+    ? [
+        ...(Object.keys(layers) as (keyof Layers)[]).map((k): MapToggle => ({
+          key: k, label: k.charAt(0).toUpperCase() + k.slice(1), on: layers[k], onClick: () => toggleLayer(k),
+        })),
+        { key: "anim", label: animate ? "Animation ON" : "Animation OFF", on: animate, tone: "accent", onClick: () => setAnimate((v) => !v) },
+      ]
+    : [];
+
+  const summary = data ? (
     <>
-      {/* ── Empty state ── */}
-      {!msisdnActive && (
-        <div style={{ position: "absolute", inset: 0, zIndex: 900, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, background: isDark ? "rgba(15,23,42,0.75)" : "rgba(248,250,252,0.8)", backdropFilter: "blur(4px)", pointerEvents: "none" }}>
-          <div style={{ fontSize: 32 }}>📞</div>
-          <div style={{ fontSize: 14, fontWeight: 700, color: "#11C1CA" }}>Enter MSISDN to map calls</div>
-          <div style={{ fontSize: 12, color: textSec, textAlign: "center", maxWidth: 280 }}>
-            Type a caller number to visualize all receiver connections with animated lines.
-          </div>
-        </div>
-      )}
+      <span style={{ color: "#3b82f6", fontWeight: 700 }}>📞 {data.caller.msisdn}</span>
+      <span style={{ color: "#11C1CA", fontWeight: 700 }}>{data.receivers.length} receivers · {data.connections.length} links</span>
+      <span style={{ color: textSec }}>{data.caller.total_calls} total calls</span>
+    </>
+  ) : (
+    <span style={{ color: textSec }}>No data</span>
+  );
 
-      {/* ── Layer toggles (below the toolbar) ── */}
-      {msisdnActive && (
-        <div style={{ position: "absolute", top: 76, left: 16, zIndex: 1000, display: "flex", flexDirection: "column", gap: 3 }}>
-          {(Object.keys(layers) as (keyof Layers)[]).map((k) => (
-            <button key={k} onClick={() => toggleLayer(k)}
-              style={{
-                padding: "3px 9px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
-                background: layers[k] ? "rgba(17,193,202,0.18)" : panelBg,
-                border: `1px solid ${layers[k] ? "rgba(17,193,202,0.6)" : border}`,
-                color: layers[k] ? "#11C1CA" : textSec
-              }}>
-              {k.charAt(0).toUpperCase() + k.slice(1)}
-            </button>
-          ))}
-          <button onClick={() => setAnimate((v) => !v)}
-            style={{
-              padding: "3px 9px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
-              background: animate ? "rgba(168,85,247,0.18)" : panelBg,
-              border: `1px solid ${animate ? "rgba(168,85,247,0.6)" : border}`,
-              color: animate ? "#a855f7" : textSec
-            }}>
-            {animate ? "Anim ON" : "Anim OFF"}
-          </button>
+  const legend = msisdnActive && data ? (
+    <>
+      {[
+        { color: "#3b82f6", label: "Caller (MSISDN)" },
+        { color: "#ef4444", label: "Receiver" },
+        { color: "#f59e0b", label: "Most frequent receiver" },
+      ].map(({ color, label }) => (
+        <div key={label} style={{ display: "flex", alignItems: "center", gap: 7 }}>
+          <div style={{ width: 10, height: 10, borderRadius: "50%", background: color }} />
+          <span style={{ color: textSec }}>{label}</span>
         </div>
-      )}
-
-      {/* ── Right column: summary, then legend ── */}
-      <div style={{ position: "absolute", top: 60, right: 16, zIndex: 1000, display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-end", maxWidth: 220 }}>
-        <div style={{ background: panelBg, border: `1px solid ${border}`, borderRadius: 6, padding: "5px 11px", fontSize: 11, display: "flex", flexDirection: "column", gap: 2 }}>
-          {data ? (
-            <>
-              <span style={{ color: "#3b82f6", fontWeight: 700 }}>📞 {data.caller.msisdn}</span>
-              <span style={{ color: "#11C1CA", fontWeight: 700 }}>{data.receivers.length} receivers · {data.connections.length} links</span>
-              <span style={{ color: textSec }}>{data.caller.total_calls} total calls</span>
-            </>
-          ) : (
-            <span style={{ color: textSec }}>No data</span>
-          )}
+      ))}
+      {[
+        { color: "#f59e0b", label: "High-freq link" },
+        { color: "#3b82f6", label: "Mid-freq link" },
+        { color: "#94a3b8", label: "Low-freq link" },
+      ].map(({ color, label }) => (
+        <div key={label} style={{ display: "flex", alignItems: "center", gap: 7 }}>
+          <div style={{ width: 20, height: 2, background: color, borderRadius: 1 }} />
+          <span style={{ color: textSec }}>{label}</span>
         </div>
-
-        {msisdnActive && data && (
-          <div style={{ background: panelBg, border: `1px solid ${border}`, borderRadius: 8, padding: "6px 12px", fontSize: 11, display: "flex", flexDirection: "column", gap: 5 }}>
-            <button onClick={() => setLegendOpen((v) => !v)}
-              style={{ background: "transparent", border: "none", padding: 0, cursor: "pointer", color: textSec, fontSize: 11, fontWeight: 700, textAlign: "left" }}>
-              {legendOpen ? "▾" : "▸"} Legend
-            </button>
-            {legendOpen && (
-              <>
-                {[
-                  { color: "#3b82f6", label: "Caller (MSISDN)" },
-                  { color: "#ef4444", label: "Receiver" },
-                  { color: "#f59e0b", label: "Most frequent receiver" },
-                ].map(({ color, label }) => (
-                  <div key={label} style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                    <div style={{ width: 10, height: 10, borderRadius: "50%", background: color }} />
-                    <span style={{ color: textSec }}>{label}</span>
-                  </div>
-                ))}
-                {[
-                  { color: "#f59e0b", label: "High-freq link" },
-                  { color: "#3b82f6", label: "Mid-freq link" },
-                  { color: "#94a3b8", label: "Low-freq link" },
-                ].map(({ color, label }) => (
-                  <div key={label} style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                    <div style={{ width: 20, height: 2, background: color, borderRadius: 1 }} />
-                    <span style={{ color: textSec }}>{label}</span>
-                  </div>
-                ))}
-                <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                  <span style={{ color: "#3b82f6", fontSize: 12 }}>▶</span>
-                  <span style={{ color: textSec }}>Arrow = direction</span>
-                </div>
-              </>
-            )}
-          </div>
-        )}
+      ))}
+      <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+        <span style={{ color: "#3b82f6", fontSize: 12 }}>▶</span>
+        <span style={{ color: textSec }}>Arrow = direction</span>
       </div>
     </>
+  ) : null;
+
+  const emptyState = !msisdnActive ? (
+    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, background: isDark ? "rgba(15,23,42,0.75)" : "rgba(248,250,252,0.8)", backdropFilter: "blur(4px)", pointerEvents: "none" }}>
+      <div style={{ fontSize: 32 }}>📞</div>
+      <div style={{ fontSize: 14, fontWeight: 700, color: "#11C1CA" }}>Enter MSISDN to map calls</div>
+      <div style={{ fontSize: 12, color: textSec, textAlign: "center", maxWidth: 280 }}>
+        Type a caller number to visualize all receiver connections with animated lines.
+      </div>
+    </div>
+  ) : undefined;
+
+  const overlay = (
+    <TelecomMapOverlay isDark={isDark} toggles={toggles} summary={summary} legend={legend} emptyState={emptyState} />
   );
 
   return (
     <MapView
-      mapHeight="500px"
+      mapHeight="100%"
       externalDrawing
       disableSavedView
       disableAutoCenter

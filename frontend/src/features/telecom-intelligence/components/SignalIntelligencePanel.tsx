@@ -8,6 +8,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import MapView from "../../../components/MapView";
 import IndiaOverview, { INDIA_BOUNDS } from "./IndiaOverview";
+import { MapFillContainer } from "./TelecomMapKit";
 import { useTheme } from "../../../context/ThemeContext";
 import type { TelecomRecord } from "../model";
 import {
@@ -228,7 +229,7 @@ function SignalMapPanel({
 
   return (
     <MapView
-      mapHeight="420px"
+      mapHeight="100%"
       externalDrawing
       disableSavedView
       disableAutoCenter
@@ -422,7 +423,7 @@ export default function SignalIntelligencePanel({ records, msisdn = "", dateFrom
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 10, flex: "1 0 auto", minWidth: 0 }}>
 
       {/* ── Header ── */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
@@ -499,7 +500,7 @@ export default function SignalIntelligencePanel({ records, msisdn = "", dateFrom
       </div>
 
       {/* ── Content ── */}
-      <div style={{ background: panelBg, border: `1px solid ${border}`, borderRadius: 10, padding: 12, minHeight: 460 }}>
+      <div style={{ background: panelBg, border: `1px solid ${border}`, borderRadius: 10, padding: 12, minHeight: 460, display: "flex", flexDirection: "column", flex: "1 0 auto", minWidth: 0 }}>
         {activeTab === "devices" && (
           <DeviceListPanel devices={sig.devices} onIntercept={sig.intercept} onRelease={sig.release} isDark={isDark} />
         )}
@@ -507,7 +508,9 @@ export default function SignalIntelligencePanel({ records, msisdn = "", dateFrom
           <TargetMonitorPanel targets={sig.targets} onRelease={sig.release} isDark={isDark} />
         )}
         {activeTab === "map" && (
-          <SignalMapPanel devices={sig.devices} targets={sig.targets} isDark={isDark} />
+          <MapFillContainer>
+            <SignalMapPanel devices={sig.devices} targets={sig.targets} isDark={isDark} />
+          </MapFillContainer>
         )}
         {activeTab === "charts" && (
           <SignalChartsPanel records={records} msisdn={msisdn} dateFrom={dateFrom} dateTo={dateTo} />
