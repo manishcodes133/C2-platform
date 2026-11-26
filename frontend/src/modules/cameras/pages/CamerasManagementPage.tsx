@@ -543,12 +543,17 @@ import {
   CheckCircle2,
   Copy,
   MapPin,
+  Pencil,
+  PlayCircle,
+  Plus,
   RefreshCw,
   Search,
   Trash2,
+  Wifi,
   X,
   XCircle,
 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -578,7 +583,19 @@ import {
   filterCameraRows,
   formatCoordinates,
   mergeCameraRows,
+  nativeCameraRows,
 } from "../utils/cameraRows";
+
+import AddNativeCameraModal from "../components/AddNativeCameraModal";
+import {
+  listNativeCameras,
+  nativeErrorMessage,
+  testNativeCamera,
+} from "../api/nativeCameras";
+import {
+  NATIVE_SOURCE_LABEL,
+  nativeConnectionLabel,
+} from "../../vms/utils/nativeProviders";
 
 import {
   listVMSConfigurations,
@@ -641,6 +658,21 @@ type CameraLocation = {
   longitude: number;
 };
 
+/** Row action button style for C2-native camera actions. */
+const nativeActionStyle = (theme: any, disabled: boolean): React.CSSProperties => ({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 5,
+  borderRadius: 8,
+  border: `1px solid ${theme.colors.border}`,
+  background: "rgba(0,229,255,0.08)",
+  color: theme.colors.primary,
+  padding: "6px 10px",
+  cursor: disabled ? "not-allowed" : "pointer",
+  opacity: disabled ? 0.55 : 1,
+  whiteSpace: "nowrap",
+});
+
 const isValidLatitude = (value: number) =>
   Number.isFinite(value) && value >= -90 && value <= 90;
 
@@ -663,6 +695,15 @@ export default function CamerasManagementPage() {
 
   const [deleteTarget, setDeleteTarget] =
     useState<CameraDeleteTarget | null>(null);
+
+  /*
+   * C2-native cameras: add/edit modal and per-row test results.
+   */
+  const navigate = useNavigate();
+  const [nativeModalOpen, setNativeModalOpen] = useState(false);
+  const [editNativeId, setEditNativeId] = useState<string | null>(null);
+  const [nativeNotice, setNativeNotice] =
+    useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   const [configs, setConfigs] =
     useState<VMSConfiguration[]>([]);
@@ -829,7 +870,7 @@ export default function CamerasManagementPage() {
     setError(null);
 
     try {
-      const [catalog, dbRes] = await Promise.all([
+      const [catalog, dbRes, nativeRes] = await Promise.all([
         fetchFullCatalog({
           provider:
             providerFilter || undefined,
@@ -841,6 +882,9 @@ export default function CamerasManagementPage() {
           providerFilter || undefined,
           true
         ),
+
+        // Native cameras have no VMS catalog; a failure here must not hide VMS cameras.
+        listNativeCameras().catch(() => ({ data: [] })),
       ]);
 
       if (seq !== fetchSeqRef.current) {
@@ -848,11 +892,14 @@ export default function CamerasManagementPage() {
       }
 
       setRows(
-        mergeCameraRows(
-          catalog.items,
-          dbRes.data || [],
-          catalog.synchronized
-        )
+        [
+          ...mergeCameraRows(
+            catalog.items,
+            dbRes.data || [],
+            catalog.synchronized
+          ),
+          ...nativeCameraRows(nativeRes.data || []),
+        ].sort((a, b) => a.name.localeCompare(b.name))
       );
 
       setIsSynchronized(
@@ -1192,6 +1239,38 @@ export default function CamerasManagementPage() {
    * OPEN LOCATION PICKER
    * ============================================================
    */
+
+  /*
+   * Test a native camera's stream (real RTSP check on the backend) and
+   * refresh its measured connection state.
+   */
+  const handleTestNative = useCallback(
+    async (row: CameraRow) => {
+      if (!row.dbId) return;
+      setUpdatingIds((prev) => new Set(prev).add(row.key));
+      setNativeNotice(null);
+      try {
+        const { data } = await testNativeCamera(row.dbId);
+        setNativeNotice({
+          kind: data.ok ? "ok" : "error",
+          text: `${row.name}: ${data.ok ? `stream reachable (${data.connection_state})` : data.message}`,
+        });
+        await fetchData(true);
+      } catch (err) {
+        setNativeNotice({
+          kind: "error",
+          text: `${row.name}: ${nativeErrorMessage(err, "connection test failed")}`,
+        });
+      } finally {
+        setUpdatingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(row.key);
+          return next;
+        });
+      }
+    },
+    [fetchData]
+  );
 
   const openLocationPicker =
     useCallback(
@@ -1855,6 +1934,29 @@ export default function CamerasManagementPage() {
           >
             <button
               type="button"
+              onClick={() => {
+                setEditNativeId(null);
+                setNativeModalOpen(true);
+              }}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                borderRadius: 8,
+                border: `1px solid ${theme.colors.primary}`,
+                background: "rgba(0,229,255,0.12)",
+                color: theme.colors.primary,
+                padding: "8px 12px",
+                cursor: "pointer",
+                fontWeight: 600,
+              }}
+            >
+              <Plus size={14} />
+              Add Camera
+            </button>
+
+            <button
+              type="button"
               onClick={handleSync}
               disabled={loading}
               style={{
@@ -2339,6 +2441,30 @@ export default function CamerasManagementPage() {
           </div>
         ) : null}
 
+        {nativeNotice ? (
+          <div
+            role={nativeNotice.kind === "error" ? "alert" : "status"}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              color: nativeNotice.kind === "ok" ? "#16a34a" : "#ef4444",
+              fontSize: 13,
+            }}
+          >
+            <span>{nativeNotice.text}</span>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setNativeNotice(null)}
+              style={{ background: "transparent", border: "none", color: "inherit", cursor: "pointer" }}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        ) : null}
+
         {!loading && !isSynchronized ? (
           <div
             style={{
@@ -2573,6 +2699,11 @@ export default function CamerasManagementPage() {
                             camera.externalId ||
                             "-"
                           }
+                          {camera.isNative && camera.ipAddress && (
+                            <div style={{ fontSize: 11, color: theme.colors.textMuted, fontFamily: "monospace" }}>
+                              {camera.ipAddress}
+                            </div>
+                          )}
                         </td>
 
                         <td
@@ -2583,19 +2714,46 @@ export default function CamerasManagementPage() {
                               theme.colors.textSecondary,
                           }}
                         >
-                          {
+                          {camera.isNative ? (
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                              <span
+                                style={{
+                                  border: `1px solid ${theme.colors.primary}`,
+                                  color: theme.colors.primary,
+                                  background: "rgba(0,229,255,0.1)",
+                                  borderRadius: 999,
+                                  padding: "1px 8px",
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {NATIVE_SOURCE_LABEL}
+                              </span>
+                              <span style={{ fontSize: 11 }}>
+                                {nativeConnectionLabel(camera.provider)}
+                              </span>
+                            </span>
+                          ) : (
                             camera.provider ||
                             "-"
-                          }
+                          )}
                         </td>
 
                         <td
                           style={{
                             padding:
                               "10px 8px",
-                            color: notInProvider
+                            color: camera.isNative
+                              ? camera.status === "streaming" || camera.status === "connected"
+                                ? "#16a34a"
+                                : camera.status === "offline"
+                                ? "#dc2626"
+                                : theme.colors.textSecondary
+                              : notInProvider
                               ? "#ca8a04"
                               : undefined,
+                            textTransform: camera.isNative ? "capitalize" : undefined,
                           }}
                         >
                           {
@@ -2794,6 +2952,41 @@ export default function CamerasManagementPage() {
                               gap: 6,
                             }}
                           >
+                          {camera.isNative && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busy || !selected}
+                                title={selected ? "Open in Live View" : "Select the camera first"}
+                                onClick={() => navigate("/vms")}
+                                style={nativeActionStyle(theme, busy || !selected)}
+                              >
+                                <PlayCircle size={13} />
+                                View Live
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleTestNative(camera)}
+                                style={nativeActionStyle(theme, busy)}
+                              >
+                                <Wifi size={13} />
+                                Test
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  setEditNativeId(camera.dbId);
+                                  setNativeModalOpen(true);
+                                }}
+                                style={nativeActionStyle(theme, busy)}
+                              >
+                                <Pencil size={13} />
+                                Edit
+                              </button>
+                            </>
+                          )}
                           <button
                             type="button"
                             disabled={
@@ -3016,6 +3209,24 @@ export default function CamerasManagementPage() {
       {/* =======================================================
           DELETE CONFIRMATION
       ======================================================== */}
+
+      <AddNativeCameraModal
+        open={nativeModalOpen}
+        editCameraId={editNativeId}
+        onClose={() => {
+          setNativeModalOpen(false);
+          setEditNativeId(null);
+        }}
+        onSaved={(saved) => {
+          setNativeModalOpen(false);
+          setEditNativeId(null);
+          setNativeNotice({
+            kind: "ok",
+            text: `${saved.name} saved and registered (${saved.connection_state})`,
+          });
+          fetchData(true);
+        }}
+      />
 
       <CameraDeleteModal
         camera={deleteTarget}

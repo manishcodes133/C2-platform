@@ -83,6 +83,7 @@ from ..services import (
     get_stream_service,
 )
 from ..services.event_service import event_broadcaster
+from ..services.native_camera_service import NativeCameraService, is_native_provider
 
 logger = logging.getLogger(__name__)
 
@@ -496,6 +497,9 @@ async def create_webrtc_session(
         raise HTTPException(status_code=404, detail="Managed camera not found")
 
     stream_service = get_stream_service()
+    if is_native_provider(camera.provider):
+        # Native paths are lost when MediaMTX restarts; re-add if missing (never overwrites).
+        await NativeCameraService(cameras_service.db).ensure_path_by_id(camera_uuid)
     return await stream_service.create_webrtc_session(camera_id)
 
 
