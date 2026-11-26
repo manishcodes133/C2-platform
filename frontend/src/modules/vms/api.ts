@@ -52,6 +52,10 @@ export type VMSManagedCamera = {
   is_selected: boolean;
   location?: string | null;
   created_at?: string | null;
+  vms_config_id?: string | null;
+  lat?: number | null;
+  lon?: number | null;
+  status?: string | null;
   event_count: number;
 };
 

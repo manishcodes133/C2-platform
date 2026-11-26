@@ -1143,6 +1143,10 @@ class CameraService:
                 VMSCamera.is_selected,
                 VMSCamera.location,
                 VMSCamera.created_at,
+                VMSCamera.vms_config_id,
+                VMSCamera.lat,
+                VMSCamera.lon,
+                VMSCamera.status,
                 event_count,
             )
             .outerjoin(VMSCameraEvent, VMSCameraEvent.camera_id == VMSCamera.id)
@@ -1165,6 +1169,10 @@ class CameraService:
                 "is_selected": bool(row.is_selected),
                 "location": row.location,
                 "created_at": row.created_at,
+                "vms_config_id": row.vms_config_id,
+                "lat": row.lat,
+                "lon": row.lon,
+                "status": row.status,
                 "event_count": int(row.event_count or 0),
             }
             for row in result.all()
