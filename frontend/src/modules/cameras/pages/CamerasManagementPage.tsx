@@ -564,6 +564,8 @@ import {
   vmsSyncCameras,
 } from "../../vms/api";
 
+import ManagedCamerasPanel from "../../vms/components/ManagedCamerasPanel";
+
 import {
   listVMSConfigurations,
   type VMSConfiguration,
@@ -2455,6 +2457,26 @@ export default function CamerasManagementPage() {
           </div>
         ) : null}
 
+        {!loading && !isSynchronized ? (
+          <div
+            style={{
+              border:
+                "1px solid rgba(234,179,8,0.4)",
+              background:
+                "rgba(234,179,8,0.1)",
+              color: "#ca8a04",
+              borderRadius: 8,
+              padding: "8px 12px",
+              fontSize: 13,
+            }}
+          >
+            Provider is unavailable.
+            Already-managed cameras are
+            listed below under Managed
+            Cameras (Database).
+          </div>
+        ) : null}
+
         {/* =====================================================
             CAMERA TABLE
         ====================================================== */}
@@ -3020,6 +3042,16 @@ export default function CamerasManagementPage() {
           </div>
         </div>
       </div>
+
+      {/* =======================================================
+          MANAGED CAMERAS (DATABASE)
+      ======================================================== */}
+
+      <ManagedCamerasPanel
+        providerFilter={providerFilter}
+        providerUnavailable={!isSynchronized}
+        onChanged={handleRefresh}
+      />
 
       {/* =======================================================
           LOCATION MODAL
