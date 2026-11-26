@@ -81,7 +81,19 @@ export function useMilestoneAlertFrame(
   const [frameUrl, setFrameUrl] = useState<string | null>(cached);
   const [status, setStatus] = useState<AlertFrameStatus>(cached ? "ready" : "idle");
   const [playbackData, setPlaybackData] = useState<VMSPlaybackResponse | null>(null);
-  const capturingRef = useRef(false);
+  const capturingRef = useRef<string | null>(null);
+  const latestKeyRef = useRef(cacheKey);
+  latestKeyRef.current = cacheKey;
+
+  // The same component may switch alerts (e.g. the Alerts page detail panel): reset per alert.
+  const [stateKey, setStateKey] = useState(cacheKey);
+  if (stateKey !== cacheKey) {
+    const next = frameCache.get(cacheKey) ?? null;
+    setStateKey(cacheKey);
+    setFrameUrl(next);
+    setStatus(next ? "ready" : "idle");
+    setPlaybackData(null);
+  }
 
   const active = Boolean(cameraId && alarmTime) && status !== "ready" && status !== "unavailable";
   const { stream, status: rtcStatus } = useMilestonePlaybackWebRTC(
@@ -127,20 +139,25 @@ export function useMilestoneAlertFrame(
 
   // 2. Grab one frame once the stream arrives, then close the session.
   useEffect(() => {
-    if (!stream || capturingRef.current || frameCache.has(cacheKey)) return;
-    capturingRef.current = true;
+    // playbackData is reset on alert switch, so a stale stream from the previous alert is never captured.
+    if (!stream || !playbackData || capturingRef.current === cacheKey || frameCache.has(cacheKey)) return;
+    const key = cacheKey;
+    capturingRef.current = key;
     grabFrame(stream)
       .then((url) => {
-        frameCache.set(cacheKey, url);
+        frameCache.set(key, url);
+        if (latestKeyRef.current !== key) return; // user moved to another alert
         setFrameUrl(url);
         setStatus("ready");
       })
-      .catch(() => setStatus("unavailable"))
+      .catch(() => {
+        if (latestKeyRef.current === key) setStatus("unavailable");
+      })
       .finally(() => {
-        capturingRef.current = false;
-        setPlaybackData(null);
+        if (capturingRef.current === key) capturingRef.current = null;
+        if (latestKeyRef.current === key) setPlaybackData(null);
       });
-  }, [stream, cacheKey]);
+  }, [stream, playbackData, cacheKey]);
 
   // 3. WebRTC failure -> give up quietly.
   useEffect(() => {

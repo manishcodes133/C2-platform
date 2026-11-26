@@ -391,13 +391,26 @@ export default function AlertList({
                     ⦿ {alert.sourceDevice || "-"} • {alert.sector || "-"}
                   </div>
                   <div style={timeText(ui)}>
-                    {alert.timestamp ? new Date(alert.timestamp).toLocaleTimeString("en-IN", {
-                      timeZone: "Asia/Kolkata",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      second: "2-digit",
-                      hour12: false,
-                    }) : "--:--:--"}
+                    {(() => {
+                      // Camera alerts carry the real event time in other.alert_time; the row's own
+                      // timestamp is when C2 stored it (e.g. a backlog pulled from Milestone at once).
+                      const raw = alert.other?.alert_time || alert.timestamp;
+                      const d = raw ? new Date(raw) : null;
+                      if (!d || isNaN(d.getTime())) return "--:--:--";
+                      const ist = { timeZone: "Asia/Kolkata" } as const;
+                      const time = d.toLocaleTimeString("en-IN", {
+                        ...ist,
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        second: "2-digit",
+                        hour12: false,
+                      });
+                      const sameDay =
+                        d.toLocaleDateString("en-IN", ist) === new Date().toLocaleDateString("en-IN", ist);
+                      return sameDay
+                        ? time
+                        : `${d.toLocaleDateString("en-IN", { ...ist, day: "numeric", month: "short" })} · ${time}`;
+                    })()}
                   </div>
                 </div>
 
