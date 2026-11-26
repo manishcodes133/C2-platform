@@ -20,7 +20,6 @@ MediaMTX API:
 """
 
 import logging
-import os
 from typing import Any, Optional
 from dataclasses import dataclass
 
@@ -93,7 +92,8 @@ class MediaMTXManager:
         """Get or create HTTP client."""
         from app.modules.vms.media_credentials import media_api_secret
         if self._client is None or self._client.is_closed:
-            secret = os.environ.get("MEDIAMTX_API_SECRET", "")
+            # Same source as the credential sent below (supports MEDIAMTX_API_SECRET_FILE).
+            secret = media_api_secret()
             if len(secret) < 32:
                 # media-authorize rejects short secrets, so every API call would return 401.
                 logger.error(
@@ -102,7 +102,7 @@ class MediaMTXManager:
                 )
             self._client = httpx.AsyncClient(
                 base_url=self.config.api_url,
-                auth=("c2-api", media_api_secret()),
+                auth=("c2-api", secret),
                 timeout=10.0,
             )
         return self._client

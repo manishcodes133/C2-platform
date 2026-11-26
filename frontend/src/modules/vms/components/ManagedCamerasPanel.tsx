@@ -64,16 +64,21 @@ export default function ManagedCamerasPanel({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const impactRequestRef = useRef<string | null>(null);
 
+  // Only the latest request may update state: the provider filter changes right after mount
+  // (configs load), and an older unfiltered response must not overwrite the filtered one.
+  const loadSeqRef = useRef(0);
+
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
       const res = await vmsListManagedCameras(providerFilter || undefined, includeDeselected);
-      setCameras(res.data || []);
+      if (seq === loadSeqRef.current) setCameras(res.data || []);
     } catch (err) {
-      setError(getErrorMessage(err, "Failed to load managed cameras"));
+      if (seq === loadSeqRef.current) setError(getErrorMessage(err, "Failed to load managed cameras"));
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, [providerFilter, includeDeselected]);
 

@@ -1,6 +1,7 @@
 """Scope-limited media tickets and MediaMTX HTTP authorization."""
 import asyncio
 import hmac
+import logging
 import os
 import time
 from fastapi import APIRouter, Depends, HTTPException
@@ -12,6 +13,7 @@ from app.core.session_guard import live_claims, allowed
 from app.licensing.runtime import require_capabilities
 
 router = APIRouter(prefix='/api/vms', tags=['media authorization'])
+logger = logging.getLogger(__name__)
 
 class TicketRequest(BaseModel):
     path: str = Field(min_length=1, max_length=256, pattern=r'^[A-Za-z0-9_./-]+$')
@@ -42,7 +44,11 @@ async def media_authorize(data: MediaAuthorization):
     if data.action=='api':
         from app.modules.vms.media_credentials import media_api_secret
         secret=media_api_secret()
-        if len(secret)<32 or data.user!='c2-api' or not hmac.compare_digest(data.password,secret):
+        if len(secret)<32:
+            # Server misconfiguration, not a bad caller: say so without revealing any value.
+            logger.error('MediaMTX API auth rejected: MEDIAMTX_API_SECRET is missing or shorter than 32 characters in the backend environment')
+            raise HTTPException(401,'Media service authentication required')
+        if data.user!='c2-api' or not hmac.compare_digest(data.password,secret):
             raise HTTPException(401,'Media service authentication required')
         return {'authorized':True}
     if data.action!='read' or data.protocol!='webrtc':
