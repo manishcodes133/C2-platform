@@ -1246,6 +1246,15 @@ async def startup_services() -> None:
     except Exception as exc:
         print(f"[STARTUP] Audit log writer start failed: {exc}")
 
+    # Milestone alarm poller — Milestone is pull-based; licensed under 'vms'.
+    # Stopped by licensing stop_all() in shutdown_services.
+    try:
+        from app.modules.vms.services.milestone_event_poller import milestone_event_poll_loop
+        await register_worker("milestone_event_poller", ("vms",), milestone_event_poll_loop)
+        print("[STARTUP] Milestone event poller registered")
+    except Exception as exc:
+        print(f"[STARTUP] Milestone event poller failed to register: {exc}")
+
 
 # @app.on_event("startup")
 # async def startup_services() -> None:

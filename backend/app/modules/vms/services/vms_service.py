@@ -601,6 +601,10 @@ class VMSService:
             try:
                 prov = VMSProviderFactory.get_or_create(cfg)
                 raw_events = await prov.get_events(limit=limit)
+                logger.debug(
+                    "[VMSService] %s config=%s fetched %d raw event(s)",
+                    cfg.provider, cfg.name, len(raw_events),
+                )
                 for raw in raw_events:
                     resp = await event_service.ingest_event(
                         event_data=raw,
