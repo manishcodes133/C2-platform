@@ -3,7 +3,7 @@ name: C2 Platform CI/CD
 on:
   push:
     branches:
-      - df28
+      - Intell-i
     tags:
       - 'v*.*.*'
   pull_request:
@@ -173,7 +173,7 @@ jobs:
     # TEST MODE: deliberately no `needs: integration`; publish can proceed even if
     # integration/backend/frontend jobs fail, so the image build/deployment path can be tested.
     if: >-
-      (github.ref == 'refs/heads/df28') &&
+      (github.ref == 'refs/heads/Intell-i') &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: read
@@ -232,7 +232,7 @@ jobs:
       - publish
     if: >-
       always() && needs.publish.result == 'success' &&
-      github.ref == 'refs/heads/df28' && vars.ENABLE_DEPLOY == 'true' &&
+      github.ref == 'refs/heads/Intell-i' && vars.ENABLE_DEPLOY == 'true' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     steps:
       - name: Deploy images over SSH
