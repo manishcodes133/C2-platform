@@ -1871,6 +1871,8 @@ import { getAlerts, getUsers, assignAlert } from "../services/alertService";
 import { useAlertStore } from "../store/alertStore";
 import { getAssets, AssetRecord } from "../../../api/assets";
 import { useMilestoneAlertFrame } from "../../../modules/vms/hooks/useMilestoneAlertFrame";
+import { openAlertPlayback } from "../../../modules/vms/utils/alertPlayback";
+import { useNavigate } from "react-router-dom";
 
 type StepStatus = "pending" | "active" | "completed" | "skipped";
 type AlertStatus =
@@ -2397,6 +2399,15 @@ export default function AlertDetail({
     alertOther.alert_time,
     `${alertOther.camera_id}|${alertOther.alert_time}`,
   );
+
+  // "View Playback": open the VMS Playback tab with a 3-hour window, playing from the alarm time.
+  const navigate = useNavigate();
+  const canViewPlayback = needsRecordedFrame && Boolean(alertOther.alert_time);
+  const handleViewPlayback = () => {
+    if (!canViewPlayback) return;
+    openAlertPlayback(String(alertOther.camera_id), String(alertOther.alert_time), selectedAlert?.title);
+    navigate("/vms");
+  };
 
   const dfAlertDetails = useMemo(() => {
     if (!selectedAlert) return null;
@@ -2934,6 +2945,32 @@ export default function AlertDetail({
                   >
                     {recordedFrameStatus === "unavailable" ? "No recording at alarm time" : "Loading frame…"}
                   </div>
+                )}
+                {canViewPlayback && (
+                  <button
+                    type="button"
+                    onClick={handleViewPlayback}
+                    title="Open recorded video (3 hours around the alarm), starting at the alarm time"
+                    style={{
+                      marginTop: 6,
+                      width: 200,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 6,
+                      padding: "6px 10px",
+                      borderRadius: 6,
+                      border: `1px solid ${ui.borderSoft}`,
+                      background: "rgba(0,229,255,0.10)",
+                      color: "#00E5FF",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      letterSpacing: 0.3,
+                      cursor: "pointer",
+                    }}
+                  >
+                    ▶ View Playback
+                  </button>
                 )}
               </div>
             </>

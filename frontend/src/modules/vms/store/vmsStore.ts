@@ -70,9 +70,18 @@ interface VMSState {
     start?: string;
     end?: string;
     header?: string;
+    /** "alert": open the start–end window and begin playing at `time`. Default: bookmark behaviour. */
+    source?: "bookmark" | "alert";
   } | null;
   setPlaybackTargetBookmark: (
-    bm: { cameraId: string; time: string; start?: string; end?: string; header?: string } | null
+    bm: {
+      cameraId: string;
+      time: string;
+      start?: string;
+      end?: string;
+      header?: string;
+      source?: "bookmark" | "alert";
+    } | null
   ) => void;
 
   // Stream quality per camera
