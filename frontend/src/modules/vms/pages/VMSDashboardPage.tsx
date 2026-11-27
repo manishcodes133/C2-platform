@@ -80,6 +80,7 @@ import SnapshotDialog from "../components/SnapshotDialog";
 import BookmarkModal from "../components/BookmarkModal";
 import { useSnapshot, type SnapshotResult } from "../hooks/useSnapshot";
 import { useVMSWebSocket } from "../hooks/useVMSWebSocket";
+import { useMilestoneAlertFrame } from "../hooks/useMilestoneAlertFrame";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -1856,6 +1857,16 @@ const AlertCard = memo(function AlertCard({
     };
   }, [expanded, event, formattedTime, cameraDisplayName]);
 
+  // Milestone alarms carry no snapshot — capture one recorded frame at the alarm time.
+  const isMilestoneAlert =
+    String(camera?.provider || event.payload?.source || "").toLowerCase() === "milestone";
+  const needsRecordedFrame = expanded && isMilestoneAlert && details.images.length === 0;
+  const { frameUrl: recordedFrameUrl, status: recordedFrameStatus } = useMilestoneAlertFrame(
+    needsRecordedFrame ? camera?.id || event.camera_id || null : null,
+    event.payload?.alert_time || event.timestamp,
+    event.id,
+  );
+
   const renderEnvelopeItem = (label: string, val: any) => {
     if (
       val === null ||
@@ -2063,6 +2074,49 @@ const AlertCard = memo(function AlertCard({
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {/* Section 4b: Evidence — recorded frame for Milestone alarms (no snapshot from VMS) */}
+          {needsRecordedFrame && (
+            <div style={{ marginTop: 10, borderTop: `1px solid ${theme.colors.border}`, paddingTop: 8, marginBottom: 10 }}>
+              <div style={{ fontSize: 9, fontWeight: 700, color: color, marginBottom: 6, letterSpacing: 0.5 }}>EVIDENCE</div>
+              <div style={{ fontSize: 7, color: theme.colors.textMuted, marginBottom: 2 }}>Recorded Frame</div>
+              {recordedFrameStatus === "ready" && recordedFrameUrl ? (
+                <img
+                  src={recordedFrameUrl}
+                  alt="Recorded frame at alarm time"
+                  style={{
+                    width: 160,
+                    height: 90,
+                    objectFit: "cover",
+                    borderRadius: 4,
+                    border: `1px solid ${theme.colors.border}`,
+                    cursor: "pointer",
+                  }}
+                  onClick={() => onPreviewImage && onPreviewImage(recordedFrameUrl)}
+                />
+              ) : (
+                <div
+                  style={{
+                    width: 160,
+                    height: 90,
+                    borderRadius: 4,
+                    border: `1px dashed ${theme.colors.border}`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 9,
+                    color: theme.colors.textMuted,
+                    textAlign: "center",
+                    padding: 6,
+                  }}
+                >
+                  {recordedFrameStatus === "unavailable"
+                    ? "No recording at alarm time"
+                    : "Loading frame…"}
+                </div>
+              )}
             </div>
           )}
 

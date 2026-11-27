@@ -183,7 +183,7 @@ class Asset(Base):
     jammer_profile = relationship("JammerProfile", back_populates="asset", uselist=False)
     direction_finder_profile = relationship("DirectionFinderProfile", back_populates="asset", uselist=False)
     device_history = relationship("DeviceHistory", back_populates="asset", cascade="all, delete-orphan") # Added cascade for automatic cleanup of history when asset is deleted
-    vms_camera = relationship("VMSCamera", back_populates="asset", uselist=False,cascade="all, delete-orphan")
+    vms_camera = relationship("VMSCamera", back_populates="asset", uselist=False,cascade="all, delete-orphan", passive_deletes=True)
 
 
 
@@ -1480,10 +1480,10 @@ class VMSCamera(Base):
     # Relationships
     vms_config = relationship("VMSConfiguration", back_populates="cameras")
     group = relationship("VMSCameraGroup", back_populates="cameras")
-    events = relationship("VMSCameraEvent", back_populates="camera", cascade="all, delete-orphan")
-    snapshots = relationship("VMSSnapshot", back_populates="camera", cascade="all, delete-orphan")
-    exports = relationship("VMSRecordingExport", back_populates="camera", cascade="all, delete-orphan")
-    permissions = relationship("VMSUserCameraPermission", back_populates="camera", cascade="all, delete-orphan")
+    events = relationship("VMSCameraEvent", back_populates="camera", cascade="all, delete-orphan", passive_deletes=True)
+    snapshots = relationship("VMSSnapshot", back_populates="camera", cascade="all, delete-orphan", passive_deletes=True)
+    exports = relationship("VMSRecordingExport", back_populates="camera", cascade="all, delete-orphan", passive_deletes=True)
+    permissions = relationship("VMSUserCameraPermission", back_populates="camera", cascade="all, delete-orphan", passive_deletes=True)
     
     def __repr__(self):
         return f"<VMSCamera(id={self.id}, name={self.name}, provider={self.provider}, status={self.status})>"
