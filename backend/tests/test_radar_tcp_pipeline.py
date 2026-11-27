@@ -103,7 +103,7 @@ class TestRadarTcpPipeline(unittest.TestCase):
 
     def test_12_target_normalization(self):
         """Test normalizing simulator frame into domain models and verify coordinate/heading conversion."""
-        normalizer = RadarNormalizer()
+        normalizer = RadarNormalizer(asset_lat=28.6139, asset_lon=77.2090)  # polar targets need a radar origin
         targets = normalizer.normalize_frame(SAMPLE_12_TARGET_FRAME, radar_id="RADAR_1")
 
         self.assertEqual(len(targets), 12)

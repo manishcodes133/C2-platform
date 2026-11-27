@@ -231,8 +231,6 @@ class DFApuTracker:
             self.tracking_mode = tracking_mode
             self.home_requested = False
 
-            self._use_live_doa = doa is None
-
         logger.info(
             "[APU TRACK] apu_id=%s target_id=%s mode=%s",
             self.apu_id,
