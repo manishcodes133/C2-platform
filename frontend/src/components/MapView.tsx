@@ -82,6 +82,7 @@ import {
   getBearingDegrees,
   getHeatCellColor,
   isJammerAssetType,
+  isDfIntelligenceAssetType,
   toQuadKey,
 } from "./mapViewUtils";
 import MapOverlaysPanel from "./MapOverlaysPanel";
@@ -2810,15 +2811,14 @@ export default function MapView({
 
 
 
-  // When showOnlyDirectionFinders is set (DF Intelligence page), only DF assets are
-  // rendered — markers, popups, range circles and auto-fit all derive from this list.
+  // When showOnlyDirectionFinders is set (DF Intelligence page — the prop name is kept for
+  // compatibility), only DF-page asset types are rendered: Direction Finder, APU, Jammer, Radar.
+  // Markers, popups, range circles and auto-fit all derive from this list.
   // Memoised so downstream hooks keyed on visibleAssets keep a stable reference.
   const visibleAssets = useMemo(
     () =>
       showOnlyDirectionFinders
-        ? (assets ?? []).filter(
-            (asset) => (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER",
-          )
+        ? (assets ?? []).filter((asset) => isDfIntelligenceAssetType(asset.type))
         : assets ?? [],
     [assets, showOnlyDirectionFinders],
   );

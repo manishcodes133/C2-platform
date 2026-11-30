@@ -49,6 +49,21 @@ export function isJammerAssetType(assetType?: string | null): boolean {
   return (assetType ?? "").trim().toUpperCase().includes("JAMMER");
 }
 
+/**
+ * Asset types shown on the DF Intelligence map: Direction Finder, APU, Jammer, Radar.
+ * APU / Jammer matching mirrors MapView's existing apuAssets / jammerAssets filters.
+ */
+export function isDfIntelligenceAssetType(assetType?: string | null): boolean {
+  const t = (assetType ?? "").trim().toUpperCase();
+  return (
+    t === "DIRECTION_FINDER" ||
+    t === "RADAR" ||
+    isJammerAssetType(t) ||
+    t.includes("APU") ||
+    t.includes("POSITIONER")
+  );
+}
+
 export function getAssetCircleRadiusMeters(asset: AssetRecord): number | null {
   if (typeof asset.circle_range_km === "number" && asset.circle_range_km > 0) {
     return asset.circle_range_km * 1000;

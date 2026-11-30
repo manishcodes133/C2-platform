@@ -9,6 +9,7 @@ import FrequencyTable from "./components/FrequencyTable";
 import { useTheme } from "../../context/ThemeContext";
 import MapView from "../../components/MapView";
 import { getAssets, type AssetRecord } from "../../api/assets";
+import { isDfIntelligenceAssetType } from "../../components/mapViewUtils";
 
 const resolveAssetsWsUrl = () => {
   if (typeof window === "undefined") {
@@ -147,8 +148,11 @@ function Dashboard() {
           latestBySystem[a.id]
         );
         map.set(a.id, { ...a, status: isLive ? "ACTIVE" : "DEACTIVE" });
+      } else if (!hasFilter && isDfIntelligenceAssetType(a.type)) {
+        // APU, Jammer and Radar are shown alongside DFs (when no specific DF system is selected).
+        // Everything else (cameras, fences, vehicles, ...) is excluded on this page.
+        map.set(a.id, a);
       }
-      // Non-DF assets (cameras, radars, vehicles, ...) are intentionally excluded on this page.
     });
     return Array.from(map.values());
   }, [assets, latestBySystem, selectedSystems]);
