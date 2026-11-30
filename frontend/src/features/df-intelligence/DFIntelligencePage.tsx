@@ -9,8 +9,6 @@ import FrequencyTable from "./components/FrequencyTable";
 import { useTheme } from "../../context/ThemeContext";
 import MapView from "../../components/MapView";
 import { getAssets, type AssetRecord } from "../../api/assets";
-import { getLiveVehicles } from "../../api/vehicles";
-import { mapVehicleToAsset } from "../vehicle-tracking/utils";
 
 const resolveAssetsWsUrl = () => {
   if (typeof window === "undefined") {
@@ -35,7 +33,6 @@ function Dashboard() {
 
   // Map Assets State
   const [assets, setAssets] = useState<AssetRecord[]>([]);
-  const [vehicleAssets, setVehicleAssets] = useState<AssetRecord[]>([]);
   const assetsWsRef = useRef<WebSocket | null>(null);
   const assetsReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -44,14 +41,8 @@ function Dashboard() {
 
   const loadAssets = useCallback(async () => {
     try {
-      const [assetsRes, vehiclesRes] = await Promise.all([
-        getAssets().catch(() => ({ data: [] as AssetRecord[] })),
-        getLiveVehicles().catch(() => ({ data: [] })),
-      ]);
+      const assetsRes = await getAssets().catch(() => ({ data: [] as AssetRecord[] }));
       setAssets(assetsRes.data || []);
-      if (vehiclesRes.data) {
-        setVehicleAssets(vehiclesRes.data.map(mapVehicleToAsset));
-      }
     } catch (err) {
       console.error("Failed to load map assets", err);
     }
@@ -156,15 +147,11 @@ function Dashboard() {
           latestBySystem[a.id]
         );
         map.set(a.id, { ...a, status: isLive ? "ACTIVE" : "DEACTIVE" });
-      } else {
-        if (!hasFilter) map.set(a.id, a);
       }
+      // Non-DF assets (cameras, radars, vehicles, ...) are intentionally excluded on this page.
     });
-    if (!hasFilter) {
-      vehicleAssets.forEach((a) => map.set(a.id, a));
-    }
     return Array.from(map.values());
-  }, [assets, vehicleAssets, latestBySystem, selectedSystems]);
+  }, [assets, latestBySystem, selectedSystems]);
 
 
   useEffect(() => {

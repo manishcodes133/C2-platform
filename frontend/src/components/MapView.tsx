@@ -475,14 +475,10 @@ function MapLocationClickHandler({
       if (setLatitude) setLatitude(lat.toFixed(6));
       if (setLongitude) setLongitude(lng.toFixed(6));
 
-      // Default radius = 5 KM only when empty
-      if (setRadius) {
-        setRadius((currentRadius) =>
-          currentRadius.trim() === ""
-            ? "5"
-            : currentRadius
-        );
-      }
+      // Do NOT auto-apply a default radius here. Setting one turned every plain map
+      // click into a 5 km location filter that hid all assets far from the click
+      // point. The radius filter now only applies once the operator enters a radius
+      // in the filter sidebar; `setRadius` is kept in the props for compatibility.
 
       if (filterProps?.onMapClick) {
         filterProps.onMapClick(lat, lng);
@@ -2814,7 +2810,18 @@ export default function MapView({
 
 
 
-  const visibleAssets = assets ?? [];
+  // When showOnlyDirectionFinders is set (DF Intelligence page), only DF assets are
+  // rendered — markers, popups, range circles and auto-fit all derive from this list.
+  // Memoised so downstream hooks keyed on visibleAssets keep a stable reference.
+  const visibleAssets = useMemo(
+    () =>
+      showOnlyDirectionFinders
+        ? (assets ?? []).filter(
+            (asset) => (asset.type ?? "").trim().toUpperCase() === "DIRECTION_FINDER",
+          )
+        : assets ?? [],
+    [assets, showOnlyDirectionFinders],
+  );
 
 
 
