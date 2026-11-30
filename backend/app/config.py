@@ -39,6 +39,12 @@ class Settings(BaseSettings):
     VMS_PROXY_ALLOWED_IPS: list[str] = Field(default_factory=list)
     VMS_PROXY_CA_CERT_FILE: str | None = None
 
+    # Native (C2-managed) ONVIF/RTSP cameras: networks (CIDR, JSON list) the
+    # backend may connect to. Empty means every native camera target is denied.
+    # Example: NATIVE_CAMERA_ALLOWED_NETWORKS=["192.168.10.0/24"]
+    NATIVE_CAMERA_ALLOWED_NETWORKS: list[str] = Field(default_factory=list)
+    NATIVE_CAMERA_PROBE_TIMEOUT_SECONDS: float = Field(default=5.0, gt=0, le=30)
+
     DATABASE_PASSWORD_FILE: str | None = None
     REDIS_PASSWORD_FILE: str | None = None
 

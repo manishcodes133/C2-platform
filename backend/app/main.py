@@ -331,6 +331,9 @@ app.include_router(jammer_ew_router)
 # VMS Module
 from app.modules.vms.api.router import router as vms_router
 app.include_router(vms_router)
+# Native (C2-managed) ONVIF / RTSP cameras
+from app.modules.vms.api.native_cameras import router as vms_native_cameras_router
+app.include_router(vms_native_cameras_router)
 
 # PIDS Module — Senstar Network Manager Interface
 from app.modules.pids import models as _pids_models  # noqa: F401 — register tables
@@ -1254,6 +1257,15 @@ async def startup_services() -> None:
         print("[STARTUP] Milestone event poller registered")
     except Exception as exc:
         print(f"[STARTUP] Milestone event poller failed to register: {exc}")
+
+    # Native camera MediaMTX path restore — adds missing native paths only (never
+    # patches or removes; i2V/Milestone paths untouched). Licensed under 'vms'.
+    try:
+        from app.modules.vms.services.native_camera_service import native_path_restore_loop
+        await register_worker("native_camera_path_restore", ("vms",), native_path_restore_loop)
+        print("[STARTUP] Native camera path restore registered")
+    except Exception as exc:
+        print(f"[STARTUP] Native camera path restore failed to register: {exc}")
 
 
 # @app.on_event("startup")

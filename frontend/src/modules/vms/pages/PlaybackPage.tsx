@@ -1529,7 +1529,51 @@ export default function PlaybackPage() {
 
   useEffect(() => {
     if (!playbackTargetBookmark) return;
-    const { cameraId, time, start, end, header } = playbackTargetBookmark;
+    const { cameraId, time, start, end, header, source } = playbackTargetBookmark;
+
+    // From an alert: show the whole start–end window on the timeline and begin
+    // playing at the alert time, so the play marker sits on the alert.
+    if (source === "alert" && start && end) {
+      const targetDt = new Date(time);
+      const startDt = new Date(start);
+      const endDt = new Date(end);
+      const pad = (n: number) => String(n).padStart(2, "0");
+      // Local date/time: the page reads its inputs as local time.
+      const localDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      const localTime = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+
+      setSelectedCameraId(cameraId);
+      useVmsStore.getState().openPlayback(cameraId);
+      setStartDate(localDate(startDt));
+      setStartTime(localTime(startDt));
+      setEndDate(localDate(endDt));
+      setEndTime(localTime(endDt));
+      setCurrentPlayheadTime(targetDt);
+      setBookmarkInitialTime(targetDt);
+
+      // Recordings list for the window (right panel); playback itself starts at the alert.
+      setRecordings([]);
+      vmsRecordings(
+        cameraId,
+        `${localDate(startDt)}T${localTime(startDt)}`,
+        `${localDate(endDt)}T${localTime(endDt)}`
+      )
+        .then(({ data }) => setRecordings(Array.isArray(data) ? data : []))
+        .catch((err) => console.error("[PlaybackPage] Alert window recordings fetch error:", err));
+
+      loadPlayback({
+        id: `alert-${targetDt.getTime()}`,
+        camera_id: cameraId,
+        start: targetDt.toISOString(),
+        end: endDt.toISOString(),
+      });
+      if (header) {
+        toast.success(`Playing alert: ${header}`);
+      }
+      useVmsStore.getState().setPlaybackTargetBookmark(null);
+      return;
+    }
+
     console.log("[PlaybackPage] Opening bookmark playback target:", playbackTargetBookmark);
 
     // 1. Select camera

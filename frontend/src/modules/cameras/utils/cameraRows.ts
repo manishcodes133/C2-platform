@@ -12,6 +12,8 @@
  */
 
 import type { VMSCamera, VMSManagedCamera } from "../../vms/api";
+import { isNativeProvider } from "../../vms/utils/nativeProviders";
+import type { NativeCamera } from "../api/nativeCameras";
 
 export const NOT_IN_PROVIDER = "Not in provider";
 export const PROVIDER_UNAVAILABLE = "Provider unavailable";
@@ -39,6 +41,10 @@ export type CameraRow = {
   createdAt: string | null;
   /** Raw catalog entry, passed to select-from-catalog. */
   catalogCamera: VMSCamera | null;
+  /** C2-native ONVIF/RTSP camera (no external VMS). */
+  isNative: boolean;
+  /** Native cameras only. */
+  ipAddress: string | null;
 };
 
 export type RowFilters = {
@@ -71,9 +77,11 @@ export const formatCoordinates = (row: Pick<CameraRow, "lat" | "lon">): string =
 
 export function mergeCameraRows(
   catalog: VMSCamera[],
-  dbCameras: VMSManagedCamera[],
+  allDbCameras: VMSManagedCamera[],
   catalogAvailable: boolean
 ): CameraRow[] {
+  // Native cameras are listed by nativeCameraRows(); they have no provider catalog.
+  const dbCameras = allDbCameras.filter((db) => !isNativeProvider(db.provider));
   const byConfig = new Map<string, VMSManagedCamera>();
   const legacyByProvider = new Map<string, VMSManagedCamera>(); // DB rows without a configuration
   const anyByProvider = new Map<string, VMSManagedCamera>();
@@ -130,6 +138,8 @@ export function mergeCameraRows(
       eventCount: db ? db.event_count : null,
       createdAt: db ? db.created_at ?? null : null,
       catalogCamera: cam,
+      isNative: false,
+      ipAddress: null,
     });
   }
 
@@ -151,17 +161,42 @@ export function mergeCameraRows(
       eventCount: db.event_count,
       createdAt: db.created_at ?? null,
       catalogCamera: null,
+      isNative: false,
+      ipAddress: null,
     });
   }
 
   return rows.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** Rows for C2-native cameras. Status is the measured connection state, never assumed. */
+export function nativeCameraRows(native: NativeCamera[]): CameraRow[] {
+  return native.map((cam) => ({
+    key: `db:${cam.id}`,
+    dbId: cam.id,
+    name: cam.name,
+    externalId: cam.camera_id,
+    provider: cam.provider,
+    configId: null,
+    status: cam.is_selected ? cam.connection_state || cam.status || "unknown" : "unmanaged",
+    inProvider: false,
+    isSelected: cam.is_selected,
+    lat: toNumber(cam.latitude),
+    lon: toNumber(cam.longitude),
+    locationLabel: cam.location ?? null,
+    eventCount: cam.event_count ?? 0,
+    createdAt: cam.created_at ?? null,
+    catalogCamera: null,
+    isNative: true,
+    ipAddress: cam.ip_address ?? null,
+  }));
+}
+
 export function filterCameraRows(rows: CameraRow[], filters: RowFilters): CameraRow[] {
   const term = filters.search.trim().toLowerCase();
   return rows.filter((row) => {
     if (term) {
-      const haystack = [row.name, row.externalId, row.locationLabel ?? "", formatCoordinates(row)]
+      const haystack = [row.name, row.externalId, row.locationLabel ?? "", row.ipAddress ?? "", formatCoordinates(row)]
         .join(" ")
         .toLowerCase();
       if (!haystack.includes(term)) return false;

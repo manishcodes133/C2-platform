@@ -23,6 +23,7 @@ from app.models import (
 )
 from ..models import VMSCameraEvent, VMSIncidentCamera, VMSRecordingExport, VMSSnapshot
 from .mediamtx_manager import get_mediamtx_manager
+from .native_camera_service import is_native_provider
 from ..schemas import (
     CameraCreate, CameraUpdate, CameraResponse, CameraStatus,
     CameraGroupCreate, CameraGroupResponse, CameraWithGroup,
@@ -835,8 +836,14 @@ class CameraService:
         )
 
         register_payload = []
+        native_cameras = []
         db_dirty = False
         for cam in selected_cameras:
+            if is_native_provider(cam.provider):
+                # Native cameras never go through register_cameras (it patches
+                # existing paths); they are only added when absent, below.
+                native_cameras.append(cam)
+                continue
             stream_url = cam.stream_url
             cfg = cam.vms_config
             if not cfg and cam.vms_config_id:
@@ -905,6 +912,7 @@ class CameraService:
 
         mediamtx = get_mediamtx_manager()
         register_stats = await mediamtx.register_cameras(register_payload)
+        await self._ensure_native_paths(native_cameras)
 
         # Track valid active keys
         selected_ids = {str(cam.id) for cam in selected_cameras}
@@ -966,8 +974,12 @@ class CameraService:
             return
 
         payload = []
+        native_cameras = []
         db_dirty = False
         for cam in cameras:
+            if is_native_provider(cam.provider):
+                native_cameras.append(cam)
+                continue
             stream_url = cam.stream_url
             cfg = cam.vms_config
             if not cfg and cam.vms_config_id:
@@ -1029,9 +1041,23 @@ class CameraService:
             except Exception as exc:
                 logger.warning("Failed to commit resolved stream_urls: %s", exc)
 
+        await self._ensure_native_paths(native_cameras)
         if not payload:
             return
         await get_mediamtx_manager().register_cameras(payload)
+
+    async def _ensure_native_paths(self, cameras: list[VMSCamera]) -> None:
+        """Add missing native camera paths. Never patches or removes (see NativeCameraService)."""
+        if not cameras:
+            return
+        from .native_camera_service import NativeCameraService
+
+        native = NativeCameraService(self.db)
+        for cam in cameras:
+            try:
+                await native.ensure_path(cam)
+            except Exception:  # noqa: BLE001 - one camera must not break the reconcile
+                logger.warning("Native camera path check failed for camera %s", cam.id, exc_info=True)
 
     async def _remove_camera_path(self, camera_id: UUID) -> None:
         await self._remove_camera_paths([camera_id])
