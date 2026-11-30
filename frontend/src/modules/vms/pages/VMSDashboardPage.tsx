@@ -25,8 +25,6 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
-  Wifi,
-  WifiOff,
   Camera,
   Bell,
   Clock,
@@ -174,7 +172,7 @@ export default function VMSDashboardPage() {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
 
   // WebSocket
-  const { events: wsEvents, connected: wsConnected } = useVMSWebSocket({ autoConnect: true });
+  const { events: wsEvents } = useVMSWebSocket({ autoConnect: true });
 
   // Sync state when store cameras update
   useEffect(() => {
@@ -234,11 +232,6 @@ export default function VMSDashboardPage() {
     });
     return counts;
   }, [incidents]);
-
-  const criticalIncidents = useMemo(
-    () => incidents.filter((i) => i.severity?.toLowerCase() === "critical").length,
-    [incidents]
-  );
 
   const onlineCameras = useMemo(
     () => cameras.filter((c) => c.status === "online").length,
@@ -675,76 +668,6 @@ export default function VMSDashboardPage() {
 
           {/* ── Main content ── */}
           <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, overflow: "hidden" }}>
-            {/* Live View Sub-header / Status Strip */}
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "flex-end",
-                padding: "8px 16px",
-                borderBottom: `1px solid ${theme.colors.border}`,
-                background: theme.colors.surface,
-                flexShrink: 0,
-              }}
-            >
-              {/* ── Compact Status Strip ── */}
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <StatusPill
-                  icon={<ShieldAlert size={10} />}
-                  label="INCIDENTS"
-                  value={incidents.length}
-                  color={incidents.length > 0 ? "#FF3B3B" : "#4F6B85"}
-                />
-                <StatusPill
-                  icon={<Zap size={10} />}
-                  label="CRITICAL"
-                  value={criticalIncidents}
-                  color={criticalIncidents > 0 ? "#FF3B3B" : "#4F6B85"}
-                  flash={criticalIncidents > 0}
-                />
-                <StatusPill
-                  icon={<Bell size={10} />}
-                  label="ALERTS"
-                  value={activeAlerts}
-                  color={activeAlerts > 0 ? "#FFB020" : "#4F6B85"}
-                />
-                <StatusPill
-                  icon={<Camera size={10} />}
-                  label="ONLINE"
-                  value={`${onlineCameras}/${cameras.length}`}
-                  color="#00FF9C"
-                />
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 5,
-                    padding: "3px 8px",
-                    borderRadius: 4,
-                    background: "rgba(0,0,0,0.15)",
-                    border: `1px solid ${theme.colors.border}`,
-                  }}
-                  title={wsConnected ? "WebSocket Connected" : "WebSocket Disconnected"}
-                >
-                  {wsConnected ? (
-                    <Wifi size={10} color="#00FF9C" />
-                  ) : (
-                    <WifiOff size={10} color="#FF3B3B" />
-                  )}
-                  <span
-                    style={{
-                      fontSize: 9,
-                      fontWeight: 700,
-                      color: wsConnected ? "#00FF9C" : "#FF3B3B",
-                      letterSpacing: 0.8,
-                    }}
-                  >
-                    {wsConnected ? "WS" : "DISC"}
-                  </span>
-                </div>
-              </div>
-            </div>
-
             {/* ── Live Grid + Right Sidebar ── */}
             <div
               style={{
@@ -1464,43 +1387,6 @@ function IconBtn({
     >
       {icon}
     </button>
-  );
-}
-
-// ── StatusPill ───────────────────────────────────────────────────────────────
-
-function StatusPill({
-  icon,
-  label,
-  value,
-  color,
-  flash,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string | number;
-  color: string;
-  flash?: boolean;
-}) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 5,
-        padding: "3px 8px",
-        borderRadius: 4,
-        background: "rgba(0,0,0,0.15)",
-        border: `1px solid ${value !== 0 && value !== "0/0" ? `${color}30` : "rgba(255,255,255,0.06)"}`,
-        animation: flash ? "status-flash 1.5s ease-in-out infinite" : undefined,
-      }}
-    >
-      <span style={{ color }}>{icon}</span>
-      <div style={{ display: "flex", flexDirection: "column", lineHeight: 1.1 }}>
-        <span style={{ fontSize: 11, fontWeight: 700, color }}>{value}</span>
-        <span style={{ fontSize: 7, color: "#4F6B85", letterSpacing: 0.8 }}>{label}</span>
-      </div>
-    </div>
   );
 }
 
