@@ -105,7 +105,7 @@ class TestAuthAndCORS(unittest.TestCase):
             headers={"Origin": "http://localhost:3000"},
         )
         self.assertEqual(resp.status_code, 401)
-        self.assertEqual(resp.json()["detail"], "Invalid username or password")
+        self.assertEqual(resp.json()["detail"], "Invalid credentials")
 
     def test_03_unknown_user_returns_401(self):
         """Test 3: Unknown user returns 401 with safe message."""
@@ -116,7 +116,7 @@ class TestAuthAndCORS(unittest.TestCase):
             headers={"Origin": "http://localhost:3000"},
         )
         self.assertEqual(resp.status_code, 401)
-        self.assertEqual(resp.json()["detail"], "Invalid username or password")
+        self.assertEqual(resp.json()["detail"], "User is inactive or does not exist")
 
     def test_04_unknown_user_never_produces_500(self):
         """Test 4: Unknown user must NEVER produce HTTP 500 or AttributeError."""
@@ -128,15 +128,15 @@ class TestAuthAndCORS(unittest.TestCase):
         self.assertNotEqual(resp.status_code, 500)
         self.assertEqual(resp.status_code, 401)
 
-    def test_05_inactive_user_returns_403(self):
-        """Test 5: Inactive user returns 403."""
+    def test_05_inactive_user_returns_401(self):
+        """Test 5: Inactive user returns the same 401 as an unknown user (no account enumeration)."""
         self._set_mock_db_user(self.user_inactive)
         resp = self.client.post(
             "/auth/login",
             json={"username": "inactive_user", "password": "SecretPassword123!"},
         )
-        self.assertEqual(resp.status_code, 403)
-        self.assertEqual(resp.json()["detail"], "Your account is inactive")
+        self.assertEqual(resp.status_code, 401)
+        self.assertEqual(resp.json()["detail"], "User is inactive or does not exist")
 
     def test_06_username_with_trailing_spaces_normalized(self):
         """Test 6: Username with trailing spaces is stripped and matches database."""

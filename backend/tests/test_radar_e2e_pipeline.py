@@ -170,6 +170,8 @@ class TestRadarPipelineE2E(unittest.TestCase):
                 asset_name="Radar Bravo",
                 ip_address="127.0.0.1",
                 tcp_port=5006,
+                latitude=28.7041,  # polar targets need a radar origin
+                longitude=77.1025,
             ),
             self.manager,
         )
