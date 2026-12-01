@@ -1,8 +1,8 @@
 import { getWsBaseUrl } from "../../api/endpoints";
 import { wavCenterFrequencyMhz } from "../../modules/signal-analyzer/wavFile";
-import { useState, useCallback, useRef, useMemo, useEffect } from "react";
+import { useState, useCallback, useRef, useMemo, useEffect, type ReactNode } from "react";
+import { AlertTriangle, Check, Info, Loader, Pause, Play, Square, X, type LucideIcon } from "lucide-react";
 import Card from "../ui/Card";
-import WaterfallCard from "./WaterfallCard";
 import { useTheme } from "../../context/ThemeContext";
 import { formatBytes } from "./utils";
 import { computeSpectrum, getNumber } from "./signalProcessing";
@@ -52,7 +52,8 @@ function Banner({
     success: theme.colors.success,
     info: theme.colors.info,
   };
-  const iconMap = { error: "✕", warning: "⚠", success: "✓", info: "ℹ" };
+  const iconMap: Record<typeof type, LucideIcon> = { error: X, warning: AlertTriangle, success: Check, info: Info };
+  const BannerIcon = iconMap[type];
   const color = colorMap[type];
   return (
     <div
@@ -68,11 +69,21 @@ function Banner({
         alignItems: "center",
       }}
     >
-      <span style={{ fontWeight: 800 }}>{iconMap[type]}</span>
+      <span style={{ display: "inline-flex" }} aria-hidden="true"><BannerIcon size={14} strokeWidth={2.5} /></span>
       <span>{message}</span>
     </div>
   );
 }
+
+/** Compact status marker: a dot for idle/active, a loader icon while pending, a cross on failure. */
+function StatusMark({ variant, color }: { variant: "idle" | "active" | "pending" | "failed"; color: string }) {
+  if (variant === "pending") return <Loader size={12} color={color} aria-hidden="true" />;
+  if (variant === "failed") return <X size={12} color={color} strokeWidth={3} aria-hidden="true" />;
+  return <span aria-hidden="true" style={{ display: "inline-block", width: 10, height: 10, borderRadius: "50%", boxSizing: "border-box", border: `2px solid ${color}`, background: variant === "active" ? color : "transparent" }} />;
+}
+
+/** Icon followed by a text label; the text keeps the button's accessible name. */
+const withIcon = (Icon: LucideIcon, label: ReactNode) => <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon size={14} aria-hidden="true" />{label}</span>;
 
 // -----------------------------------------------------------------------------
 // Modulation Detection Helper
@@ -426,30 +437,32 @@ function LiveTab({
     liveState === "connecting" || liveState === "connected" || liveState === "reconnecting";
 
   const statusConfig = {
-    idle: { color: theme.colors.textSecondary, icon: "○", text: "Disconnected" },
-    connecting: { color: theme.colors.warning, icon: "◌", text: `Connecting to ${ip}:${port}...` },
-    connected: { color: theme.colors.success, icon: "●", text: `Connected — streaming session active` },
-    reconnecting: { color: theme.colors.warning, icon: "◌", text: `Connection lost — reconnecting...` },
-    failed: { color: theme.colors.danger, icon: "✕", text: `Error` },
+    idle: { color: theme.colors.textSecondary, icon: <StatusMark variant="idle" color={theme.colors.textSecondary} />, text: "Disconnected" },
+    connecting: { color: theme.colors.warning, icon: <StatusMark variant="pending" color={theme.colors.warning} />, text: `Connecting to ${ip}:${port}...` },
+    connected: { color: theme.colors.success, icon: <StatusMark variant="active" color={theme.colors.success} />, text: `Connected — streaming session active` },
+    reconnecting: { color: theme.colors.warning, icon: <StatusMark variant="pending" color={theme.colors.warning} />, text: `Connection lost — reconnecting...` },
+    failed: { color: theme.colors.danger, icon: <StatusMark variant="failed" color={theme.colors.danger} />, text: `Error` },
   };
 
   const status = statusConfig[liveState];
 
   return (
-    <div style={{ display: "grid", gap: theme.spacing.md }}>
-      <div style={{ display: "grid", gap: theme.spacing.sm }}>
-        <div style={{ display: "flex", gap: theme.spacing.md, flexWrap: "wrap" }}>
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: theme.spacing.lg, rowGap: theme.spacing.sm }}>
+      <div style={{ display: "contents" }}>
+        <div style={{ display: "contents" }}>
           <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.sm }}>
-            <span style={{ fontSize: "0.9em", fontWeight: 600, color: theme.colors.textPrimary, minWidth: 30 }}>
+            <span style={{ fontSize: "0.9em", fontWeight: 600, color: theme.colors.textPrimary }}>
               IP:
             </span>
             <input
               value={ip}
               onChange={(e) => setIp(e.target.value)}
               disabled={isConnectingOrConnected || disabled}
+              placeholder="Host or IP"
+              aria-label="Device IP"
               style={{
                 padding: theme.spacing.xs,
-                border: `1px solid ${theme.colors.border}`,
+                border: `1px solid ${theme.colors.textSecondary}66`,
                 borderRadius: theme.radius.sm,
                 background: theme.colors.surfaceAlt,
                 color: theme.colors.textPrimary,
@@ -461,16 +474,18 @@ function LiveTab({
             />
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.sm }}>
-            <span style={{ fontSize: "0.9em", fontWeight: 600, color: theme.colors.textPrimary, minWidth: 40 }}>
+            <span style={{ fontSize: "0.9em", fontWeight: 600, color: theme.colors.textPrimary }}>
               Port:
             </span>
             <input
               value={port}
               onChange={(e) => setPort(e.target.value)}
               disabled={isConnectingOrConnected || disabled}
+              placeholder="Port"
+              aria-label="Device port"
               style={{
                 padding: theme.spacing.xs,
-                border: `1px solid ${theme.colors.border}`,
+                border: `1px solid ${theme.colors.textSecondary}66`,
                 borderRadius: theme.radius.sm,
                 background: theme.colors.surfaceAlt,
                 color: theme.colors.textPrimary,
@@ -550,8 +565,8 @@ function LiveTab({
         <span style={{ fontSize: "0.9em", color: status.color }}>{status.text}</span>
       </div>
 
-      {deviceConnected === false && liveState !== "connecting" && <Banner type="warning" message="Device offline. The backend will retry automatically; local analysis and stored records remain available." />}
-      {error && <Banner type="error" message={error} />}
+      {deviceConnected === false && liveState !== "connecting" && <div style={{ flexBasis: "100%" }}><Banner type="warning" message="Device offline. The backend will retry automatically; local analysis and stored records remain available." /></div>}
+      {error && <div style={{ flexBasis: "100%" }}><Banner type="error" message={error} /></div>}
     </div>
   );
 }
@@ -897,7 +912,7 @@ function WavTab({
                 transition: "all 0.2s ease",
               }}
             >
-              {wavState === "finished" ? "▶ Play Again" : wavState === "paused" ? "▶ Resume" : "▶ Play"}
+              {withIcon(Play, wavState === "finished" ? "Play Again" : wavState === "paused" ? "Resume" : "Play")}
             </button>
           )}
 
@@ -917,7 +932,7 @@ function WavTab({
                 transition: "all 0.2s ease",
               }}
             >
-              ⏸ Pause
+              {withIcon(Pause, "Pause")}
             </button>
           )}
 
@@ -937,7 +952,7 @@ function WavTab({
                 transition: "all 0.2s ease",
               }}
             >
-              ⏹ Stop
+              {withIcon(Square, "Stop")}
             </button>
           )}
 
@@ -1107,7 +1122,7 @@ function StreamerTab({
             transition: "all 0.2s ease",
           }}
         >
-          ▶ Start
+          {withIcon(Play, "Start")}
         </button>
 
         <button
@@ -1126,13 +1141,11 @@ function StreamerTab({
             transition: "all 0.2s ease",
           }}
         >
-          ⏹ Stop
+          {withIcon(Square, "Stop")}
         </button>
 
         <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.xs }}>
-          <span style={{ color: isActive ? theme.colors.success : theme.colors.textSecondary, fontWeight: 800 }}>
-            {isActive ? "●" : "○"}
-          </span>
+          <StatusMark variant={isActive ? "active" : "idle"} color={isActive ? theme.colors.success : theme.colors.textSecondary} />
           <span style={{ fontSize: "0.9em", color: isActive ? theme.colors.success : theme.colors.textSecondary }}>
             {isActive ? "Active — Generating data" : "Inactive"}
           </span>
@@ -1296,22 +1309,43 @@ export default function StreamerCard({
     <Card>
       <div style={{ display: "grid", gap: theme.spacing.md, padding: theme.spacing.md, minHeight: 0 }}>
 
-        {/* Header */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            borderBottom: `1px solid ${theme.colors.border}`,
-            paddingBottom: theme.spacing.sm,
-            flexWrap: "wrap",
-            gap: theme.spacing.sm,
-          }}
-        >
-          <h4 style={{ margin: 0, color: theme.colors.primary, fontSize: "1.1em", fontWeight: 800 }}>
-            Signal Source
-          </h4>
-
+        {/* Tabs */}
+        <div style={{ display: "grid", gap: theme.spacing.md }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.border}`, paddingBottom: theme.spacing.xs }}>
+          <div style={{ display: "flex", gap: theme.spacing.xs }}>
+            {TABS.map(({ key, label }) => {
+              const isLocked = activeSource !== "idle" && key !== activeTab;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => handleTabClick(key)}
+                  title={isLocked ? "Stop the current source before selecting another source." : undefined}
+                  style={{
+                    padding: `6px 16px`,
+                    backgroundColor: activeTab === key ? theme.colors.primary : "transparent",
+                    color: isLocked
+                      ? theme.colors.textSecondary
+                      : activeTab === key
+                        ? "#ffffff"
+                        : theme.colors.textPrimary,
+                    border: activeTab === key
+                      ? `1px solid ${theme.colors.primary}`
+                      : "1px solid transparent",
+                    borderRadius: theme.radius.md,
+                    cursor: isLocked ? "not-allowed" : "pointer",
+                    fontSize: "0.9em",
+                    fontWeight: 600,
+                    opacity: isLocked ? 0.45 : 1,
+                    transition: "all 0.2s ease",
+                  }}
+                >
+                  {label}
+                  {isLocked && " 🔒"}
+                </button>
+              );
+            })}
+          </div>
           {/* Window selector */}
           <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.sm, flexWrap: "wrap" }}>
             {/* Window dropdown */}
@@ -1337,43 +1371,6 @@ export default function StreamerCard({
             </select>
           </div>
 
-        </div>
-
-        {/* Tabs */}
-        <div style={{ display: "grid", gap: theme.spacing.md }}>
-          <div style={{ display: "flex", gap: theme.spacing.xs, borderBottom: `1px solid ${theme.colors.border}`, paddingBottom: theme.spacing.xs }}>
-            {TABS.map(({ key, label }) => {
-              const isLocked = activeSource !== "idle" && key !== activeTab;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => handleTabClick(key)}
-                  title={isLocked ? "Pehle current source stop karo" : undefined}
-                  style={{
-                    padding: `6px 16px`,
-                    backgroundColor: activeTab === key ? theme.colors.primary : "transparent",
-                    color: isLocked
-                      ? theme.colors.textSecondary
-                      : activeTab === key
-                        ? "#ffffff"
-                        : theme.colors.textPrimary,
-                    border: activeTab === key
-                      ? `1px solid ${theme.colors.primary}`
-                      : "1px solid transparent",
-                    borderRadius: theme.radius.md,
-                    cursor: isLocked ? "not-allowed" : "pointer",
-                    fontSize: "0.9em",
-                    fontWeight: 600,
-                    opacity: isLocked ? 0.45 : 1,
-                    transition: "all 0.2s ease",
-                  }}
-                >
-                  {label}
-                  {isLocked && " 🔒"}
-                </button>
-              );
-            })}
           </div>
 
           {/* Tab Content */}

@@ -12,7 +12,7 @@ export default function TopActiveFrequenciesPanel({ data }: Props) {
 
   const thStyle: React.CSSProperties = {
     textAlign: "left",
-    padding: "6px 8px",
+    padding: "6px 4px",
     borderBottom: `1px solid ${theme.colors.border}`,
     fontWeight: 600,
     fontSize: "11px",
@@ -24,7 +24,7 @@ export default function TopActiveFrequenciesPanel({ data }: Props) {
   };
 
   const tdStyle: React.CSSProperties = {
-    padding: "6px 8px",
+    padding: "6px 4px",
     fontSize: "11px",
     color: theme.colors.textPrimary,
     borderBottom: `1px solid ${theme.colors.border}`,
@@ -40,22 +40,6 @@ export default function TopActiveFrequenciesPanel({ data }: Props) {
 
   return (
     <Card style={{ height: "100%" }}>
-      {/* Title */}
-      <div style={{ marginBottom: 12 }}>
-        <span
-          style={{
-            fontWeight: 600,
-            fontSize: "15px",
-            color: theme.colors.primary,
-            fontFamily: theme.typography.fontFamily,
-            letterSpacing: "0.8px",
-            textTransform: "uppercase" as const,
-          }}
-        >
-          Top Active Frequencies
-        </span>
-      </div>
-
       {/* Table */}
       <div style={{ overflowX: "auto" }}>
         <table
@@ -73,6 +57,13 @@ export default function TopActiveFrequenciesPanel({ data }: Props) {
             </tr>
           </thead>
           <tbody>
+            {data.length === 0 && (
+              <tr>
+                <td colSpan={4} style={{ padding: "20px 8px", textAlign: "center", color: theme.colors.textSecondary, fontFamily: theme.typography.fontFamily, fontSize: 13 }}>
+                  No active frequencies yet
+                </td>
+              </tr>
+            )}
 
             {data.map((row) => (
               <tr key={`${row.lastSeen}-${row.frequency}`}>

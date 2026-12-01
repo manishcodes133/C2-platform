@@ -2,9 +2,11 @@ import React from "react";
 import Card from "../../../components/ui/Card";
 import { useTheme } from "../../../context/ThemeContext";
 import useReceiverLocations from "../hooks/useReceiverLocations";
+import PanelHeaderMeta, { usePanelMaximized } from "./PanelHeaderMeta";
 
-export default function LocationListPanel({ height }: { height?: number | null }) {
+export default function LocationListPanel() {
   const { theme } = useTheme();
+  const maximized = usePanelMaximized();
 
   const locations = useReceiverLocations((s) => s.locations);
   const loading = useReceiverLocations((s) => s.loading);
@@ -19,18 +21,10 @@ export default function LocationListPanel({ height }: { height?: number | null }
   }, [fetch]);
 
   return (
-    <Card style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, height: height ? `${height}px` : "100%", minHeight: 0, overflow: "hidden", boxSizing: "border-box", padding: 0 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 16px 4px 16px" }}>
-        <div style={{
-          fontWeight: 600,
-          fontSize: "15px",
-          color: theme.colors.primary,
-          fontFamily: theme.typography.fontFamily,
-          letterSpacing: "0.8px",
-          textTransform: "uppercase" as const
-        }}>Location List</div>
-        <div style={{ color: theme.colors.textSecondary, fontSize: 12, fontFamily: theme.typography.fontFamily }}>{`(${locations.length})`}</div>
-      </div>
+    <Card style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, height: maximized ? "100%" : undefined, flex: maximized ? undefined : "1 1 auto", minHeight: 0, overflow: "hidden", boxSizing: "border-box", padding: 0 }}>
+      <PanelHeaderMeta>
+        <span style={{ color: theme.colors.primary, fontSize: 12, fontWeight: 600, fontFamily: theme.typography.fontFamily }}>{`(${locations.length})`}</span>
+      </PanelHeaderMeta>
 
       <div className="tactical-scroll" style={{ overflowY: "auto", flex: 1, minHeight: 0, padding: "0 16px 16px 16px" }}>
         {loading ? (

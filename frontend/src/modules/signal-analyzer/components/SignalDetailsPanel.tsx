@@ -59,8 +59,8 @@ function buildDetail(item: any) {
 
     const disabled = item.Disabled === true || item.Disabled === "true" ? "Yes" : "No";
     const status = item.ChannelStatus || (item.Running ? "RUNNING" : "STOP");
-    const lock = item.Lock || "Unlocked";
-    const device = item.Device != null ? String(item.Device) : "1";
+    const lock = item.Lock === true || item.Lock === "true" || item.Lock === "True" ? "Locked" : item.Lock === false || item.Lock === "false" || item.Lock === "False" || !item.Lock ? "Unlocked" : String(item.Lock);
+    const device = item.DeviceAlias || (item.DeviceId != null ? String(item.DeviceId) : item.Device != null ? String(item.Device) : "—");
 
     return [
       { label: "Stream ID",         value: String(streamId) },
@@ -105,6 +105,16 @@ interface Props {
   carrier?: DecodioCarrier | null;
 }
 
+/**
+ * Height reserved for the full field list so selecting or clearing a carrier never resizes the panel:
+ * a row is a 1.4 line-height line (12px) plus 5px padding top and bottom and a 1px border (about 28px); Frequency
+ * and Notes may wrap to two lines. 12 rows, 11 gaps of 2px, and the card padding and border (34px).
+ */
+const ROW_H = 28;
+const TWO_LINE_ROW_H = 45;
+const TWO_LINE_LABELS = new Set(["Frequency", "Notes"]);
+const DETAILS_MIN_HEIGHT = 10 * ROW_H + 2 * TWO_LINE_ROW_H + 11 * 2 + 34;
+
 function SignalDetailsPanel({ signal, carrier }: Props) {
   const { theme } = useTheme();
 
@@ -116,29 +126,12 @@ function SignalDetailsPanel({ signal, carrier }: Props) {
         display: "flex",
         flexDirection: "column",
         height: "100%",
+        minHeight: DETAILS_MIN_HEIGHT,
         maxHeight: "100%",
         padding: "16px",
         overflow: "hidden",
       }}
     >
-      {/* Header */}
-      <div
-        style={{
-          fontWeight: 600,
-          fontSize: "15px",
-          color: theme.colors.primary,
-          fontFamily: theme.typography.fontFamily,
-          letterSpacing: "0.8px",
-          textTransform: "uppercase" as const,
-          marginBottom: 12,
-          flexShrink: 0,
-          borderBottom: `1px solid ${theme.colors.border}`,
-          paddingBottom: 8,
-        }}
-      >
-        Signal Details
-      </div>
-
       {/* Content */}
       {activeItem === null ? (
         <div
@@ -174,8 +167,9 @@ function SignalDetailsPanel({ signal, carrier }: Props) {
               key={label}
               style={{
                 display: "grid",
-                gridTemplateColumns: "1fr 1.1fr",
+                gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.1fr)",
                 gap: 6,
+                minHeight: TWO_LINE_LABELS.has(label) ? TWO_LINE_ROW_H : ROW_H,
                 padding: "5px 0",
                 borderBottom: `1px solid ${theme.colors.border}22`,
                 alignItems: "center",
@@ -215,7 +209,12 @@ function SignalDetailsPanel({ signal, carrier }: Props) {
                       : theme.typography.fontFamily,
                   lineHeight: 1.4,
                   wordBreak: "break-word",
+                  overflow: "hidden",
+                  ...(TWO_LINE_LABELS.has(label)
+                    ? { display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2 }
+                    : { textOverflow: "ellipsis", whiteSpace: "nowrap" }),
                 }}
+                title={value}
               >
                 {value}
               </span>

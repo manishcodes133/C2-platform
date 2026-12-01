@@ -50,22 +50,6 @@ export default function SignalStatisticsPanel({ stats }: Props) {
 
   return (
     <Card style={{ height: "100%" }}>
-      {/* Title */}
-      <div style={{ marginBottom: 14 }}>
-        <span
-          style={{
-            fontWeight: 600,
-            fontSize: "15px",
-            color: theme.colors.primary,
-            fontFamily: theme.typography.fontFamily,
-            letterSpacing: "0.8px",
-            textTransform: "uppercase" as const,
-          }}
-        >
-          Signal Statistics
-        </span>
-      </div>
-
       {/* Stat rows */}
       <div style={{ display: "flex", flexDirection: "column" }}>
         {rows.map((row, idx) => (

@@ -1,7 +1,7 @@
 import { carrierSignal } from "../../modules/signal-analyzer/carrierSignal";
 import DockWorkspace from "../../modules/signal-analyzer/components/DockWorkspace";
 import AdjustablePanel from "../../modules/signal-analyzer/components/AdjustablePanel";
-import { cropSpectrum } from "../../modules/signal-analyzer/spectrumView";
+import { cropRows, cropSpectrum } from "../../modules/signal-analyzer/spectrumView";
 import { signalFeedStatus, controlFeedActive } from "../../modules/signal-analyzer/feedStatus";
 import useDecodioHealth from "../../modules/signal-analyzer/hooks/useDecodioHealth";
 import { carrierMatchesFilters } from "../../modules/signal-analyzer/carrierFilters";
@@ -49,7 +49,8 @@ const REFRESH_MS = 5000;
 const DEFAULT_POWER_MIN = -120;
 const DEFAULT_POWER_MAX = -60;
 const DEFAULT_SAMPLE_RATE = 1024;
-const MAX_WATERFALL_ROWS = 256;
+// The waterfall draws one history row per pixel, so keep enough rows to fill the tallest plot (a maximized panel on a 1440p screen).
+const MAX_WATERFALL_ROWS = 1536;
 const LOG_LIMIT = 20;
 
 const EMPTY_SPECTRUM: SignalData = {
@@ -86,6 +87,10 @@ const PROTOCOL_COLORS: Record<string, string> = {
   Digital: "#6366f1",
   Unknown: "#94a3b8",
 };
+
+const OFFLINE_STATUS_TEXT = "Signal analyzer is offline. Stored records, WAV playback, and simulation remain available.";
+/** Status lines share the toolbar row with the workspace buttons, so they truncate instead of wrapping. */
+const STATUS_TEXT_STYLE = { minWidth: 0, flex: "0 1 auto", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } as const;
 
 const DEFAULT_INCIDENTS: IncidentItem[] = [
   { label: "Drone Intrusions", count: 0, icon: "🚁", color: "#a855f7" },
@@ -880,6 +885,11 @@ export default function OperatorSignalAnalyzerPage() {
   const powerRange = useMemo(() => {
     return { min: DEFAULT_POWER_MIN, max: DEFAULT_POWER_MAX };
   }, []);
+  // Crop the waterfall history to the visible span only when the rows or the view change, not on every render.
+  const visibleWaterfallRows = useMemo(
+    () => cropRows(displayWaterfallRows, displaySpectrum.frequencies, centerFrequency, span),
+    [displayWaterfallRows, displaySpectrum.frequencies, centerFrequency, span],
+  );
 
   // Recent messages
   // const recentMessages = useMemo(() => {
@@ -1191,13 +1201,14 @@ export default function OperatorSignalAnalyzerPage() {
         {dashboardError && <div role="alert" style={{ color: theme.colors.danger }}>{dashboardError}</div>}
         {filterError && <div role="alert" style={{ color: theme.colors.danger }}>{filterError}</div>}
         {spectrumError && <div role="alert" style={{ color: theme.colors.danger }}>{spectrumError}</div>}
-        {deviceConnected === false && <div role="status" style={{ color: theme.colors.warning, marginBottom: 0 }}>Signal analyzer is offline. Stored records, WAV playback, and simulation remain available.</div>}
-        {deviceHealth?.connected && <div role="status" style={{ color: controlFeedActive(true, deviceHealth.last_message_at) ? theme.colors.success : theme.colors.textSecondary }}>
-          {controlFeedActive(true, deviceHealth.last_message_at) ? "Live carrier/status data" : "Carrier/status connection active"} — {deviceHealth.host}:{deviceHealth.port}
-          {deviceHealth.last_message_at && <> · Last received {new Date(deviceHealth.last_message_at).toLocaleTimeString()}</>}
-        </div>}
         {deletedStreamIds.size > 0 && <button type="button" onClick={() => setDeletedStreamIds(new Set())}>Restore {deletedStreamIds.size} hidden streams</button>}
-        <DockWorkspace>
+        <DockWorkspace status={<>
+          {deviceConnected === false && <div role="status" title={OFFLINE_STATUS_TEXT} style={{ ...STATUS_TEXT_STYLE, color: theme.colors.warning }}>{OFFLINE_STATUS_TEXT}</div>}
+          {deviceHealth?.connected && (() => {
+            const text = `${controlFeedActive(true, deviceHealth.last_message_at) ? "Live carrier/status data" : "Carrier/status connection active"} — ${deviceHealth.host}:${deviceHealth.port}${deviceHealth.last_message_at ? ` · Last received ${new Date(deviceHealth.last_message_at).toLocaleTimeString()}` : ""}`;
+            return <div role="status" title={text} style={{ ...STATUS_TEXT_STYLE, color: controlFeedActive(true, deviceHealth.last_message_at) ? theme.colors.success : theme.colors.textSecondary }}>{text}</div>;
+          })()}
+        </>}>
 <AdjustablePanel title="Signal Filters"><SignalFiltersPanel
               filters={filters}
               onApply={applyFilters}
@@ -1230,7 +1241,7 @@ export default function OperatorSignalAnalyzerPage() {
                 }}
                 cardRef={leftPanelRef}
                 spectrum={cropSpectrum(displaySpectrum, centerFrequency, span)}
-                waterfallRows={displayWaterfallRows.map(power => cropSpectrum({...displaySpectrum, power}, centerFrequency, span).power)}
+                waterfallRows={visibleWaterfallRows}
                 waterfallTimestamps={displayWaterfallTimestamps}
                 powerRange={powerRange}
                 displayMode={displayMode}
@@ -1247,8 +1258,8 @@ export default function OperatorSignalAnalyzerPage() {
                 selectedStreamId={selectedCarrier?.StreamId ?? null}
                 onSelectCarrier={handleSelectCarrier}
               />{deviceConnected !== false && liveDataStale && <div role="status" style={{color:theme.colors.warning,fontSize:12}}>FFT spectrum is waiting for frames. Carrier/status updates continue independently on the configured live port.</div>}</AdjustablePanel>
-<AdjustablePanel title="Receiver Locations"><ReceiverLocationsPanel height={360} /></AdjustablePanel>
-<AdjustablePanel title="Location List"><LocationListPanel height={360} /></AdjustablePanel>
+<AdjustablePanel title="Receiver Locations"><ReceiverLocationsPanel /></AdjustablePanel>
+<AdjustablePanel title="Location List"><LocationListPanel /></AdjustablePanel>
 <AdjustablePanel title="Detected Signals"><DetectedSignalsTable
               onSelectCarrier={handleSelectCarrier}
               onDeleteStream={handleDeleteStream}

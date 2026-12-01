@@ -119,24 +119,23 @@ function SignalWaveformPanel({signal, samples = [], source = "idle", streamId, s
   const displaySamples = local ? samples : live.samples;
   const audioSupported = ["WFM", "FM", "NFM", "AM"].includes(live.mode);
   return <Card style={{height: "100%", minHeight: 220, padding: 16, display: "flex", flexDirection: "column", gap: 12}}>
-    <h3 style={{margin: 0, color: theme.colors.primary, fontSize: 15}}>SIGNAL WAVEFORM</h3>
-    {signal && <div>{signal.type}{" | "}{signal.frequency}</div>}
+    <div style={{ minHeight: 21, color: signal ? undefined : theme.colors.textSecondary }}>{signal ? <>{signal.type}{" | "}{signal.frequency}</> : "No carrier selected"}</div>
     {!local && <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
       <button type="button" disabled={streamId == null || live.running} onClick={() => void live.start()}>Start live waveform</button>
       <button type="button" disabled={!live.running} onClick={live.stop}>Stop</button>
     </div>}
-    {!local && live.running && <div role="status" style={{color:live.connected ? theme.colors.success : theme.colors.textSecondary}}>{live.connected ? "Receiving live samples" : "Connecting to live sample output..."}</div>}
+    {!local && live.running && <div role="status" style={{fontSize: 13, padding: "4px 8px", border: `1px solid ${theme.colors.border}`, borderRadius: 4, color:live.connected ? theme.colors.success : theme.colors.textSecondary}}>{live.connected ? "Receiving live samples" : "Connecting to live sample output..."}</div>}
     {displaySamples.length ? <>
       <div style={{color: theme.colors.textSecondary}}>{!local ? "Live I/Q samples (normalized I)" : source === "streamer" ? "Simulation samples" : "WAV samples"}</div>
       <WaveformCanvas samples={displaySamples} color="#22c55e" height={110} />
-    </> : <p style={{color: theme.colors.textSecondary}}>{local ? "Waiting for source samples." : streamId == null ? "Select a carrier to view its live waveform." : "Start live waveform to connect to this carrier's network sample output."}</p>}
+    </> : <p style={{margin: 0, fontSize: 13, color: theme.colors.textSecondary}}>{local ? "Waiting for source samples." : streamId == null ? "Select a carrier to view its live waveform." : "Start live waveform to connect to this carrier's network sample output."}</p>}
     <div style={{fontWeight: 600}}>DEMODULATED AUDIO</div>
     {!local && live.running ? <div>
       <button type="button" disabled={!audioSupported} onClick={() => void live.toggleAudio()}>{live.listening ? "Mute" : "Listen"}</button>
-      <p style={{color:theme.colors.textSecondary}}>{audioSupported ? `Software ${live.mode} audio from live I/Q samples.` : "Waveform is available; audio demodulation is unsupported for this mode."}</p>
+      <p style={{margin: "6px 0 0", fontSize: 13, color:theme.colors.textSecondary}}>{audioSupported ? `Software ${live.mode} audio from live I/Q samples.` : "Waveform is available; audio demodulation is unsupported for this mode."}</p>
     </div> : signal?.audioUrl ? <audio key={signal.id} controls src={signal.audioUrl} style={{width: "100%"}} /> :
-      <p style={{color: theme.colors.textSecondary}}>{source === "wav" ? "WAV audio is controlled from the Signal Source panel." : source === "streamer" ? "Simulation generates analysis samples only." : "Start live waveform, then choose Listen for supported AM/FM carriers. This uses the live sample output; no recording file is required."}</p>}
-    {live.error && !local && <div role="alert" style={{color:theme.colors.danger}}>{live.error}</div>}
+      <p style={{margin: 0, fontSize: 13, color: theme.colors.textSecondary}}>{source === "wav" ? "WAV audio is controlled from the Signal Source panel." : source === "streamer" ? "Simulation generates analysis samples only." : "Start live waveform, then choose Listen for supported AM/FM carriers. This uses the live sample output; no recording file is required."}</p>}
+    {live.error && !local && <div role="alert" style={{fontSize: 13, padding: "4px 8px", border: `1px solid ${theme.colors.danger}`, borderRadius: 4, color:theme.colors.danger}}>{live.error}</div>}
     <CarrierRecordings streamId={streamId} signalId={signalRecordId} disabled={local} />
   </Card>;
 }

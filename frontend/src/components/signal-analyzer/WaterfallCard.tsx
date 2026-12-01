@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useMemo } from "react";
-import Card from "../ui/Card";
 import { useTheme } from "../../context/ThemeContext";
 import { DisplayScale, AXIS_STYLE, calculatePlotDimensions } from "../../modules/signal-analyzer/constants/powerScale";
 
@@ -77,6 +76,7 @@ export default function WaterfallCard({
   brightnessDb = 0.0,
   contrast = 1.0,
   gamma = 1.3,
+  hideTitle = false,
 }: {
   rows: number[][];
   timestamps?: string[];
@@ -87,6 +87,7 @@ export default function WaterfallCard({
   brightnessDb?: number;
   contrast?: number;
   gamma?: number;
+  hideTitle?: boolean;
 }) {
   const { theme } = useTheme();
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -114,6 +115,8 @@ export default function WaterfallCard({
   const rowsRef = useRef(rows);
   const timestampsRef = useRef(timestamps);
   const displayScaleRef = useRef(displayScale);
+  // Colour pixels of each history row; rows never change once received, so a row is only coloured once per colour setting.
+  const rowPixelsRef = useRef({ key: "", lines: new WeakMap<number[], Uint8ClampedArray>() });
 
   useEffect(() => {
     rowsRef.current = rows;
@@ -309,18 +312,6 @@ export default function WaterfallCard({
     ctx.fillStyle = "#000000";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-
-
-    if (rows.length > 0) {
-      console.log("[WaterfallDebug]", {
-        rowsLength: rows.length,
-        fftFrameLength: rows[0] ? rows[0].length : 0,
-        minPower: displayScale.powerScale.minPower,
-        maxPower: displayScale.powerScale.maxPower,
-        first10FFTValues: rows[0] ? rows[0].slice(0, 10) : []
-      });
-    }
-
     if (rows.length > 0) {
       const plotWidth = Math.floor(displayScale.frequencyScale.plotWidth);
       const plotHeight = Math.floor(displayScale.powerScale.plotHeight);
@@ -331,29 +322,39 @@ export default function WaterfallCard({
       const rowCount = rows.length;
       const drawHeight = Math.min(plotHeight, rowCount);
 
+      const pixelKey = `${plotWidth}|${displayScale.powerScale.refLevel}|${displayScale.powerScale.displayRange}|${brightnessDb}|${contrast}|${gamma}`;
+      if (rowPixelsRef.current.key !== pixelKey) rowPixelsRef.current = { key: pixelKey, lines: new WeakMap() };
+      const rowPixels = rowPixelsRef.current.lines;
+
       // Loop up to drawHeight; remaining bottom area of image remains unwritten (transparent/black)
       for (let y = 0; y < drawHeight; y++) {
         // rows[0] is the newest frame, drawn at y = 0
         // rows[y] is drawn at y, scrolling older rows downwards
         const row = rows[y] ?? [];
-        for (let x = 0; x < plotWidth; x++) {
-          const idx = Math.min(row.length - 1, Math.floor((x / plotWidth) * row.length));
-          const intensity = row[idx] ?? displayScale.powerScale.minPower;
+        let line = rowPixels.get(row);
+        if (!line) {
+          line = new Uint8ClampedArray(plotWidth * 4);
+          for (let x = 0; x < plotWidth; x++) {
+            const idx = Math.min(row.length - 1, Math.floor((x / plotWidth) * row.length));
+            const intensity = row[idx] ?? displayScale.powerScale.minPower;
 
-          // Resolve visual color directly from DisplayScale refined waterfall mapper
-          const [r, g, b] = displayScale.powerScale.waterfallPowerToColor(
-            intensity,
-            brightnessDb,
-            contrast,
-            gamma
-          );
+            // Resolve visual color directly from DisplayScale refined waterfall mapper
+            const [r, g, b] = displayScale.powerScale.waterfallPowerToColor(
+              intensity,
+              brightnessDb,
+              contrast,
+              gamma
+            );
 
-          const off = (y * plotWidth + x) * 4;
-          image.data[off] = r;
-          image.data[off + 1] = g;
-          image.data[off + 2] = b;
-          image.data[off + 3] = 255;
+            const off = x * 4;
+            line[off] = r;
+            line[off + 1] = g;
+            line[off + 2] = b;
+            line[off + 3] = 255;
+          }
+          rowPixels.set(row, line);
         }
+        image.data.set(line, y * plotWidth * 4);
       }
       ctx.putImageData(image, leftMargin, paddingVal);
 
@@ -518,7 +519,7 @@ export default function WaterfallCard({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, height: "100%", minHeight: 0 }}>
-      <div style={{ fontWeight: 800, color: theme.colors.primary, fontSize: "0.95em" }}>Waterfall</div>
+      {!hideTitle && <div style={{ fontWeight: 800, color: theme.colors.primary, fontSize: "0.95em" }}>Waterfall</div>}
       <div style={{ width: "100%", flex: 1, minHeight: 320, display: "flex", flexDirection: "column" }}>
         <div ref={containerRef} style={{ width: "100%", flex: 1, minHeight: 0, position: "relative" }}>
           <canvas

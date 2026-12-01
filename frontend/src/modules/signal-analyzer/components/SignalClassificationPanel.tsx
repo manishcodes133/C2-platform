@@ -156,6 +156,14 @@ export default function SignalClassificationPanel({ data }: Props) {
     return { left, top };
   }, [mousePos]);
 
+  if (totalCount === 0) {
+    return (
+      <Card style={{ height: "100%" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", minHeight: 96, color: theme.colors.textSecondary, fontFamily: theme.typography.fontFamily, fontSize: 13, textAlign: "center" }}>No classified signals yet</div>
+      </Card>
+    );
+  }
+
   return (
     <Card style={{ height: "100%", position: "relative" }}>
       <div
@@ -163,27 +171,12 @@ export default function SignalClassificationPanel({ data }: Props) {
         onMouseLeave={handleContainerMouseLeave}
         style={{ height: "100%", display: "flex", flexDirection: "column" }}
       >
-        {/* Title */}
-        <div style={{ marginBottom: 12 }}>
-          <span
-            style={{
-              fontWeight: 600,
-              fontSize: "15px",
-              color: theme.colors.primary,
-              fontFamily: theme.typography.fontFamily,
-              letterSpacing: "0.8px",
-              textTransform: "uppercase" as const,
-            }}
-          >
-            Signal Classification
-          </span>
-        </div>
-
         {/* Content: donut + legend */}
         <div
           style={{
             display: "flex",
             alignItems: "center",
+            flexWrap: "wrap",
             gap: 16,
             flex: 1,
           }}
@@ -203,7 +196,7 @@ export default function SignalClassificationPanel({ data }: Props) {
           {/* Legend */}
           <div
             style={{
-              flex: 1,
+              flex: "1 1 110px",
               display: "flex",
               flexDirection: "column",
               gap: 4,

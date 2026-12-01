@@ -1,4 +1,3 @@
-import React from "react";
 import Card from "../../../components/ui/Card";
 import { useTheme } from "../../../context/ThemeContext";
 import type { BandUtilizationItem } from "../hooks/useSignalAnalytics";
@@ -12,22 +11,6 @@ export default function BandUtilizationPanel({ data }: Props) {
 
   return (
     <Card style={{ height: "100%" }}>
-      {/* Title */}
-      <div style={{ marginBottom: 16 }}>
-        <span
-          style={{
-            fontWeight: 600,
-            fontSize: "15px",
-            color: theme.colors.primary,
-            fontFamily: theme.typography.fontFamily,
-            letterSpacing: "0.8px",
-            textTransform: "uppercase" as const,
-          }}
-        >
-          Band Utilization
-        </span>
-      </div>
-
       {/* Bars */}
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         {data.map((item) => (
