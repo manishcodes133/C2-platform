@@ -1,3 +1,4 @@
+import asyncio
 import cmath
 import contextlib
 import io
@@ -1050,13 +1051,27 @@ def parse_length_to_ms(length_str: str) -> float | None:
     return None
 
 
+_receiver_registration_locks: dict[int, asyncio.Lock] = {}
+
+
 async def get_or_create_receiver(db: AsyncSession, device_id_val: int, receiver_type: str = "EXTERNAL_SIMULATOR") -> Receiver:
     """
     Get or automatically register a receiver by device_id.
     """
+    # Concurrent packets for one device (each in its own task and session) must not each insert a receiver.
+    # This serialises lookup and insert within this process; it does not replace a database constraint.
+    lock = _receiver_registration_locks.setdefault(device_id_val, asyncio.Lock())
+    async with lock:
+        return await _get_or_create_receiver(db, device_id_val, receiver_type)
+
+
+async def _get_or_create_receiver(db: AsyncSession, device_id_val: int, receiver_type: str) -> Receiver:
     from app.models import Receiver
-    res_rec = await db.execute(select(Receiver).filter(Receiver.device_id == device_id_val))
-    receiver = res_rec.scalar_one_or_none()
+    # Earlier duplicates may share a device_id: always resolve to the oldest one instead of failing.
+    res_rec = await db.execute(
+        select(Receiver).filter(Receiver.device_id == device_id_val).order_by(Receiver.created_at, Receiver.id).limit(1)
+    )
+    receiver = res_rec.scalars().first()
     if receiver is None:
         receiver = Receiver(
             id=uuid.uuid4(),
@@ -1065,8 +1080,7 @@ async def get_or_create_receiver(db: AsyncSession, device_id_val: int, receiver_
             receiver_type=receiver_type,
             status="CONNECTED",
             connection_status="ONLINE",
-            latitude=27.0848 + (device_id_val * 0.01),
-            longitude=93.6050 + (device_id_val * 0.01),
+            # The packet carries no receiver position, so latitude/longitude stay empty rather than invented.
             last_seen=datetime.now(timezone.utc),
             heartbeat_timestamp=datetime.now(timezone.utc),
             description=f"Auto-registered USRP Receiver {device_id_val}" if device_id_val != 0 else "Default Auto-registered USRP Receiver"

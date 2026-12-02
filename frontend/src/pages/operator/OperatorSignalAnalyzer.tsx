@@ -221,6 +221,7 @@ export default function OperatorSignalAnalyzerPage() {
   const deviceConnected = deviceHealth?.connected ?? null;
   const { theme } = useTheme();
   const fetchLocations = useReceiverLocations((s) => s.fetch);
+  const clearLocations = useReceiverLocations((s) => s.clear);
   const mountedRef = useRef(true);
 
   const leftPanelRef = useRef<HTMLDivElement>(null);
@@ -274,6 +275,17 @@ export default function OperatorSignalAnalyzerPage() {
     toggleBand,
     toggleSignalType,
   } = useSignalFilters();
+
+  // One refresh for the receiver dataset shared by the Receiver Locations and Location List cards.
+  // It reads the latest applied filters, so timers and socket handlers never use stale ones.
+  const appliedFiltersRef = useRef(appliedFilters);
+  appliedFiltersRef.current = appliedFilters;
+  // `afterChange` is used for receiver_status events, so the refetch cannot reuse a request started before the change.
+  const refreshReceivers = useCallback((afterChange = false) => {
+    const current = appliedFiltersRef.current;
+    if (current.bands.length === 0) clearLocations();
+    else void fetchLocations(current.minFrequencyMhz, current.maxFrequencyMhz, afterChange);
+  }, [fetchLocations, clearLocations]);
 
   // Center Frequency & Span declared independently for receiver tuning (default tuning values)
   const [centerFrequency, setCenterFrequency] = useState<number>(17.020);
@@ -789,6 +801,9 @@ export default function OperatorSignalAnalyzerPage() {
             });
           }
 
+          // A receiver went online or offline: refetch the shared receiver dataset (replaced by id, never appended).
+          if (data && data.type === "receiver_status") refreshReceivers(true);
+
           if (data && (data.type === "carrier_record" || data.type === "decodio_carrier" || data.carrier)) {
             const carrier = data.carrier || data.record;
             if (carrier && (carrier.StreamId != null || carrier.streamId != null)) {
@@ -1087,8 +1102,9 @@ export default function OperatorSignalAnalyzerPage() {
       void fetchDashboardData();
     } else if (type === "receiver_status") {
       void fetchDashboardData();
+      refreshReceivers(true);
     }
-  }, [fetchDashboardData]);
+  }, [fetchDashboardData, refreshReceivers]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -1097,9 +1113,15 @@ export default function OperatorSignalAnalyzerPage() {
   useEffect(() => {
     void fetchData();
     void fetchDashboardData();
-    if (appliedFilters.bands.length) void fetchLocations(appliedFilters.minFrequencyMhz, appliedFilters.maxFrequencyMhz);
-    else useReceiverLocations.setState({locations: []});
-  }, [fetchData, fetchDashboardData, fetchLocations, appliedFilters]);
+    refreshReceivers();
+  }, [fetchData, fetchDashboardData, refreshReceivers, appliedFilters]);
+
+  // Receivers refresh on the page's 5 s cadence whatever the source state (idle, live or running), so a receiver
+  // whose location is stored later appears in both cards without a reload. Overlapping requests are shared.
+  useEffect(() => {
+    const timer = window.setInterval(() => { if (mountedRef.current) refreshReceivers(); }, REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [refreshReceivers]);
 
   // Synchronize desktop status
   useEffect(() => {
@@ -1137,13 +1159,9 @@ export default function OperatorSignalAnalyzerPage() {
   useEffect(() => {
     if (mountedRef.current) {
       fetchDashboardData();
-      if (appliedFilters.bands.length === 0) {
-        useReceiverLocations.setState({ locations: [], loading: false, error: null });
-      } else {
-        void fetchLocations(appliedFilters.minFrequencyMhz, appliedFilters.maxFrequencyMhz);
-      }
+      refreshReceivers();
     }
-  }, [filters, fetchDashboardData, fetchLocations]);
+  }, [filters, fetchDashboardData, refreshReceivers]);
 
   // Controlled polling
   useEffect(() => {
@@ -1154,21 +1172,11 @@ export default function OperatorSignalAnalyzerPage() {
       if (mountedRef.current) {
         void fetchSpectrum();
         void fetchSignalLogs();
-        if (appliedFilters.bands.length === 0) {
-          useReceiverLocations.setState({ locations: [], loading: false, error: null });
-        } else {
-          void fetchLocations(appliedFilters.minFrequencyMhz, appliedFilters.maxFrequencyMhz);
-        }
       }
       runIntervalId = window.setInterval(() => {
         if (!mountedRef.current) return;
         void fetchSpectrum();
         void fetchSignalLogs();
-        if (appliedFilters.bands.length === 0) {
-          useReceiverLocations.setState({ locations: [], loading: false, error: null });
-        } else {
-          void fetchLocations(appliedFilters.minFrequencyMhz, appliedFilters.maxFrequencyMhz);
-        }
       }, REFRESH_MS);
     }
 
@@ -1191,7 +1199,7 @@ export default function OperatorSignalAnalyzerPage() {
       if (dbIntervalId) window.clearInterval(dbIntervalId);
       console.log("[SignalAnalyzer] Polling cleanup — intervals cleared");
     };
-  }, [isRunning, activeSource, fetchSpectrum, fetchSignalLogs, fetchDashboardData, fetchLocations, filters.minFrequencyMhz, filters.maxFrequencyMhz]);
+  }, [isRunning, activeSource, fetchSpectrum, fetchSignalLogs, fetchDashboardData, filters.minFrequencyMhz, filters.maxFrequencyMhz]);
 
 
   return (

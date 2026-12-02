@@ -19,6 +19,9 @@ def hardware_identity():
     if platform.system() == 'Windows':
         result = subprocess.run(
             ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+             # Import CimCmdlets explicitly: a stray file named Get-CimInstance in a PATH directory
+             # (e.g. System32) otherwise shadows the cmdlet and the query returns nothing.
+             'Import-Module CimCmdlets -ErrorAction Stop; '
              '(Get-CimInstance -ClassName Win32_ComputerSystemProduct -ErrorAction Stop).UUID'],
             check=True, capture_output=True, text=True, timeout=20,
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))

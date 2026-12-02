@@ -192,7 +192,7 @@ type Props = {
     latitude: number;
     longitude: number;
     name: string;
-    power: number;
+    power?: number;
     status?: string;
   }[];
   onDfSensorClick?: (id: string) => void;
@@ -6763,6 +6763,8 @@ useEffect(() => {
         {/* DF SENSOR MARKERS */}
         {dfSensorMarkers &&
           dfSensorMarkers.map((sensor) => {
+            // Never hand Leaflet a position it cannot place.
+            if (!Number.isFinite(sensor.latitude) || !Number.isFinite(sensor.longitude) || Math.abs(sensor.latitude) > 90 || Math.abs(sensor.longitude) > 180) return null;
             const isOnline = sensor.status === "ONLINE" || sensor.status === "CONNECTED";
             const markerColor = highlightedDfSensorId === sensor.id ? "#ff6b6b" : (isOnline ? "#22c55e" : "#94a3b8");
             return (
@@ -6789,8 +6791,7 @@ useEffect(() => {
                     <strong>{sensor.name}</strong>
                     <br />
                     Status: {sensor.status || "UNKNOWN"}
-                    <br />
-                    Power: {sensor.power.toFixed(1)} dBm
+                    {typeof sensor.power === "number" && Number.isFinite(sensor.power) && <><br />Power: {sensor.power.toFixed(1)} dBm</>}
                   </div>
                 </Popup>
               </CircleMarker>
